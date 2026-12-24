@@ -621,17 +621,26 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 run <- deadAtOther world
                 deleteWorktreeDir world "/other"
-                refusesRevive world [run] run $
+                refusesRevive
+                    world
+                    [run]
+                    run
                     "its worktree is gone: name a directory of its repository with --repo"
                 putFile world "/other/mine" "mine"
-                refusesRevive world [run, "--repo", "/work"] run $
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
                     "something that is no worktree is at its worktree's path: move it away"
 
             it "refuses a --repo of another repository" $ \world -> do
                 _ <- briefed world
                 run <- deadAtOther world
                 withOrigin world "https://github.com/acme/api.git"
-                refusesRevive world [run, "--repo", "/work"] run $
+                refusesRevive
+                    world
+                    [run, "--repo", "/work"]
+                    run
                     "it is of acme/widget, not of --repo's repository: name a directory of its own"
 
             it
@@ -641,11 +650,17 @@ spec = describe "state chief start over the doubles" $ do
                     _ <- succeeded =<< state world (launchOf "s7")
                     run <- deadAtOther world
                     removeWorktree world "/other"
-                    refusesRevive world [run, "--repo", "/work"] run $
+                    refusesRevive
+                        world
+                        [run, "--repo", "/work"]
+                        run
                         "its worktree is gone, and its branch fix/a is neither here nor on origin: restore it, as its work may be lost"
                     addWorktree world "/third"
                     onBranchAt world "/third" "fix/a"
-                    refusesRevive world [run, "--repo", "/work"] run $
+                    refusesRevive
+                        world
+                        [run, "--repo", "/work"]
+                        run
                         "its worktree is gone, and its branch fix/a is checked out in the worktree /third: switch that to another branch"
 
             it "refuses chief's own run and one that is not there" $ \world -> do
