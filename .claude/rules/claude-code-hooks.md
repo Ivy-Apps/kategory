@@ -139,9 +139,10 @@ end, in every run the session is bound to.
 `task_id`. A background agent its lead stops with it gets no `SubagentStop`,
 and at a background agent's own `SubagentStop` it is still listed running.
 
-`claude-sessions` (`claude_sessions.py`, exported as `sessions`, on no PATH)
-is a second, read-only program on the adapter's transcript parser: `alive`,
-`last-text` and `waits`, for a program that drives sessions. It reads
+`claude-sessions` (`claude_sessions.py`, exported as `sessions`, on no
+session's PATH: `chief` wires it in) is a second, read-only program on the
+adapter's transcript parser: `alive`, `last-text` and `waits`, for a program
+that drives sessions. It reads
 `sessions/<pid>.json` under Claude's config dir, whose format is undocumented:
 observed on 2.1.357, `procStart` is the process's start time (field 22 of
 `/proc/<pid>/stat`), and `status` is `busy`, `shell`, `idle`, `waiting` (with

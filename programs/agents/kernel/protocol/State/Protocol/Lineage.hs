@@ -18,6 +18,7 @@ module State.Protocol.Lineage (
     atWork,
     endedSessions,
     everyRun,
+    keptLines,
     unread,
 ) where
 
@@ -93,6 +94,10 @@ data Member = Read Lineage | Unread RunId
 -- | The run and the runs below it that were read, at any depth.
 everyRun :: Lineage -> [Lineage]
 everyRun lineage = lineage : concat [everyRun child | Read child <- lineage.children]
+
+-- | The run's lines a replay keeps: neither a void nor the line it names.
+keptLines :: Lineage -> [Envelope]
+keptLines = fst . Fold.unvoided . toList . (.logged)
 
 -- | The runs below this one that this kernel cannot read, at any depth.
 unread :: Lineage -> [RunId]
@@ -357,10 +362,9 @@ says nothing of a hand-over, so only a finished run's is ready.
 registeredPrs :: Lineage -> [(Url, PrClaim)]
 registeredPrs lineage =
     [ (Url (uriText uri), claim)
-    | (_, Artifact.Url Pr uri) <- artifactsOf kept
+    | (_, Artifact.Url Pr uri) <- artifactsOf (keptLines lineage)
     ]
   where
-    (kept, _) = Fold.unvoided (toList lineage.logged)
     claim = case Fold.standingOf lineage.state of
         RunFinished -> PrReady
         RunActive -> PrWorking
