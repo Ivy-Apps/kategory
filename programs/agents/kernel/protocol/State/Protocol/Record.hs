@@ -15,6 +15,7 @@ module State.Protocol.Record (
     recordGone,
     goneCommand,
     answerCommand,
+    forwardCommand,
     resumeInit,
     reopenInit,
     failedHandback,
@@ -522,6 +523,10 @@ goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
 -- | @state answer@ to this question, the answer a slot.
 answerCommand :: QId -> Text
 answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
+
+-- | @state forward@ of this question, up to whoever started the run.
+forwardCommand :: QId -> Text
+forwardCommand qid = "state forward " <> qidText qid
 
 {- | The init that takes the run over from any worktree and binds the session
 that runs it: only init's output binds (the @bind@ hook). The run goes on in

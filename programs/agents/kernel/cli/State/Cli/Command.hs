@@ -195,6 +195,7 @@ import State.Protocol.Record (
     extendOption,
     failedHandback,
     failedPipe,
+    forwardCommand,
     gapSourceUsage,
     recordCommand,
     recordFix,
@@ -3585,8 +3586,7 @@ explain g strict fuel at = \case
             refused
                 ("a ruling on " <> kindName kind)
                 ("this run forwards a " <> kindName kind <> " question")
-                ( "state forward "
-                    <> qidText qid
+                ( forwardCommand qid
                     -- A refused ruling logs no raise, so the forward raises again; one asked as Security stays so.
                     <> (if kind == Ask.Security then " --raise security" else "")
                 )
@@ -4206,7 +4206,7 @@ explain g strict fuel at = \case
             ]
     triage qid =
         (rule qid `commented` "to rule on it here")
-            :| ["state forward " <> qidText qid `commented` "to send it up"]
+            :| [forwardCommand qid `commented` "to send it up"]
     basedRule qid =
         rule qid
             <> " --basis \"obvious:"

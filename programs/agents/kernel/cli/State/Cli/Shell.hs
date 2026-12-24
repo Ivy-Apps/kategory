@@ -4367,12 +4367,12 @@ afterEnd scope work how = do
             (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
             >>= Console.err
     uses <- Map.fromList <$> traverse (\path -> (path,) <$> useOf path) standing
-    started <-
-        Set.fromList
-            <$> Monad.filterM
-                (fmap (not . null) . Log.ofSession)
+    theirs <-
+        Map.fromList
+            <$> traverse
+                (\sharer -> (sharer,) <$> (traverse memberOf =<< Log.ofSession sharer))
                 (map (.session) (ChiefArchive.sharers scope))
-    let decided = ChiefArchive.unlocks scope work uses started
+    let decided = ChiefArchive.unlocks scope work uses theirs
     failed <- catMaybes <$> traverse unlocked decided.unlock
     pure (ChiefArchive.outputLine scope how (decided.kept <> failed))
   where

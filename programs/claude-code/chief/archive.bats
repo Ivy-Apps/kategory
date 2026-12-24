@@ -58,7 +58,15 @@ teardown() {
 # decides <jq filter>: what the kernel answers, a pass changed by the filter.
 decides() {
   jq -n --arg session "$session" \
-    '{session: $session, unfinished: false, refuse_if_live: null, transcript: null} | '"$1" >"$DECIDED"
+    '{session: $session, unfinished: false, refuse_if_live: null, transcript: null, harness: "claude-code"} | '"$1" >"$DECIDED"
+}
+
+# refuses_the_end: the kernel passes the run, then refuses its --ended.
+refuses_the_end() {
+  stub state 'case "$*" in
+  *--ended*) echo "taken over" >&2; exit 2 ;;
+  *) cat "$DECIDED" ;;
+esac'
 }
 
 # one_left: one process of the session still runs.
@@ -283,6 +291,22 @@ done'
   refused "session $session belongs to another Claude setup"
 }
 
+@test "a session of another harness is refused, as no process of it can be seen" {
+  decides '.harness = "opencode"'
+
+  run --separate-stderr chief archive abc123
+
+  refused "session $session runs under opencode"
+}
+
+@test "a session whose log names no harness is taken for this one's" {
+  decides '.harness = null'
+
+  run --separate-stderr chief archive abc123
+
+  archived gone
+}
+
 @test "without CLAUDE_CONFIG_DIR, this Claude's config dir is ~/.claude" {
   unset CLAUDE_CONFIG_DIR
   mkdir "$HOME/.claude"
@@ -377,11 +401,32 @@ done'
   kill -0 "$process" || fail "the process was ended"
 }
 
+@test "a refusal once the session was ended is a failure, and says what was not done" {
+  runs "$idle"
+  refuses_the_end
+
+  run --separate-stderr chief archive abc123
+
+  # Not 2, which says nothing was done.
+  [ "$status" -eq 1 ] || fail "exit $status: $stderr"
+  [ -z "$output" ] || fail "stdout: $output"
+  [[ "$stderr" == "taken over"*"session $session was ended, but its worktrees were not unlocked"*"fix: "* ]] || fail "$stderr"
+  ! kill -0 "$process" 2>/dev/null || fail "the process still runs"
+}
+
+@test "a refusal of a session already gone keeps its exit and words" {
+  refuses_the_end
+
+  run --separate-stderr chief archive abc123
+
+  [ "$status $stderr" = "2 taken over" ] || fail "exit $status: $stderr"
+}
+
 @test "an answer without a field, or of another shape, ends nothing" {
   runs "$idle"
   local broken
   for broken in 'del(.session)' '.session = "a b"' '.unfinished = "no"' 'del(.refuse_if_live)' '.refuse_if_live = ""' \
-    'del(.transcript)' '.transcript = "relative.jsonl"'; do
+    'del(.transcript)' '.transcript = "relative.jsonl"' 'del(.harness)' '.harness = ""'; do
     decides "$broken"
     run --separate-stderr chief archive abc123
     stopped 1 "no answer this chief can read"

@@ -460,6 +460,23 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             locks <- locksOf world
             (out, Map.size locks) `shouldBe` ([keptFor agent later' "s8"], 1)
 
+        it
+            "keeps chief's lock while an agent launched there leads a run placed elsewhere"
+            $ \world -> do
+                agent <- finishedAgent world
+                _ <- succeeded =<< state world (launch "s8")
+                addWorktree world "/s8-run"
+                elsewhere <- inSession world "s8" $ do
+                    _ <- boundHere world "s8" "/s8-first"
+                    records world finishing
+                    atWorktree world "/s8-run"
+                    boundHere world "s8" "/s8-later"
+
+                out <- succeeded =<< state world (ended agent)
+
+                locks <- locksOf world
+                (out, Map.size locks) `shouldBe` ([keptFor agent elsewhere "s8"], 1)
+
         it "keeps chief's lock while a run another session took over goes on there" $ \world -> do
             agent <- finishedAgent world
             taken <- asAgent world (boundHere world "s9" "/s9-later")
@@ -491,7 +508,7 @@ keptFor agent user session =
         <> agent
         <> ": session s9 was already gone; worktree /agent stays locked: run "
         <> user
-        <> " goes on there, led by session "
+        <> " goes on, led by session "
         <> session
 
 -- | Session s1 leads as chief at @/work@, of a repository with an origin.
@@ -527,6 +544,7 @@ passJson live unfinished =
     Just
         ( object
             [ "session" .= String "s9"
+            , "harness" .= String "claude-code"
             , "transcript" .= transcriptFile
             , "unfinished" .= unfinished
             , "refuse_if_live" .= live

@@ -130,6 +130,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             jsonOf (alone (finishedEngineer []))
                 `shouldBe` Map.fromList
                     [ ("session", "a")
+                    , ("harness", "claude-code")
                     , ("transcript", "/t/a.jsonl")
                     , ("unfinished", Bool False)
                     , ("refuse_if_live", Null)
@@ -137,6 +138,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             jsonOf (alone (architect (atWorkBy (Just InTurn))))
                 `shouldBe` Map.fromList
                     [ ("session", "a")
+                    , ("harness", "claude-code")
                     , ("transcript", "/t/a.jsonl")
                     , ("unfinished", Bool True)
                     ,
@@ -177,11 +179,25 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 [[], [begunIn "/work"], [transcribedTo "/t/b.jsonl", begunIn "/work"]]
                 `shouldBe` map Just ["/t/a.jsonl", "/t/a.jsonl", "/t/b.jsonl"]
 
-        it "has no transcript of a session none names" $
+        it "names the session's harness as its log does" $
             Map.lookup
-                "transcript"
-                (jsonOf (alone (inLead (engineer "e1" (fuelSet Balanced : finished)))))
-                `shouldBe` Just Null
+                "harness"
+                ( jsonOf
+                    ( alone
+                        ( inLead
+                            ( engineer
+                                "e1"
+                                (startedUnder "opencode" Nothing Nothing : fuelSet Balanced : finished)
+                            )
+                        )
+                    )
+                )
+                `shouldBe` Just "opencode"
+
+        it "has no transcript and no harness of a session none names" $ do
+            let pass = jsonOf (alone (inLead (engineer "e1" (fuelSet Balanced : finished))))
+            map (`Map.lookup` pass) ["transcript", "harness"]
+                `shouldBe` [Just Null, Just Null]
 
     describe "worded" $ do
         it "says what is refused, why, and what to do next" $ do
@@ -278,7 +294,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                         shared
                         (Map.singleton workDir held)
                         (Map.singleton workDir (Use lock (concatMap goingOnOf users)))
-                        (Set.fromList [other | LaunchedOnly `Set.notMember` users])
+                        (Map.singleton other (runsOfOther users))
                 free =
                     (held, lock) == (NoLocalWork, LockedByChief)
                         && users `Set.isSubsetOf` Set.singleton ItsOwn
@@ -290,14 +306,20 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
         it "names who still uses it, and keeps a lock it was told nothing of" $ do
             let keptBy uses =
-                    (.kept) . unlocks shared (Map.singleton workDir NoLocalWork) uses . Set.fromList
+                    (.kept) . unlocks shared (Map.singleton workDir NoLocalWork) uses . Map.fromList
+                over = (other, [inSessionOf other (finishedEngineer [])])
                 chiefsWith = Map.singleton workDir . Use LockedByChief . goingOnOf
-            keptBy (chiefsWith Another) [other]
+            keptBy (chiefsWith Another) [over]
                 `shouldBe` [(workDir, UsedBy (runId "e2") (Just other))]
-            keptBy (chiefsWith UnreadRun) [other]
+            keptBy (chiefsWith UnreadRun) [over]
                 `shouldBe` [(workDir, UsedBy (runId "u1") Nothing)]
             keptBy (chiefsWith LaunchedOnly) [] `shouldBe` [(workDir, LaunchedThere other)]
-            keptBy Map.empty [other] `shouldBe` [(workDir, LockUnknown "it was not read")]
+            keptBy (chiefsWith ItsOwn) [over] `shouldBe` []
+            keptBy
+                (chiefsWith LaunchedElsewhere)
+                [(other, runsOfOther (Set.singleton LaunchedElsewhere))]
+                `shouldBe` [(workDir, UsedBy (runId "e4") (Just other))]
+            keptBy Map.empty [over] `shouldBe` [(workDir, LockUnknown "it was not read")]
 
     describe "outputLine" $ do
         it "says how the session went, and each worktree that stays locked" $ do
@@ -498,24 +520,20 @@ bind :: Event
 bind = sessionBy (ByInit Nothing)
 
 begunIn :: FilePath -> Event
-begunIn dir =
-    SessionStarted
-        ( Session
-            (Harness "claude-code")
-            Nothing
-            (Just (absolutePath dir))
-            (ByInit Nothing)
-            Nothing
-        )
+begunIn dir = startedUnder "claude-code" Nothing (Just dir)
 
 -- | The session writes its transcript to this file from now on.
 transcribedTo :: FilePath -> Event
-transcribedTo file =
+transcribedTo file = startedUnder "claude-code" (Just file) Nothing
+
+-- | The session as this harness starts it, with this transcript and launch directory.
+startedUnder :: Text -> Maybe FilePath -> Maybe FilePath -> Event
+startedUnder harness transcript dir =
     SessionStarted
         ( Session
-            (Harness "claude-code")
-            (Just (absolutePath file))
-            Nothing
+            (Harness harness)
+            (absolutePath <$> transcript)
+            (absolutePath <$> dir)
             (ByInit Nothing)
             Nothing
         )
@@ -577,6 +595,8 @@ data User
     | UnreadRun
     | -- | Another session, launched there and with no run.
       LaunchedOnly
+    | -- | Another session, launched there, whose run goes on in a place of its own.
+      LaunchedElsewhere
     deriving stock (Bounded, Enum, Eq, Ord, Show)
 
 -- | The runs of this user that go on in the worktree.
@@ -586,3 +606,14 @@ goingOnOf = \case
     Another -> [inSessionOf other (engineer "e2" [bind])]
     UnreadRun -> [Unread (runId "u1")]
     LaunchedOnly -> []
+    LaunchedElsewhere -> []
+
+{- | The runs of the other session these users say was launched there: one that is
+over, unless they say it has none.
+-}
+runsOfOther :: Set User -> [Member]
+runsOfOther users =
+    [inSessionOf other (finishedEngineer []) | LaunchedOnly `Set.notMember` users]
+        <> [ inSessionOf other (engineer "e4" [bind])
+           | LaunchedElsewhere `Set.member` users
+           ]

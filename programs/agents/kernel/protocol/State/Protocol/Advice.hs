@@ -179,6 +179,7 @@ import State.Protocol.Record (
     failedHandback,
     fillWith,
     fixSliceAddUsage,
+    forwardCommand,
     goes,
     goneCommand,
     recordCommand,
@@ -2384,13 +2385,13 @@ deliver tools start = \case
     Ask kind what -> "ASK " <> kindName kind <> " " <> what
     Triage question RulesOrForwards ->
         ruleLine question
-            <> " | state forward "
-            <> qidText question.qid
+            <> " | "
+            <> forwardCommand question.qid
             <> " - "
             <> questionLine question
     Triage question RulesOnly -> ruleLine question <> " - " <> questionLine question
     Triage question ForwardsOnly ->
-        "RUN state forward " <> qidText question.qid <> " - " <> questionLine question
+        "RUN " <> forwardCommand question.qid <> " - " <> questionLine question
     AwaitAnswer question ->
         above
             ("ASK " <> questionLine question <> " - " <> askUserAsText question.qid)

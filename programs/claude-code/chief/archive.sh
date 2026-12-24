@@ -6,6 +6,7 @@
 #   lock     the one `chief start` holds: a session still booting reads as gone
 #   decide   `state chief archive`: the kernel checks the caller and all that is
 #            open, and prints the session as one JSON object
+#   harness  the session runs under this one, as no other's processes are seen
 #   asks     an unfinished run's session asks nothing in its text
 #   idle     every process of the session, read as the last step before each
 #   end      SIGINT, then SIGTERM, which may leave it on the phone's list
@@ -25,16 +26,23 @@ archive() {
   esac
   take_lock
 
-  local run=$1 decided session unfinished refuse_if_live transcript how told
+  local run=$1 decided session harness unfinished refuse_if_live transcript how told status=0
   # A refusal's exit and words are the kernel's. A process git leaves behind
   # must not keep the lock, so the kernel does not get it.
   decided=$(state chief archive "$run" 9>&-) || exit
   check_decided "$decided"
   session=$(jq -r .session <<<"$decided")
+  harness=$(jq -r '.harness // empty' <<<"$decided")
   unfinished=$(jq -r .unfinished <<<"$decided")
   refuse_if_live=$(jq -r '.refuse_if_live // empty' <<<"$decided")
   transcript=$(jq -r '.transcript // empty' <<<"$decided")
 
+  case "$harness" in
+    # A log that names none may still be this one's.
+    claude-code | '') ;;
+    *) refuse "session $session runs under $harness, and chief sees only Claude Code's processes" \
+      "ask the user to end the session by hand" ;;
+  esac
   if [ "$unfinished" = true ]; then
     refuse_asking "$session"
   fi
@@ -43,7 +51,13 @@ archive() {
   if [ "$how" = gone ]; then
     refuse_foreign "$session" "$transcript"
   fi
-  told=$(state chief archive "$run" --ended "$how" --session "$session" 9>&-) || exit
+  told=$(state chief archive "$run" --ended "$how" --session "$session" 9>&-) || status=$?
+  if [ "$status" -ne 0 ]; then
+    [ "$how" != gone ] || exit "$status"
+    # Not the kernel's exit: its refusal says that nothing was done.
+    failed "session $session was ended, but its worktrees were not unlocked" \
+      "settle what state says above, then run the same command again"
+  fi
   # end_process tells why.
   if [ "$how" = terminated ]; then
     told+="; the phone may still list it"
@@ -58,6 +72,8 @@ check_decided() {
       and (.unfinished | type == "boolean")
       and has("refuse_if_live")
       and (.refuse_if_live | . == null or (type == "string" and length > 0))
+      and has("harness")
+      and (.harness | . == null or (type == "string" and length > 0))
       and has("transcript")
       and (.transcript | . == null or (type == "string" and startswith("/")))
   ' <<<"$1" >/dev/null ||

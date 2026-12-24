@@ -90,6 +90,7 @@ import State.Protocol.Record (
     Slot (WhySlot),
     answerCommand,
     commented,
+    forwardCommand,
     goneCommand,
     reopenInit,
     resumeInit,
@@ -104,6 +105,7 @@ import State.Run.Event (
     Child (..),
     Envelope (..),
     Event (SelfResumed, SessionStarted),
+    Harness (..),
     RunFlow (..),
     Session (..),
     SessionId,
@@ -356,8 +358,10 @@ data Refusal
 -- | The session may end, once nobody is at work in it.
 data Pass = Pass
     { session :: SessionId
+    , harness :: Maybe Harness
+    -- ^ As the session's runs last name it: the wrapper knows which it can end.
     , transcript :: Maybe AbsPath
-    -- ^ As the session's runs last name it.
+    -- ^ As they last name it too.
     , unfinished :: Bool
     , working :: [(RunId, AtWork)]
     , releasable :: Set RunId
@@ -376,7 +380,8 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
     pass =
         Pass
             { session = sessionOf scope
-            , transcript = transcriptOf scope
+            , harness = lastSaid (Just . (.harness)) scope
+            , transcript = lastSaid (.transcript) scope
             , unfinished = not (all isOver scope.roots)
             , working = [(root.state.run, one) | root <- scope.roots, one <- atWork root]
             , releasable = foldMap (releases . (.state)) (runsOf scope)
@@ -416,17 +421,18 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
         Just (PrMerged _) -> Nothing
         Just PrClosed -> Nothing
 
-transcriptOf :: Scope -> Maybe AbsPath
-transcriptOf scope =
+-- | What the session's starts say of it, by the last one that says it.
+lastSaid :: (Session -> Maybe a) -> Scope -> Maybe a
+lastSaid saidIn scope =
     listToMaybe . map snd $
         sortOn
             (Down . fst)
-            [ (line.ts, transcript)
+            [ (line.ts, said)
             | lineage <- runsOf scope
             , line <- toList lineage.logged
             , line.session == Just (sessionOf scope)
             , SessionStarted begun <- [line.event]
-            , Just transcript <- [begun.transcript]
+            , Just said <- [saidIn begun]
             ]
 
 {- | The children whose agent this run's lead may record as gone: those on a task,
@@ -546,8 +552,7 @@ settle run session question waits standing = case (waits, standing) of
     reopen =
         reopenInit run (slot WhySlot)
             `commented` ("in " <> its <> ", then")
-    forward = ("state forward " <> qid) `commented` ("in " <> its <> ", then")
-    qid = qidText question.qid
+    forward = forwardCommand question.qid `commented` ("in " <> its <> ", then")
     its = "session " <> sessionText session
     answer =
         answerCommand question.qid
@@ -562,6 +567,7 @@ passJson pass =
     jsonText
         ( object
             [ "session" .= sessionText pass.session
+            , "harness" .= ((\(Harness name) -> name) <$> pass.harness)
             , "transcript" .= (pathText <$> pass.transcript)
             , "unfinished" .= pass.unfinished
             , "refuse_if_live"
@@ -620,7 +626,7 @@ data Lock
 -- | A worktree's lock, and the runs that go on there, whoever leads them.
 data Use = Use {lock :: Lock, goingOn :: [Member]}
 
--- | The launches of other sessions into these worktrees: read whether each has a run yet.
+-- | The launches of other sessions into these worktrees: read the runs each started or bound.
 sharers :: Scope -> [AgentLaunch]
 sharers scope =
     [ launch
@@ -635,7 +641,9 @@ data Unlocks = Unlocks {unlock :: [AbsPath], kept :: [(AbsPath, Kept)]}
 -- | Why a worktree stays locked.
 data Kept
     = KeptUnsafe Unsafe
-    | -- | A run goes on there that the session does not lead, and who does if it is known.
+    | {- | A run goes on that the session does not lead, there or of a session
+      launched there, and who leads it if it is known.
+      -}
       UsedBy RunId (Maybe SessionId)
     | -- | Chief launched another session there, which has no run yet.
       LaunchedThere SessionId
@@ -646,15 +654,16 @@ data Kept
     deriving stock (Eq, Show)
 
 {- | The worktrees to unlock and those that stay locked. One not locked is in
-neither. The set holds the 'sharers' that have a run: 'Use' tells of those.
+neither. The last argument holds the runs of each of the 'sharers', wherever they
+are placed, as a 10x run is in a directory of its own.
 -}
 unlocks ::
     Scope ->
     Map AbsPath LocalWork ->
     Map AbsPath Use ->
-    Set SessionId ->
+    Map SessionId [Member] ->
     Unlocks
-unlocks scope work uses started = Unlocks {unlock, kept}
+unlocks scope work uses theirs = Unlocks {unlock, kept}
   where
     (unlock, kept) =
         partitionEithers
@@ -677,11 +686,17 @@ unlocks scope work uses started = Unlocks {unlock, kept}
         stays why = Just (Right (path, why))
     usersOf path goingOn =
         mapMaybe userOf goingOn
-            <> [ LaunchedThere launch.session
-               | launch <- sharers scope
-               , launch.worktree == path
-               , launch.session `Set.notMember` started
-               ]
+            <> concat
+                [ usersBy launch.session
+                | launch <- sharers scope
+                , launch.worktree == path
+                ]
+    usersBy sharer = case Map.findWithDefault [] sharer theirs of
+        [] -> [LaunchedThere sharer]
+        runs -> mapMaybe userOf (filter goesOn runs)
+    goesOn = \case
+        Unread _ -> True
+        Read lineage -> not (isOver lineage)
     userOf = \case
         Unread run -> Just (UsedBy run Nothing)
         Read lineage -> case leaderOf lineage of
@@ -722,7 +737,7 @@ keptText = \case
     UsedBy run leader ->
         "run "
             <> runIdText run
-            <> " goes on there"
+            <> " goes on"
             <> maybe "" ((", led by session " <>) . sessionText) leader
     LaunchedThere session ->
         "session "
