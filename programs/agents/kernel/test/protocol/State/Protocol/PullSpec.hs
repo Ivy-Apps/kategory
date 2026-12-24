@@ -31,15 +31,9 @@ spec = describe "State.Protocol.Pull" $ do
         it "is held, and says why, while its owner may be at work" $
             [ownedBy (OnHold hold) (pull (UpForMerge approvable)) | hold <- [minBound ..]]
                 `shouldBe` map Held [SomeoneAtWork, RunUnreadable, SessionUnreadable]
-
         it "is approved while a check runs or failed that nobody requires" $
             [ isApproved
-                ( settled
-                    NobodyAtWork
-                    (Approver approver)
-                    repo {required = []}
-                    (pull (UpForMerge approvable {checks = [check "check" outcome]}))
-                )
+                (settledBy repo {required = []} approvable {checks = [check "check" outcome]})
             | outcome <- [Unfinished, Cancelled, Failed]
             ]
                 `shouldBe` [True, True, True]
@@ -51,12 +45,7 @@ spec = describe "State.Protocol.Pull" $ do
             ]
                 `shouldBe` replicate 2 (Red ("ci-ok" :| []))
         it "all count when none is required, until the approval" $ do
-            let bare facts =
-                    settled
-                        NobodyAtWork
-                        (Approver approver)
-                        repo {required = []}
-                        (pull (UpForMerge facts))
+            let bare = settledBy repo {required = []}
                 failed = blocked [check "lint" Failed, check "docs" Cancelled] approvable
             bare failed {opinions = []} `shouldBe` Red ("docs" :| ["lint"])
             bare approvable {opinions = [], checks = [check "lint" Unfinished]}
@@ -208,10 +197,7 @@ spec = describe "State.Protocol.Pull" $ do
                 20
                 "with words since the approval"
                 (any (\s -> s.author == Just approver && s.at >= at 100) green.said)
-            assert
-                ( isApproved
-                    (settled NobodyAtWork (Approver approver) facts (pull (UpForMerge green)))
-                )
+            assert (isApproved (settledBy facts green))
             for_ weakened $ \(gate, weaken) -> do
                 annotate gate
                 let (owner, who, facts', stage) = weaken facts green
@@ -264,21 +250,17 @@ spec = describe "State.Protocol.Pull" $ do
             $ do
                 (facts, green) <- forAll genApprovable
                 later <- forAll (Gen.integral (Range.linear 301 900))
-                let with more =
-                        settled
-                            NobodyAtWork
-                            (Approver approver)
-                            facts
-                            (pull (UpForMerge green {said = more <> green.said}))
+                let with more = settledBy facts green {said = more <> green.said}
                 with [says approver later] === Commented (at later)
                 assert (isApproved (with [says approver later, says agent (later + 1)]))
 
+-- | Where a PR up for merge stands in this repository, with nobody at work on it.
 settledBy :: RepoFacts -> OpenFacts -> PullState
 settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForMerge
 
 genMergeability :: Gen Mergeability
 genMergeability =
-    Gen.element [Mergeable, Conflicted, Barred BehindMain, Barred ByRule]
+    Gen.choice [pure Mergeable, pure Conflicted, Barred <$> Gen.enumBounded]
 
 genChecks :: Gen [Reported]
 genChecks =
@@ -339,7 +321,7 @@ weakened =
     onPull change facts green = (NobodyAtWork, Approver approver, facts, UpForMerge (change green))
 
 open :: OpenFacts -> PullState
-open = stateOf . pull . UpForMerge
+open = settledBy repo
 
 stateOf :: PullFacts -> PullState
 stateOf = ownedBy NobodyAtWork

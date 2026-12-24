@@ -278,7 +278,7 @@ gates named repo pull = case pull.stage of
     ClosedUnmerged -> Settled Closed
     BasedOn _ -> Settled OtherBase
     InDraft -> Settled Draft
-    UpForMerge open -> openGates repo approver open
+    UpForMerge open -> openGates repo.viewer repo.required approver open
   where
     approver = case independentOf repo.viewer named of
         NoApprover _ -> Nothing
@@ -287,24 +287,24 @@ gates named repo pull = case pull.stage of
 {- | An approved PR may be merged exactly when GitHub merges it, so a check it
 does not require holds nothing up. Else, the first gate that does not hold.
 -}
-openGates :: RepoFacts -> Maybe Login -> OpenFacts -> Gated
-openGates repo approver open =
+openGates :: Login -> [Required] -> Maybe Login -> OpenFacts -> Gated
+openGates viewer required approver open =
     case (open.mergeability, countedApproval approver open) of
         (Conflicted, _) -> Settled Conflicting
         (_, Just _) | Just wrote <- lateWords -> Settled (Commented wrote)
         (Mergeable, Just approval) ->
             NeedsOwner (Approvable open.branch approval (wordsSince approval.at))
         (Barred block, Just _) ->
-            firstOf (requiredChecks repo.required open.checks) [] (Blocked block)
+            firstOf (requiredChecks required open.checks) [] (Blocked block)
         (_, Nothing) ->
             firstOf
-                (gating repo.required open.checks)
-                [ ChangesRequested <$> unansweredChanges repo.viewer approver open
+                (gating required open.checks)
+                [ ChangesRequested <$> unansweredChanges viewer approver open
                 , Commented <$> lateWords
                 ]
                 Ready
   where
-    lateWords = unansweredWords repo.viewer approver open
+    lateWords = unansweredWords viewer approver open
     wordsSince at = filter ((>= at) . lastTouched) (wordsOf approver open)
     firstOf checks asked end =
         Settled . fromMaybe end . asum $

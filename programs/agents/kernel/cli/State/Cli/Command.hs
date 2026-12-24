@@ -2321,7 +2321,7 @@ commandInfo steps scope argv =
     mergeFooter =
         [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
-        , "Exit 1: GitHub or git did not answer, or the PR is not merged at that head. The same call again is safe."
+        , "Exit 1: GitHub or git did not answer, or the PR is not merged at that head. Run it once more. If the PR is still not merged, show the user."
         ]
     watchFooter =
         [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"

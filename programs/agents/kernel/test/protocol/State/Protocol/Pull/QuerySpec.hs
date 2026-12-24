@@ -122,17 +122,15 @@ spec = describe "State.Protocol.Pull.Query" $ do
                     (with ["statusCheckRollup" .= rollup [runNode "COMPLETED" (Just "FAILURE") scan]])
                 )
                 `shouldBe` Right (Just [scan])
-        it
-            "maps every merge state GitHub gives an open PR, and refuses one not computed or new"
-            $ do
-                let mergeabilityOf state =
-                        either (const Nothing) (fmap (.mergeability) . openOf) $
-                            stageOf (with ["mergeStateStatus" .= t state])
-                map mergeabilityOf ["CLEAN", "UNSTABLE", "HAS_HOOKS"]
-                    `shouldBe` replicate 3 (Just Mergeable)
-                map mergeabilityOf ["DIRTY", "BEHIND", "BLOCKED"]
-                    `shouldBe` map Just [Conflicted, Barred BehindMain, Barred ByRule]
-                map mergeabilityOf ["UNKNOWN", "NEW"] `shouldBe` [Nothing, Nothing]
+        it "maps every merge state GitHub gives an open PR" $
+            map
+                (fmap mergeabilityOf . stageOf . inMergeState)
+                ["CLEAN", "UNSTABLE", "HAS_HOOKS", "DIRTY", "BEHIND", "BLOCKED"]
+                `shouldBe` map
+                    (Right . Just)
+                    [Mergeable, Mergeable, Mergeable, Conflicted, Barred BehindMain, Barred ByRule]
+        it "refuses an open PR whose merge state is not computed or new" $
+            map (isLeft . stageOf . inMergeState) ["UNKNOWN", "NEW"] `shouldBe` [True, True]
         it "reads a commit nothing ran on as one with no checks" $
             fmap checksOf (stageOf (with ["statusCheckRollup" .= Null]))
                 `shouldBe` Right (Just [])
@@ -294,6 +292,9 @@ opinionsOf = fmap (.opinions) . openOf
 saidOf :: Stage -> Maybe [Said]
 saidOf = fmap (.said) . openOf
 
+mergeabilityOf :: Stage -> Maybe Mergeability
+mergeabilityOf = fmap (.mergeability) . openOf
+
 checksOf :: Stage -> Maybe [Reported]
 checksOf = fmap (.checks) . openOf
 
@@ -343,6 +344,10 @@ someRules =
 
 openPull :: Value
 openPull = with []
+
+-- | An open PR in this @mergeStateStatus@.
+inMergeState :: Text -> Value
+inMergeState state = with ["mergeStateStatus" .= state]
 
 -- | An open, approved PR, with these fields instead.
 with :: [Pair] -> Value

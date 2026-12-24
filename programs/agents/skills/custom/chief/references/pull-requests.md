@@ -22,8 +22,8 @@ and session.
 | `finished` | Archive |
 | `stopped` | show the user. `chief archive` refuses it, and only the user reopens it |
 
-- A PR that waits for its checks, a draft, a closed one and an epic's child PR show no
-  row. An epic's child PRs are its 10x lead's to merge.
+- A PR that waits for its checks, a draft, a closed one and an epic's child PR
+  show no row. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
   agent works on it. Send the news once per head and detail: new words or
   another failed check on the same head are news.
