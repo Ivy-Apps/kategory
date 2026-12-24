@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
-# launch, a revive and two refusals, with a fake Claude Code as the agent.
-# Called with the chief to test; `state`, `state-hook`, claude-sessions,
-# bind-payload, git, tmux and jq on PATH. `chief start round` reads its PR
-# from GitHub, so the kernel's specs cover it, not this.
+# launch, a revive, a round and three refusals, with a fake Claude Code as the
+# agent and a fake gh that knows one pull request. Called with the chief to
+# test; `state`, `state-hook`, claude-sessions, bind-payload, git, tmux and jq
+# on PATH.
 set -euo pipefail
 chief=$1
 
@@ -78,6 +78,30 @@ git -C repo remote add origin git@github.com:some-org/some-app.git
 git -C repo push -q origin main
 main=$(cd repo && pwd -P)
 jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
+
+# Given: a gh that shows one open pull request, by its URL alone: a branch's
+# own lookup finds none, so no other run here holds it.
+pr=https://github.com/some-org/some-app/pull/7
+pr_branch=fix/quotes
+base_sha=$(git -C "$main" rev-parse main)
+mkdir bin
+cat >bin/gh <<GH
+#!$BASH
+case "\$1 \$2 \${3-}" in
+  "api graphql "*)
+    echo '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"$pr_branch","baseRefName":"main","headRepository":{"nameWithOwner":"some-org/some-app"}}}}}'
+    ;;
+  "pr view $pr")
+    echo '{"url":"$pr","baseRefName":"main","baseRefOid":"$base_sha","headRefName":"$pr_branch","isDraft":false,"state":"OPEN"}'
+    ;;
+  *)
+    echo "no pull requests found" >&2
+    exit 1
+    ;;
+esac
+GH
+chmod +x bin/gh
+export PATH=$root/bin:$PATH
 
 # Given: chief's fleet run in a worktree of its own, with a brief and a
 # research note registered, their files gone since.
@@ -180,4 +204,45 @@ STATE_SESSION=22222222-2222-4222-8222-222222222222 chief_starts "${new[@]}" --br
 after=$(everything_made)
 [ "$out$after" = "$before" ] || fail "a caller that is not chief made something: $out $after"
 
+# Given: the pull request's branch in a worktree chief did not make.
+pr_worktree=$main/.claude/worktrees/quotes
+git -C "$main" worktree add -q -b "$pr_branch" "$pr_worktree"
+git -C "$pr_worktree" push -q origin "$pr_branch"
+
+# When: chief starts a round on it.
+round=(round --repo "$main" --pr "$pr" --title "Quotes, again" --brief "$brief" --goal "$goal" --fuel low)
+chief_starts "${round[@]}"
+
+# Then: the session starts in that worktree, now locked, as chief's own launch.
+[ "$code" = 0 ] || fail "chief start round exited $code"
+[[ $out =~ ^'chief: started "Quotes, again", session '([0-9a-f-]{36})", in $pr_worktree"$ ]] || fail "chief start round printed: $out"
+third=${BASH_REMATCH[1]}
+worktree_is "$pr_worktree" "$pr_branch"
+[ "$(<"$STARTED/$third/cwd")" = "$pr_worktree" ] || fail "the round started in $(<"$STARTED/$third/cwd")"
+jq -se --arg session "$third" 'any(.[]; .type == "launched" and any(.data[]; . == $session))' \
+  "$STARTED/$third/chief-log" >/dev/null || fail "the round started before its launch was logged"
+
+# And: its run is new, in a notes dir of its own, on that pull request, with
+# the user's words as its goal.
+eventually "session $third binds a run" test -e "$STARTED/$third/bound"
+round_run=$(run_in <"$STARTED/$third/bound")
+[ "$round_run" != "$run" ] || fail "the round took run $run"
+log=$(state dump "$round_run")
+jq -se --arg session "$third" --arg goal "$goal" \
+  '.[0].session_id == $session and any(.[]; .type == "instructed" and .data.text == $goal)' <<<"$log" >/dev/null ||
+  fail "the round's run is not its own, or lost the goal: $log"
+grep -qF "$pr" <<<"$log" || fail "the round's run is not on $pr: $log"
+round_started=$(jq -s '.[0]' <<<"$log")
+grep -qF "${third:0:8}" <<<"$round_started" || fail "the round's notes dir is not its session's own: $log"
+
+# When: chief starts the same round again.
+before=$(everything_made)
+chief_starts "${round[@]}"
+
+# Then: it is refused and nothing more starts.
+[ "$code" = 2 ] || fail "a second round exited $code"
+after=$(everything_made)
+[ "$out$after" = "$before" ] || fail "a second round made something: $out $after"
+
+tmux -L "chief-${third:0:8}" kill-server
 tmux -L "chief-$run" kill-server
