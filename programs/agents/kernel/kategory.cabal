@@ -184,6 +184,7 @@ library protocol
     State.Protocol.Attempt
     State.Protocol.Binding
     State.Protocol.Caller
+    State.Protocol.ChiefMerge
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
@@ -727,6 +728,7 @@ library cli-testlib
     CliSpecs
     Doubles.Ctx
     Doubles.Git
+    Doubles.GitHubPulls
     State.Cli.Shell.World
     State.Cli.SimilarGaps
 
@@ -734,7 +736,6 @@ library cli-testlib
     Doubles.Gh
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
-    Doubles.GitHubPulls
     Doubles.Listener
     Doubles.Sessions
     Effects.CtxFolderSpec
@@ -758,7 +759,9 @@ library cli-testlib
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ChiefMergeSpec
     State.Cli.Shell.ChiefSpec
+    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.ContextSpec
     State.Cli.Shell.FeedbackSpec
@@ -956,6 +959,7 @@ test-suite state-e2e
     Effects.SessionsSpec
     Effects.TempRepo
     SpecHook
+    State.E2E.ChiefSpec
     State.E2E.ChildRunsSpec
     State.E2E.Drive
     State.E2E.FlowSpec
@@ -991,6 +995,7 @@ test-suite state-e2e
     , kategory:log
     , kategory:log-testlib
     , kategory:protocol
+    , kategory:protocol-testlib
     , kategory:review
     , kategory:review-testlib
     , kategory:run
@@ -1004,4 +1009,5 @@ test-suite state-e2e
     , temporary
     , text
     , time
+    , unix
     , zlib

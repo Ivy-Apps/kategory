@@ -1,14 +1,19 @@
 -- | A fake clock: it stands still until a sleep moves it on by exactly the duration.
 module Doubles.Clock (runClockFake) where
 
-import Data.Time (UTCTime, addUTCTime)
+import Data.Time (UTCTime, addUTCTime, diffUTCTime)
 import Effectful (Eff)
-import Effectful.Dispatch.Dynamic (reinterpret)
+import Effectful.Dispatch.Dynamic (localSeqUnlift, reinterpret)
 import Effectful.State.Static.Local (get, modify, runState)
 import Effects.Clock (Clock (..))
 
 -- | Starts at the given instant; the run returns the instant it ends at.
 runClockFake :: UTCTime -> Eff (Clock : es) a -> Eff es (a, UTCTime)
-runClockFake start = reinterpret (runState start) $ \_ -> \case
+runClockFake start = reinterpret (runState start) $ \env -> \case
     Now -> get
     Sleep d -> modify (addUTCTime (max 0 d))
+    Within limit act -> do
+        started <- get
+        given <- localSeqUnlift env (\unlift -> unlift act)
+        ended <- get
+        pure (if diffUTCTime ended started > limit then Nothing else Just given)

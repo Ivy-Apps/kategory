@@ -51,6 +51,7 @@ import Data.Text.Encoding (
  )
 import Data.Text.IO qualified as TextIO
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
+import Data.Traversable (for)
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (
     Error,
@@ -209,7 +210,11 @@ import State.Cli.Query (boundsAt)
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Snapshot (Digest, Printed (..))
-import State.Cli.Render.Snapshot qualified as SnapshotText (printed)
+import State.Cli.Render.Snapshot qualified as SnapshotText (
+    printed,
+    stateDetail,
+    stateName,
+ )
 import State.Cli.Render.Waiting qualified as WaitingReport (rows)
 import State.Cli.Rest (ApiPath (..), ListResult (..))
 import State.Cli.Resume (Missing (..), missingFix, missingOf)
@@ -301,6 +306,8 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
+import State.Protocol.ChiefMerge (Judged (..), Mergeable (..))
+import State.Protocol.ChiefMerge qualified as ChiefMerge
 import State.Protocol.Handback (
     Handback (..),
     Refusal (..),
@@ -373,7 +380,13 @@ import State.Protocol.Hook (
     wants,
  )
 import State.Protocol.Hook qualified as Hook
-import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..))
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    Member (..),
+    PrClaim (..),
+    prKey,
+ )
 import State.Protocol.Pull (
     Approver,
     Gated (..),
@@ -382,6 +395,7 @@ import State.Protocol.Pull (
     parseApprover,
     settle,
  )
+import State.Protocol.Pull qualified as Pull (Said (..))
 import State.Protocol.Pull.Query (PullsQuery (..), parsePulls)
 import State.Protocol.Pull.Reads (Kept, nothingKept)
 import State.Protocol.Pull.Reads qualified as Reads
@@ -2830,6 +2844,7 @@ execute steps = \case
     AwaitResumes -> awaitResumes steps
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    Chief (MergeChief url judged) -> saying $ chiefMerge url judged
     -- Its exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
     Chief (WatchChief seen) ->
         Right . either (Unwatched . watchError . failureText "chief") id
@@ -4285,9 +4300,7 @@ agentsNamed :: NonEmpty Relay.AtWork -> Text
 agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 
 {- | @state chief launched@: the launch logged to the run this session leads
-as chief, found in the store and not by the directory. Whether it still leads
-that run is decided again under the run's lock, as another session may have
-taken it over since. Chief launches another session, never its own. A session
+as chief, found in the store and not by the directory. Chief launches another session, never its own. A session
 is launched once: the same launch again logs nothing, other facts for its
 session are refused.
 -}
@@ -4295,29 +4308,251 @@ chiefLaunched ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
     AgentLaunch -> Eff es (Either Failure Text)
 chiefLaunched launch =
-    chiefRunHere >>= either (pure . Left) (onLog launched)
+    onChiefLog launched
   where
-    launched stamp run =
-        case leads stamp.session run of
-            Left failure -> ([], Left failure)
-            Right _ | stamp.session == Just launch.session -> ([], Left (launchedItself launch))
-            Right chief -> case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
+    launched stamp run chief
+        | stamp.session == Just launch.session = ([], Left (launchedItself launch))
+        | otherwise =
+            case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
                 Just known
                     | known == launch -> ([], Right (saidIn chief))
                     | otherwise -> ([], Left (launchedOtherwise chief launch.session))
-                Nothing -> case commit stamp run [(Cli, Launched launch)] of
-                    Left refusal -> ([], Left (explainIn run.g run.state refusal))
-                    Right (written, _) -> (map (.envelope) written, Right (saidIn chief))
-    leads session run =
-        Bifunctor.first
-            notChief
-            (Caller.chiefRun session [Caller.replayed run.state run.logged])
+                Nothing -> saidIn chief <$$ loggedOnRun stamp run (Launched launch)
     saidIn chief =
         "launch of session "
             <> sessionText launch.session
             <> " is in run "
             <> runIdText chief
             <> "\n"
+    text <$$ (written, result) = (written, text <$ result)
+
+{- | On the log of the run this session leads as chief, found without the lock
+and decided again under it.
+-}
+onChiefLog ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    (Stamp -> Loaded -> RunId -> ([Envelope], Either Failure a)) ->
+    Eff es (Either Failure a)
+onChiefLog act = chiefRunHere >>= either (pure . Left) (onLog leading)
+  where
+    leading stamp run =
+        either
+            (([],) . Left . notChief)
+            (act stamp run)
+            (Caller.chiefRun stamp.session [Caller.replayed run.state run.logged])
+
+-- | The event for the run's log, or why the run refuses it.
+loggedOnRun :: Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
+loggedOnRun stamp run event = case commit stamp run [(Cli, event)] of
+    Left refusal -> ([], Left (explainIn run.g run.state refusal))
+    Right (written, _) -> (map (.envelope) written, Right ())
+
+{- | @state chief merge@: merge the PR at the head this call read, if it reads
+as approved then ('ChiefMerge.verdict'). A change since the approval is
+written to a file first, for chief to judge.
+-}
+chiefMerge ::
+    (Shell es) => Artifact.Url -> Maybe Judged -> Eff es (Either Failure Text)
+chiefMerge url judged = runErrorNoCallStack $ do
+    runs <- orStop =<< foldedRuns Nothing
+    held <-
+        maybe
+            (throwError notHandedOver)
+            pure
+            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs runs.members))
+    case (snd held).claim of
+        PrMerged ->
+            (("merged " <> Artifact.urlText url <> ", as a run logged\n") <>)
+                <$> snapshotAfter runs
+        PrReady -> mergeReady runs held
+        PrWorking -> throwError notHandedOver
+        PrSetAside -> throwError notHandedOver
+  where
+    notHandedOver = mergeRefused url "no run holds it handed over"
+    mergeReady runs held = do
+        now' <- readPull runs held
+        case ChiefMerge.verdict judged (foundIn now') of
+            ChiefMerge.Refuse why -> throwError (mergeRefused url (mergeRefusedText why))
+            ChiefMerge.AlreadyMerged head' -> (mergedLine head' <>) <$> snapshotAfter runs
+            ChiefMerge.MayMerge mergeable -> do
+                changeJudged runs now'.mainHeads mergeable
+                gh <- Gh.prMerge (snd held).url mergeable.head
+                after' <- readPull runs held
+                case ChiefMerge.landed mergeable.head (foundIn after') of
+                    ChiefMerge.Landed ->
+                        ((wordsText mergeable.words <> mergedLine mergeable.head) <>)
+                            <$> snapshotAfter runs
+                    ChiefMerge.LandedOther other ->
+                        throwError
+                            (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
+                    ChiefMerge.NotLanded ->
+                        throwError (mergeFailed url ("it is not merged. gh said: " <> gh))
+    readPull runs held =
+        readPulls runs.members nothingKept [held]
+            >>= either
+                (throwError . mergeFailed url . ("GitHub did not tell where it stands: " <>))
+                pure
+    foundIn pulls = maybe NotFound (.found) (listToMaybe pulls.pulls)
+    mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
+    changeJudged runs mains mergeable =
+        changeSince url runs.members mains mergeable
+            >>= either
+                (throwError . mergeFailed url . ("its change could not be read: " <>))
+                pure
+            >>= traverse_
+                ( \change ->
+                    orStop
+                        =<< maybe (askJudged url mergeable change) (noteJudged url mergeable) judged
+                )
+
+orStop :: (Error Failure :> es) => Either Failure a -> Eff es a
+orStop = either throwError pure
+
+{- | The snapshot now, as a watch reads it. The merge is done, so whatever keeps
+it from being read is no failure.
+-}
+snapshotAfter :: (Shell es) => Runs -> Eff es Text
+snapshotAfter runs =
+    Clock.within 60 (outageAware (refusalAware again)) <&> \case
+        Just (Right (Right (got, _))) -> got.text
+        _ -> "snapshot: none, it could not be read: run state chief watch\n"
+  where
+    again = foldedRuns (Just runs) >>= traverse (`readSnapshot` nothingKept)
+
+-- | What changed since the approval beyond main taken in, whole and per file.
+data Change = Change {patch :: Text, stat :: Text}
+
+{- | Nothing: no change. Or why it cannot be told. It is read in a worktree of
+the repository that still stands, wherever this is called.
+-}
+changeSince ::
+    (Git :> es, RoFileSystem :> es) =>
+    Artifact.Url ->
+    [Member] ->
+    [(Repo, Artifact.Sha)] ->
+    Mergeable ->
+    Eff es (Either Text (Maybe Change))
+changeSince url members mains mergeable
+    | mergeable.approved == mergeable.head = pure (Right Nothing)
+    | otherwise = case (prAddress url, mains) of
+        (Just pr, [(_, main')]) ->
+            standing pr.repo (ChiefMerge.worktreesOf pr.repo members) >>= \case
+                Nothing ->
+                    pure (Left ("no worktree of " <> Artifact.repoText pr.repo <> " stands here"))
+                Just top -> FileSystem.inDirectory top (runErrorNoCallStack (readIn main'))
+        _ -> pure (Left "its default branch's head is unknown")
+  where
+    standing _ [] = pure Nothing
+    standing repo (path : more) = do
+        let top = absPathText path
+        there <- FileSystem.exists top
+        origin <-
+            if there then FileSystem.inDirectory top originRepoHere else pure Nothing
+        if fmap Artifact.repoKey origin == Just (Artifact.repoKey repo)
+            then pure (Just top)
+            else standing repo more
+    readIn main' = do
+        for_ [mergeable.approved, mergeable.head, main'] $ \sha ->
+            git (Git.fetchCommit sha Git.ShaOnOrigin)
+        merged <-
+            git (Git.mergeTree (Git.Reapply mergeable.approved mergeable.head main'))
+        headTree <- git (Git.treeOf mergeable.head)
+        for (ChiefMerge.changedFrom merged headTree) $ \tree ->
+            Change
+                <$> git (Git.treeDiff Git.Patch tree mergeable.head)
+                <*> git (Git.treeDiff Git.Stat tree mergeable.head)
+    git call = call >>= either throwError pure
+
+-- | The change in a file of chief's notes dir, and the call that merges once it is judged.
+askJudged ::
+    (Shell es) => Artifact.Url -> Mergeable -> Change -> Eff es (Either Failure ())
+askJudged url mergeable change =
+    onChiefLog (\_ run _ -> ([], Right run.state.start.notes))
+        >>= traverseEither written
+  where
+    written notes = do
+        let file = notes </> foldMap (`ChiefMerge.changeFile` mergeable) (prAddress url)
+        FileSystem.createDirectory notes
+        -- Atomic: its temp file, which only the owner can read, becomes this one.
+        FileSystem.writeTextAtomic file change.patch
+        pure . Left $
+            Showing
+                { exit = BadInput
+                , what = Artifact.urlText url
+                , why = "its head changed since the approval, so nothing was merged"
+                , shown =
+                    Text.unlines
+                        [ "change: " <> Text.pack file
+                        , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+                        ]
+                        <> change.stat
+                        <> wordsText mergeable.words
+                , fixes =
+                    pure
+                        ( Text.unwords
+                            [ "state chief merge"
+                            , Artifact.urlText url
+                            , "--judged"
+                            , Artifact.shaText mergeable.head
+                            , Record.slot Record.WhySlot
+                            ]
+                            `commented` "once you read the whole change"
+                        )
+                }
+    traverseEither = either (pure . Left)
+
+-- | That chief judged the change, on its run's log: once, however often it is said.
+noteJudged ::
+    (Shell es) => Artifact.Url -> Mergeable -> Judged -> Eff es (Either Failure ())
+noteJudged url mergeable judged = onChiefLog $ \stamp run _ ->
+    if note `elem` [(topic, text) | Noted topic text _ _ <- keptEvents run]
+        then ([], Right ())
+        else loggedOnRun stamp run (uncurry Noted note mempty Useful)
+  where
+    note = ("chief-merge", ChiefMerge.judgedNote url mergeable judged.why)
+
+-- | What the approver wrote at the approval or later, each line quoted.
+wordsText :: [Pull.Said] -> Text
+wordsText = foldMap $ \said ->
+    "the approver wrote at "
+        <> tshow (fromMaybe said.at said.edited)
+        <> ":\n"
+        <> Text.unlines (map ("> " <>) (concatMap Text.lines said.texts))
+
+mergeRefusedText :: ChiefMerge.Refused -> Text
+mergeRefusedText = \case
+    ChiefMerge.NotShown -> "GitHub does not show it to this account"
+    ChiefMerge.NotApproved state ->
+        "it is "
+            <> SnapshotText.stateName state
+            <> foldMap (": " <>) (SnapshotText.stateDetail state)
+            <> ", not approved"
+    ChiefMerge.JudgedOther head' ->
+        "its head is " <> Artifact.shaText head' <> " now, not the one judged"
+
+-- | Nothing was merged, and the same call again would say the same.
+mergeRefused :: Artifact.Url -> Text -> Failure
+mergeRefused url why =
+    Failure
+        BadInput
+        (Artifact.urlText url)
+        (why <> ", so nothing was merged")
+        ( pure
+            ("state chief watch" `commented` "it prints a PR that can be merged as approved")
+        )
+
+-- | Nobody can tell that the PR is merged at the head asked for.
+mergeFailed :: Artifact.Url -> Text -> Failure
+mergeFailed url why =
+    Failure
+        Outage
+        (Artifact.urlText url)
+        why
+        ( pure
+            ( ("state chief merge " <> Artifact.urlText url)
+                `commented` "safe to run again: it reads where the PR stands first"
+            )
+        )
 
 {- | @state chief watch@: read the logs and GitHub until they give another
 snapshot than the one of this digest, and print it ('Snapshot.watchStep').
