@@ -77,7 +77,7 @@ written. Each question takes one answer.
 resolve ::
     [Member] -> NonEmpty (Typed, Reply) -> Either Failure (NonEmpty Relay)
 resolve members answers = do
-    relays <- traverse relayOf (NonEmpty.zip befores answers)
+    relays <- traverse relayOf (NonEmpty.zip typedBefore answers)
     for_ (doubled (map (.question.qid) (toList relays))) $ \qid ->
         Left
             ( refused
@@ -88,7 +88,7 @@ resolve members answers = do
     pure relays
   where
     -- The question of the answer typed before each, whose words this one may be.
-    befores = Nothing NonEmpty.<| fmap (Just . fst) answers
+    typedBefore = Nothing NonEmpty.<| fmap (Just . fst) answers
     asked = concat [Waiting.askable root | Read root <- members]
     relayOf (before, (to, reply)) = do
         relay <- first (orPartOf before) $ case to of

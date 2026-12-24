@@ -165,7 +165,8 @@ splitAnswers :: Text -> Either SplitFault (NonEmpty TypedAnswer)
 splitAnswers raw =
     maybe
         (Left (NoQuestion raw))
-        (\texts -> traverse (uncurry answerAfter) (NonEmpty.zip (befores texts) texts))
+        ( \texts -> traverse (uncurry answerAfter) (NonEmpty.zip (typedBefore texts) texts)
+        )
         (NonEmpty.nonEmpty answers)
   where
     answers =
@@ -175,7 +176,7 @@ splitAnswers raw =
                 (\_ piece -> isNothing (leadingQuestion piece))
                 (Text.splitOn "," raw)
             )
-    befores texts = Nothing NonEmpty.<| fmap leadingQuestion texts
+    typedBefore texts = Nothing NonEmpty.<| fmap leadingQuestion texts
 
 -- | One answer, never split: the question its first word names, then its words.
 wholeAnswer :: Text -> Either SplitFault TypedAnswer
