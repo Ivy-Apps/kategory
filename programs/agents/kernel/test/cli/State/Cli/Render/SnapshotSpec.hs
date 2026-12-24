@@ -43,15 +43,15 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                         [ finishedRun "r1"
                         , OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped
                         ]
-                    , pulls = [pullRow Ready, pullRow MainRed]
+                    , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
                     , redMains = [Repo "acme" "api"]
                     , notFound = 3
                     }
             )
             `shouldBe` [ "approver\tnone\tis the agents' own account\n"
+                       , "blocked\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\ta rule of the repository\n"
                        , "finished\tr1\tengineer\tacme/api\ta\n"
                        , "main_red\tacme/api\n"
-                       , "main_red\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
                        , "not_found\n"
                        , "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?\n"
                        , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
@@ -73,7 +73,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
             `shouldBe` "snapshot\tnone\n"
 
     it
-        "names each state, and in its detail the checks, the hold, the time or the commit approved and when words last came"
+        "names each state, and in its detail the checks, the block, the hold, the time or the commit approved and when words last came"
         $ [ (stateName state, stateDetail state)
           | state <- shownStates <> [Closed, OtherBase, Draft, ChecksRunning]
           ]
@@ -84,8 +84,8 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                        , ("commented", Just "2026-01-02T00:00:02.000Z")
                        , ("check_missing", Just "ci-ok")
                        , ("ready", Nothing)
-                       , ("no_required_check", Nothing)
-                       , ("main_red", Nothing)
+                       , ("blocked", Just "behind main")
+                       , ("blocked", Just "a rule of the repository")
                        , ("held", Just "someone is at work")
                        , ("held", Just "a run cannot be read")
                        , ("held", Just "a session cannot be read")
@@ -107,6 +107,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
             , "parked"
             , "finished"
             , "stopped"
+            , "main_red"
             ]
                 <> map stateName shownStates
         , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
@@ -168,9 +169,8 @@ shownStates =
     , Commented (at 2)
     , CheckMissing ("ci-ok" :| [])
     , Ready
-    , NoRequiredCheck
-    , MainRed
     ]
+        <> map Blocked [minBound ..]
         <> map Held [minBound ..]
         <> [ Approved (Approval approvedSha (at 0)) words'
            | words' <- [[], [says approver 3, says approver 1]]

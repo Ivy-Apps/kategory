@@ -1,6 +1,7 @@
 {- | Where a pull request stands, from facts GitHub gave: the one function
 @chief watch@ prints and @chief merge@ obeys. Only 'Approved' may be merged.
-Whatever is unknown falls short of it.
+Whatever is unknown falls short of it, but for one gap: words in a review
+GitHub cut from its reply are not seen ("State.Protocol.Pull.Query").
 -}
 module State.Protocol.Pull (
     -- * The facts
@@ -11,6 +12,7 @@ module State.Protocol.Pull (
     Stage (..),
     OpenFacts (..),
     Mergeability (..),
+    Block (..),
     Opinion (..),
     Verdict (..),
     Said (..),
@@ -48,7 +50,7 @@ import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -97,18 +99,22 @@ data OpenFacts = OpenFacts
     , said :: [Said]
     , saidSince :: Maybe UTCTime
     -- ^ GitHub left out comments last touched up to this time. Nothing: it gave them all.
-    , cutReviews :: [Maybe Login]
-    {- ^ Who wrote each review it did not give whole, so whose words may be new
-    unseen. Nothing: it does not say whose.
-    -}
     , pushes :: [(Login, UTCTime)]
     -- ^ Who pushed the head, and when a check suite first saw it.
     , baseChanged :: Maybe UTCTime
     }
     deriving stock (Eq, Show)
 
-data Mergeability = Mergeable | Conflicted
+-- | GitHub's own word on whether it merges the PR.
+data Mergeability = Mergeable | Conflicted | Barred Block
     deriving stock (Eq, Show)
+
+-- | Why GitHub refuses a merge that has no conflict.
+data Block
+    = BehindMain
+    | -- | A rule of the repository, as a required check or review. GitHub does not say which.
+      ByRule
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data Opinion = Opinion
     { author :: Maybe Login
@@ -154,20 +160,21 @@ data Outcome = Passed | Unfinished | Cancelled | Failed
 data Check = Missing | Outcome Outcome
     deriving stock (Eq, Show)
 
-{- | The checks that decide: each required one, with the worst outcome of all
-that match it, or with none required every reported one.
--}
+-- | The checks that decide: the required ones, or with none required every reported one.
 gating :: [Required] -> [Reported] -> [(Text, Check)]
 gating required reported = case required of
-    [] -> [(name, Outcome outcome) | ((name, _), outcome) <- latest]
-    _ -> [(check.name, worst (matching check)) | check <- required]
+    [] -> [(name, Outcome outcome) | ((name, _), outcome) <- latestOf reported]
+    _ -> requiredChecks required reported
+
+-- | Each required check, with the worst outcome of all that match it.
+requiredChecks :: [Required] -> [Reported] -> [(Text, Check)]
+requiredChecks required reported =
+    [(check.name, worst (matching check)) | check <- required]
   where
-    latest = Map.toList (latestOutcome <$> Map.fromListWith (<>) (map keyed reported))
-    keyed run = ((run.name, run.source), NonEmpty.singleton run)
     worst = maybe Missing (Outcome . maximum) . NonEmpty.nonEmpty
     matching check =
         [ outcome
-        | ((name, source), outcome) <- latest
+        | ((name, source), outcome) <- latestOf reported
         , name == check.name
         , from check.app source
         ]
@@ -175,6 +182,13 @@ gating required reported = case required of
         (Nothing, _) -> True
         (Just _, CheckRun app _ _) -> app == wanted
         (Just _, CommitStatus) -> False
+
+-- | What each check says now, by its name and source.
+latestOf :: [Reported] -> [((Text, Source), Outcome)]
+latestOf reported =
+    Map.toList (latestOutcome <$> Map.fromListWith (<>) (map keyed reported))
+  where
+    keyed run = ((run.name, run.source), NonEmpty.singleton run)
 
 {- | What the runs of one check say: the newest start, as @gh pr checks@ picks
 it, the worst of equals, but unfinished while any of them is.
@@ -238,8 +252,8 @@ data PullState
     | ChecksRunning
     | CheckMissing (NonEmpty Text)
     | Ready
-    | NoRequiredCheck
-    | MainRed
+    | -- | Approved, and GitHub refuses the merge for a reason no required check tells.
+      Blocked Block
     | Held Hold
     | -- | With what the approver wrote at the approval or later.
       Approved Approval [Said]
@@ -258,51 +272,53 @@ data Gated = Settled PullState | NeedsOwner Approvable
 data Approvable = Approvable {branch :: Branch, approval :: Approval, words :: [Said]}
     deriving stock (Eq, Show)
 
--- | Each gate in order: the first that does not hold is the state.
+-- | How far a PR is. Only one up for merge has gates to pass.
 gates :: Approver -> RepoFacts -> PullFacts -> Gated
 gates named repo pull = case pull.stage of
     MergedAt at -> Settled (Merged at)
     ClosedUnmerged -> Settled Closed
     BasedOn _ -> Settled OtherBase
     InDraft -> Settled Draft
-    UpForMerge open ->
-        maybe (approvalGates repo approver open) Settled $
-            asum
-                [ Conflicting <$ guard (open.mergeability == Conflicted)
-                , Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])
-                , ChangesRequested <$> unansweredChanges repo.viewer approver open
-                , Commented <$> unansweredWords repo.viewer approver open
-                , ChecksRunning <$ guard (running open)
-                , CheckMissing <$> namesOf (== Missing)
-                ]
-      where
-        checks = gating repo.required open.checks
-        namesOf bad = NonEmpty.nonEmpty (nub [name | (name, check) <- checks, bad check])
-        -- A required check may only report once others end, so a missing one waits for them.
-        running facts =
-            Outcome Unfinished `elem` map snd checks
-                || Missing `elem` map snd checks
-                    && Unfinished `elem` map (.outcome) facts.checks
+    UpForMerge open -> openGates repo.viewer repo.required approver open
   where
     approver = case independentOf repo.viewer named of
         NoApprover _ -> Nothing
         Approver login -> Just login
 
-approvalGates :: RepoFacts -> Maybe Login -> OpenFacts -> Gated
-approvalGates repo approver open = case countedApproval approver open of
-    Nothing -> Settled Ready
-    Just approval
-        | null repo.required -> Settled NoRequiredCheck
-        | mainRed repo -> Settled MainRed
-        | otherwise ->
-            NeedsOwner
-                ( Approvable
-                    open.branch
-                    approval
-                    (filter (since approval.at) (wordsOf approver open))
-                )
+{- | An approved PR may be merged exactly when GitHub merges it, so a check it
+does not require holds nothing up. Else, the first gate that does not hold.
+-}
+openGates :: Login -> [Required] -> Maybe Login -> OpenFacts -> Gated
+openGates viewer required approver open =
+    case (open.mergeability, countedApproval approver open) of
+        (Conflicted, _) -> Settled Conflicting
+        (_, Just _) | Just wrote <- lateWords -> Settled (Commented wrote)
+        (Mergeable, Just approval) ->
+            NeedsOwner (Approvable open.branch approval (wordsSince approval.at))
+        (Barred block, Just _) ->
+            firstOf (requiredChecks required open.checks) [] (Blocked block)
+        (_, Nothing) ->
+            firstOf
+                (gating required open.checks)
+                [ ChangesRequested <$> unansweredChanges viewer approver open
+                , Commented <$> lateWords
+                ]
+                Ready
   where
-    since at words' = lastTouched words' >= at
+    lateWords = unansweredWords viewer approver open
+    wordsSince at = filter ((>= at) . lastTouched) (wordsOf approver open)
+    firstOf checks asked end =
+        Settled . fromMaybe end . asum $
+            [Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])]
+                <> asked
+                <> [ChecksRunning <$ guard running, CheckMissing <$> namesOf (== Missing)]
+      where
+        namesOf bad = NonEmpty.nonEmpty (nub [name | (name, check) <- checks, bad check])
+        -- A required check may only report once others end, so a missing one waits for them.
+        running =
+            Outcome Unfinished `elem` map snd checks
+                || Missing `elem` map snd checks
+                    && Unfinished `elem` map (.outcome) open.checks
 
 -- | The approver's approval, unless it names no commit or the base changed since.
 countedApproval :: Maybe Login -> OpenFacts -> Maybe Approval
@@ -320,19 +336,15 @@ unansweredChanges viewer approver open = do
     pure (maximum (wanted :| map lastTouched (wordsOf approver open)))
 
 {- | When the approver last wrote, while those words wait for an answer. An
-approval settles the words before it, and needs every word after it to be
-known: else, up to when some are not. A review GitHub cut has no time of its
-own, so then it is the approver's last known.
+approval settles the words before it and its own: it was given with them. It
+needs every comment after it to be known: else, up to when some are not.
 -}
 unansweredWords :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
 unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approver open of
     Nothing -> waiting
     Just approved ->
-        mfilter (>= approved) waiting
-            <|> mfilter (>= approved) open.saidSince
-            <|> maximum (approved :| foldMap pure newest) <$ guard someCut
+        mfilter (> approved) waiting <|> mfilter (> approved) open.saidSince
   where
-    someCut = any (maybe True ((== approver) . Just)) open.cutReviews
     waiting = mfilter (unanswered viewer open) newest
     newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))
 

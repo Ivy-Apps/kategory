@@ -118,8 +118,7 @@ standing = \case
     ChecksRunning -> Lacking
     CheckMissing _ -> Lacking
     Ready -> Lacking
-    NoRequiredCheck -> Lacking
-    MainRed -> Lacking
+    Blocked _ -> Lacking
     Held _ -> Lacking
 
 -- | How to go on with a PR that may be merged, by what changed since its approval.
@@ -194,16 +193,22 @@ judgedNote pr commits why =
         , nonBlankText why
         ]
 
-data Landed = Landed | LandedOther Sha | NotLanded
+data Landed
+    = Landed
+    | LandedOther Sha
+    | -- | It stands so now, approved no more: the same call would be refused.
+      NotLanded PullState
+    | -- | Nothing read tells why: it is approved still, or no longer shown.
+      Unexplained
     deriving stock (Eq, Show)
 
 -- | What a read after the merge of this head tells: gh's own word proves nothing.
 landed :: Sha -> Found -> Landed
 landed head' = \case
-    NotFound -> NotLanded
+    NotFound -> Unexplained
     Found now state -> case standing state of
         Done
             | now == head' -> Landed
             | otherwise -> LandedOther now
-        Passing _ _ -> NotLanded
-        Lacking -> NotLanded
+        Passing _ _ -> Unexplained
+        Lacking -> NotLanded state

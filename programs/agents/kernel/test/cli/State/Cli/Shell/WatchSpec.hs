@@ -24,6 +24,7 @@ import State.Protocol.PullGen (
     approval,
     approver,
     at,
+    blocked,
     check,
     headSha,
     mainSha,
@@ -112,7 +113,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         for_
             [ ("a merge", "merged", onPull (MergedAt (addUTCTime (366 * 86400) (at 0))))
             , ("a conflict", "conflicting", onOpen (\o -> o {mergeability = Conflicted}))
-            , ("a red check", "red", onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
+            , ("a red check", "red", onOpen (blocked [check "ci-ok" Failed]))
+            , ("a rule", "blocked", onOpen (\o -> o {mergeability = Barred ByRule}))
             , ("a push", "approved", onHead mainSha)
             ,
                 ( "an approval, without words, of the head pushed since the last"
@@ -176,7 +178,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
                 kinds watched.out `shouldBe` ["approved", "snapshot"]
 
-        it "prints a red default branch" $ \world -> do
+        it "prints a red default branch, which holds back no approved PR" $ \world -> do
             _ <- handedOver world
             seen <- digestNow world
             plan
@@ -184,8 +186,10 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 [(90, \hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})]
 
             watched <- state world ["chief", "watch", seen]
+            whole <- state world ["chief", "watch"]
 
-            kinds watched.out `shouldBe` ["main_red", "main_red", "snapshot"]
+            map (kinds . (.out)) [watched, whole]
+                `shouldBe` [["main_red", "snapshot"], ["approved", "main_red", "snapshot"]]
 
         it "prints a new line alone, and the next watch one that this did not confirm" $ \world -> do
             _ <- handedOver world

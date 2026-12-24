@@ -1,7 +1,7 @@
 {- | GitHub as it stands over time, on the fake clock: one repository and its
 PRs, read by the queries of "State.Protocol.Pull.Query" and
-"State.Protocol.Pull.OpenPrs", and changed by a merge or by what a test plans. Every list is whole: 'saidSince' and 'cutReviews' are not
-played.
+"State.Protocol.Pull.OpenPrs", and changed by a merge or by what a test plans.
+Every list is whole: 'saidSince' is not played.
 -}
 module Doubles.GitHubPulls (
     GitHub (..),
@@ -105,7 +105,8 @@ merged :: UTCTime -> Maybe PrAddress -> Sha -> GitHub -> (Text, GitHub)
 merged at address headSha hub = case address of
     Just pr
         | repoKey pr.repo == repoKey hub.repo
-        , Just pull@PullFacts {stage = UpForMerge _} <- Map.lookup pr.number hub.pulls ->
+        , Just pull@PullFacts {stage = UpForMerge OpenFacts {mergeability = Mergeable}} <-
+            Map.lookup pr.number hub.pulls ->
             if pull.head == headSha
                 then
                     ( "gh pr merge said nothing: ExitSuccess"
@@ -203,21 +204,27 @@ pullJson pull =
                 , mainBase
                 , "isDraft" .= False
                 , "headRefName" .= branchText open.branch
-                , "mergeable" .= case open.mergeability of
-                    Mergeable -> "MERGEABLE" :: Text
-                    Conflicted -> "CONFLICTING"
+                , "mergeStateStatus" .= mergeState open
                 , "statusCheckRollup" .= rollup (map checkJson open.checks)
                 , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
                 , "comments" .= page (map commentNode open.said)
                 , basesChanged (toList open.baseChanged)
                 , suites [(Just who, at) | (who, at) <- open.pushes]
+                , -- As GitHub, each opinion is in the list of reviews too.
+                  reviews
+                    [reviewNode opinion.author opinion.at "" [] | opinion <- open.opinions]
                 ]
-                    -- As GitHub, each opinion is in the list of reviews too.
-                    <> reviews
-                        [reviewNode opinion.author opinion.at "" page [] | opinion <- open.opinions]
   where
     stateIs name = "state" .= (name :: Text)
     mainBase = "baseRefName" .= ("main" :: Text)
+    mergeState :: OpenFacts -> Text
+    mergeState open = case open.mergeability of
+        Mergeable
+            | all ((== Passed) . (.outcome)) open.checks -> "CLEAN"
+            | otherwise -> "UNSTABLE"
+        Conflicted -> "DIRTY"
+        Barred BehindMain -> "BEHIND"
+        Barred ByRule -> "BLOCKED"
     opinionJson opinion =
         opinionNode
             ( case opinion.verdict of

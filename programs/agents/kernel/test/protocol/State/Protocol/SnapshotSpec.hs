@@ -28,6 +28,7 @@ import State.Protocol.LineageGen (
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
+    Block (..),
     Hold (..),
     PullState (..),
     WhyNoApprover (..),
@@ -76,8 +77,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                 , Commented (at 20)
                 , CheckMissing ("ci-ok" :| [])
                 , Ready
-                , NoRequiredCheck
-                , MainRed
+                , Blocked ByRule
                 , Held SomeoneAtWork
                 , approved
                 ]
@@ -89,8 +89,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                            , Commented (at 20)
                            , CheckMissing ("ci-ok" :| [])
                            , Ready
-                           , NoRequiredCheck
-                           , MainRed
+                           , Blocked ByRule
                            , Held SomeoneAtWork
                            , approved
                            ]
