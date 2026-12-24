@@ -20,6 +20,7 @@ module State.Protocol.LineageGen (
     spawned,
     saidReady,
     one,
+    openQuestion,
     at,
 ) where
 
@@ -31,7 +32,8 @@ import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Lineage (Lineage (..), Member (..))
-import State.Run.Ask (Weight (Important))
+import State.Protocol.Waiting (Due (DueNow), OpenQuestion (..), Root (..))
+import State.Run.Ask (Kind (Pick), QId (..), Question (..), Weight (Important))
 import State.Run.Event hiding (Url)
 import State.Run.Event qualified as Event (Start (..), Url (..))
 import State.Run.EventGen (
@@ -150,6 +152,17 @@ saidReady url =
 
 one :: Event.Url
 one = Event.Url "https://github.com/acme/api/pull/1"
+
+-- | An open question with this id, its root run in this repo and led by no session.
+openQuestion :: QId -> Maybe Repo -> OpenQuestion
+openQuestion qid@(QId asker number) place =
+    OpenQuestion
+        { root = Root asker EngineerFlow place
+        , lead = Nothing
+        , question = Question qid Pick (oneLine "Which?")
+        , due = DueNow
+        , askedAt = at number
+        }
 
 -- | When a run's line at this seq was logged: this many seconds from the first.
 at :: Natural -> UTCTime

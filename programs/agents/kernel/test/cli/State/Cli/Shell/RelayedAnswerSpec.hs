@@ -376,9 +376,10 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (fleet, _) <- asked world
         editLogIn world otherNotes appendUnread
 
-        (_, fixes) <- refusal world "" ["answer", codeOf fleet <> " A", "--said", "A"]
+        (why, fixes) <- refusal world "" ["answer", codeOf fleet <> " A", "--said", "A"]
         answered <- state world ["answer", fleet <> " A", "--said", "A"]
 
+        why `shouldSatisfy` Text.isInfixOf "cannot read 1 run"
         map (Text.isInfixOf fleet) fixes `shouldBe` [True]
         answered.code `shouldBe` 0
 
@@ -516,14 +517,6 @@ sharingCode world = do
     pure (fleet, other)
   where
     question = ["--kind", "Scope", "--to", "user", "which", "scope?"]
-
--- | Chief's fleet run in a worktree of its own, so another run can start at @/work@.
-chiefElsewhere :: IORef World -> IO ()
-chiefElsewhere world = do
-    atWorktree world "/other"
-    fleet <- startedIn world ["--flow", "fleet", "--notes", Text.pack otherNotes]
-    takenOverBy world "s1" Null fleet
-    atWorktree world "/work"
 
 -- | A ruling in this worktree's run of these notes based on its last line.
 restingOnLast :: IORef World -> FilePath -> FilePath -> IO ()

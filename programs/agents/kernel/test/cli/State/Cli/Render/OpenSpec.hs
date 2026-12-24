@@ -10,11 +10,18 @@ import Hedgehog.Range qualified as Range
 import State.Category.Step (StateName (..))
 import State.Cli.Render.Open
 import State.FlowName (FlowName (EngineerFlow))
+import State.Protocol.LineageGen (at, leadSession, openQuestion)
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open
 import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs (Author (..), NoPrs (..), OpenPr (..))
-import State.Protocol.Waiting (Root (..))
+import State.Protocol.Waiting (
+    Lead (..),
+    OpenQuestion (..),
+    Relayed (..),
+    Root (..),
+ )
+import State.Run.Ask (QId (..))
 import State.Run.Event (SessionId (..))
 import State.Run.EventGen (runId)
 import State.Step.Artifact (PrAddress (..), Repo (..))
@@ -25,7 +32,9 @@ spec :: Spec
 spec = describe "State.Cli.Render.Open" $ do
     it "prints each kind of row, its kind first" $
         Text.lines (printed rows)
-            `shouldBe` [ "agent\tr1\tengineer\tacme/api\tcode\tasks: Which?\ts1\tFix it"
+            `shouldBe` [ "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?"
+                       , "unmoved\tr1:2\tr1\ta"
+                       , "agent\tr1\tengineer\tacme/api\tcode\tasks: Which?\ts1\tFix it"
                        , "agent\tr2\t\\N\t\\N\tunreadable\twaits: permission\ts2\t\\N"
                        , "agent\t\\N\t\\N\t\\N\t\\N\tbusy\ts3\t\\N"
                        , "dead\t2\t1"
@@ -56,11 +65,15 @@ spec = describe "State.Cli.Render.Open" $ do
     it "names in its help every kind of line it prints" $
         [ kind
         | kind <-
-            ["question", "parked", "unmoved"]
-                <> map (Text.takeWhile (/= '\t')) (Text.lines (printed rows))
+            "parked"
+                : map (Text.takeWhile (/= '\t')) (Text.lines (printed rows))
         , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
         ]
             `shouldBe` []
+
+    it "names in its help the columns of an unmoved answer" $
+        [Text.takeWhile (/= '.') said | said <- help, "unmoved" `Text.isPrefixOf` said]
+            `shouldBe` ["unmoved: question id, run, session"]
 
     it "keeps any title one cell on one line" . hedgehog $ do
         title <-
@@ -78,7 +91,10 @@ spec = describe "State.Cli.Render.Open" $ do
         map (length . Text.splitOn "\t") (Text.splitOn "\n" text) === [6, 8, 1]
   where
     rows =
-        [ AgentRow agent
+        [ QuestionRow asked
+        , UnmovedRow
+            (Relayed asked.root (Just (Lead leadSession Nothing)) asked.question 4 (at 4))
+        , AgentRow agent
         , AgentRow
             ( Agent
                 (UnreadableRun (runId "r2"))
@@ -97,6 +113,7 @@ spec = describe "State.Cli.Render.Open" $ do
         , ErrorRow (GitHubFault "HTTP 502")
         , ErrorRow (RepoFault api RepoNotShown)
         ]
+    asked = openQuestion (QId (runId "r1") 2) (Just api)
     agent =
         Agent
             { run =
