@@ -187,7 +187,8 @@
             shopt -s globstar nullglob
             while read -r path; do
               files=($path)
-              [ "''${#files[@]}" -gt 0 ] || { echo "ERROR: $rule: no file matches $path" >&2; exit 1; }
+              # -e, not a count: nullglob keeps a dead path without a wildcard.
+              [ -e "''${files[0]:-}" ] || { echo "ERROR: $rule: no file matches $path" >&2; exit 1; }
             done <<< "$paths"
             skill=${skills.all.chief}
             [ -f "$skill/SKILL.md" ] || { echo "ERROR: no installed chief skill at $skill" >&2; exit 1; }
