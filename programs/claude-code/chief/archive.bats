@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2312 # a stub's body expands when the stub runs, and a masked failure fails the assertion around it
-# chief archive and chief close-issue, assembled as default.nix splices them.
-# Doubles for what is outside them: `state` answers `chief archive <run>` with
+# chief archive, assembled as default.nix splices it. Doubles for what is
+# outside it: `state` answers `chief archive <run>` with
 # $DECIDED, and claude-sessions reads the processes of the session from
 # $PROCESSES, a JSON row each, those still running, and `waits` from $WAITS.
 # Both record their calls. The processes are real ones each test starts.
@@ -26,8 +26,7 @@ setup() {
 [ ! -e /dev/fd/9 ] || echo "state holds the lock" >>"$CALLS"
 case "$*" in
   *--ended*) echo "archived, $5" ;;
-  "chief archive"*) cat "$DECIDED" ;;
-  *) echo "kernel: $*" ;;
+  *) cat "$DECIDED" ;;
 esac'
   # $CANNOT_TELL names the call that exits 2: waits, alive, or alive-after for
   # the read once a process was ended.
@@ -308,58 +307,31 @@ END
   [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
 }
 
-@test "close-issue passes its flags to the kernel as they are, and prints its line" {
-  run --separate-stderr chief close-issue a/b#1 --reason completed --why "two  words"
-
-  [ "$status $output" = "0 kernel: chief close-issue a/b#1 --reason completed --why two  words" ] ||
-    fail "$status $output $stderr"
-}
-
-@test "the kernel's refusal ends close-issue with its exit and words" {
-  stub state 'echo "not chief" >&2; exit 2'
-
-  run --separate-stderr chief close-issue a/b#1 --reason completed --why "done"
-
-  [ "$status$output $stderr" = "2 not chief" ] || fail "$status $output $stderr"
-}
-
-@test "both wait for the lock, and are refused while a start keeps it" {
-  mkdir -p "$XDG_STATE_HOME/chief"
-  exec 8>"$XDG_STATE_HOME/chief/start.lock"
-  flock 8
-
-  local verb
-  for verb in archive close-issue; do
-    lock_seconds=0 run --separate-stderr chief "$verb" abc123 8>&-
-    refused "another chief start still runs"
-  done
-  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
-}
-
 @test "the lock is held while the session is read, and the kernel does not get it" {
   stub claude-sessions 'flock -n "$XDG_STATE_HOME/chief/start.lock" true && echo "the lock was free" >>"$CALLS"
 exit 1'
 
   chief archive abc123
-  chief close-issue a/b#1
 
   ! grep -qE 'the lock was free|holds the lock' "$CALLS" || fail_showing "$CALLS" "the lock"
 }
 
-@test "--help of either prints the kernel's, without the lock" {
-  stub state 'echo "help: $*"'
-  local verb
-  for verb in archive close-issue; do
-    run --separate-stderr chief "$verb" --help
-    [ "$status $output" = "0 help: chief $verb --help" ] || fail "$status $output $stderr"
-  done
-  [ ! -e "$XDG_STATE_HOME/chief" ] || fail "the lock was taken"
+@test "archive waits for the lock, and is refused while a start keeps it" {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  exec 8>"$XDG_STATE_HOME/chief/start.lock"
+  flock 8
+
+  lock_seconds=0 run --separate-stderr chief archive abc123 8>&-
+
+  refused "another chief start still runs"
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
 }
 
-@test "an unknown command prints the usage on stderr, exit 2" {
-  run --separate-stderr chief stop
+@test "archive --help prints the kernel's, without the lock" {
+  stub state 'echo "help: $*"'
 
-  [ "$status" -eq 2 ] || fail "exit $status"
-  [ -z "$output" ] || fail "stdout: $output"
-  [[ "$stderr" == "usage: chief archive "* ]] || fail "$stderr"
+  run --separate-stderr chief archive --help
+
+  [ "$status $output" = "0 help: chief archive --help" ] || fail "$status $output $stderr"
+  [ ! -e "$XDG_STATE_HOME/chief" ] || fail "the lock was taken"
 }
