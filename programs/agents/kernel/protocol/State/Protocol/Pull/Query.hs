@@ -14,14 +14,13 @@ module State.Protocol.Pull.Query (
     nodesOf,
 ) where
 
-import Control.Applicative ((<|>))
 import Control.Monad (when, (>=>))
 import Data.Aeson (Key, Object, Value (String))
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -206,7 +205,7 @@ openFacts pull = do
     changes <- pull .: "timelineItems" >>= nodesOf (.: "createdAt")
     commits <- pull .: "commits" >>= nodesOf (objectAt ["commit"])
     suites <- concat <$> traverse suitesOf commits
-    committed <- catMaybes <$> traverse (.:? "committedDate") commits
+    committed <- listToMaybe . catMaybes <$> traverse (.:? "committedDate") commits
     pure
         OpenFacts
             { branch
@@ -216,8 +215,8 @@ openFacts pull = do
             , said = filter (not . null . (.texts)) reviews <> comments
             , saidSince
             , pushes = [(who, at) | (at, Just who) <- suites]
-            , pushed =
-                minimum <$> (NonEmpty.nonEmpty (map fst suites) <|> NonEmpty.nonEmpty committed)
+            , otherSuites = [at | (at, Nothing) <- suites]
+            , committed
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where

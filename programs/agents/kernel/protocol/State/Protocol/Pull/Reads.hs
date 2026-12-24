@@ -117,8 +117,8 @@ data Replied pull = Replied
     }
     deriving stock (Functor, Foldable, Traversable)
 
--- | A PR's head, when it was pushed, and how far its gates let it.
-data Stands = Stands {head :: Sha, pushed :: Maybe UTCTime, gated :: Gated}
+-- | A PR's head, since when its checks are awaited, and how far its gates let it.
+data Stands = Stands {head :: Sha, awaited :: Maybe UTCTime, gated :: Gated}
 
 -- | Each PR and where it stands. Nothing: GitHub does not show it.
 replied ::
@@ -147,13 +147,13 @@ replied named prs replies =
     states =
         Map.fromList
             [ ( (repoKey repo, number)
-              , Stands pull.head (pushedAt pull.stage) (gates named facts pull)
+              , Stands pull.head (awaitedIn facts pull.stage) (gates named facts pull)
               )
             | (repo, PullsRead facts pulls) <- replies
             , (number, Just pull) <- pulls
             ]
-    pushedAt = \case
-        UpForMerge open -> open.pushed
+    awaitedIn facts = \case
+        UpForMerge open -> awaitedSince facts.required open
         MergedAt _ -> Nothing
         ClosedUnmerged -> Nothing
         BasedOn _ -> Nothing

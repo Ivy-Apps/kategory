@@ -25,6 +25,7 @@ module State.Protocol.Pull (
     Check (..),
     gating,
     mainRed,
+    awaitedSince,
 
     -- * The approver
     Approver (..),
@@ -50,7 +51,7 @@ import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -101,10 +102,10 @@ data OpenFacts = OpenFacts
     -- ^ GitHub left out comments last touched up to this time. Nothing: it gave them all.
     , pushes :: [(Login, UTCTime)]
     -- ^ Who pushed the head, and when a check suite first saw it.
-    , pushed :: Maybe UTCTime
-    {- ^ When its head was pushed, as near as GitHub tells: when its first check
-    suite saw it, else when it was committed.
-    -}
+    , otherSuites :: [UTCTime]
+    -- ^ When each check suite of the head that names no pusher first saw it.
+    , committed :: Maybe UTCTime
+    -- ^ When the head was committed.
     , baseChanged :: Maybe UTCTime
     }
     deriving stock (Eq, Show)
@@ -205,6 +206,30 @@ latestOutcome runs
 -- | Whether a check of the default branch failed. One pending or cancelled is not red.
 mainRed :: RepoFacts -> Bool
 mainRed repo = Outcome Failed `elem` map snd (gating repo.required repo.mainChecks)
+
+{- | Since when the PR waits for the checks that decide: the oldest wait of
+those unfinished, each from its own start, so one run again waits anew. One
+that never started waits since the push. A missing one waits for all that run,
+as in 'gates'.
+-}
+awaitedSince :: [Required] -> OpenFacts -> Maybe UTCTime
+awaitedSince required open =
+    minimum <$> NonEmpty.nonEmpty (catMaybes waits)
+  where
+    waits = case filter awaited open.checks of
+        [] -> [pushedAt open]
+        runs -> [max run.started (pushedAt open) | run <- runs]
+    awaited run = run.outcome == Unfinished && (oneMissing || decides run)
+    oneMissing = Missing `elem` map snd (gating required open.checks)
+    decides run = Outcome Unfinished `elem` map snd (gating required [run])
+
+{- | When the head was pushed, as near as GitHub tells: when its first check
+suite saw it, else when it was committed.
+-}
+pushedAt :: OpenFacts -> Maybe UTCTime
+pushedAt open =
+    (minimum <$> NonEmpty.nonEmpty (map snd open.pushes <> open.otherSuites))
+        <|> open.committed
 
 -- * The approver
 

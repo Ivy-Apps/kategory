@@ -322,6 +322,19 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         (headings watched.out, took)
             `shouldBe` (["a check of a PR has no result after an hour"], 300)
 
+    it "counts that hour from the start of a check run again long after the push" $ \world -> do
+        _ <- workedOn world
+        start' <- (.clock) <$> readIORef world
+        let ago seconds = addUTCTime (-seconds) start'
+            rerun = (check "ci-ok" Unfinished) {started = Just (ago 3300)}
+        change world (onOpen (\o -> (blocked [rerun] o) {pushes = [(agent, ago 7200)]}))
+
+        (watched, took) <-
+            timed world (ranFor 600 world (Shell.main ["chief", "watch"]))
+
+        (headings watched.out, took)
+            `shouldBe` (["a check of a PR has no result after an hour"], 300)
+
     it "wakes chief once for a quiet agent, and once more past 6 hours" $ \world -> do
         sessionExported world
         chief <- startedIn world ["--flow", "fleet"]
