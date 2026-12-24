@@ -117,6 +117,7 @@ module State.Cli.Shell.World (
     boundRun,
     takenOverBy,
     takenOver,
+    resumedAt,
     threeLevels,
     directLevels,
     climbed,
@@ -1587,10 +1588,18 @@ takenOverFirst run' = interpose $ \env -> \case
 
 -- | This session takes the run over inside another program: its last bind again, for this session.
 takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
-takenOver session run' = RunLog.locked run' ((,()) . foldMap bindOf)
+takenOver session = boundAgain (\bound -> bound {session = Just (SessionId session)})
+
+-- | The session that leads the run resumes it then, inside another program.
+resumedAt :: (RunLog.Log :> es) => UTCTime -> RunId -> Eff es ()
+resumedAt at = boundAgain (\bound -> bound {ts = at})
+
+-- | The run's last bind again, changed so.
+boundAgain :: (RunLog.Log :> es) => (Envelope -> Envelope) -> RunId -> Eff es ()
+boundAgain change run' = RunLog.locked run' ((,()) . foldMap bindOf)
   where
     bindOf before' =
-        [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
+        [ (change bound) {seq = lastOne.seq + 1, source = Cli}
         | lastOne <- take 1 (reverse before'.events)
         , bound@Envelope {event = SessionStarted _} <-
             take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
