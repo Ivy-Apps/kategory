@@ -291,7 +291,7 @@ spec = stateSpec $ \bin hookBin -> do
                            )
 
     it
-        "keeps a fleet run at its hub: two bursts of research, a handover, a new session's resume with its meters, and an end two voids undo"
+        "keeps a fleet run at its hub: two bursts of research, a handover, a new session's resume with its rule, answer, research and meters, and an end two voids undo"
         $ \repo -> do
             run <-
                 initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
@@ -307,9 +307,29 @@ spec = stateSpec $ \bin hookBin -> do
                     onHub <$> (succeeded =<< state bin repo ["next"])
             bursts <- traverse burst ["a1", "a2"]
             handBacks <- length <$> eventsOf ["fleet/research.handed_back"] repo run
+            _ <-
+                succeeded
+                    =<< state bin repo ["record", "instructed", "rule", "category means kategory"]
+            qid <- askedQid bin repo "Design" ["which", "template?"]
+            _ <-
+                succeeded =<< state bin repo ["answer", Text.unpack qid, "the", "small", "one"]
+            writeFile (repo.notes </> "setups.md") "the setups compared"
+            _ <-
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        [ "artifact"
+                        , repo.notes </> "setups.md"
+                        , "--kind"
+                        , "research"
+                        , "--tier"
+                        , "core"
+                        ]
             _ <- succeeded =<< state bin repo contextHandover
             _ <- succeeded =<< state bin repo relaySuccessor
             _ <- resumedBy "s2" bin hookBin repo run
+            packet <- succeeded =<< state bin repo ["resume"]
             resumed <- succeeded =<< state bin repo ["next"]
             ended <- driveOn bin repo [Record ["fleet.enough"], Record ["fleet/notes.done"]]
             done <- succeeded =<< state bin repo ["next"]
@@ -345,6 +365,11 @@ spec = stateSpec $ \bin hookBin -> do
             let hubAt used = ["  at fleet: a branch you pick", "  Researchers: " <> used]
             ( bursts
                 , handBacks
+                , filter
+                    ( \line ->
+                        any (`Text.isInfixOf` line) ["category means", "which template?", "setups.md"]
+                    )
+                    packet
                 , onHub resumed
                 , ended
                 , take 1 done
@@ -352,6 +377,15 @@ spec = stateSpec $ \bin hookBin -> do
                 )
                 `shouldBe` ( [hubAt "1 of 50 used, 49 left", hubAt "2 of 50 used, 48 left"]
                            , 2
+                           ,
+                               [ "  17 rule \"category means kategory\""
+                               , "  " <> qid <> " Design: which template? - the small one"
+                               , "research "
+                                    <> run
+                                    <> ":21 "
+                                    <> Text.pack (repo.notes </> "setups.md")
+                                    <> " ~5 tok: the setups compared"
+                               ]
                            , hubAt "2 of 50 used, 48 left"
                            , ["fleet.enough -> fleet/notes", "fleet/notes.done -> out"]
                            , ["DONE " <> Text.pack (repo.notes </> "notes.md")]
