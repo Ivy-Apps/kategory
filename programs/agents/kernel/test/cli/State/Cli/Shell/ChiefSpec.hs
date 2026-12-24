@@ -305,29 +305,9 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 startedFleet :: IORef World -> IO Text
 startedFleet world = startedIn world ["--flow", "fleet"]
 
--- | A fleet run session @s1@ started and leads.
-chiefOf :: IORef World -> IO Text
-chiefOf world = do
-    sessionExported world
-    run <- startedFleet world
-    run <$ takenOverBy world "s1" Null run
-
 -- | A launch naming chief's own session, its title one the shell must quote.
 ownLaunch :: [Text]
 ownLaunch = replacing "--session" "s1" (launchOf "chief's work")
-
-launchOf :: Text -> [Text]
-launchOf title =
-    [ "chief"
-    , "launched"
-    , "--repo"
-    , "acme/widget"
-    , "--worktree"
-    , "/wt/a"
-    , "--branch"
-    , "feat-a"
-    ]
-        <> ["--title", title, "--session", "s9"]
 
 {- | Session @s2@ takes the run over as the program reads the clock: after its
 unlocked read of the run, before its lock.

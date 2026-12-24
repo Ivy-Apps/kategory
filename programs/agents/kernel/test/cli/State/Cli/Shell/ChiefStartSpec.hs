@@ -3,6 +3,7 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module State.Cli.Shell.ChiefStartSpec (spec) where
 
+import Control.Monad (void)
 import Data.Aeson (
     FromJSON,
     Key,
@@ -18,10 +19,8 @@ import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Doubles.FileSystem (Disk (..))
 import Doubles.Git (Checkouts (..))
 import Effects.Git (HeadAt (..), LockReason (..))
 import Hedgehog (annotateShow, forAll, (===))
@@ -111,7 +110,7 @@ spec = describe "state chief start over the doubles" $ do
                 $ \world -> do
                     brief <- briefed world
                     _ <- succeeded =<< state world (newOf brief)
-                    _ <- succeeded =<< state world (launchOf "s7")
+                    launchedBy world "s7"
                     before' <- made world
 
                     again <- state world (newOf brief)
@@ -123,7 +122,7 @@ spec = describe "state chief start over the doubles" $ do
             it "names the session an earlier chief's run launched there too" $ \world -> do
                 brief <- briefed world
                 _ <- succeeded =<< state world (newOf brief)
-                _ <- succeeded =<< state world (launchOf "s7")
+                launchedBy world "s7"
                 addWorktree world "/other"
                 cdInto world "/other"
                 second <- startedIn world ["--flow", "fleet", "--notes", "/second"]
@@ -141,7 +140,7 @@ spec = describe "state chief start over the doubles" $ do
                 run <- startedIn world ["--notes", "/theirs"]
                 cdInto world "/work"
 
-                refusedMakingNothing world (newOf brief) $
+                refusesNew world (newOf brief) $
                     "worktree "
                         <> leftover
                         <> " - run "
@@ -151,7 +150,7 @@ spec = describe "state chief start over the doubles" $ do
             it "refuses a leftover once its session started a run elsewhere" $ \world -> do
                 brief <- briefed world
                 _ <- succeeded =<< state world (newOf brief)
-                _ <- succeeded =<< state world (launchOf "s7")
+                launchedBy world "s7"
                 addWorktree world "/other"
                 cdInto world "/other"
                 exported world "STATE_SESSION" "s7"
@@ -159,7 +158,7 @@ spec = describe "state chief start over the doubles" $ do
                 exported world "STATE_SESSION" "s1"
                 cdInto world "/work"
 
-                refusedMakingNothing world (newOf brief) $
+                refusesNew world (newOf brief) $
                     "worktree "
                         <> leftover
                         <> " - run "
@@ -169,13 +168,9 @@ spec = describe "state chief start over the doubles" $ do
             it "refuses a caller that is not chief as check does, making nothing" $ \world -> do
                 brief <- briefed world
                 exported world "STATE_SESSION" "s2"
-                before' <- made world
 
-                checked <- refusal world "" ["chief", "check"]
-                refused <- refusal world "" (newOf brief)
-
-                after' <- made world
-                (refused, after') `shouldBe` (checked, before')
+                refusesMakingNothing world (newOf brief)
+                    =<< refusal world "" ["chief", "check"]
 
             it "refuses a brief that is no stored artifact" $ \world -> do
                 brief <- briefed world
@@ -258,7 +253,7 @@ spec = describe "state chief start over the doubles" $ do
                     it ("refuses " <> name) $ \world -> do
                         brief <- briefed world
 
-                        refusedMakingNothing world (with (newOf brief)) said
+                        refusesNew world (with (newOf brief)) said
 
             it "refuses a goal that makes the prompt too long" $ \world -> do
                 brief <- briefed world
@@ -276,14 +271,14 @@ spec = describe "state chief start over the doubles" $ do
                 brief <- briefed world
                 putFile world (Text.unpack leftover) "mine"
 
-                refusedMakingNothing world (newOf brief) $
+                refusesNew world (newOf brief) $
                     "worktree " <> leftover <> " - something is there already: name another branch"
 
             it "refuses a repository with no GitHub origin" $ \world -> do
                 brief <- briefed world
                 modifyIORef' world (\w -> w {origin = Nothing})
 
-                refusedMakingNothing
+                refusesNew
                     world
                     (newOf brief)
                     "--repo /work - its origin is no GitHub repository"
@@ -292,7 +287,7 @@ spec = describe "state chief start over the doubles" $ do
                 brief <- briefed world
                 modifyIORef' world (\w -> w {gitDir = Right "/work/widget.git"})
 
-                refusedMakingNothing
+                refusesNew
                     world
                     (newOf brief)
                     "--repo /work - its repository has no main checkout to place a worktree under"
@@ -350,7 +345,7 @@ spec = describe "state chief start over the doubles" $ do
                 showsRoundPr world "OPEN" "acme/widget"
                 onBranchAt world "/other" "fix/a"
                 addWorktree world "/other"
-                _ <- succeeded =<< state world (launchOf "s7")
+                launchedBy world "s7"
 
                 ran <- state world (roundOf brief)
 
@@ -363,12 +358,7 @@ spec = describe "state chief start over the doubles" $ do
                 showsRoundPr world "OPEN" "acme/widget"
                 onBranchAt world "/other" "fix/a"
                 addWorktree world "/other"
-                modifyIORef' world $ \w ->
-                    let disk = w.disk
-                     in w
-                            { disk =
-                                disk {dirs = Set.difference disk.dirs (Set.fromList ["/other", "/other/.git"])}
-                            }
+                deleteWorktreeDir world "/other"
 
                 ran <- state world (roundOf brief)
 
@@ -450,13 +440,9 @@ spec = describe "state chief start over the doubles" $ do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
                 exported world "STATE_SESSION" "s2"
-                before' <- made world
 
-                checked <- refusal world "" ["chief", "check"]
-                refused <- refusal world "" (roundOf brief)
-
-                refused `shouldBe` checked
-                made world `shouldReturn` before'
+                refusesMakingNothing world (roundOf brief)
+                    =<< refusal world "" ["chief", "check"]
 
             for_
                 [
@@ -481,14 +467,12 @@ spec = describe "state chief start over the doubles" $ do
             it "refuses a PR of another repository" $ \world -> do
                 brief <- briefed world
 
-                (said, _) <-
-                    refusal
-                        world
-                        ""
-                        (replacing "--pr" "https://github.com/acme/api/pull/7" (roundOf brief))
-
-                said
-                    `shouldBe` "state chief: --pr https://github.com/acme/api/pull/7 - --repo is of acme/widget: name a directory of the PR's repository"
+                refusesMakingNothing
+                    world
+                    (replacing "--pr" "https://github.com/acme/api/pull/7" (roundOf brief))
+                    ( "state chief: --pr https://github.com/acme/api/pull/7 - --repo is of acme/widget: name a directory of the PR's repository"
+                    , ["chief start round --help"]
+                    )
 
             it "fails, exit 1, when GitHub gives no answer" $ \world -> do
                 brief <- briefed world
@@ -536,7 +520,7 @@ spec = describe "state chief start over the doubles" $ do
                 "makes one git no longer records anew on its launch's branch, by the launch's title"
                 $ \world -> do
                     _ <- briefed world
-                    _ <- succeeded =<< state world (launchOf "s7")
+                    launchedBy world "s7"
                     run <- deadAtOther world
                     onOrigin world ["fix/a"]
                     removeWorktree world "/other"
@@ -553,7 +537,7 @@ spec = describe "state chief start over the doubles" $ do
                 "makes one git no longer records anew on its drafted PR's branch, not its launch's"
                 $ \world -> do
                     _ <- briefed world
-                    _ <- succeeded =<< state world (launchOf "s7")
+                    launchedBy world "s7"
                     run <- drivenAtOther world (Record ["fuel.set", "balanced"] : toSliceStep)
                     onOrigin world ["fix/a", "feat"]
                     -- The main checkout leaves the PR's branch free.
@@ -567,7 +551,7 @@ spec = describe "state chief start over the doubles" $ do
 
             it "makes a gone one anew on the branch git records there, not its launch's" $ \world -> do
                 _ <- briefed world
-                _ <- succeeded =<< state world (launchOf "s7")
+                launchedBy world "s7"
                 run <- deadAtOther world
                 onOrigin world ["fix/a"]
                 onBranchAt world "/other" "else"
@@ -582,7 +566,7 @@ spec = describe "state chief start over the doubles" $ do
                 "makes a gone one anew at the detached HEAD git records there, not on its launch's branch"
                 $ \world -> do
                     _ <- briefed world
-                    _ <- succeeded =<< state world (launchOf "s7")
+                    launchedBy world "s7"
                     run <- deadAtOther world
                     onOrigin world ["fix/a"]
                     -- Behind the tip, so not where origin's branches are.
@@ -607,7 +591,7 @@ spec = describe "state chief start over the doubles" $ do
             it "leaves the first session its own run, and the one that took it over none" $ \world -> do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
-                traverse_ (\by -> succeeded =<< state world (launchOf by)) ["s7", "s8"]
+                traverse_ (launchedBy world) ["s7", "s8"]
                 run <- deadAtOther world
                 cdInto world "/other"
                 takenOverBy world "s8" Null run
@@ -647,7 +631,7 @@ spec = describe "state chief start over the doubles" $ do
                 "refuses a launch's branch that is nowhere, or in another worktree that stands"
                 $ \world -> do
                     _ <- briefed world
-                    _ <- succeeded =<< state world (launchOf "s7")
+                    launchedBy world "s7"
                     run <- deadAtOther world
                     removeWorktree world "/other"
                     refusesRevive
@@ -700,17 +684,15 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 run <- deadAtOther world
                 editLogIn world "/theirs" newerStart
-                before' <- made world
 
-                refused <- refusal world "" ["chief", "start", "revive", run]
-
-                refused
-                    `shouldBe` ( "state chief: run "
-                                    <> run
-                                    <> " has an event this state cannot read - seq 1, type started (schema_version 2)"
-                               , ["upgrade state"]
-                               )
-                made world `shouldReturn` before'
+                refusesMakingNothing
+                    world
+                    ["chief", "start", "revive", run]
+                    ( "state chief: run "
+                        <> run
+                        <> " has an event this state cannot read - seq 1, type started (schema_version 2)"
+                    , ["upgrade state"]
+                    )
 
             it "refuses a child run, naming its root" $ \world -> do
                 _ <- briefed world
@@ -728,14 +710,13 @@ spec = describe "state chief start over the doubles" $ do
 
                 fixes `shouldBe` ["chief start revive " <> root]
 
-            it "refuses a caller that is not chief as check does" $ \world -> do
+            it "refuses a caller that is not chief as check does, making nothing" $ \world -> do
                 _ <- briefed world
                 run <- deadAtOther world
                 exported world "STATE_SESSION" "s2"
 
-                checked <- refusal world "" ["chief", "check"]
-
-                refusal world "" ["chief", "start", "revive", run] `shouldReturn` checked
+                refusesMakingNothing world ["chief", "start", "revive", run]
+                    =<< refusal world "" ["chief", "check"]
 
         describe "its help"
             $ for_
@@ -793,13 +774,20 @@ spec = describe "state chief start over the doubles" $ do
                         ]
                     ]
 
--- | A call refused, exit 2, with these words after its name, that git made nothing for.
-refusedMakingNothing :: IORef World -> [Text] -> Text -> IO ()
-refusedMakingNothing world argv said = do
+-- | A call refused, exit 2, with these words and fixes, that git made nothing for.
+refusesMakingNothing :: IORef World -> [Text] -> (Text, [Text]) -> IO ()
+refusesMakingNothing world argv why = do
     before' <- made world
-    refused <- refusal world "" argv
-    refused `shouldBe` ("state chief: " <> said, ["chief start new --help"])
+    refusal world "" argv `shouldReturn` why
     made world `shouldReturn` before'
+
+-- | A new agent refused with these words, that git made nothing for.
+refusesNew :: IORef World -> [Text] -> Text -> IO ()
+refusesNew world argv said =
+    refusesMakingNothing
+        world
+        argv
+        ("state chief: " <> said, ["chief start new --help"])
 
 -- | The worktrees git has, and what they are on, locked by, and the branches.
 made :: IORef World -> IO ([FilePath], Checkouts)
@@ -815,9 +803,7 @@ the brief's @<run>:<seq>@. The next session minted is 'firstSession'.
 briefed :: IORef World -> IO Text
 briefed world = do
     withOrigin world "https://github.com/acme/widget.git"
-    sessionExported world
-    run <- startedIn world ["--flow", "fleet"]
-    takenOverBy world "s1" Null run
+    _ <- chiefOf world
     putFile world "/work/brief.md" "the brief\n"
     said <-
         succeeded
@@ -864,11 +850,8 @@ roundOf brief =
 
 -- | 'roundOf' refused, exit 2, with these words about its PR and this fix, that git made nothing for.
 refusesRound :: IORef World -> Text -> Text -> Text -> IO ()
-refusesRound world brief why fix = do
-    before' <- made world
-    refused <- refusal world "" (roundOf brief)
-    refused `shouldBe` (onPr why, [fix])
-    made world `shouldReturn` before'
+refusesRound world brief why fix =
+    refusesMakingNothing world (roundOf brief) (onPr why, [fix])
 
 -- | A run started in a worktree of its own, @/other@, where later calls run.
 startedAtOther :: IORef World -> [Text] -> IO Text
@@ -927,12 +910,11 @@ revived world run = do
 
 -- | A revive refused with these words about this run, that git made nothing for.
 refusesRevive :: IORef World -> [Text] -> Text -> Text -> IO ()
-refusesRevive world argv run why = do
-    before' <- made world
-    refused <- refusal world "" (["chief", "start", "revive"] <> argv)
-    refused
-        `shouldBe` ("state chief: run " <> run <> " - " <> why, ["chief start revive --help"])
-    made world `shouldReturn` before'
+refusesRevive world argv run why =
+    refusesMakingNothing
+        world
+        (["chief", "start", "revive"] <> argv)
+        ("state chief: run " <> run <> " - " <> why, ["chief start revive --help"])
 
 -- | GitHub shows 'roundUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
 showsRoundPr :: IORef World -> Text -> Text -> IO ()
@@ -964,15 +946,11 @@ onHead tops top =
     )
 
 -- | The launch of 'newOf' logged as this session's.
-launchOf :: Text -> [Text]
-launchOf session =
-    [ "chief"
-    , "launched"
-    , "--repo"
-    , "acme/widget"
-    , "--worktree"
-    , leftover
-    , "--branch"
-    , "fix/a"
-    ]
-        <> ["--title", "fix it", "--session", session]
+launchedBy :: IORef World -> Text -> IO ()
+launchedBy world session = void (succeeded =<< state world launch)
+  where
+    launch =
+        replacing "--session" session
+            . replacing "--worktree" leftover
+            . replacing "--branch" "fix/a"
+            $ launchOf "fix it"

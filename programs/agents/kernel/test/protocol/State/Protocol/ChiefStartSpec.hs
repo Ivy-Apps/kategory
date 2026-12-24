@@ -2,7 +2,7 @@ module State.Protocol.ChiefStartSpec (spec) where
 
 import Control.Monad (void)
 import Data.Aeson (Value (Null), object, (.=))
-import Data.Either (isLeft)
+import Data.Either (isLeft, isRight)
 import Data.Foldable (for_)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
@@ -37,6 +37,7 @@ import State.Run.Ask (
 import State.Run.Event (
     AgentLaunch (..),
     Event (SelfResumed, WorktreeMoved),
+    RunId,
     SessionId (..),
     Verbatim,
     parseVerbatim,
@@ -63,21 +64,29 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Protocol.ChiefStart" $ do
-    describe "startingJson" $
+    describe "startingJson" $ do
+        let contract tmuxGone kind =
+                object
+                    [ "session" .= ("3f2a1b4c-0000-4000-8000-000000000000" :: Text)
+                    , "title" .= ("fix it" :: Text)
+                    , "repo" .= ("acme/widget" :: Text)
+                    , "worktree" .= ("/work/.claude/worktrees/chief-fix-a" :: Text)
+                    , "prompt" .= ("/engineer resume 0a1b2c3d" :: Text)
+                    , "dead" .= ["s7" :: Text]
+                    , "tmux_gone" .= (tmuxGone :: [Text])
+                    , "case" .= object kind
+                    ]
         it "writes a launch with every key of the launcher's contract" $
-            fmap (startingJson . starting) (promptOf EngineerRole Nothing "go")
-                `shouldBe` Right
-                    ( object
-                        [ "session" .= ("3f2a1b4c-0000-4000-8000-000000000000" :: Text)
-                        , "title" .= ("fix it" :: Text)
-                        , "repo" .= ("acme/widget" :: Text)
-                        , "worktree" .= ("/work/.claude/worktrees/chief-fix-a" :: Text)
-                        , "prompt" .= either (const "") promptText (promptOf EngineerRole Nothing "go")
-                        , "dead" .= ["s7" :: Text]
-                        , "tmux_gone" .= ([] :: [Text])
-                        , "case" .= object ["kind" .= ("launch" :: Text), "branch" .= ("fix/a" :: Text)]
-                        ]
-                    )
+            startingJson (starting (Launch branch))
+                `shouldBe` contract
+                    []
+                    ["kind" .= ("launch" :: Text), "branch" .= ("fix/a" :: Text)]
+
+        it "names a revive's run and the successors that never took it over" $
+            startingJson (starting (TakesOver run [tmuxOf 2]))
+                `shouldBe` contract
+                    ["relay-2"]
+                    ["kind" .= ("revive" :: Text), "run" .= ("0a1b2c3d" :: Text)]
 
     describe "newPrompt" $ do
         it "gives an engineer its base, its Fuel and a whole init line, the brief last" $
@@ -141,7 +150,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
         it "takes any Fuel, or none, for the others" . hedgehog $ do
             role <- forAll (Gen.element [EngineerRole, ArchitectRole])
             fuel <- forAll (Gen.maybe Gen.enumBounded)
-            assert (either (const False) (const True) (leadOf role fuel))
+            assert (isRight (leadOf role fuel))
 
     describe "parseTitle"
         $ for_
@@ -157,7 +166,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
 
     describe "placeNew" $ do
         let place found occupied = placeNew here found occupied Nothing []
-            leftover = placeNew here (CheckedOutAt here) True
+            leftover = placeNew here (StandingAt here) True
         it "cuts a branch no one has at a free path" $
             place NoBranch False `shouldBe` Right CutsBranch
 
@@ -165,14 +174,18 @@ spec = describe "State.Protocol.ChiefStart" $ do
             place NoBranch True `shouldBe` Left PathTaken
 
         it "refuses a branch that exists in no worktree" $
-            map (place BranchExists) [False, True] `shouldBe` replicate 2 (Left BranchTaken)
+            map (place InNoWorktree) [False, True] `shouldBe` replicate 2 (Left BranchTaken)
 
-        it "refuses a branch another worktree is on" $
-            map (place (CheckedOutAt there)) [False, True]
-                `shouldBe` replicate 2 (Left (BranchHeld there))
+        it
+            "refuses a branch another worktree is on, standing, gone or the main checkout"
+            $ [ place (at there) occupied
+              | at <- [StandingAt, GoneAt, InMainCheckout]
+              , occupied <- [False, True]
+              ]
+                `shouldBe` replicate 6 (Left (BranchHeld there))
 
         it "refuses its own worktree once the directory is gone" $
-            place (CheckedOutAt here) False `shouldBe` Left (BranchHeld here)
+            place (GoneAt here) False `shouldBe` Left (BranchHeld here)
 
         it "goes on with a leftover no run started in" $
             leftover Nothing [launchedBy "s7" NoOwnRun] `shouldBe` Right ReusesLeftover
@@ -227,7 +240,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 `shouldBe` replicate 2 (Right Nothing)
 
         it "refuses a reply of another shape" $
-            parsePullRequest (object []) `shouldSatisfy` either (const True) (const False)
+            parsePullRequest (object []) `shouldSatisfy` isLeft
 
     describe "takesRound" $ do
         let prIn state = PullRequest state branch (Branch "main")
@@ -292,7 +305,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 , Right (Replaces here)
                 )
             , ("refuses the main checkout", Free, InMainCheckout there, Left (InMain there))
-            , ("refuses a head that is nowhere", Free, HeadNowhere, Left HeadMissing)
+            , ("refuses a head that is nowhere", Free, NoBranch, Left HeadMissing)
             , ("refuses a taken path", Occupied, InNoWorktree, Left PlaceTaken)
             , ("refuses a path recorded for another", Recorded, InNoWorktree, Left PlaceTaken)
             ,
@@ -303,30 +316,6 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 )
             ]
         $ \(name, at, found, placed) -> it name $ placeRound here at found `shouldBe` placed
-
-    describe "a revive's JSON"
-        $ it
-            "names its run, its lead's session and the successors that never took it over"
-        $ startingJson
-            Starting
-                { session
-                , title
-                , repo
-                , worktree = here
-                , prompt = revivePrompt Engineer run
-                , dead = [SessionId "s7"]
-                , kind = TakesOver run [tmuxOf 2]
-                }
-            `shouldBe` object
-                [ "session" .= ("3f2a1b4c-0000-4000-8000-000000000000" :: Text)
-                , "title" .= ("fix it" :: Text)
-                , "repo" .= ("acme/widget" :: Text)
-                , "worktree" .= ("/work/.claude/worktrees/chief-fix-a" :: Text)
-                , "prompt" .= ("/engineer resume 0a1b2c3d" :: Text)
-                , "dead" .= ["s7" :: Text]
-                , "tmux_gone" .= ["relay-2" :: Text]
-                , "case" .= object ["kind" .= ("revive" :: Text), "run" .= ("0a1b2c3d" :: Text)]
-                ]
 
     describe "revivable" $ do
         let revives root = revivable (runId "chief") root.state root.logged
@@ -390,11 +379,12 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 , InMainCheckout there
                 , Left (BranchHeldAt branch there)
                 )
-            , ("refuses a branch that is nowhere", HeadNowhere, Left (BranchLost branch))
+            , ("refuses a branch that is nowhere", NoBranch, Left (BranchLost branch))
             ]
         $ \(name, found, dropped) -> it name $ dropsHolder branch found `shouldBe` dropped
-  where
-    run = runId "0a1b2c3d"
+
+run :: RunId
+run = runId "0a1b2c3d"
 
 -- | The launch of a run's successor, as its relay logs it.
 successor :: Natural -> Event
@@ -413,16 +403,16 @@ tmuxOf n = fromJust (parseNonBlank ("relay-" <> Text.pack (show n)))
 byParent :: Principal
 byParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
 
-starting :: Prompt -> Starting
-starting prompt =
+starting :: Case -> Starting
+starting kind =
     Starting
         { session
         , title
         , repo
         , worktree = here
-        , prompt
+        , prompt = revivePrompt Engineer run
         , dead = [SessionId "s7"]
-        , kind = Launch branch
+        , kind
         }
 
 promptOf :: Role -> Maybe Fuel -> Text -> Either PromptTooLong Prompt

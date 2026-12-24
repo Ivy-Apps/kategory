@@ -99,6 +99,8 @@ module State.Cli.Shell.World (
     takenOverBy,
     sessionExported,
     exported,
+    chiefOf,
+    launchOf,
     replacing,
     drained,
     unreviewedHandover,
@@ -1326,6 +1328,27 @@ sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SES
 -- | An environment variable the commands and hooks the test runs next see.
 exported :: IORef World -> String -> String -> IO ()
 exported world name value = modifyIORef' world (\w -> w {env = Map.insert name value w.env})
+
+-- | A fleet run session @s1@ started and leads.
+chiefOf :: IORef World -> IO Text
+chiefOf world = do
+    sessionExported world
+    fleet <- startedIn world ["--flow", "fleet"]
+    fleet <$ takenOverBy world "s1" Null fleet
+
+-- | A launch logged by chief under this title, of session @s9@.
+launchOf :: Text -> [Text]
+launchOf title =
+    [ "chief"
+    , "launched"
+    , "--repo"
+    , "acme/widget"
+    , "--worktree"
+    , "/wt/a"
+    , "--branch"
+    , "feat-a"
+    ]
+        <> ["--title", title, "--session", "s9"]
 
 -- | These arguments with this option's value replaced.
 replacing :: Text -> Text -> [Text] -> [Text]

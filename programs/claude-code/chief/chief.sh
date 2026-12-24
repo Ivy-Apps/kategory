@@ -69,7 +69,7 @@ start() {
       ;;
     *)
       tmux_name=$(launch_name "$session")
-      record_launch "$planned"
+      record_launch "$planned" "$worktree" "$title" "$session"
       ;;
   esac
 
@@ -162,15 +162,13 @@ refuse_untrusted() {
       "start Claude Code once in ${main:-$1} and trust it, then run the same command again"
 }
 
+# record_launch <json> <worktree> <title> <session id>
 record_launch() {
-  local repo worktree branch title session
+  local repo branch
   repo=$(jq -r .repo <<<"$1")
-  worktree=$(jq -r .worktree <<<"$1")
   branch=$(jq -r .case.branch <<<"$1")
-  title=$(jq -r .title <<<"$1")
-  session=$(jq -r .session <<<"$1")
-  state chief launched --repo "$repo" --worktree "$worktree" --branch "$branch" \
-    --title "$title" --session "$session" >&2
+  state chief launched --repo "$repo" --worktree "$2" --branch "$branch" \
+    --title "$3" --session "$4" >&2
 }
 
 # print_command <dir> <title> <prompt> <session id>: one line that starts the

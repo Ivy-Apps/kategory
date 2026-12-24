@@ -35,6 +35,10 @@ eventually() {
   done
   fail "never: $what"
 }
+# run_in: the id of the run in what `state init` printed, on stdin.
+run_in() {
+  sed -n 's/^run \([^ ]*\).*/\1/p' | head -1
+}
 dead() {
   local status=0
   claude-sessions alive "$1" >/dev/null 2>&1 || status=$?
@@ -81,7 +85,7 @@ git -C "$main" worktree add -q --detach .claude/worktrees/bridge-chief
 cd "$main/.claude/worktrees/bridge-chief"
 export STATE_SESSION=11111111-1111-4111-8111-111111111111
 printed=$(state init --flow fleet --notes "$root/chief-notes")
-CHIEF_RUN=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
+CHIEF_RUN=$(run_in <<<"$printed")
 [ -n "$CHIEF_RUN" ] || fail "state init named no run"
 export CHIEF_RUN
 bind-payload "$STATE_SESSION" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
@@ -122,7 +126,7 @@ jq -se --arg session "$first" 'any(.[]; .type == "launched" and any(.data[]; . =
 # And: the prompt's `state init` started a run that session owns, with the
 # user's words as its goal.
 eventually "session $first binds a run" test -e "$STARTED/$first/bound"
-run=$(sed -n 's/^run \([^ ]*\).*/\1/p' "$STARTED/$first/bound" | head -1)
+run=$(run_in <"$STARTED/$first/bound")
 log=$(state dump "$run")
 jq -se --arg session "$first" --arg goal "$goal" \
   '.[0].session_id == $session and any(.[]; .type == "instructed" and .data.text == $goal)' <<<"$log" >/dev/null ||

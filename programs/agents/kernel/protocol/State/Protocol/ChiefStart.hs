@@ -14,7 +14,6 @@ module State.Protocol.ChiefStart (
     parseRoundPr,
     Role (..),
     roleName,
-    roleFlow,
     Lead,
     leadOf,
     parseTitle,
@@ -35,7 +34,6 @@ module State.Protocol.ChiefStart (
     RoundBranches (..),
     takesRound,
     notHeld,
-    HeadFound (..),
     AtPath (..),
     RoundPlacing (..),
     placeRound,
@@ -241,13 +239,17 @@ chiefWorktree mainCheckout branch =
         </> "worktrees"
         </> Text.unpack ("chief-" <> branchSlug branch)
 
--- | Where git finds the branch a new agent asks for.
+-- | Where git finds a branch.
 data BranchFound
-    = NoBranch
-    | -- | Checked out in the worktree at this path, whose directory may be gone.
-      CheckedOutAt AbsPath
+    = InMainCheckout AbsPath
+    | -- | Checked out in the worktree at this path, whose directory is there.
+      StandingAt AbsPath
+    | -- | The same, but the directory is gone and only git's record is left.
+      GoneAt AbsPath
     | -- | Here or on origin, in no worktree.
-      BranchExists
+      InNoWorktree
+    | -- | Neither here nor on origin.
+      NoBranch
     deriving stock (Eq, Show)
 
 -- | An agent chief launched before, and the run it started for itself.
@@ -285,12 +287,16 @@ placeNew ::
     Maybe RunId ->
     [Launched] ->
     Either NewRefusal Placing
-placeNew path found occupied placed earlier = case (found, occupied) of
-    (NoBranch, False) -> Right CutsBranch
-    (NoBranch, True) -> Left PathTaken
-    (CheckedOutAt at, True) | at == path -> leftover
-    (CheckedOutAt at, _) -> Left (BranchHeld at)
-    (BranchExists, _) -> Left BranchTaken
+placeNew path found occupied placed earlier = case found of
+    NoBranch
+        | occupied -> Left PathTaken
+        | otherwise -> Right CutsBranch
+    InNoWorktree -> Left BranchTaken
+    StandingAt at
+        | at == path -> leftover
+        | otherwise -> Left (BranchHeld at)
+    GoneAt at -> Left (BranchHeld at)
+    InMainCheckout at -> Left (BranchHeld at)
   where
     leftover = case (maybeToList placed <> started, unread) of
         (run : _, _) -> Left (RunStartedThere run)
@@ -432,18 +438,6 @@ notHeld pr roots = maybe (Right ()) Left (listToMaybe (holding <> mayHold))
         , root.state.start.flow /= Leads Fleet
         ]
 
--- | Where git finds the head branch of a PR, or the branch of a run.
-data HeadFound
-    = InMainCheckout AbsPath
-    | -- | Checked out in the worktree at this path, whose directory is there.
-      StandingAt AbsPath
-    | -- | The same, but the directory is gone and only git's record is left.
-      GoneAt AbsPath
-    | -- | Here or on origin, in no worktree.
-      InNoWorktree
-    | HeadNowhere
-    deriving stock (Eq, Show)
-
 -- | What is at the path a new worktree would go to.
 data AtPath
     = Free
@@ -462,11 +456,12 @@ data RoundPlacing
     deriving stock (Eq, Show)
 
 -- | The placing, by the path a new worktree would go to, what is there, and where the head is.
-placeRound :: AbsPath -> AtPath -> HeadFound -> Either RoundRefusal RoundPlacing
+placeRound ::
+    AbsPath -> AtPath -> BranchFound -> Either RoundRefusal RoundPlacing
 placeRound path there = \case
     InMainCheckout at -> Left (InMain at)
     StandingAt at -> Right (Reuses at)
-    HeadNowhere -> Left HeadMissing
+    NoBranch -> Left HeadMissing
     InNoWorktree -> case there of
         Free -> Right Places
         Recorded -> Left PlaceTaken
@@ -551,13 +546,13 @@ reviveRepo known named' = case known of
 {- | The gone worktree whose record must go before the run's branch can be
 checked out again, by where git finds the branch.
 -}
-dropsHolder :: Branch -> HeadFound -> Either ReviveRefusal (Maybe AbsPath)
+dropsHolder :: Branch -> BranchFound -> Either ReviveRefusal (Maybe AbsPath)
 dropsHolder branch = \case
     InMainCheckout at -> Left (BranchHeldAt branch at)
     StandingAt at -> Left (BranchHeldAt branch at)
     GoneAt at -> Right (Just at)
     InNoWorktree -> Right Nothing
-    HeadNowhere -> Left (BranchLost branch)
+    NoBranch -> Left (BranchLost branch)
 
 -- | The first message of a started session, of at most 'maxPromptBytes'.
 newtype Prompt = Prompt Text

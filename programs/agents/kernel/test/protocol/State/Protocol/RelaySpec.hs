@@ -682,12 +682,11 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
                 )
             )
 
-{- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
-| A dir as init logs it, with no slash at its end.
--}
+-- | A dir as init logs it, with no slash at its end.
 dropTrailing :: Text -> FilePath
 dropTrailing = Text.unpack . Text.dropWhileEnd (== '/')
 
+-- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
 titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
 titleOf flow notes repoName =
     nonBlankText . sessionTitle flow notes repoName (runId "0a1b2c3d")
