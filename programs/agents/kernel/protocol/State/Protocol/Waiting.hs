@@ -28,6 +28,7 @@ module State.Protocol.Waiting (
     report,
     recent,
     overRowsKept,
+    repoOf,
 ) where
 
 import Data.Char (isAsciiLower, isAsciiUpper, toUpper)

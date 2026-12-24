@@ -1,7 +1,7 @@
 module State.Protocol.ChiefStartSpec (spec) where
 
 import Control.Monad (void)
-import Data.Aeson (object, (.=))
+import Data.Aeson (Value (Null), object, (.=))
 import Data.Foldable (for_)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
@@ -13,16 +13,34 @@ import State.Artifact (AbsPath, absPath)
 import State.Category.Fuel (Fuel (..))
 import State.Protocol.Caller (OwnRun (..))
 import State.Protocol.ChiefStart
+import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Protocol.LineageGen (
+    engineer,
+    finished,
+    onRound,
+    one,
+    rootOf,
+    stopped,
+    tenX,
+ )
 import State.Run.Event (
     AgentLaunch (..),
+    Event (WorktreeMoved),
     SessionId (..),
     Verbatim,
     parseVerbatim,
  )
-import State.Run.EventGen (runId)
+import State.Run.EventGen (absolutePath, runId)
+import State.Run.Fold (RunState (..))
 import State.Run.Id (EventRef (..))
-import State.Step.Artifact (Branch (..), NonBlank, Repo (..), parseNonBlank)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import State.Step.Artifact (
+    Branch (..),
+    NonBlank,
+    PrAddress (..),
+    Repo (..),
+    parseNonBlank,
+ )
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -160,6 +178,113 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 , launchedBy "s3" OwnRunUnread
                 ]
                 `shouldBe` [SessionId "s1", SessionId "s3"]
+
+    describe "roundPrompt" $
+        it "gives an engineer the PR, in its words and its init line, and the PR's base" $
+            fmap
+                promptText
+                ( roundPrompt
+                    session
+                    repo
+                    RoundBranches {head = branch, base = Branch "epic/x"}
+                    one
+                    (Just Low)
+                    (EventRef (runId "0a1b2c3d") 7)
+                    (verbatim "fix it")
+                )
+                `shouldBe` Right
+                    "/engineer\n\
+                    \Base: epic/x\n\
+                    \Fuel: low\n\
+                    \Round on PR: https://github.com/acme/api/pull/1\n\
+                    \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --pr 'https://github.com/acme/api/pull/1' --goal 'fix it'\n\
+                    \The branch here may be behind origin: pull it before you work.\n\
+                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+
+    describe "parsePullRequest" $ do
+        it "reads no PR where GitHub nulls it or its repository" $
+            map
+                (parsePullRequest . (\shown -> object ["data" .= object ["repository" .= shown]]))
+                [Null, object ["pullRequest" .= Null]]
+                `shouldBe` replicate 2 (Right Nothing)
+
+        it "refuses a reply of another shape" $
+            parsePullRequest (object []) `shouldSatisfy` either (const True) (const False)
+
+    describe "takesRound" $ do
+        let prIn state = PullRequest state branch (Branch "main")
+        it "takes an open PR, its head's repository in any case" $
+            takesRound repo (Just (prIn OpenPr (Just (Repo "Acme" "Widget"))))
+                `shouldBe` Right (RoundBranches branch (Branch "main"))
+
+        for_
+            [ ("no PR", Nothing, NoSuchPr)
+            , ("a closed one", Just (prIn ClosedPr (Just repo)), PrIsClosed)
+            , ("a merged one", Just (prIn MergedPr (Just repo)), PrIsMerged)
+            ,
+                ( "a fork's"
+                , Just (prIn OpenPr (Just (Repo "x" "widget")))
+                , HeadElsewhere (Just (Repo "x" "widget"))
+                )
+            , ("a deleted fork's", Just (prIn OpenPr Nothing), HeadElsewhere Nothing)
+            ]
+            $ \(name, shown, why) ->
+                it ("refuses " <> name) $ takesRound repo shown `shouldBe` Left why
+
+    describe "notHeld" $ do
+        let onOne = notHeld (PrAddress (Repo "Acme" "api") 1) . map rootOf
+            r1 = runId "r1"
+        it "refuses the PR of a run that is not over" $
+            onOne [onRound "r1" one []] `shouldBe` Left (HeldByRun r1)
+
+        it "names the root whose child run has the PR" $
+            onOne [tenX [] [onRound "c1" one []]]
+                `shouldBe` Left (HeldByRun (rootOf (tenX [] [])).state.run)
+
+        it "refuses it for an unreadable child of a run that is not over" $
+            onOne [tenX [] [Unread (runId "c1")]]
+                `shouldBe` Left (MaybeHeldBy (rootOf (tenX [] [])).state.run (runId "c1"))
+
+        it "passes over an unreadable child of a run in another repository" $ do
+            let inWidget =
+                    tenX
+                        []
+                        [ engineer "c1" [WorktreeMoved (absolutePath "/w") (Just repo)]
+                        , Unread (runId "c2")
+                        ]
+            onOne [inWidget] `shouldBe` Right ()
+            notHeld (PrAddress repo 1) [rootOf inWidget]
+                `shouldBe` Left (MaybeHeldBy (rootOf inWidget).state.run (runId "c2"))
+
+        it "takes it once its runs finished or stopped, or are on another PR" $ do
+            onOne [onRound "r1" one finished, onRound "r2" one [stopped], engineer "r3" []]
+                `shouldBe` Right ()
+            notHeld (PrAddress (Repo "acme" "api") 2) [rootOf (onRound "r1" one [])]
+                `shouldBe` Right ()
+
+    describe "placeRound"
+        $ for_
+            [ ("reuses a standing worktree", Free, StandingAt there, Right (Reuses there))
+            , ("places a branch in no worktree", Free, InNoWorktree, Right Places)
+            , ("replaces a gone one elsewhere", Free, GoneAt there, Right (Replaces there))
+            ,
+                ( "replaces a gone one at the path"
+                , Recorded
+                , GoneAt here
+                , Right (Replaces here)
+                )
+            , ("refuses the main checkout", Free, InMainCheckout there, Left (InMain there))
+            , ("refuses a head that is nowhere", Free, HeadNowhere, Left HeadMissing)
+            , ("refuses a taken path", Occupied, InNoWorktree, Left PlaceTaken)
+            , ("refuses a path recorded for another", Recorded, InNoWorktree, Left PlaceTaken)
+            ,
+                ( "keeps a gone one while the path is another's"
+                , Recorded
+                , GoneAt there
+                , Left PlaceTaken
+                )
+            ]
+        $ \(name, at, found, placed) -> it name $ placeRound here at found `shouldBe` placed
   where
     run = runId "0a1b2c3d"
 

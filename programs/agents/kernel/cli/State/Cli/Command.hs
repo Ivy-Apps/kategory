@@ -167,8 +167,11 @@ import State.FlowName (
     reviewedFlow,
  )
 import State.Protocol.ChiefStart (
+    Ask (Ask),
     NewAgent (NewAgent),
+    Round (Round),
     leadOf,
+    parseRoundPr,
     parseTitle,
     roleName,
     titleRule,
@@ -502,7 +505,11 @@ data WakeStep = Arm | Poll | Check
 {- | @state chief@: which run this session leads as chief, read only, or an
 agent it launched, logged to that run, or an agent's session to start.
 -}
-data ChiefStep = CheckChief | LogLaunch AgentLaunch | StartNew NewAgent
+data ChiefStep
+    = CheckChief
+    | LogLaunch AgentLaunch
+    | StartNew NewAgent
+    | StartRound Round
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1845,48 +1852,80 @@ commandInfo steps scope argv =
         sub
             "start"
             "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-            (Optparse.hsubparser chiefStartNew)
+            (Optparse.hsubparser (chiefStartNew <> chiefStartRound))
     chiefStartNew =
         sub
             "new"
             "A new agent, on a new branch in a worktree of its own"
-            ( ( \dir base branch role title brief goal fuel ->
-                    first
-                        (\failure -> failure {fixes = pure "chief start new --help"})
+            ( ( \ask base branch role fuel ->
+                    helpedBy
+                        "chief start new --help"
                         ( Chief . StartNew
-                            <$> ( NewAgent
-                                    <$> parsedOr
-                                        ("--repo " <> dir)
-                                        "it is the absolute path of a directory in the repository"
-                                        (absPath (Text.unpack dir))
-                                    <*> pure base
-                                    <*> pure branch
-                                    <*> leadAt role fuel
-                                    <*> parsedOr ("--title " <> title) titleRule (parseTitle title)
-                                    <*> parsedOr
-                                        ("--brief " <> brief)
-                                        "a brief is an artifact, <run>:<seq>, as state artifact printed it"
-                                        (parseEventRef brief)
-                                    <*> parsedOr
-                                        "--goal"
-                                        "the goal is the user's words: one character at least that is no space"
-                                        (parseVerbatim goal)
-                                )
+                            <$> (NewAgent <$> ask <*> pure base <*> pure branch <*> leadAt role fuel)
                         )
               )
-                <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+                <$> askOptions
                 <*> textOption "base" "<branch>" "origin's branch its own is cut from"
                 <*> textOption "branch" "<b>" "its new branch"
                 <*> textOption "role" (choices roleName) "the lead it runs as"
-                <*> textOption "title" "<t>" "its session's title, one line"
-                <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
-                <*> textOption "goal" "<goal>" "the user's words, word for word"
-                <*> optional
-                    ( textOption
-                        "fuel"
-                        (choices fuelName)
-                        "its run's Fuel: without it the agent asks the user"
-                    )
+                <*> runFuel
+            )
+    chiefStartRound =
+        sub
+            "round"
+            "An engineer's round on an open PR, in the worktree of its head branch"
+            ( ( \ask pr fuel ->
+                    helpedBy
+                        "chief start round --help"
+                        ( Chief . StartRound
+                            <$> ( Round
+                                    <$> ask
+                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parseRoundPr pr)
+                                    <*> fuelAt fuel
+                                )
+                        )
+              )
+                <$> askOptions
+                <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
+                <*> runFuel
+            )
+    helpedBy asking = first (\failure -> failure {fixes = pure asking})
+    -- What every start of an agent for work names.
+    askOptions =
+        ( \dir title brief goal ->
+            Ask
+                <$> parsedOr
+                    ("--repo " <> dir)
+                    "it is the absolute path of a directory in the repository"
+                    (absPath (Text.unpack dir))
+                <*> parsedOr ("--title " <> title) titleRule (parseTitle title)
+                <*> parsedOr
+                    ("--brief " <> brief)
+                    "a brief is an artifact, <run>:<seq>, as state artifact printed it"
+                    (parseEventRef brief)
+                <*> parsedOr
+                    "--goal"
+                    "the goal is the user's words: one character at least that is no space"
+                    (parseVerbatim goal)
+        )
+            <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+            <*> textOption "title" "<t>" "its session's title, one line"
+            <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
+            <*> textOption "goal" "<goal>" "the user's words, word for word"
+    runFuel =
+        optional
+            ( textOption
+                "fuel"
+                (choices fuelName)
+                "its run's Fuel: without it the agent asks the user"
+            )
+    fuelAt =
+        traverse
+            ( \raw ->
+                parsedOr
+                    ("--fuel " <> raw)
+                    ("Fuel is one of " <> choices fuelName)
+                    (parseFuel raw)
             )
     leadAt roleRaw fuelRaw = do
         role <-
@@ -1894,15 +1933,7 @@ commandInfo steps scope argv =
                 ("--role " <> roleRaw)
                 ("a role is one of " <> choices roleName)
                 (parseByName roleName roleRaw)
-        fuel <-
-            traverse
-                ( \raw ->
-                    parsedOr
-                        ("--fuel " <> raw)
-                        ("Fuel is one of " <> choices fuelName)
-                        (parseFuel raw)
-                )
-                fuelRaw
+        fuel <- fuelAt fuelRaw
         first
             ( \fixed ->
                 usage

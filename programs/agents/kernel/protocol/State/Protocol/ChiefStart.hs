@@ -7,7 +7,11 @@ module State.Protocol.ChiefStart (
     Starting (..),
     Case (..),
     startingJson,
+    Ask (..),
     NewAgent (..),
+    Round (..),
+    RoundPr (..),
+    parseRoundPr,
     Role (..),
     roleName,
     roleFlow,
@@ -22,19 +26,35 @@ module State.Protocol.ChiefStart (
     NewRefusal (..),
     placeNew,
     maybeLive,
+    PullRequest (..),
+    PrState (..),
+    prQuery,
+    parsePullRequest,
+    RoundRefusal (..),
+    ofRepository,
+    RoundBranches (..),
+    takesRound,
+    notHeld,
+    HeadFound (..),
+    AtPath (..),
+    RoundPlacing (..),
+    placeRound,
     Prompt,
     promptText,
     PromptTooLong (..),
     maxPromptBytes,
     newPrompt,
+    roundPrompt,
 ) where
 
 import Control.Monad (guard)
-import Data.Aeson (Value, object, (.=))
+import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
+import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (maybeToList)
+import Data.Maybe (listToMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -43,7 +63,11 @@ import State.Category.Fuel (Fuel, fuelName)
 import State.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import State.Protocol.Caller (OwnRun (..))
 import State.Protocol.Hook (flowSkill, leadSkillName)
+import State.Protocol.Lineage (HeldPr (..), Lineage (..), heldAcross)
+import State.Protocol.Lineage qualified as Lineage (unread)
 import State.Protocol.Relay (engineerDir)
+import State.Protocol.Waiting (repoOf)
+import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Run.Event (
     AgentLaunch (..),
     NonBlank,
@@ -52,16 +76,28 @@ import State.Run.Event (
     Verbatim,
     verbatimText,
  )
+import State.Run.Event qualified as Event
+import State.Run.Fold (RunState (..))
+import State.Run.Fold qualified as Fold
 import State.Run.Id (EventRef, eventRefText)
 import State.Step.Artifact (
-    Branch,
+    Branch (..),
+    PrAddress (..),
     Repo,
+    RunFlow (Leads),
+    Url,
     branchSlug,
     branchText,
+    named,
     nonBlankText,
     parseNonBlank,
+    parsePrUrl,
+    parseRepo,
+    prAddress,
     repoText,
+    sameRepo,
     shellWord,
+    urlText,
  )
 import System.FilePath ((</>))
 
@@ -106,18 +142,32 @@ startingJson start =
             , object ["kind" .= ("launch" :: Text), "branch" .= branchText branch]
             )
 
--- | What chief asks for in a new agent, as typed and parsed, its branch names not yet checked by git.
-data NewAgent = NewAgent
+-- | What chief says of every agent it starts for work.
+data Ask = Ask
     { dir :: AbsPath
     -- ^ A directory of the repository it works in.
-    , base :: Text
-    , branch :: Text
-    , lead :: Lead
     , title :: NonBlank
     , brief :: EventRef
     , goal :: Verbatim
     }
     deriving stock (Eq, Show)
+
+-- | A new agent, as typed and parsed, its branch names not yet checked by git.
+data NewAgent = NewAgent {ask :: Ask, base :: Text, branch :: Text, lead :: Lead}
+    deriving stock (Eq, Show)
+
+-- | An engineer's round on a PR, and the Fuel its run is given, if any. No other lead takes a round.
+data Round = Round {ask :: Ask, pr :: RoundPr, fuel :: Maybe Fuel}
+    deriving stock (Eq, Show)
+
+-- | A GitHub PR's URL and the address it names. Built by 'parseRoundPr' alone.
+data RoundPr = RoundPr {url :: Url, address :: PrAddress}
+    deriving stock (Eq, Show)
+
+parseRoundPr :: Text -> Maybe RoundPr
+parseRoundPr raw = do
+    url <- parsePrUrl raw
+    RoundPr url <$> prAddress url
 
 -- | A lead chief starts for the user.
 data Role = EngineerRole | TenXRole | ArchitectRole
@@ -232,6 +282,173 @@ maybeLive earlier = [launch.session | Launched {launch, own} <- earlier, open ow
         NoOwnRun -> True
         OwnRunUnread -> True
 
+-- | What a round needs to know of its PR, as GitHub tells it.
+data PullRequest = PullRequest
+    { state :: PrState
+    , head :: Branch
+    , base :: Branch
+    , headRepo :: Maybe Repo
+    -- ^ None once the fork it came from is deleted.
+    }
+    deriving stock (Eq, Show)
+
+data PrState = OpenPr | ClosedPr | MergedPr
+    deriving stock (Eq, Show)
+
+-- | 'PullRequest' of this PR. @gh pr view@ names no head repository on a PR of its own.
+prQuery :: PrAddress -> GraphQl
+prQuery pr =
+    GraphQl
+        { document =
+            Text.unlines
+                [ "query RoundPr($owner: String!, $name: String!, $number: Int!) {"
+                , "  repository(owner: $owner, name: $name) {"
+                , "    pullRequest(number: $number) {"
+                , "      state headRefName baseRefName headRepository { nameWithOwner }"
+                , "    }"
+                , "  }"
+                , "}"
+                ]
+        , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
+        }
+
+{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
+show, which it says by a null beside its errors. Another shape is 'Left'.
+-}
+parsePullRequest :: Value -> Either String (Maybe PullRequest)
+parsePullRequest = parseEither . withObject "reply" $ \reply -> do
+    repository <- reply .: "data" >>= (.:? "repository")
+    shown <- maybe (pure Nothing) (.:? "pullRequest") repository
+    traverse pullRequest shown
+  where
+    pullRequest :: Value -> Parser PullRequest
+    pullRequest = withObject "pull request" $ \pr ->
+        PullRequest
+            <$> (pr .: "state" >>= named "pull request state" prState)
+            <*> (Branch <$> pr .: "headRefName")
+            <*> (Branch <$> pr .: "baseRefName")
+            <*> (pr .:? "headRepository" >>= traverse repository')
+    repository' = withObject "repository" $ \repo ->
+        repo .: "nameWithOwner" >>= named "repo" parseRepo
+    prState = \case
+        "OPEN" -> Just OpenPr
+        "CLOSED" -> Just ClosedPr
+        "MERGED" -> Just MergedPr
+        _ -> Nothing
+
+data RoundRefusal
+    = -- | The PR is of another repository than this one.
+      PrElsewhere Repo
+    | NoSuchPr
+    | PrIsClosed
+    | PrIsMerged
+    | -- | Its head is in this other repository, or in one that is gone.
+      HeadElsewhere (Maybe Repo)
+    | -- | This root run is not over and has the PR, itself or by a child run.
+      HeldByRun RunId
+    | -- | This root run is not over, and this child run of it does not read, so it may have the PR.
+      MaybeHeldBy RunId RunId
+    | -- | The head is checked out in the main checkout, at this path.
+      InMain AbsPath
+    | -- | Neither this clone nor its origin has the head.
+      HeadMissing
+    | PlaceTaken
+    deriving stock (Eq, Show)
+
+-- | Whether the PR is of this repository, which its URL alone tells.
+ofRepository :: Repo -> PrAddress -> Either RoundRefusal ()
+ofRepository repo pr
+    | sameRepo repo pr.repo = Right ()
+    | otherwise = Left (PrElsewhere repo)
+
+-- | The PR's head, which the round works on, and the base it merges into.
+data RoundBranches = RoundBranches {head :: Branch, base :: Branch}
+    deriving stock (Eq, Show)
+
+-- | The branches of a PR that takes a round: open, its head in this repository.
+takesRound :: Repo -> Maybe PullRequest -> Either RoundRefusal RoundBranches
+takesRound repo = \case
+    Nothing -> Left NoSuchPr
+    Just pr -> case (pr.state, pr.headRepo) of
+        (ClosedPr, _) -> Left PrIsClosed
+        (MergedPr, _) -> Left PrIsMerged
+        (OpenPr, Just at) | sameRepo repo at -> Right (RoundBranches pr.head pr.base)
+        (OpenPr, at) -> Left (HeadElsewhere at)
+
+{- | Whether none of these root runs still has the PR. One that holds it is
+named before one that only may: an unreadable child could be on any PR of its
+root's repository, or on any at all where that is unknown. A fleet run is
+passed over: chief registers PRs and works on none, and the agents it launched
+are roots of their own.
+-}
+notHeld :: PrAddress -> [Lineage] -> Either RoundRefusal ()
+notHeld pr roots = maybe (Right ()) Left (listToMaybe (holding <> mayHold))
+  where
+    holding =
+        [ HeldByRun root.state.run
+        | (root, held) <- heldAcross atWork
+        , Just at <- [prAddress held.url]
+        , sameRepo pr.repo at.repo
+        , pr.number == at.number
+        ]
+    mayHold =
+        [ MaybeHeldBy root.state.run child
+        | root <- atWork
+        , maybe True (sameRepo pr.repo) (repoOf root)
+        , child <- Lineage.unread root
+        ]
+    atWork =
+        [ root
+        | root <- roots
+        , not (Fold.over root.state)
+        , root.state.start.flow /= Leads Fleet
+        ]
+
+-- | Where git finds the PR's head.
+data HeadFound
+    = InMainCheckout AbsPath
+    | -- | Checked out in the worktree at this path, whose directory is there.
+      StandingAt AbsPath
+    | -- | The same, but the directory is gone and only git's record is left.
+      GoneAt AbsPath
+    | -- | Here or on origin, in no worktree.
+      InNoWorktree
+    | HeadNowhere
+    deriving stock (Eq, Show)
+
+-- | What is at the path a new worktree would go to.
+data AtPath
+    = Free
+    | -- | Nothing, but git still records a worktree there.
+      Recorded
+    | Occupied
+    deriving stock (Eq, Show)
+
+-- | How a round gets the worktree of its PR's head.
+data RoundPlacing
+    = Reuses AbsPath
+    | -- | A new one at the path.
+      Places
+    | -- | A new one at the path, once the record of the gone one here is dropped.
+      Replaces AbsPath
+    deriving stock (Eq, Show)
+
+-- | The placing, by the path a new worktree would go to, what is there, and where the head is.
+placeRound :: AbsPath -> AtPath -> HeadFound -> Either RoundRefusal RoundPlacing
+placeRound path there = \case
+    InMainCheckout at -> Left (InMain at)
+    StandingAt at -> Right (Reuses at)
+    HeadNowhere -> Left HeadMissing
+    InNoWorktree -> case there of
+        Free -> Right Places
+        Recorded -> Left PlaceTaken
+        Occupied -> Left PlaceTaken
+    GoneAt at -> case there of
+        Free -> Right (Replaces at)
+        Recorded | at == path -> Right (Replaces at)
+        Recorded -> Left PlaceTaken
+        Occupied -> Left PlaceTaken
+
 -- | The first message of a started session, of at most 'maxPromptBytes'.
 newtype Prompt = Prompt Text
     deriving stock (Eq, Show)
@@ -262,23 +479,59 @@ newPrompt ::
     EventRef ->
     Verbatim ->
     Either PromptTooLong Prompt
-newPrompt (SessionId session) repo base branch (Lead role fuel) brief goal = case role of
-    EngineerRole ->
-        endingIn brief $
-            command :| ["Base: " <> branchText base] <> fuelLine <> [initLine]
+newPrompt session repo base branch (Lead role fuel) brief goal = case role of
+    EngineerRole -> engineerPrompt Nothing session repo base branch fuel brief goal
     TenXRole -> typed
     ArchitectRole -> typed
   where
-    command = "/" <> roleName role
-    typed = endingIn brief ((command <> " " <> verbatimText goal) :| fuelLine)
-    fuelLine = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
+    typed =
+        endingIn brief ((commandOf role <> " " <> verbatimText goal) :| fuelLine fuel)
+
+-- | An engineer's prompt for a round on this PR, with the branches it is on.
+roundPrompt ::
+    SessionId ->
+    Repo ->
+    RoundBranches ->
+    Url ->
+    Maybe Fuel ->
+    EventRef ->
+    Verbatim ->
+    Either PromptTooLong Prompt
+roundPrompt session repo branches pr =
+    engineerPrompt (Just pr) session repo branches.base branches.head
+
+engineerPrompt ::
+    Maybe Url ->
+    SessionId ->
+    Repo ->
+    Branch ->
+    Branch ->
+    Maybe Fuel ->
+    EventRef ->
+    Verbatim ->
+    Either PromptTooLong Prompt
+engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
+    endingIn brief $
+        commandOf EngineerRole
+            :| ["Base: " <> branchText base]
+            <> fuelLine fuel
+            <> ["Round on PR: " <> urlText url | url <- toList pr]
+            <> [initLine]
+            <> [ "The branch here may be behind origin: pull it before you work."
+               | Just _ <- [pr]
+               ]
+  where
     initLine =
-        Text.unwords
-            [ "state init --notes"
-            , engineerDir ("-" <> Text.take 8 session) branch repo
-            , "--goal"
-            , shellWord (verbatimText goal)
-            ]
+        Text.unwords $
+            ["state init --notes", engineerDir ("-" <> Text.take 8 session) branch repo]
+                <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
+                <> ["--goal", shellWord (verbatimText goal)]
+
+commandOf :: Role -> Text
+commandOf role = "/" <> roleName role
+
+fuelLine :: Maybe Fuel -> [Text]
+fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
 
 {- | These lines, then the one that names the brief. It is last, so the
 prompt never ends in the user's words: tmux drops a last @;@.
