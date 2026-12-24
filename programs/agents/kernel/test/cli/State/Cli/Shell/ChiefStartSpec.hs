@@ -18,8 +18,8 @@ import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
-import Data.Text (Text)
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Doubles.FileSystem (Disk (..))
 import Doubles.Git (Checkouts (..))
@@ -318,7 +318,7 @@ spec = describe "state chief start over the doubles" $ do
         describe "state chief start round" $ do
             it "places origin's head branch, locked, and prints the round's start" $ \world -> do
                 brief <- briefed world
-                onGitHub world "OPEN" "acme/widget"
+                showsRoundPr world "OPEN" "acme/widget"
 
                 ran <- state world (roundOf brief)
 
@@ -335,10 +335,11 @@ spec = describe "state chief start over the doubles" $ do
                                , Just
                                     [ "/engineer"
                                     , "Base: main"
-                                    , "Round on PR: " <> prUrl
-                                    , "state init --notes /tmp/engineer-acme-widget-fix-a-00010203/ --pr "
-                                        <> prUrl
-                                        <> " --goal 'fix the parser'"
+                                    , "Round on PR: " <> roundUrl
+                                    , "state init --notes /tmp/engineer-acme-widget-fix-a-00010203/ --pr '"
+                                        <> roundUrl
+                                        <> "' --goal 'fix the parser'"
+                                    , "The branch here may be behind origin: pull it before you work."
                                     , "Your brief, to read before you plan: state artifact show " <> brief
                                     ]
                                , onHead [Text.unpack leftover] (Text.unpack leftover)
@@ -346,7 +347,7 @@ spec = describe "state chief start over the doubles" $ do
 
             it "reuses the standing worktree of the head, naming the session launched there" $ \world -> do
                 brief <- briefed world
-                onGitHub world "OPEN" "acme/widget"
+                showsRoundPr world "OPEN" "acme/widget"
                 headAt world "/other"
                 addWorktree world "/other"
                 _ <- succeeded =<< state world (launchOf "s7")
@@ -359,12 +360,15 @@ spec = describe "state chief start over the doubles" $ do
 
             it "makes a gone worktree of the head anew, its record dropped" $ \world -> do
                 brief <- briefed world
-                onGitHub world "OPEN" "acme/widget"
+                showsRoundPr world "OPEN" "acme/widget"
                 headAt world "/other"
                 addWorktree world "/other"
                 modifyIORef' world $ \w ->
                     let disk = w.disk
-                     in w {disk = disk {dirs = Set.difference disk.dirs (Set.fromList ["/other", "/other/.git"])}}
+                     in w
+                            { disk =
+                                disk {dirs = Set.difference disk.dirs (Set.fromList ["/other", "/other/.git"])}
+                            }
 
                 ran <- state world (roundOf brief)
 
@@ -372,32 +376,79 @@ spec = describe "state chief start over the doubles" $ do
                 (printed "worktree" ran, placed)
                     `shouldBe` (Just leftover, onHead [Text.unpack leftover] (Text.unpack leftover))
 
-            it "refuses the PR of a run that is not over, naming its revive, but not chief's own" $ \world -> do
+            it "refuses the PR of a run that is not over, naming its revive" $ \world -> do
                 brief <- briefed world
-                onGitHub world "OPEN" "acme/widget"
-                _ <- succeeded =<< state world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
-                addWorktree world "/other"
-                cdInto world "/other"
-                run <- startedIn world ["--notes", "/theirs", "--pr", prUrl]
+                showsRoundPr world "OPEN" "acme/widget"
+                run <- startedAtOther world ["--pr", roundUrl]
                 cdInto world "/work"
-                before' <- made world
 
-                refused <- refusal world "" (roundOf brief)
+                refusesRound
+                    world
+                    brief
+                    ("run " <> run <> " has it and is not over: message its session")
+                    ("chief start revive " <> run <> "  # when its session is dead")
 
-                refused
-                    `shouldBe` ( onPr ("run " <> run <> " has it and is not over: message its session")
-                               , ["chief start revive " <> run <> "  # when its session is dead"]
-                               )
-                made world `shouldReturn` before'
-                cdInto world "/other"
-                _ <- succeeded =<< state world ["stop", "done"]
+            it "takes the PR once that run stopped, though chief's own run registered it" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+                _ <-
+                    succeeded
+                        =<< state world ["artifact", roundUrl, "--kind", "pr", "--tier", "useful"]
+                _ <- startedAtOther world ["--pr", roundUrl]
+                _ <- succeeded =<< state world ["stop", "failed", "no access"]
                 cdInto world "/work"
-                again <- state world (roundOf brief)
-                again.code `shouldBe` 0
+
+                ran <- state world (roundOf brief)
+
+                (ran.code, printed "worktree" ran) `shouldBe` (0, Just leftover)
+
+            it "refuses the PR a child run may have whose log does not read" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+                root <- startedAtOther world []
+                child <-
+                    startedIn
+                        world
+                        ["--notes", "/review", "--parent", root, "--flow", "review", "--pr", roundUrl]
+                editLogIn world "/review" newerStart
+                cdInto world "/work"
+
+                refusesRound
+                    world
+                    brief
+                    ( "run "
+                        <> root
+                        <> " is not over, and its child run "
+                        <> child
+                        <> ", which may have it, does not read: message its session"
+                    )
+                    ("chief start revive " <> root <> "  # when its session is dead")
+
+            it "refuses a head that is checked out in the main checkout" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+                modifyIORef' world (\w -> w {branch = Just (Branch "fix/a")})
+
+                refusesRound
+                    world
+                    brief
+                    "its head is checked out in the main checkout /work: switch that to another branch"
+                    "chief start round --help"
+
+            it "refuses a path something is at" $ \world -> do
+                brief <- briefed world
+                showsRoundPr world "OPEN" "acme/widget"
+                putFile world (Text.unpack leftover) "mine"
+
+                refusesRound
+                    world
+                    brief
+                    "something else is at the path of its worktree, or git records one there: remove it"
+                    "chief start round --help"
 
             it "refuses a caller that is not chief as check does, making nothing" $ \world -> do
                 brief <- briefed world
-                onGitHub world "OPEN" "acme/widget"
+                showsRoundPr world "OPEN" "acme/widget"
                 exported world "STATE_SESSION" "s2"
                 before' <- made world
 
@@ -408,7 +459,12 @@ spec = describe "state chief start over the doubles" $ do
                 made world `shouldReturn` before'
 
             for_
-                [ ("a merged PR", "MERGED", "acme/widget", "it is merged: a round needs an open PR")
+                [
+                    ( "a merged PR"
+                    , "MERGED"
+                    , "acme/widget"
+                    , "it is merged: a round needs an open PR"
+                    )
                 ,
                     ( "a fork's PR"
                     , "OPEN"
@@ -418,17 +474,18 @@ spec = describe "state chief start over the doubles" $ do
                 ]
                 $ \(name, standing, from, why) -> it ("refuses " <> name) $ \world -> do
                     brief <- briefed world
-                    onGitHub world standing from
+                    showsRoundPr world standing from
 
-                    refused <- refusal world "" (roundOf brief)
-
-                    refused `shouldBe` (onPr why, ["chief start round --help"])
+                    refusesRound world brief why "chief start round --help"
 
             it "refuses a PR of another repository" $ \world -> do
                 brief <- briefed world
 
                 (said, _) <-
-                    refusal world "" (replacing "--pr" "https://github.com/acme/api/pull/7" (roundOf brief))
+                    refusal
+                        world
+                        ""
+                        (replacing "--pr" "https://github.com/acme/api/pull/7" (roundOf brief))
 
                 said
                     `shouldBe` "state chief: --pr https://github.com/acme/api/pull/7 - --repo is of acme/widget: name a directory of the PR's repository"
@@ -441,8 +498,10 @@ spec = describe "state chief start over the doubles" $ do
                 (ran.code, take 1 ran.err)
                     `shouldBe` (1, [onPr "gh api graphql: HTTP 502: Bad Gateway"])
 
-        describe "its help" $
-            for_ [["start", "--help"], ["start", "new", "--help"], ["start", "round", "--help"]] $ \asked ->
+        describe "its help"
+            $ for_
+                [["start", "--help"], ["start", "new", "--help"], ["start", "round", "--help"]]
+            $ \asked ->
                 it ("prints on stdout, exit 0: " <> Text.unpack (Text.unwords asked)) $ \world -> do
                     ran <- state world ("chief" : asked)
 
@@ -548,23 +607,40 @@ newOf brief =
         <> ["--role", "engineer", "--title", "fix it", "--brief", brief]
         <> ["--goal", "fix the parser", "--fuel", "low"]
 
-prUrl :: Text
-prUrl = "https://github.com/acme/widget/pull/7"
+roundUrl :: Text
+roundUrl = "https://github.com/acme/widget/pull/7"
 
--- | A refusal's words about 'prUrl'.
+-- | A refusal's words about 'roundUrl'.
 onPr :: Text -> Text
-onPr why = "state chief: --pr " <> prUrl <> " - " <> why
+onPr why = "state chief: --pr " <> roundUrl <> " - " <> why
 
 roundOf :: Text -> [Text]
 roundOf brief =
-    ["chief", "start", "round", "--repo", "/work", "--pr", prUrl]
+    ["chief", "start", "round", "--repo", "/work", "--pr", roundUrl]
         <> ["--title", "fix it", "--brief", brief, "--goal", "fix the parser"]
 
--- | GitHub shows 'prUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
-onGitHub :: IORef World -> Text -> Text -> IO ()
-onGitHub world standing from = modifyIORef' world $ \w ->
+-- | 'roundOf' refused, exit 2, with these words about its PR and this fix, that git made nothing for.
+refusesRound :: IORef World -> Text -> Text -> Text -> IO ()
+refusesRound world brief why fix = do
+    before' <- made world
+    refused <- refusal world "" (roundOf brief)
+    refused `shouldBe` (onPr why, [fix])
+    made world `shouldReturn` before'
+
+-- | A run started in a worktree of its own, @/other@, where later calls run.
+startedAtOther :: IORef World -> [Text] -> IO Text
+startedAtOther world argv = do
+    addWorktree world "/other"
+    cdInto world "/other"
+    -- Past the bytes that made the id of the run 'briefed' started.
+    modifyIORef' world (\w -> w {entropy = drop 16 w.entropy})
+    startedIn world (["--notes", "/theirs"] <> argv)
+
+-- | GitHub shows 'roundUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
+showsRoundPr :: IORef World -> Text -> Text -> IO ()
+showsRoundPr world standing from = modifyIORef' world $ \w ->
     w
-        { graphql = [(prQuery (fromJust (parseRoundPr prUrl)).address, reply)]
+        { graphql = [(prQuery (fromJust (parseRoundPr roundUrl)).address, reply)]
         , originBranches = w.originBranches <> [Branch "fix/a"]
         }
   where

@@ -505,7 +505,11 @@ data WakeStep = Arm | Poll | Check
 {- | @state chief@: which run this session leads as chief, read only, or an
 agent it launched, logged to that run, or an agent's session to start.
 -}
-data ChiefStep = CheckChief | LogLaunch AgentLaunch | StartNew NewAgent | StartRound Round
+data ChiefStep
+    = CheckChief
+    | LogLaunch AgentLaunch
+    | StartNew NewAgent
+    | StartRound Round
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.

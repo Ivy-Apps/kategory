@@ -293,7 +293,12 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
-import State.Protocol.ChiefStart (Ask (..), NewAgent (..), Round (..), RoundPr (..))
+import State.Protocol.ChiefStart (
+    Ask (..),
+    NewAgent (..),
+    Round (..),
+    RoundPr (..),
+ )
 import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.Handback (
     Handback (..),
@@ -4378,7 +4383,9 @@ chiefStartsNew agent = runErrorNoCallStack $ do
     branchTyped option raw =
         orRefuse
             . maybe
-                (Left (startRefused asking (option <> " " <> raw) "git takes no such branch name"))
+                ( Left
+                    (startRefused asking (option <> " " <> raw) "git takes no such branch name")
+                )
                 Right
             =<< Git.branchNamed raw
     branchFound = \case
@@ -4391,9 +4398,11 @@ chiefStartsNew agent = runErrorNoCallStack $ do
 branch, as 'chiefStartsNew' prints one. Its worktree is reused while its
 directory stands, else made anew.
 
-Known gap: a branch here that is behind origin stays so, in a new worktree
-too. Moving it could lose commits only it has, so the engineer brings it up to
-date.
+A branch here that is behind origin stays so, in a new worktree too: moving
+it could lose commits only it has, so the prompt tells the engineer to pull.
+
+Known gap: an active root run whose own log does not read is passed over, so
+a round can start on a PR it has.
 -}
 chiefStartsRound :: (Shell es) => Round -> Eff es (Either Failure Text)
 chiefStartsRound asked = runErrorNoCallStack $ do
@@ -4401,7 +4410,8 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     _ <- orRefuse =<< storedArtifact ask.brief
     (mainCheckout, repo) <- orRefuse =<< repositoryAt asking ask.dir
     allowed (ChiefStart.ofRepository repo asked.pr.address)
-    branches <- allowed . ChiefStart.takesRound repo =<< orRefuse =<< prShown asked.pr
+    branches <-
+        allowed . ChiefStart.takesRound repo =<< orRefuse =<< prShown asked.pr
     -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
     members <- traverse memberOf =<< Log.activeRoots
     allowed (ChiefStart.notHeld asked.pr.address [root | Read root <- members])
@@ -4420,7 +4430,15 @@ chiefStartsRound asked = runErrorNoCallStack $ do
         orRefuse
             ( Bifunctor.first
                 (promptTooLong asking)
-                (ChiefStart.roundPrompt session repo branches asked.pr.url asked.fuel ask.brief ask.goal)
+                ( ChiefStart.roundPrompt
+                    session
+                    repo
+                    branches
+                    asked.pr.url
+                    asked.fuel
+                    ask.brief
+                    ask.goal
+                )
             )
     worktree <- place placing path branch
     pure (launchText session ask.title repo worktree prompt earlier branch)
@@ -4429,7 +4447,8 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     asking = "chief start round --help"
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
-    allowed :: (Error Failure :> es') => Either ChiefStart.RoundRefusal a -> Eff es' a
+    allowed ::
+        (Error Failure :> es') => Either ChiefStart.RoundRefusal a -> Eff es' a
     allowed = orRefuse . Bifunctor.first (roundRefused asking asked.pr.url)
     headFound mainAt = \case
         Git.Nowhere -> pure ChiefStart.HeadNowhere
@@ -4486,7 +4505,11 @@ prShown pr =
 roundRefused :: Text -> Event.Url -> ChiefStart.RoundRefusal -> Failure
 roundRefused asking pr = \case
     ChiefStart.PrElsewhere repo ->
-        onPr ("--repo is of " <> Artifact.repoText repo <> ": name a directory of the PR's repository")
+        onPr
+            ( "--repo is of "
+                <> Artifact.repoText repo
+                <> ": name a directory of the PR's repository"
+            )
     ChiefStart.NoSuchPr -> onPr "GitHub shows no such PR"
     ChiefStart.PrIsClosed -> onPr "it is closed: a round needs an open PR"
     ChiefStart.PrIsMerged -> onPr "it is merged: a round needs an open PR"
@@ -4497,7 +4520,9 @@ roundRefused asking pr = \case
                 <> ": a round needs it in the PR's own repository"
             )
     ChiefStart.HeldByRun run ->
-        heldBy run ("run " <> runIdText run <> " has it and is not over: message its session")
+        heldBy
+            run
+            ("run " <> runIdText run <> " has it and is not over: message its session")
     ChiefStart.MaybeHeldBy run child ->
         heldBy
             run
@@ -4515,7 +4540,8 @@ roundRefused asking pr = \case
             )
     ChiefStart.HeadMissing -> onPr "its head branch is neither here nor on origin"
     ChiefStart.PlaceTaken ->
-        onPr "something else is at the path of its worktree, or git records one there: remove it"
+        onPr
+            "something else is at the path of its worktree, or git records one there: remove it"
   where
     onPr = startRefused asking ("--pr " <> urlText pr)
     heldBy run why =

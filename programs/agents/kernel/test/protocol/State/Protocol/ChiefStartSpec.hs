@@ -14,7 +14,15 @@ import State.Category.Fuel (Fuel (..))
 import State.Protocol.Caller (OwnRun (..))
 import State.Protocol.ChiefStart
 import State.Protocol.Lineage (Lineage (..), Member (..))
-import State.Protocol.LineageGen (engineer, finished, one, onRound, rootOf, stopped, tenX)
+import State.Protocol.LineageGen (
+    engineer,
+    finished,
+    onRound,
+    one,
+    rootOf,
+    stopped,
+    tenX,
+ )
 import State.Run.Event (
     AgentLaunch (..),
     SessionId (..),
@@ -22,6 +30,7 @@ import State.Run.Event (
     parseVerbatim,
  )
 import State.Run.EventGen (runId)
+import State.Run.Fold (RunState (..))
 import State.Run.Id (EventRef (..))
 import State.Step.Artifact (
     Branch (..),
@@ -187,7 +196,8 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     \Base: epic/x\n\
                     \Fuel: low\n\
                     \Round on PR: https://github.com/acme/api/pull/1\n\
-                    \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --pr https://github.com/acme/api/pull/1 --goal 'fix it'\n\
+                    \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --pr 'https://github.com/acme/api/pull/1' --goal 'fix it'\n\
+                    \The branch here may be behind origin: pull it before you work.\n\
                     \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
 
     describe "parsePullRequest" $ do
@@ -240,19 +250,29 @@ spec = describe "State.Protocol.ChiefStart" $ do
             notHeld (PrAddress (Repo "acme" "api") 2) [rootOf (onRound "r1" one [])]
                 `shouldBe` Right ()
 
-    describe "placeRound" $
-        for_
+    describe "placeRound"
+        $ for_
             [ ("reuses a standing worktree", Free, StandingAt there, Right (Reuses there))
             , ("places a branch in no worktree", Free, InNoWorktree, Right Places)
             , ("replaces a gone one elsewhere", Free, GoneAt there, Right (Replaces there))
-            , ("replaces a gone one at the path", Recorded, GoneAt here, Right (Replaces here))
+            ,
+                ( "replaces a gone one at the path"
+                , Recorded
+                , GoneAt here
+                , Right (Replaces here)
+                )
             , ("refuses the main checkout", Free, InMainCheckout there, Left (InMain there))
             , ("refuses a head that is nowhere", Free, HeadNowhere, Left HeadMissing)
             , ("refuses a taken path", Occupied, InNoWorktree, Left PlaceTaken)
             , ("refuses a path recorded for another", Recorded, InNoWorktree, Left PlaceTaken)
-            , ("keeps a gone one while the path is another's", Recorded, GoneAt there, Left PlaceTaken)
+            ,
+                ( "keeps a gone one while the path is another's"
+                , Recorded
+                , GoneAt there
+                , Left PlaceTaken
+                )
             ]
-            $ \(name, at, found, placed) -> it name $ placeRound here at found `shouldBe` placed
+        $ \(name, at, found, placed) -> it name $ placeRound here at found `shouldBe` placed
   where
     run = runId "0a1b2c3d"
 

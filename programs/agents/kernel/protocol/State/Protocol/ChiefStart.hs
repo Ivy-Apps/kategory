@@ -51,9 +51,9 @@ import Control.Monad (guard)
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Foldable (toList)
 import Data.Maybe (listToMaybe, maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -514,9 +514,12 @@ engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
     endingIn brief $
         commandOf EngineerRole
             :| ["Base: " <> branchText base]
-                <> fuelLine fuel
-                <> ["Round on PR: " <> urlText url | url <- toList pr]
-                <> [initLine]
+            <> fuelLine fuel
+            <> ["Round on PR: " <> urlText url | url <- toList pr]
+            <> [initLine]
+            <> [ "The branch here may be behind origin: pull it before you work."
+               | Just _ <- [pr]
+               ]
   where
     initLine =
         Text.unwords $
