@@ -63,6 +63,7 @@ library flows
     State.Flow.Role.Fleet
     State.Flow.Role.TenX
     State.Flow.Role.Upgrader
+    State.GraphQl
     State.LineCounts
     State.Requirement
     State.Requirement.Id
@@ -185,6 +186,8 @@ library protocol
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
+    State.Protocol.Pull
+    State.Protocol.Pull.Query
     State.Protocol.Ready
     State.Protocol.Record
     State.Protocol.Recorded
@@ -585,6 +588,7 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.LineageGen
     State.Protocol.Printed
+    State.Protocol.PullGen
     State.Protocol.SlotFill
     State.Protocol.UsageGen
 
@@ -596,6 +600,8 @@ library protocol-testlib
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
+    State.Protocol.Pull.QuerySpec
+    State.Protocol.PullSpec
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
     State.Protocol.RelaySpec
