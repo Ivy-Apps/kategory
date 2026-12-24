@@ -223,6 +223,7 @@ import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
+import State.Cli.Render.Open qualified as OpenText (fixes, row)
 import State.Cli.Render.Snapshot (Digest, Line (..))
 import State.Cli.Render.Snapshot qualified as SnapshotText (
     digestLine,
@@ -420,6 +421,7 @@ import State.Protocol.Lineage (
     prKey,
  )
 import State.Protocol.Lineage qualified as Lineage
+import State.Protocol.Open qualified as Open
 import State.Protocol.ProvenAnswer (Evidence (..))
 import State.Protocol.ProvenAnswer qualified as ProvenAnswer
 import State.Protocol.Pull (
@@ -432,6 +434,7 @@ import State.Protocol.Pull (
     settle,
  )
 import State.Protocol.Pull qualified as Pull (Said (..), lastTouched)
+import State.Protocol.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
 import State.Protocol.Pull.Query (PullsQuery (..), parsePulls)
 import State.Protocol.Pull.Reads (Kept, nothingKept)
 import State.Protocol.Pull.Reads qualified as Reads
@@ -746,7 +749,8 @@ data Told
       -}
       Unfinished Text Text
     | {- | Answers relayed, some of them not recorded: those that were, on
-      stdout, and why each other was not, on stderr.
+      stdout, and why each other was not, on stderr. Or rows, some of which
+      say what could not be read.
       -}
       Partly Exit Text Text
 
@@ -2896,6 +2900,7 @@ execute steps = \case
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
     Chief (WatchChief seen) -> Right <$> chiefWatch seen
+    Chief (OpenChief named) -> chiefOpen named
     Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Chief (StartRound asked) -> saying $ chiefStartsRound asked
     Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
@@ -4703,6 +4708,39 @@ chiefWatch seen =
             Right limit | limit.remaining == 0 -> Snapshot.LimitedUntil limit.resetsAt
             _ -> Snapshot.ReadFailed
 
+{- | @state chief open@: what is open now ('Open.openRows'), the PRs those of
+these repositories and of each run that handed one over. Read only. A part that
+could not be read is a row, and the exit is then 1.
+-}
+chiefOpen :: (Shell es) => [Repo] -> Eff es (Either Failure Told)
+chiefOpen named = runErrorNoCallStack $ do
+    (session, _) <- orStop =<< chiefHere
+    runs <- orStop =<< foldedRuns Nothing
+    live <- liveSessions
+    pulls <-
+        maybe
+            (pure Open.NoRepo)
+            openPulls
+            (nonEmpty (Open.reposAsked named runs.members))
+    at <- Clock.now
+    pure
+        (told (Open.openRows at session named runs.members runs.unreadRoots live pulls))
+  where
+    told rows
+        | null [() | Open.ErrorRow _ <- rows] = Said (shown rows)
+        | otherwise = Partly Outage (shown rows) ""
+    shown rows =
+        Log.terminalLines (map OpenText.row rows)
+            <> Text.unlines (map ("fix: " <>) (OpenText.fixes rows))
+
+-- | What GitHub tells of the open PRs of these repositories.
+openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
+openPulls repos =
+    try (Gh.graphql (openPrsQuery repos)) <&> \answer ->
+        either (Open.NoAnswer . Text.strip) Open.Answered $
+            Bifunctor.first (\(Gh.GhOutage why) -> why) answer
+                >>= Bifunctor.first Text.pack . parseOpenPrs repos
+
 {- | Every root run of the store, as read at this position, when chief's own
 started, and each agent a fleet run launched.
 -}
@@ -4734,7 +4772,7 @@ foldedRuns before = do
                     members <- traverse memberOf =<< Log.roots
                     unreadRoots <-
                         traverse
-                            (fmap Reads.unreadRoot . Log.rows)
+                            (\run -> Reads.unreadRoot run <$> Log.rows run)
                             [run | Unread run <- members]
                     pure . Right $
                         Runs

@@ -23,12 +23,15 @@
 # stdout of the others above holds one line, what was done or that command. Exit
 # 0 done, 2 refused with nothing done, 1 failed.
 #
+# chief open [<owner/name>...]: what is open now, a row each: the questions that
+# wait, the agents that run and the PRs not merged. Exit 1: an error row says
+# what could not be read.
 # chief watch [<digest>]: waits for a new line of what waits on the user or on
 # chief, one that digest does not hold, and prints the new ones and a digest.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
 #
-# These two are the kernel's: its output, words and exit codes are chief's.
+# These three are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -47,6 +50,7 @@ main() {
       shift
       close_issue "$@"
       ;;
+    open) in_kernel "$@" ;;
     watch) in_kernel "$@" ;;
     merge) in_kernel "$@" ;;
     sessions)
@@ -65,6 +69,7 @@ usage() {
   echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
   echo "       chief archive <run> | --dead"
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
+  echo "       chief open [<owner/name>...]"
   echo "       chief watch [<digest>]"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
   echo "       chief sessions alive <session id> | last-text <session id> | live"

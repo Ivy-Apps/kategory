@@ -43,7 +43,7 @@ import State.Protocol.Pull (
     lastTouched,
  )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
-import State.Show (timeText, tshow)
+import State.Show (timeText)
 import State.Step.Artifact (repoText, shortSha, urlText)
 
 -- | One line of a snapshot, its newline included.
@@ -102,7 +102,7 @@ rows snapshot =
         <> map Waiting.row snapshot.waiting
         <> [Just (stateName row.state) : cellsOf pullColumns row | row <- snapshot.pulls]
         <> [[Just mainRedKind, Just (repoText repo)] | repo <- snapshot.redMains]
-        <> [[Just "not_found", Just (tshow snapshot.notFound)] | snapshot.notFound > 0]
+        <> [[Just "not_found"] | snapshot.notFound > 0]
   where
     noApprover = case snapshot.approver of
         Approver _ -> []
@@ -138,7 +138,7 @@ help =
         <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and which commit was approved and when words last came with it. Only an approved one can be merged."
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
-    , "not_found: how many PRs handed over GitHub does not show this account."
+    , "not_found: GitHub does not show this account some PR handed over. It has no count: a count that falls would be a new line."
     , "snapshot: the digest for the next watch. It holds 8 hex digits for each line printed so far that still stands, or is `none`."
     ]
 

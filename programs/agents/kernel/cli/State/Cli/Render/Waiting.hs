@@ -16,8 +16,11 @@ module State.Cli.Render.Waiting (
     described,
     cellsOf,
     of',
+    namingColumns,
     rootColumns,
     sessionColumn,
+    dueText,
+    endingText,
 ) where
 
 import Data.Text (Text)

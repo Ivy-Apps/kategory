@@ -388,6 +388,12 @@ stub_told() {
   stub state 'printf "<%s>\n" "$CHIEF_SESSIONS" "$@"'
 }
 
+@test "open hands the kernel each repository named" {
+  stub_told
+  run --separate-stderr chief open o/r acme/api
+  [ "$output" = $'</store/claude-sessions>\n<chief>\n<open>\n<o/r>\n<acme/api>' ] || fail "$output $stderr"
+}
+
 @test "watch asks the kernel, with the digest when there is one" {
   stub_told
   run --separate-stderr chief watch
@@ -420,7 +426,7 @@ stub_told() {
 @test "the kernel's stdout, stderr and exit code are chief's" {
   stub state 'echo said; echo why >&2; exit 7'
   local verb
-  for verb in watch merge; do
+  for verb in open watch merge; do
     run --separate-stderr chief "$verb"
     [ "$status $output $stderr" = "7 said why" ] || fail "$verb: $status $output $stderr"
   done
@@ -464,5 +470,5 @@ stub_told() {
 
   run --separate-stderr chief stop
   [ "$status$output" = 2 ] || fail "$status $output"
-  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief watch "*"chief merge "*"chief sessions "* ]] || fail "$stderr"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief open "*"chief watch "*"chief merge "*"chief sessions "* ]] || fail "$stderr"
 }

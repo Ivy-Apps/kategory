@@ -195,6 +195,7 @@ library protocol
     State.Protocol.Hook
     State.Protocol.Lineage
     State.Protocol.LiveSessions
+    State.Protocol.Open
     State.Protocol.ProvenAnswer
     State.Protocol.Pull
     State.Protocol.Pull.OpenPrs
@@ -321,6 +322,7 @@ library cli
     State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Render.Open
     State.Cli.Render.Snapshot
     State.Cli.Render.Waiting
     State.Cli.Rest
@@ -606,6 +608,7 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.LineageGen
     State.Protocol.Printed
+    State.Protocol.Pull.OpenPrsReply
     State.Protocol.PullGen
     State.Protocol.PullReply
     State.Protocol.SlotFill
@@ -623,6 +626,7 @@ library protocol-testlib
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
+    State.Protocol.OpenSpec
     State.Protocol.ProvenAnswerSpec
     State.Protocol.Pull.OpenPrsSpec
     State.Protocol.Pull.QuerySpec
@@ -775,6 +779,7 @@ library cli-testlib
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.MermaidSpec
+    State.Cli.Render.OpenSpec
     State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
@@ -794,6 +799,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OpenSpec
     State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.ProvenAnswerSpec
     State.Cli.Shell.RecordGapSpec

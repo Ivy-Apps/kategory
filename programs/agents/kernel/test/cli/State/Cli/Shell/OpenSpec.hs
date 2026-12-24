@@ -1,0 +1,198 @@
+-- | @state chief open@ over the doubles: the whole list, and each part that fails alone.
+module State.Cli.Shell.OpenSpec (spec) where
+
+import Data.Aeson (Value (Null))
+import Data.IORef (IORef, modifyIORef')
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Doubles.GitHubPulls (GitHub (..))
+import State.Cli.Shell.ChiefWorld
+import State.Cli.Shell.World
+import State.Protocol.LiveSessions (
+    Activity (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
+import State.Protocol.Pull (Stage (..))
+import State.Protocol.Pull qualified as Pull (OpenFacts (branch))
+import State.Protocol.PullGen (approvable, at, pull)
+import State.Run.Event (Branch (..), SessionId (..), runIdText)
+import State.Run.EventGen (absolutePath)
+import Test.Hspec (Spec, before, describe, it, shouldBe)
+
+spec :: Spec
+spec = describe "state chief open over the doubles" $ before newWorld $ do
+    it "prints what waits, who works and the PRs not merged, and writes nothing" $ \world -> do
+        (run, qid) <- working world
+        before' <- logs world run
+
+        opened <- state world ["chief", "open"]
+
+        (opened.code, opened.err, cells opened.out)
+            `shouldBe` ( 0
+                       , []
+                       ,
+                           [
+                               [ "question"
+                               , codeFor "R" qid
+                               , qid
+                               , "Design"
+                               , run
+                               , "engineer"
+                               , "o/r"
+                               , "s2"
+                               , "which store?"
+                               ]
+                           , ["agent", run, "engineer", "o/r", "gaps", "busy", "s2", "Fix it"]
+                           , ["agent", "\\N", "\\N", "\\N", "\\N", "waits: permission", "s7", "\\N"]
+                           , ["pr", prUrl <> "0", "draft", "none", "\\N", "PR 10"]
+                           , ["pr", prUrl, "ready", "passing", run, "PR 1"]
+                           , ["dependabot", "o/r", "2", "9, 8"]
+                           ]
+                       )
+        logs world run >>= (`shouldBe` before')
+
+    it "counts a run whose session is gone, and shows its question still" $ \world -> do
+        (_, qid) <- working world
+        running world []
+        later world (25 * 60 * 60)
+
+        opened <- state world ["chief", "open"]
+
+        (opened.code, take 2 (map (take 3) (cells opened.out)))
+            `shouldBe` (0, [["question", codeFor "R" qid, qid], ["dead", "1", "0"]])
+
+    describe "a part that cannot be read is an error row, and exit 1" $ do
+        it "GitHub, with the questions and the agents still there" $ \world -> do
+            _ <- working world
+            change world (\hub -> hub {down = Just "HTTP 502\n"})
+
+            opened <- state world ["chief", "open"]
+
+            (opened.code, firsts (take 3 opened.out), drop 3 opened.out)
+                `shouldBe` ( 1
+                           , ["question", "agent", "agent"]
+                           ,
+                               [ "error\tprs\tHTTP 502"
+                               , "fix: run chief open again once GitHub answers"
+                               ]
+                           )
+
+        it "a repository that GitHub does not show, with the PRs of the others" $ \world -> do
+            _ <- working world
+
+            opened <- state world ["chief", "open", "o/gone"]
+
+            (opened.code, firsts opened.out)
+                `shouldBe` ( 1
+                           ,
+                               [ "question"
+                               , "agent"
+                               , "agent"
+                               , "error"
+                               , "pr"
+                               , "pr"
+                               , "dependabot"
+                               , "fix: check the name o/gone, and that this GitHub account may read it"
+                               ]
+                           )
+
+        it "the sessions, and no run is called dead" $ \world -> do
+            _ <- working world
+            later world (25 * 60 * 60)
+            modifyIORef' world (\w -> w {live = Left "session s4: its file is no JSON"})
+
+            opened <- state world ["chief", "open"]
+
+            (opened.code, firsts opened.out)
+                `shouldBe` ( 1
+                           ,
+                               [ "question"
+                               , "error"
+                               , "pr"
+                               , "pr"
+                               , "dependabot"
+                               , "fix: run chief open again; if a session still cannot be read, end it"
+                               ]
+                           )
+
+    it "says so when it knows no repository to ask about" $ \world -> do
+        _ <- chiefOf world
+        running world []
+
+        opened <- state world ["chief", "open"]
+
+        (opened.code, opened.out)
+            `shouldBe` (0, ["no_repo", "fix: name the repositories: chief open <owner/name>..."])
+
+    it "tells a session that is not chief nothing, exit 2" $ \world -> do
+        sessionExported world
+
+        opened <- state world ["chief", "open", "o/r"]
+
+        (opened.code, opened.out) `shouldBe` (2, [])
+
+{- | A chief, session @s1@, and a run of session @s2@ that handed PR 1 over and
+asks the user: the ids of the run and of the question. One more session runs,
+and GitHub has a draft, two PRs of Dependabot's and a merged one too.
+-}
+working :: IORef World -> IO (Text, Text)
+working world = do
+    withOrigin world "https://github.com/o/r.git"
+    _ <- chiefOf world
+    (run, qid) <- inOtherRun world $ do
+        readied world
+        asked <- askedToUser world
+        run <- runIdText <$> otherRun world
+        takenOverBy world "s2" Null run
+        pure (run, asked)
+    running
+        world
+        [ LiveSession
+            (SessionId "s2")
+            (absolutePath "/other")
+            (Working "busy")
+            (Just "Fix it")
+        , LiveSession
+            (SessionId "s7")
+            (absolutePath "/work")
+            (AtDialog "permission")
+            Nothing
+        ]
+    change world $ \hub ->
+        hub
+            { pulls =
+                Map.fromList
+                    [ (1, pull (UpForMerge approvable))
+                    , (7, pull (MergedAt (at 0)))
+                    , (8, pull (UpForMerge dependabots))
+                    , (9, pull (UpForMerge dependabots))
+                    , (10, pull InDraft)
+                    ]
+            }
+    pure (run, qid)
+  where
+    dependabots = approvable {Pull.branch = Branch "dependabot/npm/left-pad"}
+
+-- | These sessions run beside chief's.
+running :: IORef World -> [LiveSession] -> IO ()
+running world beside = modifyIORef' world $ \w ->
+    w
+        { live =
+            Right . LiveSessions (absolutePath "/home/u/.claude") $
+                LiveSession (SessionId "s1") (absolutePath "/work") Resting Nothing : beside
+        }
+
+-- | The logs of chief's run and of this one, as the store holds them.
+logs :: IORef World -> Text -> IO [[Text]]
+logs world run = do
+    chief <- succeeded =<< state world ["chief", "check"]
+    traverse (\one -> succeeded =<< state world ["dump", one]) (run : chief)
+
+cells :: [Text] -> [[Text]]
+cells = map (Text.splitOn "\t")
+
+-- | Each row's kind, and each fix whole.
+firsts :: [Text] -> [Text]
+firsts = map (Text.takeWhile (/= '\t'))

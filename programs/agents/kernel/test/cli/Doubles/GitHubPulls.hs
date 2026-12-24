@@ -1,6 +1,6 @@
 {- | GitHub as it stands over time, on the fake clock: one repository and its
-PRs, read by the query of "State.Protocol.Pull.Query" and changed by a merge or
-by what a test plans. Every list is whole: 'saidSince' and 'cutReviews' are not
+PRs, read by the queries of "State.Protocol.Pull.Query" and
+"State.Protocol.Pull.OpenPrs", and changed by a merge or by what a test plans. Every list is whole: 'saidSince' and 'cutReviews' are not
 played.
 -}
 module Doubles.GitHubPulls (
@@ -8,12 +8,14 @@ module Doubles.GitHubPulls (
     noPulls,
     runGitHubPulls,
     answer,
+    openAnswer,
 ) where
 
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Foldable (toList)
 import Data.List (partition)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -27,13 +29,15 @@ import Effectful.State.Static.Local (State, gets, modify, state)
 import Effects.Clock (Clock, now)
 import Effects.Gh (Gh (..), GhOutage (..), RateLimit (..))
 import Numeric.Natural (Natural)
-import State.GraphQl (GraphQl (..), repoVariables)
+import State.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import State.Protocol.Pull
+import State.Protocol.Pull.OpenPrs (Author (..), OpenPr (..))
+import State.Protocol.Pull.OpenPrsReply (Answer (..), nodeOf, openPrsReply)
 import State.Protocol.PullReply
 import State.Show (tshow)
 import State.Step.Artifact (
     PrAddress (..),
-    Repo,
+    Repo (..),
     Sha,
     branchText,
     prAddress,
@@ -68,19 +72,24 @@ noPulls repo facts limit =
         , reads = []
         }
 
--- | The PRs' query, a merge and the rate limit; any other call goes to the GitHub below.
+-- | The two queries, a merge and the rate limit; any other call goes to the GitHub below.
 runGitHubPulls ::
     (Clock :> es, Gh :> es, State GitHub :> es) => Eff es a -> Eff es a
 runGitHubPulls = interpose $ \env -> \case
-    GraphQlQuery query | "query Pulls(" `Text.isPrefixOf` query.document -> do
-        at <- upToNow
-        modify (\hub -> hub {reads = at : hub.reads})
-        gets @GitHub (.down) >>= maybe (gets (answer query)) (throwIO . GhOutage)
+    GraphQlQuery query
+        | "query Pulls(" `Text.isPrefixOf` query.document -> answered (answer query)
+        | "query OpenPrs(" `Text.isPrefixOf` query.document ->
+            answered (openAnswer query)
     PrMerge url headSha -> do
         at <- upToNow
         state (merged at (prAddress url) headSha)
     ReadRateLimit -> upToNow *> (Right <$> gets @GitHub (.limit))
     other -> passthrough env other
+  where
+    answered told = do
+        at <- upToNow
+        modify (\hub -> hub {reads = at : hub.reads})
+        gets @GitHub (.down) >>= maybe (gets told) (throwIO . GhOutage)
 
 -- | Apply what was planned up to now.
 upToNow :: (Clock :> es, State GitHub :> es) => Eff es UTCTime
@@ -139,6 +148,47 @@ answer query hub
             (page [requiredRule facts.required])
             facts.mainHead
             (rollup (map checkJson facts.mainChecks))
+
+-- | GitHub's reply to the query for the open PRs of many repositories.
+openAnswer :: GraphQl -> GitHub -> Value
+openAnswer query hub = openPrsReply query (ofRepos (map snd query.variables))
+  where
+    ofRepos = \case
+        StringVariable owner : StringVariable name : rest ->
+            ( if repoKey (Repo owner name) == repoKey hub.repo
+                then Shown (length open) (map nodeOf open)
+                else Fails "NOT_FOUND" []
+            )
+                : ofRepos rest
+        _ -> []
+    open = mapMaybe (uncurry (openPr hub.repo)) (Map.toDescList hub.pulls)
+
+-- | Nothing for a PR that is not open. A PR of Dependabot's is on a branch as Dependabot names it.
+openPr :: Repo -> Natural -> PullFacts -> Maybe OpenPr
+openPr repo number pull = case pull.stage of
+    MergedAt _ -> Nothing
+    ClosedUnmerged -> Nothing
+    BasedOn _ -> Just plain
+    InDraft -> Just plain {draft = True}
+    UpForMerge open ->
+        Just
+            plain
+                { author =
+                    if "dependabot/" `Text.isPrefixOf` branchText open.branch
+                        then Dependabot
+                        else SomeoneElse
+                , -- The outcomes are in order, the worst last.
+                  checks = maximum <$> nonEmpty (map (.outcome) open.checks)
+                }
+  where
+    plain =
+        OpenPr
+            { address = PrAddress repo number
+            , title = "PR " <> tshow number
+            , draft = False
+            , author = SomeoneElse
+            , checks = Nothing
+            }
 
 pullJson :: PullFacts -> Value
 pullJson pull =
