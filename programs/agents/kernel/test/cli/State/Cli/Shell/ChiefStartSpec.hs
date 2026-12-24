@@ -23,11 +23,14 @@ import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Doubles.Git (Checkouts (..))
-import Effects.Git (HeadAt (..), LockReason (..))
+import Effectful (Eff, (:>))
+import Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
+import Effects.Log (Log)
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Cli.Route (Segment (..), segments)
+import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefStart (
     Role (EngineerRole),
@@ -39,8 +42,10 @@ import State.Protocol.ChiefStart (
 import State.Run.Event (
     Branch (..),
     Event (SelfResumed),
+    RunId,
     SessionId (..),
     Sha (..),
+    parseRunId,
     parseVerbatim,
  )
 import State.Run.EventGen (genEventRef, titled)
@@ -590,38 +595,40 @@ spec = describe "state chief start over the doubles" $ do
                     `shouldBe` (1, [onPr "gh api graphql: HTTP 502: Bad Gateway"])
 
         describe "state chief start revive" $ do
-            it "starts in the worktree on another branch, locked, and logs its place" $ \world -> do
-                _ <- briefed world
-                run <- deadAtOther world
-                onBranchAt world "/other" "else"
-                before' <- loggedEventsIn world "/theirs"
-                chiefRows <- logRows world
+            it
+                "starts in the worktree on another branch, locked, and logs that chief revived it"
+                $ \world -> do
+                    _ <- briefed world
+                    run <- deadAtOther world
+                    onBranchAt world "/other" "else"
+                    before' <- loggedEventsIn world "/theirs"
+                    chiefRows <- logRows world
 
-                ran <- state world ["chief", "start", "revive", run]
+                    ran <- state world ["chief", "start", "revive", run]
 
-                (ran.code, decodeStrict ran.stdout, ran.err)
-                    `shouldBe` ( 0
-                               , Just
-                                    ( object
-                                        [ "session" .= firstSession
-                                        , "title" .= ("theirs · restart 0" :: Text)
-                                        , "worktree" .= ("/other" :: Text)
-                                        , "prompt" .= ("/engineer resume " <> run)
-                                        , "dead" .= ["s7" :: Text]
-                                        , "tmux_gone" .= ([] :: [Text])
-                                        , "case" .= object ["kind" .= ("revive" :: Text), "run" .= run]
-                                        ]
-                                    )
-                               , []
-                               )
-                (_, checkouts) <- made world
-                (checkouts.heads, checkouts.locks)
-                    `shouldBe` ( Map.singleton "/other" (OnBranch (Branch "else"))
-                               , Map.singleton "/other" (Just (LockReason "chief"))
-                               )
-                after' <- loggedEventsIn world "/theirs"
-                drop (length before') after' `shouldBe` ["worktree_moved"]
-                logRows world `shouldReturn` chiefRows
+                    (ran.code, decodeStrict ran.stdout, ran.err)
+                        `shouldBe` ( 0
+                                   , Just
+                                        ( object
+                                            [ "session" .= firstSession
+                                            , "title" .= ("theirs · restart 0" :: Text)
+                                            , "worktree" .= ("/other" :: Text)
+                                            , "prompt" .= ("/engineer resume " <> run)
+                                            , "dead" .= ["s7" :: Text]
+                                            , "tmux_gone" .= ([] :: [Text])
+                                            , "case" .= object ["kind" .= ("revive" :: Text), "run" .= run]
+                                            ]
+                                        )
+                                   , []
+                                   )
+                    (_, checkouts) <- made world
+                    (checkouts.heads, checkouts.locks)
+                        `shouldBe` ( Map.singleton "/other" (OnBranch (Branch "else"))
+                                   , Map.singleton "/other" (Just (LockReason "chief"))
+                                   )
+                    after' <- loggedEventsIn world "/theirs"
+                    drop (length before') after' `shouldBe` ["revived"]
+                    logRows world `shouldReturn` chiefRows
 
             it
                 "makes one git no longer records anew on its launch's branch, by the launch's title"
@@ -779,6 +786,12 @@ spec = describe "state chief start over the doubles" $ do
 
                 (printed "dead" ran, printed "tmux_gone" ran)
                     `shouldBe` (Just ["s8" :: Text], Just ["theirs-1" :: Text])
+
+            it "starts nothing for a run another session took over meanwhile" $ \world ->
+                refusesChanged world (takenOver "s8") "session_started"
+
+            it "starts nothing for a run moved to another worktree meanwhile" $ \world ->
+                refusesChanged world (movedTo "/third") "worktree_moved"
 
             it "titles one by its run where tmux would refuse its launch's title" $ \world -> do
                 _ <- briefed world
@@ -1231,6 +1244,39 @@ revived world run = do
             , join (Map.lookup "/other" checkouts.locks)
             )
         )
+
+{- | A revive is refused when this is done to its run while git locks the
+worktree, and the run's log holds the event of that alone.
+-}
+refusesChanged ::
+    IORef World -> (forall es. (Log :> es) => RunId -> Eff es ()) -> Text -> IO ()
+refusesChanged world change logs = do
+    _ <- briefed world
+    run <- deadAtOther world
+    cdInto world "/other"
+    takenOverBy world "s7" Null run
+    cdInto world "/work"
+    before' <- loggedEventsIn world "/theirs"
+
+    ran <-
+        ranProgram world $
+            asGitIsAsked
+                (\case WorktreeLock _ _ -> True; _ -> False)
+                (traverse_ change (parseRunId run))
+                (Shell.main ["chief", "start", "revive", run])
+
+    (ran.code, ran.out, ran.err)
+        `shouldBe` ( 2
+                   , []
+                   ,
+                       [ "state chief: run "
+                            <> run
+                            <> " - it changed while this revived it, so its agent may be alive"
+                       , "fix: chief start revive " <> run <> "  # when its session is dead"
+                       ]
+                   )
+    after' <- loggedEventsIn world "/theirs"
+    drop (length before') after' `shouldBe` [logs]
 
 -- | A revive refused with these words about this run, that git made nothing for.
 refusesRevive :: IORef World -> [Text] -> Text -> Text -> IO ()

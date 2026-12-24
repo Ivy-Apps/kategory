@@ -529,6 +529,7 @@ genSelfResume =
                 )
         , RelayRefused <$> Gen.enumBounded
         , pure PredecessorEnded
+        , pure Revived
         ]
 
 -- | Any context size, up to two million tokens.

@@ -5,7 +5,7 @@ session is gone.
 module State.Cli.Shell.ArchiveSpec (spec) where
 
 import Control.Exception (AsyncException (ThreadKilled))
-import Control.Monad (void, when, (<=<))
+import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null, String), decodeStrictText, object, (.=))
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
@@ -13,13 +13,12 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime)
+import Data.Time (NominalDiffTime)
 import Doubles.Git (Checkouts (..), Reach (..))
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
-import Effects.Log (Log)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
@@ -30,7 +29,6 @@ import State.Protocol.LiveSessions (
 import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Stopped),
-    RunId,
     SessionId (..),
     Sha (..),
     Stop (..),
@@ -804,15 +802,10 @@ sweptAsResumed world agent asked = do
     before' <- loggedIn world agentNotes
     now <- (.clock) <$> readIORef world
     swept <-
-        succeeded =<< ranProgram world (resumedAs asked now run (Shell.main sweep))
+        succeeded
+            =<< ranProgram world (asGitIsAsked asked (resumedAt now run) (Shell.main sweep))
     written <- drop (length before') <$> loggedIn world agentNotes
     pure (swept, map (.event) written)
-
-resumedAs ::
-    (Git :> es, Log :> es) =>
-    (forall m b. Git m b -> Bool) -> UTCTime -> RunId -> Eff es a -> Eff es a
-resumedAs asked now run = interpose $ \env call ->
-    when (asked call) (resumedAt now run) *> passthrough env call
 
 -- | The process killed as git is asked for the lock of this worktree.
 killedAtLockOf :: (Git :> es) => FilePath -> Eff es ExitCode -> Eff es ExitCode

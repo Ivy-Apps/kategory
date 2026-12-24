@@ -405,6 +405,7 @@ marksOf events =
         SuccessorLaunched _ -> Just Launched
         RelayRefused why -> Just (RefusedRelay why)
         PredecessorEnded -> Just Ended
+        Revived -> Nothing
 
 -- | The marks since the newest handover, newest first.
 sinceHandover :: [Mark] -> [Mark]
@@ -693,6 +694,7 @@ crossingOf = \case
     SuccessorLaunched _ -> Nothing
     RelayRefused _ -> Nothing
     PredecessorEnded -> Nothing
+    Revived -> Nothing
 
 -- | What a crossing tells the lead.
 crossingText :: Crossing -> Text

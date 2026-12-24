@@ -118,6 +118,8 @@ module State.Cli.Shell.World (
     takenOverBy,
     takenOver,
     resumedAt,
+    movedTo,
+    asGitIsAsked,
     threeLevels,
     directLevels,
     climbed,
@@ -203,6 +205,7 @@ module State.Cli.Shell.World (
 ) where
 
 import Control.Monad (void, (<=<), (>=>))
+import Control.Monad qualified as Monad (when)
 import Data.Aeson (
     Object,
     Value (..),
@@ -287,7 +290,7 @@ import Effectful.State.Static.Local (runState)
 import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
 import Effects.Gh (RateLimit (..))
-import Effects.Git (Since (..))
+import Effects.Git (Git, Since (..))
 import Effects.Log qualified as RunLog
 import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
@@ -1593,6 +1596,18 @@ takenOver session = boundAgain (\bound -> bound {session = Just (SessionId sessi
 -- | The session that leads the run resumes it then, inside another program.
 resumedAt :: (RunLog.Log :> es) => UTCTime -> RunId -> Eff es ()
 resumedAt at = boundAgain (\bound -> bound {ts = at})
+
+-- | The run moves to this worktree inside another program.
+movedTo :: (RunLog.Log :> es) => FilePath -> RunId -> Eff es ()
+movedTo top =
+    boundAgain (\bound -> bound {event = WorktreeMoved (absolutePath top) Nothing})
+
+-- | The program, this done first each time it asks git so: after its unlocked reads, before its lock.
+asGitIsAsked ::
+    (Git :> es) =>
+    (forall m b. Git m b -> Bool) -> Eff es () -> Eff es a -> Eff es a
+asGitIsAsked asked act = interpose $ \env call ->
+    Monad.when (asked call) act *> passthrough env call
 
 -- | The run's last bind again, changed so.
 boundAgain :: (RunLog.Log :> es) => (Envelope -> Envelope) -> RunId -> Eff es ()

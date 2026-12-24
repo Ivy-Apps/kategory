@@ -32,7 +32,7 @@ import State.Protocol.LiveSessions (
  )
 import State.Run.Event (
     Envelope (..),
-    Event (SessionStarted, Stopped, WorktreeMoved),
+    Event (SelfResumed, SessionStarted, Stopped),
     Harness (..),
     Session (Session),
     SessionId (..),
@@ -44,6 +44,7 @@ import State.Run.EventGen (absolutePath, inSession, lineOf, runId, start)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (RunId, runIdText)
 import State.Run.RunGen (childLead)
+import State.Run.SelfResume (SelfResume (Revived))
 import State.Run.Trigger (StartSource (Clear), Trigger (ByHarness, ByInit))
 import State.Show (tshow)
 import State.Step.Artifact (RunFlow (Leads), runFlowName)
@@ -105,7 +106,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
                 , (judged.session, bindAt (Just inside))
                 , (SessionId "other", bindAt (Just inside))
                 , (judged.session, note)
-                , (SessionId "chief", WorktreeMoved (absolutePath "/w") Nothing)
+                , (SessionId "chief", SelfResumed Revived)
                 ]
           ]
             `shouldBe` [True, False, False, False, False]

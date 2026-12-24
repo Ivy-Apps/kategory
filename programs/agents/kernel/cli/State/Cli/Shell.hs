@@ -448,6 +448,7 @@ import State.Protocol.Record (
     recordGapCommand,
     recordGone,
     reviewPlanDone,
+    reviveForm,
  )
 import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
@@ -5669,9 +5670,12 @@ chiefStartsRound asked = runErrorNoCallStack $ do
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. A run
 chief closed is reopened first, unless another live run is at its worktree by
-now. One that goes on is logged as placed where it is: that act keeps
-@chief archive --dead@ off it until the new session's own @state init --resume@
-takes the run over. Nothing else is logged.
+now. One that goes on is logged as revived, unless it changed by now: that act
+keeps @chief archive --dead@ off it until the new session's own
+@state init --resume@ takes the run over. Nothing else is logged.
+
+Known gap: a run that changed meanwhile is refused after git's part, so its
+worktree stays locked, or made anew, until an archive unlocks it.
 -}
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
@@ -5681,7 +5685,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     revival <- allowed (ChiefStart.revivable own state logged)
     launched <- launchOfSession (NonEmpty.head logged).session
     let kept = fst (Fold.unvoided (toList logged))
-        (worktree, placedRepo) = placeOf state.start kept
+        (worktree, placedRepo) = revival.place
         known = placedRepo <|> (.repo) <$> launched
         title =
             fromMaybe
@@ -5725,10 +5729,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     -- that fails after it leaves a run that merely goes on, which a revive again takes.
     case revival.from of
         ChiefStart.FromActive ->
-            orStop
-                =<< onLog
-                    (\stamp run -> loggedOnRun stamp run (WorktreeMoved worktree placedRepo))
-                    asked.run
+            allowed =<< orStop =<< onLog (stillReviving own revival) asked.run
         ChiefStart.FromClosed ->
             Monad.void
                 (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
@@ -5751,6 +5752,10 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         (Error Failure :> es', Log :> es') =>
         Either ChiefStart.ReviveRefusal a -> Eff es' a
     allowed = either (throwError <=< reviveRefused asking asked.run) pure
+    stillReviving own revival stamp run =
+        case ChiefStart.unchangedSince own revival run.state run.logged of
+            Left refusal -> ([], Right (Left refusal))
+            Right () -> fmap Right <$> loggedOnRun stamp run (SelfResumed Revived)
     -- The gone worktree made anew, on what git records it was on, else on the branch the log
     -- names. The record comes first: it is where the worktree truly was, and commits a
     -- detached HEAD alone held would else be left to git's garbage collection.
@@ -5849,6 +5854,12 @@ reviveRefused asking run = \case
                 )
             )
     ChiefStart.HasFinished -> pure (ofRun "it finished: start a new agent")
+    ChiefStart.ChangedMeanwhile ->
+        pure
+            ( fixedBy
+                "it changed while this revived it, so its agent may be alive"
+                (reviveForm run `commented` "when its session is dead")
+            )
     ChiefStart.HasNoLead -> pure (ofRun "it is a review, which no lead resumes: start a new one")
     ChiefStart.LedByNone ->
         pure (ofRun "its log names no session, so none can be checked to be over")
