@@ -171,6 +171,7 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefMerge (Judged (..))
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -505,6 +506,7 @@ data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
     | WatchChief (Maybe Snapshot.Digest)
+    | MergeChief Artifact.Url (Maybe Judged)
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1837,7 +1839,7 @@ commandInfo steps scope argv =
         sub
             "chief"
             "What the fleet run this session leads as chief is, and what it launched"
-            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefWatch))
+            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefWatch <> chiefMerge))
     chiefCheck =
         sub
             "check"
@@ -1884,6 +1886,33 @@ commandInfo steps scope argv =
                     <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
                 )
             )
+    chiefMerge =
+        Optparse.command
+            "merge"
+            ( Optparse.info
+                ( ( \url judged -> Chief <$> (MergeChief <$> handedOver url <*> traverse judgedBy judged)
+                  )
+                    <$> textArgument "<pr url>"
+                    <*> optional
+                        ( (,)
+                            <$> textOption
+                                "judged"
+                                "<head>"
+                                "the full sha of the PR's head, whose change since the approval you read"
+                            <*> textArgument "<why it may land>"
+                        )
+                )
+                ( Optparse.progDesc
+                    "Squash-merge a PR that `state chief watch` prints as approved, at the head it read"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph mergeFooter)))
+                )
+            )
+    handedOver raw =
+        parsedOr ("pull request " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
+    judgedBy (sha, why) =
+        Judged
+            <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)
+            <*> parsedOr "the reason after --judged" "one line, not blank" (parseNonBlank why)
     seenDigest raw =
         parsedOr
             ("digest " <> raw)
@@ -2027,6 +2056,11 @@ commandInfo steps scope argv =
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
                ]
+    mergeFooter =
+        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
+        , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
+        , "Exit 1: GitHub or git did not answer, or the PR is not merged at that head. The same call again is safe."
+        ]
     watchFooter =
         [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
         ]

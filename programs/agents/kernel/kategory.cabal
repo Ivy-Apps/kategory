@@ -184,6 +184,7 @@ library protocol
     State.Protocol.Attempt
     State.Protocol.Binding
     State.Protocol.Caller
+    State.Protocol.ChiefMerge
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
