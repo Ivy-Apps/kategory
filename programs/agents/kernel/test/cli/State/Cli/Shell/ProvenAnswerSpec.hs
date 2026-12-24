@@ -266,13 +266,13 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         ,
             ( "a file in another repo's worktree"
             , "is not its run's repo, acme/widget"
-            , \world -> withOrigin world "https://github.com/acme/gadget"
+            , (`withOrigin` "https://github.com/acme/gadget")
             , ["--quote", "use sqlite", "--file", "docs/rules.md"]
             )
         ,
             ( "a file when the run's worktree is gone"
             , "its run's worktree is gone: /other"
-            , \world -> removeWorktree world "/other"
+            , (`removeWorktree` "/other")
             , ["--quote", "use sqlite", "--file", "docs/rules.md"]
             )
         ]
@@ -326,8 +326,8 @@ chiefSaysRule world = do
 
 launched :: IORef World -> IO ()
 launched world =
-    ()
-        <$ (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
+    void
+        (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
 
 -- | Origin's main holds this rules file. The repo's own HEAD, ahead of it, holds another.
 mainHolds :: IORef World -> Text -> IO ()

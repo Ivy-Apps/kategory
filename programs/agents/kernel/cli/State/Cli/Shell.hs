@@ -4499,7 +4499,7 @@ provenFor chief claim picked relay = do
                         Bifunctor.bimap
                             (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
                             (\proven -> (proven.proof, Just proven.line))
-                pure . (>>= said . judged) =<< case claim.from of
+                (>>= said . judged) <$> case claim.from of
                     ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
                     -- 'prove' looks for the quote last: any other refusal needs no fetch.
                     ProvenAnswer.FileOnMain path -> case judged ProvenAnswer.InstructedLines of
