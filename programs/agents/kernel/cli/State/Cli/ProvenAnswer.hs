@@ -65,7 +65,7 @@ refused qid held claim =
                 <> ", a kind only the user answers"
         NoOpinion ->
             "no second-opinion agent has handed back on it, from a prompt with its full qid and its text word for word"
-        NotAgreed _ line -> "a second opinion does not agree, its line 1: " <> quoted line
+        NotAgreed line -> "a second opinion does not agree, its line 1: " <> quoted line
         QuoteNotFound ->
             "no line holds the quote "
                 <> quoted (quoteText claim.quote)

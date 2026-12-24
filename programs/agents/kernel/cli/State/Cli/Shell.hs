@@ -4502,10 +4502,11 @@ provenFor chief claim picked relay = do
                 (>>= said . judged) <$> case claim.from of
                     ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
                     -- 'prove' looks for the quote last: any other refusal needs no fetch.
-                    ProvenAnswer.FileOnMain path -> case judged ProvenAnswer.InstructedLines of
-                        Left ProvenAnswer.QuoteNotFound -> fileOnMain qid root path
-                        Left _ -> pure (Right ProvenAnswer.InstructedLines)
-                        Right _ -> fileOnMain qid root path
+                    ProvenAnswer.FileOnMain path
+                        | Left refusal <- judged ProvenAnswer.InstructedLines
+                        , refusal /= ProvenAnswer.QuoteNotFound ->
+                            pure (Right ProvenAnswer.InstructedLines)
+                        | otherwise -> fileOnMain qid root path
   where
     qid = relay.question.qid
 

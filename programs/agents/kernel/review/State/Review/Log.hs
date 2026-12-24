@@ -141,7 +141,7 @@ import State.Review.Finding (
     newDecision,
     nextRound,
     parseNewDecision,
-    parsePath,
+    pathFromTop,
     pathText,
  )
 import State.Review.Handback (Concern)
@@ -528,15 +528,10 @@ covers assigned file =
         || (pathText assigned <> "/") `Text.isPrefixOf` pathText file
 
 {- | A path a shard assigns or reads, as the lead writes it: relative to the
-repository's root, a trailing @/@ dropped. Refused with an empty segment
-(a leading @/@ or @//@), a @.@ or a @..@ one, or what 'parsePath' refuses.
+repository's root ('pathFromTop'), a trailing @/@ dropped.
 -}
 shardPath :: Text -> Maybe Path
-shardPath raw
-    | any (`elem` ["", ".", ".."]) (Text.splitOn "/" trimmed) = Nothing
-    | otherwise = parsePath trimmed
-  where
-    trimmed = fromMaybe raw (Text.stripSuffix "/" raw)
+shardPath raw = pathFromTop (fromMaybe raw (Text.stripSuffix "/" raw))
 
 {- | The review's shards, each with its scope: the whole diff alone while
 the plan has none. The order is reverse id order, as the dependency sort

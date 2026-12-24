@@ -1110,7 +1110,7 @@ withOrigin test = withSystemTempDirectory "state-git" $ \raw -> do
     root <- canonicalizePath raw
     let origin = root </> "origin"
         work = root </> "work"
-    _ <- gitIn root ["init", "--quiet", origin]
+    _ <- gitIn root ["init", "--quiet", "--initial-branch=main", origin]
     _ <- commitIn origin [] "first"
     _ <- gitIn root ["clone", "--quiet", origin, work]
     -- Git's default, whatever the machine's config says.

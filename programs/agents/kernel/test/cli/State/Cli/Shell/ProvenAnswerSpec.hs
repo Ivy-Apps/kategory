@@ -54,7 +54,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
     it "records an answer on a line of a file at origin's main, wherever HEAD is" $ \world -> do
         qid <- launchedAsking world "Design"
-        opined world qid ("READY " <> qid <> " A\n")
+        agreedOn world qid
 
         ran <- state world (onFile qid)
 
@@ -76,7 +76,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         "logs nothing for the same command again, though the proof is no longer there"
         $ \world -> do
             qid <- launchedAsking world "Design"
-            opined world qid ("READY " <> qid <> " A\n")
+            agreedOn world qid
             _ <- succeeded =<< state world (onFile qid)
             mainHolds world "All gone.\n"
             before' <- rowsOfBoth world
@@ -89,7 +89,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
     it "gives the child that asked the same decider" $ \world -> do
         qid <- askedByChild world
-        opined world qid ("READY " <> qid <> " A\n")
+        agreedOn world qid
 
         ran <- state world (onUsersWords qid)
 
@@ -99,7 +99,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
     it "finishes, by the same command, a walk down that a crash cut short" $ \world -> do
         qid <- askedByChild world
-        opined world qid ("READY " <> qid <> " A\n")
+        agreedOn world qid
         storeDownFor world midNotes
         cut <- state world (onUsersWords qid)
         cutShort <- (,) <$> answersIn world otherNotes <*> answersIn world midNotes
@@ -113,15 +113,15 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         root `shouldBe` fst cutShort
         answersIn world midNotes `shouldReturn` root
 
-    for_ [("Confirm", "Confirm"), ("Security", "Security"), ("Stuck", "Stuck")] $
-        \(kind, named) ->
+    for_ ["Confirm", "Security", "Stuck"] $
+        \kind ->
             it ("refuses a question of kind " <> Text.unpack kind) $ \world -> do
                 qid <- launchedAsking world kind
-                opined world qid ("READY " <> qid <> " A\n")
+                agreedOn world qid
                 refusesAll
                     world
-                    ("holds it as " <> named <> ", a kind only the user answers")
-                    (drop 1 (onUsersWords qid))
+                    ("holds it as " <> kind <> ", a kind only the user answers")
+                    (byUsersWords qid)
 
     it "refuses a question its run raised to security" $ \world -> do
         _ <- launchedAsking world "Design"
@@ -129,45 +129,45 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             fact <- askedQId world ["--kind", "Fact", "which", "store?"]
             fact <$ (succeeded =<< state world ["forward", fact, "--raise", "security"])
         byItsAgent world ["forward", qid]
-        opined world qid ("READY " <> qid <> " A\n")
+        agreedOn world qid
         refusesAll
             world
             "holds it as Security, a kind only the user answers"
-            (drop 1 (onUsersWords qid))
+            (byUsersWords qid)
 
     it "refuses a Fact, which only a child run holds" $ \world -> do
         _ <- launchedAsking world "Design"
         qid <- inChild world (askedQId world ["--kind", "Fact", "which", "store?"])
-        opined world qid ("READY " <> qid <> " A\n")
-        refusesAll world "it was not handed up to the user" (drop 1 (onUsersWords qid))
+        agreedOn world qid
+        refusesAll world "it was not handed up to the user" (byUsersWords qid)
 
     it "refuses a question of a run chief did not start" $ \world -> do
         qid <- askingUnlaunched world "Design"
-        opined world qid ("READY " <> qid <> " A\n")
+        agreedOn world qid
         refusesAll
             world
             "its run was not started by an agent chief launched"
-            (drop 1 (onUsersWords qid))
+            (byUsersWords qid)
 
     for_ opinions $ \(name, why, opine) ->
         it ("refuses " <> name) $ \world -> do
             qid <- launchedAsking world "Design"
             opine world qid
-            refusesAll world why (drop 1 (onUsersWords qid))
+            refusesAll world why (byUsersWords qid)
 
     for_ quotes $ \(name, why, given, claim) ->
         it ("refuses " <> name) $ \world -> do
             qid <- launchedAsking world "Design"
-            opined world qid ("READY " <> qid <> " A\n")
+            agreedOn world qid
             given world
             refusesAll world why ((qid <> " A") : claim)
 
     for_ closed $ \(name, why, given) ->
         it ("refuses a question " <> name) $ \world -> do
             qid <- launchedAsking world "Design"
-            opined world qid ("READY " <> qid <> " A\n")
+            agreedOn world qid
             given world qid
-            refusesAll world why (drop 1 (onUsersWords qid))
+            refusesAll world why (byUsersWords qid)
 
     for_
         [
@@ -182,7 +182,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         $ \(name, down) ->
             it ("is an outage when " <> name <> ", and logs nothing") $ \world -> do
                 qid <- launchedAsking world "Design"
-                opined world qid ("READY " <> qid <> " A\n")
+                agreedOn world qid
                 modifyIORef' world down
                 before' <- rowsOfBoth world
 
@@ -294,9 +294,13 @@ userRule :: Text
 userRule = "sqlite for every store, always"
 
 onUsersWords, onFile :: Text -> [Text]
-onUsersWords qid = ["answer", qid <> " A", "--quote", "sqlite"]
+onUsersWords qid = "answer" : byUsersWords qid
 onFile qid =
     ["answer", qid <> " A", "--quote", "use sqlite", "--file", "docs/rules.md"]
+
+-- | The words after @answer@ in 'onUsersWords', as 'refusesAll' takes them.
+byUsersWords :: Text -> [Text]
+byUsersWords qid = [qid <> " A", "--quote", "sqlite"]
 
 {- | Chief leads @/work@ and logged the user's rule. The agent it launched, of
 session @s2@, asks the user a question of this kind from @/other@. Its qid.
@@ -369,6 +373,10 @@ byItsAgent world argv = do
     _ <- succeeded =<< state world argv
     sessionExported world
     atWorktree world "/work"
+
+-- | A second opinion on the question agrees with the pick these tests give, A.
+agreedOn :: IORef World -> Text -> IO ()
+agreedOn world qid = opined world qid ("READY " <> qid <> " A\n")
 
 -- | A second opinion chief asked on the question, as asked, hands back this.
 opined :: IORef World -> Text -> Text -> IO ()

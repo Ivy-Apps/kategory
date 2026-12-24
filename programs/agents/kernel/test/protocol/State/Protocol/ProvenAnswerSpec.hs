@@ -153,7 +153,7 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 let (before, after) = splitAt at (replicate agreeing "READY r1:2 A")
                 cover 20 "among agreeing ones" (agreeing > 0)
                 judged (withOpinions (before <> [line <> "\nwhy"] <> after))
-                    === Left (NotAgreed (fromIntegral (5 + 2 * at)) line)
+                    === Left (NotAgreed line)
 
         it "still counts as an objection once chief voids it and logs another" $
             judged
@@ -166,7 +166,7 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                                 : opinionEnded 4 "READY r1:2 A"
                                 : [opinionOn briefed, opinionEnded 8 "READY r1:2 A"]
                     }
-                `shouldBe` Left (NotAgreed 5 "UNSURE r1:2")
+                `shouldBe` Left (NotAgreed "UNSURE r1:2")
 
         it "proves nothing once chief voids it" $
             judged

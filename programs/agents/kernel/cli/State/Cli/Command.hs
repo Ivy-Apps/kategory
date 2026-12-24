@@ -72,7 +72,6 @@ module State.Cli.Command (
 ) where
 
 import Control.Applicative (many, optional, some, (<**>), (<|>))
-import Control.Monad (mfilter)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
@@ -253,7 +252,7 @@ import State.Review.Finding (
     lineText,
     locationText,
     parseConcernId,
-    parsePath,
+    pathFromTop,
     pathText,
     undecidedText,
  )
@@ -2379,8 +2378,7 @@ commandInfo steps scope argv =
                     "it is a path from the repo's top, neither absolute nor with .. in it"
                 )
                 (Right . FileOnMain)
-                (mfilter (fromTop . pathText) (parsePath raw))
-        fromTop = all (`notElem` ["", ".", ".."]) . Text.splitOn "/"
+                (pathFromTop raw)
     provenUsage what why = Failure BadInput what why (pure provenForm)
     replying reply answer = (answer.to, reply (verbatimText answer.words))
     unsplit = \case

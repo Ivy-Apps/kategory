@@ -586,7 +586,9 @@ codeOf = codeFor "X"
 everyLog :: IORef World -> IO ([Text], [Text])
 everyLog world = (,) <$> loggedEvents world <*> loggedEventsIn world otherNotes
 
--- | Chief's own answer A with its proof, from above the run of these notes: no command writes one yet.
+{- | Chief's own answer A with its proof, from above the run of these notes. Logged
+directly: the command needs a launch and an opinion, which these tests are not about.
+-}
 chiefsOwn :: IORef World -> FilePath -> Above -> Text -> IO ()
 chiefsOwn world dir above qid =
     editLogIn world dir . appendEvent $

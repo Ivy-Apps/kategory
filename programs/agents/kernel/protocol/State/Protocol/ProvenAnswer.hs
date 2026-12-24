@@ -116,8 +116,8 @@ data Refusal
       UsersKind RunId Kind
     | -- | No second opinion on the question, as this run words it, has handed back.
       NoOpinion
-    | -- | The opinion that ended at this seq of chief's run does not agree: its line 1, as received.
-      NotAgreed Natural Text
+    | -- | An opinion does not agree: its line 1, as received.
+      NotAgreed Text
     | QuoteNotFound
     deriving stock (Eq, Show)
 
@@ -201,9 +201,8 @@ though chief voided its line; a voided agreement proves nothing.
 -}
 agreedOpinion :: Lineage -> Question -> Picked -> Either Refusal Natural
 agreedOpinion chief question picked = do
-    for_ (find (not . agrees . snd) (opinionsOn question (toList chief.logged))) $
-        \(ended, message) ->
-            Left (NotAgreed ended (Text.takeWhile (/= '\n') message))
+    for_ (find (not . agrees) (map snd (opinionsOn question (toList chief.logged)))) $
+        Left . NotAgreed . Text.takeWhile (/= '\n')
     maybe
         (Left NoOpinion)
         (Right . maximum)
