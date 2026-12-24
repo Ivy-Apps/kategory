@@ -43,7 +43,6 @@ module State.Protocol.Pull (
 import Control.Applicative (asum)
 import Control.Monad (guard)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
-import Data.Function (on)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -53,16 +52,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
+import State.Login (Login (..))
 import State.Step.Artifact (Branch, Sha)
 
 -- * The facts
-
--- | A GitHub account's login. GitHub ignores its case, so equality does too.
-newtype Login = Login Text
-    deriving stock (Show)
-
-instance Eq Login where
-    (==) = (==) `on` \(Login raw) -> Text.toCaseFold raw
 
 data RepoFacts = RepoFacts
     { viewer :: Login
@@ -87,7 +80,7 @@ data PullFacts = PullFacts {head :: Sha, stage :: Stage}
 data Stage
     = MergedAt UTCTime
     | ClosedUnmerged
-    | -- | Its base is not the default branch.
+    | -- | Its base is not the default branch, merged or not.
       BasedOn Branch
     | InDraft
     | UpForMerge OpenFacts
@@ -221,8 +214,10 @@ parseApprover text = case Text.words <$> text of
 -- | The approver, unless it is this account, the agents'.
 independentOf :: Login -> Approver -> Approver
 independentOf viewer = \case
-    Approver login | login == viewer -> NoApprover IsTheAgent
-    approver -> approver
+    NoApprover why -> NoApprover why
+    Approver login
+        | login == viewer -> NoApprover IsTheAgent
+        | otherwise -> Approver login
 
 -- * The state
 

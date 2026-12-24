@@ -1,6 +1,7 @@
 {- | GitHub as it stands over time, on the fake clock: one repository and its
 PRs, read by the query of "State.Protocol.Pull.Query" and changed by a merge or
-by what a test plans.
+by what a test plans. Every list is whole: 'saidSince' and 'cutReviews' are not
+played.
 -}
 module Doubles.GitHubPulls (
     GitHub (..),
@@ -11,10 +12,11 @@ module Doubles.GitHubPulls (
 
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.Key qualified as Key
+import Data.Foldable (toList)
 import Data.List (partition)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -27,12 +29,13 @@ import Effects.Gh (Gh (..), GhOutage (..), RateLimit (..))
 import Numeric.Natural (Natural)
 import State.GraphQl (GraphQl (..), repoVariables)
 import State.Protocol.Pull
+import State.Protocol.PullReply
 import State.Show (tshow)
 import State.Step.Artifact (
-    Branch (..),
     PrAddress (..),
     Repo,
     Sha,
+    branchText,
     prAddress,
     repoKey,
     shaText,
@@ -102,21 +105,22 @@ merged at address headSha hub = case address of
                 else ("GraphQL: Head branch was modified. Review and try the merge again.", hub)
     _ -> ("GraphQL: Pull Request is not mergeable", hub)
 
--- | GitHub's reply to the PRs' query.
+-- | GitHub's reply to the PRs' query: only what its document asks for.
 answer :: GraphQl -> GitHub -> Value
 answer query hub
-    | query.variables /= repoVariables hub.repo = failing [["repository"]] Null
+    | query.variables /= repoVariables hub.repo = replied [["repository"]] Null
     | otherwise =
-        failing
+        replied
             [["repository", alias number] | (number, Nothing) <- asked]
             ( object
-                ( ("defaultBranchRef" .= mainRef hub.facts)
+                ( ("defaultBranchRef" .= branch hub.facts)
                     : [ Key.fromText (alias number) .= maybe Null pullJson pull
                       | (number, pull) <- asked
                       ]
                 )
             )
   where
+    replied = reply query.document hub.facts.viewer . map notFound
     asked =
         [ (number, Map.lookup number hub.pulls)
         | number <- mapMaybe (numberIn . snd) (Text.breakOnAll marker query.document)
@@ -128,43 +132,21 @@ answer query hub
             . Text.drop (Text.length marker)
     marker = "pullRequest(number: "
     alias number = "p" <> tshow number
-    failing :: [[Text]] -> Value -> Value
-    failing paths repository =
-        object
-            ( ( "data"
-                    .= object ["viewer" .= loginJson hub.facts.viewer, "repository" .= repository]
-              )
-                : ["errors" .= map notFound paths | not (null paths)]
-            )
-    notFound path = object ["type" .= ("NOT_FOUND" :: Text), "path" .= path]
-
-mainRef :: RepoFacts -> Value
-mainRef facts =
-    object
-        [ "name" .= branchName facts.defaultBranch
-        , "refUpdateRule" .= Null
-        , "rules" .= page [rule]
-        , "target"
-            .= object
-                [ "oid" .= shaText facts.mainHead
-                , "statusCheckRollup" .= rollup facts.mainChecks
-                ]
-        ]
-  where
-    rule =
-        object
-            [ "type" .= ("REQUIRED_STATUS_CHECKS" :: Text)
-            , "parameters" .= object ["requiredStatusChecks" .= map required facts.required]
-            ]
-    required check = object ["context" .= check.name, "integrationId" .= check.app]
+    branch facts =
+        mainRef
+            facts.defaultBranch
+            Nothing
+            (page [requiredRule facts.required])
+            facts.mainHead
+            (rollup (map checkJson facts.mainChecks))
 
 pullJson :: PullFacts -> Value
 pullJson pull =
     object $
         ("headRefOid" .= shaText pull.head) : case pull.stage of
-            MergedAt at -> [stateIs "MERGED", "mergedAt" .= at]
-            ClosedUnmerged -> [stateIs "CLOSED"]
-            BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchName base, "isDraft" .= False]
+            MergedAt at -> [stateIs "MERGED", mainBase, "mergedAt" .= at]
+            ClosedUnmerged -> [stateIs "CLOSED", mainBase]
+            BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchText base, "isDraft" .= False]
             InDraft -> [stateIs "OPEN", mainBase, "isDraft" .= True]
             UpForMerge open ->
                 [ stateIs "OPEN"
@@ -173,103 +155,40 @@ pullJson pull =
                 , "mergeable" .= case open.mergeability of
                     Mergeable -> "MERGEABLE" :: Text
                     Conflicted -> "CONFLICTING"
-                , "statusCheckRollup" .= rollup open.checks
+                , "statusCheckRollup" .= rollup (map checkJson open.checks)
                 , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
-                , -- As GitHub, each opinion is in the list of reviews too.
-                  "reviews"
-                    .= object
-                        [ "totalCount" .= length open.opinions
-                        , "nodes" .= map wordlessJson open.opinions
-                        ]
-                , "reviewers" .= object ["nodes" .= ([] :: [Value])]
-                , "comments" .= page (map saidJson open.said)
-                , "timelineItems"
-                    .= object ["nodes" .= [object ["createdAt" .= at] | Just at <- [open.baseChanged]]]
-                , "commits"
-                    .= object
-                        ["nodes" .= [object ["commit" .= object ["checkSuites" .= suites open.pushes]]]]
+                , "comments" .= page (map commentNode open.said)
+                , basesChanged (toList open.baseChanged)
+                , suites [(Just who, at) | (who, at) <- open.pushes]
                 ]
+                    -- As GitHub, each opinion is in the list of reviews too.
+                    <> reviews
+                        [reviewNode opinion.author opinion.at "" page [] | opinion <- open.opinions]
   where
     stateIs name = "state" .= (name :: Text)
     mainBase = "baseRefName" .= ("main" :: Text)
-    suites pushes =
-        object
-            [ "nodes"
-                .= [ object ["createdAt" .= at, "push" .= object ["pusher" .= loginJson who]]
-                   | (who, at) <- pushes
-                   ]
-            ]
     opinionJson opinion =
-        object
-            [ "author" .= fmap loginJson opinion.author
-            , "submittedAt" .= opinion.at
-            , "commit" .= fmap (\sha -> object ["oid" .= shaText sha]) opinion.commit
-            , "state" .= case opinion.verdict of
-                Approves -> "APPROVED" :: Text
+        opinionNode
+            ( case opinion.verdict of
+                Approves -> "APPROVED"
                 WantsChanges -> "CHANGES_REQUESTED"
-            ]
-    wordlessJson opinion =
-        object
-            [ "author" .= fmap loginJson opinion.author
-            , "submittedAt" .= opinion.at
-            , "body" .= ("" :: Text)
-            , "comments" .= page []
-            ]
-    saidJson said =
-        object
-            [ "author" .= fmap loginJson said.author
-            , "createdAt" .= said.at
-            , "updatedAt" .= fromMaybe said.at said.edited
-            , "lastEditedAt" .= said.edited
-            , "body" .= Text.unlines said.texts
-            ]
+            )
+            opinion
 
--- | The checks, each as a commit status would be, or a run of its app.
-rollup :: [Reported] -> Value
-rollup checks = object ["contexts" .= page (map checkJson checks)]
-  where
-    checkJson check = object $ case check.source of
-        CommitStatus ->
-            [ "__typename" .= ("StatusContext" :: Text)
-            , "context" .= check.name
-            , "createdAt" .= check.started
-            , "state" .= case check.outcome of
-                Passed -> "SUCCESS" :: Text
+-- | A check as a commit status would be, or a run of its app.
+checkJson :: Reported -> Value
+checkJson check = case check.source of
+    CommitStatus ->
+        statusNode
+            ( case check.outcome of
+                Passed -> "SUCCESS"
                 Unfinished -> "PENDING"
                 Cancelled -> "ERROR"
                 Failed -> "FAILURE"
-            ]
-        CheckRun {app, workflow, event} ->
-            [ "__typename" .= ("CheckRun" :: Text)
-            , "name" .= check.name
-            , "startedAt" .= check.started
-            , "status"
-                .= if check.outcome == Unfinished then "IN_PROGRESS" else "COMPLETED" :: Text
-            , "conclusion" .= case check.outcome of
-                Passed -> Just "SUCCESS" :: Maybe Text
-                Unfinished -> Nothing
-                Cancelled -> Just "CANCELLED"
-                Failed -> Just "FAILURE"
-            , "checkSuite"
-                .= object
-                    [ "app" .= object ["databaseId" .= app]
-                    , "workflowRun"
-                        .= fmap
-                            (\name -> object ["event" .= event, "workflow" .= object ["name" .= name]])
-                            workflow
-                    ]
-            ]
-
--- | A whole list, nothing cut from either end: 'saidSince' and 'cutReviews' are not played.
-page :: [Value] -> Value
-page nodes =
-    object
-        [ "pageInfo" .= object ["hasNextPage" .= False, "hasPreviousPage" .= False]
-        , "nodes" .= nodes
-        ]
-
-loginJson :: Login -> Value
-loginJson (Login login) = object ["login" .= login]
-
-branchName :: Branch -> Text
-branchName (Branch name) = name
+            )
+            check
+    CheckRun {} -> case check.outcome of
+        Passed -> runNode "COMPLETED" (Just "SUCCESS") check
+        Unfinished -> runNode "IN_PROGRESS" Nothing check
+        Cancelled -> runNode "COMPLETED" (Just "CANCELLED") check
+        Failed -> runNode "COMPLETED" (Just "FAILURE") check

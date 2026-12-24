@@ -168,24 +168,23 @@ repoFacts viewer repo = do
     required check = Required <$> check .: "context" <*> check .:? "integrationId"
 
 {- | A PR's facts, as far as its stage asks: a merged PR's mergeability always
-reads @UNKNOWN@, and its long list of checks is nobody's concern.
+reads @UNKNOWN@, and its long list of checks is nobody's concern. On another
+base nothing else is: a merge into an epic's branch is not one into main.
 -}
 pullFacts :: Branch -> Object -> Parser PullFacts
-pullFacts main pull =
-    PullFacts
-        <$> shaAt "headRefOid" pull
-        <*> (pull .: "state" >>= stage)
+pullFacts main pull = do
+    head' <- shaAt "headRefOid" pull
+    base <- Branch <$> pull .: "baseRefName"
+    PullFacts head'
+        <$> if base == main then pull .: "state" >>= stage else pure (BasedOn base)
   where
     stage = \case
         "MERGED" -> MergedAt <$> pull .: "mergedAt"
         "CLOSED" -> pure ClosedUnmerged
-        "OPEN" -> do
-            base <- Branch <$> pull .: "baseRefName"
-            draft <- pull .: "isDraft"
-            case (base == main, draft) of
-                (False, _) -> pure (BasedOn base)
-                (True, True) -> pure InDraft
-                (True, False) -> UpForMerge <$> openFacts pull
+        "OPEN" ->
+            pull .: "isDraft" >>= \case
+                True -> pure InDraft
+                False -> UpForMerge <$> openFacts pull
         other -> unknownCase "PR state" other
 
 openFacts :: Object -> Parser OpenFacts

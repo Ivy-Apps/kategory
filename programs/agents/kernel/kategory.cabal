@@ -65,6 +65,7 @@ library flows
     State.Flow.Role.Upgrader
     State.GraphQl
     State.LineCounts
+    State.Login
     State.MergedTree
     State.Requirement
     State.Requirement.Id
@@ -595,6 +596,7 @@ library protocol-testlib
     State.Protocol.LineageGen
     State.Protocol.Printed
     State.Protocol.PullGen
+    State.Protocol.PullReply
     State.Protocol.SlotFill
     State.Protocol.UsageGen
 
@@ -770,6 +772,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec
