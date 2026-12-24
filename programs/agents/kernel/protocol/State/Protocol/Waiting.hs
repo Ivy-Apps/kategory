@@ -78,6 +78,7 @@ import State.Protocol.Lineage (
     heldAcross,
     keptLines,
     movedSince,
+    runsGoingOn,
     unread,
  )
 import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
@@ -370,16 +371,10 @@ overRun isKept lineage
   where
     session = (.session) <$> leadOf lineage.logged
 
-{- | The sessions that lead a run that goes on, whoever started it. A child run
-its root left unfinished goes on no more once that root is over: its lead is the
-root's own subagent.
--}
+-- | The sessions that lead a run of 'runsGoingOn', whoever started it.
 sessionsGoingOn :: [Lineage] -> Set SessionId
-sessionsGoingOn roots =
-    Set.fromList (map (.session) (mapMaybe (leadOf . (.logged)) live))
-  where
-    live = goingOn (concatMap everyRun (goingOn roots))
-    goingOn = filter (not . Fold.over . (.state))
+sessionsGoingOn =
+    Set.fromList . map (.session) . mapMaybe (leadOf . (.logged)) . runsGoingOn
 
 -- | The newest 'lastActivity' of the run and the runs below it that were read.
 treeActivity :: Lineage -> UTCTime

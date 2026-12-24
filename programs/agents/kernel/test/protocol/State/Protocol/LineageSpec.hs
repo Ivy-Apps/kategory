@@ -17,6 +17,7 @@ import State.Protocol.Lineage
 import State.Protocol.LineageGen (
     engineer,
     finished,
+    inSessionOf,
     later,
     leadSession,
     led,
@@ -562,12 +563,10 @@ data End = Unfinished | Over
 
 -- | A run that this session alone led, above these.
 ran :: Text -> SessionId -> End -> [Member] -> Member
-ran name leader end children = Read root {logged = inSession leader <$> root.logged, children}
-  where
-    root =
-        rootOf . led (runId name) start $ case end of
-            Unfinished -> []
-            Over -> [(leader, stopped)]
+ran name leader end children =
+    below children . inSessionOf leader . led (runId name) start $ case end of
+        Unfinished -> []
+        Over -> [(leader, stopped)]
 
 -- | A run and up to two levels of runs below it, each led by either session.
 genTree :: Gen Member

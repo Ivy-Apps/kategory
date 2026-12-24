@@ -575,11 +575,6 @@ architect events =
 inLead :: Member -> Member
 inLead = inSessionOf leadSession
 
-inSessionOf :: SessionId -> Member -> Member
-inSessionOf session member' = Read lineage {logged = inSession session <$> lineage.logged}
-  where
-    lineage = rootOf member'
-
 -- | The run, its first lines written one by each of these sessions, the rest by the last.
 ledBy :: NonEmpty SessionId -> Member -> Member
 ledBy sessions member' =

@@ -17,6 +17,7 @@ import State.Protocol.LineageGen (
     engineer,
     engineerFrom,
     finished,
+    inSessionOf,
     later,
     leadSession,
     leadTranscript,
@@ -214,6 +215,18 @@ spec = describe "State.Protocol.Waiting" $ do
         it "still lists one that left a child run of the same session unfinished" $
             overRuns [holding [led "c1" childLead []] (led "r1" start [stopped])]
                 `shouldBe` [OverRun r1 (Just leader.session) EndStopped]
+
+        it "lists none whose session leads a child that a run of another session left" $
+            map
+                (.root.run)
+                ( overRuns
+                    [ led "r1" start [stopped]
+                    , holding
+                        [led "c1" childLead []]
+                        (inSessionOf (SessionId "b") (led "r2" start [stopped]))
+                    ]
+                )
+                `shouldBe` [runId "r2"]
 
         it "lists none whose session ended in another run, unless it was resumed since" $
             [ [ over.root.run
