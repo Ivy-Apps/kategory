@@ -38,20 +38,20 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                 quiet
                     { approver = NoApprover IsTheAgent
                     , waiting = quiet.waiting {rows = [over "r1"], unreadable = 2}
-                    , pulls = [pullRow Ready, pullRow MainRed]
+                    , pulls = [pullRow Ready, pullRow (Blocked ByRule)]
                     , redMains = [Repo "acme" "api"]
                     , notFound = 3
                     }
             ).text
             -- The digest is `sha256sum`'s of the lines above.
             `shouldBe` [ "approver\tnone\tis the agents' own account"
+                       , "blocked\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\ta rule of the repository"
                        , "finished\tr1\tengineer\tacme/api\ta\t\\N"
                        , "main_red\tacme/api"
-                       , "main_red\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N"
                        , "not_found\t3"
                        , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N"
                        , "unreadable\t2"
-                       , "snapshot\t6caea8436c05a478"
+                       , "snapshot\t60852d543e83b73f"
                        ]
 
     it "prints an answer its agent has not taken up, with no transcript" $
@@ -65,7 +65,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         (printed quiet).text `shouldBe` "snapshot\te3b0c44298fc1c14\n"
 
     it
-        "names each state, and in its detail the checks, the hold, the time or the commit approved and when words last came"
+        "names each state, and in its detail the checks, the block, the hold, the time or the commit approved and when words last came"
         $ [ (stateName state, stateDetail state)
           | state <- shownStates <> [Closed, OtherBase, Draft, ChecksRunning]
           ]
@@ -76,8 +76,8 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                        , ("commented", Just "2026-01-02T00:00:02.000Z")
                        , ("check_missing", Just "ci-ok")
                        , ("ready", Nothing)
-                       , ("no_required_check", Nothing)
-                       , ("main_red", Nothing)
+                       , ("blocked", Just "behind main")
+                       , ("blocked", Just "a rule of the repository")
                        , ("held", Just "someone is at work")
                        , ("held", Just "a run cannot be read")
                        , ("held", Just "a session cannot be read")
@@ -142,9 +142,8 @@ shownStates =
     , Commented (at 2)
     , CheckMissing ("ci-ok" :| [])
     , Ready
-    , NoRequiredCheck
-    , MainRed
     ]
+        <> map Blocked [minBound ..]
         <> map Held [minBound ..]
         <> [ Approved (Approval approvedSha (at 0)) words'
            | words' <- [[], [says approver 3, says approver 1]]

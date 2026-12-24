@@ -4473,8 +4473,17 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             ChiefMerge.LandedOther other ->
                 throwError
                     (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
-            ChiefMerge.NotLanded ->
-                throwError (mergeFailed url ("it is not merged. gh said: " <> gh))
+            ChiefMerge.NotLanded state ->
+                throwError
+                    ( mergeRefused
+                        url
+                        ( mergeRefusedText (ChiefMerge.NotApproved state)
+                            <> " now (gh said: "
+                            <> gh
+                            <> ")"
+                        )
+                    )
+            ChiefMerge.Unexplained -> throwError (mergeUnexplained url gh)
     readPull runs held =
         readPulls runs nothingKept [held]
             >>= orStop
@@ -4612,7 +4621,7 @@ wordsText = foldMap $ \said ->
 mergeRefusedText :: ChiefMerge.Refused -> Text
 mergeRefusedText = \case
     ChiefMerge.NotShown -> "GitHub does not show it to this account"
-    ChiefMerge.NotApproved state -> "it is " <> stands state <> ", not approved"
+    ChiefMerge.NotApproved state -> "it reads as " <> stands state <> ", not as approved"
     ChiefMerge.OnlyLogged state ->
         "a run logged it as merged, but on GitHub it is " <> stands state
     ChiefMerge.JudgedOther head' ->
@@ -4635,16 +4644,23 @@ mergeRefused url why =
 
 -- | Nobody can tell that the PR is merged at the head asked for.
 mergeFailed :: Artifact.Url -> Text -> Failure
-mergeFailed url why =
+mergeFailed = mergeOutage "safe to run again: it reads where the PR stands first"
+
+-- | Nothing read tells why gh did not merge it: worth one more try, never a loop.
+mergeUnexplained :: Artifact.Url -> Text -> Failure
+mergeUnexplained url gh =
+    mergeOutage
+        "try once more. If it is not merged then either, show the user"
+        url
+        ("it is not merged. gh said: " <> gh)
+
+mergeOutage :: Text -> Artifact.Url -> Text -> Failure
+mergeOutage advice url why =
     Failure
         Outage
         (Artifact.urlText url)
         why
-        ( pure
-            ( ("chief merge " <> Artifact.urlText url)
-                `commented` "safe to run again: it reads where the PR stands first"
-            )
-        )
+        (pure (("chief merge " <> Artifact.urlText url) `commented` advice))
 
 {- | @state chief watch@: read the logs and GitHub until they give another
 snapshot than the one of this digest, and print it ('Snapshot.watchStep').
