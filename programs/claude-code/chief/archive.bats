@@ -457,7 +457,7 @@ exit 1'
 
   lock_seconds=0 run --separate-stderr chief archive abc123 8>&-
 
-  refused "another chief start still runs"
+  refused "another chief command still runs"
   [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
 }
 

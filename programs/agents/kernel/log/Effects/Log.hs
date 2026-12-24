@@ -26,6 +26,7 @@ module Effects.Log (
     Unread (..),
     children,
     roots,
+    activeRoots,
     inNotes,
     activeAt,
     lastAt,
@@ -176,6 +177,7 @@ data Log :: Effect where
     Open :: Log m ()
     Children :: RunId -> Log m [RunId]
     Roots :: Log m [RunId]
+    ActiveRoots :: Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
     LastAt :: FilePath -> Log m (Maybe RunId)
@@ -336,6 +338,13 @@ cannot read is still listed, so a caller can name it rather than lose it.
 roots :: (Log :> es) => Eff es [RunId]
 roots = send Roots
 
+{- | The 'roots' whose projection is still active, oldest first: a read of no
+log. As with 'activeAt', a binary that wrote the run last says so. A run whose
+log that binary could not read has no projection and is not listed.
+-}
+activeRoots :: (Log :> es) => Eff es [RunId]
+activeRoots = send ActiveRoots
+
 -- | The runs started in this notes dir, oldest first.
 inNotes :: (Log :> es) => FilePath -> Eff es [RunId]
 inNotes = send . InNotes
@@ -475,6 +484,7 @@ onStore upcasts path op store = case op of
     Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
     Roots -> Store.roots store >>= runIds
+    ActiveRoots -> Store.rootsAt store active >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn

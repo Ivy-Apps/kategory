@@ -1,6 +1,6 @@
 {- | What the shell reads of the worktree from git, and the worktrees it
-adds, removes and unlocks, the work only it holds, and the commits it fetches
-for a review:
+adds, removes, locks and unlocks, and places for the sessions chief starts,
+the work only it holds, and the commits it fetches for a review:
 the git on PATH, run in the directory 'Effects.FileSystem.inDirectory' scopes. A failed git command is the first line of why.
 -}
 module Effects.Git (
@@ -18,6 +18,17 @@ module Effects.Git (
     Removal (..),
     worktreeRemove,
     worktreePrune,
+    HeadAt (..),
+    StartPoint (..),
+    Cut (..),
+    worktreePlace,
+    worktreeLock,
+    worktreeRecord,
+    BranchAt (..),
+    findBranch,
+    defaultBranch,
+    originTip,
+    branchNamed,
     Fetch (..),
     fetchCommit,
     fetchBranch,
@@ -36,6 +47,7 @@ module Effects.Git (
     runGitIO,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (throwIO)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
@@ -46,7 +58,7 @@ import Data.Functor (void, (<&>))
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -60,7 +72,7 @@ import Effectful (
     (:>),
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
-import Effects.FileSystem (RoFileSystem, procHere, resolved)
+import Effects.FileSystem (RoFileSystem, exists, procHere, resolved)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, absPath)
 import State.LineCounts (LineCounts, lineCountsOf)
@@ -96,6 +108,13 @@ data Git :: Effect where
     WorktreeAdd :: FilePath -> Sha -> Git m (Either Text ())
     WorktreeRemove :: FilePath -> Removal -> Git m (Either Text ())
     WorktreePrune :: Git m (Either Text ())
+    WorktreePlace :: LockReason -> FilePath -> StartPoint -> Git m (Either Text ())
+    WorktreeLock :: LockReason -> FilePath -> Git m (Either Text ())
+    WorktreeRecord :: FilePath -> Git m (Either Text (Maybe HeadAt))
+    FindBranch :: Branch -> Git m (Either Text BranchAt)
+    DefaultBranch :: Git m (Either Text Branch)
+    OriginTip :: Branch -> Git m (Either Text Sha)
+    BranchNamed :: Text -> Git m (Maybe Branch)
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
     FetchBranch :: Branch -> Git m (Either Text ())
     ListBlobs :: Sha -> NonEmpty Spec -> Git m [Listed]
@@ -175,22 +194,108 @@ worktreeAdd :: (Git :> es) => FilePath -> Sha -> Eff es (Either Text ())
 worktreeAdd path = send . WorktreeAdd path
 
 {- | The worktree at the path removed, even from inside it; or why git
-refused, as for a path that is no worktree or, removed 'IfClean', one with
-changes ('Removal').
+refused, as for a path that is no worktree, one with changes removed
+'IfClean', or one whose directory stands removed 'RecordOnly' ('Removal').
 -}
 worktreeRemove :: (Git :> es) => FilePath -> Removal -> Eff es (Either Text ())
 worktreeRemove path = send . WorktreeRemove path
 
 {- | How a worktree goes: with its changes (@--force@), or only while it
 has none. A modified, untracked or ignored file is one, and so is a commit
-only its HEAD reaches: plain git counts neither of the last two.
+only its HEAD reaches: plain git counts neither of the last two. Or only the
+record of one whose directory is gone, locked or not: 'worktreePrune' keeps a
+locked one and drops every other gone one with it. That record may be all that
+names a detached HEAD's commits: read it first ('worktreeRecord').
 -}
-data Removal = Forced | IfClean
+data Removal = Forced | IfClean | RecordOnly
     deriving stock (Eq, Show)
 
 -- | The repo's record of each worktree whose directory is gone, dropped.
 worktreePrune :: (Git :> es) => Eff es (Either Text ())
 worktreePrune = send WorktreePrune
+
+-- | What a worktree's HEAD is on.
+data HeadAt = OnBranch Branch | Detached Sha
+    deriving stock (Eq, Show)
+
+-- | What a placed worktree starts on.
+data StartPoint
+    = NewBranch Cut
+    | -- | Detached at the tip of origin's branch, fetched first.
+      AtOrigin Branch
+    | {- | A branch or commit that exists. A branch only origin has is
+      fetched and made here, tracking origin's where the clone fetches it; one here stays at its own tip,
+      which may be behind origin's.
+      -}
+      Existing HeadAt
+    deriving stock (Eq, Show)
+
+{- | A new branch and origin's branch it is cut from, fetched first. It
+tracks nothing: tracking its base, a bare @git push@ could push to that.
+-}
+data Cut = Cut {branch :: Branch, base :: Branch}
+    deriving stock (Eq, Show)
+
+{- | A new locked worktree of this repo at the path, the path's missing
+parents made; or why git refused, as for a path taken or still recorded, a
+branch another worktree holds or a new branch that exists.
+
+Traps: git refuses a taken path only after it made the new branch, which then
+stays, so test the path first. And two placements at once can both check out
+one branch, so callers take turns.
+-}
+worktreePlace ::
+    (Git :> es) => LockReason -> FilePath -> StartPoint -> Eff es (Either Text ())
+worktreePlace reason path = send . WorktreePlace reason path
+
+{- | The worktree at the path locked, so no prune or cleanup takes it. One
+locked already keeps its lock and reason, and the main checkout, which git
+cannot lock, is left: both succeed.
+-}
+worktreeLock :: (Git :> es) => LockReason -> FilePath -> Eff es (Either Text ())
+worktreeLock reason = send . WorktreeLock reason
+
+{- | What git records the worktree at the path to be on, its directory there
+or gone; 'Nothing' for no record. A worktree in the middle of a rebase is
+recorded detached.
+-}
+worktreeRecord :: (Git :> es) => FilePath -> Eff es (Either Text (Maybe HeadAt))
+worktreeRecord = send . WorktreeRecord
+
+-- | Where a branch is.
+data BranchAt
+    = -- | Checked out in the worktree at this path, whose directory may be gone.
+      InWorktree FilePath
+    | -- | In this repo, in no worktree.
+      NotCheckedOut
+    | OnlyOnOrigin
+    | Nowhere
+    deriving stock (Eq, Show)
+
+{- | Where the branch is; or why git could not tell. It asks origin itself,
+not the last fetch, and only for a branch this repo lacks.
+-}
+findBranch :: (Git :> es) => Branch -> Eff es (Either Text BranchAt)
+findBranch = send . FindBranch
+
+{- | Origin's default branch, asked of origin itself, as a fetch never moves
+@origin/HEAD@; or why there is none.
+-}
+defaultBranch :: (Git :> es) => Eff es (Either Text Branch)
+defaultBranch = send DefaultBranch
+
+{- | The commit origin's branch is at now, asked of origin itself: this repo
+may lack it. Or why there is none.
+-}
+originTip :: (Git :> es) => Branch -> Eff es (Either Text Sha)
+originTip = send . OriginTip
+
+{- | The text as a branch's name, by git's rules (@git check-ref-format
+--branch@); 'Nothing' for one git refuses or reads as another name, as its
+shorthand for the branch checked out before.
+-}
+branchNamed :: (Git :> es) => Text -> Eff es (Maybe Branch)
+branchNamed = send . BranchNamed
 
 {- | The commit in this repo: already here, or fetched from origin. Or why
 not, as for a ref origin lacks or one that no longer reaches the commit.
@@ -324,9 +429,74 @@ runGitIO = interpret $ \_ -> \case
     WorktreeRemove path removal -> case removal of
         Forced -> removed ["--force"]
         IfClean -> lostOnRemoval path >>= maybe (removed []) (pure . Left)
+        -- One @--force@ takes an unlocked worktree, two a locked one.
+        RecordOnly ->
+            exists path >>= \case
+                True ->
+                    pure (Left (Text.pack path <> " is there, so more than its record would go"))
+                False -> removed ["--force", "--force"]
       where
         removed forced = void <$> git (["worktree", "remove"] <> forced <> [Text.pack path])
     WorktreePrune -> void <$> git ["worktree", "prune"]
+    WorktreePlace (LockReason reason) path start -> case start of
+        NewBranch Cut {branch = Branch new, base} ->
+            fromOrigin base (add ["--no-track", "-b", new])
+        AtOrigin branch -> fromOrigin branch (add ["--detach"])
+        Existing (Detached sha) -> add ["--detach"] (shaText sha)
+        Existing (OnBranch branch@(Branch name)) ->
+            branchAt branch >>= \case
+                Left why -> pure (Left why)
+                Right (InWorktree _) -> add [] name
+                Right NotCheckedOut -> add [] name
+                -- Named in full: by the bare name git may take a tag instead, detached.
+                -- Tracking is git's default here. @--track@ would fail in a clone that fetches less.
+                Right OnlyOnOrigin -> fromOrigin branch (add ["-b", name])
+                Right Nowhere -> pure (Left ("no branch " <> name <> " here or on origin"))
+      where
+        -- @--quiet@: the progress git prints first would be read as why it failed.
+        add options at =
+            void
+                <$> git
+                    ( ["worktree", "add", "--quiet", "--lock", "--reason", reason]
+                        <> options
+                        <> [Text.pack path, at]
+                    )
+        fromOrigin branch use = freshFromOrigin branch >>= either (pure . Left) use
+    WorktreeLock (LockReason reason) path ->
+        git ["worktree", "lock", "--reason", reason, Text.pack path] >>= \case
+            Right _ -> pure (Right ())
+            -- git fails alike for a lock that is there, a main checkout and no worktree.
+            Left why -> do
+                named <- resolved path
+                worktreeRecords <&> \case
+                    Right records | named `elem` settled records -> Right ()
+                    _ -> Left why
+      where
+        -- git lists the main checkout first.
+        settled records =
+            mapMaybe (.top) (take 1 records <> filter ((/= NotLocked) . (.locked)) records)
+    WorktreeRecord path -> fmap ((.at) =<<) <$> recordAt path
+    FindBranch branch -> branchAt branch
+    DefaultBranch ->
+        git ["ls-remote", "--symref", "origin", "HEAD"]
+            <&> (>>= maybe (Left "origin's HEAD names no branch") Right . symbolic)
+      where
+        symbolic =
+            fmap Branch
+                . listToMaybe
+                . mapMaybe (Text.stripPrefix "ref: refs/heads/" . fst)
+                . remoteRefs
+    OriginTip branch@(Branch name) ->
+        git ["ls-remote", "origin", headRef branch] <&> (>>= maybe missing Right . tip)
+      where
+        missing = Left ("no branch " <> name <> " on origin")
+        tip out =
+            Field.decode Field.sha . fst
+                =<< find ((== headRef branch) . snd) (remoteRefs out)
+    BranchNamed name ->
+        git ["check-ref-format", "--branch", name] <&> \case
+            Right out | out == name <> "\n" -> Just (Branch name)
+            _ -> Nothing
     FetchCommit sha from ->
         hasCommit sha >>= \case
             True -> pure (Right ())
@@ -411,17 +581,64 @@ runGitIO = interpret $ \_ -> \case
 
 lockRecorded ::
     (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Either Text Lock)
-lockRecorded path = do
-    named <- resolved path
-    fmap (maybe NotLocked (.locked) . find ((== Just named) . (.top)))
-        <$> worktreeRecords
+lockRecorded path = fmap (maybe NotLocked (.locked)) <$> recordAt path
+
+branchAt ::
+    (IOE :> es, RoFileSystem :> es) => Branch -> Eff es (Either Text BranchAt)
+branchAt branch =
+    git ["for-each-ref", "--format=%(refname)%00%(worktreepath)", ref] >>= \case
+        Left why -> pure (Left why)
+        -- The pattern also takes each branch below the name, as @a/b@ for @a@.
+        Right out -> case lookup ref (map (Text.breakOn "\0") (Text.lines out)) of
+            Just "\0" -> pure (Right NotCheckedOut)
+            Just holder -> pure (Right (InWorktree (Text.unpack (Text.drop 1 holder))))
+            Nothing -> fmap onOrigin <$> git ["ls-remote", "origin", ref]
+  where
+    ref = headRef branch
+    onOrigin out = if any ((== ref) . snd) (remoteRefs out) then OnlyOnOrigin else Nowhere
+
+-- | Each line of @git ls-remote@: the sha, or what a symbolic ref names, and the ref.
+remoteRefs :: Text -> [(Text, Text)]
+remoteRefs = map (fmap (Text.drop 1) . Text.breakOn "\t") . Text.lines
+
+{- | Origin's branch fetched: the remote-tracking ref now at its tip, in
+full. The refspec is explicit, so it moves in a clone that fetches less and
+never takes a tag of the name. No maintenance: it would run on in the
+background, holding a lock the caller's process passed down.
+-}
+freshFromOrigin ::
+    (IOE :> es, RoFileSystem :> es) => Branch -> Eff es (Either Text Text)
+freshFromOrigin branch@(Branch name) =
+    fmap (const tracking)
+        <$> git
+            [ "fetch"
+            , "--quiet"
+            , "--no-auto-maintenance"
+            , "origin"
+            , "+" <> headRef branch <> ":" <> tracking
+            ]
+  where
+    tracking = "refs/remotes/origin/" <> name
+
+headRef :: Branch -> Text
+headRef (Branch name) = "refs/heads/" <> name
 
 -- | A worktree as git records it, its directory there or gone.
 data Record = Record
     { top :: Maybe AbsPath
     -- ^ Resolved, as 'resolved' gives a path.
+    , at :: Maybe HeadAt
+    -- ^ None for a bare repo, which git lists too.
     , locked :: Lock
     }
+
+-- | What git records of the worktree at the path, 'Nothing' for none.
+recordAt ::
+    (IOE :> es, RoFileSystem :> es) =>
+    FilePath -> Eff es (Either Text (Maybe Record))
+recordAt path = do
+    named <- resolved path
+    fmap (find ((== Just named) . (.top))) <$> worktreeRecords
 
 -- | Every worktree git records, the main checkout first.
 worktreeRecords ::
@@ -436,15 +653,16 @@ worktreeRecords =
   where
     record fields =
         Record
-            { top = case values "worktree " fields of
-                path : _ -> absPath (Text.unpack path)
-                [] -> Nothing
-            , locked = case values "locked" fields of
-                [] -> NotLocked
-                "" : _ -> LockedNoReason
-                reason : _ -> LockedFor (LockReason (Text.drop 1 reason))
+            { top = absPath . Text.unpack =<< value "worktree " fields
+            , at =
+                (OnBranch . Branch <$> value "branch refs/heads/" fields)
+                    <|> (Detached <$> (Field.decode Field.sha =<< value "HEAD " fields))
+            , locked = case value "locked" fields of
+                Nothing -> NotLocked
+                Just "" -> LockedNoReason
+                Just reason -> LockedFor (LockReason (Text.drop 1 reason))
             }
-    values label = mapMaybe (Text.stripPrefix label)
+    value label = listToMaybe . mapMaybe (Text.stripPrefix label)
 
 {- | Why removing the worktree at the path would lose work that plain @git
 worktree remove@ counts as clean: a file git ignores, or a commit only its

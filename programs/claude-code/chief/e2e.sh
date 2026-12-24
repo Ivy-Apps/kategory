@@ -1,0 +1,250 @@
+# shellcheck shell=bash
+# chief end to end, with the real kernel, git, tmux and claude-sessions: a
+# launch, a revive, a round and three refusals, with a fake Claude Code as the
+# agent and a fake gh that knows one pull request. Called with the chief to
+# test and ../test-support/bind.sh; `state`, `state-hook`, claude-sessions,
+# run-id, git, tmux and jq on PATH.
+set -euo pipefail
+chief=$1
+# shellcheck disable=SC1090 # an argument
+source "$2"
+
+root=$PWD
+export HOME=$root/home XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/xdg-config XDG_CACHE_HOME=$root/xdg-cache
+export CLAUDE_CONFIG_DIR=$root/config TMUX_TMPDIR=$root/tmux
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+# What the fake Claude Code records, by session id.
+export STARTED=$root/started
+mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$CLAUDE_CONFIG_DIR/sessions" "$TMUX_TMPDIR" "$STARTED"
+fail() {
+  echo "chief e2e: $*" >&2
+  tail -n +1 "$STARTED"/*/stderr "$root/stderr" >&2 2>/dev/null || true
+  exit 1
+}
+
+# chief_starts <args>: runs `chief start`, setting `out` and `code`.
+chief_starts() {
+  code=0
+  out=$("$chief" start "$@" 2>"$root/stderr") || code=$?
+}
+# eventually <what> <command...>: waits up to 30 s for the command to succeed.
+eventually() {
+  local what=$1 _
+  shift
+  for _ in $(seq 1 150); do
+    ! "$@" || return 0
+    sleep 0.2
+  done
+  fail "never: $what"
+}
+dead() {
+  local status=0
+  claude-sessions alive "$1" >/dev/null 2>&1 || status=$?
+  [ "$status" = 1 ]
+}
+# worktree_is <dir> <branch>: git has <dir> on <branch>, locked by chief.
+worktree_is() {
+  local record
+  record=$(git -C "$main" worktree list --porcelain | awk -v RS= -v first="worktree $1" 'index($0 "\n", first "\n") == 1')
+  grep -qx "branch refs/heads/$2" <<<"$record" || fail "$1 is not on $2: $record"
+  grep -qx 'locked chief' <<<"$record" || fail "$1 is not locked by chief: $record"
+}
+launches() {
+  state dump "$CHIEF_RUN" | jq -s 'map(select(.type == "launched")) | length'
+}
+# everything_made: the worktrees, branches, launches and sessions there are.
+everything_made() {
+  git -C "$main" worktree list --porcelain
+  git -C "$main" for-each-ref
+  launches
+  ls "$STARTED"
+}
+
+# Given: a clone the user trusted once, of a GitHub origin that a fake ssh
+# serves from a local bare repository.
+mkdir -p github/some-org
+git init -q --bare -b main github/some-org/some-app.git
+cat >ssh <<SSH
+#!$BASH
+cd "$root/github" && eval "\${!#}"
+SSH
+chmod +x ssh
+export GIT_SSH_COMMAND=$root/ssh GIT_SSH_VARIANT=simple
+git init -q -b main repo
+git -C repo commit -q --allow-empty -m init
+git -C repo remote add origin git@github.com:some-org/some-app.git
+git -C repo push -q origin main
+main=$(cd repo && pwd -P)
+jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
+
+# Given: a gh that shows one open pull request, by its URL alone: a branch's
+# own lookup finds none, so no other run here holds it.
+pr=https://github.com/some-org/some-app/pull/7
+pr_branch=fix/quotes
+base_sha=$(git -C "$main" rev-parse main)
+mkdir bin
+cat >bin/gh <<GH
+#!$BASH
+case "\$1 \$2 \${3-}" in
+  "api graphql "*)
+    echo '{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefName":"$pr_branch","baseRefName":"main","headRepository":{"nameWithOwner":"some-org/some-app"}}}}}'
+    ;;
+  "pr view $pr")
+    echo '{"url":"$pr","baseRefName":"main","baseRefOid":"$base_sha","headRefName":"$pr_branch","isDraft":false,"state":"OPEN"}'
+    ;;
+  *)
+    echo "no pull requests found" >&2
+    exit 1
+    ;;
+esac
+GH
+chmod +x bin/gh
+export PATH=$root/bin:$PATH
+
+# Given: chief's fleet run in a worktree of its own, with a brief and a
+# research note registered, their files gone since.
+git -C "$main" worktree add -q --detach .claude/worktrees/bridge-chief
+cd "$main/.claude/worktrees/bridge-chief"
+export STATE_SESSION=11111111-1111-4111-8111-111111111111
+printed=$(state init --flow fleet --notes "$root/chief-notes")
+CHIEF_RUN=$(run-id <<<"$printed")
+[ -n "$CHIEF_RUN" ] || fail "state init named no run"
+export CHIEF_RUN
+bind_payload "$STATE_SESSION" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
+# registered <text> <kind>: the <run>:<seq> of a file that held <text>.
+registered() {
+  local said
+  mkdir -p "$root/chief-notes"
+  echo "$1" >"$root/chief-notes/$2.md"
+  said=$(state artifact "$root/chief-notes/$2.md" --kind "$2" --tier useful)
+  rm "$root/chief-notes/$2.md"
+  sed -n 's/^artifact \([^ ]*\).*/\1/p' <<<"$said"
+}
+brief=$(registered "fix the parser, as the note says" notes)
+research=$(registered "the parser drops a quote" research)
+goal="don't drop the user's quotes; keep the parser small;"
+
+# When: chief starts a new engineer.
+new=(new --repo "$main" --base main --role engineer --title "Fix the parser" --brief "$brief" --goal "$goal" --fuel low)
+chief_starts "${new[@]}" --branch fix/parser
+
+# Then: one line on stdout names the session, which runs under the id chief
+# picked, in a locked worktree on the new branch, where no dialog holds it.
+[ "$code" = 0 ] || fail "chief start new exited $code"
+worktree=$main/.claude/worktrees/chief-fix-parser
+[[ $out =~ ^'chief: started "Fix the parser", session '([0-9a-f-]{36})", in $worktree"$ ]] || fail "chief start new printed: $out"
+first=${BASH_REMATCH[1]}
+claude-sessions alive "$first" >/dev/null || fail "session $first does not run"
+worktree_is "$worktree" fix/parser
+[ "$(<"$STARTED/$first/cwd")" = "$worktree" ] || fail "the agent started in $(<"$STARTED/$first/cwd")"
+[[ $(<"$STARTED/$first/args") == *$'--remote-control\nFix the parser\n/engineer Base: main\n'* ]] || fail "the agent got: $(<"$STARTED/$first/args")"
+jq -e '.remoteDialogSeen and .hasSeenAutoModeOutsideReadPrompt' "$CLAUDE_CONFIG_DIR/.claude.json" >/dev/null ||
+  fail "a dialog holds the agent"
+
+# And: its launch was in chief's log before it started.
+jq -se --arg session "$first" 'any(.[]; .type == "launched" and any(.data[]; . == $session))' \
+  "$STARTED/$first/chief-log" >/dev/null || fail "the session started before its launch was logged"
+
+# And: the prompt's `state init` started a run that session owns, with the
+# user's words as its goal.
+eventually "session $first binds a run" test -e "$STARTED/$first/bound"
+run=$(run-id <"$STARTED/$first/bound")
+log=$(state dump "$run")
+jq -se --arg session "$first" --arg goal "$goal" \
+  '.[0].session_id == $session and any(.[]; .type == "instructed" and .data.text == $goal)' <<<"$log" >/dev/null ||
+  fail "the agent's run is not its own, or lost the goal: $log"
+
+# And: from its worktree the agent reads both of chief's artifacts.
+read_there() {
+  (cd "$worktree" && STATE_SESSION=$first state artifact show "$1")
+}
+shown=$(read_there "$brief")
+[ "$shown" = "fix the parser, as the note says" ] || fail "the agent read the brief as: $shown"
+shown=$(read_there "$research")
+[ "$shown" = "the parser drops a quote" ] || fail "the agent read the research as: $shown"
+
+# When: the agent dies, its worktree is deleted while locked, and chief
+# revives its run.
+tmux -L "chief-${first:0:8}" kill-server
+eventually "session $first is over" dead "$first"
+rm -rf "$worktree"
+chief_starts revive "$run" --repo "$main"
+
+# Then: the worktree is made anew on its branch, locked, and a second session
+# took the run over, by no launch of chief's.
+[ "$code" = 0 ] || fail "chief start revive exited $code"
+[[ $out =~ ^'chief: started "Fix the parser", session '([0-9a-f-]{36})", in $worktree"$ ]] || fail "chief start revive printed: $out"
+second=${BASH_REMATCH[1]}
+[ "$second" != "$first" ] || fail "the revive reused the dead session's id"
+eventually "session $second takes the run over" test -e "$STARTED/$second/bound"
+worktree_is "$worktree" fix/parser
+[ "$(<"$STARTED/$second/cwd")" = "$worktree" ] || fail "the revived agent started in $(<"$STARTED/$second/cwd")"
+taken=$(state dump "$run" | jq -rs 'map(select(.type == "session_started")) | last | .session_id')
+[ "$taken" = "$second" ] || fail "session $taken has the run, not $second"
+launched=$(launches)
+[ "$launched" = 1 ] || fail "$launched launches after one launch and one revive"
+
+# When: chief revives it again while that session runs.
+before=$(everything_made)
+chief_starts revive "$run" --repo "$main"
+
+# Then: it is refused and nothing more starts.
+[ "$code" = 2 ] || fail "a second revive exited $code"
+grep -qF "session $second still works on this" "$root/stderr" || fail "a second revive gave another reason"
+after=$(everything_made)
+[ "$out$after" = "$before" ] || fail "a second revive made something: $out $after"
+
+# When: a session that is not chief starts an agent.
+STATE_SESSION=22222222-2222-4222-8222-222222222222 chief_starts "${new[@]}" --branch fix/other
+
+# Then: it is refused and nothing is made.
+[ "$code" = 2 ] || fail "a caller that is not chief exited $code"
+after=$(everything_made)
+[ "$out$after" = "$before" ] || fail "a caller that is not chief made something: $out $after"
+
+# Given: the pull request's branch in a worktree chief did not make, its name a
+# command to tmux. A shell builtin, as tmux kills a slower one before it writes.
+# Its last ; ends a command of tmux's too.
+pr_worktree="$main/.claude/worktrees/quotes#(echo >tmux-ran-it);"
+git -C "$main" worktree add -q -b "$pr_branch" "$pr_worktree"
+git -C "$pr_worktree" push -q origin "$pr_branch"
+
+# When: chief starts a round on it.
+round=(round --repo "$main" --pr "$pr" --title "Quotes, again" --brief "$brief" --goal "$goal" --fuel low)
+chief_starts "${round[@]}"
+
+# Then: the session starts in that worktree, now locked, as chief's own launch.
+[ "$code" = 0 ] || fail "chief start round exited $code"
+[[ $out =~ ^'chief: started "Quotes, again", session '([0-9a-f-]{36})", in $pr_worktree"$ ]] || fail "chief start round printed: $out"
+third=${BASH_REMATCH[1]}
+worktree_is "$pr_worktree" "$pr_branch"
+[ "$(<"$STARTED/$third/cwd")" = "$pr_worktree" ] || fail "the round started in $(<"$STARTED/$third/cwd")"
+ran=$(find "$root" -name tmux-ran-it)
+[ -z "$ran" ] || fail "tmux ran the command in the worktree's name: $ran"
+jq -se --arg session "$third" 'any(.[]; .type == "launched" and any(.data[]; . == $session))' \
+  "$STARTED/$third/chief-log" >/dev/null || fail "the round started before its launch was logged"
+
+# And: its run is new, in a notes dir of its own, on that pull request, with
+# the user's words as its goal.
+eventually "session $third binds a run" test -e "$STARTED/$third/bound"
+round_run=$(run-id <"$STARTED/$third/bound")
+[ "$round_run" != "$run" ] || fail "the round took run $run"
+log=$(state dump "$round_run")
+jq -se --arg session "$third" --arg goal "$goal" \
+  '.[0].session_id == $session and any(.[]; .type == "instructed" and .data.text == $goal)' <<<"$log" >/dev/null ||
+  fail "the round's run is not its own, or lost the goal: $log"
+grep -qF "$pr" <<<"$log" || fail "the round's run is not on $pr: $log"
+round_started=$(jq -s '.[0]' <<<"$log")
+grep -qF "${third:0:8}" <<<"$round_started" || fail "the round's notes dir is not its session's own: $log"
+
+# When: chief starts the same round again.
+before=$(everything_made)
+chief_starts "${round[@]}"
+
+# Then: it is refused and nothing more starts.
+[ "$code" = 2 ] || fail "a second round exited $code"
+after=$(everything_made)
+[ "$out$after" = "$before" ] || fail "a second round made something: $out $after"
+
+tmux -L "chief-${third:0:8}" kill-server
+tmux -L "chief-$run" kill-server

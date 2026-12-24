@@ -277,6 +277,7 @@ let
       {
         nativeBuildInputs = [
           agents.state
+          runId
           pkgs.git
           pkgs.jq
           pkgs.tmux
@@ -293,6 +294,7 @@ let
       {
         nativeBuildInputs = [
           agents.state
+          runId
           pkgs.git
           pkgs.jq
         ];
@@ -301,6 +303,41 @@ let
         bash ${./chief/archive-e2e.sh} ${lib.getExe (mkChief [ ])} ${./test-support/bind.sh}
         touch "$out"
       '';
+
+  # chief end to end (chief/e2e.sh), its agents a fake Claude Code that does
+  # what an agent does first.
+  chiefE2e =
+    let
+      fakeClaude = pkgs.writeShellScript "fake-claude" (
+        lib.concatMapStrings builtins.readFile [
+          ./test-support/bind.sh
+          ./chief/fakes/claude.sh
+        ]
+      );
+      chief = import ./chief {
+        inherit pkgs lib;
+        claude = [ "${fakeClaude}" ];
+        inherit (claudeHookAdapter) sessions;
+      };
+    in
+    pkgs.runCommand "chief-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          runId
+          claudeHookAdapter.sessions
+          pkgs.git
+          pkgs.jq
+          pkgs.tmux
+        ];
+      }
+      ''
+        bash ${./chief/e2e.sh} ${lib.getExe chief} ${./test-support/bind.sh}
+        touch "$out"
+      '';
+
+  # The run each end-to-end script reads from what `state init` printed.
+  runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./test-support/run-id.sh);
 
 in
 rec {
@@ -414,7 +451,8 @@ rec {
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
 
-  # claude-sessions, on no PATH: a program that asks about sessions wires it.
+  # claude-sessions, on no session's PATH: a program that asks about sessions
+  # wires it, as chief does.
   inherit (claudeHookAdapter) sessions;
 
   # The lead's sleeper every flavor's settings run, and claude-kategory's
@@ -471,7 +509,11 @@ rec {
         relay = relayE2e;
         inherit config;
       }
-      // lib.optionalAttrs pkgs.stdenv.isLinux { chief-archive = chiefArchiveE2e; }
+      # Linux only: chief starts nothing on Darwin, and both read /proc.
+      // lib.optionalAttrs pkgs.stdenv.isLinux {
+        chief = chiefE2e;
+        chief-archive = chiefArchiveE2e;
+      }
     )).overrideAttrs
       (old: {
         passthru = old.passthru // {

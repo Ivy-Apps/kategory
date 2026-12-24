@@ -59,6 +59,7 @@ module State.Protocol.Hook (
     sessionOf,
     initSession,
     Claim (..),
+    claims,
     latestClaim,
     awaitsTakeOver,
     parseHookEvent,
@@ -75,6 +76,7 @@ module State.Protocol.Hook (
     leadSkill,
     leadSkillName,
     flowSkill,
+    resumePrompt,
     Gate (..),
     wants,
     keyOf,
@@ -482,15 +484,16 @@ data Claim = Claim
 
 -- | The run's latest bind: the session that leads the run now, if any did bind.
 latestClaim :: (Foldable t) => t Envelope -> Maybe Claim
-latestClaim logged =
-    listToMaybe
-        ( reverse
-            [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
-            | envelope <- Foldable.toList logged
-            , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
-            , Just session <- [envelope.session]
-            ]
-        )
+latestClaim = listToMaybe . reverse . claims
+
+-- | The run's binds, oldest first.
+claims :: (Foldable t) => t Envelope -> [Claim]
+claims logged =
+    [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
+    | envelope <- Foldable.toList logged
+    , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
+    , Just session <- [envelope.session]
+    ]
 
 {- | Whether the caller must take the run over before it drives it: the
 session that bound the run last handed it over since, so the run waits for
@@ -988,6 +991,10 @@ flowSkill = \case
     Architect -> ArchitectSkill
     Upgrader -> UpgraderSkill
     Fleet -> ChiefSkill
+
+-- | The prompt a fresh session takes the run on with, @/engineer resume <run>@: 'typedOf' reads its words as 'Resume'.
+resumePrompt :: LedFlow -> RunId -> Text
+resumePrompt flow run = "/" <> leadSkillName (flowSkill flow) <> " resume " <> runIdText run
 
 {- | What a tool's result binds: a shell command that ran @state init@ binds
 its caller to the run init printed, a rerun (a resume) again; a spawn links
