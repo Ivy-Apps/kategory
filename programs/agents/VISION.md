@@ -126,6 +126,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The goal: it runs independent tasks in parallel from the dependency graph, at most 10 engineers at once.
 - **Ask, never guess** *(guide)*: before the plan is confirmed, an open decision goes to the user, never to a guess.
   Planning is always driven: an interview and a plan the user confirms.
+  One exception: a small question of an agent chief started may take chief's proven answer, a real quote and an agreeing second opinion.
 - **Never block after confirm** *(guide)*: after the plan is confirmed, the run decides alone and logs each decision.
   It is one simple rule, easy for a weak model to follow.
   The goal: work outside the scope becomes a follow-up issue.
