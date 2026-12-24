@@ -5,12 +5,14 @@ import Data.Aeson (Value (Null))
 import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef)
-import Data.Maybe (fromJust)
+import Data.List.NonEmpty (nonEmpty)
+import Data.Maybe (fromJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World
+import State.Protocol.RelayedAnswer (Decided (..), decided)
 import State.Review.Verification (Quote (..))
-import State.Run.Ask (Above (TheUser), Reply (..), parseQId)
+import State.Run.Ask (Above (..), Reply (..), parseQId)
 import State.Run.Event (
     Decider (..),
     Envelope (..),
@@ -18,6 +20,7 @@ import State.Run.Event (
     Proof (..),
     ProofSource (InstructedLine),
     parseRunId,
+    parseVerbatim,
     runIdText,
  )
 import State.Step.Artifact (parseNonBlank)
@@ -27,6 +30,7 @@ import Test.Hspec (
     describe,
     it,
     shouldBe,
+    shouldReturn,
     shouldSatisfy,
  )
 
@@ -60,7 +64,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     for_ [("another option", "B"), ("the same option", "A")] $ \(name, reply) ->
         it ("replaces chief's own answer with the user's, " <> name) $ \world -> do
             (_, other) <- asked world
-            chiefsOwn world other
+            chiefsOwn world otherNotes TheUser other
             before' <- loggedEventsIn world otherNotes
 
             answered <-
@@ -144,8 +148,9 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         "logs the user's words beside chief's own answer when a ruling rests on it, and shows them"
         $ \world -> do
             (_, other) <- asked world
-            chiefsOwn world other
-            restingOnChiefs world
+            chiefsOwn world otherNotes TheUser other
+            restingOnChiefs world "/other" otherNotes
+            atWorktree world "/work"
 
             ran <- state world ["answer", other <> " B", "--said", "take B"]
 
@@ -241,6 +246,106 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         map (Text.isInfixOf fleet) fixes `shouldBe` [True]
         answered.code `shouldBe` 0
 
+    for_ [("fan-out", threeLevels), ("direct", directLevels)] $ \(name, levels) ->
+        it ("replaces chief's own answer in every " <> name <> " child below") $ \world -> do
+            qid <- chiefsAllTheWayDown levels world
+
+            ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+            (ran.code, length ran.out, ran.err) `shouldBe` (0, 1, [])
+            newestBelow world `shouldReturn` replicate 3 (usersOwn "B")
+            below <- traverse (loggedEventsIn world) [midNotes, grandNotes]
+            map (reverse . take 2 . reverse) below
+                `shouldBe` replicate 2 ["voided", "answered"]
+
+    it "gives the children the user's reply where the root could only log the words" $ \world -> do
+        qid <- chiefsAllTheWayDown threeLevels world
+        restingOnChiefs world "/work" notes
+
+        ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+        logs <- traverse (loggedEventsIn world) [notes, midNotes, grandNotes]
+        (ran.code, map last logs) `shouldBe` (0, ["instructed", "answered", "answered"])
+        newestBelow world `shouldReturn` replicate 3 (usersOwn "B")
+
+    it "writes below what an earlier relay left out, and nothing where it landed" $ \world -> do
+        ((_, _, grand), qid) <- askedFromBelow directLevels world
+        editLogIn world grandNotes appendUnread
+        let answer = state world ["answer", qid <> " B", "--said", "B"]
+
+        failed <- answer
+        landed <- traverse (loggedEventsIn world) [notes, midNotes]
+        editLogIn world grandNotes lessUnread
+        again <- answer
+
+        after' <- traverse (loggedEventsIn world) [notes, midNotes]
+        (failed.code, failed.err, again.code, after') `shouldBe` (0, [], 0, landed)
+        failed.out `shouldSatisfy` any (Text.isPrefixOf ("child " <> grand <> ": "))
+        map (Text.isPrefixOf "recorded already: ") again.out `shouldBe` [True]
+        newestBelow world `shouldReturn` replicate 3 (usersOwn "B")
+
+    it "tells an outage below, and that the same command again mends it" $ \world -> do
+        ((_, mid, _), qid) <- askedFromBelow threeLevels world
+        storeDownFor world midNotes
+
+        ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+        (ran.code, ran.err) `shouldBe` (0, [])
+        drop 1 ran.out `shouldSatisfy` \case
+            [why, fix] ->
+                ("child " <> mid <> ": the user's answer is NOT recorded there: ")
+                    `Text.isPrefixOf` why
+                    && "run the same state answer again" `Text.isInfixOf` fix
+            _ -> False
+        newestBelow world `shouldReturn` [usersOwn "B", Nothing, Nothing]
+
+    it "tells a refusal below with what the child holds, naming no fix" $ \world -> do
+        ((_, _, grand), qid) <- askedFromBelow threeLevels world
+        _ <- succeeded =<< state world ["answer", qid, "A"]
+        stoppedAt world "/grand-work"
+        before' <- loggedEventsIn world grandNotes
+
+        ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+        (ran.code, ran.err) `shouldBe` (0, [])
+        loggedEventsIn world grandNotes `shouldReturn` before'
+        map (Text.isPrefixOf ("child " <> grand <> ": ")) (drop 1 ran.out)
+            `shouldBe` [True]
+        drop 1 ran.out
+            `shouldSatisfy` all (Text.isSuffixOf "its log holds the answer \"A\"")
+
+    it "goes on below a child that refused it" $ \world -> do
+        (_, qid) <- askedFromBelow threeLevels world
+        _ <- succeeded =<< state world ["answer", qid, "A"]
+        stoppedAt world "/mid-work"
+
+        ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+        ran.code `shouldBe` 0
+        newestBelow world
+            `shouldReturn` [usersOwn "B", Just (Chose "A", InAgentSession), usersOwn "B"]
+
+    it "writes the answer to the root's own question about a child in no child" $ \world -> do
+        ((_, mid, _), _) <- askedFromBelow threeLevels world
+        qid <- askedQId world ["--kind", "Design", "--from", mid, "which", "way?"]
+        _ <- state world ["forward", qid]
+        before' <- loggedEventsIn world midNotes
+
+        ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+        (ran.code, length ran.out, ran.err) `shouldBe` (0, 1, [])
+        loggedEventsIn world midNotes `shouldReturn` before'
+
+    it "keeps who decided it when the root's own agent repeats it down" $ \world -> do
+        (_, qid) <- askedFromBelow threeLevels world
+        editLogIn world grandNotes appendUnread
+        _ <- state world ["answer", qid <> " B", "--said", "B"]
+        editLogIn world grandNotes lessUnread
+
+        _ <- succeeded =<< state world ["answer", qid, "B"]
+
+        newestBelow world `shouldReturn` replicate 3 (usersOwn "B")
+
 -- | A question to the user in chief's fleet run, and one in a run another session leads.
 asked :: IORef World -> IO (Text, Text)
 asked world = do
@@ -276,11 +381,11 @@ chiefElsewhere world = do
     takenOverBy world "s1" Null fleet
     atWorktree world "/work"
 
--- | A ruling in the other run based on its last line, chief's own answer.
-restingOnChiefs :: IORef World -> IO ()
-restingOnChiefs world = do
-    atWorktree world "/other"
-    row <- last <$> logRowsIn world otherNotes
+-- | A ruling in this worktree's run of these notes based on its last line, chief's own answer.
+restingOnChiefs :: IORef World -> FilePath -> FilePath -> IO ()
+restingOnChiefs world top dir = do
+    atWorktree world top
+    row <- last <$> logRowsIn world dir
     qid <-
         askedQId world ["--kind", "Fact", "--from", "implementer", "which", "driver?"]
     ruled <-
@@ -298,15 +403,56 @@ restingOnChiefs world = do
             , row.runId <> ":" <> Text.pack (show row.seq)
             ]
     (ruled.code, ruled.err) `shouldBe` (0, [])
+
+{- | Chief elsewhere, and three runs in line, as this makes them: the lowest's
+question went up to the user. The runs' ids, top first, and its qid.
+-}
+askedFromBelow ::
+    (IORef World -> IO (Text, Text, Text)) ->
+    IORef World ->
+    IO ((Text, Text, Text), Text)
+askedFromBelow levels world = do
+    chiefElsewhere world
+    runs <- levels world
+    qid <- climbed world
+    exported world "STATE_SESSION" "s1"
+    pure (runs, qid)
+
+-- | 'askedFromBelow', chief's own answer A written into each run.
+chiefsAllTheWayDown ::
+    (IORef World -> IO (Text, Text, Text)) -> IORef World -> IO Text
+chiefsAllTheWayDown levels world = do
+    ((top, mid, _), qid) <- askedFromBelow levels world
+    chiefsOwn world notes TheUser qid
+    chiefsOwn world midNotes (ParentRun (fromJust (parseRunId top))) qid
+    chiefsOwn world grandNotes (ParentRun (fromJust (parseRunId mid))) qid
+    pure qid
+
+-- | The newest reply the three runs hold to their one question, and who decided it, top first.
+newestBelow :: IORef World -> IO [Maybe (Reply, Decider)]
+newestBelow world = traverse newest [notes, midNotes, grandNotes]
+  where
+    newest dir =
+        fmap (\one -> (one.reply, one.decider))
+            . listToMaybe
+            . reverse
+            . maybe [] decided
+            . nonEmpty
+            <$> loggedIn world dir
+
+usersOwn :: Text -> Maybe (Reply, Decider)
+usersOwn reply = (Chose reply,) . UserSaid <$> parseVerbatim reply
+
+stoppedAt :: IORef World -> FilePath -> IO ()
+stoppedAt world top = do
+    atWorktree world top
+    stopped <- state world ["stop", "replan", "no", "way", "on"]
+    stopped.code `shouldBe` 0
     atWorktree world "/work"
 
 -- | The other run stopped from its own worktree.
 stoppedOther :: IORef World -> IO ()
-stoppedOther world = do
-    atWorktree world "/other"
-    stopped <- state world ["stop", "replan", "no", "way", "on"]
-    stopped.code `shouldBe` 0
-    atWorktree world "/work"
+stoppedOther world = stoppedAt world "/other"
 
 -- | The code of a question whose run knows no repo.
 codeOf :: Text -> Text
@@ -325,11 +471,11 @@ refusesAll world argv = do
 rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
 rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 
--- | Chief's own answer A with its proof: no command writes one yet.
-chiefsOwn :: IORef World -> Text -> IO ()
-chiefsOwn world qid =
-    editLogIn world otherNotes . appendEvent $
-        Answered (fromJust (parseQId qid)) (Chose "A") TheUser (ByProof proof)
+-- | Chief's own answer A with its proof, from above the run of these notes: no command writes one yet.
+chiefsOwn :: IORef World -> FilePath -> Above -> Text -> IO ()
+chiefsOwn world dir above qid =
+    editLogIn world dir . appendEvent $
+        Answered (fromJust (parseQId qid)) (Chose "A") above (ByProof proof)
   where
     proof =
         Proof

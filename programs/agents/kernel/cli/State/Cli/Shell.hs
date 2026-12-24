@@ -443,7 +443,7 @@ import State.Run.Event (
     Branch (..),
     Checkout (..),
     Child (..),
-    Decider (InAgentSession, UserSaid),
+    Decider (..),
     DraftPr (..),
     Envelope (..),
     EpicMove (..),
@@ -4319,10 +4319,11 @@ chiefLaunched launch =
             <> "\n"
 
 {- | @state answer@ by chief: the user's words written into the root run that
-asked each question. Every question is resolved before the first write, and
-judged again under its run's lock. No transaction spans runs, so a refusal or
-an outage of one stops no other, and the same command again adds only what is
-missing. Nothing is logged of a refusal: the run's agent did not make it.
+asked each question, then down to the child that asked it there. Every
+question is resolved before the first write, and judged again under its run's
+lock. No transaction spans runs, so a refusal or an outage of one stops no
+other, and the same command again adds only what is missing. Nothing is logged
+of a refusal: the run's agent did not make it.
 -}
 relayAnswers ::
     (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
@@ -4337,24 +4338,26 @@ relayAnswers said answers =
                 Right relays -> Right . told . toList <$> traverse written relays
   where
     written relay =
-        either (Left . RelayedAnswer.notRecorded relay Nothing) id
-            <$> outageAware (refusalAware (onLog (write relay) relay.root))
+        outageAware (refusalAware (onLog (write relay) relay.root)) >>= \case
+            Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
+            Right (Left failure) -> pure (Left failure)
+            Right (Right (line, asker)) ->
+                Right . (line <>) <$> maybe (pure "") (relayedDown said relay) asker
     write relay stamp run =
         either
             (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state))
             id
             $ do
-                question <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
-                (new, after) <-
-                    Bifunctor.first (explainIn run.g run.state) $
-                        logWith
-                            (commit stamp run . map (Cli,))
-                            (toLog run.state run.logged question.qid relay.reply (UserSaid said))
-                let lines' = map (.envelope) new
+                _ <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
+                (new, after) <- relayedInto said relay stamp run
                 Right
-                    ( lines'
+                    ( new
                     , Right
-                        (Right (RelayedAnswer.recordedLine relay after.state (map (.event) lines')))
+                        ( Right
+                            ( RelayedAnswer.recordedLine relay after (map (.event) new)
+                            , RelayedAnswer.askerBelow run.state.run run.logged relay.question.qid
+                            )
+                        )
                     )
     told results = case partitionEithers results of
         ([], landed) -> Said (Text.concat landed)
@@ -4363,6 +4366,48 @@ relayAnswers said answers =
                 (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
                 (Text.concat landed)
                 (foldMap (failureText "answer") failures)
+
+{- | The relayed answer, written into the child that asked the question of the
+run above, then on down to the run that asked it first. What goes down is what
+the user said, not the answer the run above holds: it may only have logged the
+words beside that. A child that has the words logs nothing and is still walked
+through, so a relay run again reaches what a crash left out. The answer landed
+at the root, so a child that did not take it fails nothing: it is told.
+-}
+relayedDown ::
+    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
+    Verbatim -> RelayedAnswer.Relay -> RunId -> Eff es Text
+relayedDown said relay child =
+    outageAware (refusalAware (onLog write child)) >>= \case
+        Left failure -> pure (RelayedAnswer.unwrittenBelow child failure)
+        Right (untold, asker) -> (untold <>) <$> maybe (pure "") (relayedDown said relay) asker
+  where
+    qid = relay.question.qid
+    write stamp run =
+        let (new, untold) = case logged stamp run of
+                Left why -> ([], RelayedAnswer.refusedBelow relay run.state why)
+                Right (events, _) -> (events, "")
+         in (new, Right (untold, RelayedAnswer.askerBelow child run.logged qid))
+    logged stamp run = do
+        RelayedAnswer.heldBelow run.logged qid
+        Bifunctor.first
+            (\failure -> failure.what <> " - " <> failure.why)
+            (relayedInto said relay stamp run)
+
+-- | What the user said of the question, as this run logs it, and the state it reaches.
+relayedInto ::
+    Verbatim ->
+    RelayedAnswer.Relay ->
+    Stamp ->
+    Loaded ->
+    Either Failure ([Envelope], RunState)
+relayedInto said relay stamp run =
+    Bifunctor.bimap
+        (explainIn run.g run.state)
+        (Bifunctor.bimap (map (.envelope)) (.state))
+        $ logWith
+            (commit stamp run . map (Cli,))
+            (toLog run.state run.logged relay.question.qid relay.reply (UserSaid said))
 
 -- | A launch that names chief's own session as the launched agent's.
 launchedItself :: AgentLaunch -> Failure
@@ -7004,14 +7049,14 @@ it of that run, the question and its answer.
 -}
 data Down = Down {above :: RunId, child :: RunId, qid :: QId, sent :: Sent}
 
--- | What goes down: the answer, or why the question is parked.
-data Sent = Replied Ask.Reply | ParkedFor OneLine
+-- | What goes down: the answer and who decided it, or why the question is parked.
+data Sent = Replied Ask.Reply Decider | ParkedFor OneLine
 
 -- | The event that writes it in the child's log, and the command that writes it there by hand.
 sentEvent :: Down -> (Event, Text)
 sentEvent down = case down.sent of
-    Replied reply ->
-        ( Answered down.qid reply (ParentRun down.above) InAgentSession
+    Replied reply decider ->
+        ( Answered down.qid reply (ParentRun down.above) decider
         , "state answer "
             <> qidText down.qid
             <> otherFlag reply
@@ -7046,11 +7091,17 @@ downOf before after qid = do
                 ]
     sent <-
         listToMaybe
-            [Replied reply | (answered, _, reply) <- Fold.given after, answered == qid]
+            [ Replied reply decider
+            | (answered, _, reply) <- Fold.given after
+            , answered == qid
+            ]
             <|> (ParkedFor <$> Fold.parkedFor after qid)
     Just (Down after.run asker qid sent)
   where
     fans = Map.elems before.fans
+    -- The run's own ruling holds no answer: its agent gave it in its session.
+    decider =
+        maybe InAgentSession (.decider) (find ((== qid) . (.about.qid)) after.answers)
 
 {- | The answer, appended to the asking child's log under its lock by ids
 hashed from both runs and the question, so a retry appends it once; then on
@@ -7074,7 +7125,7 @@ answeredDown down =
                 ([runIdText down.above, qidText down.qid, runIdText down.child] <> parkKey)
             )
     parkKey = case down.sent of
-        Replied _ -> []
+        Replied _ _ -> []
         ParkedFor why -> ["parked", oneLineText why]
     write stamp run = case commit stamp run [(source, event)] of
         Right (new, after) -> (map (.envelope) new, Right (run.state, after.state))

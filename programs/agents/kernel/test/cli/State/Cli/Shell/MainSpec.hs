@@ -3,7 +3,6 @@ the log it writes. The e2e specs prove the same over a real repo and binary.
 -}
 module State.Cli.Shell.MainSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
@@ -45,7 +44,6 @@ import State.Run.EventGen (absolutePath, epicNamed)
 import State.Run.Id (Key (..), numberedText)
 import State.Run.Observation (ErrorKind (..), Observation (..))
 import State.Run.RunGen (
-    breakdownArgs,
     loadSteps,
     plainTask,
     refinedTranscript,
@@ -2623,54 +2621,10 @@ spec = describe "state over the doubles" $ do
                                    ]
                                )
 
-{- | A top 10x at its fan-out over a 10x task, that task's 10x child at its
-own fan-out, and an engineer grandchild under it, each in its own worktree;
-later calls run in the grandchild's. The three runs' ids, top first.
--}
-threeLevels :: IORef World -> IO (Text, Text, Text)
-threeLevels world = do
-    top <- tenXAtFanOutOf world [(plainTask "t1" []) {flow = TenXFlow}]
-    atWorktree world midWorktree
-    mid <-
-        startedIn world ["--notes", Text.pack midNotes, "--parent", top, "--task", "t1"]
-    mapM_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
-    atWorktree world grandWorktree
-    grand <-
-        startedIn
-            world
-            ["--notes", Text.pack grandNotes, "--parent", mid, "--task", "t1"]
-    pure (top, mid, grand)
-
-{- | A 10x run at no fan-out, an engineer its direct child, and an engineer
-that one's direct child, each in its own worktree; later calls run in the
-grandchild's. Their ids, top first.
--}
-directLevels :: IORef World -> IO (Text, Text, Text)
-directLevels world = do
-    top <- startedIn world ["--flow", "10x"]
-    atWorktree world midWorktree
-    mid <- startedIn world ["--notes", Text.pack midNotes, "--parent", top]
-    atWorktree world grandWorktree
-    grand <- startedIn world ["--notes", Text.pack grandNotes, "--parent", mid]
-    pure (top, mid, grand)
-
 -- | The notes and worktree of the i-th direct child.
 directNotes, directWorktree :: Int -> FilePath
 directNotes i = "/direct-" <> show i
 directWorktree i = "/direct-work-" <> show i
-
-{- | The grandchild asks a Design question, the middle run forwards it, and
-the top forwards it to the user; later calls run in the top's worktree.
-Its qid.
--}
-climbed :: IORef World -> IO Text
-climbed world = do
-    qid <- askedQId world ["--kind", "Design", "which", "store?"]
-    atWorktree world midWorktree
-    _ <- succeeded =<< state world ["forward", qid]
-    atWorktree world "/work"
-    _ <- succeeded =<< state world ["forward", qid]
-    pure qid
 
 {- | Each question of the run's own the log asks: its qid, and the id of the
 line asking it.
@@ -2694,12 +2648,6 @@ answersIn world =
     traverse
         (fmap (length . filter (== "answered")) . loggedEventsIn world)
         [notes, midNotes, grandNotes]
-
-midNotes, grandNotes, midWorktree, grandWorktree :: FilePath
-midNotes = "/mid"
-grandNotes = "/grand"
-midWorktree = "/mid-work"
-grandWorktree = "/grand-work"
 
 balancedTranscript :: [Text]
 balancedTranscript =

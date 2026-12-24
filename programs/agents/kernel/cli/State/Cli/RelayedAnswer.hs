@@ -1,6 +1,6 @@
 {- | The answers chief relays from the user, before and after they are written:
-which root run each goes to, and what chief is told of it. What a run logs for
-one is "State.Protocol.RelayedAnswer"'s.
+which root run each goes to, which child asked it there, and what chief is told
+of it. What a run logs for one is "State.Protocol.RelayedAnswer"'s.
 -}
 module State.Cli.RelayedAnswer (
     Relay (..),
@@ -8,6 +8,12 @@ module State.Cli.RelayedAnswer (
     takesUsers,
     recordedLine,
     notRecorded,
+
+    -- * On the way down
+    askerBelow,
+    heldBelow,
+    unwrittenBelow,
+    refusedBelow,
 ) where
 
 import Control.Monad (unless)
@@ -35,6 +41,7 @@ import State.Run.Ask (
     replyWords,
  )
 import State.Run.Event (
+    Asker (..),
     Asking (..),
     Envelope (..),
     Event (Answered, Asked, Voided),
@@ -162,7 +169,7 @@ takesUsers state logged qid = do
     question <-
         maybe
             (no "its log never held it: it was not handed up to the user")
-            Right
+            (Right . (.question))
             (askedIn logged qid)
     case (.waits) <$> pendingAt state qid of
         Just ForTriage -> no "its agent has yet to rule on it or forward it to the user"
@@ -179,10 +186,10 @@ takesUsers state logged qid = do
                 (pure ("state report waiting" `commented` "the questions the user may answer"))
             )
 
-askedIn :: NonEmpty Envelope -> QId -> Maybe Question
+askedIn :: NonEmpty Envelope -> QId -> Maybe Asking
 askedIn logged qid =
     listToMaybe
-        [ asking.question
+        [ asking
         | line <- fst (Fold.unvoided (toList logged))
         , Asked asking _ <- [line.event]
         , asking.question.qid == qid
@@ -231,6 +238,58 @@ notRecorded relay run failure =
             Just RunFinished -> failure.fixes
             Nothing -> failure.fixes
         }
+
+{- | The child of this run that asked the question, by the lines the run keeps:
+a closed question is pending no more. None for a question of the run's own, as
+one about a child's stop: that child never asked it.
+-}
+askerBelow :: RunId -> NonEmpty Envelope -> QId -> Maybe RunId
+askerBelow run logged qid@(QId asker _) = do
+    asking <- askedIn logged qid
+    case asking.from of
+        ChildRun child | asker /= run -> Just child
+        ChildRun _ -> Nothing
+        Itself -> Nothing
+        Subagent _ -> Nothing
+
+-- | A child whose log never held the question takes no words on it.
+heldBelow :: NonEmpty Envelope -> QId -> Either Text ()
+heldBelow logged qid =
+    maybe
+        (Left "it never held the question")
+        (const (Right ()))
+        (askedIn logged qid)
+
+{- | A child whose log could not be written. The same command again is the fix,
+even for one with other answers: it adds only what is missing.
+-}
+unwrittenBelow :: RunId -> Failure -> Text
+unwrittenBelow child failure =
+    below child (failure.what <> " - " <> failure.why)
+        <> "fix: once that is mended, run the same state answer again, with the same --said\n"
+
+{- | A child whose run refused the user's words. No command is named: the same
+one is refused again, and a plain answer by chief is too.
+-}
+refusedBelow :: Relay -> RunState -> Text -> Text
+refusedBelow relay state why =
+    below
+        state.run
+        ( why
+            <> "; its log holds "
+            <> maybe
+                "no answer to it"
+                (("the answer " <>) . quoted . replyWords)
+                (Fold.heldAnswer state relay.question.qid)
+        )
+
+below :: RunId -> Text -> Text
+below child why =
+    "child "
+        <> runIdText child
+        <> ": the user's answer is NOT recorded there: "
+        <> why
+        <> "\n"
 
 refused :: Text -> Text -> NonEmpty Text -> Failure
 refused question why fixes =
