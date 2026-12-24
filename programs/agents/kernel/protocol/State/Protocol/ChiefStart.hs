@@ -39,14 +39,22 @@ module State.Protocol.ChiefStart (
     AtPath (..),
     RoundPlacing (..),
     placeRound,
+    Revive (..),
+    Revival (..),
+    ReviveRefusal (..),
+    revivable,
+    reviveRepo,
+    dropsHolder,
     Prompt,
     promptText,
     PromptTooLong (..),
     maxPromptBytes,
     newPrompt,
     roundPrompt,
+    revivePrompt,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
@@ -62,29 +70,40 @@ import State.Artifact (AbsPath, absPathText)
 import State.Category.Fuel (Fuel, fuelName)
 import State.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import State.Protocol.Caller (OwnRun (..))
-import State.Protocol.Hook (flowSkill, leadSkillName)
+import State.Protocol.Hook (
+    Claim (..),
+    flowSkill,
+    latestClaim,
+    leadSkillName,
+    resumePrompt,
+ )
 import State.Protocol.Lineage (HeldPr (..), Lineage (..), heldAcross)
 import State.Protocol.Lineage qualified as Lineage (unread)
 import State.Protocol.Relay (engineerDir)
 import State.Protocol.Waiting (repoOf)
 import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
+import State.Run.Ask (Parent (..), Principal (..))
 import State.Run.Event (
     AgentLaunch (..),
+    Envelope (..),
+    Event (SelfResumed),
     NonBlank,
     RunId,
     SessionId (..),
+    Start (..),
+    Stop,
     Verbatim,
     verbatimText,
  )
-import State.Run.Event qualified as Event
-import State.Run.Fold (RunState (..))
+import State.Run.Fold (RunState (..), Standing (..), standingOf)
 import State.Run.Fold qualified as Fold
-import State.Run.Id (EventRef, eventRefText)
+import State.Run.Id (EventRef, eventRefText, runIdText)
+import State.Run.SelfResume qualified as SelfResume
 import State.Step.Artifact (
     Branch (..),
     PrAddress (..),
     Repo,
-    RunFlow (Leads),
+    RunFlow (..),
     Url,
     branchSlug,
     branchText,
@@ -116,9 +135,14 @@ data Starting = Starting
     deriving stock (Eq, Show)
 
 -- | What the launcher does for the start beside starting it.
-newtype Case
+data Case
     = -- | A new session on this branch, which the launcher records as launched.
       Launch Branch
+    | {- | A new session that takes this run over. The run logs it itself, and
+      the launcher waits until each of these tmux sessions, the run's
+      successors that never took it over, is gone.
+      -}
+      TakesOver RunId [NonBlank]
     deriving stock (Eq, Show)
 
 -- | The start as the launcher reads it (@programs/claude-code/chief/chief.sh@), every key always there.
@@ -138,8 +162,12 @@ startingJson start =
     sessionRaw (SessionId raw) = raw
     (tmuxGone, caseJson) = case start.kind of
         Launch branch ->
-            ( [] :: [Text]
+            ( []
             , object ["kind" .= ("launch" :: Text), "branch" .= branchText branch]
+            )
+        TakesOver run successors ->
+            ( map nonBlankText successors
+            , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
             )
 
 -- | What chief says of every agent it starts for work.
@@ -404,7 +432,7 @@ notHeld pr roots = maybe (Right ()) Left (listToMaybe (holding <> mayHold))
         , root.state.start.flow /= Leads Fleet
         ]
 
--- | Where git finds the PR's head.
+-- | Where git finds the head branch of a PR, or the branch of a run.
 data HeadFound
     = InMainCheckout AbsPath
     | -- | Checked out in the worktree at this path, whose directory is there.
@@ -448,6 +476,88 @@ placeRound path there = \case
         Recorded | at == path -> Right (Replaces at)
         Recorded -> Left PlaceTaken
         Occupied -> Left PlaceTaken
+
+-- | A revive as typed and parsed: the run, and a directory of its repository, which only a gone worktree needs.
+data Revive = Revive {run :: RunId, dir :: Maybe AbsPath}
+    deriving stock (Eq, Show)
+
+-- | What a run that may be revived says of its next session.
+data Revival = Revival
+    { flow :: LedFlow
+    , leader :: SessionId
+    -- ^ The session that leads it, which must be over first.
+    , successors :: [NonBlank]
+    -- ^ The tmux sessions of the successors launched since that one bound it: one may be about to.
+    }
+    deriving stock (Eq, Show)
+
+data ReviveRefusal
+    = -- | It is the caller's own run.
+      IsCallers
+    | -- | This run started it, so its root is the one to revive.
+      IsChildOf RunId
+    | HasStopped Stop
+    | HasFinished
+    | -- | It is a review, which no lead skill resumes.
+      HasNoLead
+    | -- | Its log names no session, so none can be checked to be over.
+      LedByNone
+    | -- | Its worktree is gone, and no directory of its repository was named.
+      NeedsRepo
+    | -- | Neither its log nor its launch names its repository, so none can be told to be it.
+      RepoUnknown
+    | -- | It is of this repository, not the named directory's.
+      RunElsewhere Repo
+    | -- | Something that is no worktree is at its worktree's path.
+      NoWorktreeThere
+    | -- | This branch of it is neither here nor on origin: starting elsewhere could hide lost work.
+      BranchLost Branch
+    | -- | This branch of it is checked out in the worktree at this path.
+      BranchHeldAt Branch AbsPath
+    deriving stock (Eq, Show)
+
+-- | Whether chief, leading the first run, may revive the run of this state and log, whatever its worktree is.
+revivable ::
+    (Foldable t) => RunId -> RunState -> t Envelope -> Either ReviveRefusal Revival
+revivable own state logged = case (state.start.principal, standingOf state, state.start.flow) of
+    _ | state.run == own -> Left IsCallers
+    (ByRole parent _ _, _, _) -> Left (IsChildOf parent.run)
+    (_, RunStopped stop, _) -> Left (HasStopped stop)
+    (_, RunFinished, _) -> Left HasFinished
+    (_, RunActive, Reviews _ _) -> Left HasNoLead
+    (_, RunActive, Leads flow) ->
+        maybe
+            (Left LedByNone)
+            (\leader -> Right Revival {flow, leader, successors})
+            (((.session) <$> claim) <|> started)
+  where
+    claim = latestClaim logged
+    started = listToMaybe (toList logged) >>= (.session)
+    successors =
+        [ launch.successor.tmux
+        | line <- toList logged
+        , maybe True ((line.seq >) . (.seq)) claim
+        , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
+        ]
+
+-- | The run's repository, by its log or its launch, if the named directory is of it.
+reviveRepo :: Maybe Repo -> Repo -> Either ReviveRefusal Repo
+reviveRepo known named' = case known of
+    Nothing -> Left RepoUnknown
+    Just repo
+        | sameRepo repo named' -> Right repo
+        | otherwise -> Left (RunElsewhere repo)
+
+{- | The gone worktree whose record must go before the run's branch can be
+checked out again, by where git finds the branch.
+-}
+dropsHolder :: Branch -> HeadFound -> Either ReviveRefusal (Maybe AbsPath)
+dropsHolder branch = \case
+    InMainCheckout at -> Left (BranchHeldAt branch at)
+    StandingAt at -> Left (BranchHeldAt branch at)
+    GoneAt at -> Right (Just at)
+    InNoWorktree -> Right Nothing
+    HeadNowhere -> Left (BranchLost branch)
 
 -- | The first message of a started session, of at most 'maxPromptBytes'.
 newtype Prompt = Prompt Text
@@ -499,6 +609,12 @@ roundPrompt ::
     Either PromptTooLong Prompt
 roundPrompt session repo branches pr =
     engineerPrompt (Just pr) session repo branches.base branches.head
+
+{- | The prompt that has a new session take the run over, as a relay's
+successor gets it. A run's id is short, so it is never too long.
+-}
+revivePrompt :: LedFlow -> RunId -> Prompt
+revivePrompt flow run = Prompt (resumePrompt flow run)
 
 engineerPrompt ::
     Maybe Url ->

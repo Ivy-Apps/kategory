@@ -296,6 +296,7 @@ import State.Protocol.Caller qualified as Caller
 import State.Protocol.ChiefStart (
     Ask (..),
     NewAgent (..),
+    Revive (..),
     Round (..),
     RoundPr (..),
  )
@@ -2816,6 +2817,7 @@ execute steps = \case
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Chief (StartRound asked) -> saying $ chiefStartsRound asked
+    Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4450,17 +4452,6 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     allowed ::
         (Error Failure :> es') => Either ChiefStart.RoundRefusal a -> Eff es' a
     allowed = orRefuse . Bifunctor.first (roundRefused asking asked.pr.url)
-    headFound mainAt = \case
-        Git.Nowhere -> pure ChiefStart.HeadNowhere
-        Git.NotCheckedOut -> pure ChiefStart.InNoWorktree
-        Git.OnlyOnOrigin -> pure ChiefStart.InNoWorktree
-        Git.InWorktree holder -> do
-            at <- FileSystem.resolved holder
-            stands <- FileSystem.exists (absPathText at)
-            pure $ case (at == mainAt, stands) of
-                (True, _) -> ChiefStart.InMainCheckout at
-                (False, True) -> ChiefStart.StandingAt at
-                (False, False) -> ChiefStart.GoneAt at
     atPath path =
         FileSystem.exists (absPathText path) >>= \case
             True -> pure ChiefStart.Occupied
@@ -4486,6 +4477,190 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                                 (Git.Existing (Git.OnBranch branch))
                             )
                    )
+
+-- | Where a branch is, and whether the worktree it is in stands, by the main checkout's path.
+headFound ::
+    (RoFileSystem :> es) => AbsPath -> Git.BranchAt -> Eff es ChiefStart.HeadFound
+headFound mainAt = \case
+    Git.Nowhere -> pure ChiefStart.HeadNowhere
+    Git.NotCheckedOut -> pure ChiefStart.InNoWorktree
+    Git.OnlyOnOrigin -> pure ChiefStart.InNoWorktree
+    Git.InWorktree holder -> do
+        at <- FileSystem.resolved holder
+        stands <- FileSystem.exists (absPathText at)
+        pure $ case (at == mainAt, stands) of
+            (True, _) -> ChiefStart.InMainCheckout at
+            (False, True) -> ChiefStart.StandingAt at
+            (False, False) -> ChiefStart.GoneAt at
+
+{- | @state chief start revive@: a new session for a run whose own is dead, as
+'chiefStartsNew' prints one, in the worktree the run's log last names. It is
+used as it stands, on whatever branch, or made anew at the same path. Nothing
+is logged: the new session's own @state init --resume@ takes the run over.
+
+Known gap: a gone worktree whose HEAD was detached is made anew on the branch
+the log names, if it names one, so commits that HEAD alone held are left to
+git's garbage collection.
+-}
+chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
+chiefStartsRevive asked = runErrorNoCallStack $ do
+    own <- orRefuse =<< chiefRunHere
+    logged <- orRefuse =<< wholeLog asked.run
+    (_, state) <- orRefuse (replayed asked.run logged)
+    revival <- allowed (ChiefStart.revivable own state logged)
+    launched <- launchOfSession (NonEmpty.head logged).session
+    let kept = fst (Fold.unvoided (toList logged))
+        (worktree, placedRepo) = placeOf state.start kept
+        known = placedRepo <|> (.repo) <$> launched
+        title =
+            maybe
+                ( Relay.sessionTitle
+                    (runFlowName state.start.flow)
+                    state.start.notes
+                    ((.name) <$> placedRepo)
+                    asked.run
+                    (Relay.restarts (map (.event) kept))
+                )
+                (.title)
+                launched
+    named' <- traverse (orRefuse <=< repositoryAt asking) asked.dir
+    repo <-
+        isWorktree worktree >>= \case
+            True -> do
+                origin <- FileSystem.inDirectory (absPathText worktree) originRepoHere
+                repo <- case snd <$> named' of
+                    Just other -> allowed (ChiefStart.reviveRepo (known <|> origin) other)
+                    Nothing -> allowed (maybe (Left ChiefStart.RepoUnknown) Right (known <|> origin))
+                orAt worktree
+                    =<< FileSystem.inDirectory
+                        (absPathText worktree)
+                        (Git.worktreeLock byChief (absPathText worktree))
+                pure repo
+            False -> do
+                occupied <- FileSystem.exists (absPathText worktree)
+                Monad.when occupied (allowed (Left ChiefStart.NoWorktreeThere))
+                (dir, (mainCheckout, other)) <-
+                    allowed (maybe (Left ChiefStart.NeedsRepo) Right ((,) <$> asked.dir <*> named'))
+                repo <- allowed (ChiefStart.reviveRepo known other)
+                remade
+                    dir
+                    mainCheckout
+                    worktree
+                    (((.branch) <$> state.drafted) <|> ((.branch) <$> launched))
+                pure repo
+    session <- Event.newSessionId <$> randomBytes 16
+    pure
+        ( startText
+            ChiefStart.Starting
+                { session
+                , title
+                , repo
+                , worktree
+                , prompt = ChiefStart.revivePrompt revival.flow asked.run
+                , dead = [revival.leader]
+                , kind = ChiefStart.TakesOver asked.run revival.successors
+                }
+        )
+  where
+    asking = "chief start revive --help"
+    allowed ::
+        (Error Failure :> es', Log :> es') =>
+        Either ChiefStart.ReviveRefusal a -> Eff es' a
+    allowed = either (throwError <=< reviveRefused asking asked.run) pure
+    orAt at = orGitFailed ("worktree " <> pathText at)
+    -- The gone worktree made anew, on the branch the log names, else on what git records it was on.
+    remade dir mainCheckout worktree branch = FileSystem.inDirectory (absPathText dir) $ do
+        path <- FileSystem.resolved (absPathText worktree)
+        headThere <- orAt path =<< Git.worktreeRecord (absPathText path)
+        (holder, start) <- case (Git.OnBranch <$> branch) <|> headThere of
+            Just (Git.OnBranch on) -> do
+                mainAt <- FileSystem.resolved mainCheckout
+                found <-
+                    headFound mainAt
+                        =<< orGitFailed ("branch " <> Artifact.branchText on)
+                        =<< Git.findBranch on
+                holder <- allowed (ChiefStart.dropsHolder on found)
+                pure (holder, Git.Existing (Git.OnBranch on))
+            Just at@(Git.Detached _) -> pure (Nothing, Git.Existing at)
+            Nothing ->
+                (Nothing,) . Git.AtOrigin
+                    <$> (orGitFailed "origin's default branch" =<< Git.defaultBranch)
+        for_ (Set.fromList (toList holder <> [path | Just _ <- [headThere]])) $ \gone ->
+            orAt gone =<< Git.worktreeRemove (absPathText gone) Git.RecordOnly
+        orAt path =<< Git.worktreePlace byChief (absPathText path) start
+
+-- | The launch of this session, as a fleet run logged it last, if one did.
+launchOfSession :: (Log :> es) => Maybe SessionId -> Eff es (Maybe AgentLaunch)
+launchOfSession session =
+    listToMaybe . reverse . filter ((== session) . Just . (.session))
+        <$> fleetLaunches
+
+reviveRefused ::
+    (Log :> es) => Text -> RunId -> ChiefStart.ReviveRefusal -> Eff es Failure
+reviveRefused asking run = \case
+    ChiefStart.IsCallers -> pure (ofRun "it is this session's own")
+    ChiefStart.IsChildOf parent -> do
+        root <- rootFrom parent
+        pure
+            ( fixedBy
+                ( "it is a child of run "
+                    <> runIdText root
+                    <> ", whose lead resumes it: revive that"
+                )
+                ("chief start revive " <> runIdText root)
+            )
+    ChiefStart.HasStopped stop ->
+        pure
+            ( fixedBy
+                ("it stopped: " <> stopText stop)
+                ( reopenInit run (Record.slot Record.WhySlot)
+                    `commented` "only the user reopens it: ask first"
+                )
+            )
+    ChiefStart.HasFinished -> pure (ofRun "it finished: start a new agent")
+    ChiefStart.HasNoLead -> pure (ofRun "it is a review, which no lead resumes: start a new one")
+    ChiefStart.LedByNone ->
+        pure (ofRun "its log names no session, so none can be checked to be over")
+    ChiefStart.NeedsRepo ->
+        pure
+            (ofRun "its worktree is gone: name a directory of its repository with --repo")
+    ChiefStart.RepoUnknown ->
+        pure (ofRun "neither its log nor its launch names its repository")
+    ChiefStart.RunElsewhere repo ->
+        pure
+            ( ofRun
+                ( "it is of "
+                    <> Artifact.repoText repo
+                    <> ", not of --repo's repository: name a directory of its own"
+                )
+            )
+    ChiefStart.NoWorktreeThere ->
+        pure
+            (ofRun "something that is no worktree is at its worktree's path: move it away")
+    ChiefStart.BranchLost branch ->
+        pure
+            ( ofRun
+                ( "its worktree is gone, and its branch "
+                    <> Artifact.branchText branch
+                    <> " is neither here nor on origin: restore it, as its work may be lost"
+                )
+            )
+    ChiefStart.BranchHeldAt branch holder ->
+        pure
+            ( ofRun
+                ( "its worktree is gone, and its branch "
+                    <> Artifact.branchText branch
+                    <> " is checked out in the worktree "
+                    <> pathText holder
+                    <> ": switch that to another branch"
+                )
+            )
+  where
+    ofRun = startRefused asking ("run " <> runIdText run)
+    fixedBy why fix = (ofRun why) {fixes = pure fix}
+    -- The highest run above that reads: one that does not is named itself.
+    rootFrom at =
+        startedAs at >>= maybe (pure at) rootFrom . (>>= parentRun . (.principal))
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
@@ -4568,19 +4743,20 @@ launchText ::
     Branch ->
     Text
 launchText session title repo worktree prompt earlier branch =
-    jsonText
-        ( ChiefStart.startingJson
-            ChiefStart.Starting
-                { session
-                , title
-                , repo
-                , worktree
-                , prompt
-                , dead = ChiefStart.maybeLive earlier
-                , kind = ChiefStart.Launch branch
-                }
-        )
-        <> "\n"
+    startText
+        ChiefStart.Starting
+            { session
+            , title
+            , repo
+            , worktree
+            , prompt
+            , dead = ChiefStart.maybeLive earlier
+            , kind = ChiefStart.Launch branch
+            }
+
+-- | The start as the one JSON line its launcher reads.
+startText :: ChiefStart.Starting -> Text
+startText start = jsonText (ChiefStart.startingJson start) <> "\n"
 
 -- | The value, or the failure ends the steps it is in.
 orRefuse :: (Error Failure :> es) => Either Failure a -> Eff es a
@@ -4607,27 +4783,27 @@ repositoryAt asking dir =
     refused = Left . startRefused asking ("--repo " <> pathText dir)
 
 {- | What each fleet run logged as launched on this branch, with the run its
-session started: a leftover may be an earlier chief's. A fleet run whose log
-does not read is passed over, as one old broken log would else block every
-start.
+session started: a leftover may be an earlier chief's.
 -}
 launchedOn :: (Log :> es) => Repo -> Branch -> Eff es [ChiefStart.Launched]
-launchedOn repo branch = do
-    fleets <- Monad.filterM isFleet =<< Log.roots
-    logs <- rights <$> traverse wholeLog fleets
-    traverse withOwn (concatMap onBranch logs)
+launchedOn repo branch = traverse withOwn . filter onBranch =<< fleetLaunches
   where
-    isFleet run = maybe False ((== Leads Fleet) . (.flow)) <$> startedAs run
-    onBranch events =
-        [ launch
-        | launch <- launches (map (.event) (fst (Fold.unvoided (toList events))))
-        , Artifact.sameRepo repo launch.repo
-        , launch.branch == branch
-        ]
+    onBranch launch = Artifact.sameRepo repo launch.repo && launch.branch == branch
     withOwn launch = do
         firsts <- traverse Log.firstEvent =<< Log.ofSession launch.session
         pure
             (ChiefStart.Launched launch (Caller.ownRun launch.session (catMaybes firsts)))
+
+{- | What each fleet run logged as launched. A fleet run whose log does not
+read is passed over, as one old broken log would else block every start.
+-}
+fleetLaunches :: (Log :> es) => Eff es [AgentLaunch]
+fleetLaunches = do
+    fleets <- Monad.filterM isFleet =<< Log.roots
+    concatMap launched . rights <$> traverse wholeLog fleets
+  where
+    isFleet run = maybe False ((== Leads Fleet) . (.flow)) <$> startedAs run
+    launched events = launches (map (.event) (fst (Fold.unvoided (toList events))))
 
 newRefused :: Branch -> AbsPath -> ChiefStart.NewRefusal -> Failure
 newRefused branch path = \case
