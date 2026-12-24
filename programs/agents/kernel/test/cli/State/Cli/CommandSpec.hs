@@ -615,11 +615,11 @@ spec = describe "State.Cli.Command" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Instructed
-                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small."))
+                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
                                     Nothing
                                 )
                            , Right
-                                (Instructed (Instruction RuleInstruction (verbatim "no new verb")) (Just 4))
+                                (Instructed (Instruction RuleInstruction (verbatim "no new verb") Nothing) (Just 4))
                            ]
 
         it

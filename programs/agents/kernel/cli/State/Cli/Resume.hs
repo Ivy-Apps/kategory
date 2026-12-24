@@ -988,7 +988,7 @@ decisions state kept' =
             )
     decidedBy line =
         [qid | RuledOn qid _ <- [line.event]]
-            <> [qid | Answered qid _ _ <- [line.event]]
+            <> [qid | Answered qid _ _ _ <- [line.event]]
     -- The same answer logged again is no news: the newest line names it.
     dedupe = foldr (\qid rest -> qid : filter (/= qid) rest) []
 

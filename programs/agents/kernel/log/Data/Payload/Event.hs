@@ -168,6 +168,7 @@ import State.Run.Codec (
     watchdogWaitOf,
  )
 import State.Run.Event (
+    About (..),
     AgentGone (..),
     AgentId (..),
     AgentLaunch (..),
@@ -180,6 +181,7 @@ import State.Run.Event (
     Checkout (..),
     Child (..),
     ChildTask (..),
+    Decider (..),
     DepsEdit (..),
     Digest,
     Envelope (..),
@@ -197,6 +199,8 @@ import State.Run.Event (
     Parent (..),
     Principal (..),
     Problem (..),
+    Proof (..),
+    ProofSource (..),
     RefusalCode (..),
     Reply (..),
     Repo,
@@ -225,6 +229,7 @@ import State.Run.Event (
     TokenWord (..),
     Told (..),
     Url (..),
+    Verbatim,
     parseHarness,
     parseRunId,
     parseRunLabel,
@@ -491,7 +496,11 @@ eventData = \case
             <> pair "basis" (basisEncoding proposal.basis)
             <> weightData proposal.weight
     Forwarded qid to -> qidData qid <> pair "to" (partyEncoding to)
-    Answered qid reply by -> qidData qid <> replyData reply <> pair "by" (partyEncoding by)
+    Answered qid reply by decider ->
+        qidData qid
+            <> replyData reply
+            <> pair "by" (partyEncoding by)
+            <> deciderData decider
     QuestionParked qid why -> qidData qid <> "reason" .= oneLineText why
     Spawned child -> spawnedData child
     Spawning ref -> taskRefData ref
@@ -574,6 +583,7 @@ eventData = \case
     Instructed instruction replaces ->
         "instruction_kind" .= instructionKindText instruction.kind
             <> "text" .= verbatimText instruction.text
+            <> foldMap (pair "about" . aboutEncoding) instruction.about
             <> foldMap ("replaces" .=) replaces
     Launched launch ->
         "repo" .= repoText launch.repo
@@ -699,8 +709,6 @@ eventData = \case
             <> "reason" .= Artifact.nonBlankText reason
     Observed observation -> observationData observation
     SelfResumed step -> selfResumeData step
-  where
-    qidData qid = "qid" .= qidText qid
 
 eventOf :: Text -> Object -> Parser Event
 eventOf kind obj = case Map.lookup kind eventDecoderMap of
@@ -759,7 +767,12 @@ eventDecoders =
     , ("forwarded", \obj -> Forwarded <$> qidOf obj <*> (obj .: "to" >>= partyOf))
     ,
         ( "answered"
-        , \obj -> Answered <$> qidOf obj <*> replyOf obj <*> (obj .: "by" >>= partyOf)
+        , \obj ->
+            Answered
+                <$> qidOf obj
+                <*> replyOf obj
+                <*> (obj .: "by" >>= partyOf)
+                <*> deciderOf obj
         )
     , ("parked", \obj -> QuestionParked <$> qidOf obj <*> oneLineAt "reason" obj)
     , {- The required @breakdown@ beside a task, through @task_added@, changes v1
@@ -829,7 +842,7 @@ eventDecoders =
             HandedOver
                 <$> ( Handover
                         <$> (obj .: "reason" >>= named "handover reason" (parseByName handoverReasonText))
-                        <*> (obj .: "summary" >>= named "verbatim words" parseVerbatim)
+                        <*> verbatimAt "summary" obj
                         <*> (obj .: "next_steps" >>= traverse (named "verbatim words" parseVerbatim))
                     )
         )
@@ -938,7 +951,8 @@ eventDecoders =
                         <$> ( obj .: "instruction_kind"
                                 >>= named "instruction kind" (parseByName instructionKindText)
                             )
-                        <*> (obj .: "text" >>= named "verbatim words" parseVerbatim)
+                        <*> verbatimAt "text" obj
+                        <*> (obj .:? "about" >>= traverse aboutOf)
                     )
                 <*> (obj .:? "replaces" >>= traverse ijsonNatural)
         )
@@ -2477,6 +2491,9 @@ tierOf obj = fromMaybe Useful <$> (obj .:? "tier" >>= traverse tierNamed)
 tierNamed :: Text -> Parser Tier
 tierNamed = named "tier" (parseByName tierText)
 
+qidData :: QId -> Series
+qidData qid = "qid" .= qidText qid
+
 qidOf :: Object -> Parser QId
 qidOf obj = obj .: "qid" >>= named "question id" parseQId
 
@@ -2515,6 +2532,72 @@ partyOf = tagged "party" $ \obj -> \case
     "parent_run" -> ParentRun <$> (obj .: "run" >>= runIdOf)
     "caller" -> pure TheCaller
     other -> unknownCase "party" other
+
+{- | Who decided an answer, an optional key: one given in the run's own
+session leaves it out, so a log written before the key reads as that. An
+older kernel ignores the key and folds the answer the same.
+-}
+deciderData :: Decider -> Series
+deciderData = \case
+    InAgentSession -> mempty
+    UserSaid said ->
+        pair "decided_by" . pairs $ tag "user_said" <> "words" .= verbatimText said
+    ByProof (Proof {chief, source, quote = Verification.Quote quote, opinion}) ->
+        pair "decided_by" . pairs $
+            tag "proven"
+                <> "run" .= runIdText chief
+                <> pair "source" (proofSourceEncoding source)
+                <> "quote" .= Artifact.nonBlankText quote
+                <> "opinion" .= opinion
+
+deciderOf :: Object -> Parser Decider
+deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
+  where
+    relayed = tagged "decider" $ \by -> \case
+        "user_said" -> UserSaid <$> verbatimAt "words" by
+        "proven" ->
+            fmap ByProof $
+                Proof
+                    <$> (by .: "run" >>= runIdOf)
+                    <*> (by .: "source" >>= proofSourceOf)
+                    <*> (Verification.Quote <$> nonBlankAt "quote" by)
+                    <*> (by .: "opinion" >>= ijsonNatural)
+        other -> unknownCase "decider" other
+
+proofSourceEncoding :: ProofSource -> Encoding
+proofSourceEncoding =
+    pairs . \case
+        InstructedLine n -> tag "instructed" <> "seq" .= n
+        RepoFile repo revision path at ->
+            tag "repo_file"
+                <> "repo" .= repoText repo
+                <> "revision" .= Field.encode Field.sha revision
+                <> "path" .= Review.pathText path
+                <> "line" .= Review.lineNumber at
+
+proofSourceOf :: Value -> Parser ProofSource
+proofSourceOf = tagged "proof source" $ \obj -> \case
+    "instructed" -> InstructedLine <$> (obj .: "seq" >>= ijsonNatural)
+    "repo_file" ->
+        RepoFile
+            <$> (obj .: "repo" >>= named "repo" parseRepo)
+            <*> (obj .: "revision" >>= named "revision" (Field.decode Field.sha))
+            <*> (obj .: "path" >>= pathNamed)
+            <*> lineKeyAt obj
+    other -> unknownCase "proof source" other
+
+{- | The question an instruction is about, with the reply it gives, spelled
+as an @answered@ line spells both. An older kernel ignores the key: its fold
+keeps the instruction like any other.
+-}
+aboutEncoding :: About -> Encoding
+aboutEncoding about = pairs (qidData about.question <> replyData about.reply)
+
+aboutOf :: Value -> Parser About
+aboutOf = withObject "about" $ \obj -> About <$> qidOf obj <*> replyOf obj
+
+verbatimAt :: Aeson.Key -> Object -> Parser Verbatim
+verbatimAt key obj = obj .: key >>= named "verbatim words" parseVerbatim
 
 -- | @"reply": "chose"@ or @"other"@, beside the @answer@ text.
 replyData :: Reply -> Series

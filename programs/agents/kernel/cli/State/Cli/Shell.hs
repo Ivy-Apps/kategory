@@ -440,6 +440,7 @@ import State.Run.Event (
     Branch (..),
     Checkout (..),
     Child (..),
+    Decider (InAgentSession),
     DraftPr (..),
     Envelope (..),
     EpicMove (..),
@@ -1665,7 +1666,7 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
                 : maybeToList (restartOf steps Startup loaded.state)
         Nothing -> []
     goal loaded = case (typed, goalOf loaded.state) of
-        (Just text, Nothing) -> [Instructed (Instruction GoalInstruction text) Nothing]
+        (Just text, Nothing) -> [Instructed (Instruction GoalInstruction text Nothing) Nothing]
         (Just _, Just _) -> []
         (Nothing, _) -> []
 
@@ -5866,7 +5867,7 @@ answerEvents ::
 answerEvents state qid reply by = do
     above <- unlogged (answeredBy state.start.principal qid by)
     forward <- forwardedFirst state qid
-    Right (forward <> [Answered qid reply above])
+    Right (forward <> [Answered qid reply above InAgentSession])
 
 {- | Who an answer is from: whoever @--by@ names, else whoever relays it to
 the run's agent, the user or the caller. A parent run writes its answer down
@@ -6912,7 +6913,7 @@ data Sent = Replied Ask.Reply | ParkedFor OneLine
 sentEvent :: Down -> (Event, Text)
 sentEvent down = case down.sent of
     Replied reply ->
-        ( Answered down.qid reply (ParentRun down.above)
+        ( Answered down.qid reply (ParentRun down.above) InAgentSession
         , "state answer "
             <> qidText down.qid
             <> otherFlag reply
@@ -7227,7 +7228,7 @@ initRun here args = do
                     begun at =
                         concat
                             [ [Started (start at)]
-                            , [ Instructed (Instruction GoalInstruction text) Nothing | text <- toList args.goal
+                            , [ Instructed (Instruction GoalInstruction text Nothing) Nothing | text <- toList args.goal
                               ]
                             , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
                             ]

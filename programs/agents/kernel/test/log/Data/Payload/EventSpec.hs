@@ -122,6 +122,7 @@ import State.Run.Codec (
     waitingText,
  )
 import State.Run.Event (
+    About (..),
     AgentGone (..),
     AgentId (..),
     AgentRole (..),
@@ -134,6 +135,7 @@ import State.Run.Event (
     Checkout (..),
     Child (..),
     Commit (..),
+    Decider (..),
     DepsEdit (..),
     Digest (..),
     DraftPr (..),
@@ -158,6 +160,8 @@ import State.Run.Event (
     Picks (..),
     PlanCall (..),
     Problem (..),
+    Proof (..),
+    ProofSource (..),
     Provider (..),
     RefusalCode (..),
     Reply (..),
@@ -201,13 +205,16 @@ import State.Run.Event (
 import State.Run.EventGen (
     aWait,
     absolutePath,
+    answeredHere,
     bareGap,
     causeId,
     corrected,
     epicNamed,
     gapText,
+    genDecider,
     genEnvelope,
     genFacts,
+    genInstruction,
     genItem,
     genJson,
     genObject,
@@ -398,6 +405,63 @@ spec = describe "Data.Payload.Event" $ do
                         other -> other
                 decodeRow shipped row {Row.payload = jsonText keyless}
                     === Known e {event = untiered item}
+
+        it
+            "keeps_who_decided_an_answer: the mark round trips, and the line without its key is the in-session answer's"
+            . hedgehog
+            $ do
+                e <- forAll genEnvelope
+                decider <- forAll genDecider
+                cover 15 "in the session" (decider == InAgentSession)
+                cover 15 "the user, through chief" $ case decider of
+                    UserSaid _ -> True
+                    _ -> False
+                cover 5 "chief, on an instruction" $ case decider of
+                    ByProof Proof {source = InstructedLine _} -> True
+                    _ -> False
+                cover 5 "chief, on a repo file" $ case decider of
+                    ByProof Proof {source = RepoFile {}} -> True
+                    _ -> False
+                let answeredBy who = e {event = Answered (QId (runId "c1") 3) (Chose "A") TheUser who}
+                    inSession' = answeredBy InAgentSession
+                    row = eventRow (answeredBy decider)
+                tripping (answeredBy decider) eventRow (known . decodeRow shipped)
+                -- What a kernel older than the key reads: it ignores the key.
+                let keyless = without "decided_by" row.payload
+                keyless === payloadValue (eventRow inSession').payload
+                decodeRow shipped row {Row.payload = jsonText keyless} === Known inSession'
+
+        it
+            "keeps_what_an_instruction_is_about: the question round trips, and the line without its key is about none"
+            . hedgehog
+            $ do
+                e <- forAll genEnvelope
+                instruction <- forAll genInstruction
+                cover 20 "about a question" (isJust instruction.about)
+                cover 20 "about none" (null instruction.about)
+                let told i = e {event = Instructed i (Just 4)}
+                    plain = told (Instruction instruction.kind instruction.text Nothing)
+                    row = eventRow (told instruction)
+                tripping (told instruction) eventRow (known . decodeRow shipped)
+                let keyless = without "about" row.payload
+                keyless === payloadValue (eventRow plain).payload
+                decodeRow shipped row {Row.payload = jsonText keyless} === Known plain
+
+    it "reads an answer whose decider or proof source is of no kind it knows as unknown" $
+        for_
+            [ "{\"kind\":\"martian\",\"words\":\"A\"}"
+            , "{\"kind\":\"proven\",\"run\":\"r7f2\",\"source\":{\"kind\":\"martian\"},\"quote\":\"q\",\"opinion\":17}"
+            ]
+            $ \decidedBy ->
+                let row =
+                        (eventRow refused)
+                            { Row.eventType = "answered"
+                            , Row.payload =
+                                "{\"qid\":\"c1:3\",\"reply\":\"chose\",\"answer\":\"A\",\"by\":{\"kind\":\"user\"},\"decided_by\":"
+                                    <> decidedBy
+                                    <> "}"
+                            }
+                 in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
     it "decode_is_total: any row decodes, its type and data kept when not known"
         . hedgehog
@@ -1575,7 +1639,7 @@ spec = describe "Data.Payload.Event" $ do
         decodeLine
             ( encodeLine
                 reviewRows
-                    { event = Instructed (Instruction RuleInstruction (verbatim "x")) Nothing
+                    { event = Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing
                     }
                 `replacing` ("\"text\":\"x\"", "\"text\":\" \\n \"")
             )
@@ -1741,6 +1805,12 @@ nearby o =
 
 keyOf :: Gen Key.Key
 keyOf = Key.fromText <$> genText
+
+-- | The payload as an event written before this key was.
+without :: Key.Key -> Text -> Value
+without key payload = case payloadValue payload of
+    Object o -> Object (KeyMap.delete key o)
+    other -> other
 
 payloadValue :: Text -> Value
 payloadValue raw =
@@ -1955,9 +2025,23 @@ eventGoldens =
            ]
     , Forwarded qid TheUser
         :| [Forwarded qid (ParentRun parent), Forwarded qid TheCaller]
-    , Answered qid (Chose "v2") TheUser
-        :| [ Answered qid (Other "neither") (ParentRun parent)
-           , Answered qid (Chose "v1") TheCaller
+    , answeredHere qid (Chose "v2") TheUser
+        :| [ answeredHere qid (Other "neither") (ParentRun parent)
+           , answeredHere qid (Chose "v1") TheCaller
+           , Answered qid (Chose "v1") TheUser (UserSaid (verbatim "K52 A,\nN7 3"))
+           , Answered qid (Chose "v1") TheUser (provenBy (InstructedLine 3))
+           , Answered
+                qid
+                (Chose "v1")
+                TheUser
+                ( provenBy
+                    ( RepoFile
+                        (Repo "o" "r")
+                        (Sha "0123456789abcdef0123456789abcdef01234567")
+                        (Review.path "docs/x.md")
+                        (Review.line 12)
+                    )
+                )
            ]
     , QuestionParked qid (oneLine "waits on the user") :| []
     , Spawning t1 :| []
@@ -2180,13 +2264,20 @@ eventGoldens =
                 (DepsSet Set.empty)
            ]
     , Instructed
-        (Instruction GoalInstruction (verbatim "Ship the stopgap rows.\nKeep it small."))
+        (Instruction GoalInstruction (verbatim "Ship the stopgap rows.\nKeep it small.") Nothing)
         Nothing
-        :| [ Instructed (Instruction ScopeInstruction (verbatim "only the kernel")) (Just 4)
-           , Instructed (Instruction RuleInstruction (verbatim "no new verb")) Nothing
+        :| [ Instructed (Instruction ScopeInstruction (verbatim "only the kernel") Nothing) (Just 4)
+           , Instructed (Instruction RuleInstruction (verbatim "no new verb") Nothing) Nothing
            , Instructed
-                (Instruction PermissionInstruction (verbatim "you may rebase the epic"))
+                (Instruction PermissionInstruction (verbatim "you may rebase the epic") Nothing)
                 Nothing
+           , Instructed
+                ( Instruction
+                    RuleInstruction
+                    (verbatim "K52 B")
+                    (Just (About qid (Chose "B")))
+                )
+                (Just 4)
            ]
     , Launched (launchIn (SessionId "s1")) :| []
     , UserNeeded
@@ -2542,6 +2633,8 @@ eventGoldens =
         ]
     qid = QId child 3
     parent = runId "r7f2"
+    provenBy source =
+        ByProof (Proof parent source (Verification.Quote (titled "no new verb")) 17)
     child = runId "c1"
     t1 = TaskRef (TaskId "t1") 9
     researcher = AgentRole "researcher"

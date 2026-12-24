@@ -2108,7 +2108,7 @@ goalsLogged world =
     logged world <&> \envelopes ->
         [ verbatimText text
         | envelope <- envelopes
-        , Instructed (Instruction GoalInstruction text) _ <- [envelope.event]
+        , Instructed (Instruction GoalInstruction text Nothing) _ <- [envelope.event]
         ]
 
 -- | The model an OpenCode lead asks for in CI.

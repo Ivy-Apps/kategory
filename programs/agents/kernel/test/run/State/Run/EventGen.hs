@@ -9,6 +9,8 @@ module State.Run.EventGen (
     genTier,
     genFacts,
     genInstruction,
+    genDecider,
+    answeredHere,
     genStopgapEvent,
     genStopgapAt,
     genStopgapKeyText,
@@ -196,7 +198,8 @@ import State.Run.Ask (
     parseOneLine,
  )
 import State.Run.Event
-import State.Run.Fold (Worker (..), WorkerNode (OnNoNode))
+import State.Run.Event qualified as Logged (Envelope (source))
+import State.Run.Fold(Worker (..), WorkerNode (OnNoNode))
 import State.Run.Gap (
     Closure (..),
     Evidence (..),
@@ -289,7 +292,7 @@ genEvent =
         , RetaggedSecurity <$> genQId
         , RuledOn <$> genQId <*> genProposal
         , Forwarded <$> genQId <*> genAbove
-        , Answered <$> genQId <*> genReply <*> genAbove
+        , Answered <$> genQId <*> genReply <*> genAbove <*> genDecider
         , QuestionParked <$> genQId <*> genOneLine
         , Spawning <$> genTaskRef
         , Spawned
@@ -546,10 +549,34 @@ genWatchdogWait = do
     Gen.just
         (pure (watchdogWait from (addUTCTime (fromInteger lasted / 1000) from) tries got))
 
--- | An instruction of any kind, its words not blank.
+-- | An instruction of any kind, its words not blank, about a question or none.
 genInstruction :: Gen Instruction
 genInstruction =
-    Instruction <$> Gen.enumBounded <*> genVerbatim
+    Instruction
+        <$> Gen.enumBounded
+        <*> genVerbatim
+        <*> Gen.maybe (About <$> genQId <*> genReply)
+
+-- | An answer given in the run's own session, as every answer was before chief relayed any.
+answeredHere :: QId -> Reply -> Above -> Event
+answeredHere qid reply by = Answered qid reply by InAgentSession
+
+-- | Who decided an answer: every case, a proof of either source.
+genDecider :: Gen Decider
+genDecider =
+    Gen.choice
+        [ pure InAgentSession
+        , UserSaid <$> genVerbatim
+        , ByProof
+            <$> (Proof <$> genRunId <*> genProofSource <*> Review.genQuote <*> genSeq)
+        ]
+
+genProofSource :: Gen ProofSource
+genProofSource =
+    Gen.choice
+        [ InstructedLine <$> genSeq
+        , RepoFile <$> genRepo <*> genSha <*> Review.genPath <*> Review.genLine
+        ]
 
 -- | A user's words, not blank.
 genVerbatim :: Gen Verbatim
@@ -1622,7 +1649,7 @@ inSession session (Envelope source n ts ofRun head' _ event) =
 
 -- | A hook's line: its id is the digest, whatever its seq.
 hookLine :: Text -> Natural -> Event -> Envelope
-hookLine digest n event = (line n event) {source = Hook (Digest digest)}
+hookLine digest n event = (line n event) {Logged.source = Hook (Digest digest)}
 
 -- | A log of these events, numbered from 0.
 logOf :: NonEmpty Event -> NonEmpty Envelope

@@ -672,7 +672,7 @@ goalsOf world =
     ( \lines' ->
         [ (line.seq, verbatimText text)
         | line <- lines'
-        , Instructed (Instruction GoalInstruction text) Nothing <- [line.event]
+        , Instructed (Instruction GoalInstruction text Nothing) Nothing <- [line.event]
         ]
     )
         <$> logged world
