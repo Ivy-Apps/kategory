@@ -1,7 +1,6 @@
 -- | Who holds an approved PR up: each run that holds it, by its session and its log.
 module State.Cli.Shell.OwnerAtWorkSpec (spec) where
 
-import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -89,17 +88,6 @@ alsoHandedOver world bound = do
     bound =<< startedIn world ["--notes", "/third-notes"]
     handsOver world
     atWorktree world "/work"
-
--- | The run of this worktree hands 'prUrl' over and finishes.
-handsOver :: IORef World -> IO ()
-handsOver world =
-    for_
-        [ ["record", "fuel.set", "max"]
-        , ["override", "ready", "to", "hand", "over"]
-        , ["record", "ready.done", prUrl]
-        , ["record", "gaps.done"]
-        ]
-        (\argv -> void (succeeded =<< state world argv))
 
 sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =

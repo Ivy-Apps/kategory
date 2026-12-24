@@ -156,8 +156,8 @@ kept answer =
 -- | Why the logs of the root runs that hold this PR hold it up, if they do.
 holdInLogs :: [Member] -> Url -> Maybe Hold
 holdInLogs members url
-    | any (not . null . atWorkOn) holders = Just SomeoneAtWork
-    | any (not . null . unreadOn) holders = Just RunUnreadable
+    | not (all (null . atWorkOn) holders) = Just SomeoneAtWork
+    | not (all (null . unreadOn) holders) = Just RunUnreadable
     | otherwise = Nothing
   where
     holders = holdersOf members url

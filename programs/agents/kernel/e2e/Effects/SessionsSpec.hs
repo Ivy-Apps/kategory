@@ -12,8 +12,8 @@ import Doubles.Environment (runEnvironmentGiven)
 import Effectful (runEff)
 import Effects.FileSystem (runFileSystemIO)
 import Effects.Sessions (SessionState (..), runSessionsIO, sessionState)
+import State.E2E.Harness (writeExecutable)
 import State.Run.Event (SessionId (..))
-import System.Directory (getPermissions, setOwnerExecutable, setPermissions)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (
@@ -109,6 +109,4 @@ answering answer =
 stub :: FilePath -> String -> IO FilePath
 stub dir body = do
     let program = dir </> "sessions"
-    writeFile program ("#!/bin/sh\n" <> body)
-    getPermissions program >>= setPermissions program . setOwnerExecutable True
-    pure program
+    program <$ writeExecutable program ("#!/bin/sh\n" <> body)
