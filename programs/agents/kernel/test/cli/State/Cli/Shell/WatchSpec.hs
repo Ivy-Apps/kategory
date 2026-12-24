@@ -283,10 +283,13 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             _ <- handedOver world
             seen <- digestNow world
 
-            watched <- ranProgram world (brokenStore (Shell.main ["chief", "watch", seen]))
+            (watched, took) <-
+                timed
+                    world
+                    (ranProgram world (brokenStore (Shell.main ["chief", "watch", seen])))
 
-            (watched.code, drop 1 (dropWhile (/= "snapshot\t" <> seen) watched.err))
-                `shouldBe` (1, ["watch: error"])
+            (watched.code, drop 1 (dropWhile (/= "snapshot\t" <> seen) watched.err), took)
+                `shouldBe` (1, ["watch: error"], 0)
 
         it "waits for the reset when the rate limit is spent" $ \world -> do
             _ <- handedOver world
