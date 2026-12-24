@@ -1040,7 +1040,7 @@ commandInfo steps scope argv =
                     <*> optional raiseOption
             , freeText "answer" "Record the answer to a question, or park it" $
                 answerOf
-                    <$> textArgument "<qid>|<code>"
+                    <$> textArgument "<qid>"
                     <*> ( Optparse.flag'
                             AsOther
                             ( Optparse.long "other"
@@ -1053,7 +1053,7 @@ commandInfo steps scope argv =
                                 )
                             <|> pure AsChosen
                         )
-                    <*> many (textArgument "<answer>")
+                    <*> (if relays argv then many else some) (textArgument "<answer>")
                     <*> optional
                         (textOption "by" "user|<run>" "who answered, when not whoever started the run")
                     <*> optional
@@ -2066,12 +2066,10 @@ commandInfo steps scope argv =
     answerOf qid mode given by userWords = case (userWords, Waiting.typedQuestion firstWord) of
         (Just raw, _) -> relayed (Just raw)
         (Nothing, Just (Waiting.TypedCode _)) -> relayed Nothing
-        (Nothing, _) -> case given of
-            [] -> Left (usage ("question " <> qid) "it needs its answer after it")
-            _ : _ -> plainAnswer qid mode (Text.unwords given) by
+        (Nothing, _) -> plainAnswer qid mode (Text.unwords given) by
       where
         whole = Text.unwords (qid : given)
-        firstWord = Text.takeWhile (not . isSpace) (Text.stripStart qid)
+        firstWord = leadingWord qid
         relayed = relayedAnswers whole mode by
     plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
@@ -2081,25 +2079,37 @@ commandInfo steps scope argv =
             Left (usage "--park with --by" "a park is the run's own: it names no one above")
     relayedAnswers whole mode by userWords = do
         answers <- case (mode, by) of
-            (_, Just _) -> Left (relayUsage "--by" "an answer through chief is the user's: --said gives its words")
+            (_, Just _) ->
+                Left
+                    ( relayUsage
+                        "--by"
+                        "an answer through chief is the user's: --said gives its words"
+                    )
             (AsPark, Nothing) -> Left (relayUsage "--park" "only the run that asked parks its question")
             (AsChosen, Nothing) -> fmap (replying Chose) <$> first unsplit (Waiting.splitAnswers whole)
             (AsOther, Nothing) -> pure . replying Other <$> first unsplit (Waiting.wholeAnswer whole)
         verbatim <-
             maybe
-                (Left (relayUsage "no --said" "an answer by code is relayed by chief, and carries the user's own words"))
+                ( Left
+                    ( relayUsage
+                        "no --said"
+                        "an answer by code is relayed by chief, and carries the user's own words"
+                    )
+                )
                 Right
                 (parseVerbatim =<< userWords)
         Right (RelayAnswers verbatim answers)
     replying reply answer = (answer.to, reply answer.words)
     unsplit = \case
         Waiting.NoQuestion word ->
-            relayUsage ("answer " <> word) "it starts with no question's code, such as K52, or full qid"
+            relayUsage
+                ("answer " <> word)
+                "it starts with no question's code, such as K52, or full qid"
         Waiting.NoAnswer to -> relayUsage ("question " <> typedText to) "it has no answer after it"
     typedText = \case
         Waiting.TypedCode code -> Waiting.codeText code
         Waiting.TypedQId qid -> qidText qid
-    relayUsage what why = Failure BadInput what why (pure (relayForm ("<qid>")))
+    relayUsage what why = Failure BadInput what why (pure (relayForm "<qid>"))
     oneWordEach qid = \case
         [] -> Right qid
         _ : _ ->
@@ -2510,6 +2520,20 @@ textArgument value = Optparse.strArgument (Optparse.metavar (Text.unpack value))
 -- | One or more words, joined: a shell user need not quote a sentence.
 sentence :: Text -> Optparse.Parser Text
 sentence value = Text.unwords <$> some (textArgument value)
+
+{- | Whether this @state answer@ is typed as relayed: its first argument may
+then hold the answers too. A plain one lacking its words is optparse's to refuse.
+-}
+relays :: [Text] -> Bool
+relays argv = any ("--said" `Text.isPrefixOf`) argv || any namesCode (take 1 (drop 1 argv))
+  where
+    namesCode raw = case Waiting.typedQuestion (leadingWord raw) of
+        Just (Waiting.TypedCode _) -> True
+        Just (Waiting.TypedQId _) -> False
+        Nothing -> False
+
+leadingWord :: Text -> Text
+leadingWord = Text.takeWhile (not . isSpace) . Text.stripStart
 
 -- | The usage failure, with @state help@ as the fix.
 usage :: Text -> Text -> Failure

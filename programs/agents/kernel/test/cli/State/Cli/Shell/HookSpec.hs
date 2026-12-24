@@ -1791,6 +1791,19 @@ spec = describe "state-hook over the doubles" $ do
                     [unbound, bound]
                     `shouldBe` [True, True]
 
+            it
+                "denies a subagent's relayed answer, and lets its plain answer and a lead's relayed one be"
+                $ \world -> do
+                    let relayed = "state answer \"K52 A, N7 3\" --said 'A, 3'"
+                    denied <- hook world "route" (stateCallFrom reviewLead relayed)
+                    plain <-
+                        hook world "route" (stateCallFrom reviewLead "state answer 0e0e0e0e:1 A")
+                    lead <- hook world "route" (stateCall relayed)
+
+                    denied.out
+                        `shouldSatisfy` any (Text.isInfixOf "chief's commands are its lead's alone")
+                    [plain.out, lead.out] `shouldBe` [[], []]
+
             it "lets a lead run a chief command" $ \world -> do
                 unbound <- hook world "route" (stateCall "chief merge 7 && state chief list")
                 _ <- startedRun world

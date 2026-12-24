@@ -169,8 +169,8 @@ import State.Cli.Command (
     parseHook,
     pathWord,
     refusalCode,
-    relayForm,
     refusedNote,
+    relayForm,
     reopenInit,
     reopenedAlready,
     rerunWith,
@@ -385,9 +385,9 @@ import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
+import State.Protocol.RelayedAnswer (logWith, toLog)
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
-import State.Protocol.RelayedAnswer (logWith, toLog)
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement (Requirements)
 import State.Requirement qualified as Requirement
@@ -4340,15 +4340,22 @@ relayAnswers said answers =
         either (Left . RelayedAnswer.notRecorded relay Nothing) id
             <$> outageAware (refusalAware (onLog (write relay) relay.root))
     write relay stamp run =
-        either (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state)) id $ do
-            question <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
-            (new, after) <-
-                Bifunctor.first (explainIn run.g run.state) $
-                    logWith
-                        (commit stamp run . map (Cli,))
-                        (toLog run.state run.logged question.qid relay.reply (UserSaid said))
-            let lines' = map (.envelope) new
-            Right (lines', Right (Right (RelayedAnswer.recordedLine relay after.state (map (.event) lines'))))
+        either
+            (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state))
+            id
+            $ do
+                question <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
+                (new, after) <-
+                    Bifunctor.first (explainIn run.g run.state) $
+                        logWith
+                            (commit stamp run . map (Cli,))
+                            (toLog run.state run.logged question.qid relay.reply (UserSaid said))
+                let lines' = map (.envelope) new
+                Right
+                    ( lines'
+                    , Right
+                        (Right (RelayedAnswer.recordedLine relay after.state (map (.event) lines')))
+                    )
     told results = case partitionEithers results of
         ([], landed) -> Said (Text.concat landed)
         (failures, landed) ->

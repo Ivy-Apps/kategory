@@ -54,11 +54,17 @@ data Relay = Relay {root :: RunId, question :: Question, reply :: Reply}
 {- | Where each answer goes, or why one of them goes nowhere: then none is
 written. Each question takes one answer.
 -}
-resolve :: [Member] -> NonEmpty (Typed, Reply) -> Either Failure (NonEmpty Relay)
+resolve ::
+    [Member] -> NonEmpty (Typed, Reply) -> Either Failure (NonEmpty Relay)
 resolve members answers = do
     relays <- traverse relayOf answers
     for_ (doubled (map (.question.qid) (toList relays))) $ \qid ->
-        Left (refused (qidText qid) "it is answered twice here" (pure (relayForm (qidText qid))))
+        Left
+            ( refused
+                (qidText qid)
+                "it is answered twice here"
+                (pure (relayForm (qidText qid)))
+            )
     pure relays
   where
     asked = concat [Waiting.askable root | Read root <- members]
@@ -87,7 +93,10 @@ resolve members answers = do
                             "several questions share this code: "
                                 <> Text.intercalate ", " (map inRun (one : others))
                     )
-                    (fmap (\each -> relayForm (qidText each.question.qid) `commented` inRun each) (one :| others))
+                    ( fmap
+                        (\each -> relayForm (qidText each.question.qid) `commented` inRun each)
+                        (one :| others)
+                    )
                 )
     mayAsk = \case
         0 -> ""
@@ -104,8 +113,13 @@ resolve members answers = do
                 ( refused
                     (qidText relay.question.qid)
                     ("its answer names another question, " <> word)
-                    ( ("state answer \"<code> <answer>, <code> <answer>\" --said \"<the user's words>\"" `commented` "a comma before each code")
-                        :| [ ("state answer " <> qidText relay.question.qid <> " --other \"<answer>\" --said \"<the user's words>\"")
+                    ( ( "state answer \"<code> <answer>, <code> <answer>\" --said \"<the user's words>\""
+                            `commented` "a comma before each code"
+                      )
+                        :| [ ( "state answer "
+                                <> qidText relay.question.qid
+                                <> " --other \"<answer>\" --said \"<the user's words>\""
+                             )
                                 `commented` "when the name is part of the answer"
                            ]
                     )
@@ -125,7 +139,12 @@ byQId members qid reply = case (find holds roots, find (any ((== asker) . runOf)
     -- Refused there, as its log never held it.
     (Nothing, Just root) -> relayIn root
     (Nothing, Nothing) ->
-        Left (refused (qidText qid) "no run this kernel reads holds it" (pure "state report waiting"))
+        Left
+            ( refused
+                (qidText qid)
+                "no run this kernel reads holds it"
+                (pure "state report waiting")
+            )
   where
     QId asker _ = qid
     roots = [root | Read root <- members]
@@ -140,7 +159,11 @@ takesUsers :: RunState -> NonEmpty Envelope -> QId -> Either Failure Question
 takesUsers state logged qid = do
     unless (deliver state.start.principal == TheUser) $
         no "the questions of its run go to whoever started it, not to the user"
-    question <- maybe (no "its log never held it: it was not handed up to the user") Right (askedIn logged qid)
+    question <-
+        maybe
+            (no "its log never held it: it was not handed up to the user")
+            Right
+            (askedIn logged qid)
     case (.waits) <$> pendingAt state qid of
         Just ForTriage -> no "its agent has yet to rule on it or forward it to the user"
         Just ForAnswer -> Right question
@@ -211,7 +234,13 @@ notRecorded relay run failure =
 
 refused :: Text -> Text -> NonEmpty Text -> Failure
 refused question why fixes =
-    Showing {exit = BadInput, what = "question " <> question, why, shown = "", fixes}
+    Showing
+        { exit = BadInput
+        , what = "question " <> question
+        , why
+        , shown = ""
+        , fixes
+        }
 
 doubled :: (Eq a) => [a] -> Maybe a
 doubled = \case

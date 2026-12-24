@@ -68,6 +68,7 @@ module State.Cli.Shell.World (
     loggedIn,
     runOf,
     storeDown,
+    storeDownFor,
     loggedEvents,
     loggedEventsIn,
     reviewSources,
@@ -1239,6 +1240,14 @@ runIn w dir =
 -- | The run store takes no write from now on, as on a disk failure; it still reads.
 storeDown :: IORef World -> IO ()
 storeDown world = modifyIORef' world (\w -> w {runs = withAccess ReadOnly w.runs})
+
+-- | The run store takes no write to the run started in these notes; every other write lands.
+storeDownFor :: IORef World -> FilePath -> IO ()
+storeDownFor world dir = modifyIORef' world $ \w ->
+    w
+        { runs =
+            maybe w.runs (\found -> withAccess (ReadOnlyFor found) w.runs) (runIn w dir)
+        }
 
 -- | A file's bytes as written, if it exists.
 fileBytes :: IORef World -> FilePath -> IO (Maybe ByteString)
