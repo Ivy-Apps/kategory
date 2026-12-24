@@ -1,7 +1,7 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
 module State.Cli.Shell.WatchSpec (spec) where
 
-import Control.Monad (replicateM, (<=<))
+import Control.Monad (replicateM, when, (<=<))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -31,6 +31,7 @@ import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.LiveSessions (
     Activity (Resting, Working),
     Listing (Whole),
+    LiveSession (since),
  )
 import State.Protocol.Pull hiding (PullState (..))
 import State.Protocol.PullGen (
@@ -64,7 +65,7 @@ import State.Run.Event (
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
 import State.Run.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
 import State.Run.EventGen qualified as EventGen (start)
-import State.Run.Id (RunId, parseRunId)
+import State.Run.Id (RunId, parseRunId, runIdText)
 import State.Run.Trigger (Trigger (ByInit))
 import System.Exit (ExitCode)
 import Test.Hspec (
@@ -283,6 +284,24 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         (headings watched.out, took)
             `shouldBe` (["a check of a PR has no result after an hour"], 300)
+
+    it "wakes chief once for a quiet agent, and once more past 6 hours" $ \world -> do
+        sessionExported world
+        chief <- startedIn world ["--flow", "fleet"]
+        takenOverBy world "s1" Null chief
+        inOtherRun world $
+            takenOverBy world "s2" Null . runIdText =<< otherRun world
+        restsSince <- (.clock) <$> readIORef world
+        besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
+        let after wait = do
+                modifyIORef' world $ \w -> w {clock = addUTCTime wait restsSince}
+                ran <- ranFor 300 world (Shell.main ["chief", "watch"])
+                headings ran.out <$ when (headings ran.out /= []) (sawAll world)
+
+        woken <- traverse after [2000, 3000, 9000, 22000, 30000]
+
+        woken
+            `shouldBe` [[], ["an agent went quiet"], [], ["an agent is quiet for 6 hours"], []]
 
     it "wakes nobody for a question that is answered while it watches" $ \world -> do
         _ <- workedOn world

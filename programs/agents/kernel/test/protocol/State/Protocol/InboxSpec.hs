@@ -50,7 +50,7 @@ import State.Run.Event (
     HandoverReason (Context),
     SessionId (..),
     StateName (..),
-    TaskState (InReview),
+    TaskState (InCi, InReview),
  )
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
 import State.Run.EventGen (
@@ -325,6 +325,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 [ (alive Resting, owner asked)
                 , (alive Resting, owner (ready one))
                 , (alive Resting, tenX [TaskMoved (refTo "t1") (InReview one)] [])
+                , (alive Resting, tenX [TaskMoved (refTo "t1") (InCi one)] [])
                 , ([], owner [note])
                 , (alive Resting, owner answered)
                 , (alive Resting, owner [failed])
@@ -337,7 +338,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     )
                 ]
             ]
-                `shouldBe` replicate 10 []
+                `shouldBe` replicate 11 []
 
         it "calls none quiet while the sessions are not all told" $
             [ kindOf item

@@ -288,7 +288,8 @@ itemsOf now facts = exact <> concatMap quiet leads
                    , phaseOf state `notElem` [ChecksOpen, StillOpen]
                    ]
 
-    -- One silent agent is one item, the most exact one, and any doubt means not quiet.
+    -- One silent agent is one item, the most exact one: an open question is
+    -- its own item. Any doubt means not quiet.
     quiet root = case (facts.listing, endingOf root.state, presence root) of
         (AllTold _, Nothing, AtWork) -> silent
         (AllTold _, Nothing, Idle _) -> silent
@@ -297,7 +298,6 @@ itemsOf now facts = exact <> concatMap quiet leads
         silent =
             [ QuietItem (rootOf root) silence progress (presenceOf NotSeen inTree)
             | not (root.state.run `Set.member` toldOf)
-            , null (openQuestions root)
             , null (unread root)
             , not (any isOpen (heldPrs root))
             , not (waitsForMerge root)
