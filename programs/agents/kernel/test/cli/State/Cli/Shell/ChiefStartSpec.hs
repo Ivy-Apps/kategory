@@ -590,7 +590,7 @@ spec = describe "state chief start over the doubles" $ do
                     `shouldBe` (1, [onPr "gh api graphql: HTTP 502: Bad Gateway"])
 
         describe "state chief start revive" $ do
-            it "starts in the standing worktree on another branch, locked, and logs its place" $ \world -> do
+            it "starts in the worktree on another branch, locked, and logs its place" $ \world -> do
                 _ <- briefed world
                 run <- deadAtOther world
                 onBranchAt world "/other" "else"

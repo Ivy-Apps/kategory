@@ -43,7 +43,7 @@ import State.Run.EventGen (absolutePath, inSession, lineOf, runId, start)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (RunId, runIdText)
 import State.Run.RunGen (childLead)
-import State.Run.Trigger (Trigger (ByInit))
+import State.Run.Trigger (StartSource (Clear), Trigger (ByHarness, ByInit))
 import State.Show (tshow)
 import State.Step.Artifact (RunFlow (Leads), runFlowName)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -84,6 +84,12 @@ spec = describe "State.Protocol.DeadRuns" $ do
         | session <- ["first", "second"]
         ]
             `shouldBe` [([runId "r0"], []), ([], [])]
+
+    it "leaves a run while the session its lead went on in after /clear runs" $
+        [ named (deadRuns now (running [SessionId session]) [cleared])
+        | session <- ["before", "second", "after", "other"]
+        ]
+            `shouldBe` [([runId "r0"], []), ([], []), ([], []), ([runId "r0"], [])]
 
     it "leaves a run whose transcript it cannot place below the directory" $
         closes [quietDay {transcript} | transcript <- outside]
@@ -139,6 +145,16 @@ spec = describe "State.Protocol.DeadRuns" $ do
             start
             [ (SessionId "first", bindAt (Just inside))
             , (SessionId "second", bindAt (Just inside))
+            ]
+    -- Session "before" was there ahead of the latest bind, and "after" came by /clear.
+    cleared =
+        led
+            (runId "r0")
+            start
+            [ (SessionId "first", bindAt (Just inside))
+            , (SessionId "before", startedBy (ByHarness Clear) (Just inside))
+            , (SessionId "second", bindAt (Just inside))
+            , (SessionId "after", startedBy (ByHarness Clear) (Just inside))
             ]
     outside =
         [ Nothing
@@ -256,13 +272,16 @@ boundBy session name events =
     led (runId name) start (map (session,) (bindAt (Just inside) : events))
 
 bindAt :: Maybe FilePath -> Event
-bindAt transcript =
+bindAt = startedBy (ByInit Nothing)
+
+startedBy :: Trigger -> Maybe FilePath -> Event
+startedBy trigger transcript =
     SessionStarted
         ( Session
             (Harness "claude-code")
             (absolutePath <$> transcript)
             Nothing
-            (ByInit Nothing)
+            trigger
             Nothing
         )
 
