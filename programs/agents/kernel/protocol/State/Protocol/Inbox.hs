@@ -5,6 +5,7 @@ open is derived from the runs, the sessions, GitHub and chief's own log.
 module State.Protocol.Inbox (
     -- * What there is
     Facts (..),
+    Sessions (..),
     GitHub (..),
     PullNow (..),
     Presence (..),
@@ -50,7 +51,6 @@ import State.Protocol.Lineage (
  )
 import State.Protocol.LiveSessions (
     Activity (..),
-    Listing (..),
     LiveSession (..),
     LiveSessions (..),
  )
@@ -125,9 +125,15 @@ data Facts = Facts
     -- ^ The runs of the agents a chief started.
     , members :: [Member]
     , unreadRoots :: [UnreadRoot]
-    , listing :: Listing
+    , listing :: Sessions
     , github :: GitHub
     }
+
+-- | The sessions that run, as their program last told.
+data Sessions
+    = AllTold LiveSessions
+    | -- | Since when they cannot all be read, why, and those that can: none when it gave no answer.
+      NotAllTold UTCTime Text [LiveSession]
 
 -- | What GitHub last told.
 data GitHub = GitHub
@@ -145,6 +151,8 @@ data PullNow = PullNow {read :: PullRead, pushed :: Maybe UTCTime}
 -- | The sessions that lead a run now, as far as the listing tells.
 data Presence
     = NotSeen
+    | -- | Not among those told, but the list only just stopped being whole, as with a file caught mid-write.
+      Unsure
     | -- | One of them works, or is at a dialog.
       AtWork
     | -- | None works, since then if the harness recorded it.
@@ -191,7 +199,10 @@ itemsOf now facts =
         <> concatMap ofPull facts.github.pulls
         <> map (uncurry MainRed) facts.github.redMains
         <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
-        <> [SessionsUnread now why | Partial why _ <- [facts.listing]]
+        <> [ SessionsUnread now why
+           | NotAllTold since why _ <- [facts.listing]
+           , past untoldAfter since
+           ]
         <> [ GitHubUnread now why
            | Just (since, why) <- [facts.github.failing]
            , past blindAfter since
@@ -201,11 +212,11 @@ itemsOf now facts =
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Set.fromList (map (.state.run) leads)
-    sessions = case facts.listing of
-        Whole live -> live.sessions
-        Partial _ told -> told
+    (sessions, whenGone) = case facts.listing of
+        AllTold live -> (live.sessions, NotSeen)
+        NotAllTold since _ told -> (told, if past untoldAfter since then NotSeen else Unsure)
     agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
-    presence root = presenceOf (leading root.logged sessions)
+    presence root = presenceOf whenGone (leading root.logged sessions)
     goingOn = sessionsGoingOn [root | Read root <- facts.members]
 
     ofLead root = case (endingOf root.state, presence root) of
@@ -222,11 +233,12 @@ itemsOf now facts =
                 <> errored root
         (Nothing, AtWork) -> []
         (Nothing, NotSeen) -> []
+        (Nothing, Unsure) -> []
     toSettle root seen = \case
-        EndFinished -> seen /= NotSeen && not (any isOpen (heldPrs root))
+        EndFinished -> isThere seen && not (any isOpen (heldPrs root))
         EndStopped ->
             not (closedByChief root)
-                && (seen /= NotSeen || not (past stoppedFor (lastMove root.logged).ts))
+                && (isThere seen || not (past stoppedFor (lastMove root.logged).ts))
     -- A PR counts as open until a log or GitHub says it is not.
     isOpen pr = maybe True (`Set.notMember` settledPrs) (prKey pr.url)
     settledPrs =
@@ -239,8 +251,8 @@ itemsOf now facts =
                    ]
 
     lost = case facts.listing of
-        Partial _ _ -> []
-        Whole live ->
+        NotAllTold {} -> []
+        AllTold live ->
             [ LostLead (rootOf root) line (root.state.run `Set.member` facts.launched)
             | (root, line) <- causes dead.young
             ]
@@ -273,21 +285,29 @@ itemsOf now facts =
                     head'
             -- A merge is for an owner that still waits for it.
             isTold phase = case phase of
-                MergedPhase at -> Fold.over owner.state || seen == NotSeen || wentOnSince owner at
+                MergedPhase at -> Fold.over owner.state || not (isThere seen) || wentOnSince owner at
                 ClosedPhase -> False
                 ChecksOpen -> False
                 StillOpen -> False
     isSlow pushed state = phaseOf state == ChecksOpen && any (past slowAfter) pushed
 
-lostAfter, unmovedAfter, blindAfter, slowAfter, stoppedFor :: NominalDiffTime
+lostAfter
+    , untoldAfter
+    , unmovedAfter
+    , blindAfter
+    , slowAfter
+    , stoppedFor ::
+        NominalDiffTime
 lostAfter = 5 * 60
+untoldAfter = 5 * 60
 unmovedAfter = 15 * 60
 blindAfter = 30 * 60
 slowAfter = 60 * 60
 stoppedFor = 24 * 60 * 60
 
-presenceOf :: [LiveSession] -> Presence
-presenceOf = maybe NotSeen among . NonEmpty.nonEmpty
+-- | What these sessions show, or this when there is none.
+presenceOf :: Presence -> [LiveSession] -> Presence
+presenceOf whenGone = maybe whenGone among . NonEmpty.nonEmpty
   where
     among found
         | any (isBusy . (.activity)) found = AtWork
@@ -297,6 +317,13 @@ presenceOf = maybe NotSeen among . NonEmpty.nonEmpty
         Asking _ -> False
         AtDialog _ -> True
         Working _ -> True
+
+isThere :: Presence -> Bool
+isThere = \case
+    NotSeen -> False
+    Unsure -> False
+    AtWork -> True
+    Idle _ -> True
 
 data Phase
     = MergedPhase UTCTime
@@ -500,9 +527,9 @@ keyOf item = ItemKey . digestOf $ case item of
         Resting -> "agent_at_work" : ofAgent root agent ""
         Working _ -> "agent_at_work" : ofAgent root agent ""
     UnmovedItem answer -> ["answer_unused", ofRun answer.root, tshow answer.line]
-    LostLead root line True -> ["lost_launched", ofRun root, tshow line]
-    LostLead root line False -> ["lost_other", ofRun root, tshow line]
-    QuietLead root line -> ["lost_quiet", ofRun root, tshow line]
+    -- One item, however old it gets.
+    LostLead root line _ -> lostLead root line
+    QuietLead root line -> lostLead root line
     OverItem over line _ -> case over.ending of
         EndFinished -> ["done", ofRun over.root, tshow line]
         EndStopped -> ["stopped", ofRun over.root, tshow line]
@@ -535,6 +562,7 @@ keyOf item = ItemKey . digestOf $ case item of
     SessionsUnread now _ -> ["sessions_blind", tshow (utctDay now)]
     GitHubUnread now _ -> ["github_blind", tshow (utctDay now)]
   where
+    lostLead root line = ["lost", ofRun root, tshow line]
     ofRun root = runIdText root.run
     -- One PR or repository, whatever the case it is written in.
     ofPr url = Text.toCaseFold (urlText url)
@@ -592,12 +620,12 @@ openAt now session logged items =
         HidesFor wait -> now < addUTCTime wait line.ts || agentWorks item
         ClaimsFor wait -> line.session == Just session && now < addUTCTime wait line.ts
 
--- | Whether the agent to act on it works now: one told is left alone until it rests.
+-- | Whether the agent to act on it works now, or may: one told is left alone until it rests.
 agentWorks :: Item -> Bool
 agentWorks = \case
-    PullItem _ seen -> seen == AtWork
-    SlowCheck _ seen -> seen == AtWork
-    OverItem _ _ seen -> seen == AtWork
+    PullItem _ seen -> mayWork seen
+    SlowCheck _ seen -> mayWork seen
+    OverItem _ _ seen -> mayWork seen
     QuestionItem _ -> False
     AgentItem _ _ -> False
     UnmovedItem _ -> False
@@ -609,3 +637,9 @@ agentWorks = \case
     ApproverMissing _ -> False
     SessionsUnread _ _ -> False
     GitHubUnread _ _ -> False
+  where
+    mayWork = \case
+        AtWork -> True
+        Unsure -> True
+        NotSeen -> False
+        Idle _ -> False

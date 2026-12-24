@@ -3,7 +3,7 @@ module State.Protocol.InboxSpec (spec) where
 
 import Data.Set qualified as Set
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Hedgehog (Gen, assert, cover, forAll, (/==), (===))
+import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.FlowName (FlowName (EngineerFlow))
@@ -13,9 +13,9 @@ import State.Protocol.Lineage (Member (..))
 import State.Protocol.LineageGen
 import State.Protocol.LiveSessions (
     Activity (..),
-    Listing (..),
     LiveSession (..),
  )
+import State.Protocol.Open (Agent (Agent), AgentRun (..), Step (..))
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -25,8 +25,15 @@ import State.Protocol.Pull (
  )
 import State.Protocol.PullGen (headSha)
 import State.Protocol.Snapshot (Found (..), PullRead (..), PullRow (..))
-import State.Protocol.Waiting (Ending (..), OverRun (..), Root (..))
-import State.Run.Ask (QId (..))
+import State.Protocol.Waiting (
+    Ending (..),
+    OpenQuestion (..),
+    OverRun (..),
+    Relayed (..),
+    Root (..),
+ )
+import State.Run.Ask (Above (TheUser), QId (..), Reply (Chose))
+import State.Run.Ask qualified as Ask (Kind (Pick))
 import State.Run.ChiefEvent (
     Act (Answered, Archived, Revived, Seen, Taken, Told),
     ChiefEvent (..),
@@ -34,15 +41,30 @@ import State.Run.ChiefEvent (
  )
 import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (
+    Asker (Itself),
+    Decider (UserSaid),
     Envelope,
-    Event (Chief, HandedOver),
+    Event (Chief, Forwarded, HandedOver, Observed),
     Handover (..),
     HandoverReason (Context),
     SessionId (..),
+    StateName (..),
  )
-import State.Run.EventGen (inSession, lineOf, run, runId, start, verbatim)
-import State.Run.Id (Digest (..))
-import State.Run.Observation (ErrorKind (RateLimited))
+import State.Run.Event qualified as Event (Event (Answered))
+import State.Run.EventGen (
+    asksWhich,
+    inSession,
+    lineOf,
+    run,
+    runId,
+    start,
+    verbatim,
+ )
+import State.Run.Id (Digest (..), Key (Main))
+import State.Run.Observation (
+    ErrorKind (RateLimited),
+    Observation (AgentErrored),
+ )
 import State.Run.Trigger (Trigger (ByInit))
 import State.Step.Artifact (Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -51,11 +73,51 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Protocol.Inbox" $ do
     describe "itemsOf" $ do
-        it "has nothing for a run over whose session is gone, a stopped one after a day" $
-            [ shown (days 3) [] [owner events]
-            | events <- [finished, ready one <> finished, [stopped]]
+        it
+            "asks the user's question, then tells of its answer unused by an agent idle for 15 minutes"
+            $ [ shown now' [(live "a" Resting) {since}] [owner events]
+              | (events, since, now') <-
+                    [ (asked, Nothing, at 10)
+                    , (answered, Nothing, at 903)
+                    , (answered, Nothing, at 904)
+                    , (answered, Just (at 100), at 999)
+                    , (answered, Just (at 100), at 1000)
+                    ]
+              ]
+                `shouldBe` [ [Question, AgentAtWork]
+                           , [AgentAtWork]
+                           , [AgentAtWork, AnswerUnused]
+                           , [AgentAtWork]
+                           , [AgentAtWork, AnswerUnused]
+                           ]
+
+        it "tells an agent that asks in its text from one at a dialog and one at work" $
+            [ shown (hours 1) (alive activity) [owner []]
+            | activity <- [Asking "Ok?", AtDialog "permission", Working "busy"]
             ]
-                `shouldBe` [[], [], []]
+                `shouldBe` [[AskedInText], [Dialog], [AgentAtWork]]
+
+        it "tells of a turn that failed while its agent rests and did nothing since" $
+            [ shown (at 9) (alive activity) [owner events]
+            | (activity, events) <-
+                [ (Resting, [failed])
+                , (Resting, [failed, failed])
+                , (Resting, [failed, note])
+                , (Working "busy", [failed])
+                ]
+            ]
+                `shouldBe` [ [AgentAtWork, TurnFailed]
+                           , [AgentAtWork, TurnFailed]
+                           , [AgentAtWork]
+                           , [AgentAtWork]
+                           ]
+
+        it "has nothing for a finished run whose session is gone, just now or long ago" $
+            [ shown now' [] [owner events]
+            | events <- [finished, ready one <> finished]
+            , now' <- [at 9, days 3]
+            ]
+                `shouldBe` [[], [], [], []]
 
         it "asks to archive a finished run whose session is open, none while its PR is" $
             [ kinds
@@ -71,11 +133,14 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [AgentAtWork, PrWaiting]
                            ]
 
-        it "tells of a stopped run for a day, but not of one chief closed" $
-            [ shown (hours 23) [] [root]
-            | root <- [owner [stopped], closedByChief (owner [])]
+        it "tells of a stopped run whose session is gone until 24 hours after its stop" $
+            [ shown (addUTCTime wait (at 2)) [] [owner [stopped]]
+            | wait <- [0, 86399, 86400]
             ]
-                `shouldBe` [[RunStoppedEarly], []]
+                `shouldBe` [[RunStoppedEarly], [RunStoppedEarly], []]
+
+        it "tells nothing of a run chief closed" $
+            shown (hours 1) [] [closedByChief (owner [])] `shouldBe` []
 
         it "has one line for the agents gone for a day, who used their answers or not" $
             [ (showing.kind, showing.todo, length showing.items)
@@ -102,6 +167,16 @@ spec = describe "State.Protocol.Inbox" $ do
             map (length . keys) [handed, died] `shouldBe` [1, 1]
             Set.size (Set.fromList (concatMap keys [owner [], handed, died])) `shouldBe` 3
 
+        it "leaves a handover 5 minutes for its successor, and is over once one binds" $
+            [ shown (addUTCTime wait (at 2)) sessions [root]
+            | (wait, sessions, root) <-
+                [ (299, [], owner [handover])
+                , (300, [], owner [handover])
+                , (3600, [live "b" Resting], relayedTo (SessionId "b"))
+                ]
+            ]
+                `shouldBe` [[], [LostOther], [AgentAtWork]]
+
         it "revives only the agents a chief launched" $
             map
                 (actOf . kindOf)
@@ -113,9 +188,25 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it "calls no lead lost while it runs, or while the sessions are not all told" $
             [ map kindOf (itemsOf (hours 1) (facts [] [owner []] []) {listing})
-            | listing <- [Whole (running "/t" (alive Resting)), Partial "why" []]
+            | listing <-
+                [AllTold (running "/t" (alive Resting)), NotAllTold (at 0) "why" []]
             ]
                 `shouldBe` [[AgentAtWork], [SessionsBlind]]
+
+        it "says the sessions cannot all be read once that lasts 5 minutes" $
+            [ map
+                kindOf
+                (itemsOf now' (facts [] [] []) {listing = NotAllTold (at 0) "why" []})
+            | now' <- [at 299, at 300]
+            ]
+                `shouldBe` [[], [SessionsBlind]]
+
+        it "says GitHub gives no answer once that lasts 30 minutes" $
+            [ map kindOf (itemsOf now' (facts [] [] []) {github = blind})
+            | let blind = GitHub (Approver (Login "maria")) [] [] (Just (at 0, "why"))
+            , now' <- [at 1799, at 1800]
+            ]
+                `shouldBe` [[], [GitHubBlind]]
 
         it "has nothing for a session with no run, at a dialog too" $
             shown
@@ -157,13 +248,45 @@ spec = describe "State.Protocol.Inbox" $ do
             visible wait [by chief' (Acted act (pure (keyOf item)))] item === False
 
         it "hides one told for 15 minutes, then until its agent rests" $ hedgehog $ do
-            seen <- forAll (Gen.element [NotSeen, AtWork, Idle Nothing])
+            seen <- forAll (Gen.element [NotSeen, Unsure, AtWork, Idle Nothing])
             wait <- forAll genWait
             act <- forAll (Gen.element [Told, Revived])
             let item = PullItem (row Conflicting) seen
-            cover 10 "again" (wait >= 900 && seen /= AtWork)
+            cover 10 "again" (wait >= 900 && seen `notElem` [AtWork, Unsure])
             visible wait [by chief' (Acted act (pure (keyOf item)))] item
-                === (wait >= 900 && seen /= AtWork)
+                === (wait >= 900 && seen `notElem` [AtWork, Unsure])
+
+        it
+            "hides one told while its agent may only be missing from a list 5 minutes partial"
+            $ [ map
+                    (.kind)
+                    ( openAt
+                        (hours 1)
+                        chief'
+                        [by chief' (Acted Told (pure (keyOf (PullItem (row Conflicting) NotSeen))))]
+                        ( itemsOf
+                            (hours 1)
+                            (facts [] [owner (ready one)] [pull Conflicting])
+                                { listing = NotAllTold (addUTCTime (-lasted) (hours 1)) "why" []
+                                }
+                        )
+                    )
+              | lasted <- [299, 300]
+              ]
+                `shouldBe` [[], [PrConflict, SessionsBlind]]
+
+        it "keeps a lost lead chief acted on away once it is quiet for a day" $
+            [ map (.kind) (openAt (days 2) chief' logged (itemsOf (days 2) lost))
+            | launched <- [mempty, Set.singleton (runId "r1")]
+            , let lost = (facts [] [owner []] []) {launched}
+            , logged <-
+                [ []
+                , [ by chief' (Acted Seen (pure (keyOf item)))
+                  | item <- itemsOf (hours 1) lost
+                  ]
+                ]
+            ]
+                `shouldBe` [[LostQuiet], [], [LostQuiet], []]
 
         it "holds a claim for 30 minutes, for its own session alone" $ hedgehog $ do
             item <- forAll genItem
@@ -187,18 +310,28 @@ spec = describe "State.Protocol.Inbox" $ do
                 === [if prints < 2 then actOf (kindOf item) else ShowUser]
 
     describe "keyOf" $ do
-        it "gives two kinds two keys" $ hedgehog $ do
+        it "gives two items two keys, but one lost lead the same however old" $ hedgehog $ do
             (a, b) <- forAll ((,) <$> genItem <*> genItem)
-            cover 50 "two kinds" (kindOf a /= kindOf b)
-            if kindOf a == kindOf b then assert True else keyOf a /== keyOf b
+            cover 50 "two items" (a /= b)
+            (keyOf a == keyOf b) === (a == b || all ((`elem` lostKinds) . kindOf) [a, b])
+
+        it "tells one wait of an agent from the next by its start, else by its words" $
+            [ keyOf (waits said since) == keyOf (waits "A?" (Just (at 3)))
+            | (said, since) <- [("B?", Just (at 3)), ("A?", Just (at 4)), ("A?", Nothing)]
+            ]
+                <> [keyOf (waits "A?" Nothing) == keyOf (waits "B?" Nothing)]
+                `shouldBe` [True, False, False, False]
 
         it "keeps the key of every kind that wakes chief" $
             [ (kindOf item, digest) | item <- samples, ItemKey (Digest digest) <- [keyOf item]
             ]
                 `shouldBe` [ (Question, "dd23091c5a0d83e9")
-                           , (LostLaunched, "b1eb6537a641b3fe")
-                           , (LostOther, "5bb039bb384e7e46")
-                           , (LostQuiet, "99e95abcc2f2d6f0")
+                           , (AskedInText, "8ea00f63347da34c")
+                           , (Dialog, "6f3f4b1cc77dfe56")
+                           , (AnswerUnused, "da2a629d9dc09ce3")
+                           , (LostLaunched, "a33b4539160b16d1")
+                           , (LostOther, "a33b4539160b16d1")
+                           , (LostQuiet, "a33b4539160b16d1")
                            , (RunDone, "232d63ddcfea5f63")
                            , (RunStoppedEarly, "6241b67a18404336")
                            , (TurnFailed, "1f527761e7f9434a")
@@ -222,11 +355,28 @@ spec = describe "State.Protocol.Inbox" $ do
             `shouldBe` [AgentAtWork, PrWaiting]
   where
     genItem = Gen.element samples
+    lostKinds = [LostLaunched, LostOther, LostQuiet]
+    waits said = AgentItem r1 . agent (Asking said)
+    failed = Observed (AgentErrored Main RateLimited "limit")
+    asked = [asksWhich question Ask.Pick Itself, Forwarded question TheUser]
+    answered =
+        asked
+            <> [Event.Answered question (Chose "A") TheUser (UserSaid (verbatim "K2 A"))]
+    question = QId (runId "r1") 2
+    relayedTo successor =
+        led
+            (runId "r1")
+            start
+            [(leadSession, handover), (successor, sessionBy (ByInit Nothing))]
 
 -- | One item of each kind that wakes chief.
 samples :: [Item]
 samples =
     [ QuestionItem (openQuestion (QId run 3) Nothing)
+    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))
+    , AgentItem r1 (agent (AtDialog "permission") (Just (at 3)))
+    , UnmovedItem
+        (Relayed r1 Nothing (openQuestion (QId run 3) Nothing).question 4 (at 4))
     , LostLead r1 3 True
     , LostLead r1 3 False
     , QuietLead r1 3
@@ -255,6 +405,9 @@ samples =
 
 r1 :: Root
 r1 = Root (runId "r1") EngineerFlow Nothing
+
+agent :: Activity -> Maybe UTCTime -> Agent
+agent activity = Agent (InRun r1 (AtStep (StateName "context"))) activity leadSession Nothing
 
 row :: PullState -> PullRow
 row state =
@@ -291,7 +444,7 @@ facts sessions members pulls =
         , launched = mempty
         , members
         , unreadRoots = []
-        , listing = Whole (running "/t" sessions)
+        , listing = AllTold (running "/t" sessions)
         , github = GitHub (Approver (Login "maria")) [] pulls Nothing
         }
 
