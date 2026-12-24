@@ -182,6 +182,7 @@ library protocol
     State.Protocol.Attempt
     State.Protocol.Binding
     State.Protocol.Caller
+    State.Protocol.ChiefArchive
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
@@ -593,6 +594,7 @@ library protocol-testlib
     State.Protocol.AttemptSpec
     State.Protocol.BindingSpec
     State.Protocol.CallerSpec
+    State.Protocol.ChiefArchiveSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
