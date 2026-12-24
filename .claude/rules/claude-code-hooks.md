@@ -139,7 +139,8 @@ end, in every run the session is bound to.
 `task_id`. A background agent its lead stops with it gets no `SubagentStop`,
 and at a background agent's own `SubagentStop` it is still listed running.
 
-`claude-sessions` (`claude_sessions.py`, exported as `sessions`, on no PATH)
+`claude-sessions` (`claude_sessions.py`, exported as `sessions`, on no
+session's PATH: `chief` carries it, to tell whether an agent's session runs)
 is a second, read-only program on the adapter's transcript parser: `alive`,
 `last-text` and `waits`, for a program that drives sessions. It reads
 `sessions/<pid>.json` under Claude's config dir, whose format is undocumented:

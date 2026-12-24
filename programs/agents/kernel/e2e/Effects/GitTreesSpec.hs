@@ -98,10 +98,10 @@ different = describe "a head that changed" $ do
 
     it "shows a byte that is no UTF-8 rather than failing" $ \pr -> do
         _ <- gitIn pr.dir ["config", "core.autocrlf", "false"]
-        _ <- gitIn pr.dir ["config", "alias.latin", "!printf 'caf\\351\\n' > pr.txt"]
+        _ <- gitIn pr.dir ["config", "alias.latin", "!printf 'x\\351\\n' > pr.txt"]
         _ <- gitIn pr.dir ["latin"]
         _ <- commitIn pr.dir [] "latin"
-        changeOf pr Patch >>= (`shouldContain` "+caf\65533")
+        changeOf pr Patch >>= (`shouldContain` "+x\65533")
 
     it "is an error at a commit the repo lacks, not a conflict" $ \pr -> do
         let gone = Sha (Text.replicate 40 "f")

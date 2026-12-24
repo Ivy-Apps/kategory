@@ -1,0 +1,22 @@
+{
+  "idle": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"idle\"}}"
+    ]
+  },
+  "busy": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"busy\"}}"
+    ]
+  },
+  "at a dialog": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"waiting\", \"for\": \"input needed\"}}"
+    ]
+  },
+  "dead": { "exit": 1, "out": [] },
+  "cannot tell": { "exit": 2, "out": [] }
+}
