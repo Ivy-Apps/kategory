@@ -4,10 +4,11 @@ Contents: The rows, Merge, After a merge, Archive, Main is red.
 
 ## The rows
 
-"Owner" is the table in `SKILL.md`, Reaching an owner. Each row names its run
-and session.
+"Owner" is the table in `SKILL.md`, Reaching an owner. A PR's item names its
+state, its detail, its run and its session. The first column is that state, or
+what the item's first line says.
 
-| Row | Do |
+| Item | Do |
 |---|---|
 | `ready` | tell the user it waits for review, with the full link, once per head. Skip it only when the agent's last text, already at hand, shows it told them |
 | `approved` | Merge |
@@ -16,17 +17,16 @@ and session.
 | `conflicting` | owner: the PR conflicts with main. Then the Both sides line |
 | `check_missing` | owner: the required check that never ran |
 | `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule of the repository: show the user once, with the link |
-| `main_red` | Main is red |
-| `held` | wait. The detail says who works on it or what cannot be read |
+| the main branch is red | Main is red |
 | `merged` | After a merge |
-| `finished` | Archive |
-| `stopped` | show the user. `chief archive` refuses it, and only the user reopens it |
+| an agent is done | Archive |
+| an agent stopped before it was done | show the user. Only the user reopens it. `chief archive` takes only an architect's |
 
-- A PR that waits for its checks, a draft, a closed one and an epic's child PR
-  show no row. An epic's child PRs are its 10x lead's to merge.
+- A PR that waits for its checks, a draft, a closed or `held` one and an epic's
+  child PR give no item. A check with no result an hour after the push does. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
-  agent works on it. Send the news once per head and detail: new words or
-  another failed check on the same head are news.
+  agent works on it. `chief tell --item` hides one until the agent rests. New
+  words or a new head make a new item.
 - `red`, `conflicting`, `check_missing` or `blocked: behind main` on a PR the
   user approved: the brief or message says it is approved, and that chief merges
   a small fix with no new approval. Only `blocked` tells you it is approved. For

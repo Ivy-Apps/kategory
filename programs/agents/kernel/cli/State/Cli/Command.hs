@@ -550,9 +550,9 @@ data WakeStep = Arm | Poll | Check
 {- | @state chief@: which run this session leads as chief, read only; an
 agent it launched, logged to that run; an agent's session to start, or the
 admin session; what is open, with the PRs of these repositories too; the wait
-for a line of the snapshot it has not seen; the merge of a PR the snapshot
-shows as approved; an issue to close on GitHub; or a run whose session may
-end, or which one did and how.
+for an item to act on, and the acts on one; the merge of a PR the watch prints
+as approved; an issue to close on GitHub; or a run whose session may end, or
+which one did and how.
 -}
 data ChiefStep
     = CheckChief

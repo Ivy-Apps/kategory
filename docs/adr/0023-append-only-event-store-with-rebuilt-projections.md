@@ -150,8 +150,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
 - **Reading out never decodes a payload, but for one report.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
     `events` row, every column but `position` a key and `data` as stored.
-    `position` is SQLite's rowid alias, store-internal append order the
-    kernel never reads. So dump never fails on a row.
+    `position` is SQLite's rowid alias, store-internal append order. The
+    kernel reads it only to tell which runs moved since a read, never in a
+    fold. So dump never fails on a row.
   - `state sql "<select>"` and `state report` read on a second,
     read-only connection that can neither write nor attach a database.
     `state report review` is the exception: a verdict is a fold's answer, so
