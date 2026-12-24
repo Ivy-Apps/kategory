@@ -165,6 +165,7 @@ import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
 import State.Cli.Render.Open qualified as Open (help)
 import State.Cli.Render.Snapshot qualified as Snapshot (
     Digest,
+    digestRule,
     help,
     parseDigest,
  )
@@ -245,6 +246,7 @@ import State.Protocol.Relay (
     titleRule,
     titleText,
  )
+import State.Protocol.Snapshot (watchLengthText)
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -2112,7 +2114,7 @@ commandInfo steps scope argv =
     seenDigest raw =
         parsedOr
             ("digest " <> raw)
-            "a digest is the last cell of a `snapshot` line: 8 hex digits per line seen, or `none`"
+            Snapshot.digestRule
             (Snapshot.parseDigest raw)
     chiefCloseIssue =
         sub
@@ -2336,7 +2338,9 @@ commandInfo steps scope argv =
         rowsFooter Snapshot.help
             <> [ "An absent value is \\N."
                , "A line that leaves ends no watch. One that comes back is new again."
-               , "With no new line it ends with `watch: time`, exit 0, after 110 minutes."
+               , "With no new line it ends with `watch: time`, exit 0, after "
+                    <> watchLengthText
+                    <> "."
                , "Watch again with the digest this one printed last. A watch that died printed none: start with no digest."
                , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                ]

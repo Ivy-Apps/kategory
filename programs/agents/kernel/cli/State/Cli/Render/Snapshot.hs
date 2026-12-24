@@ -9,6 +9,7 @@ module State.Cli.Render.Snapshot (
     digestOf,
     digestLine,
     parseDigest,
+    digestRule,
     stateName,
     stateDetail,
     help,
@@ -91,6 +92,15 @@ parseDigest raw
         | Text.length chunk == hashLength && Text.all hex chunk = Just (LineHash chunk)
         | otherwise = Nothing
     hex c = isDigit c || (c >= 'a' && c <= 'f')
+
+-- | What 'parseDigest' takes, for a refusal.
+digestRule :: Text
+digestRule =
+    "a digest is the last cell of a `snapshot` line: "
+        <> tshow hashLength
+        <> " hex digits per line seen, or `"
+        <> noLines
+        <> "`"
 
 hashLength :: Int
 hashLength = 8

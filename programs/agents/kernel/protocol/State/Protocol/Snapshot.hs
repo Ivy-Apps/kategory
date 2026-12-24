@@ -17,12 +17,14 @@ module State.Protocol.Snapshot (
     Attempt (..),
     Step (..),
     watchStep,
+    watchLengthText,
 ) where
 
 import Data.List (nub)
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
 import State.FlowName (LedFlow (..))
@@ -46,6 +48,7 @@ import State.Protocol.Waiting (
  )
 import State.Run.Event (SessionId, Start (..))
 import State.Run.Fold qualified as Fold
+import State.Show (tshow)
 import State.Step.Artifact (Repo, RunFlow (..), Sha, Url)
 
 -- * The snapshot
@@ -237,6 +240,10 @@ watchStep now watch = \case
 -- | Under the two hours a harness lets a command run.
 watchLength :: NominalDiffTime
 watchLength = 110 * 60
+
+-- | It in whole minutes, @110 minutes@.
+watchLengthText :: Text
+watchLengthText = tshow (round (watchLength / 60) :: Int) <> " minutes"
 
 pollGap, confirmGap, longestGap :: NominalDiffTime
 pollGap = 60
