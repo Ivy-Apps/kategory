@@ -135,6 +135,8 @@ worktree=$main/.claude/worktrees/chief-fix-parser
 [[ $out =~ ^'chief: started "Fix the parser", session '([0-9a-f-]{36})", in $worktree"$ ]] || fail "chief start new printed: $out"
 first=${BASH_REMATCH[1]}
 claude-sessions alive "$first" >/dev/null || fail "session $first does not run"
+address=$("$chief" sessions alive "$first" | jq -r .address) || fail "chief sessions alive $first failed"
+[[ $address =~ ^uds:/run/[0-9]+\.sock$ ]] || fail "session $first has the address $address"
 worktree_is "$worktree" fix/parser
 [ "$(<"$STARTED/$first/cwd")" = "$worktree" ] || fail "the agent started in $(<"$STARTED/$first/cwd")"
 [[ $(<"$STARTED/$first/args") == *$'--remote-control\nFix the parser\n/engineer Base: main\n'* ]] || fail "the agent got: $(<"$STARTED/$first/args")"

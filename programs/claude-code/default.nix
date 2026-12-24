@@ -451,8 +451,8 @@ rec {
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
 
-  # claude-sessions, on no session's PATH: a program that asks about sessions
-  # wires it, as chief does.
+  # claude-sessions, on no session's PATH by its own name: a program that asks
+  # about sessions wires it, and `chief sessions` hands it to a chief session.
   inherit (claudeHookAdapter) sessions;
 
   # The lead's sleeper every flavor's settings run, and claude-kategory's

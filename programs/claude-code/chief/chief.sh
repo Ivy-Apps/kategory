@@ -27,6 +27,9 @@
 # as approved.
 #
 # These two are the kernel's: its output, words and exit codes are chief's.
+#
+# chief sessions alive|last-text|waits ...: claude-sessions, for chief alone. Its
+# output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
 
 main() {
   case "${1-}" in
@@ -44,6 +47,10 @@ main() {
       ;;
     watch) in_kernel "$@" ;;
     merge) in_kernel "$@" ;;
+    sessions)
+      shift
+      sessions "$@"
+      ;;
     -h | --help) usage ;;
     *)
       usage >&2
@@ -58,12 +65,21 @@ usage() {
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief watch [<digest>]"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief sessions alive <session id> | last-text <session id> | waits [<session id>...]"
+  echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
 
 # in_kernel <verb> <args>: `state` knows no harness, so it is told which program
 # answers for a session. Always this one, whatever the caller's environment says.
 in_kernel() {
   CHIEF_SESSIONS=$sessions_program exec state chief "$@"
+}
+
+# sessions <args>: read only, so it takes no lock. A caller that is not chief gets
+# exit 2 whatever the check's own exit: 1 would read as a proven no.
+sessions() {
+  state chief check >/dev/null || exit 2
+  exec claude-sessions "$@"
 }
 
 start() {
