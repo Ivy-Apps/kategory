@@ -111,7 +111,7 @@ spec = describe "State.Run.Stopgap" $ do
     reason = titled "no typed event holds it"
     place = StopgapAt Nothing (stopgapKey "deploy.window")
     note = Note (RefusalCode "no_edge") "no edge" "state next"
-    halt = Stop Blocked "why"
+    halt = Stop (Gave Blocked) "why"
     breaks :: [Text.Text -> Gen Text.Text]
     breaks =
         [ pure . Text.toUpper

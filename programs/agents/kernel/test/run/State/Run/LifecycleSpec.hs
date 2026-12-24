@@ -58,8 +58,8 @@ spec = describe "State.Run.Lifecycle" $ do
             (Reopened _, effect) -> effect === Reopens
             (_, effect) -> assert (effect `elem` [Logs, Works])
   where
-    stop = Stop Blocked "the base is red"
-    halt = Stop Failed "the tests fail"
+    stop = Stop (Gave Blocked) "the base is red"
+    halt = Stop (Gave Failed) "the tests fail"
 
 genEffect :: Gen Effect
 genEffect = Gen.choice [pure Logs, pure Works, Stops <$> genStop, pure Reopens]

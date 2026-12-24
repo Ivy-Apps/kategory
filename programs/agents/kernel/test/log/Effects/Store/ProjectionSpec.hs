@@ -1825,7 +1825,7 @@ tenXRun =
                 (Cli,)
                 [ Held (TaskRef (TaskId "t1") 5) (Url "u1")
                 , Held (TaskRef (TaskId "t1") 5) (Url "u2")
-                , HandedBack c1 (Just (TaskRef (TaskId "t1") 5)) (Ended (Stop Replan "re-plan"))
+                , HandedBack c1 (Just (TaskRef (TaskId "t1") 5)) (Ended (Stop (Gave Replan) "re-plan"))
                 , ActedOn (TaskRef (TaskId "t1") 5) (Url "u1")
                 , asked 11 Pick Itself
                 , RuledOn (q 11) (ruling (Just (AnsweredBy (Hashed (Digest spawnDigest)))))
@@ -1847,7 +1847,7 @@ tenXRun =
                 , Forwarded (q 22) TheUser
                 , QuestionParked (q 22) (oneLine "after the release")
                 , asked 25 Confirm Itself
-                , Event.Stopped (Stop Blocked "out of options")
+                , Event.Stopped (Stop (Gave Blocked) "out of options")
                 ]
         )
   where

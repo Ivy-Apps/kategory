@@ -145,7 +145,7 @@ spec = describe "State.Protocol.Handback" $ do
 
     it
         "hands a re-plan stop up as a plan found wrong, not as a question asked (law Re-plan)"
-        $ stopLine (Event.Stop Event.Replan "no such table")
+        $ stopLine (Event.Stop (Event.Gave Event.Replan) "no such table")
             `shouldBe` "NEEDS_DECISION plan wrong: no such table"
 
     it "reads the Brief: line's version, and refuses one that is no v<n>" $
@@ -627,7 +627,7 @@ typing = describe "typeHandback" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Typed
-                                    [ HandedBack c1 (Just (refTo "t1")) (Ended (Event.Stop Event.Blocked "no access"))
+                                    [ HandedBack c1 (Just (refTo "t1")) (Ended (Event.Stop (Event.Gave Event.Blocked) "no access"))
                                     ]
                                     (Just (oneLine "BLOCKED no access"))
                                 )
@@ -636,7 +636,7 @@ typing = describe "typeHandback" $ do
                                     [ HandedBack
                                         c1
                                         (Just (refTo "t1"))
-                                        (Ended (Event.Stop Event.Replan "no such table"))
+                                        (Ended (Event.Stop (Event.Gave Event.Replan) "no such table"))
                                     ]
                                     (Just (oneLine "NEEDS_DECISION plan wrong: no such table"))
                                 )
@@ -648,7 +648,7 @@ typing = describe "typeHandback" $ do
                         [ HandedBack
                             c1
                             (Just (refTo "t1"))
-                            (Ended (Event.Stop Event.OutOfRounds "three rounds"))
+                            (Ended (Event.Stop (Event.Gave Event.OutOfRounds) "three rounds"))
                         ]
                         (Just (oneLine "BLOCKED out of rounds: three rounds"))
                     )

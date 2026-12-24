@@ -227,7 +227,7 @@ spec = describe "State.Run.Gap" $ do
                     g
                     ( logOf
                         ( started
-                            :| [Gapped gap, Stopped (Stop Blocked "no access"), GapMoved 1 (Close (Fixed pr1))]
+                            :| [Gapped gap, Stopped (Stop (Gave Blocked) "no access"), GapMoved 1 (Close (Fixed pr1))]
                         )
                     )
                 )
@@ -283,7 +283,7 @@ spec = describe "State.Run.Gap" $ do
 
         it "takes a link on a run that stopped" $
             statusOf
-                <$> replayed [Stopped (Stop Blocked "no access"), GapSame 1 root1]
+                <$> replayed [Stopped (Stop (Gave Blocked) "no access"), GapSame 1 root1]
                 `shouldBe` Right (Just (Linked root1))
   where
     statusOf = fmap (.status) . lookup 1 . (.gaps)

@@ -1148,7 +1148,7 @@ spec = describe "the hooks" $ do
                 `shouldBe` False
 
         it "is silent on a stopped run" $
-            let stop = Stopped (Stop Blocked "no access")
+            let stop = Stopped (Stop (Gave Blocked) "no access")
              in silent (Just (Branch "feat")) Nothing (logOf (started :| [stop])) (runAt [stop])
                     `shouldBe` True
 

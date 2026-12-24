@@ -160,7 +160,7 @@ asking events = do
     stop <-
         if Fold.over (replayed (first :| rest))
             then pure []
-            else Gen.element [[], [Event.Stopped (Stop Blocked "stuck")]]
+            else Gen.element [[], [Event.Stopped (Stop (Gave Blocked) "stuck")]]
     pure (first :| rest <> [line (ended + 1) event | ended > 1, event <- stop])
   where
     replayed = either (error . show) id . Fold.replay g
@@ -397,7 +397,7 @@ contextRun =
                         )
                    )
                , (Nothing, Overridden (StateName "plan") "the research is in")
-               , (Nothing, Event.Stopped (Stop Blocked "out of options"))
+               , (Nothing, Event.Stopped (Stop (Gave Blocked) "out of options"))
                , (Nothing, Retiered 5 Archive)
                , (Nothing, SpanBound (SpanId 3) (AgentId "a-rebound"))
                , (Nothing, SpanBound (SpanId 3) (AgentId "a0123456789abcdef"))

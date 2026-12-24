@@ -916,7 +916,7 @@ spec = describe "State.Run.Fold" $ do
                 `shouldBe` Left
                     (FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Unknown (TaskId "t9")))))
         it "takes a stop at the merge once every task is parked" $ do
-            let allParked = Stop Blocked "all tasks parked"
+            let allParked = Stop (Gave Blocked) "all tasks parked"
             (.stopped)
                 <$> tenXRun
                     ( toEngineers
@@ -1041,7 +1041,7 @@ spec = describe "State.Run.Fold" $ do
         it
             "refuses a ruling on a Stuck question once its task spent its one retry, but forwards it"
             $ do
-                let stopped c = HandedBack (runId c) Nothing (Ended (Stop Blocked "no access"))
+                let stopped c = HandedBack (runId c) Nothing (Ended (Stop (Gave Blocked) "no access"))
                     stuckOn n = Question (QId (runId "r") n) Ask.Stuck (oneLine "retry?")
                     askedBy c question = Asked (Asking question (StateName "engineers") (ChildRun (runId c))) mempty
                     retry =
@@ -1315,7 +1315,7 @@ spec = describe "State.Run.Fold" $ do
                         )
                 endedStopped =
                     [ briefed
-                    , Stopped (Stop Blocked "why")
+                    , Stopped (Stop (Gave Blocked) "why")
                     , SpanEnded
                         (SpanId 1)
                         (WithHandback (Told ReadyWord) "READY fixed")
@@ -1947,7 +1947,7 @@ spec = describe "State.Run.Fold" $ do
                 ( Gen.element
                     [ []
                     , [Refused (Note (RefusalCode "no_edge") "no edge" "state next")]
-                    , [Stopped (Stop Blocked "why")]
+                    , [Stopped (Stop (Gave Blocked) "why")]
                     ]
                 )
         let walked = take cut events <> settled
@@ -2399,7 +2399,7 @@ spec = describe "State.Run.Fold" $ do
 
     it "while_stopped_no_event_the_run_takes_moves_it" . hedgehog $ do
         (before, _) <- liveCut
-        let walked = before <> [Stopped (Stop Blocked "why")]
+        let walked = before <> [Stopped (Stop (Gave Blocked) "why")]
         state <- evalEither (replay g (logOf (started :| walked)))
         event <- forAll genEvent
         case append g state (line (fromIntegral (length walked) + 1) event) of
@@ -2477,7 +2477,7 @@ spec = describe "State.Run.Fold" $ do
         replay
             g
             ( logOf
-                (started :| fuelSet Balanced : [Stopped stop, Stopped (Stop Failed "again")])
+                (started :| fuelSet Balanced : [Stopped stop, Stopped (Stop (Gave Failed) "again")])
             )
             `shouldBe` Left (Barred run (AfterStop stop))
 
@@ -2582,7 +2582,7 @@ spec = describe "State.Run.Fold" $ do
     userFacts
   where
     note = Note (RefusalCode "no_edge") "no edge" "state next"
-    stop = Stop Blocked "why"
+    stop = Stop (Gave Blocked) "why"
     asked = QId run 1
     {- A generated run cut where it is still live, the events before and
     after: it is over only after its last event, so the cut stops short of it. -}
@@ -3499,7 +3499,7 @@ tenXRounds = describe "the 10x's rounds" $ do
     it
         "rules on a child's Stuck question once the round's plan is confirmed, its retry spent, and refuses its forward to the user"
         $ do
-            let stopped c = HandedBack (runId c) Nothing (Ended (Stop Blocked "no access"))
+            let stopped c = HandedBack (runId c) Nothing (Ended (Stop (Gave Blocked) "no access"))
                 -- Past the interview's questions 1 to 60.
                 stuckOn n = Question (QId run n) Ask.Stuck (oneLine "retry?")
                 askedBy c question = Asked (Asking question (StateName "engineers") (ChildRun (runId c))) mempty
@@ -4005,7 +4005,7 @@ questions = describe "questions" $ do
             (logOf (started :| fuelSet Balanced : toSlice <> [ask 1 Design] <> closing))
 
 halt :: Stop
-halt = Stop Blocked "no way on"
+halt = Stop (Gave Blocked) "no way on"
 
 -- | The user's instructions in force and the needs owed to the user.
 userFacts :: Spec

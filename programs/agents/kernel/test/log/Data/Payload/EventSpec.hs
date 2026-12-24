@@ -2008,7 +2008,7 @@ eventGoldens =
     , GapMoved 3 (Close (WontFix (oneLine "out of scope"))) :| []
     , GapSourced 3 Gap.Code :| [GapSourced 3 Gap.Setup, GapSourced 3 Gap.Harness]
     , GapSame 3 (EventRef (runId "a1b2") 4) :| []
-    , Stopped (Stop Blocked "no access to the repo") :| []
+    , Stopped (Stop (Gave Blocked) "no access to the repo") :| []
     , Overridden (StateName "review") "the user said so" :| []
     , Refused (Note (RefusalCode "no_edge") "no such step" "run state next") :| []
     , Asked
@@ -2080,7 +2080,7 @@ eventGoldens =
                 child
                 (Just t1)
                 (Awaits Merge (oneLine "https://github.com/o/r/pull/7"))
-           , HandedBack child (Just t1) (Ended (Stop OutOfRounds "three rounds, still red"))
+           , HandedBack child (Just t1) (Ended (Stop (Gave OutOfRounds) "three rounds, still red"))
            , HandedBack
                 child
                 Nothing

@@ -197,7 +197,7 @@ spec = describe "State.Run.Work" $ do
         -- Two tries for the item, so only which child it is refuses a reopen.
         let twice = items {runsAs = AsChildRun {retries = always 2}}
             second = (childOf 1) {run = runId "c1b"}
-            stops run now = triaged run <$> handedBack twice run (Ended (Stop Blocked "no access")) now
+            stops run now = triaged run <$> handedBack twice run (Ended (Stop (Gave Blocked) "no access")) now
             both =
                 applied [added 1 []]
                     >>= spawned twice (Stamp 2) [] (childOf 1)
@@ -623,7 +623,7 @@ genScene =
                 , Back
                     <$> Gen.element
                         [ Finished (oneLine "done") Routine
-                        , Ended (Stop Blocked "no access")
+                        , Ended (Stop (Gave Blocked) "no access")
                         , AsksUp (QId (runId "c0") 1)
                         , Awaits Ci (oneLine "PR #1")
                         ]

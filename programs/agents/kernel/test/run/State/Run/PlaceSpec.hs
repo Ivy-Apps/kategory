@@ -272,7 +272,7 @@ applied placed (n, op) = case op of
     heldAt w = [Held run "/notes" | (run, (RunActive, at)) <- Map.toList placed, at == w]
 
 stop :: Stop
-stop = Stop Failed "no access"
+stop = Stop (Gave Failed) "no access"
 
 idOf :: Int -> RunId
 idOf n = runId (Text.pack (printf "%08x" n))

@@ -37,6 +37,7 @@ module State.Protocol.ChiefStart (
     placeRound,
     Revive (..),
     Revival (..),
+    RevivedFrom (..),
     ReviveRefusal (..),
     revivable,
     reviveRepo,
@@ -501,7 +502,12 @@ data Revival = Revival
     -- ^ The session that leads it, which must be over first.
     , successors :: [NonBlank]
     -- ^ The tmux sessions of the successors launched since that one bound it: one may be about to.
+    , from :: RevivedFrom
     }
+    deriving stock (Eq, Show)
+
+-- | Whether the run goes on already, or chief closed it, so it must be reopened first.
+data RevivedFrom = FromActive | FromClosed
     deriving stock (Eq, Show)
 
 data ReviveRefusal
@@ -509,7 +515,8 @@ data ReviveRefusal
       IsCallers
     | -- | This run started it, so its root is the one to revive.
       IsChildOf RunId
-    | HasStopped Stop
+    | -- | It stopped for a reason given, so not by chief's close, which chief may undo.
+      HasStopped Stop
     | HasFinished
     | -- | It is a review, which no lead skill resumes.
       HasNoLead
@@ -535,15 +542,19 @@ revivable ::
 revivable own state logged = case (state.start.principal, standingOf state, state.start.flow) of
     _ | state.run == own -> Left IsCallers
     (ByRole parent _ _, _, _) -> Left (IsChildOf parent.run)
-    (_, RunStopped stop, _) -> Left (HasStopped stop)
     (_, RunFinished, _) -> Left HasFinished
-    (_, RunActive, Reviews _ _) -> Left HasNoLead
-    (_, RunActive, Leads flow) ->
-        maybe
-            (Left LedByNone)
-            (\leader -> Right Revival {flow, leader, successors})
-            (((.session) <$> claim) <|> started)
+    (_, RunActive, flow) -> led FromActive flow
+    (_, RunStopped stop, flow) -> case stop.reason of
+        ClosedByChief -> led FromClosed flow
+        Gave _ -> Left (HasStopped stop)
   where
+    led from = \case
+        Reviews _ _ -> Left HasNoLead
+        Leads flow ->
+            maybe
+                (Left LedByNone)
+                (\leader -> Right Revival {flow, leader, successors, from})
+                (((.session) <$> claim) <|> started)
     claim = latestClaim logged
     started = listToMaybe (toList logged) >>= (.session)
     successors =

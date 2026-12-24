@@ -937,7 +937,7 @@ spec = describe "State.Protocol.Advice" $ do
                 )
                 `shouldBe` AwaitChildren (TaskId "t1" :| [])
         it "triages a child's stop before a retry, and retries once it is asked" $ do
-            let stop = Stop Blocked "no access"
+            let stop = Stop (Gave Blocked) "no access"
                 stopped = [Spawned (childOf "c1" "t1"), HandedBack (runId "c1") Nothing (Ended stop)]
                 triaged = Question (QId (runId "r7f2") 1) Stuck (oneLine "retry?")
             map
@@ -952,7 +952,7 @@ spec = describe "State.Protocol.Advice" $ do
                            , Spawn (AgentRole "engineer") (Just (ForTask (TaskId "t1")))
                            ]
         it "offers no retry of a task once its second child stops" $ do
-            let stop = Stop Blocked "no access"
+            let stop = Stop (Gave Blocked) "no access"
                 triaged = Question (QId (runId "r7f2") 1) Stuck (oneLine "retry?")
                 twice =
                     [ Spawned (childOf "c1" "t1")
@@ -978,7 +978,7 @@ spec = describe "State.Protocol.Advice" $ do
             let stuckOn = Question (QId (runId "r7f2") 1) Stuck (oneLine "retry?")
                 forwarded =
                     [ Spawned (childOf "c1" "t1")
-                    , HandedBack (runId "c1") Nothing (Ended (Stop Blocked "no access"))
+                    , HandedBack (runId "c1") Nothing (Ended (Stop (Gave Blocked) "no access"))
                     , Asked (Asking stuckOn (StateName "engineers") (ChildRun (runId "c1"))) mempty
                     , Forwarded stuckOn.qid TheUser
                     ]
@@ -1549,7 +1549,7 @@ spec = describe "State.Protocol.Advice" $ do
             $ [ deliver
                     Map.empty
                     start
-                    (TriageStop (runId "c1") task (Stop Blocked "no access"))
+                    (TriageStop (runId "c1") task (Stop (Gave Blocked) "no access"))
               | task <- [Just (TaskId "t1"), Nothing]
               ]
                 `shouldBe` [ "RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from c1 <question> - triage: BLOCKED no access"
@@ -1625,7 +1625,7 @@ spec = describe "State.Protocol.Advice" $ do
                 `shouldBe` ["DONE https://pr/1", "HANDBACK READY https://pr/1"]
 
         it "stops for the user, or hands the stop back to a parent run" $
-            [ deliver Map.empty from (Stopped (Stop OutOfRounds "review"))
+            [ deliver Map.empty from (Stopped (Stop (Gave OutOfRounds) "review"))
             | from <- [start, child]
             ]
                 `shouldBe` [ "STOP rounds review - the run is over: say why in one line"

@@ -5502,8 +5502,10 @@ chiefStartsRound asked = runErrorNoCallStack $ do
 
 {- | @state chief start revive@: a new session for a run whose own is dead, as
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
-used as it stands, on whatever branch, or made anew at the same path. Nothing
-is logged: the new session's own @state init --resume@ takes the run over.
+used as it stands, on whatever branch, or made anew at the same path. A run
+chief closed is reopened first, unless another live run is at its worktree by
+now. Nothing else is logged: the new session's own @state init --resume@ takes
+the run over.
 -}
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
@@ -5545,6 +5547,12 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 mainCheckout
                 worktree
                 (((.branch) <$> state.drafted) <|> ((.branch) <$> launched))
+    -- After every refusal above, as it opens the run and its questions again. A launch
+    -- that fails after it leaves a run that merely goes on, which a revive again takes.
+    case revival.from of
+        ChiefStart.FromActive -> pure ()
+        ChiefStart.FromClosed ->
+            void (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
     session <- newSession
     pure
         ( startText
@@ -5559,6 +5567,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         )
   where
     asking = "chief start revive --help"
+    what = "run " <> runIdText asked.run
     allowed ::
         (Error Failure :> es', Log :> es') =>
         Either ChiefStart.ReviveRefusal a -> Eff es' a

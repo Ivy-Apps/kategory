@@ -70,7 +70,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
         it "refuses a run that goes on, and one stopped short of its end" $
             map (refusedTarget . inLead . engineer "e1") [[bind], [bind, stopped]]
                 `shouldBe` [ Just (GoesOn (runId "e1") EngineerFlow)
-                           , Just (StoppedShort (runId "e1") (Stop Blocked "enough"))
+                           , Just (StoppedShort (runId "e1") (Stop (Gave Blocked) "enough"))
                            ]
 
         it "refuses a run whose log names no session" $
@@ -230,7 +230,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             "has a stopped run reopened before it forwards, and a finished one ended by hand"
             $ map
                 (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
-                [RunStopped (Stop Blocked "enough"), RunFinished]
+                [RunStopped (Stop (Gave Blocked) "enough"), RunFinished]
                 `shouldBe` [ "state init --resume r7f2 --reopen \"<why>\"  # in session a, then"
                                 :| [ "state forward r7f2:2  # in session a, then"
                                    , answered
