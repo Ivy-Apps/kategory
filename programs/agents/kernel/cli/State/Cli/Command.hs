@@ -551,7 +551,7 @@ data WakeStep = Arm | Poll | Check
 
 {- | @state chief@: which run this session leads as chief, read only; an
 agent it launched, logged to that run; an agent's session to start; the wait
-for a snapshot other than the one it has seen; the merge of a PR the snapshot
+for a line of the snapshot it has not seen; the merge of a PR the snapshot
 shows as approved; an issue to
 close on GitHub; or a run whose session may end, or which one did and how.
 -}
@@ -2072,7 +2072,7 @@ commandInfo steps scope argv =
                     <$> optional (textArgument "<digest>")
                 )
                 ( Optparse.progDesc
-                    "Wait until what waits on the user or on chief is not the snapshot of this digest, then print it; with no digest, print it now"
+                    "Wait for a new line of what waits on the user or on chief, one this digest does not hold, and print the new ones alone; with no digest, print every line now"
                     <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
                 )
             )
@@ -2109,7 +2109,7 @@ commandInfo steps scope argv =
     seenDigest raw =
         parsedOr
             ("digest " <> raw)
-            "a digest is the 16 hex digits of a snapshot's last line"
+            "a digest is the last cell of a `snapshot` line: 8 hex digits per line seen, or `none`"
             (Snapshot.parseDigest raw)
     chiefCloseIssue =
         sub
@@ -2328,7 +2328,9 @@ commandInfo steps scope argv =
         ]
             <> map ("- " <>) Snapshot.help
             <> [ "An absent value is \\N."
-               , "With no change it ends with `watch: time`, exit 0, after 110 minutes: watch again with the same digest."
+               , "A line that leaves ends no watch. One that comes back is new again."
+               , "With no new line it ends with `watch: time`, exit 0, after 110 minutes."
+               , "Watch again with the digest this one printed last. A watch that died printed none: start with no digest."
                , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                ]
     -- A bullet's lines after its first hang under its text.
