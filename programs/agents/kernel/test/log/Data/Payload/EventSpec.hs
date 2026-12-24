@@ -418,6 +418,9 @@ spec = describe "Data.Payload.Event" $ do
                 cover 5 "chief, on an instruction" $ case decider of
                     ByProof Proof {foundIn = InstructedLine _} -> True
                     _ -> False
+                cover 5 "chief, on a permission, of a plan" $ case decider of
+                    ByProof Proof {foundIn = PermittedPlan _ _} -> True
+                    _ -> False
                 cover 5 "chief, on a repo file" $ case decider of
                     ByProof Proof {foundIn = RepoFile {}} -> True
                     _ -> False
@@ -2059,6 +2062,11 @@ eventGoldens =
                         (Review.line 12)
                     )
                 )
+           , Answered
+                qid
+                (Chose "v1")
+                TheUser
+                (provenBy "small plans" (PermittedPlan 3 (sha256Of "abc")))
            ]
     , QuestionParked qid (oneLine "waits on the user") :| []
     , Spawning t1 :| []

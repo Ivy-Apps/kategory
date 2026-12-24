@@ -1,6 +1,7 @@
 {- | Whether chief may answer an agent's question alone, on proof: a quote of
 the user's own words or of a file on main, and a blind second opinion that
-agrees. Pure: the caller reads the evidence and words the refusal.
+agrees. The confirm of an engineer's own plan takes only a quote of a permission
+of the user's. Pure: the caller reads the evidence and words the refusal.
 
 This checks chief's mistakes. It is no two-person control: chief spawns the
 opinion and could type its hand-back.
@@ -16,12 +17,15 @@ module State.Protocol.ProvenAnswer (
     -- * The judgment
     Evidence (..),
     Searched (..),
+    PlanUnread (..),
+    planPath,
     Proven (..),
     Refusal (..),
     NotOpen (..),
     prove,
 ) where
 
+import Data.Bifunctor (first)
 import Data.Foldable (find, for_, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -31,6 +35,17 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import State.Artifact (
+    AbsPath,
+    Artifact (File),
+    FileArtifact (..),
+    FileRef (..),
+    Sha256,
+ )
+import State.Artifact qualified as Artifact (FileKind (Plan))
+import State.Category.Step (stepName)
+import State.FlowName (LedFlow (Engineer))
+import State.List (lastMaybe)
 import State.Protocol.Caller (OwnRun (..), ownRun)
 import State.Protocol.Handback (lineOneWord, tokenPayload)
 import State.Protocol.Lineage (Lineage (..), everyRun, keptLines, unread)
@@ -42,25 +57,37 @@ import State.Run.Ask (Kind (..), QId, Question (..), oneLineText, qidText)
 import State.Run.Event (
     AgentLaunch (..),
     AgentRole (..),
+    Asker (Itself),
     Asking (..),
     Envelope (..),
     Event (RetaggedSecurity),
     Instruction (..),
+    InstructionKind (PermissionInstruction),
     Proof (..),
     ProofSource (..),
     Repo,
+    RunFlow (Leads),
     RunId,
     Sha,
     SpanEnding (..),
     SpanStart (..),
+    Start (..),
     TokenWord (ReadyWord),
+    artifactsOf,
     endsOf,
     launches,
     spansOf,
     verbatimText,
  )
-import State.Run.Fold (Pending (..), RunState (..), Waits (..), pendingAt)
+import State.Run.Fold (
+    Pending (..),
+    RunState (..),
+    Waits (..),
+    askedAt,
+    pendingAt,
+ )
 import State.Step.Artifact (NonBlank, nonBlankText, parseNonBlank)
+import State.Step.Plan qualified as Plan (Sing (Confirm))
 
 -- | The proof as chief types it: a quote, and where it says the quote stands.
 data Claim = Claim {quote :: Quote, from :: ClaimedSource}
@@ -92,6 +119,8 @@ data Evidence unread = Evidence
     started or bound, oldest first, as 'ownRun' takes them.
     -}
     , searched :: Searched
+    , plan :: Either PlanUnread Sha256
+    -- ^ The digest of the file at the root's 'planPath', as it is now.
     }
 
 -- | Where to look for the quote.
@@ -99,6 +128,14 @@ data Searched
     = InstructedLines
     | -- | The file as the repo holds it at this commit of origin's main.
       FileLines Repo Sha Path FileAt
+    | -- | A file not read yet, which holds no quote so far.
+      FileUnread
+    deriving stock (Eq, Show)
+
+data PlanUnread
+    = -- | The root logged no plan file.
+      NotRegistered
+    | Unreadable AbsPath
     deriving stock (Eq, Show)
 
 -- | The proof, and the whole line its quote stands on.
@@ -120,6 +157,11 @@ data Refusal
     | -- | An opinion does not agree: its line 1, as received.
       NotAgreed Text
     | QuoteNotFound
+    | -- | No line of a permission in force holds the quote a plan's confirm needs.
+      NoPermission
+    | -- | A plan's confirm rests on a permission, never on a file.
+      FileForPlan
+    | PlanNotRead PlanUnread
     deriving stock (Eq, Show)
 
 -- | Why a question waits for no answer.
@@ -136,15 +178,64 @@ prove :: Evidence unread -> QId -> Picked -> Quote -> Either Refusal Proven
 prove evidence qid picked quote = do
     launchedByChief evidence.chief evidence.root evidence.startedThere
     for_ (NonEmpty.nonEmpty (unread evidence.root)) (Left . BelowUnread)
-    question <- openQuestion evidence.root.state qid
-    for_ (usersKind evidence.root qid) (Left . uncurry UsersKind)
-    opinion <- agreedOpinion evidence.chief question picked
-    (foundIn, line) <-
+    asking <- openQuestion evidence.root.state qid
+    let opined = agreedOpinion evidence.chief asking.question picked
+        proven foundIn line opinion =
+            Proven (Proof evidence.chief.state.run foundIn quote opinion) line
+    if confirmsPlan evidence.root.state asking
+        then do
+            (n, line) <- permissionLine instructions evidence.searched quote
+            opinion <- opined
+            plan <- first PlanNotRead evidence.plan
+            pure (proven (PermittedPlan n plan) line opinion)
+        else do
+            for_ (usersKind evidence.root qid) (Left . uncurry UsersKind)
+            opinion <- opined
+            (foundIn, line) <-
+                maybe
+                    (Left QuoteNotFound)
+                    Right
+                    (findQuote quote (linesOf instructions evidence.searched))
+            pure (proven foundIn line opinion)
+  where
+    instructions = evidence.chief.state.instructions
+
+-- | Where the root's plan is, by the plan file it logged last.
+planPath :: Lineage -> Maybe AbsPath
+planPath root =
+    lastMaybe
+        [ file.ref.path
+        | (_, File file) <- artifactsOf (keptLines root)
+        , Artifact.Plan <- [file.kind]
+        ]
+
+{- | Whether this is an engineer's own confirm of the plan it presents now: it
+stands at its confirm, and asked there since it last moved. A raise to Security
+makes the question another kind.
+-}
+confirmsPlan :: RunState -> Asking -> Bool
+confirmsPlan state asking =
+    state.start.flow == Leads Engineer
+        && asking.from == Itself
+        && asking.question.kind == Confirm
+        && askedAt state == stepName Plan.Confirm
+        && asking.question.qid `elem` map (.qid) state.askedHere
+
+{- | The first line of a permission in force that holds the quote. Only
+permissions are searched, so a goal or a rule in the same words hides none.
+-}
+permissionLine ::
+    Map Natural Instruction -> Searched -> Quote -> Either Refusal (Natural, Text)
+permissionLine instructions searched quote = case searched of
+    InstructedLines ->
         maybe
-            (Left QuoteNotFound)
+            (Left NoPermission)
             Right
-            (findQuote quote (linesOf evidence.chief.state.instructions evidence.searched))
-    pure (Proven (Proof evidence.chief.state.run foundIn quote opinion) line)
+            (findQuote quote (instructedLines (Map.filter permits instructions)))
+    FileLines {} -> Left FileForPlan
+    FileUnread -> Left FileForPlan
+  where
+    permits instruction = instruction.kind == PermissionInstruction
 
 {- | The root is the run a launched session started for itself. One it only
 bound, or a later one, is not chief's to answer.
@@ -163,13 +254,13 @@ launchedByChief chief root startedThere =
   where
     launched = map (.session) (launches (map (.event) (keptLines chief)))
 
-openQuestion :: RunState -> QId -> Either Refusal Question
+openQuestion :: RunState -> QId -> Either Refusal Asking
 openQuestion state qid = case pendingAt state qid of
     Nothing -> Left (NotWaiting Closed)
     Just pending -> case pending.waits of
         ForTriage -> Left (NotWaiting InTriage)
         ForLater _ -> Left (NotWaiting Parked)
-        ForAnswer -> Right pending.asking.question
+        ForAnswer -> Right pending.asking
 
 {- | The first run of the lineage that holds the question as a kind only the
 user answers. The kind it was asked as and a raise to Security both count,
@@ -187,7 +278,7 @@ usersKind root qid =
         , not (provable kind)
         ]
 
--- | Whether proof may answer a question of this kind.
+-- | Whether proof may answer a question of this kind, but for the confirm 'confirmsPlan' names.
 provable :: Kind -> Bool
 provable = \case
     Pick -> True
@@ -261,20 +352,25 @@ named qid text =
 -- | The lines a quote may stand on, each with the source it proves.
 linesOf :: Map Natural Instruction -> Searched -> [(ProofSource, Text)]
 linesOf instructions = \case
-    InstructedLines ->
-        [ (InstructedLine n, text)
-        | (n, instruction) <- Map.toList instructions
-        , text <- Text.lines (verbatimText instruction.text)
-        ]
+    InstructedLines -> map (first InstructedLine) (instructedLines instructions)
     FileLines repo sha path file ->
         [ (RepoFile repo sha path line, text)
         | (line, text) <- zip (mapMaybe lineFrom [1 ..]) (textOf file)
         ]
+    FileUnread -> []
   where
     textOf = \case
         Absent -> []
         Present texts -> texts
 
--- | The first line that holds the quote.
-findQuote :: Quote -> [(ProofSource, Text)] -> Maybe (ProofSource, Text)
+-- | Every line of these instructions, oldest first, with its instruction's seq.
+instructedLines :: Map Natural Instruction -> [(Natural, Text)]
+instructedLines instructions =
+    [ (n, text)
+    | (n, instruction) <- Map.toList instructions
+    , text <- Text.lines (verbatimText instruction.text)
+    ]
+
+-- | The first line that holds the quote, with where it stands.
+findQuote :: Quote -> [(a, Text)] -> Maybe (a, Text)
 findQuote quote = find ((quote `quotes`) . snd)

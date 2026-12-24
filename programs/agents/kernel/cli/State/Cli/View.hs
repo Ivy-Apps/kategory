@@ -410,7 +410,8 @@ answerLine answered =
 -- | Where a proof's quote stands: the line of chief's run, or the repo's file at its commit.
 proofSourceText :: Proof -> Text
 proofSourceText proof = case proof.foundIn of
-    InstructedLine n -> "instructed " <> numberedText proof.chief n
+    InstructedLine n -> instructed n
+    PermittedPlan n _ -> instructed n
     RepoFile repo sha path at ->
         repoText repo
             <> "@"
@@ -419,6 +420,8 @@ proofSourceText proof = case proof.foundIn of
             <> pathText path
             <> ":"
             <> lineText at
+  where
+    instructed n = "instructed " <> numberedText proof.chief n
 
 {- | The line under an answer that replaced another one of chief's own: work
 may stand on the old one. A question a child run asked had its answer handed

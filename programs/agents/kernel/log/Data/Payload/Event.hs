@@ -2560,20 +2560,29 @@ deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
                     <*> (by .: "opinion" >>= ijsonNatural)
         other -> unknownCase "decider" other
 
+{- | Where a quote stands. @plan_sha256@ is an optional key: only a plan's
+confirm has it, and an older kernel ignores it.
+-}
 proofSourceEncoding :: ProofSource -> Encoding
 proofSourceEncoding =
     pairs . \case
-        InstructedLine n -> tag "instructed" <> "seq" .= n
+        InstructedLine n -> instructed n
+        PermittedPlan n plan -> instructed n <> "plan_sha256" .= sha256Text plan
         RepoFile repo revision path at ->
             tag "repo_file"
                 <> "repo" .= repoText repo
                 <> "revision" .= Field.encode Field.sha revision
                 <> "path" .= Review.pathText path
                 <> "line" .= Review.lineNumber at
+  where
+    instructed n = tag "instructed" <> "seq" .= n
 
 proofSourceOf :: Value -> Parser ProofSource
 proofSourceOf = tagged "proof source" $ \obj -> \case
-    "instructed" -> InstructedLine <$> (obj .: "seq" >>= ijsonNatural)
+    "instructed" ->
+        maybe InstructedLine (flip PermittedPlan)
+            <$> (obj .:? "plan_sha256" >>= traverse (named "sha256" parseSha256))
+            <*> (obj .: "seq" >>= ijsonNatural)
     "repo_file" ->
         RepoFile
             <$> (obj .: "repo" >>= named "repo" parseRepo)

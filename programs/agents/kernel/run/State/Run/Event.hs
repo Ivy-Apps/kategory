@@ -153,7 +153,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime, diffUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Numeric.Natural (Natural)
-import State.Artifact (AbsPath, Artifact, Uri)
+import State.Artifact (AbsPath, Artifact, Sha256, Uri)
 import State.Category.Effect (Waiting (..))
 import State.Category.Flow (ScopePath, qualifyEvent)
 import State.Category.Fuel (Area)
@@ -970,6 +970,10 @@ data Proof = Proof
 data ProofSource
     = -- | The 'Instructed' line at this seq of chief's run.
       InstructedLine Natural
+    | {- | The permission line at this seq of chief's run, for a plan's confirm,
+      with the digest of the plan file as it was when the answer was recorded.
+      -}
+      PermittedPlan Natural Sha256
     | -- | A line of a file, as the repo holds it at this commit.
       RepoFile Repo Sha Review.Path Review.Line
     deriving stock (Eq, Show)
