@@ -49,7 +49,7 @@ spec = stateSpec $ \bin hookBin ->
             (opened.code, opened.err) `shouldBe` (1, [])
             map (Text.splitOn "\t") opened.out `shouldSatisfy` \case
                 [ ["agent", led, "engineer", "o/r", "finished", "idle", "s2", "\\N"]
-                    , ["pr", url, "ready", "passing", holder, "PR 1"]
+                    , ["pr", url, "ready", "running", holder, "PR 1"]
                     , ["error", "o/gone", _]
                     , [fix]
                     ] -> led == holder && url == prUrl && "fix: " `Text.isPrefixOf` fix
@@ -118,8 +118,9 @@ watchedKinds bin repo =
 
 {- | The repo as chief's session @s1@ sees it: every session is idle, only
 @s1@ and @s2@ run, and @gh@ shows no repository @o/gone@. It
-shows the PR approved at the first commit, its head at the second. Merged at
-that head, @gh@ shows it so from then on.
+shows the PR approved at the first commit, its head at the second, with a check
+still running that GitHub does not require. Merged at that head, @gh@ shows it
+so from then on.
 -}
 approvedOnGitHub :: Repo -> Text -> Text -> IO Repo
 approvedOnGitHub repo approved head' = do
