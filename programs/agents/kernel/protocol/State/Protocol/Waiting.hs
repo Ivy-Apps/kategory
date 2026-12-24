@@ -34,6 +34,7 @@ module State.Protocol.Waiting (
     RelayedBy (..),
     Askable (..),
     askable,
+    unmoved,
     unreadRuns,
 
     -- * The report
