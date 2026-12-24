@@ -35,7 +35,6 @@ import State.Protocol.Lineage (
 import State.Protocol.Pull (Approver, PullState (..))
 import State.Protocol.Waiting (
     Lead (..),
-    OpenQuestion (..),
     Report (..),
     Root,
     Row (..),
@@ -43,6 +42,8 @@ import State.Protocol.Waiting (
     rootOf,
     timeless,
  )
+import State.Protocol.Waiting qualified as Asked (OpenQuestion (lead))
+import State.Protocol.Waiting qualified as Relayed (Relayed (lead))
 import State.Run.Event (SessionId, Start (..))
 import State.Run.Fold qualified as Fold
 import State.Step.Artifact (Repo, RunFlow (..), Sha, Url)
@@ -52,7 +53,7 @@ import State.Step.Artifact (Repo, RunFlow (..), Sha, Url)
 data Snapshot = Snapshot
     { approver :: Approver
     , waiting :: Report
-    -- ^ Its questions, runs over and unreadable count alone, with no transcript.
+    -- ^ Its questions, unmoved answers, runs over and unreadable count alone, with no transcript.
     , pulls :: [PullRow]
     , redMains :: [Repo]
     , notFound :: Natural
@@ -112,7 +113,9 @@ trimmed :: Report -> Report
 trimmed full = full {rows = mapMaybe trim full.rows}
   where
     trim = \case
-        QuestionRow open -> Just (QuestionRow open {lead = pathless <$> open.lead})
+        QuestionRow open -> Just (QuestionRow open {Asked.lead = pathless <$> open.lead})
+        UnmovedRow relayed ->
+            Just (UnmovedRow relayed {Relayed.lead = pathless <$> relayed.lead})
         PrRow {} -> Nothing
         OverRow root lead ending since ->
             Just (OverRow root (pathless <$> lead) ending since)

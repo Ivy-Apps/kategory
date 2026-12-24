@@ -115,6 +115,7 @@ import State.Run.Codec (flowText)
 import State.Run.Event
 import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
+    answeredHere,
     fuelSet,
     genOutcomeNamed,
     line,
@@ -277,7 +278,7 @@ userConfirms :: Natural -> StateName -> [Event]
 userConfirms n at =
     [ Asked (Asking question at Itself) mempty
     , Forwarded question.qid TheUser
-    , Answered question.qid (Chose "yes") TheUser
+    , answeredHere question.qid (Chose "yes") TheUser
     ]
   where
     question = Question (QId run n) Confirm (oneLine (stateNameText at <> ": confirmed?"))

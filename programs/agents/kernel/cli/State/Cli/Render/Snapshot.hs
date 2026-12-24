@@ -91,7 +91,7 @@ pullColumns =
 -- | Each kind of line: its columns in order, and what it says.
 help :: [Text]
 help =
-    [ "question, parked, finished, stopped, unreadable: as `state report waiting` prints them, with no transcript."
+    [ "question, parked, unmoved, finished, stopped, unreadable: as `state report waiting` prints them, with no transcript."
     , described
         [ mergedKind
         , conflictingKind

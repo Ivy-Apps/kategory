@@ -186,6 +186,19 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             ended `shouldBe` (ExitSuccess, 75)
 
+        it "prints an answer not taken up yet, and not again as time passes" $ \world -> do
+            _ <- chiefOf world
+            (_, qid) <- inOtherRun world (askedHere world)
+            asked <- digestNow world
+            _ <- succeeded =<< state world ["answer", qid <> " 3", "--said", "3"]
+
+            answered <- state world ["chief", "watch", asked]
+            seen <- digestNow world
+            (later', took) <- timed world (state world ["chief", "watch", seen])
+
+            kinds answered.out `shouldBe` ["approver", "unmoved", "snapshot"]
+            (later'.out, took) `shouldBe` (["watch: time"], 6600)
+
         it
             "prints nothing for a change that is gone 15 s later, and ends after 110 minutes"
             $ \world -> do

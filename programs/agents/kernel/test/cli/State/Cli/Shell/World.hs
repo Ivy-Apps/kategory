@@ -15,7 +15,11 @@ module State.Cli.Shell.World (
     ranProgram,
     hook,
     succeeded,
+    sectionOf,
     askedQId,
+    askedToUser,
+    askedHere,
+    codeFor,
     askedWithAdvice,
     fixesOf,
     fixLines,
@@ -71,6 +75,7 @@ module State.Cli.Shell.World (
     loggedIn,
     runOf,
     storeDown,
+    storeDownFor,
     loggedEvents,
     loggedEventsIn,
     reviewSources,
@@ -101,6 +106,13 @@ module State.Cli.Shell.World (
     boundRun,
     takenOverBy,
     takenOver,
+    threeLevels,
+    directLevels,
+    climbed,
+    midNotes,
+    grandNotes,
+    midWorktree,
+    grandWorktree,
     takenOverFirst,
     sessionExported,
     exported,
@@ -286,6 +298,7 @@ import State.Run.Event (
     DraftPr (..),
     Envelope (..),
     Event (..),
+    FlowName (TenXFlow),
     Harness (..),
     RunId,
     SessionId (..),
@@ -298,6 +311,7 @@ import State.Run.Event (
     Url (..),
     runIdText,
  )
+import State.Run.Event qualified as Task (Task (flow))
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
@@ -529,6 +543,14 @@ worktreeOf w =
 headOf :: Int -> Sha
 headOf n = Sha (Text.justifyRight 40 '0' (Text.pack (show n)))
 
+-- | The section of the output titled so, and its indented lines.
+sectionOf :: Text -> [Text] -> [Text]
+sectionOf title = takeSection . dropWhile (/= title)
+  where
+    takeSection = \case
+        heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
+        [] -> []
+
 -- | The output of a call that must succeed.
 succeeded :: Ran -> IO [Text]
 succeeded ran
@@ -541,6 +563,22 @@ succeeded ran
 -- | @state ask@ with these words, which must succeed: the qid it prints.
 askedQId :: IORef World -> [Text] -> IO Text
 askedQId world = fmap fst . askedWithAdvice world
+
+-- | The id of a Design question this run asks the user.
+askedToUser :: IORef World -> IO Text
+askedToUser world = askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
+
+-- | A question asked in the run 'inOtherRun' starts: the run's id and the question's.
+askedHere :: IORef World -> IO (Text, Text)
+askedHere world = do
+    qid <- askedToUser world
+    loggedIn world otherNotes >>= \case
+        first : _ -> pure (runIdText first.run, qid)
+        [] -> fail "no run logged"
+
+-- | The code of the question with this id, in a repo whose name starts with this letter.
+codeFor :: Text -> Text -> Text
+codeFor letter qid = letter <> Text.takeWhileEnd (/= ':') qid
 
 -- | 'askedQId', with the advice the ask prints after its qid.
 askedWithAdvice :: IORef World -> [Text] -> IO (Text, [Text])
@@ -1307,6 +1345,14 @@ runIn w dir =
 storeDown :: IORef World -> IO ()
 storeDown world = modifyIORef' world (\w -> w {runs = withAccess ReadOnly w.runs})
 
+-- | The run store takes no write to the run started in these notes; every other write lands.
+storeDownFor :: IORef World -> FilePath -> IO ()
+storeDownFor world dir = modifyIORef' world $ \w ->
+    w
+        { runs =
+            maybe w.runs (\found -> withAccess (ReadOnlyFor found) w.runs) (runIn w dir)
+        }
+
 -- | A file's bytes as written, if it exists.
 fileBytes :: IORef World -> FilePath -> IO (Maybe ByteString)
 fileBytes world path = Map.lookup path . (.disk.files) <$> readIORef world
@@ -1375,6 +1421,56 @@ takenOverBy world session agent run' = do
     void $
         succeeded
             =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
+
+{- | A top 10x at its fan-out over a 10x task, that task's 10x child at its
+own fan-out, and an engineer grandchild under it, each in its own worktree;
+later calls run in the grandchild's. The three runs' ids, top first.
+-}
+threeLevels :: IORef World -> IO (Text, Text, Text)
+threeLevels world = do
+    top <- tenXAtFanOutOf world [(plainTask "t1" []) {Task.flow = TenXFlow}]
+    atWorktree world midWorktree
+    mid <-
+        startedIn world ["--notes", Text.pack midNotes, "--parent", top, "--task", "t1"]
+    mapM_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+    atWorktree world grandWorktree
+    grand <-
+        startedIn
+            world
+            ["--notes", Text.pack grandNotes, "--parent", mid, "--task", "t1"]
+    pure (top, mid, grand)
+
+{- | A 10x run at no fan-out, an engineer its direct child, and an engineer
+that one's direct child, each in its own worktree; later calls run in the
+grandchild's. Their ids, top first.
+-}
+directLevels :: IORef World -> IO (Text, Text, Text)
+directLevels world = do
+    top <- startedIn world ["--flow", "10x"]
+    atWorktree world midWorktree
+    mid <- startedIn world ["--notes", Text.pack midNotes, "--parent", top]
+    atWorktree world grandWorktree
+    grand <- startedIn world ["--notes", Text.pack grandNotes, "--parent", mid]
+    pure (top, mid, grand)
+
+{- | The grandchild asks a Design question, the middle run forwards it, and
+the top forwards it to the user; later calls run in the top's worktree.
+Its qid.
+-}
+climbed :: IORef World -> IO Text
+climbed world = do
+    qid <- askedQId world ["--kind", "Design", "which", "store?"]
+    atWorktree world midWorktree
+    _ <- succeeded =<< state world ["forward", qid]
+    atWorktree world "/work"
+    _ <- succeeded =<< state world ["forward", qid]
+    pure qid
+
+midNotes, grandNotes, midWorktree, grandWorktree :: FilePath
+midNotes = "/mid"
+grandNotes = "/grand"
+midWorktree = "/mid-work"
+grandWorktree = "/grand-work"
 
 {- | Session @s2@ takes the run over as the program reads the clock: after its
 unlocked read of the run, before its lock.

@@ -901,7 +901,7 @@ recordables =
                         Right
                         (parseVerbatim (Text.unwords words'))
                 replaces <- traverse seqOf (option "replaces" a)
-                Right (Plain (Instructed (Instruction kind text) replaces))
+                Right (Plain (Instructed (Instruction kind text Nothing) replaces))
             _ -> Left "the instruction's kind, then the user's words"
     , atRoot
         $ Recordable

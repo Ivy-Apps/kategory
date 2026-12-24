@@ -15,6 +15,7 @@ import State.Protocol.LineageGen (
     later,
     leadSession,
     led,
+    note,
     one,
     ready,
     rootOf,
@@ -34,12 +35,28 @@ import State.Protocol.Snapshot
 import State.Protocol.Waiting (
     Ending (..),
     Lead (..),
+    Relayed (..),
+    RelayedBy (..),
     Report (..),
     Root (..),
     Row (..),
  )
+import State.Run.Ask (
+    Above (TheUser),
+    Kind (Pick),
+    QId (..),
+    Question (..),
+    Reply (Chose),
+ )
+import State.Run.Event (
+    Asker (Itself),
+    Asking (..),
+    Decider (UserSaid),
+    Event (Answered, Asked, Forwarded),
+    StateName (..),
+ )
 import State.Run.Event qualified as Event (Start (..))
-import State.Run.EventGen (runId, start)
+import State.Run.EventGen (oneLine, runId, start, verbatim)
 import State.Step.Artifact (Repo (..), RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -108,6 +125,18 @@ spec = describe "State.Protocol.Snapshot" $ do
                     , older = 0
                     , unreadable = 1
                     }
+
+        it "keeps an unmoved answer until its agent works, less its transcript" $
+            map
+                ( (.rows)
+                    . (.waiting)
+                    . mergedAt (at 0) (at 0)
+                    . pure
+                    . owner
+                    . (relayedAnswer <>)
+                )
+                [[], [sessionEnd], [note]]
+                `shouldBe` [[unmovedAnswer], [unmovedAnswer], []]
 
     describe "a merged PR" $ do
         it "shows from the chief's start on, not when merged before it" $
@@ -209,6 +238,22 @@ spec = describe "State.Protocol.Snapshot" $ do
     approver = NoApprover NotNamed
     approved = Approved (Approval approvedSha (at 10)) []
     owner = led (runId "r1") start . map (leadSession,)
+    question = Question (QId (runId "r1") 2) Pick (oneLine "Which?")
+    relayedAnswer =
+        [ Asked (Asking question (StateName "context") Itself) mempty
+        , Forwarded question.qid TheUser
+        , Answered question.qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
+        ]
+    unmovedAnswer =
+        UnmovedRow
+            ( Relayed
+                (Root (runId "r1") EngineerFlow Nothing)
+                (Just (Lead leadSession Nothing))
+                question
+                ByTheUser
+                4
+                (at 4)
+            )
     seen found =
         snapshot
             (at 0)
