@@ -565,7 +565,6 @@ library run-testlib
     State.Review.ReportSpec
     State.Review.SeedSpec
     State.Run.AskSpec
-    State.Run.ChiefEventSpec
     State.Run.CodecSpec
     State.Run.EpicSpec
     State.Run.EventSpec

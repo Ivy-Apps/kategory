@@ -25,6 +25,7 @@ module State.Protocol.Waiting (
     OpenQuestion (..),
     Due (..),
     openQuestions,
+    openedAt,
     questionCode,
     named,
 
@@ -83,11 +84,14 @@ import State.Protocol.Lineage (
     acts,
     endedFor,
     everyRun,
+    goingSince,
     heldAcross,
     keptLines,
+    ledSince,
     movedSince,
     runsGoingOn,
     unread,
+    voids,
  )
 import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (
@@ -99,14 +103,28 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Event (
+    About (..),
     Asking (..),
     Decider (..),
     Envelope (..),
-    Event (Asked, Chief, Observed, Overridden, SessionStarted, Took),
+    Event (
+        Answered,
+        Asked,
+        Chief,
+        Forwarded,
+        Instructed,
+        Observed,
+        Overridden,
+        SessionStarted,
+        TaskMoved,
+        Took
+    ),
+    Instruction (..),
     Said (Awaits),
     Session (..),
     SessionId,
     Start (..),
+    TaskState (Parked),
     Verbatim,
     Waiting (Merge),
     parseVerbatim,
@@ -228,7 +246,7 @@ data OpenQuestion = OpenQuestion
     , question :: Question
     , due :: Due
     , line :: Natural
-    -- ^ The seq of the ask in the root's log.
+    -- ^ The seq of the line in the root's log that opened it last ('openedAt').
     , askedAt :: UTCTime
     -- ^ When the root logged it.
     }
@@ -252,7 +270,7 @@ openQuestions lineage
             (leadOf lineage.logged)
             pending.asking.question
             due
-            line.seq
+            (openedAt lineage asking.question.qid)
             line.ts
         | line <- keptLines lineage
         , Asked asking _ <- [line.event]
@@ -260,6 +278,28 @@ openQuestions lineage
         , Just due <- [dueOf pending.waits]
         ]
     | otherwise = []
+
+{- | The seq of the line since which this question is open, or was when it was
+answered: its forward, or what took its end back since. The void of any park
+counts, as the log does not tell whose question it closed.
+-}
+openedAt :: Lineage -> QId -> Natural
+openedAt lineage qid =
+    maximum
+        ( goingSince logged
+            : [ line.seq
+              | line <- keptLines lineage
+              , Forwarded asked _ <- [line.event]
+              , asked == qid
+              ]
+                <> [void.seq | (void, undone) <- voids logged, mayClose undone.event]
+        )
+  where
+    logged = toList lineage.logged
+    mayClose = \case
+        Answered asked _ _ _ -> asked == qid
+        TaskMoved _ (Parked _ _) -> True
+        _ -> False
 
 dueOf :: Waits -> Maybe Due
 dueOf = \case
@@ -277,6 +317,8 @@ data Relayed = Relayed
     , line :: Natural
     -- ^ The seq of the decision in the root's log.
     , decidedAt :: UTCTime
+    , unusedSince :: Natural
+    -- ^ The seq of the line since which this decision, this session and this run stand.
     }
     deriving stock (Eq, Show)
 
@@ -299,6 +341,7 @@ relayedAnswers lineage
             asking.question
             newest.line
             at
+            (standsSince newest)
         | newest <-
             sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
         , isNothing (pendingAt lineage.state newest.qid)
@@ -308,7 +351,26 @@ relayedAnswers lineage
         ]
     | otherwise = []
   where
-    times = Map.fromList [(line.seq, line.ts) | line <- toList lineage.logged]
+    logged = toList lineage.logged
+    times = Map.fromList [(line.seq, line.ts) | line <- logged]
+    -- An older decision stands again once a newer one is voided or retired.
+    standsSince newest =
+        maximum
+            ( [newest.line, goingSince logged]
+                <> toList (ledSince logged)
+                <> [void.seq | (void, undone) <- voids logged, decides newest.qid undone.event]
+                <> [ line.seq
+                   | line <- logged
+                   , Instructed _ (Just old) <- [line.event]
+                   , retired <- logged
+                   , retired.seq == old
+                   , decides newest.qid retired.event
+                   ]
+            )
+    decides qid = \case
+        Answered asked _ _ _ -> asked == qid
+        Instructed words' _ -> any ((== qid) . (.question)) words'.about
+        _ -> False
 
 -- | The relayed answers whose agent did nothing in the run since.
 unmoved :: Lineage -> [Relayed]

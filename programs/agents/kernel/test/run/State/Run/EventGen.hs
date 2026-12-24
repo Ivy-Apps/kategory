@@ -539,7 +539,11 @@ genItemKeys :: Gen (NonEmpty Chief.ItemKey)
 genItemKeys = Gen.nonEmpty (Range.linear 1 3) genItemKey
 
 genShown :: Gen Chief.Shown
-genShown = Chief.Shown <$> genItemKey <*> Gen.maybe genRunId
+genShown =
+    Chief.Shown
+        <$> genItemKey
+        <*> Gen.list (Range.linear 1 3) genText
+        <*> Gen.maybe genRunId
 
 genItemKey :: Gen Chief.ItemKey
 genItemKey = Chief.ItemKey <$> genDigest

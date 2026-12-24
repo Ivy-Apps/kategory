@@ -17,6 +17,10 @@ module State.Protocol.Lineage (
     lastMove,
     lastMoved,
     movedSince,
+    voids,
+    goingSince,
+    overSince,
+    ledSince,
     acts,
     AtWork (..),
     atWork,
@@ -82,6 +86,7 @@ import State.Run.Observation (
     SessionEndReason (..),
  )
 import State.Run.Trigger (Trigger (..))
+import State.Run.Trigger qualified as Trigger (StartSource (Resumed))
 import State.Run.Wake (sinceArmed)
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
@@ -274,6 +279,61 @@ lastMove logged =
         Stops _ -> True
         Logs -> False
         Reopens -> False
+
+-- | Each void of the log, and the line it takes back.
+voids :: [Envelope] -> [(Envelope, Envelope)]
+voids logged =
+    [ (void, named)
+    | void <- logged
+    , Voided n _ <- [void.event]
+    , named <- logged
+    , named.seq == n
+    ]
+
+{- | The seq of the line since which the run goes on: its start, a reopen, or the
+void of the line that ended it.
+
+The log alone does not tell a step out of the flow from another, so the void of
+a last step counts too: an item shown once more costs less than one never shown.
+-}
+goingSince :: [Envelope] -> Natural
+goingSince logged =
+    maximum
+        ( 0
+            : [line.seq | line <- logged, Reopened _ <- [line.event]]
+                <> [ void.seq
+                   | (void, named) <- voids logged
+                   , mayEnd named.event
+                   , Just before <- [nonEmpty (takeWhile ((< void.seq) . (.seq)) logged)]
+                   , (lastMove before).seq == named.seq
+                   ]
+        )
+  where
+    mayEnd = \case
+        Stopped _ -> True
+        Took _ _ -> True
+        _ -> False
+
+-- | The seq of the line since which a run over is so: the one that ended it, or the void of its reopen.
+overSince :: NonEmpty Envelope -> Natural
+overSince logged =
+    maximum
+        ( (lastMove logged).seq
+            : [void.seq | (void, named) <- voids (toList logged), Reopened _ <- [named.event]]
+        )
+
+{- | The seq of the line since which its lead leads the run: the newest bind,
+handover, or resume of a session. None for a run nobody bound.
+-}
+ledSince :: [Envelope] -> Maybe Natural
+ledSince logged = maximum <$> nonEmpty [line.seq | line <- logged, begins line.event]
+  where
+    begins = \case
+        HandedOver _ -> True
+        SessionStarted session -> case session.trigger of
+            ByInit _ -> True
+            ByHarness source -> source == Trigger.Resumed
+        _ -> False
 
 -- | A PR's address, whatever the case of its URL: every 'HeldPr' has one.
 type PrKey = (RepoKey, Natural)

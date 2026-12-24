@@ -1,6 +1,6 @@
 {- | What chief's own run logs of its inbox: which items a wake printed, and
-how chief acted on them. An item is named by its key, so what an item is
-may change with no change to the log. When and by which session a line was
+how chief acted on them. An item is its key and the words that key hashes, so
+what an item is may change with no change to the log. When and by which session a line was
 written is its envelope's.
 
 The fold takes each as a no-op ("State.Run.Fold"): what is open is derived
@@ -39,10 +39,11 @@ chiefEventType = \case
     ItemsShown _ -> "items_shown"
     Acted _ _ -> "chief_acted"
 
-{- | A printed item, and the root run it is about: none for one about no agent, as
-a red main branch.
+{- | A printed item, the words its key hashes, which tell what it was, and the root
+run it is about: none for one about no agent, as a red main branch. The key is
+stored too, as an act names its items by it and SQL cannot hash.
 -}
-data Shown = Shown {item :: ItemKey, run :: Maybe RunId}
+data Shown = Shown {item :: ItemKey, about :: [Text], run :: Maybe RunId}
     deriving stock (Eq, Show)
 
 -- | An inbox item's identity: the digest of what makes it the same item.
