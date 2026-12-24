@@ -228,7 +228,7 @@ import State.Run.Id (digestOf)
 import State.Run.Observation (
     ErrorKind,
     Observation (HandbackRefused),
-    SessionEndReason (EndedByChiefsClose),
+    SessionEndReason (..),
     WatchdogWait,
     errorKindText,
     observationLine,
@@ -608,10 +608,13 @@ parseHookEvent input = either (Left . Text.pack) Right $ do
             (fail ("no absolute normalised " <> key <> " " <> raw))
             pure
             (absPath raw)
-    byHarness reason
-        | reason == EndedByChiefsClose =
-            fail "no harness ends a session by chief's close"
-        | otherwise = pure reason
+    byHarness reason = case reason of
+        EndedByClear -> pure reason
+        EndedByResume -> pure reason
+        EndedByLogout -> pure reason
+        EndedByExit -> pure reason
+        EndedOtherwise -> pure reason
+        EndedByChiefsClose -> fail "no harness ends a session by chief's close"
     named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
     named what name raw =
         maybe
