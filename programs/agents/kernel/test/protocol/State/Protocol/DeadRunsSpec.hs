@@ -31,7 +31,7 @@ import State.Protocol.LiveSessions (
  )
 import State.Run.Event (
     Envelope (..),
-    Event (SessionStarted, Stopped),
+    Event (SessionStarted, Stopped, WorktreeMoved),
     Harness (..),
     Session (Session),
     SessionId (..),
@@ -90,7 +90,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
             `shouldBe` ((False, False) <$ outside)
 
     it
-        "takes a run for changed once it is resumed or worked in, not once its session ended"
+        "takes a run for changed once it is resumed, revived or worked in, not once its session ended"
         $ [ asJudged judged (rootOf (logging session event (Read judged.named))).logged
           | judged <- (sweep [quietDay] (membersOf [quietDay])).closable
           , (session, event) <-
@@ -98,9 +98,10 @@ spec = describe "State.Protocol.DeadRuns" $ do
                 , (judged.session, bindAt (Just inside))
                 , (SessionId "other", bindAt (Just inside))
                 , (judged.session, note)
+                , (SessionId "chief", WorktreeMoved (absolutePath "/w") Nothing)
                 ]
           ]
-            `shouldBe` [True, False, False, False]
+            `shouldBe` [True, False, False, False, False]
 
     it "names each run at most once, and exactly those with no reason to stay"
         . hedgehog

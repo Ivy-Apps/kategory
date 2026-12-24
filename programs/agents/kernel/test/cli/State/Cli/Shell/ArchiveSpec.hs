@@ -661,6 +661,13 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             alive `shouldBe` ["no run to close, 0 dead for less than 24 h"]
             loggedIn world agentNotes >>= (`shouldBe` before')
 
+        it "leaves a quiet run chief revived, before its new session binds it" $ \world -> do
+            agent <- agentOf world []
+            quietFor 25 world
+            _ <- succeeded =<< state world ["chief", "start", "revive", agent]
+            swept <- succeeded =<< state world sweep
+            swept `shouldBe` ["no run to close, 1 dead for less than 24 h"]
+
         it "closes nothing when a session cannot be judged, or a run is named beside it" $ \world -> do
             agent <- agentOf world []
             before' <- loggedIn world agentNotes
