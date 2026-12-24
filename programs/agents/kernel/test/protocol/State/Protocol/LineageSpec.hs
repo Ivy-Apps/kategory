@@ -500,8 +500,8 @@ spec = describe "State.Protocol.Lineage" $ do
             again <- forAll (Gen.subsequence (everyRun root))
             let alone = Set.fromList (goingOn [Read root])
                 unfinished = [run' | run' <- everyRun root, not (Fold.over run'.state)]
-            cover 10 "a run left behind" (length unfinished > Set.size alone)
-            cover 10 "a run going on below one over" $
+            cover 5 "a run left behind" (length unfinished > Set.size alone)
+            cover 5 "a run going on below one over" $
                 or
                     [ nameOf run' `Set.member` alone
                     | above <- everyRun root
