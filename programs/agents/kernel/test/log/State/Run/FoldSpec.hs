@@ -2374,16 +2374,18 @@ spec = describe "State.Run.Fold" $ do
             launches (map (.event) (fst (unvoided (toList logged))))
                 `shouldBe` map (launchIn . SessionId) ["s1", "s3"]
 
-    it "leaves a live run as it was on a line of chief's inbox, a refusal it warns of too"
+    it
+        "takes a line of chief's inbox at any point a run is live, and leaves the run as it was, a refusal it warns of too"
         . hedgehog
         $ do
+            (before, _) <- liveCut
             act <- forAll genAct
             items <- (:| []) <$> forAll genItemKey
             refused <- forAll Gen.bool
-            let refusals = [Refused (Note (RefusalCode "barred") "no" "do") | refused]
+            let logged = before <> [Refused (Note (RefusalCode "barred") "no" "do") | refused]
                 inbox = [Chief (Chief.ItemsShown items), Chief (Chief.Acted act items)]
-            plain <- evalEither (replay g (logOf (started :| refusals)))
-            after <- evalEither (replay g (logOf (started :| refusals <> inbox)))
+            plain <- evalEither (replay g (logOf (started :| logged)))
+            after <- evalEither (replay g (logOf (started :| logged <> inbox)))
             unseen after === unseen plain
 
     {- A stop then a reopen at any point a generated run is live: the

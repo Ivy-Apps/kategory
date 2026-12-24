@@ -1,0 +1,9 @@
+[
+{"act":"answered","items":["0123456789abcdef","00000000000000ff"]},
+{"act":"merged","items":["0123456789abcdef"]},
+{"act":"archived","items":["0123456789abcdef"]},
+{"act":"seen","items":["0123456789abcdef"]},
+{"act":"told","items":["0123456789abcdef"]},
+{"act":"revived","items":["0123456789abcdef"]},
+{"act":"taken","items":["0123456789abcdef"]}
+]
