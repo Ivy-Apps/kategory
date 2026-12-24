@@ -25,11 +25,12 @@ import State.Protocol.LineageGen (
  )
 import State.Run.Event (
     AgentLaunch (..),
+    Event (WorktreeMoved),
     SessionId (..),
     Verbatim,
     parseVerbatim,
  )
-import State.Run.EventGen (runId)
+import State.Run.EventGen (absolutePath, runId)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (EventRef (..))
 import State.Step.Artifact (
@@ -243,6 +244,17 @@ spec = describe "State.Protocol.ChiefStart" $ do
         it "refuses it for an unreadable child of a run that is not over" $
             onOne [tenX [] [Unread (runId "c1")]]
                 `shouldBe` Left (MaybeHeldBy (rootOf (tenX [] [])).state.run (runId "c1"))
+
+        it "passes over an unreadable child of a run in another repository" $ do
+            let inWidget =
+                    tenX
+                        []
+                        [ engineer "c1" [WorktreeMoved (absolutePath "/w") (Just repo)]
+                        , Unread (runId "c2")
+                        ]
+            onOne [inWidget] `shouldBe` Right ()
+            notHeld (PrAddress repo 1) [rootOf inWidget]
+                `shouldBe` Left (MaybeHeldBy (rootOf inWidget).state.run (runId "c2"))
 
         it "takes it once its runs finished or stopped, or are on another PR" $ do
             onOne [onRound "r1" one finished, onRound "r2" one [stopped], engineer "r3" []]
