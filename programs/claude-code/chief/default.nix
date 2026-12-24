@@ -1,13 +1,15 @@
 # chief: what the agent leading a fleet run starts and steers its agents with
-# (chief.sh). One per flavor, like claude-relay. `state` comes from the
-# caller's PATH, so a chief session and the agents it starts run one kernel.
+# (chief.sh). One per flavor, like claude-relay: a session it starts begins
+# with its flavor's flags. `state` comes from the caller's PATH, so a chief
+# session and the agents it starts run one kernel.
 {
   pkgs,
   lib,
+  # The session's command line before its own flags: Claude Code and the flags
+  # its flavor starts with. The environment carries the rest.
+  claude,
   # claude-sessions, which tells whether a session runs.
   sessions,
-  # `claude`, the flavor's command line: no verb here starts a session yet.
-  ...
 }:
 
 let
@@ -15,8 +17,29 @@ let
 in
 shellCheck.writeShellApplication {
   name = "chief";
+  runtimeInputs = [
+    sessions
+    pkgs.tmux
+    pkgs.jq
+    pkgs.git
+    # macOS ships none.
+    pkgs.flock
+    pkgs.coreutils
+    pkgs.gnused
+  ];
   text = lib.concatLines [
-    (lib.toShellVars { sessions_program = lib.getExe sessions; })
+    (lib.toShellVars {
+      inherit claude;
+      sessions_program = lib.getExe sessions;
+      # How long a start waits for the one before it.
+      lock_seconds = 60;
+      # session.sh's, for ending a process. An archive may wait it twice, once
+      # a signal, inside the 120 s an agent's Bash call gets by default.
+      end_seconds = 25;
+    })
+    (shellCheck.fragment ../relay/trust.sh)
+    (shellCheck.fragment ../relay/session.sh)
+    (shellCheck.fragment ./archive.sh)
     (shellCheck.fragment ./chief.sh)
     ''main "$@"''
   ];

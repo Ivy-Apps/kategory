@@ -3,19 +3,24 @@
 has and origin can send, the files at its commits and their merge bases. Or no git on the
 @PATH@ at all. A directory in one of the other worktrees ('OtherTops') is
 in that one; a worktree added or removed joins or leaves them, its
-directories on the disk with it. Every worktree shares HEAD and branch.
+directories on the disk with it. Every worktree shares HEAD and branch, but
+each has its own lock ('Checkouts') and its own 'Reach'.
 -}
 module Doubles.Git (
     Worktree (..),
     OtherTops (..),
     Trees (..),
     noTrees,
+    Reach (..),
+    Checkouts (..),
+    noCheckouts,
     runGitScripted,
     runGitMissing,
 ) where
 
 import Data.ByteString qualified as ByteString
 import Data.List (isPrefixOf, nub, sortOn)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -30,9 +35,13 @@ import Effects.Git (
     DiffShape,
     Fetch (..),
     Git (..),
+    LocalWork (..),
+    Lock (..),
+    LockReason,
     Reapply,
     Removal (..),
     Since,
+    Unlock (..),
     fetchRef,
     numstatRange,
  )
@@ -65,6 +74,8 @@ data Worktree = Worktree
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
     , trees :: Trees
+    , reaches :: Map FilePath Reach
+    -- ^ By top. One not here is 'Pushed', or 'Remoteless' while there is no 'origin'.
     }
 
 -- | What git answers of trees; anything not listed is an error, as for a commit the repo lacks.
@@ -77,11 +88,29 @@ data Trees = Trees
 noTrees :: Trees
 noTrees = Trees {merged = [], ofCommits = [], diffs = []}
 
+-- | Where a worktree's HEAD is besides here, as 'LocalWork' finds it.
+data Reach
+    = Pushed
+    | -- | On no branch of origin: safe only as a merged head.
+      Unpushed
+    | -- | In a repo of its own with no remote.
+      Remoteless
+    | -- | Origin does not answer: git's why.
+      OriginDown Text
+    deriving stock (Eq, Show)
+
 -- | The other worktrees' tops, each with its git dir at its top's @.git@.
 newtype OtherTops = OtherTops [FilePath]
 
+-- | Which of the other worktrees are locked, by top, each with its reason if it has one.
+newtype Checkouts = Checkouts {locks :: Map FilePath (Maybe LockReason)}
+    deriving stock (Eq, Show)
+
+noCheckouts :: Checkouts
+noCheckouts = Checkouts {locks = Map.empty}
+
 runGitScripted ::
-    (State Disk :> es, State OtherTops :> es) =>
+    (State Disk :> es, State OtherTops :> es, State Checkouts :> es) =>
     Worktree ->
     Eff (Git : es) a ->
     Eff es a
@@ -250,6 +279,43 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
     TreeOf sha -> pure (scripted "rev-parse" sha worktree.trees.ofCommits)
     TreeDiff shape tree sha ->
         pure (scripted "diff-tree" (shape, tree, sha) worktree.trees.diffs)
+    LocalWork merged ->
+        gitDirHere worktree >>= \case
+            Left why -> pure (Unreadable why)
+            Right at -> do
+                let top = takeDirectory at
+                    unset = maybe Remoteless (const Pushed) worktree.origin
+                -- Every file on the disk is a change, as for a removal.
+                changed <-
+                    gets @Disk
+                        (filter (\file -> under top file && not (under at file)) . Map.keys . (.files))
+                known <- and <$> traverse (has worktree) merged
+                pure $ case (Map.findWithDefault unset top worktree.reaches, changed) of
+                    (Remoteless, _) -> NoRemote
+                    (OriginDown why, _) -> Unreadable why
+                    (_, file : _) -> Holds ("it holds files: ?? " <> Text.pack file)
+                    (_, []) | not known -> Unreadable "git rev-list: fatal: bad object"
+                    (Pushed, []) -> NoLocalWork
+                    (Unpushed, [])
+                        | any (`elem` merged) worktree.head -> NoLocalWork
+                        | otherwise -> Holds "its HEAD holds commits no branch of origin reaches"
+    LockAt path -> do
+        top <- absolute path
+        lock <- gets @Checkouts (Map.lookup top . (.locks))
+        fmap (const (maybe NotLocked (maybe LockedNoReason LockedFor) lock))
+            <$> gitDirHere worktree
+    WorktreeUnlock reason path -> do
+        top <- absolute path
+        lock <- gets @Checkouts (Map.lookup top . (.locks))
+        gitDirHere worktree >>= \case
+            Left why -> pure (Left why)
+            Right _ -> case lock of
+                Nothing -> pure (Right WasNotLocked)
+                Just held
+                    | held == Just reason ->
+                        Right Unlocked
+                            <$ modify @Checkouts (\c -> c {locks = Map.delete top c.locks})
+                    | otherwise -> pure (Right (KeptLocked held))
 
 scripted :: (Eq k) => Text -> k -> [(k, v)] -> Either Text v
 scripted command key =

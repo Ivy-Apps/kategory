@@ -24,6 +24,7 @@ import State.Protocol.PullGen (
     at,
     check,
     mainSha,
+    says,
  )
 import State.Run.Event (
     Branch (..),
@@ -132,6 +133,27 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
                     (watched.code, kinds watched.out, took) `shouldBe` (0, [kind, "snapshot"], 135)
 
+        for_
+            [ ("a comment", "commented", \o -> o {said = [says approver 200]})
+            ,
+                ( "a request for changes"
+                , "changes_requested"
+                , \o -> o {opinions = [approval {verdict = WantsChanges}]}
+                )
+            ]
+            $ \(name, kind, waits) ->
+                it
+                    ("prints more words of the approver, " <> name <> " of theirs still unanswered")
+                    $ \world -> do
+                        _ <- handedOver world
+                        change world (onOpen waits)
+                        seen <- digestNow world
+                        plan world [(90, onOpen (\o -> o {said = says approver 300 : o.said}))]
+
+                        watched <- state world ["chief", "watch", seen]
+
+                        kinds watched.out `shouldBe` [kind, "snapshot"]
+
         it "prints a red default branch" $ \world -> do
             _ <- handedOver world
             seen <- digestNow world
@@ -163,6 +185,19 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                     (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
 
             ended `shouldBe` (ExitSuccess, 75)
+
+        it "prints an answer not taken up yet, and not again as time passes" $ \world -> do
+            _ <- chiefOf world
+            (_, qid) <- inOtherRun world (askedHere world)
+            asked <- digestNow world
+            _ <- succeeded =<< state world ["answer", qid <> " 3", "--said", "3"]
+
+            answered <- state world ["chief", "watch", asked]
+            seen <- digestNow world
+            (later', took) <- timed world (state world ["chief", "watch", seen])
+
+            kinds answered.out `shouldBe` ["approver", "unmoved", "snapshot"]
+            (later'.out, took) `shouldBe` (["watch: time"], 6600)
 
         it
             "prints nothing for a change that is gone 15 s later, and ends after 110 minutes"

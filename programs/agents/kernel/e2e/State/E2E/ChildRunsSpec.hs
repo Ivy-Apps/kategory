@@ -12,6 +12,7 @@ import State.Category.Step (stateNameText)
 import State.Cli.Shell.World (nextIn, ownWorktreeNamed, plantedReviewers)
 import State.E2E.Drive
 import State.E2E.Harness
+import State.List (lastMaybe)
 import State.Role (flowText, graphOf, roleText)
 import State.Run.Event (
     FlowName (ArchitectFlow, EngineerFlow, ReviewFlow, TenXFlow),

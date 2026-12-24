@@ -19,12 +19,14 @@ module State.Protocol.LineageGen (
     spawned,
     saidReady,
     one,
+    at,
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Data.Time (NominalDiffTime, addUTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Lineage (Lineage (..), Member (..))
@@ -37,6 +39,7 @@ import State.Run.EventGen (
     inSession,
     lineOf,
     oneLine,
+    run,
     runId,
     start,
  )
@@ -146,3 +149,7 @@ saidReady url =
 
 one :: Event.Url
 one = Event.Url "https://github.com/acme/api/pull/1"
+
+-- | When a run's line at this seq was logged: this many seconds from the first.
+at :: Natural -> UTCTime
+at n = (lineOf run n (Started start)).ts

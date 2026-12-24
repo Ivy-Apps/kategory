@@ -162,7 +162,6 @@ import State.Run.Event (
     EpicMove (..),
     Event (
         ActedOn,
-        Answered,
         Asked,
         EpicMoved,
         FedBack,
@@ -220,6 +219,7 @@ import State.Run.Event qualified as Event
 import State.Run.Event qualified as Started (Start (..))
 import State.Run.EventGen (
     absolutePath,
+    answeredHere,
     bareGap,
     epicNamed,
     fuelSet,
@@ -1833,7 +1833,7 @@ tenXRun =
                 , RuledOn (q 13) (ruling (Just (AnsweredBy (Numbered (runId "p1") 4))))
                 , asked 15 Design (Subagent (AgentRole "researcher"))
                 , Forwarded (q 15) TheUser
-                , Answered (q 15) (Chose "yes") TheUser
+                , answeredHere (q 15) (Chose "yes") TheUser
                 , Overridden (StateName "breakdown") "re-plan"
                 , stepTook (BreakdownDone engineers (listedOf (plainTask "t3" [] :| [])))
                 , TaskMoved (TaskRef (TaskId "t3") 19) (Delivered (Url "u3"))
@@ -1879,7 +1879,7 @@ childRun = lineOf c1 1 started :| []
 
 -- | The user's instruction of this kind, in these words, retiring the one at this seq if named.
 instructed :: Event.InstructionKind -> Text -> Maybe Natural -> Event
-instructed kind words' = Event.Instructed (Event.Instruction kind (verbatim words'))
+instructed kind words' = Event.Instructed (Event.Instruction kind (verbatim words') Nothing)
 
 -- | The line as the lead's root session writes it, when it starts a span.
 rooted :: Envelope -> Envelope

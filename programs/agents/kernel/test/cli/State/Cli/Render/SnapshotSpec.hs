@@ -16,12 +16,15 @@ import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Protocol.Waiting (
     Ending (..),
     Lead (..),
+    Relayed (..),
+    RelayedBy (..),
     Report (..),
     Root (..),
     Row (..),
  )
+import State.Run.Ask (Kind (Pick), QId (..), Question (..))
 import State.Run.Event (SessionId (..))
-import State.Run.EventGen (runId)
+import State.Run.EventGen (oneLine, runId)
 import State.Show (tshow)
 import State.Step.Artifact (Repo (..), Url (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -35,7 +38,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                 quiet
                     { approver = NoApprover IsTheAgent
                     , waiting = quiet.waiting {rows = [over "r1"], unreadable = 2}
-                    , pulls = [pullRow (Ready headSha), pullRow MainRed]
+                    , pulls = [pullRow Ready, pullRow MainRed]
                     , redMains = [Repo "acme" "api"]
                     , notFound = 3
                     }
@@ -51,20 +54,26 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                        , "snapshot\t6caea8436c05a478"
                        ]
 
+    it "prints an answer its agent has not taken up, with no transcript" $
+        take
+            1
+            (Text.lines (printed quiet {waiting = quiet.waiting {rows = [unmoved]}}).text)
+            `shouldBe` ["unmoved\tA5\tr1:5\tr1\tengineer\tacme/api\ta\t\\N\tuser"]
+
     -- The digest is `printf '' | sha256sum`'s.
     it "prints the digest alone when nothing waits" $
         (printed quiet).text `shouldBe` "snapshot\te3b0c44298fc1c14\n"
 
     it
-        "names each state, and in its detail the checks, the hold or that there are words"
+        "names each state, and in its detail the checks, the hold, the time or that there are words"
         $ [ (stateName state, stateDetail state)
           | state <- shownStates <> [Closed, OtherBase, Draft, ChecksRunning]
           ]
             `shouldBe` [ ("merged", Nothing)
                        , ("conflicting", Nothing)
                        , ("red", Just "ci-ok, lint")
-                       , ("changes_requested", Nothing)
-                       , ("commented", Nothing)
+                       , ("changes_requested", Just "2026-01-02T00:00:01.000Z")
+                       , ("commented", Just "2026-01-02T00:00:02.000Z")
                        , ("check_missing", Just "ci-ok")
                        , ("ready", Nothing)
                        , ("no_required_check", Nothing)
@@ -83,7 +92,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
     it "names in its help every kind of line it prints" $
         [ kind
         | kind <-
-            ["approver", "not_found", "snapshot", "finished", "unreadable"]
+            ["approver", "not_found", "snapshot", "unmoved", "finished", "unreadable"]
                 <> map stateName shownStates
         , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
         ]
@@ -126,18 +135,18 @@ quiet =
 -- | A state of each kind that has a row, with each detail it can have.
 shownStates :: [PullState]
 shownStates =
-    [ Merged (at 0) headSha
+    [ Merged (at 0)
     , Conflicting
     , Red ("lint" :| ["ci-ok"])
-    , ChangesRequested
-    , Commented
+    , ChangesRequested (at 1)
+    , Commented (at 2)
     , CheckMissing ("ci-ok" :| [])
-    , Ready headSha
+    , Ready
     , NoRequiredCheck
     , MainRed
     ]
         <> map Held [minBound ..]
-        <> [ Approved (Approval approvedSha (at 0)) headSha words'
+        <> [ Approved (Approval approvedSha (at 0)) words'
            | words' <- [[], [says approver 1]]
            ]
 
@@ -157,6 +166,18 @@ root name = Root (runId name) EngineerFlow (Just (Repo "acme" "api"))
 over :: Text -> Row
 over name = OverRow (root name) (Just (Lead (SessionId "a") Nothing)) EndFinished (at 0)
 
+unmoved :: Row
+unmoved =
+    UnmovedRow
+        ( Relayed
+            (root "r1")
+            (Just (Lead (SessionId "a") Nothing))
+            (Question (QId (runId "r1") 5) Pick (oneLine "Which?"))
+            ByTheUser
+            7
+            (at 0)
+        )
+
 genPullRow :: Gen PullRow
 genPullRow = do
     row <- pullRow <$> Gen.element shownStates
@@ -167,5 +188,8 @@ genSnapshot :: Gen Snapshot
 genSnapshot = do
     pulls <- Gen.list (Range.linear 0 5) genPullRow
     redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
-    rows <- Gen.list (Range.linear 0 4) (over <$> Gen.element ["r1", "r2", "r3"])
+    rows <-
+        Gen.list
+            (Range.linear 0 4)
+            (Gen.element (unmoved : map over ["r1", "r2", "r3"]))
     pure quiet {pulls, redMains, waiting = quiet.waiting {rows}}

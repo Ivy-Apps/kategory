@@ -36,7 +36,7 @@ import State.Protocol.Pull (
     WhyNoApprover (..),
  )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
-import State.Show (tshow)
+import State.Show (timeText, tshow)
 import State.Step.Artifact (repoText, shortSha, urlText)
 
 -- | A snapshot's text, its last line @snapshot \<digest\>@, and that digest.
@@ -91,67 +91,89 @@ pullColumns =
 -- | Each kind of line: its columns in order, and what it says.
 help :: [Text]
 help =
-    [ "question, parked, finished, stopped, unreadable: as `state report waiting` prints them, with no transcript."
+    [ "question, parked, unmoved, finished, stopped, unreadable: as `state report waiting` prints them, with no transcript."
     , described
-        [ "merged"
-        , "conflicting"
-        , "red"
-        , "changes_requested"
-        , "commented"
-        , "check_missing"
-        , "ready"
-        , "no_required_check"
+        [ mergedKind
+        , conflictingKind
+        , redKind
+        , changesRequestedKind
+        , commentedKind
+        , checkMissingKind
+        , readyKind
+        , noRequiredCheckKind
         , mainRedKind
-        , "held"
-        , "approved"
+        , heldKind
+        , approvedKind
         ]
         pullColumns
-        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says why one is held, and that an approval came with words. Only an approved one can be merged."
+        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and that an approval came with words. Only an approved one can be merged."
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
     , "not_found: how many PRs handed over GitHub does not show this account."
     , "snapshot: the digest of the lines above, always last."
     ]
 
-mainRedKind :: Text
+-- The kinds of a PR's row, which the help lists and a state is named by.
+mergedKind
+    , conflictingKind
+    , redKind
+    , changesRequestedKind
+    , commentedKind
+    , checkMissingKind
+    , readyKind
+    , noRequiredCheckKind
+    , mainRedKind
+    , heldKind
+    , approvedKind ::
+        Text
+mergedKind = "merged"
+conflictingKind = "conflicting"
+redKind = "red"
+changesRequestedKind = "changes_requested"
+commentedKind = "commented"
+checkMissingKind = "check_missing"
+readyKind = "ready"
+noRequiredCheckKind = "no_required_check"
 mainRedKind = "main_red"
+heldKind = "held"
+approvedKind = "approved"
 
 -- | The state's name: the kind of its row, for each state that has one.
 stateName :: PullState -> Text
 stateName = \case
-    Merged _ _ -> "merged"
+    Merged _ -> mergedKind
     Closed -> "closed"
     OtherBase -> "other_base"
     Draft -> "draft"
-    Conflicting -> "conflicting"
-    Red _ -> "red"
-    ChangesRequested -> "changes_requested"
-    Commented -> "commented"
+    Conflicting -> conflictingKind
+    Red _ -> redKind
+    ChangesRequested _ -> changesRequestedKind
+    Commented _ -> commentedKind
     ChecksRunning -> "checks_running"
-    CheckMissing _ -> "check_missing"
-    Ready _ -> "ready"
-    NoRequiredCheck -> "no_required_check"
+    CheckMissing _ -> checkMissingKind
+    Ready -> readyKind
+    NoRequiredCheck -> noRequiredCheckKind
     MainRed -> mainRedKind
-    Held _ -> "held"
-    Approved {} -> "approved"
+    Held _ -> heldKind
+    Approved {} -> approvedKind
 
 -- | What the state's name leaves out.
 stateDetail :: PullState -> Maybe Text
 stateDetail = \case
     Red checks -> Just (listed checks)
     CheckMissing checks -> Just (listed checks)
+    ChangesRequested wrote -> Just (timeText wrote)
+    Commented wrote -> Just (timeText wrote)
     Held hold -> Just (holdText hold)
-    Approved _ _ (_ : _) -> Just "with words"
-    Approved _ _ [] -> Nothing
-    Merged _ _ -> Nothing
+    Approved _ (_ : _) -> Just "with words"
+    Approved _ [] -> Nothing
+    Merged _ -> Nothing
     Closed -> Nothing
     OtherBase -> Nothing
     Draft -> Nothing
     Conflicting -> Nothing
-    ChangesRequested -> Nothing
-    Commented -> Nothing
     ChecksRunning -> Nothing
-    Ready _ -> Nothing
+    Ready -> Nothing
     NoRequiredCheck -> Nothing
     MainRed -> Nothing
   where

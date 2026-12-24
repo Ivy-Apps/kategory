@@ -20,6 +20,7 @@ module State.Run.Event (
     runIdText,
     SessionId (..),
     parseSessionId,
+    sessionText,
     Digest (..),
     Event (..),
     Start (..),
@@ -115,7 +116,11 @@ module State.Run.Event (
     SliceMove (..),
     SliceEnding (..),
     ReviewerMove (..),
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
     Instruction (..),
+    About (..),
     InstructionKind (..),
     Verbatim,
     parseVerbatim,
@@ -156,7 +161,7 @@ import State.Review.Handback (Concern)
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Slot (Placed, Slot)
-import State.Review.Verification (Verification, VerifierGroup)
+import State.Review.Verification (Quote, Verification, VerifierGroup)
 import State.Role (AgentRole (..), FlowName (..), roleText)
 import State.Run.Ask (
     Above,
@@ -261,6 +266,9 @@ newtype SessionId = SessionId Text
 parseSessionId :: Text -> Maybe SessionId
 parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
 
+sessionText :: SessionId -> Text
+sessionText (SessionId raw) = raw
+
 data Event
     = Started Start
     | {- | The user let the gather loop go on, and why: its researchers and
@@ -292,8 +300,8 @@ data Event
       RuledOn QId Proposal
     | -- | This run passed the question up, to whoever started it.
       Forwarded QId Above
-    | -- | The answer that came down, and who gave it.
-      Answered QId Reply Above
+    | -- | The answer that came down, who gave it, and who decided it.
+      Answered QId Reply Above Decider
     | {- | The question waits for a later answer, and why: it stays open, and
       only 'Answered' closes it. Not @Parked@: a task's 'TaskState' is.
       -}
@@ -905,8 +913,51 @@ data SliceEnding
       BriefHandedOver
     deriving stock (Eq, Show, Enum, Bounded)
 
--- | What the user told the run to keep to, of this kind, in the user's own words.
-data Instruction = Instruction {kind :: InstructionKind, text :: Verbatim}
+-- | Who decided an answer, whoever wrote it down.
+data Decider
+    = -- | Given in the run's own session, or handed down by its parent run: not relayed by chief.
+      InAgentSession
+    | -- | The user, through chief, in these words.
+      UserSaid Verbatim
+    | -- | Chief on its own, on this proof.
+      ByProof Proof
+    deriving stock (Eq, Show)
+
+{- | Why chief may answer for the user: a quote of the user's from a source,
+and the opinion chief asked for. The run is stored once, so the source and
+the opinion are never of two runs.
+-}
+data Proof = Proof
+    { chief :: RunId
+    , foundIn :: ProofSource
+    -- ^ Not @source@: that is the 'Envelope' field.
+    , quote :: Quote
+    , opinion :: Natural
+    -- ^ The seq of the opinion's line in chief's run.
+    }
+    deriving stock (Eq, Show)
+
+-- | Where a proof's quote stands.
+data ProofSource
+    = -- | The 'Instructed' line at this seq of chief's run.
+      InstructedLine Natural
+    | -- | A line of a file, as the repo holds it at this commit.
+      RepoFile Repo Sha Review.Path Review.Line
+    deriving stock (Eq, Show)
+
+{- | What the user told the run to keep to, of this kind, in the user's own
+words, and the question it is about, if chief relayed it as a reply to one.
+Only a rule is about a question: the decoder refuses any other kind.
+-}
+data Instruction = Instruction
+    { kind :: InstructionKind
+    , text :: Verbatim
+    , about :: Maybe About
+    }
+    deriving stock (Eq, Show)
+
+-- | The question the user's words are about, and the reply they give it.
+data About = About {question :: QId, reply :: Reply}
     deriving stock (Eq, Show)
 
 {- | The user's words as given: a character at least that is no space, line

@@ -7,14 +7,15 @@ import Data.Time (UTCTime, addUTCTime)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
 import State.FlowName (FlowName (EngineerFlow), LedFlow (TenX))
 import State.Protocol.Lineage (Member (..))
 import State.Protocol.LineageGen (
+    at,
     finished,
     later,
     leadSession,
     led,
+    note,
     one,
     ready,
     rootOf,
@@ -34,13 +35,28 @@ import State.Protocol.Snapshot
 import State.Protocol.Waiting (
     Ending (..),
     Lead (..),
+    Relayed (..),
+    RelayedBy (..),
     Report (..),
     Root (..),
     Row (..),
  )
-import State.Run.Event (Envelope (..), Event (Started))
+import State.Run.Ask (
+    Above (TheUser),
+    Kind (Pick),
+    QId (..),
+    Question (..),
+    Reply (Chose),
+ )
+import State.Run.Event (
+    Asker (Itself),
+    Asking (..),
+    Decider (UserSaid),
+    Event (Answered, Asked, Forwarded),
+    StateName (..),
+ )
 import State.Run.Event qualified as Event (Start (..))
-import State.Run.EventGen (lineOf, run, runId, start)
+import State.Run.EventGen (oneLine, runId, start, verbatim)
 import State.Step.Artifact (Repo (..), RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -57,10 +73,10 @@ spec = describe "State.Protocol.Snapshot" $ do
                 , ChecksRunning
                 , Conflicting
                 , Red ("ci-ok" :| [])
-                , ChangesRequested
-                , Commented
+                , ChangesRequested (at 20)
+                , Commented (at 20)
                 , CheckMissing ("ci-ok" :| [])
-                , Ready headSha
+                , Ready
                 , NoRequiredCheck
                 , MainRed
                 , Held SomeoneAtWork
@@ -70,10 +86,10 @@ spec = describe "State.Protocol.Snapshot" $ do
             ]
                 `shouldBe` [ Conflicting
                            , Red ("ci-ok" :| [])
-                           , ChangesRequested
-                           , Commented
+                           , ChangesRequested (at 20)
+                           , Commented (at 20)
                            , CheckMissing ("ci-ok" :| [])
-                           , Ready headSha
+                           , Ready
                            , NoRequiredCheck
                            , MainRed
                            , Held SomeoneAtWork
@@ -109,6 +125,18 @@ spec = describe "State.Protocol.Snapshot" $ do
                     , older = 0
                     , unreadable = 1
                     }
+
+        it "keeps an unmoved answer until its agent works, less its transcript" $
+            map
+                ( (.rows)
+                    . (.waiting)
+                    . mergedAt (at 0) (at 0)
+                    . pure
+                    . owner
+                    . (relayedAnswer <>)
+                )
+                [[], [sessionEnd], [note]]
+                `shouldBe` [[unmovedAnswer], [unmovedAnswer], []]
 
     describe "a merged PR" $ do
         it "shows from the chief's start on, not when merged before it" $
@@ -208,8 +236,24 @@ spec = describe "State.Protocol.Snapshot" $ do
   where
     by10x = start {Event.flow = Leads TenX}
     approver = NoApprover NotNamed
-    approved = Approved (Approval approvedSha (at 10)) headSha []
+    approved = Approved (Approval approvedSha (at 10)) []
     owner = led (runId "r1") start . map (leadSession,)
+    question = Question (QId (runId "r1") 2) Pick (oneLine "Which?")
+    relayedAnswer =
+        [ Asked (Asking question (StateName "context") Itself) mempty
+        , Forwarded question.qid TheUser
+        , Answered question.qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
+        ]
+    unmovedAnswer =
+        UnmovedRow
+            ( Relayed
+                (Root (runId "r1") EngineerFlow Nothing)
+                (Just (Lead leadSession Nothing))
+                question
+                ByTheUser
+                4
+                (at 4)
+            )
     seen found =
         snapshot
             (at 0)
@@ -226,7 +270,7 @@ mergedAt merge chiefStarted members =
         (NoApprover NotNamed)
         members
         []
-        [ PullRead lineage one (Found headSha (Merged merge headSha))
+        [ PullRead lineage one (Found headSha (Merged merge))
         | lineage <- take 1 (mapMaybe read' members)
         ]
   where
@@ -255,7 +299,3 @@ genAttempt =
         , (1, pure ReadFailed)
         , (1, pure (LimitedUntil (at 100)))
         ]
-
--- | When a run's line at this seq was logged: this many seconds from the first.
-at :: Natural -> UTCTime
-at n = (lineOf run n (Started start)).ts

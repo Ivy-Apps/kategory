@@ -15,8 +15,8 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Protocol.Pull" $ do
     describe "the state" $ do
-        it "is merged, with when and at which head" $
-            stateOf (pull (MergedAt (at 9))) `shouldBe` Merged (at 9) headSha
+        it "is merged, with when" $
+            stateOf (pull (MergedAt (at 9))) `shouldBe` Merged (at 9)
         it "is closed when closed unmerged" $
             stateOf (pull ClosedUnmerged) `shouldBe` Closed
         it "is another base's when it does not go to the default branch" $
@@ -26,8 +26,8 @@ spec = describe "State.Protocol.Pull" $ do
         it "is conflicting before anything else of an open PR" $
             open approvable {mergeability = Conflicted, checks = [check "ci-ok" Failed]}
                 `shouldBe` Conflicting
-        it "is approved, with the approved commit and the head" $
-            open approvable `shouldBe` Approved (Approval approvedSha (at 100)) headSha []
+        it "is approved, with the approved commit" $
+            open approvable `shouldBe` Approved (Approval approvedSha (at 100)) []
         it "is held, and says why, while its owner may be at work" $
             [ownedBy (OnHold hold) (pull (UpForMerge approvable)) | hold <- [minBound ..]]
                 `shouldBe` map Held [SomeoneAtWork, RunUnreadable, SessionUnreadable]
@@ -111,14 +111,14 @@ spec = describe "State.Protocol.Pull" $ do
 
     describe "an approval" $ do
         it "is missing until the approver gives one that names a commit" $ do
-            open approvable {opinions = []} `shouldBe` Ready headSha
+            open approvable {opinions = []} `shouldBe` Ready
             open approvable {opinions = [Opinion (Just approver) Approves (at 100) Nothing]}
-                `shouldBe` Ready headSha
+                `shouldBe` Ready
         it "counts from the approver alone, whatever the case of the login" $ do
             let from login =
                     open
                         approvable {opinions = [Opinion login Approves (at 100) (Just approvedSha)]}
-            map from [Just someone, Nothing] `shouldBe` [Ready headSha, Ready headSha]
+            map from [Just someone, Nothing] `shouldBe` [Ready, Ready]
             isApproved (from (Just (Login "ANA"))) `shouldBe` True
         it "is void once the base changed at that time or later" $
             [ isApproved (open approvable {baseChanged = Just (at time)})
@@ -129,7 +129,7 @@ spec = describe "State.Protocol.Pull" $ do
             let named who =
                     settled NobodyAtWork who repo {viewer = approver} (pull (UpForMerge approvable))
             map named [NoApprover NotNamed, Approver (Login "Ana")]
-                `shouldBe` [Ready headSha, Ready headSha]
+                `shouldBe` [Ready, Ready]
             independentOf agent (Approver (Login "ACME-agent"))
                 `shouldBe` NoApprover IsTheAgent
 
@@ -153,31 +153,40 @@ spec = describe "State.Protocol.Pull" $ do
         it
             "want changes until a later push or reply of the agents, then wait for a new look"
             $ do
-                open wanting `shouldBe` ChangesRequested
-                open wanting {pushes = [(agent, at 101)]} `shouldBe` Ready headSha
-                open wanting {said = [says agent 101]} `shouldBe` Ready headSha
+                open wanting `shouldBe` ChangesRequested (at 100)
+                open wanting {pushes = [(agent, at 101)]} `shouldBe` Ready
+                open wanting {said = [says agent 101]} `shouldBe` Ready
         it "stay unanswered by someone else, by an edit, or by a push of unknown time" $ do
-            open wanting {pushes = [(someone, at 101)]} `shouldBe` ChangesRequested
+            open wanting {pushes = [(someone, at 101)]} `shouldBe` ChangesRequested (at 100)
             open wanting {said = [(says agent 50) {edited = Just (at 101)}]}
-                `shouldBe` ChangesRequested
-            open wanting {pushes = []} `shouldBe` ChangesRequested
+                `shouldBe` ChangesRequested (at 100)
+            open wanting {pushes = []} `shouldBe` ChangesRequested (at 100)
         it "take the head as pushed when a suite first saw it" $
             open wanting {pushes = [(agent, at 50), (agent, at 101)]}
-                `shouldBe` ChangesRequested
+                `shouldBe` ChangesRequested (at 100)
         it "are a comment to answer, with or without an approval" $ do
-            open approvable {said = [says approver 100]} `shouldBe` Commented
-            open approvable {opinions = [], said = [says approver 70]} `shouldBe` Commented
+            open approvable {said = [says approver 100]} `shouldBe` Commented (at 100)
+            open approvable {opinions = [], said = [says approver 70]}
+                `shouldBe` Commented (at 70)
         it "count from their last edit" $
             open approvable {said = [(says approver 10) {edited = Just (at 101)}]}
-                `shouldBe` Commented
+                `shouldBe` Commented (at 101)
+        it "are another state with each word more, in a request for changes too" $ do
+            let words' = [says approver 200, says approver 300]
+            open approvable {said = words'} `shouldBe` Commented (at 300)
+            open wanting {said = words'} `shouldBe` ChangesRequested (at 300)
         it "are settled by a later approval" $
             isApproved (open approvable {said = [says approver 99]}) `shouldBe` True
         it "go with the approved state once answered" $
             open approvable {said = [says approver 99, says approver 100, says agent 101]}
-                `shouldBe` Approved (Approval approvedSha (at 100)) headSha [says approver 100]
+                `shouldBe` Approved (Approval approvedSha (at 100)) [says approver 100]
         it "are a comment to answer when GitHub left out some since the approval" $
-            [isApproved (open approvable {saidSince = Just (at time)}) | time <- [99, 100]]
-                `shouldBe` [True, False]
+            [open approvable {saidSince = Just (at time)} | time <- [99, 100]]
+                `shouldBe` [open approvable, Commented (at 100)]
+        it "are a comment as of the last known one when a review of theirs was cut" $ do
+            let cut said = open approvable {said, cutReviews = [Just approver]}
+            cut [] `shouldBe` Commented (at 100)
+            cut [says approver 200, says agent 201] `shouldBe` Commented (at 200)
 
     describe "approved" $ do
         it "needs every gate: weaken any one and it is gone" . hedgehog $ do
@@ -206,7 +215,7 @@ spec = describe "State.Protocol.Pull" $ do
                             (Approver approver)
                             facts
                             (pull (UpForMerge green {said = more <> green.said}))
-                with [says approver later] === Commented
+                with [says approver later] === Commented (at later)
                 assert (isApproved (with [says approver later, says agent (later + 1)]))
 
 type World = (OwnerAtWork, Approver, RepoFacts, Stage)

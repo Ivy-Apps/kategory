@@ -14,6 +14,10 @@ module State.Protocol.Record (
     recordFix,
     recordGone,
     goneCommand,
+    answerCommand,
+    forwardCommand,
+    resumeInit,
+    reopenInit,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -127,7 +131,7 @@ import State.Review.Finding qualified as Finding
 import State.Review.Seed (TierRefusal (..), factSwitches, tierChoices, tieredBy)
 import State.Role (drawnOutcomes)
 import State.Role qualified as Role
-import State.Run.Ask (flattened)
+import State.Run.Ask (QId, flattened, qidText)
 import State.Run.Codec (judgementText)
 import State.Run.Codec qualified as Codec
 import State.Run.Event (
@@ -516,6 +520,27 @@ recordGone child =
 goneCommand :: Text -> Text
 goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
 
+-- | @state answer@ to this question, the answer a slot.
+answerCommand :: QId -> Text
+answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
+
+-- | @state forward@ of this question, up to whoever started the run.
+forwardCommand :: QId -> Text
+forwardCommand qid = "state forward " <> qidText qid
+
+{- | The init that takes the run over from any worktree and binds the session
+that runs it: only init's output binds (the @bind@ hook). The run goes on in
+its own worktree while that stands, and init prints the @cd@ there; one
+whose worktree is gone moves to the caller's (#719), save a child's own
+worktree under the state home: init refuses it and says how to add it back.
+-}
+resumeInit :: RunId -> Text
+resumeInit run = "state init --resume " <> runIdText run
+
+-- | 'resumeInit' of a stopped run, which it reopens saying why: the why a shell word.
+reopenInit :: RunId -> Text -> Text
+reopenInit run why = resumeInit run <> " --reopen " <> why
+
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's
 hand-back command ('failedPipe'). A strict run pipes nothing in
@@ -876,7 +901,7 @@ recordables =
                         Right
                         (parseVerbatim (Text.unwords words'))
                 replaces <- traverse seqOf (option "replaces" a)
-                Right (Plain (Instructed (Instruction kind text) replaces))
+                Right (Plain (Instructed (Instruction kind text Nothing) replaces))
             _ -> Left "the instruction's kind, then the user's words"
     , atRoot
         $ Recordable

@@ -140,9 +140,9 @@ end, in every run the session is bound to.
 and at a background agent's own `SubagentStop` it is still listed running.
 
 `claude-sessions` (`claude_sessions.py`, exported as `sessions`, on no
-session's PATH: `chief` carries it, to tell whether an agent's session runs)
-is a second, read-only program on the adapter's transcript parser: `alive`,
-`last-text` and `waits`, for a program that drives sessions. It reads
+session's PATH: `chief` wires it in, and gives it to `state` to tell whether an
+agent's session runs) is a second, read-only program on the adapter's transcript
+parser: `alive`, `last-text` and `waits`, for a program that drives sessions. It reads
 `sessions/<pid>.json` under Claude's config dir, whose format is undocumented:
 observed on 2.1.357, `procStart` is the process's start time (field 22 of
 `/proc/<pid>/stat`), and `status` is `busy`, `shell`, `idle`, `waiting` (with
@@ -194,8 +194,9 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   another session's `state init` bound the run (its latest `session_started`
   with trigger `init`), the old session's `state` calls are denied with
   `was taken over by session <s> at seq <n>` and a `fix:` line that says to
-  stop, no `cd`. A subagent's `chief` or `state chief` is denied, bound to a
-  run or not (`chiefOnly`). It is read past leading assignments and
+  stop, no `cd`. A subagent's `chief`, `state chief` or relayed `state answer`
+  (a code or `--said`) is denied, bound to a run or not (`chiefOnly`); its
+  plain `state answer <qid> <text>` is not. It is read past leading assignments and
   `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
   [strips those](https://code.claude.com/docs/en/permissions.md) before it
   matches an allow rule: `Bash(chief *)` approves `timeout 30 chief merge`.

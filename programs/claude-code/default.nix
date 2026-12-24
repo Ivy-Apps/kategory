@@ -283,7 +283,22 @@ let
         ];
       }
       ''
-        bash ${./relay/e2e.sh} ${lib.getExe relay}
+        bash ${./relay/e2e.sh} ${lib.getExe relay} ${./test-support/bind.sh}
+        touch "$out"
+      '';
+
+  # chief archive end to end (chief/archive-e2e.sh), which reads /proc.
+  chiefArchiveE2e =
+    pkgs.runCommand "chief-archive-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          pkgs.git
+          pkgs.jq
+        ];
+      }
+      ''
+        bash ${./chief/archive-e2e.sh} ${lib.getExe (mkChief [ ])} ${./test-support/bind.sh}
         touch "$out"
       '';
 
@@ -452,10 +467,13 @@ rec {
       };
     in
     # linkFarm drops config's passthru: `just skill-budget` builds `.report`.
-    (pkgs.linkFarm "claude-config" {
-      relay = relayE2e;
-      inherit config;
-    }).overrideAttrs
+    (pkgs.linkFarm "claude-config" (
+      {
+        relay = relayE2e;
+        inherit config;
+      }
+      // lib.optionalAttrs pkgs.stdenv.isLinux { chief-archive = chiefArchiveE2e; }
+    )).overrideAttrs
       (old: {
         passthru = old.passthru // {
           inherit (config) report;

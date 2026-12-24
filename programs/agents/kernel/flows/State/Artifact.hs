@@ -15,6 +15,7 @@ module State.Artifact (
     AbsPath,
     absPath,
     absPathText,
+    pathText,
     pathComponent,
     Uri,
     parseUri,
@@ -132,6 +133,10 @@ absPath path
 
 absPathText :: AbsPath -> FilePath
 absPathText (AbsPath path) = path
+
+-- | 'absPathText' for a message.
+pathText :: AbsPath -> Text
+pathText = Text.pack . absPathText
 
 {- | The text as one path component, 'Nothing' when it would name another
 directory: empty, @.@, @..@, or holding a @/@ or NUL. A path built from it

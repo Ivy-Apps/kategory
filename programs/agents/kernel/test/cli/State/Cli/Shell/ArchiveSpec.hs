@@ -1,0 +1,688 @@
+{- | @state chief archive@ over the doubles: what keeps chief from ending an
+agent's session, what it prints when nothing does, and what it settles once the
+session is gone.
+-}
+module State.Cli.Shell.ArchiveSpec (spec) where
+
+import Control.Monad (void, (<=<))
+import Data.Aeson (Value (Null, String), decodeStrictText, object, (.=))
+import Data.Foldable (for_, traverse_)
+import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Doubles.Git (Checkouts (..), Reach (..))
+import Effects.Git (LockReason (..))
+import State.Cli.Shell qualified as Shell
+import State.Cli.Shell.World
+import State.Protocol.ChiefArchive (prStateQuery)
+import State.Run.Event (
+    Envelope (..),
+    Event (SelfResumed),
+    Sha (..),
+    parseRunId,
+    runIdText,
+ )
+import State.Run.EventGen (titled)
+import State.Run.RunGen (breakdownArgs, plainTask)
+import State.Run.SelfResume (
+    Launch (..),
+    SelfResume (SuccessorLaunched),
+    Successor (..),
+ )
+import State.Step.Artifact (PrAddress (..), Repo (..))
+import System.Exit (ExitCode (..))
+import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+
+spec :: Spec
+spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
+    describe "whose word it needs" $ do
+        it "refuses who is not chief as check does, before it reads git or GitHub" $ \world -> do
+            agent <- agentWithPr world
+            chief <- runOf world
+            takenOverBy world "s2" Null chief
+            -- A read of either would be another failure.
+            modifyIORef' world (\w -> w {gitOnPath = False})
+
+            checked <- refusal world "" ["chief", "check"]
+            refused <- traverse (refusal world "") [archive agent, ended agent]
+
+            refused `shouldBe` [checked, checked]
+
+        it "refuses chief's own run" $ \world -> do
+            chief <- runOf world
+
+            refused <- refusal world "" (archive chief)
+
+            refused
+                `shouldBe` ( "state chief: run " <> chief <> " - this fleet run goes on"
+                           , ["wait until it finishes, then archive again", byHand]
+                           )
+
+        it "refuses another run chief's own session leads" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            asAgent world (takenOverBy world "s1" Null agent)
+
+            refused <- refusal world "" (archive agent)
+
+            refused
+                `shouldBe` ( "state chief: run " <> agent <> " - chief's own session leads it"
+                           , ["name a run of an agent chief launched"]
+                           )
+
+    describe "what keeps the session" $ do
+        it "a run that goes on, and one that stopped" $ \world -> do
+            agent <- agentOf world []
+            goesOn <- refusal world "" (archive agent)
+            _ <-
+                asAgent world (succeeded =<< state world ["stop", "failed", "no", "access"])
+
+            stopped <- refusal world "" (archive agent)
+
+            (goesOn, stopped)
+                `shouldBe` (
+                               ( "state chief: run " <> agent <> " - this engineer run goes on"
+                               , ["wait until it finishes, then archive again", byHand]
+                               )
+                           ,
+                               ( "state chief: run "
+                                    <> agent
+                                    <> " - it stopped before its end: failed no access"
+                               ,
+                                   [ "state init --resume "
+                                        <> agent
+                                        <> " --reopen \"<why>\"  # in its session, then let it finish and archive again"
+                                   , byHand
+                                   ]
+                               )
+                           )
+
+        it "a handover in flight, after the end too" $ \world -> do
+            agent <- finishedAgent world
+            editLogIn
+                world
+                agentNotes
+                (appendEvent (SelfResumed (SuccessorLaunched successor)))
+
+            refused <- traverse (refusal world "") [archive agent, ended agent]
+
+            map fst refused
+                `shouldBe` replicate
+                    2
+                    ( "state chief: run "
+                        <> agent
+                        <> " - a successor session was launched and has not taken it over yet"
+                    )
+
+        it "another run of the session this kernel cannot read" $ \world -> do
+            agent <- finishedAgent world
+            other <- inOtherRun world $ do
+                other <- ranIn world otherNotes
+                other <$ takenOverBy world "s9" Null other
+            editLogIn world otherNotes appendUnread
+
+            (said, fixes) <- refusal world "" (archive agent)
+
+            (said, take 1 fixes)
+                `shouldBe` ( "state chief: run "
+                                <> other
+                                <> " - this session may lead it, and this kernel cannot read its log"
+                           , ["state dump " <> other <> "  # to see what it holds"]
+                           )
+
+        it "another run its session started and never bound" $ \world -> do
+            agent <- finishedAgent world
+            addWorktree world "/more"
+            other <- asAgent world $ do
+                atWorktree world "/more"
+                startedIn world ["--notes", "/more-notes"]
+
+            (said, _) <- refusal world "" (archive agent)
+
+            said `shouldBe` "state chief: run " <> other <> " - this engineer run goes on"
+
+        it "a 10x run in a linked worktree of a repository with no remote" $ \world -> do
+            agent <- agentOf world ["--flow", "10x"]
+            asAgent world (traverse_ (succeeded <=< state world) finishing)
+            reaching Remoteless world
+
+            (said, _) <- refusal world "" (archive agent)
+
+            said
+                `shouldBe` "state chief: worktree /agent - its repository has no remote, so its work is nowhere else"
+
+        it "an open PR, and one GitHub does not tell of" $ \world -> do
+            agent <- agentWithPr world
+            down <- refusal world "" (archive agent)
+            gitHubSays world "OPEN" (headOf 0)
+
+            open <- refusal world "" (archive agent)
+
+            (down, open)
+                `shouldBe` (
+                               ( "state chief: PR "
+                                    <> prUrl
+                                    <> " - GitHub did not say where it stands: gh api graphql: HTTP 502: Bad Gateway, held by run "
+                                    <> agent
+                               , ["archive again once it can be read"]
+                               )
+                           ,
+                               ( "state chief: PR " <> prUrl <> " - it is open, held by run " <> agent
+                               , ["gh pr view " <> prUrl <> "  # merge or close it, then archive again"]
+                               )
+                           )
+
+        for_
+            [
+                ( "local changes"
+                , \world -> putFile world "/agent/new.txt" "x"
+                , "it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
+                )
+            ,
+                ( "commits not pushed"
+                , reaching Unpushed
+                , "it holds work that is nowhere else: its HEAD holds commits no branch of origin reaches"
+                )
+            ,
+                ( "no remote"
+                , reaching Remoteless
+                , "its repository has no remote, so its work is nowhere else"
+                )
+            ,
+                ( "a silent origin"
+                , reaching (OriginDown "no route")
+                , "it could not be checked for local work: no route"
+                )
+            ]
+            $ \(what, change, why) -> it ("a worktree with " <> what) $ \world -> do
+                agent <- finishedAgent world
+                () <- change world
+
+                (said, _) <- refusal world "" (archive agent)
+
+                said `shouldBe` "state chief: worktree /agent - " <> why
+
+        it "commits past the merged head" $ \world -> do
+            agent <- agentWithPr world
+            reaching Unpushed world
+            let merged = Sha (Text.replicate 40 "a")
+            modifyIORef' world (\w -> w {originPulls = [(1, merged)]})
+            gitHubSays world "MERGED" merged
+
+            (said, _) <- refusal world "" (archive agent)
+
+            said
+                `shouldBe` "state chief: worktree /agent - it holds work that is nowhere else: its HEAD holds commits no branch of origin reaches"
+
+        it "every reason at once, each named" $ \world -> do
+            agent <- agentWithPr world
+            putFile world "/agent/new.txt" "x"
+
+            ran <- state world (archive agent)
+
+            (ran.code, map (Text.takeWhile (/= '-')) (take 2 ran.err))
+                `shouldBe` (2, ["state chief: PR " <> prUrl <> " ", "also worktree /agent "])
+
+    describe "a question the run still asks" $ do
+        it "is settled as the refusal says, then no longer refuses" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            _ <- asAgent world (askedQId world picking)
+            fixes <- fixesOf world (archive agent)
+
+            asAgent world (traverse_ (ranAsWritten world) fixes)
+
+            ran <- state world (archive agent)
+            ran.code `shouldBe` 0
+
+        it "is settled in a stopped architect's run as the refusal says" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            _ <- asAgent world $ do
+                _ <- askedQId world picking
+                succeeded =<< state world ["stop", "failed", "no", "access"]
+            fixes <- fixesOf world (archive agent)
+
+            asAgent world (traverse_ (ranAsWritten world) fixes)
+
+            ran <- state world (archive agent)
+            (length fixes, ran.code) `shouldBe` (3, 0)
+
+        it "leaves only the user's hand once its run finished with it in triage" $ \world -> do
+            agent <- agentOf world []
+            agentRecords world [["override", "gaps", "the", "test", "ends", "here"]]
+            qid <- asAgent world (askedQId world picking)
+            _ <- asAgent world (succeeded =<< state world ["record", "gaps.done"])
+
+            refused <- refusal world "" (archive agent)
+
+            refused
+                `shouldBe` ( "state chief: question "
+                                <> qid
+                                <> " - run "
+                                <> agent
+                                <> " still asks it: which lib?"
+                           , [byHand]
+                           )
+
+    describe "the pass" $ do
+        it "names the session of a finished run, nobody at work, and logs nothing" $ \world -> do
+            agent <- finishedAgent world
+            before' <- loggedEventsIn world agentNotes
+
+            passed <- passOf world agent
+
+            after' <- loggedEventsIn world agentNotes
+            (passed, after') `shouldBe` (passJson Null False, before')
+
+        it "takes a merged PR whose branch is gone from origin" $ \world -> do
+            agent <- agentWithPr world
+            reaching Unpushed world
+            gitHubSays world "MERGED" (headOf 0)
+
+            passed <- passOf world agent
+
+            passed `shouldBe` passJson Null False
+
+        for_
+            [
+                ( "changes in the main checkout the session was launched from"
+                , \world -> putFile world "/work/new.txt" "x"
+                )
+            , ("a worktree that is gone", (`removeWorktree` agentWorktree))
+            ]
+            $ \(what, change) -> it ("does not mind " <> what) $ \world -> do
+                agent <- finishedAgent world
+                () <- change world
+
+                passed <- passOf world agent
+
+                passed `shouldBe` passJson Null False
+
+        it "tells of an architect's child on no task only to wait for it" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            child <- asAgent world $ do
+                atPromptSpawn world
+                addWorktree world childWorktree
+                untaskedChild world agent
+
+            passed <- passOf world agent
+
+            passed
+                `shouldBe` passJson
+                    ( String
+                        ( "still at work: run "
+                            <> agent
+                            <> " is in its turn: wait until the turn ends; child run "
+                            <> child
+                            <> " (engineer) of run "
+                            <> agent
+                            <> " has not handed back: wait for it. Then archive again, or ask the user to end the session by hand"
+                        )
+                    )
+                    True
+
+        it "tells of a child on a task how to record that its agent is gone" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            (tenX, child) <- asAgent world $ do
+                atPromptSpawn world
+                addWorktree world "/ten-x"
+                atWorktree world "/ten-x"
+                tenX <-
+                    startedIn world ["--flow", "10x", "--notes", "/ten-x-notes", "--parent", agent]
+                traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+                addWorktree world childWorktree
+                (tenX,) <$> childRun world tenX "/child" "t1"
+
+            ran <- succeeded =<< state world (archive agent)
+
+            Text.concat ran
+                `shouldSatisfy` Text.isInfixOf
+                    ( "or if its agent is gone, in run "
+                        <> tenX
+                        <> ": state record gone "
+                        <> child
+                    )
+
+    describe "--ended" $ do
+        it "refuses once another session leads the run, logging and unlocking nothing" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            asAgent world (takenOverBy world "s7" Null agent)
+            before' <- (,) <$> loggedEventsIn world agentNotes <*> locksOf world
+
+            refused <- refusal world "" (ended agent)
+
+            after' <- (,) <$> loggedEventsIn world agentNotes <*> locksOf world
+            (refused, after')
+                `shouldBe` (
+                               ( "state chief: run "
+                                    <> agent
+                                    <> " - session s7 leads it now, not session s9, which ended: nothing was unlocked"
+                               , ["archive again, to end the session that leads it now"]
+                               )
+                           , before'
+                           )
+
+        it
+            "logs and unlocks nothing once another session takes chief's run over before the lock"
+            $ \world -> do
+                agent <- finishedAgent world
+                chief <- maybe (fail "no run id") pure . parseRunId =<< runOf world
+                before' <- (,) <$> loggedEventsIn world agentNotes <*> locksOf world
+
+                code <- inWorld world (takenOverFirst chief (Shell.main (ended agent)))
+
+                after' <- (,) <$> loggedEventsIn world agentNotes <*> locksOf world
+                (code, after') `shouldBe` (ExitFailure 2, before')
+
+        for_
+            [ ("how it ended without the session", ["--ended", "gone"])
+            , ("the session without how it ended", ["--session", "s9"])
+            , ("an empty session", ["--ended", "gone", "--session", ""])
+            ]
+            $ \(what, options) -> it ("refuses " <> what <> ", logging nothing") $ \world -> do
+                agent <- finishedAgent world
+                before' <- loggedEventsIn world agentNotes
+
+                ran <- state world (archive agent <> options)
+
+                after' <- loggedEventsIn world agentNotes
+                (ran.code, after') `shouldBe` (2, before')
+
+        for_
+            [ ("gone", " was already gone")
+            , ("interrupted", " ended")
+            , ("terminated", " ended")
+            ]
+            $ \(how, said) -> it ("logs the end once over two runs and unlocks: " <> Text.unpack how) $ \world -> do
+                agent <- finishedAgent world
+                before' <- loggedEventsIn world agentNotes
+
+                out <- traverse (succeeded <=< state world) (replicate 2 (endedBy how agent))
+
+                after' <- loggedEventsIn world agentNotes
+                locks <- locksOf world
+                (out, drop (length before') after', locks)
+                    `shouldBe` ( replicate 2 ["archived " <> agent <> ": session s9" <> said]
+                               , ["session_ended"]
+                               , Map.empty
+                               )
+
+        for_
+            [
+                ( "a lock with another reason"
+                , \world -> locked world (Just "mine")
+                , "chief did not lock it, its lock says: mine"
+                )
+            ,
+                ( "a lock with no reason"
+                , (`locked` Nothing)
+                , "chief did not lock it, and its lock gives no reason"
+                )
+            ,
+                ( "chief's lock while another agent it launched uses the worktree"
+                , \world -> void (succeeded =<< state world (launch "s8"))
+                , "session s8 was launched there and has started no run"
+                )
+            ,
+                ( "chief's lock on local changes"
+                , \world -> putFile world "/agent/new.txt" "x"
+                , "it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
+                )
+            ]
+            $ \(what, change, why) -> it ("keeps and names " <> what) $ \world -> do
+                agent <- finishedAgent world
+                () <- change world
+                before' <- locksOf world
+
+                out <- succeeded =<< state world (ended agent)
+
+                after' <- locksOf world
+                (out, after')
+                    `shouldBe` (
+                                   [ "archived "
+                                        <> agent
+                                        <> ": session s9 was already gone; worktree /agent stays locked: "
+                                        <> why
+                                   ]
+                               , before'
+                               )
+
+        it "keeps chief's lock while a later run of another agent goes on there" $ \world -> do
+            agent <- finishedAgent world
+            _ <- succeeded =<< state world (launch "s8")
+            later' <- inSession world "s8" $ do
+                _ <- boundHere world "s8" "/s8-first"
+                records world finishing
+                boundHere world "s8" "/s8-later"
+
+            out <- succeeded =<< state world (ended agent)
+
+            locks <- locksOf world
+            (out, Map.size locks) `shouldBe` ([keptFor agent later' "s8"], 1)
+
+        it
+            "keeps chief's lock while an agent launched there leads a run placed elsewhere"
+            $ \world -> do
+                agent <- finishedAgent world
+                _ <- succeeded =<< state world (launch "s8")
+                addWorktree world "/s8-run"
+                elsewhere <- inSession world "s8" $ do
+                    _ <- boundHere world "s8" "/s8-first"
+                    records world finishing
+                    atWorktree world "/s8-run"
+                    boundHere world "s8" "/s8-later"
+
+                out <- succeeded =<< state world (ended agent)
+
+                locks <- locksOf world
+                (out, Map.size locks) `shouldBe` ([keptFor agent elsewhere "s8"], 1)
+
+        it "keeps chief's lock while a run another session took over goes on there" $ \world -> do
+            agent <- finishedAgent world
+            taken <- asAgent world (boundHere world "s9" "/s9-later")
+            inSession world "s7" (takenOverBy world "s7" Null taken)
+
+            out <- succeeded =<< state world (ended agent)
+
+            locks <- locksOf world
+            (out, Map.size locks) `shouldBe` ([keptFor agent taken "s7"], 1)
+
+        it "unlocks once the run of another agent there is over" $ \world -> do
+            agent <- finishedAgent world
+            _ <- succeeded =<< state world (launch "s8")
+            inSession
+                world
+                "s8"
+                (boundHere world "s8" "/s8-first" *> records world finishing)
+
+            out <- succeeded =<< state world (ended agent)
+
+            locks <- locksOf world
+            (out, locks)
+                `shouldBe` (["archived " <> agent <> ": session s9 was already gone"], Map.empty)
+
+-- | The line that keeps the agent's worktree locked for this run of this session.
+keptFor :: Text -> Text -> Text -> Text
+keptFor agent user session =
+    "archived "
+        <> agent
+        <> ": session s9 was already gone; worktree /agent stays locked: run "
+        <> user
+        <> " goes on, led by session "
+        <> session
+
+-- | Session s1 leads as chief at @/work@, of a repository with an origin.
+fleetWorld :: IO (IORef World)
+fleetWorld = do
+    world <- newWorld
+    withOrigin world "https://github.com/o/r.git"
+    world <$ chiefOf world
+
+archive, ended :: Text -> [Text]
+archive agent = ["chief", "archive", agent]
+ended = endedBy "gone"
+
+-- | Session s9 ended so.
+endedBy :: Text -> Text -> [Text]
+endedBy how agent = archive agent <> ["--ended", how, "--session", "s9"]
+
+byHand :: Text
+byHand = "ask the user to end the session by hand"
+
+-- | A question of a kind the run must rule on or forward itself.
+picking :: [Text]
+picking = ["--kind", "Pick", "which", "lib?"]
+
+-- | The JSON a passing call prints.
+passOf :: IORef World -> Text -> IO (Maybe Value)
+passOf world agent =
+    decodeStrictText . Text.concat <$> (succeeded =<< state world (archive agent))
+
+-- | The pass of session s9: who refuses while it lives, and whether a run of it goes on.
+passJson :: Value -> Bool -> Maybe Value
+passJson live unfinished =
+    Just
+        ( object
+            [ "session" .= String "s9"
+            , "harness" .= String "claude-code"
+            , "transcript" .= transcriptFile
+            , "unfinished" .= unfinished
+            , "refuse_if_live" .= live
+            ]
+        )
+
+-- | GitHub gives 'prUrl' this state and head.
+gitHubSays :: IORef World -> Text -> Sha -> IO ()
+gitHubSays world pr (Sha at) = modifyIORef' world $ \w ->
+    w
+        { graphql =
+            [
+                ( prStateQuery (PrAddress (Repo "o" "r") 1)
+                , object
+                    [ "data"
+                        .= object
+                            [ "repository"
+                                .= object ["pullRequest" .= object ["state" .= pr, "headRefOid" .= at]]
+                            ]
+                    ]
+                )
+            ]
+        }
+
+reaching :: Reach -> IORef World -> IO ()
+reaching reach world = modifyIORef' world (\w -> w {reaches = Map.singleton agentWorktree reach})
+
+successor :: Launch
+successor = Launch (Successor (titled "a") (titled "b") (titled "c")) 1
+
+-- | The id of the run started in these notes.
+ranIn :: IORef World -> FilePath -> IO Text
+ranIn world dir =
+    loggedIn world dir >>= \case
+        first : _ -> pure (runIdText first.run)
+        [] -> fail ("no run in " <> dir)
+
+{- | A run started with these arguments in 'agentWorktree', locked by chief, by
+session s9, which chief launched there and which leads it; its id.
+-}
+agentOf :: IORef World -> [Text] -> IO Text
+agentOf world argv = do
+    addWorktree world agentWorktree
+    locked world (Just "chief")
+    void (succeeded =<< state world (launch "s9"))
+    asAgent world $ do
+        agent <- startedIn world (["--notes", Text.pack agentNotes] <> argv)
+        agent <$ takenOverBy world "s9" Null agent
+
+-- | An architect's run at the spawn of the engineer it wrote a prompt for.
+atPromptSpawn :: IORef World -> IO ()
+atPromptSpawn world =
+    traverse_
+        (succeeded <=< state world)
+        [ ["record", "fuel.set", "balanced"]
+        , ["record", "architect.prompt"]
+        , ["record", "prompt_kind.engineer"]
+        , ["record", "prompt_how.spawn"]
+        , ["record", "spawn/brief.written", "/notes/prompt-store.md"]
+        ]
+
+-- | An engineer's run that ended with no PR.
+finishedAgent :: IORef World -> IO Text
+finishedAgent world = do
+    agent <- agentOf world []
+    agent <$ agentRecords world finishing
+
+-- | A run's way out of its flow: an engineer's once its Fuel is set.
+finishing :: [[Text]]
+finishing =
+    [["override", "gaps", "the", "test", "ends", "here"], ["record", "gaps.done"]]
+
+-- | An engineer's run that ended with 'prUrl' ready.
+agentWithPr :: IORef World -> IO Text
+agentWithPr world = do
+    agent <- agentOf world []
+    agent
+        <$ agentRecords
+            world
+            [ ["override", "ready", "the", "test", "starts", "here"]
+            , ["record", "ready.done", prUrl]
+            , ["record", "gaps.done"]
+            ]
+
+agentRecords :: IORef World -> [[Text]] -> IO ()
+agentRecords world = asAgent world . records world
+
+-- | These calls on the run here, once its Fuel is set.
+records :: IORef World -> [[Text]] -> IO ()
+records world calls =
+    traverse_
+        (succeeded <=< state world)
+        (["record", "fuel.set", "balanced"] : calls)
+
+-- | A run started here in these notes, which this session leads; its id.
+boundHere :: IORef World -> Text -> Text -> IO Text
+boundHere world session notes' = do
+    run <- startedIn world ["--notes", notes']
+    run <$ takenOverBy world session Null run
+
+asAgent :: IORef World -> IO a -> IO a
+asAgent world = inSession world "s9"
+
+-- | These calls as this session makes them in the agent's worktree; later ones are chief's again.
+inSession :: IORef World -> String -> IO a -> IO a
+inSession world session calls = do
+    exported world "STATE_SESSION" session
+    atWorktree world agentWorktree
+    done <- calls
+    atWorktree world "/work"
+    done <$ sessionExported world
+
+launch :: Text -> [Text]
+launch session =
+    [ "chief"
+    , "launched"
+    , "--repo"
+    , "o/r"
+    , "--worktree"
+    , Text.pack agentWorktree
+    , "--branch"
+    , "feat"
+    , "--title"
+    , "a task"
+    , "--session"
+    , session
+    ]
+
+agentWorktree, agentNotes :: FilePath
+agentWorktree = "/agent"
+agentNotes = "/agent-notes"
+
+-- | The agent's worktree locked, with this reason if one is given.
+locked :: IORef World -> Maybe Text -> IO ()
+locked world reason = modifyIORef' world $ \w ->
+    w
+        { checkouts = Checkouts (Map.fromList [(agentWorktree, LockReason <$> reason)])
+        }
+
+locksOf :: IORef World -> IO (Map FilePath (Maybe LockReason))
+locksOf world = (.locks) . (.checkouts) <$> readIORef world

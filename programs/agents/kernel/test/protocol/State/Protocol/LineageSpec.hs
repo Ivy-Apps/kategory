@@ -42,7 +42,10 @@ import State.Run.Event qualified as Event (
 import State.Run.EventGen (
     epicNamed,
     fuelSet,
+    genEvent,
+    inSession,
     launchIn,
+    line,
     listedOf,
     run,
     runId,
@@ -331,6 +334,21 @@ spec = describe "State.Protocol.Lineage" $ do
                 [[a armed, b note], [a armed, a woken], [a armed, a restarted]]
                 `shouldBe` [[], [], []]
 
+        it "sees a turn in every other line of the lead's session, of any kind"
+            . hedgehog
+            $ do
+                -- Enough of them that a run of the test draws every kind.
+                events <- forAll (Gen.list (Range.singleton 30) genEvent)
+                [Turn `elem` atWork (armedThen event) | event <- events]
+                    === [ case event of
+                            Observed _ -> False
+                            SessionStarted session -> case session.trigger of
+                                ByInit _ -> True
+                                ByHarness _ -> False
+                            _ -> True
+                        | event <- events
+                        ]
+
         it "sees a relay's successor, whose predecessor ends after it began" $
             workingBy [b bound, a armed, a sessionEnd] `shouldBe` [Turn]
 
@@ -404,6 +422,17 @@ spec = describe "State.Protocol.Lineage" $ do
                 ["ci-fixer", "fixer", "researcher"]
                 `shouldBe` [[[span' run 6 "ci-fixer"]], [[span' run 6 "fixer"]], [[]]]
 
+        it
+            "counts a fixer of each run between the root and the holder, not of one beside them"
+            $ workingOn
+                ( tenX
+                    [spawned, sibling]
+                    [ below [engineer "c3" (ready one)] (engineer "c1" [fixer])
+                    , engineer "c2" [fixer]
+                    ]
+                )
+                `shouldBe` [[span' (runId "c1") 1 "fixer"]]
+
         it "counts the turn of a root that holds the PR itself" $
             workingOn (led run start (map a (ready one))) `shouldBe` [[Turn]]
 
@@ -439,6 +468,10 @@ spec = describe "State.Protocol.Lineage" $ do
     sibling = Spawned (childOf "c2" "t2")
     below children root = Read (rootOf root) {children}
     workingBy = working . led run start
+    -- The event only joins the log: most kinds need a state of their own to fold.
+    armedThen event =
+        let root = rootOf (led run start [a armed])
+         in root {logged = root.logged <> pure (inSession leadSession (line 3 event))}
     span' of' n role = OpenChild of' (Open (SpanChild (SpanId n)) (AgentRole role))
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")
     artifact = artifactOf one

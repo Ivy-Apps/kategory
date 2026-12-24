@@ -173,7 +173,7 @@ spec = describe "State.Protocol.Pull.Query" $ do
             let withOlder who =
                     stateOf
                         (with (reviewsCut 3 [who, approver, agent] [approvalWords, agentReply]))
-            withOlder approver `shouldBe` Right Commented
+            withOlder approver `shouldBe` Right (Commented (at 100))
             withOlder someone `shouldBe` Right ChecksRunning
         it "blocks a PR whose approver edited an inline comment after the approval" $ do
             let editedAt seconds =
@@ -188,12 +188,12 @@ spec = describe "State.Protocol.Pull.Query" $ do
                             , agentReply
                             ]
                         )
-            stateOf (editedAt 120) `shouldBe` Right Commented
+            stateOf (editedAt 120) `shouldBe` Right (Commented (at 120))
             stateOf (editedAt 105) `shouldBe` Right ChecksRunning
         it "blocks an approved PR when a left out comment may be edited since" $ do
             let oldest = commentNode (ghostSaid 10 120)
             stateOf (with ["comments" .= cut "hasPreviousPage" [oldest]])
-                `shouldBe` Right Commented
+                `shouldBe` Right (Commented (at 120))
         it "takes a bare approval as no words" $
             fmap
                 saidOf

@@ -7,8 +7,12 @@ module State.Protocol.ChiefMerge (
     Judged (..),
     Verdict (..),
     Mergeable (..),
+    Commits (..),
     Refused (..),
     verdict,
+    verdictOnceLogged,
+    Going (..),
+    going,
 
     -- * What changed since the approval
     changedFrom,
@@ -38,8 +42,8 @@ import State.Step.Artifact (
     PrAddress (..),
     Repo,
     Sha,
-    Url,
     nonBlankText,
+    prUrl,
     repoKey,
     repoText,
     shaText,
@@ -57,16 +61,21 @@ data Verdict
     deriving stock (Eq, Show)
 
 data Mergeable = Mergeable
-    { approved :: Sha
-    , head :: Sha
+    { commits :: Commits
     , words :: [Said]
     -- ^ The approver's, at the approval or later.
     }
     deriving stock (Eq, Show)
 
+-- | The commit approved, and the head there is now.
+data Commits = Commits {approved :: Sha, head :: Sha}
+    deriving stock (Eq, Show)
+
 data Refused
     = NotShown
     | NotApproved PullState
+    | -- | A run logged it as merged, and GitHub reads otherwise.
+      OnlyLogged PullState
     | -- | The head is this one now, not the one judged.
       JudgedOther Sha
     deriving stock (Eq, Show)
@@ -74,11 +83,58 @@ data Refused
 verdict :: Maybe Judged -> Found -> Verdict
 verdict judged = \case
     NotFound -> Refuse NotShown
-    Found _ (Merged _ head') -> AlreadyMerged head'
-    Found _ (Approved approval head' words')
-        | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-        | otherwise -> MayMerge (Mergeable approval.commit head' words')
-    Found _ state -> Refuse (NotApproved state)
+    Found head' state -> case standing state of
+        Done -> AlreadyMerged head'
+        Lacking -> Refuse (NotApproved state)
+        Passing approval words'
+            | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
+            | otherwise -> MayMerge (Mergeable (Commits approval.commit head') words')
+
+{- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
+and nobody merges what a run says is done.
+-}
+verdictOnceLogged :: Found -> Verdict
+verdictOnceLogged = \case
+    NotFound -> Refuse NotShown
+    Found head' state -> case standing state of
+        Done -> AlreadyMerged head'
+        Lacking -> Refuse (OnlyLogged state)
+        Passing _ _ -> Refuse (OnlyLogged state)
+
+-- | What a state is to a merge.
+data Standing = Done | Passing Approval [Said] | Lacking
+
+standing :: PullState -> Standing
+standing = \case
+    Merged _ -> Done
+    Approved approval words' -> Passing approval words'
+    Closed -> Lacking
+    OtherBase -> Lacking
+    Draft -> Lacking
+    Conflicting -> Lacking
+    Red _ -> Lacking
+    ChangesRequested _ -> Lacking
+    Commented _ -> Lacking
+    ChecksRunning -> Lacking
+    CheckMissing _ -> Lacking
+    Ready -> Lacking
+    NoRequiredCheck -> Lacking
+    MainRed -> Lacking
+    Held _ -> Lacking
+
+-- | How to go on with a PR that may be merged, by what changed since its approval.
+data Going change
+    = MergeNow
+    | -- | Chief judged the change, for this reason: note it, then merge.
+      NoteThenMerge NonBlank
+    | -- | Nothing is merged until chief judged this change.
+      AskJudged change
+    deriving stock (Eq, Show)
+
+going :: Maybe Judged -> Maybe change -> Going change
+going judged = \case
+    Nothing -> MergeNow
+    Just change -> maybe (AskJudged change) (NoteThenMerge . (.why)) judged
 
 {- | The tree to read the change to the head's tree from. Nothing: the head is
 what was approved, with main taken in at most.
@@ -116,25 +172,25 @@ worktreesOf repo members =
         ]
 
 -- | The name of the file that holds the change: another change, another name.
-changeFile :: PrAddress -> Mergeable -> FilePath
-changeFile pr mergeable =
+changeFile :: PrAddress -> Commits -> FilePath
+changeFile pr commits =
     Text.unpack $
         Text.intercalate
             "-"
             [ Text.replace "/" "-" (repoText pr.repo)
             , tshow pr.number
-            , shaText mergeable.approved
-            , shaText mergeable.head
+            , shaText commits.approved
+            , shaText commits.head
             ]
             <> ".patch"
 
 -- | The note that chief judged the change, logged before the merge.
-judgedNote :: Url -> Mergeable -> NonBlank -> Text
-judgedNote url mergeable why =
+judgedNote :: PrAddress -> Commits -> NonBlank -> Text
+judgedNote pr commits why =
     Text.unwords
-        [ urlText url
-        , "approved at " <> shaText mergeable.approved
-        , "judged at " <> shaText mergeable.head <> ":"
+        [ urlText (prUrl pr)
+        , "approved at " <> shaText commits.approved
+        , "judged at " <> shaText commits.head <> ":"
         , nonBlankText why
         ]
 
@@ -144,8 +200,10 @@ data Landed = Landed | LandedOther Sha | NotLanded
 -- | What a read after the merge of this head tells: gh's own word proves nothing.
 landed :: Sha -> Found -> Landed
 landed head' = \case
-    Found _ (Merged _ merged)
-        | merged == head' -> Landed
-        | otherwise -> LandedOther merged
-    Found _ _ -> NotLanded
     NotFound -> NotLanded
+    Found now state -> case standing state of
+        Done
+            | now == head' -> Landed
+            | otherwise -> LandedOther now
+        Passing _ _ -> NotLanded
+        Lacking -> NotLanded

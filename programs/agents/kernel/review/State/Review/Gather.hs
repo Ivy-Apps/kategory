@@ -7,6 +7,7 @@ module State.Review.Gather (
     -- * Queries
     GraphQl (..),
     Variable (..),
+    repoVariables,
     gatherQuery,
     similarPrsQuery,
 

@@ -87,17 +87,27 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
         second' <- merge world []
         (first'.code, second'.code, second'.out) `shouldBe` (0, 0, first'.out)
 
-    it "says a PR is merged once a run logged so, whatever GitHub shows" $ \world -> do
-        approvedAsIs world
-        atWorktree world "/ten"
-        _ <- tenXAtFanOutBy world ["--notes", "/ten-notes"] [plainTask "t1" []]
-        _ <- succeeded =<< state world ["record", "task", "t1", "merged", prUrl]
-        change world (\hub -> hub {pulls = Map.empty})
+    describe "a PR a run logged as merged" $ do
+        it "is merged once GitHub says so too" $ \world -> do
+            loggedMerged world
+            change world (onPull (MergedAt (at 300)))
 
-        ran <- merge world []
+            ran <- merge world []
 
-        (ran.code, take 1 ran.out, kinds (drop 1 ran.out))
-            `shouldBe` (0, ["merged " <> prUrl <> ", as a run logged"], ["snapshot"])
+            (ran.code, take 1 ran.out)
+                `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha])
+
+        for_
+            [ ("is open, though approved", 2, id)
+            , ("is closed", 2, onPull ClosedUnmerged)
+            , ("is not shown", 2, \hub -> hub {pulls = Map.empty})
+            , ("is not told", 1, \hub -> hub {down = Just "HTTP 502"})
+            ]
+            $ \(name, code, shown) ->
+                it ("is neither merged nor called so when it " <> name <> " on GitHub") $ \world -> do
+                    loggedMerged world
+                    change world shown
+                    mergeOutcome world [] >>= (`shouldBe` (code, False))
 
     -- The world is shared by the property's cases: each runs in copies of it.
     beforeWith approvedHere $ it "merges exactly what watch prints as approved, a changed head once judged" $ \world ->
@@ -131,6 +141,21 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             approvedAsIs world
             ran <- state world ["chief", "merge", "https://github.com/o/r/pull/9"]
             ran.code `shouldBe` 2
+
+        for_
+            [ ("still works on", [["ci", prUrl]])
+            , ("set aside", [["review", prUrl], ["parked", "later", "--pr", prUrl]])
+            ]
+            $ \(name, moves) -> it ("of an approved PR a run " <> name) $ \world -> do
+                approvedAsIs world
+                taskMoved world moves
+
+                ran <- merge world []
+
+                merged' <- isMerged world
+                (ran.code, merged') `shouldBe` (2, False)
+                Text.unlines ran.err
+                    `shouldSatisfy` Text.isInfixOf "no run holds it handed over"
 
         it "for a session that is not chief" $ \world -> do
             approvedAsIs world
@@ -178,6 +203,29 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             mergeOutcome world ["--judged", shaText (Sha (Text.replicate 40 "e")), "fine"]
                 >>= (`shouldBe` (2, False))
 
+    describe "names as the way on a command of chief's own program" $ do
+        for_
+            [
+                ( "after a refusal"
+                , "chief watch"
+                , \world -> approvedAsIs world *> change world (onPull InDraft)
+                )
+            ,
+                ( "after an outage"
+                , "chief merge " <> prUrl
+                , \world -> approvedAsIs world *> change world (\hub -> hub {down = Just "HTTP 502"})
+                )
+            ,
+                ( "to judge a change"
+                , Text.unwords ["chief merge", prUrl, "--judged", shaText newHead]
+                , \world -> pushedAs world (Clean (TreeId "a1"))
+                )
+            ]
+            $ \(name, command, given) -> it name $ \world -> do
+                given world
+                ran <- merge world []
+                ran.err `shouldSatisfy` any (Text.isPrefixOf ("fix: " <> command))
+
     describe "a merge GitHub does not confirm" $ do
         for_
             [ ("whose head moved after the read", id)
@@ -193,6 +241,23 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             approvedAsIs world
             code <- inWorld world (idleMerge (Shell.main ["chief", "merge", prUrl]))
             code `shouldBe` ExitFailure 1
+
+        it "leaves the note that chief judged the change, logged before it" $ \world -> do
+            pushedAs world (Clean (TreeId "a1"))
+            code <-
+                inWorld world (idleMerge (Shell.main (["chief", "merge", prUrl] <> judgement)))
+            noted <- notesOf world
+            (code, noted) `shouldBe` (ExitFailure 1, [judgedText])
+
+    it "is done though GitHub does not answer for the snapshot after it" $ \world -> do
+        approvedAsIs world
+        -- The reads before and after the merge end at 1 s and 2 s.
+        plan world [(1.5, \hub -> hub {down = Just "HTTP 502"})]
+
+        ran <- ranProgram world (slowReads (Shell.main ["chief", "merge", prUrl]))
+
+        (ran.code, drop 1 ran.out)
+            `shouldBe` (0, ["snapshot: none, it could not be read: run chief watch"])
 
 -- | 'approvedAsIs', in a worktree of the PR's repository.
 approvedHere :: IORef World -> IO (IORef World)
@@ -229,6 +294,18 @@ mergesAsWatched approvedWorld = do
 -- | 'handedOver', the PR's head being the very commit approved.
 approvedAsIs :: IORef World -> IO ()
 approvedAsIs world = handedOver world *> change world (onHead approvedSha)
+
+-- | 'approvedAsIs', a 10x having logged the PR as merged by its task.
+loggedMerged :: IORef World -> IO ()
+loggedMerged world = approvedAsIs world *> taskMoved world [["merged", prUrl]]
+
+-- | A 10x's task moves so, after all before it.
+taskMoved :: IORef World -> [[Text]] -> IO ()
+taskMoved world moves = do
+    later world 10
+    atWorktree world "/ten"
+    _ <- tenXAtFanOutBy world ["--notes", "/ten-notes"] [plainTask "t1" []]
+    for_ moves $ \move -> succeeded =<< state world (["record", "task", "t1"] <> move)
 
 merge :: IORef World -> [Text] -> IO Ran
 merge world more = state world (["chief", "merge", prUrl] <> more)
@@ -342,6 +419,12 @@ judgedText =
 slowMerge :: (Clock :> es, Gh :> es) => Eff es a -> Eff es a
 slowMerge = interpose $ \env -> \case
     PrMerge url sha -> sleep 1 *> passthrough env (PrMerge url sha)
+    other -> passthrough env other
+
+-- | Each read of GitHub takes a second.
+slowReads :: (Clock :> es, Gh :> es) => Eff es a -> Eff es a
+slowReads = interpose $ \env -> \case
+    GraphQlQuery query -> passthrough env (GraphQlQuery query) <* sleep 1
     other -> passthrough env other
 
 -- | gh does nothing and says it is done.

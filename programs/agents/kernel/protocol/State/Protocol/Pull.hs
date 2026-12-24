@@ -40,11 +40,11 @@ module State.Protocol.Pull (
     settle,
 ) where
 
-import Control.Applicative (asum)
-import Control.Monad (guard)
+import Control.Applicative (asum, (<|>))
+import Control.Monad (guard, mfilter)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.List (nub)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -222,22 +222,24 @@ independentOf viewer = \case
 -- * The state
 
 data PullState
-    = Merged UTCTime Sha
+    = Merged UTCTime
     | Closed
     | OtherBase
     | Draft
     | Conflicting
     | Red (NonEmpty Text)
-    | ChangesRequested
-    | Commented
+    | -- | With when the approver last wrote: more words are another state.
+      ChangesRequested UTCTime
+    | -- | With when the approver last wrote, or up to when GitHub left words out.
+      Commented UTCTime
     | ChecksRunning
     | CheckMissing (NonEmpty Text)
-    | Ready Sha
+    | Ready
     | NoRequiredCheck
     | MainRed
     | Held Hold
-    | -- | With the head, and what the approver wrote at the approval or later.
-      Approved Approval Sha [Said]
+    | -- | With what the approver wrote at the approval or later.
+      Approved Approval [Said]
     deriving stock (Eq, Show)
 
 data Approval = Approval {commit :: Sha, at :: UTCTime}
@@ -249,27 +251,23 @@ is out of reach until 'settle' is told.
 data Gated = Settled PullState | NeedsOwner Approvable
     deriving stock (Eq, Show)
 
-data Approvable = Approvable
-    { approval :: Approval
-    , head :: Sha
-    , words :: [Said]
-    }
+data Approvable = Approvable {approval :: Approval, words :: [Said]}
     deriving stock (Eq, Show)
 
 -- | Each gate in order: the first that does not hold is the state.
 gates :: Approver -> RepoFacts -> PullFacts -> Gated
 gates named repo pull = case pull.stage of
-    MergedAt at -> Settled (Merged at pull.head)
+    MergedAt at -> Settled (Merged at)
     ClosedUnmerged -> Settled Closed
     BasedOn _ -> Settled OtherBase
     InDraft -> Settled Draft
     UpForMerge open ->
-        maybe (approvalGates repo pull.head approver open) Settled $
+        maybe (approvalGates repo approver open) Settled $
             asum
                 [ Conflicting <$ guard (open.mergeability == Conflicted)
                 , Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])
-                , ChangesRequested <$ guard (wantsChanges repo.viewer approver open)
-                , Commented <$ guard (unansweredWords repo.viewer approver open)
+                , ChangesRequested <$> unansweredChanges repo.viewer approver open
+                , Commented <$> unansweredWords repo.viewer approver open
                 , ChecksRunning <$ guard (running open)
                 , CheckMissing <$> namesOf (== Missing)
                 ]
@@ -286,15 +284,15 @@ gates named repo pull = case pull.stage of
         NoApprover _ -> Nothing
         Approver login -> Just login
 
-approvalGates :: RepoFacts -> Sha -> Maybe Login -> OpenFacts -> Gated
-approvalGates repo head' approver open = case countedApproval approver open of
-    Nothing -> Settled (Ready head')
+approvalGates :: RepoFacts -> Maybe Login -> OpenFacts -> Gated
+approvalGates repo approver open = case countedApproval approver open of
+    Nothing -> Settled Ready
     Just approval
         | null repo.required -> Settled NoRequiredCheck
         | mainRed repo -> Settled MainRed
         | otherwise ->
             NeedsOwner
-                (Approvable approval head' (filter (since approval.at) (wordsOf approver open)))
+                (Approvable approval (filter (since approval.at) (wordsOf approver open)))
   where
     since at words' = lastTouched words' >= at
 
@@ -306,21 +304,28 @@ countedApproval approver open = do
     guard (maybe True (opinion.at >) open.baseChanged)
     pure (Approval commit opinion.at)
 
-wantsChanges :: Login -> Maybe Login -> OpenFacts -> Bool
-wantsChanges viewer approver open =
-    any (unanswered viewer open . (.at)) (opinionOf WantsChanges approver open)
+-- | When the approver last wrote, while the changes they want wait for an answer.
+unansweredChanges :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
+unansweredChanges viewer approver open = do
+    wanted <- (.at) <$> opinionOf WantsChanges approver open
+    guard (unanswered viewer open wanted)
+    pure (maximum (wanted :| map lastTouched (wordsOf approver open)))
 
-{- | Whether the approver's newest words wait for an answer. An approval
-settles the words before it, and needs every word after it to be known.
+{- | When the approver last wrote, while those words wait for an answer. An
+approval settles the words before it, and needs every word after it to be
+known: else, up to when some are not. A review GitHub cut has no time of its
+own, so then it is the approver's last known.
 -}
-unansweredWords :: Login -> Maybe Login -> OpenFacts -> Bool
+unansweredWords :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
 unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approver open of
-    Nothing -> any (unanswered viewer open) newest
+    Nothing -> waiting
     Just approved ->
-        any (>= approved) open.saidSince
-            || any (maybe True ((== approver) . Just)) open.cutReviews
-            || any (\at -> at >= approved && unanswered viewer open at) newest
+        mfilter (>= approved) waiting
+            <|> mfilter (>= approved) open.saidSince
+            <|> maximum (approved :| foldMap pure newest) <$ guard someCut
   where
+    someCut = any (maybe True ((== approver) . Just)) open.cutReviews
+    waiting = mfilter (unanswered viewer open) newest
     newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))
 
 {- | Whether the agents' account neither pushed the head nor wrote after this
@@ -366,4 +371,4 @@ data Hold
 settle :: Approvable -> OwnerAtWork -> PullState
 settle approvable = \case
     OnHold hold -> Held hold
-    NobodyAtWork -> Approved approvable.approval approvable.head approvable.words
+    NobodyAtWork -> Approved approvable.approval approvable.words

@@ -119,6 +119,8 @@ stateCalls steps cwd command =
         Wake _ -> True
         -- It finds the run its session leads in the store, whatever directory it runs in.
         Chief _ -> False
+        -- It names its questions' runs, whatever directory it runs in.
+        RelayAnswers _ _ -> False
         AwaitResumes -> True
         Register {} -> True
         -- It writes nothing, whatever run it reads.
@@ -166,13 +168,14 @@ parentlessInit steps command =
                 }
 
 {- | Why a subagent's command is denied: one of its simple commands is
-@chief@ or @state chief@, which only the chief's lead runs. Read by its
-words, not parsed, after any 'shellPrefixes'. It stops mistakes only: what
+@chief@, @state chief@ or a @state answer@ that relays the user's words,
+which only the chief's lead runs. Read after any 'shellPrefixes', the first
+two by their words, not parsed. It stops mistakes only: what
 this reader leaves be passes, as do @sh -c@, @env chief@, a shell keyword
 before the command (@then chief@) and a script file.
 -}
-chiefOnly :: Text -> Maybe Text
-chiefOnly command =
+chiefOnly :: Steps -> Text -> Maybe Text
+chiefOnly steps command =
     listToMaybe
         [ denial segment.written
         | segment <- fromMaybe [] (segments command)
@@ -182,6 +185,8 @@ chiefOnly command =
     isChiefs = \case
         "chief" : _ -> True
         "state" : "chief" : _ -> True
+        "state" : argv@("answer" : _)
+            | Right (_, Right (RelayAnswers _ _)) <- parseCommand steps argv -> True
         _ -> False
     denial written =
         failureText

@@ -5,7 +5,6 @@ module State.Cli.Shell.ReviewerSpec (spec) where
 
 import Data.IORef (IORef)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World
 import State.Review.Reviewer (
@@ -56,11 +55,3 @@ planted world = do
             . appendEvent (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| []))))
             . appendEvent (ReviewerPlanted (wholeDiff (Locked Tests)))
             . appendEvent (ReviewerPlanted (wholeDiff (Locked (Blockers Deep))))
-
--- | The section titled so, and its indented lines.
-sectionOf :: Text -> [Text] -> [Text]
-sectionOf title = takeSection . dropWhile (/= title)
-  where
-    takeSection = \case
-        heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
-        [] -> []

@@ -50,6 +50,7 @@ import State.Step.Artifact (
     Repo,
     RunFlow (Leads),
     Sha,
+    Url,
     prAddress,
     repoKey,
  )
@@ -126,7 +127,7 @@ replied named known prs replies =
                 <> foldMap pure known.viewer
             )
     states =
-        Map.map (\(at, head') -> (head', Settled (Merged at head'))) known.merged
+        Map.map (\(at, head') -> (head', Settled (Merged at))) known.merged
             <> Map.fromList
                 [ ((repoKey repo, number), (pull.head, gates named facts pull))
                 | (repo, PullsRead facts pulls) <- replies
@@ -147,7 +148,7 @@ kept answer =
         ( Map.fromList
             [ (key, (at, head'))
             | pull <- answer.pulls
-            , Found _ (Merged at head') <- [pull.found]
+            , Found head' (Merged at) <- [pull.found]
             , Just key <- [prKey pull.url]
             ]
         )
@@ -162,10 +163,10 @@ holdInLogs held
 {- | Who leads each root run that holds this PR, Nothing for one no session
 took over. A 10x's lead is left out: it serves the sibling tasks too.
 -}
-leadsOf :: [Member] -> HeldPr -> [Maybe Lead]
-leadsOf members pr =
+leadsOf :: [Member] -> Url -> [Maybe Lead]
+leadsOf members url =
     [ leadOf root.logged
     | Read root <- members
     , root.state.start.flow /= Leads TenX
-    , prKey pr.url `elem` map (prKey . (.url)) (heldPrs root)
+    , prKey url `elem` map (prKey . (.url)) (heldPrs root)
     ]

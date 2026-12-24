@@ -84,6 +84,13 @@
         pkgs:
         let
           ours = self.packages.${pkgs.stdenv.hostPlatform.system};
+          inherit
+            (import ./adapters/agents.nix {
+              inherit inputs pkgs;
+              root = self;
+            })
+            state
+            ;
           # A homeModule's generated systemd user unit (lib/unit-check.nix).
           unitCheck =
             args:
@@ -196,21 +203,21 @@
           # A reference to a missing ADR, a Status, History or supersede line
           # in an ADR, or an ADR its index lacks fails the build
           # (kernel Upgrader.Adr).
-          adr-refs =
-            let
-              inherit
-                (import ./adapters/agents.nix {
-                  inherit inputs pkgs;
-                  root = self;
-                })
-                state
-                ;
-            in
-            pkgs.runCommand "adr-refs" { } ''
-              cd ${self}
-              ${state.adrCheck} .
-              touch "$out"
-            '';
+          adr-refs = pkgs.runCommand "adr-refs" { } ''
+            cd ${self}
+            ${state.adrCheck} .
+            touch "$out"
+          '';
+
+          # That the installed `state` names the approver's file itself, over a
+          # caller's own: else an agent names who approves its merges. The
+          # wrapper runs with its last word, `exec`, replaced by a print.
+          state-approver = pkgs.runCommand "state-approver" { } ''
+            exec() { printf '%s' "$STATE_APPROVER_FILE"; }
+            named=$(STATE_APPROVER_FILE=/tmp/own; export STATE_APPROVER_FILE; source ${state}/bin/state)
+            [ "$named" = /etc/kategory/approver ] || { echo "ERROR: state reads its approver from: $named" >&2; exit 1; }
+            touch "$out"
+          '';
         }
         # claude-kategory builds and guards both logins: see
         # kategory/check.nix. Where `llm-agents` has a Claude Code.

@@ -69,7 +69,6 @@ import State.Run.Fold (
     replay,
     replayLenient,
     standingOf,
-    unvoided,
  )
 import State.Run.RunGen (architectGraph, g, loadSteps, reviewGraph, tenXGraph)
 import State.Run.Work qualified as Work
@@ -736,7 +735,7 @@ views :: Steps -> OpenGraph -> Text -> Text
 views steps graph rows =
     Text.unlines
         [ "== state show"
-        , showRun steps graph state (fst (unvoided (toList logged)))
+        , showRun steps graph state logged
         , "== state next"
         , printed state (advise steps graph nothingRead state)
         , "== state resume"

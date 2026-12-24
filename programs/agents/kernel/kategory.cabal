@@ -42,6 +42,7 @@ library category
     State.Category.Step
     State.Category.Ty
     State.FlowName
+    State.List
     State.Show
 
   build-depends:
@@ -185,7 +186,9 @@ library protocol
     State.Protocol.Attempt
     State.Protocol.Binding
     State.Protocol.Caller
+    State.Protocol.ChiefArchive
     State.Protocol.ChiefMerge
+    State.Protocol.CloseIssue
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
@@ -196,6 +199,7 @@ library protocol
     State.Protocol.Record
     State.Protocol.Recorded
     State.Protocol.Relay
+    State.Protocol.RelayedAnswer
     State.Protocol.Snapshot
     State.Protocol.Usage
     State.Protocol.Waiting
@@ -308,6 +312,7 @@ library cli
     State.Cli.Poster.Ledger
     State.Cli.Poster.Step
     State.Cli.Poster.Wait
+    State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
     State.Cli.Render.Snapshot
@@ -605,6 +610,8 @@ library protocol-testlib
     State.Protocol.AttemptSpec
     State.Protocol.BindingSpec
     State.Protocol.CallerSpec
+    State.Protocol.ChiefArchiveSpec
+    State.Protocol.CloseIssueSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
@@ -612,6 +619,7 @@ library protocol-testlib
     State.Protocol.PullSpec
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
+    State.Protocol.RelayedAnswerSpec
     State.Protocol.RelaySpec
     State.Protocol.SnapshotSpec
     State.Protocol.UsageSpec
@@ -755,16 +763,19 @@ library cli-testlib
     State.Cli.Poster.ShellSpec
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
+    State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.MermaidSpec
     State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefMergeSpec
     State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChiefWorld
     State.Cli.Shell.ChildReviewSpec
+    State.Cli.Shell.CloseIssueSpec
     State.Cli.Shell.ContextSpec
     State.Cli.Shell.FeedbackSpec
     State.Cli.Shell.FixSpec
@@ -774,11 +785,13 @@ library cli-testlib
     State.Cli.Shell.MainSpec
     State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.RecordGapSpec
+    State.Cli.Shell.RelayedAnswerSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
+    State.Cli.Shell.UnmarkedAnswerSpec
     State.Cli.Shell.VerifySpec
     State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
@@ -972,6 +985,7 @@ test-suite state-e2e
     State.E2E.HooksSpec
     State.E2E.ListenerSpec
     State.E2E.PosterSpec
+    State.E2E.RelayedAnswerSpec
     State.E2E.ResumeSpec
     State.E2E.ReviewerResumeSpec
     State.E2E.StoreSpec
