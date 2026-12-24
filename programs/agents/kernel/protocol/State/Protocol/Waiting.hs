@@ -123,8 +123,8 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Standing (..))
 import State.Run.Observation (
-    Observation (WakeArmed, WakeChecked),
-    WakeDecision (Woke),
+    Observation (WakeChecked),
+    WakeDecision (..),
  )
 import State.Run.Stall (lastActivity)
 import State.Run.Work qualified as Work
@@ -402,8 +402,8 @@ treeActivity :: Lineage -> UTCTime
 treeActivity lineage = maximum (map (lastActivity . (.logged)) (everyRun lineage))
 
 {- | When an agent of the run or of one below it last went on, else when the
-newest of them began. A turn the agent's own wake started is none, once it
-ended: most only look around. One still open may be real work, so it counts.
+newest of them began. What it did in a turn its own wake started counts too, the
+wake's own lines never do.
 -}
 lastProgress :: Lineage -> UTCTime
 lastProgress lineage = maximum (map newest (everyRun lineage))
@@ -411,35 +411,26 @@ lastProgress lineage = maximum (map newest (everyRun lineage))
     newest run =
         maximum
             ( (NonEmpty.head run.logged).ts
-                : [line.ts | line <- outsideWakes (toList run.logged), goesOn line.event]
+                : [line.ts | line <- toList run.logged, goesOn line.event]
             )
     goesOn = \case
         -- What chief did about other agents.
         Chief _ -> False
         event -> acts event
 
--- | The lines but those of the turns a wake started. A session that starts ends such a turn too.
-outsideWakes :: [Envelope] -> [Envelope]
-outsideWakes logged = case break (woke . (.event)) logged of
-    (_, []) -> logged
-    (before, _ : after) ->
-        before <> case break (endsTurn . (.event)) after of
-            (open, []) -> open
-            (_, rest) -> outsideWakes rest
-  where
-    endsTurn = \case
-        Observed (WakeArmed _) -> True
-        SessionStarted _ -> True
-        _ -> False
-
 -- | Whether the wake of the run's own agent woke it after this time.
 wokeSince :: UTCTime -> Lineage -> Bool
-wokeSince time lineage = any (\line -> line.ts > time && woke line.event) lineage.logged
-
-woke :: Event -> Bool
-woke = \case
-    Observed (WakeChecked (Woke _) _) -> True
-    _ -> False
+wokeSince time lineage =
+    or
+        [ woke decision
+        | line <- toList lineage.logged
+        , line.ts > time
+        , Observed (WakeChecked decision _) <- [line.event]
+        ]
+  where
+    woke = \case
+        Woke _ -> True
+        Slept _ -> False
 
 -- | Whether the run, or one below it, waits until a PR is merged.
 waitsForMerge :: Lineage -> Bool
