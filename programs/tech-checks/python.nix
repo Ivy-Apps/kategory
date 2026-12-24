@@ -54,6 +54,7 @@ let
             # test_claude_sessions.py holds the program to the answers the
             # kernel's SessionsSpec reads.
             "sessions-alive.json"
+            "sessions-live.json"
           ]
         ) root)
       ]

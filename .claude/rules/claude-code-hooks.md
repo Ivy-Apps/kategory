@@ -143,13 +143,13 @@ and at a background agent's own `SubagentStop` it is still listed running.
 session's PATH by its own name: `chief` wires it in, passes it through to a chief
 session as `chief sessions`, and gives it to `state` to tell whether an agent's
 session runs) is a second, read-only program on the adapter's transcript
-parser: `alive`, `last-text` and `waits`, for a program that drives sessions. It reads
+parser: `alive`, `last-text` and `live`, for a program that drives sessions. It reads
 `sessions/<pid>.json` under Claude's config dir, whose format is undocumented:
 observed on 2.1.357, `procStart` is the process's start time (field 22 of
 `/proc/<pid>/stat`), and `status` is `busy`, `shell`, `idle`, `waiting` (with
 `waitingFor`) or not there yet. `messagingSocketPath`, when there, is the socket
 SendMessage reaches the session by: `alive` prints it as `address`,
-`uds:<path>`. A session is alive only when its pid runs with
+`uds:<path>`. `name`, when there, is the session's title. A session is alive only when its pid runs with
 that start time. Exit 1 is a proven no; an unknown shape or any failure exits
 2, "cannot tell", so a Claude Code update that changes the format never reads
 as "dead". Recheck the format on an update.

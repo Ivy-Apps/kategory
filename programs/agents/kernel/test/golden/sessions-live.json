@@ -1,0 +1,44 @@
+{
+  "none runs": {
+    "exit": 0,
+    "out": [
+      "{\"root\": \"/config\", \"sessions\": []}"
+    ],
+    "doubt": false
+  },
+  "busy": {
+    "exit": 0,
+    "out": [
+      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"busy\"}}]}"
+    ],
+    "doubt": false
+  },
+  "idle": {
+    "exit": 0,
+    "out": [
+      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"idle\"}}]}"
+    ],
+    "doubt": false
+  },
+  "at a dialog": {
+    "exit": 0,
+    "out": [
+      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"waiting\", \"for\": \"input needed\"}}]}"
+    ],
+    "doubt": false
+  },
+  "asks, and has a title": {
+    "exit": 0,
+    "out": [
+      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"idle\"}, \"question\": \"**Q: Ship it now, or wait for the review?**\", \"title\": \"Caf\\u00e9\\twatch\"}]}"
+    ],
+    "doubt": false
+  },
+  "cannot tell of one": {
+    "exit": 2,
+    "out": [
+      "{\"root\": \"/config\", \"sessions\": [{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"activity\": {\"kind\": \"busy\"}}]}"
+    ],
+    "doubt": true
+  }
+}

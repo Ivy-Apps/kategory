@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
-from agent_hook import JsonObject
+from agent_hook import Json, JsonObject
 from claude_sessions import (
     Answer,
     CannotTell,
@@ -42,15 +42,9 @@ NOON = "2026-12-04T12:00:00.000Z"
 LATER = "2026-12-04T12:01:00.000Z"
 # A start time as macOS writes it; Linux writes a number.
 MACOS_START = "Fri Dec  4 12:00:00 2026"
-# The answers of `alive` the kernel's SessionsSpec reads, their pid 7.
-KERNEL_READS = (
-    Path(__file__).parents[3]
-    / "agents"
-    / "kernel"
-    / "test"
-    / "golden"
-    / "sessions-alive.json"
-)
+# The answers the kernel's SessionsSpec reads: sessions-alive.json, their pid 7,
+# and sessions-live.json, their root /config.
+KERNEL_READS = Path(__file__).parents[3] / "agents" / "kernel" / "test" / "golden"
 
 
 def record(session: str = SESSION, start: str = "100", **more: str) -> JsonObject:
@@ -94,6 +88,14 @@ def ask(
 def rows(answer: Answer) -> list[JsonObject]:
     assert not isinstance(answer, No)
     return [json.loads(line) for line in answer.out]
+
+
+def live(answer: Answer) -> list[JsonObject]:
+    """The sessions `live` lists, whole or beside a doubt."""
+    [told] = rows(answer)
+    sessions = told["sessions"]
+    assert isinstance(sessions, list)
+    return [one for one in sessions if isinstance(one, dict)]
 
 
 def pids(answer: Answer) -> list[object]:
@@ -249,7 +251,7 @@ def test_a_broken_file_of_an_ended_process_is_skipped(tmp_path: Path) -> None:
     register(tmp_path, {7: ""})
 
     assert ask(tmp_path, "alive", SESSION) == No()
-    assert ask(tmp_path, "waits") == Told(())
+    assert live(ask(tmp_path, "live")) == []
 
 
 def test_a_start_time_that_cannot_be_read_leaves_the_answer_open(
@@ -272,24 +274,44 @@ def test_an_id_not_as_claude_writes_it_is_no_answer(
         _ = ask(tmp_path, "alive", session)
 
 
-def test_a_session_at_a_dialog_waits(tmp_path: Path) -> None:
-    register(tmp_path, {7: record(status="waiting", waitingFor="permission prompt")})
+def test_live_names_the_config_dir_it_read(tmp_path: Path) -> None:
+    register(tmp_path, {})
 
-    answer = ask(tmp_path, "waits", running={7: "100"})
+    answer = ask(tmp_path, "live")
 
     assert isinstance(answer, Told)
-    assert rows(answer) == [
+    assert rows(answer) == [{"root": str(tmp_path), "sessions": []}]
+
+
+def test_live_names_a_relative_config_dir_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    register(tmp_path, {})
+    monkeypatch.chdir(tmp_path.parent)
+
+    answer = ask(Path(tmp_path.name), "live")
+
+    assert rows(answer) == [{"root": str(tmp_path), "sessions": []}]
+
+
+def test_a_session_at_a_dialog_is_live_with_what_it_waits_for(tmp_path: Path) -> None:
+    register(tmp_path, {7: record(status="waiting", waitingFor="permission prompt")})
+    _ = said(tmp_path, reply(NOON, QUESTION))
+
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert isinstance(answer, Told)
+    assert live(answer) == [
         {
             "sessionId": SESSION,
-            "pid": 7,
             "cwd": "/work",
-            "wait": {"kind": "dialog", "for": "permission prompt"},
+            "activity": {"kind": "waiting", "for": "permission prompt"},
         }
     ]
 
 
 @pytest.mark.parametrize("status", ["idle", "shell"])
-def test_a_session_whose_turn_ended_on_a_question_waits(
+def test_a_session_whose_turn_ended_on_a_question_is_live_with_it(
     tmp_path: Path, status: str
 ) -> None:
     register(tmp_path, {7: record(status=status)})
@@ -299,24 +321,17 @@ def test_a_session_whose_turn_ended_on_a_question_waits(
         reply(LATER, f"All green.\n\n{QUESTION}\n\nI recommend now."),
     )
 
-    answer = ask(tmp_path, "waits", OTHER, running={7: "100"})
+    answer = ask(tmp_path, "live", running={7: "100"})
 
     assert isinstance(answer, Told)
-    assert rows(answer) == [
+    assert live(answer) == [
         {
             "sessionId": SESSION,
-            "pid": 7,
             "cwd": "/work",
-            "wait": {"kind": "question", "line": QUESTION},
+            "activity": {"kind": status},
+            "question": QUESTION,
         }
     ]
-
-
-def test_a_recorded_question_is_not_listed_again(tmp_path: Path) -> None:
-    register(tmp_path, {7: record(status="idle")})
-    _ = said(tmp_path, reply(NOON, QUESTION))
-
-    assert ask(tmp_path, "waits", SESSION, running={7: "100"}) == Told(())
 
 
 @pytest.mark.parametrize(
@@ -329,31 +344,60 @@ def test_a_recorded_question_is_not_listed_again(tmp_path: Path) -> None:
         ),
     ],
 )
-def test_a_session_with_no_open_question_does_not_wait(
+def test_a_session_with_no_open_question_is_live_without_one(
     tmp_path: Path, status: str, after: list[JsonObject]
 ) -> None:
     register(tmp_path, {7: record(status=status)})
     _ = said(tmp_path, reply(NOON, QUESTION), *after)
 
-    assert ask(tmp_path, "waits", running={7: "100"}) == Told(())
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert live(answer) == [
+        {"sessionId": SESSION, "cwd": "/work", "activity": {"kind": status}}
+    ]
 
 
-def test_a_session_with_no_transcript_yet_does_not_wait(tmp_path: Path) -> None:
+def test_a_session_with_no_transcript_yet_is_live_without_a_question(
+    tmp_path: Path,
+) -> None:
     register(tmp_path, {7: record(status="idle")})
 
-    assert ask(tmp_path, "waits", running={7: "100"}) == Told(())
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert isinstance(answer, Told)
+    assert ["question" in one for one in live(answer)] == [False]
 
 
-def test_waits_lists_what_it_can_beside_what_it_cannot_tell(tmp_path: Path) -> None:
+def test_a_named_session_is_live_with_its_title(tmp_path: Path) -> None:
+    register(tmp_path, {7: record(status="busy", name="Fix\tthe watch")})
+
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert [one["title"] for one in live(answer)] == ["Fix\tthe watch"]
+
+
+@pytest.mark.parametrize("name", ["", "  ", None, 7, {"text": "Fix"}])
+def test_a_name_that_is_no_text_leaves_a_live_session_without_title(
+    tmp_path: Path, name: Json
+) -> None:
+    register(tmp_path, {7: {**record(status="busy"), "name": name}})
+
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert isinstance(answer, Told)
+    assert ["title" in one for one in live(answer)] == [False]
+
+
+def test_live_lists_what_it_can_beside_what_it_cannot_tell(tmp_path: Path) -> None:
     dialog = record(OTHER, status="waiting", waitingFor="dialog open")
     register(tmp_path, {7: "", 8: record(status="idle"), 9: dialog})
     unopenable_transcript(tmp_path)
 
-    answer = ask(tmp_path, "waits", running={7: "100", 8: "100", 9: "100"})
+    answer = ask(tmp_path, "live", running={7: "100", 8: "100", 9: "100"})
 
     assert isinstance(answer, CannotTell)
     assert len(answer.doubts) == 2
-    assert pids(answer) == [9]
+    assert [one["sessionId"] for one in live(answer)] == [OTHER]
 
 
 def test_last_text_is_the_newest_text_whatever_tools_ran_after(tmp_path: Path) -> None:
@@ -457,15 +501,50 @@ def test_a_session_is_alive_iff_its_pid_runs_with_the_recorded_start(
     assert isinstance(answer, Told) == ((7, recorded) in running.items())
 
 
-@given(named=st.lists(st.sampled_from([SESSION, OTHER, "", "no-uuid"])))
-def test_a_recorded_question_never_hides_a_dialog(named: list[str]) -> None:
+# What a pid's registry file may hold, by the session it names.
+FILES: dict[str, JsonObject | str] = {
+    SESSION: record(status="busy"),
+    OTHER: record(OTHER, status="busy"),
+    "broken": "",
+}
+
+
+@given(
+    files=st.dictionaries(st.integers(1, 9), st.sampled_from(sorted(FILES))),
+    running=st.sets(st.integers(1, 9)),
+)
+def test_live_lists_each_running_process_and_is_sure_iff_it_judged_all(
+    files: dict[int, str], running: set[int]
+) -> None:
     with TemporaryDirectory() as config:
-        dialog = record(status="waiting", waitingFor="input needed")
-        register(Path(config), {7: dialog})
+        register(Path(config), {pid: FILES[name] for pid, name in files.items()})
 
-        answer = ask(Path(config), "waits", *named, running={7: "100"})
+        answer = ask(Path(config), "live", running=dict.fromkeys(running, "100"))
 
-    assert pids(answer) == [7]
+    found = [files[pid] for pid in sorted(files) if pid in running]
+    assert [one["sessionId"] for one in live(answer)] == [
+        name for name in found if name != "broken"
+    ]
+    assert isinstance(answer, CannotTell) == ("broken" in found)
+
+
+@given(text=st.text(st.characters(codec=None), max_size=20))
+def test_live_prints_any_title_and_question_as_strict_json_on_one_line(
+    text: str,
+) -> None:
+    with TemporaryDirectory() as config:
+        register(Path(config), {7: record(status="idle", name=f"a {text}")})
+        _ = said(Path(config), reply(NOON, f"{text}?"))
+
+        answer = ask(Path(config), "live", running={7: "100"})
+
+    [session] = live(answer)
+    assert not isinstance(answer, No)
+    [line] = answer.out
+    assert line.isprintable()
+    # A lone surrogate fails to encode.
+    assert str(session["title"]).encode()
+    assert str(session["question"]).encode()
 
 
 def built(config: Path, *argv: str) -> subprocess.CompletedProcess[bytes]:
@@ -521,7 +600,43 @@ def test_the_built_program_answers_alive_as_the_kernel_reads_it(tmp_path: Path) 
             "doubt": answer.stderr != b"",
         }
 
-    assert answers == json.loads(KERNEL_READS.read_text())
+    assert answers == json.loads((KERNEL_READS / "sessions-alive.json").read_text())
+
+
+def test_the_built_program_answers_live_as_the_kernel_reads_it(tmp_path: Path) -> None:
+    pid = os.getpid()
+    start = started(Pid(pid))
+    assert isinstance(start, str)
+    busy = record(start=start, status="busy")
+    files: dict[str, dict[int, JsonObject | str]] = {
+        "none runs": {},
+        "busy": {pid: busy},
+        "idle": {pid: record(start=start, status="idle")},
+        "at a dialog": {
+            pid: record(start=start, status="waiting", waitingFor="input needed")
+        },
+        "asks, and has a title": {
+            pid: record(start=start, status="idle", name="Caf\u00e9\twatch")
+        },
+        # The parent is a process that surely runs too.
+        "cannot tell of one": {pid: busy, os.getppid(): ""},
+    }
+    answers: dict[str, object] = {}
+    for name, registry in files.items():
+        config = tmp_path / name
+        config.mkdir()
+        register(config, registry)
+        if name.startswith("asks"):
+            _ = said(config, reply(NOON, QUESTION))
+        answer = built(config, "live")
+        out = answer.stdout.decode().replace(str(config), "/config")
+        answers[name] = {
+            "exit": answer.returncode,
+            "out": out.splitlines(),
+            "doubt": answer.stderr != b"",
+        }
+
+    assert answers == json.loads((KERNEL_READS / "sessions-live.json").read_text())
 
 
 def test_the_built_program_exits_2_with_the_reason_when_it_cannot_tell(
