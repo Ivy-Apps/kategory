@@ -133,6 +133,7 @@ module State.Run.Event (
     Need (..),
     artifactsOf,
     spansOf,
+    lastEnd,
     isSpawn,
     placeOf,
 ) where
@@ -154,6 +155,7 @@ import State.Category.Fuel (Area)
 import State.Category.Step (EventName, Outcome, StateName (..))
 import State.FlowName (LedFlow (..))
 import State.LineCounts (LineCounts)
+import State.List (lastMaybe)
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding qualified as Review
@@ -1203,6 +1205,18 @@ launches kept = [launch | Launched launch <- kept]
 spansOf :: (Foldable t) => t Envelope -> [(SpanId, SpanStart)]
 spansOf logged =
     [(SpanId e.seq, start) | e <- toList logged, SpanStarted start <- [e.event]]
+
+{- | How this span ended, and the seq of the line that says so, if it ended.
+The last end counts: a real hand-back replaces an end with none.
+-}
+lastEnd :: (Foldable t) => t Envelope -> SpanId -> Maybe (Natural, SpanEnding)
+lastEnd logged spanId =
+    lastMaybe
+        [ (line.seq, ending)
+        | line <- toList logged
+        , SpanEnded ended ending _ _ <- [line.event]
+        , ended == spanId
+        ]
 
 {- | Whether a span's agent was spawned. A continuation is no spawn (ADR
 0026): the same agent works on, as an OpenTelemetry span Link ties a span

@@ -16,6 +16,7 @@ module State.Review.Verification (
     evidenceLocation,
     Quote (..),
     quoteText,
+    quotes,
     Reason (..),
     Reach (..),
     VerifierGroup (..),
@@ -361,20 +362,23 @@ reachRefusal category = \case
         Left _ -> Nothing
         Right _ -> Just (NoReach severity)
 
-{- | Refused unless the quote, trimmed, is part of the evidence's line among
-the file's lines. One line only; a line past the end holds no quote. A
-CRLF file's line keeps its carriage return, which no quote can hold, so it
-never stands in the way and needs no stripping. A quote a verifier escaped
-as a JSON string body, a @"@ written @\\"@, is also taken when its unescaped
-text is on the line.
+{- | Refused unless the quote is on the evidence's line among the file's
+lines ('quotes'). One line only; a line past the end holds no quote.
 -}
 quoteRefusal :: Evidence -> [Text] -> Maybe VerifyRefusal
 quoteRefusal evidence fileLines
-    | any onLine [quote, unescapeJsonQuotes quote] = Nothing
+    | any (evidence.quote `quotes`) (lineAt evidence.line fileLines) = Nothing
     | otherwise = Just (QuoteNotAt evidence)
+
+{- | Whether the quote, trimmed, is part of this line. A CRLF file's line keeps
+its carriage return, which no quote can hold, so it never stands in the way
+and needs no stripping. A quote an agent escaped as a JSON string body, a @"@
+written @\\"@, is also taken when its unescaped text is on the line.
+-}
+quotes :: Quote -> Text -> Bool
+quotes quote line = any (`Text.isInfixOf` line) [raw, unescapeJsonQuotes raw]
   where
-    quote = quoteText evidence.quote
-    onLine text = any (text `Text.isInfixOf`) (lineAt evidence.line fileLines)
+    raw = quoteText quote
 
 {- | Undoes the two escapes of a JSON string body (RFC 8259 section 7) a
 verifier writes around a quote, @\\\\@ and @\\"@, in one left-to-right pass.
