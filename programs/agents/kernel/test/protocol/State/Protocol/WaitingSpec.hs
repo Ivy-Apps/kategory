@@ -465,6 +465,10 @@ spec = describe "State.Protocol.Waiting" $ do
         , ("a move", by' Cli (WorktreeMoved (absolutePath "/w") Nothing))
         , ("chief's revive", by' Cli (SelfResumed Revived))
         , ("a reopen", by' Cli (Reopened "go on"))
+        ,
+            ( "chief's close, then a reopen"
+            , LineageGen.logging leadSession (Reopened "chief revived it") . closedByChief
+            )
         , ("a void", by' Cli (Voided 1 "a typo"))
         , ("a wake", by' Cli (Observed (WakeArmed (Quiet 1800))))
         , ("a refusal", by' Cli (Refused (Note (RefusalCode "barred") "no" "do")))

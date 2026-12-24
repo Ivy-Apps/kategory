@@ -63,6 +63,8 @@ import State.Run.Event (
     Source (Cli),
     SpanId (..),
     Start (..),
+    Stop (..),
+    StopCause (..),
     Task (..),
     TaskRef (..),
     TaskState (..),
@@ -573,8 +575,8 @@ data Shows
     = -- | Nothing: the harness saw something.
       Observes
     | {- | An act, but none that takes the run's work on: a session or a run begun
-      again, a worker sent earlier that ended, words brought in from outside, or
-      a line another run may write.
+      again, a run chief closed, a worker sent earlier that ended, words brought
+      in from outside, or a line another run may write.
       -}
       Elsewhere
     | -- | The agent went on with the run's work.
@@ -609,7 +611,9 @@ showsOf = \case
     SpanEnded {} -> Elsewhere
     SpanBound {} -> Elsewhere
     AgentEnded _ -> Elsewhere
-    Stopped _ -> Moves
+    Stopped stop -> case stop.reason of
+        ClosedByChief -> Elsewhere
+        Gave _ -> Moves
     Reopened _ -> Elsewhere
     Started _ -> Elsewhere
     Extended _ -> Moves
