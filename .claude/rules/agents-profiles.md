@@ -20,8 +20,8 @@ flavor lists the ones it gets. `mkProfile` and `append` are in `agents-lib.md`.
   The `qa` skill stays in `base`, as every flavor's prose names it.
 - `web-ui` - figma.
 - `pm` - amplitude, linear.
-- `tenx` - the `10x-engineer` skill: every flavor that folds `local` or
-  `factory`.
+- `tenx` - the `10x-engineer` and `chief` skills: every flavor that folds
+  `local` or `factory`.
 - `headless` - its `lead.md` for the lead only: no user is present, so the
   lead answers every question itself and, while no worker or child runs,
   never ends its turn while work remains. A running worker or child wakes

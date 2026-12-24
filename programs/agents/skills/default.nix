@@ -32,6 +32,7 @@ let
     "android" # Android and Kotlin Multiplatform builds on a host's global toolchain, read by path; for a host profile that lists it
     "architect" # /architect - design talk on abstraction levels on the state kernel: an issue, a doc or one child engineer
     "category-theory-doc" # Category Theory model of a design; a user command (/category-theory-doc) with no reader until the standards-plan lens reads it by path (#612 task p3)
+    "chief" # /chief - manage every agent session from one: relay answers, launch, merge, triage; a user command with no reader, in the tenx profile
     "close-gaps" # /close-gaps - close the recorded agent gaps in one PR; a user command in no profile until the main-sync PR after #848 T5 adds its profile line and drops the .claude/skills symlink
     "deep-security" # DEEP security checklists of a review, read by path by the review-lead and blockers-reviewer at the sensitive tier
     "domain-modeling" # fork of mattpocock's domain-modeling, read by path when a task changes the domain model
