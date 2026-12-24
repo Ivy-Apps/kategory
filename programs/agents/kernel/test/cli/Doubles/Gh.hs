@@ -17,6 +17,7 @@ module Doubles.Gh (
 import Data.Aeson (Value (Null), encode, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseMaybe)
 import Data.ByteString.Lazy qualified as LBS
+import Data.Functor (($>))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)

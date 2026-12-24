@@ -118,11 +118,9 @@ spec = describe "closing an issue" $ do
 
     describe "GitHub's reply to the close" $ do
         it "closed it only when the issue shows as closed" $
-            map
-                parseCloseReply
-                [ closeReply (object ["issue" .= object ["state" .= state]])
-                | state <- ["CLOSED", "OPEN" :: Text]
-                ]
+            [ parseCloseReply (closeReply (object ["issue" .= object ["state" .= state]]))
+            | state <- ["CLOSED", "OPEN" :: Text]
+            ]
                 `shouldBe` [Closed, NotClosed "GitHub left it OPEN"]
         it "tells GitHub's words when it refused" $
             parseCloseReply

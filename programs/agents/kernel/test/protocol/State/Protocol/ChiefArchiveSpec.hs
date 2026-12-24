@@ -1,0 +1,453 @@
+-- | When chief may end an agent's session, and which worktrees it then unlocks.
+module State.Protocol.ChiefArchiveSpec (spec) where
+
+import Data.Aeson (Value (..), decodeStrictText)
+import Data.Either (isRight)
+import Data.Foldable (for_, toList)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.String (fromString)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import State.Artifact (AbsPath)
+import State.Category.Fuel (Fuel (Balanced))
+import State.Protocol.ChiefArchive
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    Member (..),
+    PrClaim (PrReady),
+ )
+import State.Protocol.LineageGen
+import State.Run.Ask (Kind (Pick), QId (..), Question (..))
+import State.Run.Event hiding (Url)
+import State.Run.Event qualified as AgentLaunch (AgentLaunch (..))
+import State.Run.Event qualified as Event (Start (..), Url (..))
+import State.Run.EventGen (
+    absolutePath,
+    fuelSet,
+    genText,
+    inSession,
+    launchIn,
+    oneLine,
+    run,
+    runId,
+    start,
+    titled,
+ )
+import State.Run.Fold (Waits (..))
+import State.Run.Observation (Observation (WakeArmed), Quiet (..))
+import State.Run.RunGen (childLead, childSpawned, leadSpawn, sha, spawnPrompt)
+import State.Run.SelfResume (
+    Launch (..),
+    SelfResume (SuccessorLaunched),
+    Successor (..),
+ )
+import State.Run.Trigger (Trigger (..))
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "State.Protocol.ChiefArchive" $ do
+    describe "target" $ do
+        it "takes a finished run, and an architect that goes on or stopped" $
+            map
+                refusedTarget
+                [finishedEngineer [], architect [], architect [stopped]]
+                `shouldBe` [Nothing, Nothing, Nothing]
+
+        it "refuses a run that goes on, and one stopped short of its end" $
+            map (refusedTarget . inLead . engineer "e1") [[bind], [bind, stopped]]
+                `shouldBe` [ Just (GoesOn (runId "e1") EngineerFlow)
+                           , Just (StoppedShort (runId "e1") (Stop Blocked "enough"))
+                           ]
+
+        it "refuses a run whose log names no session" $
+            refusedTarget (engineer "e1" (fuelSet Balanced : finished))
+                `shouldBe` Just (NoSession (runId "e1"))
+
+        it "takes the session that started a run none bound" $
+            sessionOf
+                (scopeIn (alone (inLead (engineer "e1" (fuelSet Balanced : finished)))))
+                `shouldBe` leadSession
+
+        it "refuses a run chief's own session leads" $
+            refusedTarget (inSessionOf chief (finishedEngineer []))
+                `shouldBe` Just (ChiefsOwn (runId "e1"))
+
+        it "refuses a run handed to a successor until a session takes it over" $
+            map (refusedTarget . architect) [[handover], [handover, bind]]
+                `shouldBe` [Just (HandingOver (runId "a1")), Nothing]
+
+    describe "gate" $ do
+        it "passes only with nothing open, unread or unsafe, and names all that is"
+            . hedgehog
+            $ do
+                bads <- forAll (Set.fromList <$> Gen.list (Range.linear 0 4) Gen.enumBounded)
+                settled <- forAll (Gen.element [PrMerged sha, PrClosed])
+                cover 5 "nothing bad" (Set.null bads)
+                cover 20 "several bad" (Set.size bads > 1)
+                for_ [minBound .. maxBound] $ \bad ->
+                    cover 5 (fromString (show bad)) (bad `Set.member` bads)
+                let result = gateOf (worldOf settled bads)
+                annotateShow result
+                either (Set.fromList . map badOf . toList) (const Set.empty) result
+                    === Set.map Just bads
+
+        it "gives any worker a text that refuses while the session lives" . hedgehog $ do
+            worker <- forAll (Gen.element (Nothing : map Just [minBound .. maxBound]))
+            cover 10 "nobody at work" (isNothing worker)
+            for_ [minBound .. maxBound] $ \one' ->
+                cover 5 (fromString (show one')) (worker == Just one')
+            let refused = Map.lookup "refuse_if_live" (jsonOf (alone (architect (atWorkBy worker))))
+            annotateShow refused
+            fmap (/= Null) refused === Just (isJust worker)
+
+        it "tells the wrapper the session, whether a run goes on and who is at work" $ do
+            jsonOf (alone (finishedEngineer []))
+                `shouldBe` Map.fromList
+                    [("session", "a"), ("unfinished", Bool False), ("refuse_if_live", Null)]
+            jsonOf (alone (architect (atWorkBy (Just InTurn))))
+                `shouldBe` Map.fromList
+                    [ ("session", "a")
+                    , ("unfinished", Bool True)
+                    ,
+                        ( "refuse_if_live"
+                        , "still at work: run a1 is in its turn: wait until the turn ends. Then archive again, or ask the user to end the session by hand"
+                        )
+                    ]
+
+        it "refuses each fact that was not gathered" $
+            either
+                toList
+                (const [])
+                (gate (scopeIn (alone (finishedEngineer (ready one)))) [] Map.empty)
+                `shouldBe` [ UnknownPr (HeldPr one PrReady (runId "e1")) "it was not asked about"
+                           , UnsafePlace workDir (CannotCheck "it was not checked")
+                           ]
+
+        it "leaves out a run another session leads since" $
+            gateOf
+                (alone (finishedEngineer []))
+                    { bound = [inSessionOf other (engineer "e2" [bind])]
+                    }
+                `shouldSatisfy` isRight
+
+        it "allows no remote only for a 10x root's own run directory" $
+            map
+                ( either toList (const []) . gateOf . \root -> (alone root) {work = const NoRemote}
+                )
+                [finishedTenX [] [], finishedEngineer []]
+                `shouldBe` [[], [UnsafePlace workDir NowhereToPush]]
+
+    describe "worded" $ do
+        it "says what is refused, why, and what to do next" $ do
+            worded (GoesOn (runId "e1") EngineerFlow)
+                `shouldBe` Worded
+                    "run e1"
+                    "this engineer run goes on"
+                    ( "wait until it finishes, then archive again"
+                        :| ["ask the user to end the session by hand"]
+                    )
+            worded (OpenPr (HeldPr one PrReady (runId "e1")))
+                `shouldBe` Worded
+                    "PR https://github.com/acme/api/pull/1"
+                    "it is open, held by run e1"
+                    ( pure
+                        "gh pr view https://github.com/acme/api/pull/1  # merge or close it, then archive again"
+                    )
+
+        it "has a question in triage forwarded before it is answered" $
+            map
+                (length . (.fixes) . worded . Asks run leadSession (questionOf (QId run 2)))
+                [ForTriage, ForAnswer, ForLater (oneLine "later")]
+                `shouldBe` [2, 1, 1]
+
+    describe "placesToCheck" $
+        it "names each run's place, the launch and where the session began, each once" $
+            placesToCheck
+                ( scopeIn
+                    (alone (finishedEngineer [begunIn "/work", begunIn "/main"]))
+                        { launched =
+                            [ launchIn leadSession
+                            , (launchIn other) {AgentLaunch.worktree = absolutePath "/c"}
+                            ]
+                        }
+                )
+                `shouldBe` [ Place (absolutePath "/main") IfLinked
+                           , Place workDir IfThere
+                           , Place (absolutePath "/work/b") IfThere
+                           ]
+
+    describe "endLogged" $
+        it "is true once the session's end is its last line" $
+            map
+                (endLogged . scopeIn . alone . architect)
+                [[], [sessionEnd], [sessionEnd, armed]]
+                `shouldBe` [False, True, False]
+
+    describe "unlocks" $ do
+        it "unlocks only chief's lock on a safe worktree nobody else uses" . hedgehog $ do
+            held <- forAll genLocalWork
+            lock <- forAll genLock
+            life <- forAll (Gen.maybe genLife)
+            let done =
+                    unlocks
+                        (sharedWith [() | isJust life])
+                        (Map.singleton workDir held)
+                        (Map.singleton workDir lock)
+                        (maybe Map.empty (Map.singleton other) life)
+                free =
+                    (held, lock) == (NoLocalWork, LockedByChief)
+                        && life `elem` [Nothing, Just OwnRunOver]
+                silent = lock == NotLocked || held == LeftOut
+            cover 3 "unlocked" free
+            cover 10 "kept" (not (free || silent))
+            done.unlock === [workDir | free]
+            map fst done.kept === [workDir | not (free || silent)]
+
+        it "names who still uses it, and keeps a lock it was told nothing of" $ do
+            let keptBy locks =
+                    (.kept) . unlocks (sharedWith [()]) (Map.singleton workDir NoLocalWork) locks
+                chiefs = Map.singleton workDir LockedByChief
+            keptBy chiefs (Map.singleton other (OwnRunGoesOn (runId "e2")))
+                `shouldBe` [(workDir, UsedBy other (Just (runId "e2")))]
+            keptBy chiefs Map.empty `shouldBe` [(workDir, UsedBy other Nothing)]
+            keptBy Map.empty Map.empty `shouldBe` [(workDir, LockUnknown "it was not read")]
+
+    describe "outputLine" $ do
+        it "says how the session went, and each worktree that stays locked" $ do
+            said EndedByInterrupt [] `shouldBe` "archived e1: session a ended"
+            said WasGone [] `shouldBe` "archived e1: session a was already gone"
+            said EndedByTerm [(workDir, KeptUnsafe (HoldsWork "1 file"))]
+                `shouldBe` "archived e1: session a ended; the phone may still list it; worktree /work stays locked: it holds work that is nowhere else: 1 file"
+
+        it "is one line, whatever git said" . hedgehog $ do
+            text <- forAll genText
+            broken <- forAll (Gen.element ["\n", "\r\n", ""])
+            cover 30 "a line break" (broken /= "")
+            assert
+                ( Text.all
+                    (`notElem` ['\n', '\r'])
+                    (said EndedByInterrupt [(workDir, UnlockFailed (text <> broken <> text))])
+                )
+  where
+    refusedTarget = either Just (const Nothing) . target chief . rootOf
+    said = outputLine (scopeIn (alone (finishedEngineer [])))
+    sharedWith others =
+        scopeIn
+            (alone (finishedEngineer []))
+                { launched = [(launchIn other) {AgentLaunch.worktree = workDir} | () <- others]
+                }
+
+-- | The facts of an archive of the named run.
+data World = World
+    { named :: Member
+    , bound :: [Member]
+    , launched :: [AgentLaunch]
+    , prs :: Event.Url -> PrState
+    , work :: AbsPath -> LocalWork
+    }
+
+-- | The session leads this run alone, its PRs closed and its worktree clean.
+alone :: Member -> World
+alone named = World named [named] [] (const PrClosed) (const NoLocalWork)
+
+scopeIn :: World -> Scope
+scopeIn world = scopeOf aim world.bound world.launched
+  where
+    aim = either (error . show) id (target chief (rootOf world.named))
+
+gateOf :: World -> Either (NonEmpty Refusal) Pass
+gateOf world =
+    gate
+        scope
+        [(url, world.prs url) | url <- prsToAsk scope]
+        ( Map.fromList
+            [(place.path, world.work place.path) | place <- placesToCheck scope]
+        )
+  where
+    scope = scopeIn world
+
+jsonOf :: World -> Map Text Value
+jsonOf world = case gateOf world of
+    Left refusals -> error (show refusals)
+    Right pass -> fromMaybe (error "no JSON object") (decodeStrictText (passJson pass))
+
+-- | One thing that forbids the archive.
+data Bad
+    = AsksInOverRoot
+    | AsksInChild
+    | HasOpenPr
+    | HasUnknownPr
+    | HasUnreadRoot
+    | HasUnreadChild
+    | HasRootGoingOn
+    | HasLocalWork
+    | HasNoRemote
+    | HasUncheckedPlace
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
+{- | A finished engineer with a PR beside a finished 10x whose child was left
+unfinished and has a PR too: it passes but for these.
+-}
+worldOf :: PrState -> Set Bad -> World
+worldOf settled bads =
+    World
+        { named = root
+        , bound =
+            [root, finishedTenX [spawned, saidReady two] (child : unreadChild)]
+                <> [Unread (runId "u1") | has HasUnreadRoot]
+                <> [inLead (engineer "e2" [bind]) | has HasRootGoingOn]
+        , launched = [launchIn leadSession]
+        , prs = prAt
+        , work = workAt
+        }
+  where
+    has = (`Set.member` bads)
+    prAt url
+        | url == one, has HasOpenPr = PrOpen
+        | url == two, has HasUnknownPr = PrUnknown "offline"
+        | otherwise = settled
+    workAt path
+        | path == engineerDir, has HasLocalWork = Holds "1 file"
+        | path == childDir, has HasNoRemote = NoRemote
+        | path == absolutePath "/work/b", has HasUncheckedPlace = Unreadable "offline"
+        | otherwise = NoLocalWork
+    root =
+        inLead
+            ( engineerFrom
+                start {Event.worktree = engineerDir}
+                "e1"
+                ( [bind]
+                    <> [asks (runId "e1") 2 | has AsksInOverRoot]
+                    <> ready one
+                    <> finished
+                )
+            )
+    child =
+        inLead
+            ( engineerFrom
+                childLead {Event.worktree = childDir}
+                "c1"
+                [asks (runId "c1") 1 | has AsksInChild]
+            )
+    unreadChild = [Unread (runId "c2") | has HasUnreadChild]
+    engineerDir = absolutePath "/wt/e1"
+    childDir = absolutePath "/wt/c1"
+    two = Event.Url "https://github.com/acme/api/pull/2"
+
+-- | What of 'worldOf' this refusal is about.
+badOf :: Refusal -> Maybe Bad
+badOf = \case
+    Asks asker _ _ _
+        | asker == runId "e1" -> Just AsksInOverRoot
+        | asker == runId "c1" -> Just AsksInChild
+    OpenPr _ -> Just HasOpenPr
+    UnknownPr _ _ -> Just HasUnknownPr
+    CannotRead unread
+        | unread == runId "u1" -> Just HasUnreadRoot
+        | unread == runId "c2" -> Just HasUnreadChild
+    GoesOn going _ | going == runId "e2" -> Just HasRootGoingOn
+    UnsafePlace _ (HoldsWork _) -> Just HasLocalWork
+    UnsafePlace _ NowhereToPush -> Just HasNoRemote
+    UnsafePlace _ (CannotCheck _) -> Just HasUncheckedPlace
+    _ -> Nothing
+
+-- | Who works for an architect's run.
+data Worker = InTurn | HasAgent | HasChild
+    deriving stock (Bounded, Enum, Eq, Show)
+
+atWorkBy :: Maybe Worker -> [Event]
+atWorkBy = \case
+    Nothing -> [armed]
+    Just InTurn -> [armed, note]
+    Just HasAgent -> [leadSpawn (AgentRole "researcher"), armed]
+    Just HasChild -> fuelSet Balanced : spawnPrompt <> [childSpawned, armed]
+
+finishedEngineer :: [Event] -> Member
+finishedEngineer events = inLead (engineer "e1" (bind : events <> finished))
+
+finishedTenX :: [Event] -> [Member] -> Member
+finishedTenX events = inLead . tenX (bind : events <> finished)
+
+architect :: [Event] -> Member
+architect events =
+    inLead (engineerFrom start {Event.flow = Leads Architect} "a1" (bind : events))
+
+-- | The run, every line of it written in 'leadSession'.
+inLead :: Member -> Member
+inLead = inSessionOf leadSession
+
+inSessionOf :: SessionId -> Member -> Member
+inSessionOf session member' = Read lineage {logged = inSession session <$> lineage.logged}
+  where
+    lineage = rootOf member'
+
+chief, other :: SessionId
+chief = SessionId "chief"
+other = SessionId "b"
+
+-- | Where 'start' puts a run.
+workDir :: AbsPath
+workDir = absolutePath "/work"
+
+bind :: Event
+bind = sessionBy (ByInit Nothing)
+
+begunIn :: FilePath -> Event
+begunIn dir =
+    SessionStarted
+        ( Session
+            (Harness "claude-code")
+            Nothing
+            (Just (absolutePath dir))
+            (ByInit Nothing)
+            Nothing
+        )
+
+-- | The lead ends its turn.
+armed :: Event
+armed = Observed (WakeArmed (Quiet 1800))
+
+handover :: Event
+handover =
+    SelfResumed
+        (SuccessorLaunched (Launch (Successor (titled "a") (titled "b") (titled "c")) 1))
+
+-- | A question of the run's own, logged at this seq, in triage.
+asks :: RunId -> Natural -> Event
+asks asker n = Asked (Asking (questionOf (QId asker n)) (StateName "context") Itself) mempty
+
+questionOf :: QId -> Question
+questionOf qid = Question qid Pick (oneLine "Which?")
+
+genLocalWork :: Gen LocalWork
+genLocalWork =
+    Gen.frequency
+        [ (3, pure NoLocalWork)
+        , (1, Holds <$> genText)
+        , (1, pure NoRemote)
+        , (1, Unreadable <$> genText)
+        , (1, pure LeftOut)
+        ]
+
+genLock :: Gen Lock
+genLock =
+    Gen.frequency
+        [ (3, pure LockedByChief)
+        , (1, pure NotLocked)
+        , (1, LockedOtherwise <$> Gen.maybe genText)
+        , (1, LockUnreadable <$> genText)
+        ]
+
+genLife :: Gen OwnRunLife
+genLife = Gen.element [OwnRunOver, OwnRunGoesOn (runId "e2"), OwnRunUnknown]
