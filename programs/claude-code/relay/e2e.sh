@@ -2,8 +2,8 @@
 # claude-relay end to end, with the real kernel and tmux: a run handed over in
 # a bridge worktree, a predecessor that exits 0 on SIGINT as Claude Code does,
 # and a fake Claude Code as the successor. Called with the relay to test and
-# fakes/bind.sh; `state` ($STATE overrides it), `state-hook`, git, tmux and jq
-# on PATH.
+# ../test-support/bind.sh; `state` ($STATE overrides it), `state-hook`, git,
+# tmux and jq on PATH.
 set -euo pipefail
 relay=$1
 # shellcheck disable=SC1090 # an argument
@@ -31,7 +31,7 @@ work=$main/.claude/worktrees/bridge-cse_e
 jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
 cd "$work"
 printed=$("$STATE" init --notes "$root/engineer-some-org-some-app-relay-title")
-run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
+run=$(run_of "$printed")
 [ -n "$run" ] || fail "state init named no run"
 bind_payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
 # The successor, the fake Claude Code, binds with this.
@@ -141,7 +141,7 @@ git -C "$run_dir" commit -q --allow-empty -m init
 run_dir=$(cd "$run_dir" && pwd -P)
 cd "$run_dir"
 initialized=$("$STATE" init --notes "$run_dir" --flow 10x)
-run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$initialized" | head -1)
+run=$(run_of "$initialized")
 [ -n "$run" ] || fail "state init named no run"
 bind_payload p0 "$bridge" "$run_dir" "$initialized" | (cd "$bridge" && state-hook bind) >/dev/null
 # Each successor starts in the relay's own worktree of the repository, and
