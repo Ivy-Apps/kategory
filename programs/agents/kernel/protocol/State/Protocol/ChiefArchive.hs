@@ -81,7 +81,7 @@ import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
     atWork,
-    endedSessions,
+    endedIn,
     everyRun,
     heldAcross,
     keptLines,
@@ -129,7 +129,7 @@ import State.Run.Lifecycle (Standing (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched))
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
-import State.Show (jsonText, tshow)
+import State.Show (jsonText, onOneLine, tshow)
 import State.Step.Artifact (
     PrAddress (..),
     Sha,
@@ -622,7 +622,7 @@ atWorkText releasable working =
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool
-endLogged scope = sessionOf scope `Set.member` endedSessions (map (.logged) (runsOf scope))
+endLogged scope = sessionOf scope `Set.member` endedIn scope.roots
 
 -- | A worktree's git lock.
 data Lock
@@ -728,7 +728,7 @@ data Ended = Ended {how :: Ending, session :: SessionId}
 -- | What the archive did, on one line whatever the reasons in it hold.
 outputLine :: Scope -> Ending -> [(AbsPath, Kept)] -> Text
 outputLine scope ending kept =
-    Text.unwords (Text.words (Text.intercalate "; " (gone <> map keptLine kept)))
+    onOneLine (Text.intercalate "; " (gone <> map keptLine kept))
   where
     said how =
         "archived "

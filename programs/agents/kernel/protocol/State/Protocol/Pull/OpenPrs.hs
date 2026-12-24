@@ -4,6 +4,7 @@ show or fails on is told as that, and the others are still read.
 -}
 module State.Protocol.Pull.OpenPrs (
     openPrsQuery,
+    newestAsked,
     OpenPrs (..),
     OpenPr (..),
     Author (..),
@@ -37,8 +38,8 @@ import State.Step.Artifact (PrAddress, Repo (..), named, parsePrAddress)
 -- * The query
 
 {- | One request for all of these repositories, each under its own alias. It
-asks for the 50 newest PRs of each and how many there are: with no order given,
-GitHub lists the oldest.
+asks for the 'newestAsked' PRs of each and how many there are: with no order
+given, GitHub lists the oldest.
 -}
 openPrsQuery :: NonEmpty Repo -> GraphQl
 openPrsQuery repos =
@@ -62,7 +63,9 @@ openPrsQuery repos =
                        ]
                     <> [ "}"
                        , "fragment Open on Repository {"
-                       , "  pullRequests(states: OPEN, first: 50, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes {"
+                       , "  pullRequests(states: OPEN, first: "
+                            <> tshow newestAsked
+                            <> ", orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes {"
                        , "    url title isDraft author { __typename login } statusCheckRollup { state } } }"
                        , "}"
                        ]
@@ -79,6 +82,10 @@ openPrsQuery repos =
             ]
     ownerOf alias = alias <> "owner"
     nameOf alias = alias <> "name"
+
+-- | How many of a repository's open PRs are read, the newest.
+newestAsked :: Natural
+newestAsked = 50
 
 -- | Each with the alias its answer comes under. A repository may be asked for twice.
 aliased :: NonEmpty a -> NonEmpty (Text, a)

@@ -5,6 +5,7 @@ module State.Show (
     hexText,
     parsePositive,
     firstLine,
+    onOneLine,
     timeText,
     parseTimeText,
     jsonText,
@@ -43,6 +44,10 @@ parsePositive raw = case decimal raw of
 -- | A tool's output cut to its first line, for a one-line why.
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
+
+-- | A text whole on one line: each run of blanks and line breaks is one space.
+onOneLine :: Text -> Text
+onOneLine = Text.unwords . Text.words
 
 {- | A time in the store's RFC 3339 s5.6 profile: UTC, uppercase @T@ and
 @Z@, exactly 3 fraction digits, so 24 characters and text order is time

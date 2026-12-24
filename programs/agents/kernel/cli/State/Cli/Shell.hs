@@ -623,7 +623,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (hexText, jsonText, tshow)
+import State.Show (hexText, jsonText, onOneLine, tshow)
 import State.Step.Artifact (
     PlanCall (ChildConfirms, ParentDecided),
     PrAddress (..),
@@ -5088,8 +5088,8 @@ chiefArchive run ended = runErrorNoCallStack $ do
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
     refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
 
-{- | @state chief archive --dead@: every run dead for 'DeadRuns.grace' closed,
-one line each. A failure in one leaves the others to go on.
+{- | @state chief archive --dead@: every run 'DeadRuns.closable' closed, one
+line each. A failure in one leaves the others to go on.
 -}
 chiefArchiveDead :: (Shell es) => Eff es (Either Failure Told)
 chiefArchiveDead = runErrorNoCallStack $ do
@@ -5110,15 +5110,18 @@ chiefArchiveDead = runErrorNoCallStack $ do
             why
             (pure "end the session it names, then run chief archive --dead again")
     notClosed run failure =
-        Text.unwords
-            ( Text.words
-                ("failed " <> runIdText run <> ": " <> failure.what <> " - " <> failure.why)
-            )
+        onOneLine
+            ("failed " <> runIdText run <> ": " <> failure.what <> " - " <> failure.why)
             <> "\n"
     told dead = \case
         ([], []) ->
             Said
-                ("no run to close, " <> tshow (length dead.young) <> " dead for less than 24 h\n")
+                ( "no run to close, "
+                    <> tshow (length dead.young)
+                    <> " dead for less than "
+                    <> DeadRuns.graceText
+                    <> "\n"
+                )
         ([], done) -> Said (lines' done)
         (failures, done) ->
             Partly

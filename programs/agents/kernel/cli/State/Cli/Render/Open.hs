@@ -26,6 +26,7 @@ import State.Cli.Render.Waiting (
     sessionColumn,
  )
 import State.FlowName (flowText)
+import State.Protocol.DeadRuns (graceText)
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open (
     Agent (..),
@@ -35,7 +36,7 @@ import State.Protocol.Open (
     Step (..),
  )
 import State.Protocol.Pull (Outcome (..))
-import State.Protocol.Pull.OpenPrs (NoPrs (..), OpenPr (..))
+import State.Protocol.Pull.OpenPrs (NoPrs (..), OpenPr (..), newestAsked)
 import State.Protocol.Waiting (
     Lead (..),
     Relayed (..),
@@ -92,10 +93,15 @@ help =
     , described [agentKind] agentColumns
         <> " Each session that runs, but chief's own. The step is finished or stopped for a run over, unreadable for one this `state` cannot read."
     , described [deadKind] deadColumns
-        <> " Runs whose session is gone. chief archive --dead closes the first number, the others were at work less than 24 h ago."
+        <> " Runs whose session is gone. chief archive --dead closes the first number, the others were at work less than "
+        <> graceText
+        <> " ago."
     , described [prKind] prColumns <> " An open PR. The run is the one that holds it."
     , described [dependabotKind] dependabotColumns <> " Dependabot's open PRs."
-    , described [moreKind] moreColumns <> " How many PRs are open past the newest 50."
+    , described [moreKind] moreColumns
+        <> " How many PRs are open past the newest "
+        <> tshow newestAsked
+        <> "."
     , noRepoKind <> ": no repository was named, and no run handed over a PR."
     , described [errorKind] errorColumns
         <> " What could not be read: agents, prs, or the PRs of one repo. The other rows hold."

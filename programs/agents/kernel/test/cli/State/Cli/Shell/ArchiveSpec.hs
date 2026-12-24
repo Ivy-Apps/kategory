@@ -21,7 +21,6 @@ import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LiveSessions (
     Activity (Resting),
     LiveSession (..),
-    LiveSessions (..),
  )
 import State.Run.Event (
     Envelope (..),
@@ -655,7 +654,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             young <- succeeded =<< state world sweep
             young `shouldBe` ["no run to close, 1 dead for less than 24 h"]
             quietFor 2 world
-            running ["s9"] world
+            besideChief
+                world
+                [LiveSession (SessionId "s9") (absolutePath agentWorktree) Resting Nothing]
             alive <- succeeded =<< state world sweep
             alive `shouldBe` ["no run to close, 0 dead for less than 24 h"]
             loggedIn world agentNotes >>= (`shouldBe` before')
@@ -691,18 +692,7 @@ reviveFix = "fix: to bring one back: chief start revive <run>"
 
 -- | So many hours later, only chief's session runs.
 quietFor :: NominalDiffTime -> IORef World -> IO ()
-quietFor hours world = later world (hours * 60 * 60) *> running [] world
-
--- | These sessions run beside chief's.
-running :: [Text] -> IORef World -> IO ()
-running ids world = modifyIORef' world $ \w ->
-    w
-        { live =
-            Right . LiveSessions (absolutePath "/home/u/.claude") $
-                [ LiveSession (SessionId one) (absolutePath "/work") Resting Nothing
-                | one <- "s1" : ids
-                ]
-        }
+quietFor hours world = later world (hours * 60 * 60) *> besideChief world []
 
 -- | Session s1 leads as chief at @/work@, of a repository with an origin.
 fleetWorld :: IO (IORef World)

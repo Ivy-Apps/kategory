@@ -192,6 +192,7 @@ import State.Protocol.CloseIssue (
     parseIssueRef,
     targetlessName,
  )
+import State.Protocol.DeadRuns (graceText)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.ProvenAnswer (
     Claim (..),
@@ -2161,7 +2162,10 @@ commandInfo steps scope argv =
     chiefArchive =
         sub
             "archive"
-            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees. With --dead alone: close every run whose session is gone and that is quiet for 24 h, and say what each leaves"
+            ( "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees. With --dead alone: close every run whose session is gone and that is quiet for "
+                <> Text.unpack graceText
+                <> ", and say what each leaves"
+            )
             ( Optparse.flag'
                 (Right (Chief ArchiveDead))
                 (Optparse.long "dead" <> Optparse.help "close every dead run")
@@ -2322,24 +2326,23 @@ commandInfo steps scope argv =
         , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
         ]
     openFooter =
-        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
-        ]
-            <> map ("- " <>) Open.help
+        rowsFooter Open.help
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
                , "A repository you did not name and GitHub does not show has no row: chief watch prints its PR as not_found."
                , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
                ]
     watchFooter =
-        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
-        ]
-            <> map ("- " <>) Snapshot.help
+        rowsFooter Snapshot.help
             <> [ "An absent value is \\N."
                , "A line that leaves ends no watch. One that comes back is new again."
                , "With no new line it ends with `watch: time`, exit 0, after 110 minutes."
                , "Watch again with the digest this one printed last. A watch that died printed none: start with no digest."
                , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                ]
+    rowsFooter kinds =
+        "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+            : map ("- " <>) kinds
     -- A bullet's lines after its first hang under its text.
     paragraph line =
         hang

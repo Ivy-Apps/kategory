@@ -9,7 +9,6 @@ started it, never to the user.
 module State.Protocol.Waiting (
     -- * Question codes
     Code,
-    parseCode,
     codeText,
 
     -- * Answers as typed
@@ -65,7 +64,6 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.FlowName (FlowName)
@@ -75,7 +73,7 @@ import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
     PrClaim (..),
-    endedSessions,
+    endedIn,
     everyRun,
     heldAcross,
     keptLines,
@@ -316,9 +314,7 @@ questionCode root (QId _ number) = Code (maybe 'X' toUpper initial) number
     initial = Text.find asciiLetter . (.name) =<< root.repo
 
 -- | The questions this code names: none, the one, or all that share it.
-named ::
-    (HasField "root" asked Root, HasField "question" asked Question) =>
-    Code -> [asked] -> [asked]
+named :: Code -> [Askable] -> [Askable]
 named code = filter (\one -> questionCode one.root one.question.qid == code)
 
 -- | What a reader is told of a root run.
@@ -376,7 +372,7 @@ goes on no more once that root is over: its lead is the root's own subagent.
 sessionsKept :: [Lineage] -> Set SessionId
 sessionsKept roots =
     Set.fromList (map (.session) (mapMaybe (leadOf . (.logged)) live))
-        <> endedSessions (map (.logged) (concatMap everyRun roots))
+        <> endedIn roots
   where
     live = goingOn (concatMap everyRun (goingOn roots))
     goingOn = filter (not . Fold.over . (.state))

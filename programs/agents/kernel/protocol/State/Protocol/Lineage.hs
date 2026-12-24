@@ -21,6 +21,7 @@ module State.Protocol.Lineage (
     atWorkOn,
     unreadOn,
     endedSessions,
+    endedIn,
     everyRun,
     keptLines,
     unread,
@@ -451,6 +452,12 @@ endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest
             | line <- toList logged
             , Just session <- [line.session]
             ]
+
+{- | The 'endedSessions' of these roots and every run below them: a session's one
+end may be in the log of another run it led.
+-}
+endedIn :: [Lineage] -> Set SessionId
+endedIn = endedSessions . map (.logged) . concatMap everyRun
 
 -- | Each end of a session this log holds, and its seq.
 sessionEnds :: NonEmpty Envelope -> [(SessionId, Natural)]

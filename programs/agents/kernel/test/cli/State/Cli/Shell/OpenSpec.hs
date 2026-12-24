@@ -12,7 +12,6 @@ import State.Cli.Shell.World
 import State.Protocol.LiveSessions (
     Activity (..),
     LiveSession (..),
-    LiveSessions (..),
  )
 import State.Protocol.Pull (Stage (..))
 import State.Protocol.Pull qualified as Pull (OpenFacts (branch))
@@ -55,7 +54,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
     it "counts a run whose session is gone, and shows its question still" $ \world -> do
         (_, qid) <- working world
-        running world []
+        besideChief world []
         later world (25 * 60 * 60)
 
         opened <- state world ["chief", "open"]
@@ -65,7 +64,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
     it "shows the questions of two roots, each with the code of its repository" $ \world -> do
         _ <- chiefOf world
-        running world []
+        besideChief world []
         first <- askedIn world "alpha"
         second <- askedIn world "beta"
 
@@ -89,7 +88,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
     it "shows the other questions when a root's log does not read" $ \world -> do
         _ <- chiefOf world
-        running world []
+        besideChief world []
         _ <- askedIn world "alpha"
         second <- askedIn world "beta"
         editLogIn world "/alpha-notes" newerStart
@@ -106,7 +105,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
     it "shows a question's escape sequences as text, never raw" $ \world -> do
         _ <- chiefOf world
-        running world []
+        besideChief world []
         _ <- askedQId world ["--kind", "Design", "--to", "user", "\ESC[2Kwhich?"]
 
         opened <- state world ["chief", "open"]
@@ -169,7 +168,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
     it "says so when it knows no repository to ask about" $ \world -> do
         _ <- chiefOf world
-        running world []
+        besideChief world []
 
         opened <- state world ["chief", "open"]
 
@@ -197,7 +196,7 @@ working world = do
         run <- runIdText <$> otherRun world
         takenOverBy world "s2" Null run
         pure (run, asked)
-    running
+    besideChief
         world
         [ LiveSession
             (SessionId "s2")
@@ -241,7 +240,7 @@ askedIn world name = do
 childAsking :: IORef World -> IO (Text, Text)
 childAsking world = do
     chiefElsewhere world
-    running world []
+    besideChief world []
     root <- tenXAtFanOut world
     _ <- childRun world root "/child" "t1"
     qid <- askedQId world ["--kind", "Design", "which", "store?"]
@@ -253,15 +252,6 @@ questions :: IORef World -> IO [[Text]]
 questions world =
     map (take 3) . filter ((== ["question"]) . take 1) . cells . (.out)
         <$> state world ["chief", "open"]
-
--- | These sessions run beside chief's.
-running :: IORef World -> [LiveSession] -> IO ()
-running world beside = modifyIORef' world $ \w ->
-    w
-        { live =
-            Right . LiveSessions (absolutePath "/home/u/.claude") $
-                LiveSession (SessionId "s1") (absolutePath "/work") Resting Nothing : beside
-        }
 
 -- | The logs of chief's run and of this one, as the store holds them.
 logs :: IORef World -> Text -> IO [[Text]]

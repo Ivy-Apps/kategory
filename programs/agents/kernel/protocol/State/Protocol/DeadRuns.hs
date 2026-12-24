@@ -4,7 +4,7 @@ Every doubt counts a run as not dead.
 module State.Protocol.DeadRuns (
     DeadRuns (..),
     deadRuns,
-    grace,
+    graceText,
 
     -- * Closing one
     asJudged,
@@ -25,8 +25,7 @@ import State.Protocol.ChiefArchive (Kept, PrState (..), Target (..), keptLine)
 import State.Protocol.Lineage (
     Lineage (..),
     Member (Read),
-    endedSessions,
-    everyRun,
+    endedIn,
  )
 import State.Protocol.LiveSessions (LiveSession (..), LiveSessions (..))
 import State.Protocol.Waiting (
@@ -47,7 +46,7 @@ import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
 import State.Run.Stall (lastActivity)
-import State.Show (tshow)
+import State.Show (onOneLine, tshow)
 import State.Step.Artifact (RunFlow (Leads), Url, urlText)
 import System.FilePath (splitDirectories)
 
@@ -61,6 +60,10 @@ data DeadRuns = DeadRuns
 -- | How long a dead run stays open, as its user may still come back to it.
 grace :: NominalDiffTime
 grace = nominalDay
+
+-- | It in whole hours, @24 h@.
+graceText :: Text
+graceText = tshow (round (grace / 3600) :: Int) <> " h"
 
 {- | The dead runs among these roots, in their order. A child run this kernel
 cannot read has no say in how quiet its root is: its agent ran in the root's
@@ -79,8 +82,7 @@ deadRuns now live members = DeadRuns {closable, young}
             , isGone live lead
             , not (Fold.over root.state && lead.session `Set.member` ended)
             ]
-    -- Over every run: a session's one end may be in the log of another run it led.
-    ended = endedSessions [run.logged | Read root <- members, run <- everyRun root]
+    ended = endedIn [root | Read root <- members]
 
 -- | Whether these sessions prove that this one does not run.
 isGone :: LiveSessions -> Lead -> Bool
@@ -130,7 +132,7 @@ outcomeLine lineage prs kept = \case
     WentOn -> line "left" ["it went on since this sweep began"]
   where
     line did notes =
-        Text.unwords . Text.words $
+        onOneLine $
             did
                 <> " "
                 <> runIdText lineage.state.run

@@ -33,6 +33,7 @@ module State.Cli.Shell.World (
     startedFleet,
     chiefOf,
     chiefElsewhere,
+    besideChief,
     addRequirements,
     requirementsAdded,
     atPlanAt,
@@ -294,7 +295,11 @@ import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
-import State.Protocol.LiveSessions (LiveSessions)
+import State.Protocol.LiveSessions (
+    Activity (Resting),
+    LiveSession (LiveSession),
+    LiveSessions (LiveSessions),
+ )
 import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
@@ -329,6 +334,7 @@ import State.Run.Event (
     runIdText,
  )
 import State.Run.Event qualified as Task (Task (flow))
+import State.Run.EventGen (absolutePath)
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
@@ -725,6 +731,15 @@ chiefElsewhere world = do
     fleet <- startedIn world ["--flow", "fleet", "--notes", Text.pack otherNotes]
     takenOverBy world "s1" Null fleet
     atWorktree world "/work"
+
+-- | Only these sessions run, and chief's own.
+besideChief :: IORef World -> [LiveSession] -> IO ()
+besideChief world beside = modifyIORef' world $ \w ->
+    w
+        { live =
+            Right . LiveSessions (absolutePath "/home/u/.claude") $
+                LiveSession (SessionId "s1") (absolutePath "/work") Resting Nothing : beside
+        }
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()

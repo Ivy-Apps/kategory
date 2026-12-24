@@ -29,8 +29,7 @@ import State.FlowName (LedFlow (..))
 import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
-    endedSessions,
-    everyRun,
+    endedIn,
     lastMoved,
  )
 import State.Protocol.Pull (Approver, PullState (..))
@@ -108,7 +107,7 @@ snapshot chiefStarted approver members redMains reads' =
         , notFound = genericLength [() | pull <- reads', NotFound <- [pull.found]]
         }
   where
-    ended = endedSessions [run.logged | Read root <- members, run <- everyRun root]
+    ended = endedIn [root | Read root <- members]
 
 -- | Whether a PR in this state asks for anyone, a merged one if its merge is news.
 hasRow :: (UTCTime -> Bool) -> PullState -> Bool

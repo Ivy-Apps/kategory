@@ -3,7 +3,7 @@ module State.Protocol.WaitingSpec (spec) where
 
 import Data.Char (isAscii)
 import Data.Foldable (toList)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, assert, cover, forAll, (===))
@@ -74,12 +74,12 @@ spec = describe "State.Protocol.Waiting" $ do
 
         it "parses back from its text, in any case" . hedgehog $ do
             code <- codeOf . snd <$> forAll genQuestion
-            map (parseCode . ($ codeText code)) [id, Text.toLower]
-                === [Just code, Just code]
+            map (typedQuestion . ($ codeText code)) [id, Text.toLower]
+                === [Just (TypedCode code), Just (TypedCode code)]
 
         it "parses no text but its own spelling, in any case" . hedgehog $ do
             raw <- forAll genCodeLike
-            let parsed = parseCode raw
+            let parsed = listToMaybe [code | Just (TypedCode code) <- [typedQuestion raw]]
             cover 5 "a code" (isJust parsed)
             cover 20 "no code" (isNothing parsed)
             assert
@@ -88,14 +88,15 @@ spec = describe "State.Protocol.Waiting" $ do
         it "names its question alone, or with every other one that shares it" . hedgehog $ do
             drawn <- forAll (Gen.list (Range.constant 1 7) genQuestion)
             (letter, picked) <- forAll (Gen.element drawn)
-            let sharing =
+            let asAskable open = Askable open.root open.question
+                sharing =
                     [ open
                     | (other, open) <- drawn
                     , (other, numberOf open) == (letter, numberOf picked)
                     ]
             cover 10 "shared" (length sharing > 1)
             cover 10 "alone" (length sharing == 1)
-            named (codeOf picked) (map snd drawn) === sharing
+            named (codeOf picked) (map (asAskable . snd) drawn) === map asAskable sharing
 
     describe "openQuestions" $ do
         it "names the root run, its session and transcript, and when it was asked" $
