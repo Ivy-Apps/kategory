@@ -56,8 +56,8 @@ data GitHub = GitHub
     , limit :: RateLimit
     , planned :: [(UTCTime, GitHub -> GitHub)]
     -- ^ What changes from these times on.
-    , reads :: [UTCTime]
-    -- ^ When each query came, the newest first.
+    , reads :: [(UTCTime, GraphQl)]
+    -- ^ Each query and when it came, the newest first.
     }
 
 noPulls :: Repo -> RepoFacts -> RateLimit -> GitHub
@@ -77,18 +77,19 @@ runGitHubPulls ::
     (Clock :> es, Gh :> es, State GitHub :> es) => Eff es a -> Eff es a
 runGitHubPulls = interpose $ \env -> \case
     GraphQlQuery query
-        | "query Pulls(" `Text.isPrefixOf` query.document -> answered (answer query)
+        | "query Pulls(" `Text.isPrefixOf` query.document ->
+            answered query (answer query)
         | "query OpenPrs(" `Text.isPrefixOf` query.document ->
-            answered (openAnswer query)
+            answered query (openAnswer query)
     PrMerge url headSha -> do
         at <- upToNow
         state (merged at (prAddress url) headSha)
     ReadRateLimit -> upToNow *> (Right <$> gets @GitHub (.limit))
     other -> passthrough env other
   where
-    answered told = do
+    answered query told = do
         at <- upToNow
-        modify (\hub -> hub {reads = at : hub.reads})
+        modify (\hub -> hub {reads = (at, query) : hub.reads})
         gets @GitHub (.down) >>= maybe (gets told) (throwIO . GhOutage)
 
 -- | Apply what was planned up to now.

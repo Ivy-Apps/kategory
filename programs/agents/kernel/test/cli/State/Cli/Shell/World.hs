@@ -70,10 +70,12 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    inRunAt,
     byOthersAgent,
     byOthersSession,
     handsOver,
     readied,
+    readiedWith,
     withOrigin,
     otherNotes,
     filedGap,
@@ -1121,11 +1123,16 @@ addWorktree world top = modifyIORef' world $ \w ->
 'otherNotes'; later calls run at @/work@ again.
 -}
 inOtherRun :: IORef World -> IO a -> IO a
-inOtherRun world calls = do
-    addWorktree world "/other"
-    atWorktree world "/other"
-    _ <- startedIn world ["--notes", Text.pack otherNotes]
-    done <- calls
+inOtherRun world calls = inRunAt world "/other" otherNotes (const calls)
+
+{- | These calls, given its id, in a run started in a worktree of its own at this
+top with these notes; later calls run at @/work@ again.
+-}
+inRunAt :: IORef World -> FilePath -> FilePath -> (Text -> IO a) -> IO a
+inRunAt world top dir calls = do
+    addWorktree world top
+    atWorktree world top
+    done <- calls =<< startedIn world ["--notes", Text.pack dir]
     done <$ atWorktree world "/work"
 
 -- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
@@ -1150,11 +1157,15 @@ handsOver world = do
 
 -- | The run of this worktree has 'prUrl' ready.
 readied :: IORef World -> IO ()
-readied world =
+readied world = readiedWith world prUrl
+
+-- | The run of this worktree has the PR at this URL ready.
+readiedWith :: IORef World -> Text -> IO ()
+readiedWith world url =
     for_
         [ ["record", "fuel.set", "max"]
         , ["override", "ready", "to", "hand", "over"]
-        , ["record", "ready.done", prUrl]
+        , ["record", "ready.done", url]
         ]
         (succeeded <=< state world)
 

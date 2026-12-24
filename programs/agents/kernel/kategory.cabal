@@ -821,6 +821,7 @@ library cli-testlib
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
+    State.Cli.Shell.SizesSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.UnmarkedAnswerSpec
     State.Cli.Shell.VerifySpec

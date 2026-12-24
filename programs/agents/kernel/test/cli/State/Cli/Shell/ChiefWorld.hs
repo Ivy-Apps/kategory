@@ -1,7 +1,7 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
 module State.Cli.Shell.ChiefWorld where
 
-import Control.Monad (void, (<=<))
+import Control.Monad (void, when, (<=<))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
@@ -14,7 +14,7 @@ import Doubles.GitHubPulls (GitHub (..))
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Effects.Clock (Clock, now)
+import Effects.Clock (Clock (..), now)
 import Effects.Log (Log (LastPosition))
 import Effects.Log qualified as RunLog
 import Effects.Sessions (SessionState (..))
@@ -33,7 +33,7 @@ import State.Run.Event (
     Source (Cli),
     runIdText,
  )
-import State.Run.EventGen (asksWhich)
+import State.Run.EventGen (asksText)
 import State.Step.Artifact (Sha)
 import System.Exit (ExitCode)
 
@@ -114,8 +114,22 @@ ranFor wait world watch = do
 
 -- | The run asks the user a question now.
 asksIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
-asksIn asker = appendsIn asker $ \line ->
-    let qid = QId asker line in [asksWhich qid Pick Itself, Forwarded qid TheUser]
+asksIn = asksTextIn "Which?"
+
+-- | The run asks the user this question now.
+asksTextIn :: (Clock :> es, Log :> es) => Text -> RunId -> Eff es ()
+asksTextIn text asker = appendsIn asker $ \line ->
+    let qid = QId asker line
+     in [asksText text qid Pick Itself, Forwarded qid TheUser]
+
+-- | This is done just before the sleep that passes this time.
+during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
+during when' act = interpose $ \env -> \case
+    Sleep wait -> do
+        at' <- now
+        when (at' < when' && when' <= addUTCTime wait at') act
+        passthrough env (Sleep wait)
+    other -> passthrough env other
 
 -- | The run logs these now, the first at the seq given.
 appendsIn ::

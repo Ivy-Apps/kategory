@@ -13,7 +13,7 @@ import Doubles.GitHubPulls (GitHub (..))
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Effects.Clock (Clock (..), now)
+import Effects.Clock (Clock, now)
 import Effects.Console (Console (Out))
 import Effects.Gh (RateLimit (..))
 import Effects.Log (Log (LastPosition, Roots, RootsMovedSince), Position (..))
@@ -124,9 +124,9 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         (watched, _) <- timed world (state world ["chief", "watch"])
 
-        readAt <- (.github.reads) <$> readIORef world
+        readAt <- readsOf world
         watched.code `shouldBe` 0
-        zipWith diffUTCTime readAt (drop 1 readAt) `shouldSatisfy` all (>= 60)
+        zipWith (flip diffUTCTime) readAt (drop 1 readAt) `shouldSatisfy` all (>= 60)
 
     for_
         [ ("GitHub answers", const id)
@@ -496,21 +496,12 @@ conflicted = onOpen (\o -> o {mergeability = Conflicted})
 
 -- | When GitHub was asked, the first first.
 readsOf :: IORef World -> IO [UTCTime]
-readsOf world = reverse . (.github.reads) <$> readIORef world
+readsOf world = reverse . map fst . (.github.reads) <$> readIORef world
 
 isShown :: Event -> Bool
 isShown = \case
     Chief (ItemsShown _) -> True
     _ -> False
-
--- | This is done just before the sleep that passes this time.
-during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
-during when' act = interpose $ \env -> \case
-    Sleep wait -> do
-        at' <- now
-        when (at' < when' && when' <= addUTCTime wait at') act
-        passthrough env (Sleep wait)
-    other -> passthrough env other
 
 -- | This is done each time the sessions are read, so after the runs are.
 asSessionsAreRead :: (Sessions :> es) => Eff es () -> Eff es a -> Eff es a
