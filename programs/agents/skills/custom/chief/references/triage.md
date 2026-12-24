@@ -14,11 +14,12 @@
 3. Before you close an issue, look for a run that names it:
 
    ```bash
-   state sql "SELECT run_id, substr(data, 1, 300) AS words FROM events WHERE type IN ('instructed', 'ticket.written', 'task_added') AND (data GLOB '*#<n>[^0-9]*' OR data GLOB '*issues/<n>[^0-9]*')"
+   state sql "SELECT coalesce(g.parent_run_id, p.parent_run_id, r.parent_run_id, r.id) AS root, r.id AS run_id, substr(e.data, 1, 300) AS words FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN runs p ON p.id = r.parent_run_id LEFT JOIN runs g ON g.id = p.parent_run_id WHERE e.type IN ('instructed', 'ticket.written', 'task_added') AND (e.data GLOB '*#<n>[^0-9]*' OR e.data GLOB '*issues/<n>[^0-9]*')"
    ```
 
-   Only a run with an `agent` row in `chief open` counts, its step not `finished`
-   or `stopped`, and only when it means this repo.
+   `chief open` lists a child run under its `root`. Only a `root` with an
+   `agent` row there counts, its step not `finished` or `stopped`, and only when
+   the words mean this repo.
 4. Settle each issue. An `ask` row wins over a `close` row:
 
 | Issue | Do |
