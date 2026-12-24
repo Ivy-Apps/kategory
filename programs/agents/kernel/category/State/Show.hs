@@ -14,6 +14,7 @@ module State.Show (
     sqlText,
 ) where
 
+import Control.Monad (guard)
 import Data.Aeson (Value, encode)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
@@ -22,7 +23,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeLatin1, decodeUtf8)
 import Data.Text.Read (decimal)
-import Data.Time (UTCTime, defaultTimeLocale, formatTime, parseTimeM)
+import Data.Time (
+    UTCTime (..),
+    defaultTimeLocale,
+    formatTime,
+    fromGregorianValid,
+    picosecondsToDiffTime,
+ )
 import Numeric.Natural (Natural)
 
 tshow :: (Show a) => a -> Text
@@ -66,15 +73,35 @@ timeText :: UTCTime -> Text
 timeText = Text.pack . formatTime defaultTimeLocale "%Y-%m-%dT%H:%M:%S.%3qZ"
 
 {- | A 'timeText', and no other spelling: no offset, no lowercase, no leap
-second @:60@.
+second @:60@, no year before 1000, which 'timeText' does not pad. Read by hand
+and not by 'Data.Time.parseTimeM', whose cost per time was most of a full read
+of the store.
 -}
 parseTimeText :: Text -> Maybe UTCTime
-parseTimeText raw
-    | Text.length raw /= 24 || Text.take 2 (Text.drop 17 raw) == "60" = Nothing
-    | otherwise =
-        -- %Q reads any fraction; the text it was must be the one written.
-        parseTimeM False defaultTimeLocale "%Y-%m-%dT%H:%M:%S%QZ" (Text.unpack raw)
-            >>= \parsed -> if timeText parsed == raw then Just parsed else Nothing
+parseTimeText raw = do
+    guard
+        ( Text.length raw == 24
+            && map (Text.index raw) [4, 7, 10, 13, 16, 19, 23] == "--T::.Z"
+        )
+    year <- digits 0 4
+    month <- digits 5 2
+    dayOfMonth <- digits 8 2
+    day <- fromGregorianValid (toInteger year) month dayOfMonth
+    hour <- digits 11 2
+    minute <- digits 14 2
+    second <- digits 17 2
+    millisecond <- digits 20 3
+    guard (year >= 1000 && hour < 24 && minute < 60 && second < 60)
+    let milliseconds = ((hour * 60 + minute) * 60 + second) * 1000 + millisecond
+    -- UTCTime's fields are lazy: forced, a kept time holds no thunk.
+    pure $!
+        (UTCTime $! day) $!
+            picosecondsToDiffTime (toInteger milliseconds * 1_000_000_000)
+  where
+    digits :: Int -> Int -> Maybe Int
+    digits at size = case decimal (Text.take size (Text.drop at raw)) of
+        Right (n, "") -> Just n
+        _ -> Nothing
 
 {- | A JSON value as one line of JSON text (RFC 8259): a string comes out
 quoted, its quotes and line breaks escaped, so a user's words print whole.
