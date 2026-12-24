@@ -10,6 +10,7 @@ module State.Protocol.DeadRuns (
     asJudged,
     closeWhy,
     Outcome (..),
+    canRevive,
     outcomeLine,
 ) where
 
@@ -49,7 +50,7 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
 import State.Run.Stall (lastActivity)
 import State.Show (onOneLine, timeText, tshow)
-import State.Step.Artifact (RunFlow (Leads), Url, urlText)
+import State.Step.Artifact (RunFlow (..), Url, urlText)
 import System.FilePath (splitDirectories)
 
 data DeadRuns = DeadRuns
@@ -130,13 +131,24 @@ closeWhy judged =
 
 -- | What the sweep did with a run it judged dead.
 data Outcome
-    = -- | Closed. @chief start revive@ brings it back.
+    = -- | Closed. Whether it can come back, 'canRevive' says.
       StoppedNow
     | -- | Over before: only its session's end was missing.
       WasOver
     | -- | Left alone, as it went on since it was judged.
       WentOn
     deriving stock (Bounded, Enum, Eq, Show)
+
+{- | Whether @chief start revive@ brings the run of this flow back: it refuses a
+review, which no lead resumes.
+-}
+canRevive :: RunFlow -> Outcome -> Bool
+canRevive flow = \case
+    StoppedNow -> case flow of
+        Leads _ -> True
+        Reviews _ _ -> False
+    WasOver -> False
+    WentOn -> False
 
 -- | On one line, whatever the reasons in it hold: what was done, and what the run leaves behind.
 outcomeLine ::

@@ -673,6 +673,7 @@ library effects-testlib
   other-modules:
     Effects.BackoffSpec
     Effects.ClockSpec
+    Effects.ConsoleSpec
     Effects.FileSystemSpec
     Effects.RandomSpec
 
