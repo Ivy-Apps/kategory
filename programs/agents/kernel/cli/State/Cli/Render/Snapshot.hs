@@ -19,7 +19,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Effects.Log (terminalLines)
 import State.Artifact (sha256Of, sha256Text)
 import State.Cli.Render.Waiting (
     Column (..),
@@ -55,11 +54,14 @@ parseDigest raw
   where
     hex c = isDigit c || (c >= 'a' && c <= 'f')
 
-printed :: Snapshot -> Printed
-printed snapshot =
-    Printed (Digest digest) (body <> terminalLines [[Just "snapshot", Just digest]])
+{- | The snapshot in this encoding of lines, 'Effects.Log.terminalLines': passed
+in, since only the shell may name an effect's module.
+-}
+printed :: ([[Maybe Text]] -> Text) -> Snapshot -> Printed
+printed encoded snapshot =
+    Printed (Digest digest) (body <> encoded [[Just "snapshot", Just digest]])
   where
-    body = terminalLines (sort (rows snapshot))
+    body = encoded (sort (rows snapshot))
     digest = Text.take digestLength (sha256Text (sha256Of (encodeUtf8 body)))
 
 digestLength :: Int

@@ -3,10 +3,12 @@ module State.Cli.Render.SnapshotSpec (spec) where
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Effects.Log (terminalLines)
 import Hedgehog (Gen, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Cli.Render.Snapshot
+import State.Cli.Render.Snapshot hiding (printed)
+import State.Cli.Render.Snapshot qualified as Snapshot
 import State.FlowName (FlowName (EngineerFlow))
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvedSha, approver, at, headSha, says)
@@ -107,6 +109,9 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         parseDigest raw === Just shown.digest
         map parseDigest ["", Text.drop 1 raw, raw <> "0", Text.drop 1 raw <> "A"]
             === replicate 4 Nothing
+
+printed :: Snapshot -> Printed
+printed = Snapshot.printed terminalLines
 
 quiet :: Snapshot
 quiet =

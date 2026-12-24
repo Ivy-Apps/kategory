@@ -24,6 +24,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Numeric.Natural (Natural)
+import State.FlowName (LedFlow (..))
 import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
@@ -42,9 +43,9 @@ import State.Protocol.Waiting (
     rootOf,
     timeless,
  )
-import State.Run.Event (SessionId)
+import State.Run.Event (SessionId, Start (..))
 import State.Run.Fold qualified as Fold
-import State.Step.Artifact (Repo, Sha, Url)
+import State.Step.Artifact (Repo, RunFlow (..), Sha, Url)
 
 -- * The snapshot
 
@@ -138,12 +139,13 @@ hasRow news = \case
     Approved {} -> True
 
 {- | Whether a merge at this time came since the chief started and its owner's
-log does not show yet that it was told: one that goes on moves after it, and
-one over has its session, of these ended ones, archived. An owner that logs
-the merge itself holds no ready PR any more, so it never gets here.
+log does not show yet that it was told: one over has its session, of these
+ended ones, archived, and one that goes on moves after it. But a 10x moves for
+its sibling tasks too, so while it goes on only its own word tells: once it logs
+the merge it holds no ready PR any more, and never gets here.
 
-Known gap: an owner that goes on and moves for another reason, as a 10x busy
-with a sibling task, counts as told.
+Known gap: any other owner that goes on, as an architect, counts as told once it
+moves for another reason.
 -}
 isNews :: UTCTime -> Set SessionId -> Lineage -> UTCTime -> Bool
 isNews chiefStarted ended owner mergedAt = mergedAt >= chiefStarted && not told
@@ -151,7 +153,14 @@ isNews chiefStarted ended owner mergedAt = mergedAt >= chiefStarted && not told
     told
         | Fold.over owner.state =
             any ((`Set.member` ended) . (.session)) (leadOf owner.logged)
-        | otherwise = lastMoved owner.logged > mergedAt
+        | otherwise = case owner.state.start.flow of
+            Leads TenX -> False
+            Leads Engineer -> movedSince
+            Leads Architect -> movedSince
+            Leads Upgrader -> movedSince
+            Leads Fleet -> movedSince
+            Reviews _ _ -> movedSince
+    movedSince = lastMoved owner.logged > mergedAt
 
 -- * The watch
 

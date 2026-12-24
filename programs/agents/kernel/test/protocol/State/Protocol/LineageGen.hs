@@ -81,10 +81,10 @@ tenX :: [Event] -> [Member] -> Member
 tenX events =
     readFrom TenXFlow (tenXLog (plainTask "t1" [] :| [plainTask "t2" []]) events)
 
--- | An engineer run that 'leadSession' bound, then these sessions' lines: the first is at seq 2.
+-- | A run that 'leadSession' bound, then these sessions' lines: the first is at seq 2.
 led :: RunId -> Start -> [(SessionId, Event)] -> Member
 led of' from events =
-    readFrom EngineerFlow (NonEmpty.zipWith by (0 :| [1 ..]) logged) []
+    readFrom (runFlowName from.flow) (NonEmpty.zipWith by (0 :| [1 ..]) logged) []
   where
     logged =
         (leadSession, Started from) :| (leadSession, sessionBy (ByInit Nothing))

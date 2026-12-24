@@ -8,10 +8,9 @@ import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.FlowName (FlowName (EngineerFlow))
+import State.FlowName (FlowName (EngineerFlow), LedFlow (TenX))
 import State.Protocol.Lineage (Member (..))
 import State.Protocol.LineageGen (
-    engineer,
     finished,
     later,
     leadSession,
@@ -20,7 +19,6 @@ import State.Protocol.LineageGen (
     ready,
     rootOf,
     sessionEnd,
-    spawned,
     stopped,
     tenX,
  )
@@ -41,8 +39,9 @@ import State.Protocol.Waiting (
     Row (..),
  )
 import State.Run.Event (Envelope (..), Event (Started))
+import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (lineOf, run, runId, start)
-import State.Step.Artifact (Repo (..))
+import State.Step.Artifact (Repo (..), RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -144,10 +143,18 @@ spec = describe "State.Protocol.Snapshot" $ do
                 ).pulls
                 `shouldBe` 1
 
-        it "shows for a 10x that has not moved since" $
-            length
-                (mergedAt (at 20) (at 0) [tenX [spawned] [engineer "c1" (ready one)]]).pulls
-                `shouldBe` 1
+        it "shows for a 10x that goes on, though it moved since for a sibling task" $
+            map
+                (length . (.pulls) . mergedAt (at 20) (at 0) . pure)
+                [tenX [] [], later 60 (tenX [] [])]
+                `shouldBe` [1, 1]
+
+        it "shows for a 10x that is over until its session ends" $
+            [ length
+                (mergedAt (at 20) (at 0) [later 60 (led (runId "r1") by10x lines')]).pulls
+            | lines' <- map (leadSession,) <$> [[stopped], [stopped, sessionEnd]]
+            ]
+                `shouldBe` [1, 0]
 
     describe "watchStep" $ do
         it "prints the first snapshot at once when nothing was seen yet" $
@@ -199,6 +206,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                     (Just PrintIt, _) -> failure
                     _ -> pure ()
   where
+    by10x = start {Event.flow = Leads TenX}
     approver = NoApprover NotNamed
     approved = Approved (Approval approvedSha (at 10)) headSha []
     owner = led (runId "r1") start . map (leadSession,)
