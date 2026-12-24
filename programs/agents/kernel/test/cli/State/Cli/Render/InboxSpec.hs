@@ -4,20 +4,25 @@ module State.Cli.Render.InboxSpec (spec) where
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Render.Inbox (help, wake)
-import State.FlowName (FlowName (ArchitectFlow, ReviewFlow))
 import State.Golden (golden)
-import State.Protocol.Inbox (Item (..), Presence (..), openAt)
+import State.Protocol.Inbox (
+    Answerer (..),
+    Item (..),
+    MayRevive (..),
+    Presence (..),
+    Silence (StillSixHours),
+    openAt,
+ )
 import State.Protocol.InboxGen
 import State.Protocol.LineageGen
-import State.Protocol.Pull (PullState (Conflicting))
+import State.Protocol.LiveSessions (Activity (Asking))
+import State.Protocol.Pull (PullState (ChecksRunning, Conflicting))
 import State.Protocol.Snapshot (PullRow (..))
 import State.Protocol.Waiting (
     Ending (..),
-    OpenQuestion (..),
     OverRun (OverRun),
-    Root (..),
  )
-import State.Run.Ask (Kind (..), QId (..), Question (..))
+import State.Run.Ask (QId (..))
 import State.Run.Event (SessionId (..))
 import State.Run.EventGen (run)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -30,40 +35,73 @@ spec = describe "State.Cli.Render.Inbox" $ do
     it "says in the help what to do about each kind" $
         golden "inbox/help.txt" (Text.unlines help)
 
-    it "offers to close a stopped architect alone, and to revive no stopped run" $
-        map
-            (offers . stoppedRun)
-            [r1, r1 {flow = ArchitectFlow}]
-            `shouldBe` [["chief seen"], ["chief seen", "chief archive"]]
-
     it
-        "tells the agent of a PR, revives it once its session is gone, and starts a round once its run is over"
-        $ [ offers (PullItem (row Conflicting) {ending} seen)
-          | (ending, seen) <-
-                [ (Nothing, Idle Nothing)
-                , (Just EndFinished, Idle Nothing)
-                , (Nothing, NotSeen)
-                , (Just EndFinished, NotSeen)
+        "offers to archive only a run its gate takes, a stopped one on the user's word"
+        $ [ offers (item archivable)
+          | item <-
+                [ OverItem (OverRun r1 Nothing EndStopped) 3 NotSeen
+                , QuietItem r1 StillSixHours (at 4) (Idle Nothing)
                 ]
+          , archivable <- [False, True]
           ]
-            `shouldBe` [ ["chief tell"]
-                       , ["chief tell"]
-                       , ["chief start revive"]
-                       , ["chief start round"]
+            `shouldBe` [ ["chief seen"]
+                       , ["chief seen", "chief archive"]
+                       , ["chief seen", "chief tell"]
+                       , ["chief tell", "chief archive"]
                        ]
 
-    it "offers no revive of a lost review, which no lead resumes" $
-        [offers (LostLead r1 {flow} 3 True) | flow <- [r1.flow, ReviewFlow]]
-            `shouldBe` [["chief start revive"], ["chief seen"]]
+    it "says how a PR goes on: a message, a revive, a round, or the user" $
+        [ (ending, seen, offers (item seen OnChiefsWord), offers (item seen OnUsersWord))
+        | ending <- [Nothing, Just EndFinished, Just EndStopped]
+        , seen <- [Idle Nothing, NotSeen]
+        , item <-
+            [PullItem (row Conflicting) {ending}, SlowCheck (row ChecksRunning) {ending}]
+        ]
+            `shouldBe` [ (ending, seen, launched, other)
+                       | (ending, seen, launched, other) <-
+                            [ (Nothing, Idle Nothing, ["chief tell"], ["chief tell"])
+                            ,
+                                ( Nothing
+                                , NotSeen
+                                , ["chief start revive"]
+                                , ["chief seen", "chief start revive"]
+                                )
+                            ,
+                                ( Just EndFinished
+                                , Idle Nothing
+                                , ["chief start round"]
+                                , ["chief start round"]
+                                )
+                            , (Just EndFinished, NotSeen, ["chief start round"], ["chief start round"])
+                            , (Just EndStopped, Idle Nothing, ["chief seen"], ["chief seen"])
+                            , (Just EndStopped, NotSeen, ["chief seen"], ["chief seen"])
+                            ]
+                       , _ <- [PullItem, SlowCheck]
+                       ]
 
-    it "offers an answer on proof only for a kind proof may answer" $
-        [kind | kind <- [minBound ..], "chief answer" `elem` offers (asks kind)]
-            `shouldBe` [Pick, Design, Scope, Confirm]
-  where
-    stoppedRun root = OverItem (OverRun root Nothing EndStopped) 3 NotSeen
-    asks kind =
-        let open = openQuestion (QId run 3) Nothing
-         in QuestionItem open {question = open.question {kind}}
+    it
+        "names the revive of a lost lead on whose word it is, and none the gate refuses"
+        $ [ firstLine (LostLead r1 3 may)
+          | may <- [OnChiefsWord, OnUsersWord, NoRevive]
+          ]
+            `shouldBe` [ "the session of an agent you started is gone: chief start revive r1"
+                       , "the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1, or on their word revive it: chief start revive r1"
+                       , "the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1"
+                       ]
+
+    it "offers chief's own answer only where it may give one" $
+        [ offers (item answerer)
+        | item <-
+            [ QuestionItem (openQuestion (QId run 3) Nothing)
+            , AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))
+            ]
+        , answerer <- [ChiefOnProof, UserAlone]
+        ]
+            `shouldBe` [ ["chief seen", "chief answer"]
+                       , ["chief seen"]
+                       , ["chief seen", "chief tell"]
+                       , ["chief seen"]
+                       ]
 
 wakeOf :: [Item] -> Text
 wakeOf = wake . openAt (at 9) (SessionId "chief") []
@@ -80,5 +118,8 @@ offers item =
         , "chief start revive"
         , "chief start round"
         ]
-    , (command <> " ") `Text.isInfixOf` Text.takeWhile (/= '\n') (wakeOf [item])
+    , (command <> " ") `Text.isInfixOf` firstLine item
     ]
+
+firstLine :: Item -> Text
+firstLine item = Text.takeWhile (/= '\n') (wakeOf [item])

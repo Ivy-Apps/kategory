@@ -13,7 +13,10 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, diff, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (FlowName (EngineerFlow, TenXFlow), LedFlow (Fleet, TenX))
+import State.FlowName (
+    FlowName (EngineerFlow, TenXFlow),
+    LedFlow (Architect, Engineer, Fleet, TenX),
+ )
 import State.Login (Login (..))
 import State.Protocol.Inbox
 import State.Protocol.InboxGen
@@ -48,7 +51,7 @@ import State.Run.Ask (
     Reply (Chose),
     qidText,
  )
-import State.Run.Ask qualified as Ask (Kind (Pick))
+import State.Run.Ask qualified as Ask (Kind (Design, Fact, Pick, Scope))
 import State.Run.ChiefEvent (
     Act (Answered, Archived, Revived, Seen, Taken, Told),
     ChiefEvent (..),
@@ -80,9 +83,9 @@ import State.Run.Event (
     ),
     Handover (..),
     HandoverReason (Context),
-    Said (Awaits),
     Instruction (..),
     InstructionKind (RuleInstruction),
+    Said (Awaits),
     SessionId (..),
     StateName (..),
     Stop (..),
@@ -201,18 +204,68 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [AgentAtWork, PrWaiting]
                            ]
 
-        it "asks to archive a finished 10x once the task of its open PR is dropped" $
-            [ shown
-                (hours 1)
-                (alive Resting)
-                [ foldl
-                    (flip (logging leadSession))
-                    (tenX (TaskMoved (refTo "t1") (InReview one) : dropped) [])
-                    (sessionBy (ByInit Nothing) : finished)
+        it "asks to archive no finished run with a PR or a question its gate may refuse" $
+            [ shown (hours 1) (alive Resting) [root]
+            | root <-
+                [ owner finished
+                , with10x []
+                , with10x [TaskDropped (refTo "t1")]
+                , owner (asked <> finished)
                 ]
-            | dropped <- [[], [TaskDropped (refTo "t1")]]
             ]
-                `shouldBe` [[AgentAtWork], [AgentAtWork, RunDone]]
+                `shouldBe` [[AgentAtWork, RunDone], [AgentAtWork], [AgentAtWork], [AgentAtWork]]
+
+        it "lets chief archive an architect's run that goes on or stopped, and no other" $
+            [ [ archivable
+              | item <- itemsOf (hours 7) (facts (alive Resting) [run'] [])
+              , archivable <- case item of
+                    QuietItem _ _ _ _ may -> [may]
+                    OverItem _ _ _ may -> [may]
+                    _ -> []
+              ]
+            | flow <- [Engineer, Architect]
+            , events <- [[note], [stopped]]
+            , let run' = led (runId "r1") start {Event.flow = Leads flow} (map (leadSession,) events)
+            ]
+                `shouldBe` [[False], [False], [True], [True]]
+
+        it
+            "takes chief's own answer only to an agent it launched, and to a kind proof may answer"
+            $ [ (here, kind)
+              | here <- [False, True]
+              , -- A run hears no Fact it is to answer itself.
+              kind <- filter (/= Ask.Fact) [minBound .. maxBound]
+              , let question' = [asksWhich question kind Itself, Forwarded question TheUser]
+                    launchedHere = if here then Set.singleton (runId "r1") else mempty
+              , QuestionItem _ ChiefOnProof <-
+                    itemsOf
+                        (at 9)
+                        (facts [] [owner question'] [])
+                            { launched = Set.singleton (runId "r1")
+                            , launchedHere
+                            }
+              ]
+                `shouldBe` [(True, Ask.Pick), (True, Ask.Design), (True, Ask.Scope)]
+
+        it "takes chief's own answer to a last text only of an agent it launched" $
+            [ answerer
+            | launchedHere <- [mempty, Set.singleton (runId "r1")]
+            , AgentItem _ _ answerer <-
+                itemsOf (at 9) (facts (alive (Asking "Ok?")) [owner []] []) {launchedHere}
+            ]
+                `shouldBe` [UserAlone, ChiefOnProof]
+
+        it
+            "revives a PR's agent on chief's word only if a chief launched it, and no run done"
+            $ [ may
+              | launched <- [mempty, Set.singleton (runId "r1")]
+              , events <- [[], finished, [stopped]]
+              , PullItem _ _ may <-
+                    itemsOf
+                        (at 9)
+                        (facts [] [owner []] [pullOf (owner (ready one <> events)) Ready]) {launched}
+              ]
+                `shouldBe` [OnUsersWord, NoRevive, NoRevive, OnChiefsWord, NoRevive, NoRevive]
 
         it "tells of a stopped run whose session is gone until 24 hours after its stop" $
             [ shown (addUTCTime wait (at 2)) [] [owner [stopped]]
@@ -369,15 +422,15 @@ spec = describe "State.Protocol.Inbox" $ do
         it
             "counts what an agent did in a wake turn as progress, the wake's own lines as none"
             $ [ [ progress
-                | QuietItem _ _ progress _ <- items (hours 9) (alive Resting) [owner events] []
+                | QuietItem _ _ progress _ _ <- items (hours 9) (alive Resting) [owner events] []
                 ]
               | events <- [note : wakeTurn, helped]
               ]
                 `shouldBe` [[at 2], [at 4]]
 
         it "calls no run quiet for progress in place of a line that is none" $ hedgehog $ do
-            before <- forAll genLines
-            after <- forAll genLines
+            linesBefore <- forAll genLines
+            linesAfter <- forAll genLines
             hole <- forAll (Gen.element wakeTurn)
             now' <-
                 forAll (Gen.frequency [(4, pure (at 320)), (1, Gen.element [hours 1, hours 7])])
@@ -385,7 +438,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     quiets
                         now'
                         [(live "a" Resting) {since = Just (at 15)}]
-                        [owner (before <> [line] <> after)]
+                        [owner (linesBefore <> [line] <> linesAfter)]
             cover 10 "quiet without it" (not (null (quietWith hole)))
             cover 5 "not quiet without it" (null (quietWith hole))
             diff (length (quietWith note)) (<=) (length (quietWith hole))
@@ -521,7 +574,7 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it "names a PR's run, the session that leads it and its head" $
             [ (found.root, found.session, found.url, found.head)
-            | PullItem found _ <- items (at 9) [] [owner (ready one)] [pull Ready]
+            | PullItem found _ _ <- items (at 9) [] [owner (ready one)] [pull Ready]
             ]
                 `shouldBe` [(r1, Just leadSession, one, headSha)]
 
@@ -559,7 +612,7 @@ spec = describe "State.Protocol.Inbox" $ do
             seen <- forAll (Gen.element [NotSeen, Unsure, AtWork, Idle Nothing])
             wait <- forAll genWait
             act <- forAll (Gen.element [Told, Revived])
-            let item = PullItem (row Conflicting) seen
+            let item = PullItem (row Conflicting) seen OnUsersWord
             cover 10 "again" (wait >= 900 && seen `notElem` [AtWork, Unsure])
             visible wait [by chief' (Acted act (pure (keyOf item)))] item
                 === (wait >= 900 && seen `notElem` [AtWork, Unsure])
@@ -571,7 +624,10 @@ spec = describe "State.Protocol.Inbox" $ do
                     ( openAt
                         (hours 1)
                         chief'
-                        [by chief' (Acted Told (pure (keyOf (PullItem (row Conflicting) NotSeen))))]
+                        [ by
+                            chief'
+                            (Acted Told (pure (keyOf (PullItem (row Conflicting) NotSeen OnUsersWord))))
+                        ]
                         ( itemsOf
                             (hours 1)
                             (facts [] [owner (ready one)] [pull Conflicting])
@@ -644,7 +700,7 @@ spec = describe "State.Protocol.Inbox" $ do
             moment <- forAll (Gen.element moments)
             let root = rootOf moment.member
                 named = \case
-                    QuestionItem open ->
+                    QuestionItem open _ ->
                         fst
                             ( answerKeys
                                 open.question.qid
@@ -711,6 +767,7 @@ spec = describe "State.Protocol.Inbox" $ do
                            , (PrWords, "9d52d281705f1e38")
                            , (PrReviewless, "50513641d9f9433c")
                            , (PrBlocked, "ee86adead4651acf")
+                           , (PrBehind, "6c8a57700c882335")
                            , (PrApproved, "48c7d5aa1623820d")
                            , (PrCheckSlow, "0dc9e3261c1819f3")
                            , (MainBroken, "97100f76036ead27")
@@ -724,7 +781,7 @@ spec = describe "State.Protocol.Inbox" $ do
             map
                 keyOf
                 ( map
-                    (\state -> PullItem (row state) NotSeen)
+                    (\state -> PullItem (row state) NotSeen NoRevive)
                     [ ChangesRequested (at 3)
                     , Blocked BehindMain
                     , Approved (Approval headSha (at 3)) [Said Nothing (at 4) Nothing ["wait"]]
@@ -742,10 +799,10 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it "tells a 10x's merged PR from the same once the run went on again" $
             [ [ keyOf item
-              | item@(PullItem _ _) <-
+              | item@(PullItem _ _ _) <-
                     items (hours 1) (alive Resting) [root] [pullOf root (Merged (at 20))]
               ]
-                == [keyOf item | item@(PullItem _ _) <- itemsOfMerged (by10x [])]
+                == [keyOf item | item@(PullItem _ _ _) <- itemsOfMerged (by10x [])]
             | root <- [by10x [note], by10x [stopped, Reopened "go on"]]
             ]
                 `shouldBe` [True, False]
@@ -761,7 +818,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         ]
                     parked = childAsks <> [TaskMoved (refTo "t1") (Parked "later" Nothing)]
                     questions events =
-                        [ keyOf (QuestionItem open)
+                        [ keyOf (QuestionItem open UserAlone)
                         | open <- openQuestions (rootOf (tenX events []))
                         ]
                 map (length . questions) [childAsks, parked, parked <> [Voided 7 "go on"]]
@@ -798,31 +855,36 @@ spec = describe "State.Protocol.Inbox" $ do
                 "c"
                 `shouldBe` Left (Unknown [one', two])
   where
-    lead = LostLead r1 3 False
+    lead = LostLead r1 3 OnUsersWord
     itemsOfMerged root = items (hours 1) (alive Resting) [root] [pullOf root (Merged (at 20))]
     one' = ItemKey (Digest "ab00000000000000")
     two = ItemKey (Digest "ab10000000000000")
     shownKeys = ItemsShown ((\key -> Shown key [] Nothing) <$> one' :| [two])
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
-    waits said = AgentItem r1 . agent (Asking said)
+    waits said since = AgentItem r1 (agent (Asking said) since) UserAlone
     quiets now' sessions members =
         [ kind
         | kind <- shown now' sessions members
         , kind `elem` [QuietUnasked, QuietAgent, QuietSixHours]
         ]
+    with10x dropped =
+        foldl
+            (flip (logging leadSession))
+            (tenX (TaskMoved (refTo "t1") (InReview one) : dropped) [])
+            (sessionBy (ByInit Nothing) : finished)
     atConfirm = [Overridden (StateName "confirm") "a test's plan"]
     quietRuns sessions members =
-        [root.run | QuietItem root _ _ _ <- items (hours 7) sessions members []]
+        [root.run | QuietItem root _ _ _ _ <- items (hours 7) sessions members []]
     ledRun name = led (runId name) start . map (leadSession,)
     -- The lead's session after a /clear: it leads the run, and binds nothing.
     cleared' = (SessionId "b", sessionBy (ByHarness Clear))
     cleared name = led (runId name) start [cleared']
-    childAwaits what =
+    childAwaits awaited =
         HandedBack
             (runId "c1")
             (Just (refTo "t1"))
-            (Awaits what (oneLine "https://pr/1"))
+            (Awaits awaited (oneLine "https://pr/1"))
     genLines = Gen.list (Range.constant 0 4) (Gen.element (note : wakeTurn))
     -- Its wake and the end of its turn.
     wakeTurn = [woken, armed]
@@ -1031,7 +1093,7 @@ other is one cause that went on.
 -}
 what :: Item -> (Kind, Text)
 what item = (kindOf item,) $ case item of
-    QuestionItem open -> qidText open.question.qid
+    QuestionItem open _ -> qidText open.question.qid
     UnmovedItem answer -> qidText answer.question.qid <> " " <> tshow answer.line
     _ -> ""
 
@@ -1045,7 +1107,7 @@ wakes =
     , (Commented (at 20), PrWords)
     , (Ready, PrReviewless)
     , (Blocked ByRule, PrBlocked)
-    , (Blocked BehindMain, PrBlocked)
+    , (Blocked BehindMain, PrBehind)
     , (Approved (Approval headSha (at 10)) [], PrApproved)
     ]
 
@@ -1080,7 +1142,9 @@ facts :: [LiveSession] -> [Member] -> [PullNow] -> Facts
 facts sessions members pulls =
     Facts
         { chief = chief'
+        , chiefRun = runId "c1"
         , launched = mempty
+        , launchedHere = mempty
         , members
         , unreadRoots = []
         , listing = AllTold (running "/t" sessions)

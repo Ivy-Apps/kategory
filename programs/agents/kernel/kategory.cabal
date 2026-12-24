@@ -813,6 +813,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OfferSpec
     State.Cli.Shell.OpenSpec
     State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.ProvenAnswerSpec

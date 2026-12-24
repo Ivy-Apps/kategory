@@ -11,15 +11,16 @@ an agent rests at its plan's confirm and asked nothing: tell it to ask the user 
 an agent went quiet: find the cause, then send one message on how to go on
 an agent is quiet for 6 hours: find the cause and tell the agent, or stop and archive it as the item says
 an agent is done: archive it
-a check of a PR failed: tell the agent, or if its session is gone revive it or start a round
-a PR has a conflict: tell the agent, or if its session is gone revive it or start a round
-a check of a PR has no result after an hour: tell the agent, or if its session is gone revive it or start a round
-the user wrote on a PR: tell the agent, or if its session is gone revive it or start a round
+a check of a PR failed: tell the agent, or if it is gone or done, revive it or start a round as the item says
+a PR has a conflict: tell the agent, or if it is gone or done, revive it or start a round as the item says
+a check of a PR has no result after an hour: tell the agent, or if it is gone or done, revive it or start a round as the item says
+the user wrote on a PR: tell the agent, or if it is gone or done, revive it or start a round as the item says
 a PR is ready for review: show the user, then `chief seen <handle>`
 GitHub blocks the merge of an approved PR: show the user, then `chief seen <handle>`
+an approved PR is behind main: tell the agent, or if it is gone or done, revive it or start a round as the item says
 GitHub does not show a PR: show the user, then `chief seen <handle>`
 a PR is approved: merge it
-a PR is merged and its agent does not know: tell the agent, or if its session is gone revive it or start a round
+a PR is merged and its agent does not know: tell the agent, or if it is gone or done, revive it or start a round as the item says
 the main branch is red: tell the agent that broke it, or start a fix
 nobody is set to approve PRs: show the user, then `chief seen <handle>`
 the sessions cannot all be read: show the user, then `chief seen <handle>`

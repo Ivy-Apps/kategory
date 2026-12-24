@@ -3,16 +3,18 @@ item, one block per item, in the order they come.
 -}
 module State.Cli.Render.Inbox (wake, help, handleText) where
 
-import Data.Either (isRight)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Render.PullState (pullStateText, whyText)
-import State.FlowName (FlowName (ArchitectFlow), flowKind, flowText)
+import State.FlowName (flowText)
 import State.Protocol.Inbox (
+    Answerer (..),
     Item (..),
     Kind,
-    Presence (NotSeen),
+    MayRevive (..),
+    Presence (..),
     Showing (..),
     Todo (..),
     actOf,
@@ -22,10 +24,10 @@ import State.Protocol.Inbox (
  )
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open (Agent (..))
-import State.Protocol.ProvenAnswer (provable)
+import State.Protocol.Record (reviveForm, tellForm)
 import State.Protocol.Snapshot (PullRow (..))
 import State.Protocol.Waiting (
-    Ending (EndStopped),
+    Ending (..),
     Lead (..),
     OpenQuestion (..),
     OverRun (..),
@@ -35,7 +37,6 @@ import State.Protocol.Waiting (
     questionCode,
  )
 import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
-import State.Run.Ask qualified as Ask (Kind (Confirm))
 import State.Run.ChiefEvent (ItemKey (..))
 import State.Run.Event (SessionId (..))
 import State.Run.Id (Digest (..), runIdText)
@@ -70,71 +71,122 @@ that names commands: each must exist, and the kernel must take it for that item.
 -}
 actText :: Showing -> Text
 actText showing = case showing.todo of
-    AnswerOrShow -> case item of
-        QuestionItem open
-            | not (mayProve open.question.kind) -> show'
-            | otherwise -> onProof (answer open)
-        _ -> onProof tell
-    ShowUser -> case item of
-        -- Chief may archive no other stopped run, and only the user reopens one.
-        OverItem over _ _
-            | over.ending == EndStopped
-            , over.root.flow == ArchitectFlow ->
-                show' <> ", or close it: " <> archive
-        _ -> show'
-    TellAgain -> todoText TellAgain <> ": " <> tell
-    Revive
-        | any (isLed . (.flow)) (rootIn item) -> revive
-        | otherwise -> show'
+    AnswerOrShow -> case offer.onProof of
+        Just answer -> "if it is small and you have proof: " <> answer <> ", else " <> show'
+        Nothing -> show'
+    ShowUser -> show'
+    TellAgain -> todoText TellAgain <> ": " <> offer.tell
+    Revive -> fromMaybe show' offer.revive
     ArchiveDead -> todoText ArchiveDead
-    SolveAndTell -> "solve it, then tell the agent: " <> tell <> ", or " <> show'
-    Archive -> archive
-    TellAgent -> case item of
-        PullItem row NotSeen -> withoutSession row
-        SlowCheck row NotSeen -> withoutSession row
-        _ -> tell
-    TellToAsk -> todoText TellToAsk <> ": " <> tell
+    SolveAndTell -> "solve it, then tell the agent: " <> offer.tell <> ", or " <> show'
+    Archive -> fromMaybe show' offer.archive
+    TellAgent -> fromMaybe show' offer.goOn
+    TellToAsk -> todoText TellToAsk <> ": " <> offer.tell
     FindCause -> findCause
-    MayStop
-        -- The one flow whose run chief may archive while it goes on.
-        | any ((== ArchitectFlow) . (.flow)) (rootIn item) ->
-            findCause <> ", or stop and archive it: " <> archive
-        | otherwise ->
+    MayStop -> case offer.archive of
+        -- Of the runs that go on, chief may archive an architect's alone.
+        Just archive -> findCause <> ", or stop and archive it: " <> archive
+        Nothing ->
             findCause
                 <> ", or to stop it, ask the user to end its session, then "
                 <> seen
     StartFix ->
-        "tell the agent that broke it: " <> tell <> ", or start a fix, then " <> seen
-    Merge -> case item of
-        PullItem row _ -> "chief merge " <> urlText row.url
-        _ -> todoText Merge
+        "tell the agent that broke it: "
+            <> offer.tell
+            <> ", or start a fix, then "
+            <> seen
+    Merge -> fromMaybe show' offer.merge
     LeaveAlone -> todoText LeaveAlone
   where
-    (key, item) = NonEmpty.head showing.items
-    run = maybe "<run>" (runIdText . (.run)) (rootIn item)
+    offer = uncurry offerOf (NonEmpty.head showing.items)
     seen =
         Text.unwords
             ("chief seen" : map (handleText . fst) (NonEmpty.toList showing.items))
-    show' = "show the user, then " <> seen
-    tell = "chief tell " <> run <> " --item " <> handleText key <> " \"<text>\""
-    findCause = todoText FindCause <> ": " <> tell
-    revive = "chief start revive " <> run
-    archive = "chief archive " <> run
-    onProof act = "if it is small and you have proof: " <> act <> ", else " <> show'
+    show' =
+        "show the user, then "
+            <> seen
+            <> foldMap (", or on their word " <>) offer.onWord
+    findCause = todoText FindCause <> ": " <> offer.tell
+
+-- | The commands the kernel takes for an item.
+data Offer = Offer
+    { tell :: Text
+    , onProof :: Maybe Text
+    -- ^ Chief's own answer.
+    , goOn :: Maybe Text
+    -- ^ What brings a PR on: a message, a revive or a round.
+    , revive :: Maybe Text
+    , onWord :: Maybe Text
+    -- ^ What chief may do once the user said so.
+    , archive :: Maybe Text
+    , merge :: Maybe Text
+    }
+
+offerOf :: ItemKey -> Item -> Offer
+offerOf key item = case item of
+    QuestionItem open answerer -> plain {onProof = proven answerer (answer open)}
+    AgentItem _ _ answerer -> plain {onProof = proven answerer plain.tell}
+    LostLead _ _ may -> case may of
+        OnChiefsWord -> plain {revive = Just revive}
+        OnUsersWord -> plain {onWord = Just reviveIt}
+        NoRevive -> plain
+    OverItem over _ _ archivable -> case over.ending of
+        EndFinished -> plain {archive = archiveIf archivable}
+        -- Only the user reopens a stopped run.
+        EndStopped -> plain {onWord = ("close it: " <>) <$> archiveIf archivable}
+    QuietItem _ _ _ _ archivable -> plain {archive = archiveIf archivable}
+    PullItem row seen may -> (ofPull row seen may) {merge = Just ("chief merge " <> urlText row.url)}
+    SlowCheck row seen may -> ofPull row seen may
+    UnmovedItem _ -> plain
+    QuietLead _ _ -> plain
+    ErroredItem {} -> plain
+    MainRed _ _ -> plain
+    PrNotFound _ -> plain
+    ApproverMissing _ -> plain
+    SessionsUnread _ _ -> plain
+    GitHubUnread _ _ -> plain
+  where
+    plain =
+        Offer
+            { tell = tellForm run (Just (handleText key))
+            , onProof = Nothing
+            , goOn = Nothing
+            , revive = Nothing
+            , onWord = Nothing
+            , archive = Nothing
+            , merge = Nothing
+            }
+    run = maybe "<run>" (runIdText . (.run)) (rootIn item)
+    revive = reviveForm run
+    reviveIt = "revive it: " <> revive
+    archiveIf archivable = if archivable then Just ("chief archive " <> run) else Nothing
+    proven answerer command = case answerer of
+        ChiefOnProof -> Just command
+        UserAlone -> Nothing
     answer open =
-        "chief answer \""
+        "chief answer '"
             <> codeText (questionCode open.root open.question.qid)
-            <> " <option>\" --quote \"<line>\""
-    -- A plan's confirm may rest on a permission. Whether this is one, the item does not say.
-    mayProve kind = provable kind || kind == Ask.Confirm
-    -- A revive takes no run that is over, and a round no PR of a run that goes on.
-    withoutSession row = case row.ending of
-        Nothing -> "its session is gone, revive it: " <> revive
-        Just _ ->
-            "its run is over and its session is gone, start a round: chief start round --pr "
-                <> urlText row.url
-                <> " (chief start round --help lists its other flags)"
-    isLed = isRight . flowKind
+            <> " <option>' --quote '<line>'"
+    -- A run that is over takes no more work, whether its session lives or not.
+    ofPull row seen may = case (row.ending, seen, may) of
+        (Just EndFinished, _, _) ->
+            plain
+                { goOn =
+                    Just
+                        ( "its run is done, start a round: chief start round --pr "
+                            <> urlText row.url
+                            <> " (chief start round --help lists its other flags)"
+                        )
+                }
+        (Just EndStopped, _, _) -> plain
+        (Nothing, NotSeen, OnChiefsWord) ->
+            plain {goOn = Just ("its session is gone, revive it: " <> revive)}
+        (Nothing, NotSeen, OnUsersWord) -> plain {onWord = Just reviveIt}
+        (Nothing, NotSeen, NoRevive) -> plain
+        (Nothing, Unsure, _) -> told
+        (Nothing, AtWork, _) -> told
+        (Nothing, Idle _, _) -> told
+    told = plain {goOn = Just plain.tell}
 
 -- | What chief types to name an item.
 handleText :: ItemKey -> Text
@@ -142,10 +194,10 @@ handleText (ItemKey (Digest key)) = key
 
 factsOf :: Item -> [Text]
 factsOf = \case
-    QuestionItem open ->
+    QuestionItem open _ ->
         question open.root open.lead open.question
             <> ["asked: " <> timeText open.askedAt]
-    AgentItem root agent ->
+    AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
             Asking text -> ["asks: " <> text]
             AtDialog text -> ["dialog: " <> text]
@@ -156,12 +208,12 @@ factsOf = \case
             <> ["answered: " <> timeText answer.decidedAt]
     LostLead root _ _ -> ofRoot root
     QuietLead root _ -> ofRoot root
-    OverItem over _ _ -> ofRoot over.root <> ofSession over.session
+    OverItem over _ _ _ -> ofRoot over.root <> ofSession over.session
     ErroredItem root _ _ detail -> ofRoot root <> ["error: " <> detail]
-    QuietItem root _ progress _ ->
+    QuietItem root _ progress _ _ ->
         ofRoot root <> ["last progress: " <> timeText progress]
-    PullItem row _ -> pull row
-    SlowCheck row _ -> pull row
+    PullItem row _ _ -> pull row
+    SlowCheck row _ _ -> pull row
     MainRed repo head' -> ["repo: " <> repoText repo, "head: " <> shaText head']
     PrNotFound url -> ["pr: " <> urlText url]
     ApproverMissing why -> ["why: " <> whyText why]

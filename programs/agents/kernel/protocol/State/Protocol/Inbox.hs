@@ -10,6 +10,8 @@ module State.Protocol.Inbox (
     PullNow (..),
     Presence (..),
     Item (..),
+    Answerer (..),
+    MayRevive (..),
     itemsOf,
     itemsToldTwice,
     Silence (..),
@@ -39,6 +41,7 @@ module State.Protocol.Inbox (
     resolved,
 ) where
 
+import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -51,6 +54,8 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime)
 import Numeric.Natural (Natural)
 import State.FlowName (LedFlow (Fleet))
+import State.Protocol.ChiefArchive (mayArchive)
+import State.Protocol.ChiefStart (revivable)
 import State.Protocol.DeadRuns (DeadRun (..), DeadRuns (..), deadRuns, leading)
 import State.Protocol.Lineage (
     HeldPr (..),
@@ -73,6 +78,7 @@ import State.Protocol.LiveSessions (
     LiveSessions (..),
  )
 import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
+import State.Protocol.ProvenAnswer (answerable)
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -148,8 +154,11 @@ import State.Step.Artifact (
 
 data Facts = Facts
     { chief :: SessionId
+    , chiefRun :: RunId
     , launched :: Set RunId
     -- ^ The runs of the agents a chief started.
+    , launchedHere :: Set RunId
+    -- ^ Those of them this chief's run started: it may answer no other.
     , members :: [Member]
     , unreadRoots :: [UnreadRoot]
     , listing :: Sessions
@@ -186,24 +195,40 @@ data Presence
       Idle (Maybe UTCTime)
     deriving stock (Eq, Show)
 
+-- | Whose answer an agent's question takes.
+data Answerer
+    = -- | Chief's own too, on proof.
+      ChiefOnProof
+    | UserAlone
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | On whose word chief may start a new session for a run, once its own is gone.
+data MayRevive
+    = -- | A chief launched it.
+      OnChiefsWord
+    | OnUsersWord
+    | -- | The gate of @chief start revive@ refuses it, as for a review.
+      NoRevive
+    deriving stock (Bounded, Enum, Eq, Show)
+
 data Item
-    = QuestionItem OpenQuestion
+    = QuestionItem OpenQuestion Answerer
     | -- | A session of a run, the only place its last question or a dialog shows.
-      AgentItem Root Agent
+      AgentItem Root Agent Answerer
     | UnmovedItem Relayed
-    | -- | Its session is gone. With the seq of 'lostSince', and whether chief launched it.
-      LostLead Root Natural Bool
+    | -- | Its session is gone. With the seq of 'lostSince'.
+      LostLead Root Natural MayRevive
     | -- | The same, quiet for so long that @chief archive --dead@ closes it.
       QuietLead Root Natural
-    | -- | With the seq of 'settlesSince'.
-      OverItem OverRun Natural Presence
+    | -- | With the seq of 'settlesSince', and whether chief may archive it.
+      OverItem OverRun Natural Presence Bool
     | -- | Its last turn failed: the seq of the first failure since it did anything.
       ErroredItem Root Natural ErrorKind Text
-    | -- | An active run whose whole tree made no progress since then, and what its sessions show.
-      QuietItem Root Silence UTCTime Presence
-    | PullItem PullRow Presence
+    | -- | An active run whose whole tree made no progress since then, what its sessions show, and whether chief may archive it.
+      QuietItem Root Silence UTCTime Presence Bool
+    | PullItem PullRow Presence MayRevive
     | -- | A required check that runs, or did not report, for long.
-      SlowCheck PullRow Presence
+      SlowCheck PullRow Presence MayRevive
     | MainRed Repo Sha
     | PrNotFound Url
     | ApproverMissing WhyNoApprover
@@ -228,11 +253,16 @@ itemsOf :: UTCTime -> Facts -> [Item]
 itemsOf now facts = exact <> concatMap quiet leads
   where
     exact =
-        map QuestionItem (concatMap openQuestions leads)
-            <> [ AgentItem root agent
+        [ QuestionItem
+            open
+            (answererOf root (isRight (answerable root open.question.qid)))
+        | root <- leads
+        , open <- openQuestions root
+        ]
+            <> [ AgentItem root agent (answererOf lead True)
                | agent <- agents
                , InRun root _ <- [agent.run]
-               , root.run `Set.member` ledRuns
+               , Just lead <- [Map.lookup root.run ledRuns]
                ]
             <> concatMap ofLead leads
             <> lost
@@ -250,7 +280,16 @@ itemsOf now facts = exact <> concatMap quiet leads
     past wait since = addUTCTime wait since <= now
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
-    ledRuns = Set.fromList (map (.state.run) leads)
+    ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
+    answererOf root provable
+        | provable && root.state.run `Set.member` facts.launchedHere = ChiefOnProof
+        | otherwise = UserAlone
+    mayRevive root = case revivable facts.chiefRun root.state root.logged of
+        Left _ -> NoRevive
+        Right _
+            | root.state.run `Set.member` facts.launched -> OnChiefsWord
+            | otherwise -> OnUsersWord
+    archivable = mayArchive facts.chief facts.members (any (`Set.member` settledPrs) . prKey)
     (sessions, whenGone) = case facts.listing of
         AllTold live -> (live.sessions, NotSeen)
         NotAllTold since _ told -> (told, if past untoldAfter since then NotSeen else Unsure)
@@ -260,7 +299,7 @@ itemsOf now facts = exact <> concatMap quiet leads
 
     ofLead root = case (endingOf root.state, presence root) of
         (Just _, seen) ->
-            [ OverItem over (settlesSince over.ending root.logged) seen
+            [ OverItem over (settlesSince over.ending root.logged) seen (archivable root)
             | Just over <- [overRun (`Set.member` goingOn) root]
             , toSettle root seen over.ending
             ]
@@ -274,7 +313,7 @@ itemsOf now facts = exact <> concatMap quiet leads
         (Nothing, NotSeen) -> []
         (Nothing, Unsure) -> []
     toSettle root seen = \case
-        EndFinished -> isThere seen && not (any isOpen (heldPrs root))
+        EndFinished -> isThere seen && archivable root
         EndStopped ->
             not (closedByChief root)
                 && (isThere seen || not (past stoppedFor (lastMove root.logged).ts))
@@ -301,7 +340,12 @@ itemsOf now facts = exact <> concatMap quiet leads
         AllTold _ -> silent
       where
         silent =
-            [ QuietItem (rootOf root) silence progress (presenceOf NotSeen inTree)
+            [ QuietItem
+                (rootOf root)
+                silence
+                progress
+                (presenceOf NotSeen inTree)
+                (archivable root)
             | root.state.run `Set.member` ledNow
             , not (root.state.run `Set.member` toldOf)
             , null (unread root)
@@ -334,7 +378,7 @@ itemsOf now facts = exact <> concatMap quiet leads
             ]
     -- A run goes on without the answer to a question it parked.
     holds = \case
-        QuestionItem open -> open.due == DueNow
+        QuestionItem open _ -> open.due == DueNow
         item -> actOf (kindOf item) /= LeaveAlone
     toldOf =
         Set.fromList
@@ -347,7 +391,7 @@ itemsOf now facts = exact <> concatMap quiet leads
     lost = case facts.listing of
         NotAllTold {} -> []
         AllTold live ->
-            [ LostLead (rootOf root) line (root.state.run `Set.member` facts.launched)
+            [ LostLead (rootOf root) line (mayRevive root)
             | (root, line) <- causes dead.young
             ]
                 <> [QuietLead (rootOf root) line | (root, line) <- causes dead.closable]
@@ -364,9 +408,9 @@ itemsOf now facts = exact <> concatMap quiet leads
     ofPull pull = case pull.read.found of
         NotFound -> [PrNotFound pull.read.url]
         Found head' state
-            | isSlow pull.awaited state -> [SlowCheck row seen]
+            | isSlow pull.awaited state -> [SlowCheck row seen (mayRevive owner)]
             | isTold (phaseOf state) -> []
-            | otherwise -> [PullItem row seen]
+            | otherwise -> [PullItem row seen (mayRevive owner)]
           where
             owner = pull.read.owner
             seen = presence owner
@@ -391,12 +435,12 @@ itemsToldTwice now facts before =
   where
     toldBefore = Set.fromList (map keyOf (itemsOf now facts {github = before}))
     fromGitHub = \case
-        PullItem _ _ -> True
-        SlowCheck _ _ -> True
+        PullItem {} -> True
+        SlowCheck {} -> True
         MainRed _ _ -> True
         PrNotFound _ -> True
-        QuestionItem _ -> False
-        AgentItem _ _ -> False
+        QuestionItem _ _ -> False
+        AgentItem {} -> False
         UnmovedItem _ -> False
         LostLead {} -> False
         QuietLead _ _ -> False
@@ -410,16 +454,16 @@ itemsToldTwice now facts before =
 -- | The run an item is about, if it is about one.
 rootIn :: Item -> Maybe Root
 rootIn = \case
-    QuestionItem open -> Just open.root
-    AgentItem root _ -> Just root
+    QuestionItem open _ -> Just open.root
+    AgentItem root _ _ -> Just root
     UnmovedItem answer -> Just answer.root
     LostLead root _ _ -> Just root
     QuietLead root _ -> Just root
-    OverItem over _ _ -> Just over.root
+    OverItem over _ _ _ -> Just over.root
     ErroredItem root _ _ _ -> Just root
-    QuietItem root _ _ _ -> Just root
-    PullItem row _ -> Just row.root
-    SlowCheck row _ -> Just row.root
+    QuietItem root _ _ _ _ -> Just root
+    PullItem row _ _ -> Just row.root
+    SlowCheck row _ _ -> Just row.root
     MainRed _ _ -> Nothing
     PrNotFound _ -> Nothing
     ApproverMissing _ -> Nothing
@@ -552,6 +596,7 @@ data Kind
     | PrWords
     | PrReviewless
     | PrBlocked
+    | PrBehind
     | PrMissing
     | PrApproved
     | PrMergedUntold
@@ -565,25 +610,28 @@ data Kind
 
 kindOf :: Item -> Kind
 kindOf = \case
-    QuestionItem _ -> Question
-    AgentItem _ agent -> case agent.activity of
+    QuestionItem _ _ -> Question
+    AgentItem _ agent _ -> case agent.activity of
         Asking _ -> AskedInText
         AtDialog _ -> Dialog
         Resting -> AgentAtWork
         Working _ -> AgentAtWork
     UnmovedItem _ -> AnswerUnused
-    LostLead _ _ True -> LostLaunched
-    LostLead _ _ False -> LostOther
+    LostLead _ _ may -> case may of
+        OnChiefsWord -> LostLaunched
+        OnUsersWord -> LostOther
+        -- A chief launches nothing that no lead resumes.
+        NoRevive -> LostOther
     QuietLead _ _ -> LostQuiet
-    OverItem over _ _ -> case over.ending of
+    OverItem over _ _ _ -> case over.ending of
         EndFinished -> RunDone
         EndStopped -> RunStoppedEarly
     ErroredItem {} -> TurnFailed
-    QuietItem _ silence _ _ -> case silence of
+    QuietItem _ silence _ _ _ -> case silence of
         NoPlanQuestion -> QuietUnasked
         Still -> QuietAgent
         StillSixHours -> QuietSixHours
-    PullItem row _ -> case row.state of
+    PullItem row _ _ -> case row.state of
         Merged _ -> PrMergedUntold
         Closed -> PrWaiting
         OtherBase -> PrWaiting
@@ -596,9 +644,10 @@ kindOf = \case
         ChangesRequested _ -> PrWords
         Commented _ -> PrWords
         Ready -> PrReviewless
-        Blocked _ -> PrBlocked
+        Blocked BehindMain -> PrBehind
+        Blocked ByRule -> PrBlocked
         Approved _ _ -> PrApproved
-    SlowCheck _ _ -> PrCheckSlow
+    SlowCheck {} -> PrCheckSlow
     MainRed _ _ -> MainBroken
     PrNotFound _ -> PrMissing
     ApproverMissing _ -> NoApproverSet
@@ -652,6 +701,7 @@ described = \case
     PrWords -> ("the user wrote on a PR", TellAgent)
     PrReviewless -> ("a PR is ready for review", ShowUser)
     PrBlocked -> ("GitHub blocks the merge of an approved PR", ShowUser)
+    PrBehind -> ("an approved PR is behind main", TellAgent)
     PrMissing -> ("GitHub does not show a PR", ShowUser)
     PrApproved -> ("a PR is approved", Merge)
     PrMergedUntold -> ("a PR is merged and its agent does not know", TellAgent)
@@ -671,7 +721,8 @@ todoText = \case
     ArchiveDead -> "chief archive --dead"
     SolveAndTell -> "solve it and tell the agent, or show the user"
     Archive -> "archive it"
-    TellAgent -> "tell the agent, or if its session is gone revive it or start a round"
+    TellAgent ->
+        "tell the agent, or if it is gone or done, revive it or start a round as the item says"
     TellToAsk -> "tell it to ask the user with `state ask`"
     FindCause -> "find the cause, then send one message on how to go on"
     MayStop -> "find the cause and tell the agent, or stop and archive it as the item says"
@@ -699,8 +750,8 @@ are the same item: GitHub and the setting tell no time of it.
 -}
 textsOf :: Item -> [Text]
 textsOf item = case item of
-    QuestionItem open -> questionTexts open.root.run open.line
-    AgentItem root agent -> case agent.activity of
+    QuestionItem open _ -> questionTexts open.root.run open.line
+    AgentItem root agent _ -> case agent.activity of
         Asking line -> "asked_in_text" : ofAgent root agent line
         AtDialog dialog -> "dialog" : ofAgent root agent dialog
         Resting -> "agent_at_work" : ofAgent root agent ""
@@ -709,16 +760,16 @@ textsOf item = case item of
     -- One item, however old it gets.
     LostLead root line _ -> lostLead root line
     QuietLead root line -> lostLead root line
-    OverItem over line _ -> case over.ending of
+    OverItem over line _ _ -> case over.ending of
         EndFinished -> ["done", ofRun over.root, tshow line]
         EndStopped -> ["stopped", ofRun over.root, tshow line]
     ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
-    QuietItem root silence progress _ ->
+    QuietItem root silence progress _ _ ->
         ["quiet", ofRun root, timeText progress] <> case silence of
             NoPlanQuestion -> []
             Still -> []
             StillSixHours -> ["6h"]
-    PullItem row _ -> case row.state of
+    PullItem row _ _ -> case row.state of
         Merged _ -> ["pr_merged", ofPr row.url, tshow row.going]
         Closed -> "pr_waiting" : atHead row
         OtherBase -> "pr_waiting" : atHead row
@@ -736,7 +787,7 @@ textsOf item = case item of
         Approved approval said ->
             "pr_approved"
                 : atHead row <> [timeText (foldr (max . lastTouched) approval.at said)]
-    SlowCheck row _ -> "pr_check_slow" : atHead row
+    SlowCheck row _ _ -> "pr_check_slow" : atHead row
     MainRed repo head' -> ["main_red", Text.toCaseFold (repoText repo), shaText head']
     PrNotFound url -> ["pr_missing", ofPr url]
     ApproverMissing why -> case why of
@@ -768,7 +819,7 @@ answerKeys qid root =
 -- | The item of a PR as read.
 pullKeys :: PullRead -> [ItemKey]
 pullKeys pull =
-    [ keyOf (PullItem (rowOf pull head' state) NotSeen)
+    [ keyOf (PullItem (rowOf pull head' state) NotSeen NoRevive)
     | Found head' state <- [pull.found]
     ]
 
@@ -780,6 +831,7 @@ runKeys root = map keyOf $ case endingOf root.state of
             (OverRun (rootOf root) Nothing ending)
             (settlesSince ending root.logged)
             NotSeen
+            False
         ]
     Nothing -> lostIn root (NonEmpty.toList root.logged) <> errored root
 
@@ -793,7 +845,7 @@ revivedKeys session root =
 
 lostIn :: Lineage -> [Envelope] -> [Item]
 lostIn root logged =
-    [LostLead (rootOf root) line False | Just line <- [lostSince logged]]
+    [LostLead (rootOf root) line NoRevive | Just line <- [lostSince logged]]
 
 -- | Why a handle names no one item: the items it may mean.
 data Unresolved
@@ -891,12 +943,12 @@ openAt now session logged items =
 -- | Whether the agent to act on it works now, or may: one told is left alone until it rests.
 agentWorks :: Item -> Bool
 agentWorks = \case
-    PullItem _ seen -> mayWork seen
-    SlowCheck _ seen -> mayWork seen
-    OverItem _ _ seen -> mayWork seen
-    QuietItem _ _ _ seen -> mayWork seen
-    QuestionItem _ -> False
-    AgentItem _ _ -> False
+    PullItem _ seen _ -> mayWork seen
+    SlowCheck _ seen _ -> mayWork seen
+    OverItem _ _ seen _ -> mayWork seen
+    QuietItem _ _ _ seen _ -> mayWork seen
+    QuestionItem _ _ -> False
+    AgentItem {} -> False
     UnmovedItem _ -> False
     LostLead {} -> False
     QuietLead _ _ -> False
