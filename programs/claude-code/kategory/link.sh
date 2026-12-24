@@ -41,10 +41,6 @@ sync_links() {
 sync_links "$skills_dir" "$CLAUDE_CONFIG_DIR/skills"
 sync_links "$agents_dir" "$CLAUDE_CONFIG_DIR/agents"
 
-# Written beside, then renamed over, so a reader never sees half a file.
-# `install -m 600`: the store copy is read-only.
-instructions=$(mktemp "$CLAUDE_CONFIG_DIR/.CLAUDE.md.XXXXXX")
-install -m 600 "$instructions_file" "$instructions"
-mv "$instructions" "$CLAUDE_CONFIG_DIR/CLAUDE.md"
+replace_file "$instructions_file" "$CLAUDE_CONFIG_DIR/CLAUDE.md"
 
 set -- --settings "$settings_file" "$@"
