@@ -87,6 +87,7 @@ import State.Protocol.Snapshot (
     wentOnSince,
  )
 import State.Protocol.Waiting (
+    Due (..),
     Ending (..),
     Lead (..),
     OpenQuestion (..),
@@ -292,14 +293,14 @@ itemsOf now facts = exact <> concatMap quiet leads
 
     -- One silent agent is one item, the most exact one: an open question is
     -- its own item. Any doubt means not quiet.
-    quiet root = case (facts.listing, endingOf root.state, presence root) of
-        (AllTold _, Nothing, AtWork) -> silent
-        (AllTold _, Nothing, Idle _) -> silent
-        _ -> []
+    quiet root = case facts.listing of
+        NotAllTold {} -> []
+        AllTold _ -> silent
       where
         silent =
             [ QuietItem (rootOf root) silence progress (presenceOf NotSeen inTree)
-            | not (root.state.run `Set.member` toldOf)
+            | root.state.run `Set.member` ledNow
+            , not (root.state.run `Set.member` toldOf)
             , null (unread root)
             , not (any isOpen (heldPrs root))
             , not (waitsForMerge root)
@@ -316,12 +317,27 @@ itemsOf now facts = exact <> concatMap quiet leads
         -- Since when all rest and nothing went on: none when one works, or its start is not known.
         idle = case presenceOf NotSeen inTree of
             Idle _ -> maximum . (progress :) <$> traverse (.since) inTree
-            _ -> Nothing
+            AtWork -> Nothing
+            NotSeen -> Nothing
+            Unsure -> Nothing
+    -- The active runs with a session, each session at the newest of those it leads.
+    -- Not by the claim alone, as 'agentsNow' goes: a session after a /clear claims none.
+    ledNow =
+        Set.fromList . Map.elems . Map.fromList $
+            [ (session.id, root.state.run)
+            | Read root <- facts.members
+            , isNothing (endingOf root.state)
+            , session <- leading root.logged sessions
+            ]
+    -- A run goes on without the answer to a question it parked.
+    holds = \case
+        QuestionItem open -> open.due == DueNow
+        item -> actOf (kindOf item) /= LeaveAlone
     toldOf =
         Set.fromList
             [ root.run
             | item <- exact
-            , actOf (kindOf item) /= LeaveAlone
+            , holds item
             , Just root <- [rootIn item]
             ]
 
