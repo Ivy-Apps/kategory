@@ -1,7 +1,7 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
 module State.Cli.Shell.WatchSpec (spec) where
 
-import Control.Monad (replicateM)
+import Control.Monad (replicateM, (<=<))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -118,7 +118,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
                     (watched.code, headings watched.out)
                         `shouldBe` (0, ["an agent asks a question"])
-                    took `shouldSatisfy` (\t -> t >= 90 && t <= 125)
+                    took `shouldSatisfy` (\t -> t >= 90 && t <= 120)
 
     it "asks GitHub nothing until its spent limit resets" $ \world -> do
         _ <- workedOn world
@@ -158,7 +158,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             , ["override", "ready", "to", "hand", "over"]
             , ["record", "ready.done", "https://github.com/o/other/pull/2"]
             ]
-            $ \call -> succeeded =<< state world call
+            (succeeded <=< state world)
         atWorktree world "/work"
 
         watched <- state world ["chief", "watch"]
