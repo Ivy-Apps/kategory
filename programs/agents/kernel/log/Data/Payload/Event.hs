@@ -1341,7 +1341,7 @@ eventDecoders =
         )
     , ("predecessor_ended", \_ -> pure (SelfResumed PredecessorEnded))
     , ("revived", \_ -> pure (SelfResumed Revived))
-    , ("items_shown", fmap (Chief . Chief.ItemsShown) . itemKeysAt)
+    , ("items_shown", fmap (Chief . Chief.ItemsShown) . shownAt)
     ,
         ( "chief_acted"
         , \obj -> fmap Chief $ Chief.Acted <$> actOf obj <*> itemKeysAt obj
@@ -1596,7 +1596,7 @@ selfResumeData = \case
 -- | A line of chief's inbox ('State.Run.ChiefEvent').
 chiefEventData :: Chief.ChiefEvent -> Series
 chiefEventData = \case
-    Chief.ItemsShown items -> itemKeysData items
+    Chief.ItemsShown items -> pair "items" (list shownData (toList items))
     Chief.Acted act items -> actData act <> itemKeysData items
 
 -- | An act: its name under @act@, any data of its own beside it.
@@ -1628,9 +1628,24 @@ itemKeysData items =
     "items" .= fmap (\(Chief.ItemKey key) -> Field.encode Field.digest key) items
 
 itemKeysAt :: Object -> Parser (NonEmpty Chief.ItemKey)
-itemKeysAt obj =
-    obj .: "items"
-        >>= traverse (fmap Chief.ItemKey . named "item key" (Field.decode Field.digest))
+itemKeysAt obj = obj .: "items" >>= traverse itemKeyOf
+
+itemKeyOf :: Text -> Parser Chief.ItemKey
+itemKeyOf = fmap Chief.ItemKey . named "item key" (Field.decode Field.digest)
+
+shownData :: Chief.Shown -> Encoding
+shownData (Chief.Shown (Chief.ItemKey key) run) =
+    pairs $
+        "key" .= Field.encode Field.digest key
+            <> foldMap (("run" .=) . Field.encode Field.runId) run
+
+shownAt :: Object -> Parser (NonEmpty Chief.Shown)
+shownAt obj = obj .: "items" >>= traverse shown
+  where
+    shown item =
+        Chief.Shown
+            <$> (item .: "key" >>= itemKeyOf)
+            <*> (item .:? "run" >>= traverse (named "run id" (Field.decode Field.runId)))
 
 -- | A stop, and a child's hand-back that ended so: its reason, as spelled, and its detail.
 stopData :: (reason -> Text) -> Stop reason -> Series

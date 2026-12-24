@@ -446,7 +446,7 @@ genEvent =
         , SelfResumed <$> genSelfResume
         , Chief
             <$> Gen.choice
-                [ Chief.ItemsShown <$> genItemKeys
+                [ Chief.ItemsShown <$> Gen.nonEmpty (Range.linear 1 3) genShown
                 , Chief.Acted <$> genAct <*> genItemKeys
                 ]
         ]
@@ -537,6 +537,9 @@ genAct =
 
 genItemKeys :: Gen (NonEmpty Chief.ItemKey)
 genItemKeys = Gen.nonEmpty (Range.linear 1 3) genItemKey
+
+genShown :: Gen Chief.Shown
+genShown = Chief.Shown <$> genItemKey <*> Gen.maybe genRunId
 
 genItemKey :: Gen Chief.ItemKey
 genItemKey = Chief.ItemKey <$> genDigest

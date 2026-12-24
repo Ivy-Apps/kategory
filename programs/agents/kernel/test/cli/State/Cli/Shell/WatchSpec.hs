@@ -52,7 +52,7 @@ import State.Run.Ask (
     QId (..),
     Reply (Chose),
  )
-import State.Run.ChiefEvent (Act (Seen), ChiefEvent (..))
+import State.Run.ChiefEvent (Act (Seen), ChiefEvent (..), Shown (..))
 import State.Run.Event (
     Asker (Itself),
     Decider (UserSaid),
@@ -488,7 +488,7 @@ sawAll world = do
     shown <- map (.event) <$> logged world
     inWorld world $
         for_
-            [keys | Chief (ItemsShown keys) <- shown]
+            [(.item) <$> items | Chief (ItemsShown items) <- shown]
             (appendsIn chief . const . pure . Chief . Acted Seen)
 
 conflicted :: GitHub -> GitHub

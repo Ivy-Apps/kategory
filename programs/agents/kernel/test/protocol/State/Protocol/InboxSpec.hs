@@ -31,6 +31,7 @@ import State.Run.ChiefEvent (
     Act (Answered, Archived, Revived, Seen, Taken, Told),
     ChiefEvent (..),
     ItemKey (..),
+    Shown (..),
  )
 import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (
@@ -488,7 +489,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 ( openAt
                     (at 9)
                     chief'
-                    (replicate prints (by chief' (ItemsShown (pure (keyOf item)))))
+                    (replicate prints (by chief' (ItemsShown (pure (Shown (keyOf item) Nothing)))))
                     [item]
                 )
                 === [if prints < 2 then actOf (kindOf item) else ShowUser]
@@ -561,7 +562,7 @@ spec = describe "State.Protocol.Inbox" $ do
     lead = LostLead r1 3 False
     one' = ItemKey (Digest "ab00000000000000")
     two = ItemKey (Digest "ab10000000000000")
-    shownKeys = ItemsShown (one' :| [two])
+    shownKeys = ItemsShown ((`Shown` Nothing) <$> one' :| [two])
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
     waits said = AgentItem r1 . agent (Asking said)

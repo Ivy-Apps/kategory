@@ -1458,7 +1458,7 @@ spec = describe "Data.Payload.Event" $ do
                 map
                     row
                     [ ("items_shown", "{\"items\":[]}")
-                    , ("items_shown", "{\"items\":[\"K52\"]}")
+                    , ("items_shown", "{\"items\":[{\"key\":\"K52\"}]}")
                     , ("chief_acted", "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}")
                     ]
            in map (decodeRow shipped) misfits `shouldBe` map (Unknown . unknownOf) misfits
@@ -2467,7 +2467,9 @@ eventGoldens =
     , SelfResumed Revived :| []
     , Chief
         ( Chief.ItemsShown
-            (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"])
+            ( Chief.Shown (inboxItem "0123456789abcdef") (Just (runId "r1"))
+                :| [Chief.Shown (inboxItem "00000000000000ff") Nothing]
+            )
         )
         :| []
     , Chief

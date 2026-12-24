@@ -14,6 +14,7 @@ module State.Protocol.Inbox (
     itemsToldTwice,
     Silence (..),
     rootIn,
+    runShownFor,
 
     -- * What to do about it
     Kind (..),
@@ -41,7 +42,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, mapMaybe)
+import Data.Maybe (isNothing, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -111,6 +112,7 @@ import State.Run.ChiefEvent (
     ChiefEvent (..),
     ItemKey (..),
     Settling (..),
+    Shown (..),
     settles,
  )
 import State.Run.Event (
@@ -795,8 +797,19 @@ printsOf logged =
         (+)
         [ (key, 1)
         | line <- logged
-        , Chief (ItemsShown keys) <- [line.event]
-        , key <- NonEmpty.toList keys
+        , Chief (ItemsShown items) <- [line.event]
+        , Shown key _ <- NonEmpty.toList items
+        ]
+
+-- | The root run a watch printed the item for: none for one about no agent.
+runShownFor :: [Envelope] -> ItemKey -> Maybe RunId
+runShownFor logged key =
+    listToMaybe
+        [ run
+        | line <- reverse logged
+        , Chief (ItemsShown items) <- [line.event]
+        , Shown one (Just run) <- NonEmpty.toList items
+        , one == key
         ]
 
 {- | How long the newest act on each item hides it, and that act's line. It alone

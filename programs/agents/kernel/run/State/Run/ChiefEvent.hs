@@ -1,5 +1,5 @@
 {- | What chief's own run logs of its inbox: which items a wake printed, and
-how chief acted on them. An item is named by its key alone, so what an item is
+how chief acted on them. An item is named by its key, so what an item is
 may change with no change to the log. When and by which session a line was
 written is its envelope's.
 
@@ -9,6 +9,7 @@ from the log. Its names are short, so import it qualified.
 module State.Run.ChiefEvent (
     ChiefEvent (..),
     chiefEventType,
+    Shown (..),
     ItemKey (..),
     Act (..),
     ActCase (..),
@@ -21,11 +22,11 @@ module State.Run.ChiefEvent (
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
-import State.Run.Id (Digest)
+import State.Run.Id (Digest, RunId)
 
 data ChiefEvent
     = -- | A wake printed these items: it settles none of them.
-      ItemsShown (NonEmpty ItemKey)
+      ItemsShown (NonEmpty Shown)
     | -- | Chief acted on these items.
       Acted Act (NonEmpty ItemKey)
     deriving stock (Eq, Show)
@@ -37,6 +38,12 @@ chiefEventType :: ChiefEvent -> Text
 chiefEventType = \case
     ItemsShown _ -> "items_shown"
     Acted _ _ -> "chief_acted"
+
+{- | A printed item, and the root run it is about: none for one about no agent, as
+a red main branch.
+-}
+data Shown = Shown {item :: ItemKey, run :: Maybe RunId}
+    deriving stock (Eq, Show)
 
 -- | An inbox item's identity: the digest of what makes it the same item.
 newtype ItemKey = ItemKey Digest

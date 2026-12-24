@@ -4706,7 +4706,8 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
     logShown showings =
-        onChiefInbox . ItemsShown $ sconcat (fmap (fmap fst . (.items)) showings)
+        onChiefInbox . ItemsShown $ sconcat (fmap (fmap shown . (.items)) showings)
+    shown (key, item) = ChiefEvent.Shown key ((.run) <$> Inbox.rootIn item)
 
 -- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
 openNow ::
@@ -5108,7 +5109,7 @@ chiefTell run handle text = runErrorNoCallStack $ do
             (Failure BadInput what "no session of the user's leads it" (pure "chief open"))
     leadReach root >>= \case
         Reach.ReachedAt address -> do
-            for_ handle $ \one -> orStop =<< actedOn ChiefEvent.Told (pure one)
+            for_ handle $ \one -> orStop =<< actedOnFor root.state.run ChiefEvent.Told (pure one)
             pure (messageText address (verbatimText text))
         Reach.Gone -> do
             fix' <- reviveFixOf root
@@ -5167,13 +5168,45 @@ chiefActs act handles =
 
 actedOn ::
     (Shell es) => Act -> NonEmpty Text -> Eff es (Either Failure (NonEmpty ItemKey))
-actedOn act handles = onChiefLog $ \stamp run _ ->
-    case traverse
-        ( \one -> Bifunctor.first (unresolved one) (Inbox.resolved (toList run.logged) one)
-        )
-        handles of
-        Left failure -> ([], Left failure)
-        Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted act keys))
+actedOn = actedOnWhere (\_ _ -> Right ())
+
+-- | 'actedOn' for a message to this run: refused for an item about another one, which would hide it.
+actedOnFor ::
+    (Shell es) =>
+    RunId -> Act -> NonEmpty Text -> Eff es (Either Failure (NonEmpty ItemKey))
+actedOnFor to = actedOnWhere $ \logged key -> case Inbox.runShownFor logged key of
+    Just run
+        | run /= to ->
+            Left
+                ( Failure
+                    BadInput
+                    ("item " <> InboxText.handleText key)
+                    ("it is about run " <> runIdText run <> ", so nothing was logged")
+                    ( pure
+                        ( "chief tell "
+                            <> runIdText run
+                            <> " --item "
+                            <> InboxText.handleText key
+                            <> " \"<text>\""
+                        )
+                    )
+                )
+    _ -> Right ()
+
+actedOnWhere ::
+    (Shell es) =>
+    ([Envelope] -> ItemKey -> Either Failure ()) ->
+    Act ->
+    NonEmpty Text ->
+    Eff es (Either Failure (NonEmpty ItemKey))
+actedOnWhere allowed act handles = onChiefLog $ \stamp run _ ->
+    let logged = toList run.logged
+        meant one = do
+            key <- Bifunctor.first (unresolved one) (Inbox.resolved logged one)
+            key <$ allowed logged key
+     in case traverse meant handles of
+            Left failure -> ([], Left failure)
+            Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted act keys))
   where
     unresolved one = \case
         Inbox.Unknown known -> refused one "chief watch printed no such item" known

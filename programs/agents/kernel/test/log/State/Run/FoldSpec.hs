@@ -2383,7 +2383,10 @@ spec = describe "State.Run.Fold" $ do
             items <- (:| []) <$> forAll genItemKey
             refused <- forAll Gen.bool
             let logged = before <> [Refused (Note (RefusalCode "barred") "no" "do") | refused]
-                inbox = [Chief (Chief.ItemsShown items), Chief (Chief.Acted act items)]
+                inbox =
+                    [ Chief (Chief.ItemsShown ((`Chief.Shown` Nothing) <$> items))
+                    , Chief (Chief.Acted act items)
+                    ]
             plain <- evalEither (replay g (logOf (started :| logged)))
             after <- evalEither (replay g (logOf (started :| logged <> inbox)))
             unseen after === unseen plain

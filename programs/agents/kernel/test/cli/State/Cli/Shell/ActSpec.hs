@@ -19,6 +19,7 @@ import State.Run.ChiefEvent (
     Act (Answered, Archived, Revived, Taken, Told),
     ChiefEvent (Acted, ItemsShown),
     ItemKey (..),
+    Shown (..),
  )
 import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (Envelope (..), Event (Chief), SessionId (..), runIdText)
@@ -63,7 +64,9 @@ spec = before newWorld . describe "chief's acts" $ do
                 ( const
                     [ Chief
                         ( ItemsShown
-                            (ItemKey . Digest <$> "ab00000000000000" :| ["ab10000000000000"])
+                            ( (`Shown` Nothing) . ItemKey . Digest
+                                <$> "ab00000000000000" :| ["ab10000000000000"]
+                            )
                         )
                     ]
                 )
@@ -82,6 +85,36 @@ spec = before newWorld . describe "chief's acts" $ do
 
         (told.code, told.out) `shouldBe` (0, ["address: uds:/s2", "text:", "go", "on"])
         acts world >>= (`shouldBe` [Told])
+
+    it "logs the run each printed item is about" $ \world -> do
+        handle <- printed world
+        run' <- otherRun world
+
+        shown <- map (.event) <$> logged world
+
+        [items | Chief (ItemsShown items) <- shown]
+            `shouldBe` [pure (Shown (ItemKey (Digest handle)) (Just run'))]
+
+    it "refuses to tell a run about another run's item, and consumes none" $ \world -> do
+        _ <- printed world
+        run' <- runIdText <$> otherRun world
+        chief <- runId <$> runOf world
+        inWorld world $
+            appendsIn
+                chief
+                ( const
+                    [ Chief
+                        ( ItemsShown
+                            (pure (Shown (ItemKey (Digest "ab00000000000000")) (Just (runId "z9"))))
+                        )
+                    ]
+                )
+
+        told <- state world ["chief", "tell", run', "--item", "ab00", "go on"]
+
+        (told.code, told.out) `shouldBe` (2, [])
+        Text.unlines told.err `contains` "chief tell z9 --item ab00000000000000"
+        acts world >>= (`shouldBe` [])
 
     it "tells nobody when the session is gone, and names the revive" $ \world -> do
         handle <- printed world
