@@ -247,8 +247,10 @@ data Reapply = Reapply {approved :: Sha, head :: Sha, main :: Sha}
 
 {- | The approved commit merged with the newest main that the head holds,
 their merge base. A head that only took main in, by rebase or merge, has
-exactly the clean tree ('treeOf'). Or why git failed, as for a commit the
-repo lacks or histories that share none.
+exactly the clean tree ('treeOf'). Or why there is none: git failed, as for
+a commit the repo lacks or histories that share none, or the two have more
+than one merge base. Each base of a criss-cross lacks main's work that
+another holds, so a head that dropped that work could read as identical.
 
 This read, 'treeOf' and 'treeDiff' leave out what could hide a change: a
 @.gitattributes@ file, a replace ref, the merge and diff settings. One gap
@@ -332,7 +334,7 @@ runGitIO = interpret $ \_ -> \case
                                 liftIO (throwIO (userError ("git merge-base: not a sha: " <> Text.unpack out)))
                         )
     MergeTree commits ->
-        git (unhidden ["merge-base", shaText commits.head, shaText commits.main]) >>= \case
+        oneMergeBase commits.head commits.main >>= \case
             Left why -> pure (Left why)
             Right base -> do
                 let args =
@@ -340,7 +342,7 @@ runGitIO = interpret $ \_ -> \case
                             [ "merge-tree"
                             , "--write-tree"
                             , "--no-messages"
-                            , Text.strip base
+                            , shaText base
                             , shaText commits.approved
                             ]
                 gitRan args <&> \(code, out, err) -> case (code, treeIn (firstLine out)) of
@@ -364,6 +366,25 @@ runGitIO = interpret $ \_ -> \case
                     , shaText sha
                     ]
         bimap (\code -> failed args code "") decodeUtf8Lenient <$> gitBytes args
+
+-- | The merge base of the two commits, or why there is not exactly one.
+oneMergeBase ::
+    (IOE :> es, RoFileSystem :> es) => Sha -> Sha -> Eff es (Either Text Sha)
+oneMergeBase head' main' =
+    git (unhidden ["merge-base", "--all", shaText head', shaText main']) <&> \case
+        Left why -> Left why
+        Right out -> case traverse (Field.decode Field.sha) (Text.lines out) of
+            Just [base] -> Right base
+            Just bases ->
+                Left
+                    ( shaText head'
+                        <> " and main's head "
+                        <> shaText main'
+                        <> " have "
+                        <> tshow (length bases)
+                        <> " merge bases, so what main brought in is unclear: rebase the branch on main"
+                    )
+            Nothing -> Left ("git merge-base: not shas: " <> out)
 
 {- | Git's arguments with nothing the repo holds or sets able to hide a
 change: attributes read from the empty tree, no replace ref, git's own merge.

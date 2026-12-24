@@ -103,6 +103,21 @@ different = describe "a head that changed" $ do
         _ <- commitIn pr.dir [] "latin"
         changeOf pr Patch >>= (`shouldContain` "+x\65533")
 
+    it
+        "is an error when main and the head share two merge bases, as one alone would hide lost work"
+        $ \pr -> do
+            _ <- gitIn pr.dir ["switch", "--quiet", "--create", "side", "main"]
+            _ <- commitIn pr.dir [("side.txt", "side\n")] "side"
+            mainMoves pr "m1"
+            _ <- gitIn pr.dir ["branch", "before", "main"]
+            _ <- gitIn pr.dir ["switch", "--quiet", "main"]
+            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "side"]
+            _ <- gitIn pr.dir ["switch", "--quiet", "pr"]
+            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "side"]
+            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "--strategy=ours", "before"]
+            (merged, _) <- treesOf pr
+            merged `shouldSatisfy` isLeft
+
     it "is an error at a commit the repo lacks, not a conflict" $ \pr -> do
         let gone = Sha (Text.replicate 40 "f")
         head' <- headIn pr.dir
