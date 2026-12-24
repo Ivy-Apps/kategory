@@ -83,7 +83,7 @@ spec = describe "state chief start over the doubles" $ do
                                             , "title" .= ("fix it" :: Text)
                                             , "worktree" .= leftover
                                             , "prompt"
-                                                .= ( "/engineer\nBase: main\nFuel: low\n\
+                                                .= ( "/engineer Base: main\nFuel: low\n\
                                                      \state init --notes /tmp/engineer-acme-widget-fix-a-00010203/"
                                                         <> " --goal 'fix the parser'\n\
                                                            \Your brief, to read before you plan: state artifact show "
@@ -107,7 +107,7 @@ spec = describe "state chief start over the doubles" $ do
                                    , Checkouts
                                         { heads = Map.singleton (Text.unpack leftover) (OnBranch (Branch "fix/a"))
                                         , locks = Map.singleton (Text.unpack leftover) (LockReason "chief")
-                                        , branches = [Branch "fix/a"]
+                                        , branches = [(Branch "fix/a", headOf 0)]
                                         }
                                    )
 
@@ -132,6 +132,17 @@ spec = describe "state chief start over the doubles" $ do
                     after' <- made world
                     (printed "worktree" again, printed "dead" again, after')
                         `shouldBe` (Just leftover, Just ["s7" :: Text], before')
+
+            it "goes on with a leftover at its base's tip where the main checkout is not" $ \world -> do
+                brief <- briefed world
+                onOrigin world ["epic/x"]
+                modifyIORef' world (\w -> w {originTips = [(Branch "epic/x", headOf 1)]})
+                let onEpic = replacing "--base" "epic/x" (newOf brief)
+                _ <- succeeded =<< state world onEpic
+
+                again <- state world onEpic
+
+                (printed "worktree" again, again.err) `shouldBe` (Just leftover, [])
 
             it "names the session an earlier chief's run launched there too" $ \world -> do
                 brief <- briefed world
@@ -391,8 +402,7 @@ spec = describe "state chief start over the doubles" $ do
                                , Just leftover
                                , Just ([] :: [Text])
                                , Just
-                                    [ "/engineer"
-                                    , "Base: main"
+                                    [ "/engineer Base: main"
                                     , "Round on PR: " <> roundUrl
                                     , "state init --notes /tmp/engineer-acme-widget-fix-a-00010203/ --pr '"
                                         <> roundUrl
@@ -734,6 +744,25 @@ spec = describe "state chief start over the doubles" $ do
                                        , "fix: git -C '/work' worktree add '/other' kept-"
                                             <> run
                                             <> "  # once what git says is fixed: then run the same command again"
+                                       ]
+                                   )
+
+            it
+                "names the branch only a dropped record had, once git places no worktree on it"
+                $ \world -> do
+                    _ <- briefed world
+                    run <- deadAtOther world
+                    -- A branch deleted since, so git refuses the worktree.
+                    headAt world "/other" (OnBranch (Branch "else"))
+                    deleteWorktreeDir world "/other"
+
+                    ran <- state world ["chief", "start", "revive", run, "--repo", "/work"]
+
+                    (ran.code, ran.err)
+                        `shouldBe` ( 1
+                                   ,
+                                       [ "state chief: worktree /other - git fetch origin: fatal: couldn't find remote ref refs/heads/else; git's record of the gone one is dropped, and it may have been all that named its branch else"
+                                       , "fix: git -C '/work' worktree add '/other' else  # once what git says is fixed: then run the same command again"
                                        ]
                                    )
 
@@ -1102,12 +1131,15 @@ drivenAtOther world acts = do
     _ <- driveOn world acts
     run <$ cdInto world "/work"
 
--- | The worktree at this top is on this branch, which this repository has.
+-- | The worktree at this top is on this branch, which this repository has at the main checkout's HEAD.
 onBranchAt :: IORef World -> FilePath -> Text -> IO ()
 onBranchAt world top name = do
     headAt world top (OnBranch (Branch name))
     modifyIORef' world $ \w ->
-        w {checkouts = w.checkouts {branches = Branch name : w.checkouts.branches}}
+        w
+            { checkouts =
+                w.checkouts {branches = (Branch name, headOf w.commits) : w.checkouts.branches}
+            }
 
 -- | The worktree at this top is on this.
 headAt :: IORef World -> FilePath -> HeadAt -> IO ()
@@ -1164,7 +1196,7 @@ onHead tops top =
     , Checkouts
         { heads = Map.singleton top (OnBranch (Branch "fix/a"))
         , locks = Map.singleton top (LockReason "chief")
-        , branches = [Branch "fix/a"]
+        , branches = [(Branch "fix/a", headOf 0)]
         }
     )
 

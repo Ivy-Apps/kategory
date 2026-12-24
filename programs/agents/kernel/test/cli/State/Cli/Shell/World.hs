@@ -310,10 +310,9 @@ data World = World
     , origin :: Maybe Text
     -- ^ The URL of the remote @origin@, if the repo has one.
     , originBranches :: [Branch]
+    -- ^ Origin's branches, its default first.
     , originTips :: [(Branch, Sha)]
-    {- ^ Where those of them are that are not at HEAD.
-    ^ Origin's branches, its default first.
-    -}
+    -- ^ Where those of them are that are not at HEAD.
     , branch :: Maybe Branch
     , commits :: Int
     , pr :: PrView

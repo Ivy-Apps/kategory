@@ -616,7 +616,7 @@ newPrompt session repo base branch (Lead role fuel) brief goal = case role of
   where
     typed =
         bounded $
-            (commandOf role <> " " <> baseLine base)
+            commandLine role base
                 :| fuelLine fuel
                 <> [ briefLine brief
                    , "The user's words:"
@@ -655,9 +655,8 @@ engineerPrompt ::
     Either PromptTooLong Prompt
 engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
     bounded $
-        commandOf EngineerRole
-            :| [baseLine base]
-            <> fuelLine fuel
+        commandLine EngineerRole base
+            :| fuelLine fuel
             <> ["Round on PR: " <> urlText url | url <- toList pr]
             <> [initLine]
             <> [ "The branch here may be behind origin: pull it before you work."
@@ -671,11 +670,11 @@ engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
                 <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
                 <> ["--goal", shellWord (verbatimText goal)]
 
-commandOf :: Role -> Text
-commandOf role = "/" <> roleName role
-
-baseLine :: Branch -> Text
-baseLine base = "Base: " <> branchText base
+{- | The skill's command and the base, joined by a space: Claude Code may end a
+command's name at a space only, not at a line break.
+-}
+commandLine :: Role -> Branch -> Text
+commandLine role base = "/" <> roleName role <> " Base: " <> branchText base
 
 fuelLine :: Maybe Fuel -> [Text]
 fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]

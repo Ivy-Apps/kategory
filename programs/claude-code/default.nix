@@ -488,11 +488,14 @@ rec {
       };
     in
     # linkFarm drops config's passthru: `just skill-budget` builds `.report`.
-    (pkgs.linkFarm "claude-config" {
-      relay = relayE2e;
-      chief = chiefE2e;
-      inherit config;
-    }).overrideAttrs
+    (pkgs.linkFarm "claude-config" (
+      {
+        relay = relayE2e;
+        inherit config;
+      }
+      # Linux only: chief starts nothing on Darwin, and its fake agent reads /proc.
+      // lib.optionalAttrs pkgs.stdenv.isLinux { chief = chiefE2e; }
+    )).overrideAttrs
       (old: {
         passthru = old.passthru // {
           inherit (config) report;

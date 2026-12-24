@@ -135,7 +135,7 @@ first=${BASH_REMATCH[1]}
 claude-sessions alive "$first" >/dev/null || fail "session $first does not run"
 worktree_is "$worktree" fix/parser
 [ "$(<"$STARTED/$first/cwd")" = "$worktree" ] || fail "the agent started in $(<"$STARTED/$first/cwd")"
-[[ $(<"$STARTED/$first/args") == *$'--remote-control\nFix the parser\n/engineer\n'* ]] || fail "the agent got: $(<"$STARTED/$first/args")"
+[[ $(<"$STARTED/$first/args") == *$'--remote-control\nFix the parser\n/engineer Base: main\n'* ]] || fail "the agent got: $(<"$STARTED/$first/args")"
 jq -e '.remoteDialogSeen and .hasSeenAutoModeOutsideReadPrompt' "$CLAUDE_CONFIG_DIR/.claude.json" >/dev/null ||
   fail "a dialog holds the agent"
 

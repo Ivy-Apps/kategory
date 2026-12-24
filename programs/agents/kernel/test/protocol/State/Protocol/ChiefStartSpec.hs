@@ -98,8 +98,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
         it "gives an engineer its base, its Fuel and a whole init line, the brief last" $
             fmap promptText (promptOf EngineerRole (Just Low) "don't; stop")
                 `shouldBe` Right
-                    "/engineer\n\
-                    \Base: main\n\
+                    "/engineer Base: main\n\
                     \Fuel: low\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal 'don'\\''t; stop'\n\
                     \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
@@ -107,8 +106,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
         it "leaves Fuel out where none is given, so the agent asks the user" $
             fmap promptText (promptOf EngineerRole Nothing "go")
                 `shouldBe` Right
-                    "/engineer\n\
-                    \Base: main\n\
+                    "/engineer Base: main\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal go\n\
                     \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
 
@@ -239,8 +237,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     (verbatim "fix it")
                 )
                 `shouldBe` Right
-                    "/engineer\n\
-                    \Base: epic/x\n\
+                    "/engineer Base: epic/x\n\
                     \Fuel: low\n\
                     \Round on PR: https://github.com/acme/api/pull/1\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --pr 'https://github.com/acme/api/pull/1' --goal 'fix it'\n\
