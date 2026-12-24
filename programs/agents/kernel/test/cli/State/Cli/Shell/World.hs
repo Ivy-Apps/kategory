@@ -24,6 +24,8 @@ module State.Cli.Shell.World (
     ranFilled,
     startedRun,
     startedIn,
+    startedFleet,
+    chiefOf,
     addRequirements,
     requirementsAdded,
     atPlanAt,
@@ -99,6 +101,7 @@ module State.Cli.Shell.World (
     boundRun,
     takenOverBy,
     takenOver,
+    takenOverFirst,
     sessionExported,
     exported,
     drained,
@@ -210,9 +213,11 @@ import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Ctx (runCtxScripted)
 import Doubles.Environment (runEnvironmentGiven)
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
-import Doubles.Gh (printedPr, runGhScripted)
+import Doubles.Gh (Tracker, noTracker, printedPr, runGhScripted)
 import Doubles.Git (
+    Checkouts (..),
     OtherTops (..),
+    Reach (..),
     Trees,
     Worktree (
         Worktree,
@@ -225,8 +230,10 @@ import Doubles.Git (
         numstats,
         onOrigin,
         pullHeads,
+        reaches,
         trees
     ),
+    noCheckouts,
     noTrees,
     runGitMissing,
     runGitScripted,
@@ -246,12 +253,14 @@ import Doubles.Log (
 import Doubles.Random (runRandomFixed)
 import Doubles.Sessions (runSessionsScripted)
 import Effectful (Eff, runPureEff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.State.Static.Local (runState)
+import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
 import Effects.Gh (RateLimit (..))
 import Effects.Git (Since (..))
-import Effects.Log qualified as EventLog
+import Effects.Log qualified as RunLog
 import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
 import Numeric.Natural (Natural)
@@ -308,6 +317,10 @@ data World = World
     , gitDir :: Either Text FilePath
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
+    , checkouts :: Checkouts
+    -- ^ The locks of the other worktrees.
+    , reaches :: Map FilePath Reach
+    -- ^ Where each worktree's HEAD is besides here, by top, where it is not simply pushed.
     , gitOnPath :: Bool
     -- ^ Without it every git call throws, as a missing binary's spawn does.
     , origin :: Maybe Text
@@ -317,6 +330,8 @@ data World = World
     , pr :: PrView
     , graphql :: [(GraphQl, Value)]
     -- ^ GitHub's reply to each GraphQL query; any other is an outage.
+    , tracker :: Tracker
+    -- ^ The issues of one repository on GitHub.
     , originShas :: [Sha]
     -- ^ The commits origin serves by sha that the repo lacks.
     , originPulls :: [(Natural, Sha)]
@@ -357,12 +372,15 @@ newWorld = do
             , runs = noRuns
             , gitDir = Right "/work/.git"
             , others = []
+            , checkouts = noCheckouts
+            , reaches = Map.empty
             , gitOnPath = True
             , origin = Nothing
             , branch = Just (Branch "feat")
             , commits = 0
             , pr = PrViewFailed "no pull requests found for branch \"feat\"\n"
             , graphql = []
+            , tracker = noTracker
             , originShas = []
             , originPulls = []
             , committed = []
@@ -453,29 +471,35 @@ withDoubles ::
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let (((((opened, github), OtherTops others), disk), streams), clock) =
-            runPureEff
-                . runClockFake w.clock
-                . runConsoleCaptured input
-                . runEnvironmentGiven w.env
-                . runState w.disk
-                . runState (OtherTops w.others)
-                . runFileSystemInMemory
-                . runCtxScripted w.ctxDiffs
-                . runSessionsScripted w.sessions
-                . runState w.github
-                . runGhScripted w.branch w.pr w.graphql
-                . runGitHubPulls
-                . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
-                . runListenerIdle
-                . runErrorNoCallStack @OpenRefusal
-                . runState w.runs
-                . runLogInMemory shipped
-                . runRandomFixed w.entropy
-                $ program
+    let ( ((((((opened, github), tracker), OtherTops others), checkouts), disk), streams)
+            , clock
+            ) =
+                runPureEff
+                    . runClockFake w.clock
+                    . runConsoleCaptured input
+                    . runEnvironmentGiven w.env
+                    . runState w.disk
+                    . runState w.checkouts
+                    . runState (OtherTops w.others)
+                    . runFileSystemInMemory
+                    . runState w.tracker
+                    . runCtxScripted w.ctxDiffs
+                    . runSessionsScripted w.sessions
+                    . runState w.github
+                    . runGhScripted w.branch w.pr w.graphql
+                    . runGitHubPulls
+                    . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
+                    . runListenerIdle
+                    . runErrorNoCallStack @OpenRefusal
+                    . runState w.runs
+                    . runLogInMemory shipped
+                    . runRandomFixed w.entropy
+                    $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {clock, entropy, runs, disk, others, github})
+     in ( (a, streams)
+        , w {clock, entropy, runs, disk, others, checkouts, tracker, github}
+        )
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -498,6 +522,7 @@ worktreeOf w =
         , committed = w.committed
         , mergeBases = w.mergeBases
         , trees = w.trees
+        , reaches = w.reaches
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.
@@ -603,6 +628,17 @@ nextIn top = "next: cd " <> Text.pack top <> " && state next"
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
+
+-- | A fleet run started here, bound to no session.
+startedFleet :: IORef World -> IO Text
+startedFleet world = startedIn world ["--flow", "fleet"]
+
+-- | A fleet run session @s1@ started and leads.
+chiefOf :: IORef World -> IO Text
+chiefOf world = do
+    sessionExported world
+    fleet <- startedFleet world
+    fleet <$ takenOverBy world "s1" Null fleet
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()
@@ -1340,9 +1376,18 @@ takenOverBy world session agent run' = do
         succeeded
             =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
 
+{- | Session @s2@ takes the run over as the program reads the clock: after its
+unlocked read of the run, before its lock.
+-}
+takenOverFirst ::
+    (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
+takenOverFirst run' = interpose $ \env -> \case
+    Now -> takenOver "s2" run' *> passthrough env Now
+    other -> passthrough env other
+
 -- | This session takes the run over inside another program: its last bind again, for this session.
-takenOver :: (EventLog.Log :> es) => Text -> RunId -> Eff es ()
-takenOver session run' = EventLog.locked run' ((,()) . foldMap bindOf)
+takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
+takenOver session run' = RunLog.locked run' ((,()) . foldMap bindOf)
   where
     bindOf before' =
         [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
