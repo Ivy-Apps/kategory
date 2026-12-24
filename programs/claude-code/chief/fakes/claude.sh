@@ -25,7 +25,7 @@ printf '%s\n' "$@" >"$out/args"
 stat=$(<"/proc/$$/stat")
 read -ra fields <<<"${stat##*) }"
 jq -n --arg session "$session" --arg cwd "$PWD" --arg start "${fields[19]}" --argjson pid "$$" \
-  '{pid: $pid, sessionId: $session, cwd: $cwd, procStart: $start, status: "busy"}' >"$out/registered"
+  '{pid: $pid, sessionId: $session, cwd: $cwd, procStart: $start, status: "busy", messagingSocketPath: "/run/\($pid).sock"}' >"$out/registered"
 mv "$out/registered" "$CLAUDE_CONFIG_DIR/sessions/$$.json"
 
 export STATE_SESSION=$session

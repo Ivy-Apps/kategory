@@ -29,6 +29,7 @@ setup() {
 case "$1 $2" in
   "chief start") cat "$PLANNED" ;;
   "chief launched") echo "logged: launched"; exit "${LAUNCHED_EXIT:-0}" ;;
+  "chief check") echo abc123 ;;
   "chief close-issue")
     echo "kernel: $*"
     [ ! -e /dev/fd/9 ] || echo "state holds the lock" ;;
@@ -425,6 +426,36 @@ stub_told() {
   done
 }
 
+@test "sessions hands claude-sessions each argument as it was given, without the lock" {
+  stub claude-sessions 'printf "<%s>\n" "$@"'
+
+  run --separate-stderr chief sessions waits "$new_id" "two  words"
+
+  [ "$status $output" = "0 <waits>
+<$new_id>
+<two  words>" ] || fail "$status $output $stderr"
+  [ ! -e "$XDG_STATE_HOME/chief" ] || fail "the lock was taken"
+}
+
+@test "the stdout, stderr and exit code of claude-sessions are chief's" {
+  local code
+  for code in 1 2; do
+    stub claude-sessions "echo said; echo why >&2; exit $code"
+    run --separate-stderr chief sessions alive "$new_id"
+    [ "$status $output $stderr" = "$code said why" ] || fail "$status $output $stderr"
+  done
+}
+
+@test "sessions tells a caller that is not chief nothing, and never a proven no" {
+  stub claude-sessions 'echo said'
+  local code
+  for code in 1 2 7; do
+    stub state "[ \"\$*\" = 'chief check' ] || exit 0; echo 'not chief' >&2; exit $code"
+    run --separate-stderr chief sessions alive "$new_id"
+    [ "$status$output $stderr" = "2 not chief" ] || fail "$code: $status $output $stderr"
+  done
+}
+
 @test "no command or an unknown one prints the usage on stderr, exit 2" {
   run --separate-stderr chief
   [ "$status" -eq 2 ] || fail "exit $status"
@@ -433,5 +464,5 @@ stub_told() {
 
   run --separate-stderr chief stop
   [ "$status$output" = 2 ] || fail "$status $output"
-  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief watch "*"chief merge "* ]] || fail "$stderr"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief watch "*"chief merge "*"chief sessions "* ]] || fail "$stderr"
 }
