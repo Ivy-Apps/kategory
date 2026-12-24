@@ -478,6 +478,8 @@ rec {
         hiddenSkills = lib.attrNames skillOverrides;
         skillNames = agents.skills.names;
         baseProfileSkills = baseProfile.skills;
+        factoryProfileSkills = factoryProfile.skills;
+        chiefSkill = agents.skills.all.chief;
         inherit agentSources factoryAgentSources;
         inherit wakeSleep;
         flavorSettings = lib.listToAttrs (
