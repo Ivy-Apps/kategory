@@ -3,6 +3,7 @@ it gave on 2026-12-24, with invented names.
 -}
 module State.Protocol.Pull.OpenPrsReply (
     Answer (..),
+    listedBy,
     openPrsReply,
     aliasesIn,
     nodeOf,
@@ -19,6 +20,7 @@ import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs (Author (..), OpenPr (..))
 import State.Protocol.PullReply (notFound, selectedBy)
 import State.Step.Artifact (prUrl, urlText)
+import Text.Read (readMaybe)
 
 -- | What GitHub has for a repository asked for.
 data Answer
@@ -26,6 +28,36 @@ data Answer
     | -- | A failure of this kind, this far below the repository.
       Fails Text [Text]
     deriving stock (Show)
+
+{- | A repository's answer from all its PRs, the oldest first, each with its
+@PullRequestState@: those the query's arguments ask for. As GitHub, it lists
+every state and the oldest first unless told otherwise, and fails with no limit
+or one above 100.
+
+<https://docs.github.com/en/graphql/guides/using-pagination-in-the-graphql-api>
+-}
+listedBy :: GraphQl -> [(Text, OpenPr)] -> Answer
+listedBy query prs = case argument "first" >>= readMaybe . Text.unpack of
+    Nothing -> Fails "MISSING_PAGINATION_BOUNDARIES" ["pullRequests"]
+    Just limit
+        | limit > 100 -> Fails "EXCESSIVE_PAGINATION" ["pullRequests"]
+        | otherwise -> Shown (length asked) (map nodeOf (take limit (ordered asked)))
+  where
+    asked = [pr | (state, pr) <- prs, maybe True (== state) (argument "states")]
+    ordered
+        | (argument "field", argument "direction") == (Just "CREATED_AT", Just "DESC") =
+            reverse
+        | otherwise = id
+    argument name = case Text.breakOn (name <> ": ") arguments of
+        (_, "") -> Nothing
+        (_, found) ->
+            Just
+                ( Text.takeWhile
+                    (`notElem` [',', '}'])
+                    (Text.drop (Text.length name + 2) found)
+                )
+    arguments =
+        Text.takeWhile (/= ')') (snd (Text.breakOn "pullRequests(" query.document))
 
 -- | These answers, one for each repository in order. Only the fields the query asks for are in it.
 openPrsReply :: GraphQl -> [Answer] -> Value
