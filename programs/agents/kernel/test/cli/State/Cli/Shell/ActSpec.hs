@@ -4,6 +4,7 @@ module State.Cli.Shell.ActSpec (spec) where
 import Data.Aeson (Value (Null))
 import Data.Foldable (toList)
 import Data.IORef (IORef, modifyIORef')
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime)
@@ -16,10 +17,13 @@ import State.Protocol.Pull (Stage (InDraft))
 import State.Protocol.PullGen (approvedSha)
 import State.Run.ChiefEvent (
     Act (Answered, Archived, Revived, Taken, Told),
-    ChiefEvent (Acted),
+    ChiefEvent (Acted, ItemsShown),
+    ItemKey (..),
  )
 import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (Envelope (..), Event (Chief), SessionId (..), runIdText)
+import State.Run.EventGen (runId)
+import State.Run.Id (Digest (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldContain)
 
 spec :: Spec
@@ -48,6 +52,25 @@ spec = before newWorld . describe "chief's acts" $ do
 
         refused'.code `shouldBe` 2
         refused'.err `shouldContain` ["fix: one of " <> handle]
+        acts world >>= (`shouldBe` [])
+
+    it "refuses the start of two items' handles, naming both, and consumes none" $ \world -> do
+        chief <- runId <$> handedOver world
+        inWorld world $
+            appendsIn
+                chief
+                ( const
+                    [ Chief
+                        ( ItemsShown
+                            (ItemKey . Digest <$> "ab00000000000000" :| ["ab10000000000000"])
+                        )
+                    ]
+                )
+
+        refused' <- state world ["chief", "take", "ab"]
+
+        (refused'.code, refused'.out) `shouldBe` (2, [])
+        refused'.err `shouldContain` ["fix: one of ab00000000000000, ab10000000000000"]
         acts world >>= (`shouldBe` [])
 
     it "tells a run: its address, the text, and the item as told" $ \world -> do

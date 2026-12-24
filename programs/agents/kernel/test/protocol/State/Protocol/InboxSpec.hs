@@ -342,6 +342,13 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` [[LostQuiet], [], [LostQuiet], []]
 
+        it
+            "lets the newest act on an item decide, so one revived after it was seen shows again"
+            $ [ visible 900 [by chief' (Acted act (pure (keyOf lead))) | act <- acts] lead
+              | acts <- [[Seen], [Seen, Revived], [Revived, Seen]]
+              ]
+                `shouldBe` [False, True, False]
+
         it "holds a claim for 30 minutes, for its own session alone" $ hedgehog $ do
             item <- forAll genItem
             wait <- forAll genWait
@@ -407,7 +414,28 @@ spec = describe "State.Protocol.Inbox" $ do
     it "names an act for every kind, and leaves two alone" $
         filter ((== LeaveAlone) . actOf) [minBound ..]
             `shouldBe` [AgentAtWork, PrWaiting]
+
+    describe "resolved" $ do
+        it "takes a start only one shown item has, and names the choices of any other" $
+            map
+                (resolved (map (by chief') [shownKeys, Acted Seen (pure two)]))
+                ["ab0", "ab", "c", ""]
+                `shouldBe` [ Right one'
+                           , Left (Ambiguous (one' :| [two]))
+                           , Left (Unknown [one'])
+                           , Left (Unknown [one'])
+                           ]
+
+        it "names an item again once a later act reopened it" $
+            resolved
+                (map (by chief') [shownKeys, Acted Seen (pure two), Acted Revived (pure two)])
+                "c"
+                `shouldBe` Left (Unknown [one', two])
   where
+    lead = LostLead r1 3 False
+    one' = ItemKey (Digest "ab00000000000000")
+    two = ItemKey (Digest "ab10000000000000")
+    shownKeys = ItemsShown (one' :| [two])
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
     waits said = AgentItem r1 . agent (Asking said)

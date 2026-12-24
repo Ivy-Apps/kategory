@@ -37,6 +37,7 @@ module State.Protocol.Inbox (
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing, mapMaybe)
 import Data.Set (Set)
@@ -662,7 +663,7 @@ lostIn root logged =
 
 -- | Why a handle names no one item: the items it may mean.
 data Unresolved
-    = -- | None it starts: those shown that no act settled for good.
+    = -- | None it starts: those shown that the newest act did not settle for good.
       Unknown [ItemKey]
     | Ambiguous (NonEmpty ItemKey)
     deriving stock (Eq, Show)
@@ -687,11 +688,20 @@ resolved logged handle = case filter starts (Set.toList shownKeys) of
     settled =
         Set.fromList
             [ key
-            | line <- logged
-            , Chief (Acted act keys) <- [line.event]
-            , settles act == ForGood
-            , key <- NonEmpty.toList keys
+            | (key, (ForGood, _)) <- Map.toList (newestActs logged)
             ]
+
+{- | How long the newest act on each item hides it, and that act's line. It alone
+decides: a lost lead revived after it was seen shows again if no session binds.
+-}
+newestActs :: [Envelope] -> Map ItemKey (Settling, Envelope)
+newestActs logged =
+    Map.fromList
+        [ (key, (settles act, line))
+        | line <- logged
+        , Chief (Acted act keys) <- [line.event]
+        , key <- NonEmpty.toList keys
+        ]
 
 -- | Items chief handles with one act: one item, but for the dead runs one command closes.
 data Showing = Showing {kind :: Kind, todo :: Todo, items :: NonEmpty (ItemKey, Item)}
@@ -718,7 +728,7 @@ openAt now session logged items =
         , let kind = kindOf item
         , actOf kind /= LeaveAlone
         , let key = keyOf item
-        , not (any (hides item) (Map.findWithDefault [] key acts))
+        , not (any (hides item) (Map.lookup key acts))
         ]
     printed key = Map.findWithDefault (0 :: Int) key prints
     prints =
@@ -729,14 +739,7 @@ openAt now session logged items =
             , Chief (ItemsShown keys) <- [line.event]
             , key <- NonEmpty.toList keys
             ]
-    acts =
-        Map.fromListWith
-            (<>)
-            [ (key, [(settles act, line)])
-            | line <- logged
-            , Chief (Acted act keys) <- [line.event]
-            , key <- NonEmpty.toList keys
-            ]
+    acts = newestActs logged
     hides item (settling, line) = case settling of
         ForGood -> True
         HidesFor wait -> now < addUTCTime wait line.ts || agentWorks item
