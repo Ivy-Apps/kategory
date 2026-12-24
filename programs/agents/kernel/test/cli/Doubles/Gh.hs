@@ -43,7 +43,6 @@ import State.Protocol.Advice (
     Readiness (..),
     pullRequestOf,
  )
-import State.Protocol.CloseIssue (IssueRef (..), issueQuery)
 import State.Review.Gather (GraphQl (..), Variable (..))
 import State.Run.Event (Branch (..), DraftPr (..), Url (..))
 import State.Run.Observation (parseHttpStatus)
@@ -92,6 +91,8 @@ runGhScripted branch reply replies = interpret $ \_ -> \case
 -- | One repository's issues and PRs by number, and how GitHub takes the next writes.
 data Tracker = Tracker
     { repo :: Repo
+    , formerly :: [Repo]
+    -- ^ Its names before a rename, which a query follows unless it says not to.
     , archived :: Bool
     , entries :: Map Natural Entry
     , onClose :: OnClose
@@ -134,6 +135,7 @@ noTracker :: Tracker
 noTracker =
     Tracker
         { repo = Repo "no" "tracker"
+        , formerly = []
         , archived = False
         , entries = Map.empty
         , onClose = Closes
@@ -145,7 +147,7 @@ is lost, and the tracker after. Nothing for another query.
 -}
 onTracker :: GraphQl -> Tracker -> Maybe (Maybe Value, Tracker)
 onTracker query tracker
-    | query.document == (issueQuery (IssueRef tracker.repo 1)).document
+    | says "issueOrPullRequest(number: $number)"
     , Just (StringVariable owner) <- lookup "owner" query.variables
     , Just (StringVariable name) <- lookup "name" query.variables
     , Just (IntVariable number) <- lookup "number" query.variables =
@@ -154,7 +156,8 @@ onTracker query tracker
     , Just (StringVariable reason) <- lookup "reason" query.variables
     , Just (number, issue) <- issueOfNode node =
         let duplicateOf = case lookup "duplicateOf" query.variables of
-                Just (StringVariable target) -> fst <$> issueOfNode target
+                Just (StringVariable target)
+                    | says "duplicateIssueId: $duplicateOf" -> fst <$> issueOfNode target
                 _ -> Nothing
             after =
                 tracker
@@ -170,6 +173,7 @@ onTracker query tracker
                 RefusesClose why -> (Just (failing "closeIssue" "FORBIDDEN" why), tracker)
     | otherwise = Nothing
   where
+    says part = part `Text.isInfixOf` query.document
     closedReply =
         object
             [ "data"
@@ -180,7 +184,7 @@ onTracker query tracker
             found : _ -> Just found
             [] -> Nothing
     shownTo asked number
-        | asked `isNamed` tracker.repo = case Map.lookup number tracker.entries of
+        | any (isNamed asked) names = case Map.lookup number tracker.entries of
             Nothing ->
                 object
                     [ "data" .= object ["repository" .= repository Null]
@@ -191,6 +195,7 @@ onTracker query tracker
                 object ["data" .= object ["repository" .= repository (entryOf number entry)]]
         | otherwise =
             failing "repository" "NOT_FOUND" "Could not resolve to a Repository"
+    names = tracker.repo : (if says "followRenames: false" then [] else tracker.formerly)
     isNamed asked known = Text.toLower (repoText asked) == Text.toLower (repoText known)
     repository entry = object ["isArchived" .= tracker.archived, "issueOrPullRequest" .= entry]
     entryOf number = \case
