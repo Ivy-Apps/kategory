@@ -8,6 +8,7 @@ import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Doubles.GitHubPulls (GitHub (..))
 import Effectful (Eff, (:>))
@@ -82,6 +83,15 @@ one with nothing to print would go on for ever, so the store fails it then.
 -}
 watchedAWhile :: IORef World -> IO Ran
 watchedAWhile world = ranFor 300 world (Shell.main ["chief", "watch"])
+
+-- | What each item a watch printed is.
+headings :: [Text] -> [Text]
+headings out =
+    [ Text.takeWhile (/= ':') line
+    | line <- out
+    , not (Text.null line)
+    , not (any (`Text.isPrefixOf` line) ["item ", "  "])
+    ]
 
 -- | A watch, its store failing from this long on.
 ranFor ::

@@ -14,6 +14,7 @@ import Data.Text.IO qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Doubles.GitHubPulls (GitHub (..), answer, noPulls, openAnswer)
 import Effects.Gh (RateLimit (..))
+import State.Cli.Shell.ChiefWorld (headings)
 import State.E2E.Harness
 import State.Protocol.LineageGen (live, running)
 import State.Protocol.LiveSessions (Activity (Resting))
@@ -63,7 +64,7 @@ spec = stateSpec $ \bin hookBin ->
                 handedOverBy "s2" bin hookBin engineer
                 chief <- approvedOnGitHub repo approved head'
 
-                watchedKinds bin chief >>= (`shouldBe` ["approved"])
+                watched bin chief >>= (`shouldBe` ["a PR is approved"])
 
                 asked <- state bin chief ["chief", "merge", prUrlString]
                 asked.code `shouldBe` 2
@@ -73,7 +74,6 @@ spec = stateSpec $ \bin hookBin ->
                 Text.readFile patch >>= (`shouldSatisfy` Text.isInfixOf "\n+line\n")
                 mode <- fileMode <$> getFileStatus patch
                 intersectFileModes mode 0o777 `shouldBe` 0o600
-                watchedKinds bin chief >>= (`shouldBe` ["approved"])
 
                 let judged = ["--judged", Text.unpack head', "one more line"]
                 merged <-
@@ -84,7 +84,7 @@ spec = stateSpec $ \bin hookBin ->
                     (\note -> all (`Text.isInfixOf` note) [approved, head', "one more line"])
                     notes
                     `shouldBe` [True]
-                watchedKinds bin chief >>= (`shouldBe` ["merged"])
+                watched bin chief >>= (`shouldBe` ["an agent is done"])
 
 -- | On GitHub's @o/r@: chief's fleet run, led by session @s1@, and a worktree for an engineer.
 fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)
@@ -115,11 +115,11 @@ handedOverBy session bin hookBin repo = do
     _ <- succeeded =<< state bin repo ["record", "gaps.done"]
     pure ()
 
--- | What watch prints of PRs: each row's kind.
-watchedKinds :: FilePath -> Repo -> IO [Text]
-watchedKinds bin repo =
-    filter (`notElem` ["finished", "snapshot"]) . map (Text.takeWhile (/= '\t'))
-        <$> (succeeded =<< state bin repo ["chief", "watch"])
+{- | What each item is that a watch prints. One GitHub tells of takes a minute of
+real time: the watch prints it once a second read tells it too.
+-}
+watched :: FilePath -> Repo -> IO [Text]
+watched bin repo = headings <$> (succeeded =<< state bin repo ["chief", "watch"])
 
 {- | The repo as chief's session @s1@ sees it: every session is idle, only
 @s1@ and @s2@ run, and @gh@ shows no repository @o/gone@. It

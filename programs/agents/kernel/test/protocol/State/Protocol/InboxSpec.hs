@@ -338,23 +338,24 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` replicate 9 []
 
-        it "never calls a 10x quiet whose PR is in review, or whose next task waits for one in CI" $
-            [ quiets
-                (hours 7)
-                (alive Resting)
-                [ logging
-                    leadSession
-                    (sessionBy (ByInit Nothing))
-                    (readFrom TenXFlow (tenXLog tasks moves) [])
-                ]
-            | let alone = plainTask "t1" [] :| []
-                  inOrder = plainTask "t1" [] :| [plainTask "t2" ["t1"]]
-            , (tasks, moves) <-
-                [ (inOrder, [])
-                , (alone, [TaskMoved (refTo "t1") (InReview one)])
-                , (inOrder, [TaskMoved (refTo "t1") (InCi one)])
-                ]
-            ]
+        it
+            "never calls a 10x quiet whose PR is in review, or whose next task waits for one in CI"
+            $ [ quiets
+                    (hours 7)
+                    (alive Resting)
+                    [ logging
+                        leadSession
+                        (sessionBy (ByInit Nothing))
+                        (readFrom TenXFlow (tenXLog tasks moves) [])
+                    ]
+              | let alone = plainTask "t1" [] :| []
+                    inOrder = plainTask "t1" [] :| [plainTask "t2" ["t1"]]
+              , (tasks, moves) <-
+                    [ (inOrder, [])
+                    , (alone, [TaskMoved (refTo "t1") (InReview one)])
+                    , (inOrder, [TaskMoved (refTo "t1") (InCi one)])
+                    ]
+              ]
                 `shouldBe` [[QuietSixHours], [], []]
 
         it "calls none quiet while the sessions are not all told" $

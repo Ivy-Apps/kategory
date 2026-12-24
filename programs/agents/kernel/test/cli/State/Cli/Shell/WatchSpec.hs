@@ -2,7 +2,6 @@
 module State.Cli.Shell.WatchSpec (spec) where
 
 import Control.Monad (replicateM, when, (<=<))
-import Control.Monad qualified as Monad (when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -471,15 +470,6 @@ toAnswer =
     "an agent asks a question: if it is small and you have proof: chief answer \""
 toShow = "an agent asks a question: show the user, then chief seen "
 
--- | What each item printed is.
-headings :: [Text] -> [Text]
-headings out =
-    [ Text.takeWhile (/= ':') line
-    | line <- out
-    , not (Text.null line)
-    , not (any (`Text.isPrefixOf` line) ["item ", "  "])
-    ]
-
 -- | 'handedOverThen', the run of @s2@ going on and its session at work: a PR held, that wakes nobody.
 workedOn :: IORef World -> IO Text
 workedOn world =
@@ -518,7 +508,7 @@ during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
 during when' act = interpose $ \env -> \case
     Sleep wait -> do
         at' <- now
-        Monad.when (at' < when' && when' <= addUTCTime wait at') act
+        when (at' < when' && when' <= addUTCTime wait at') act
         passthrough env (Sleep wait)
     other -> passthrough env other
 

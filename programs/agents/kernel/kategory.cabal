@@ -763,6 +763,7 @@ library cli-testlib
     Doubles.Ctx
     Doubles.Git
     Doubles.GitHubPulls
+    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.World
     State.Cli.SimilarGaps
 
@@ -802,7 +803,6 @@ library cli-testlib
     State.Cli.Shell.ChiefMergeSpec
     State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChiefStartSpec
-    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.CloseIssueSpec
     State.Cli.Shell.ContextSpec
