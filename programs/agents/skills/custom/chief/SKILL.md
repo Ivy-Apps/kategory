@@ -40,9 +40,9 @@ session where the user sees and steers them all:
 
 | Work | Read first |
 |---|---|
-| a `question`, `parked` or `unmoved` row, the user's answer, an agent's plan confirm | `${CLAUDE_SKILL_DIR}/references/answers.md` |
+| a question, an answer its agent did not use, the user's answer, an agent's plan confirm | `${CLAUDE_SKILL_DIR}/references/answers.md` |
 | the user wants something built, fixed or designed; a round | `${CLAUDE_SKILL_DIR}/references/launch.md` |
-| a PR row, `main_red`, `finished`, `stopped` | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
+| a PR, a red main, an agent that is done or stopped | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
 | triage, closing issues | `${CLAUDE_SKILL_DIR}/references/triage.md` |
 
 After a compaction, read the one you need again.
@@ -52,29 +52,30 @@ After a compaction, read the one you need again.
 In this order, in few turns:
 
 1. Log the user's new words (What the run remembers).
-2. Act on every row in one turn. A row you acted on needs no second act until
-   its head or its news changes.
-3. No watch runs: start `chief watch <digest>`, alone in a Bash call with
-   `run_in_background: true, timeout: 7200000` and no `&`. Keep exactly one.
+2. Act on every item in one turn, with the command its first line prints. To show
+   the user is an act too: `chief seen <handle>` after it.
+3. Start `chief watch` only when none runs, alone in a Bash call with
+   `run_in_background: true, timeout: 7200000` and no `&`. A second one ends the
+   first.
 4. Write your final text.
 
-`chief merge` prints every row and a digest too. Act on the rows new to you,
-stop a watch that still runs with TaskStop, and start one with that digest.
-
-The watch prints only new rows, then the digest of all: the last cell of the
-`snapshot` line. How it ends:
+The watch prints what is open for you: per item its act, its handle and its
+facts. An item comes back until you act on it, also after a crash or a handover.
+`chief watch --help` lists the kinds. `chief take <handle>` keeps an item for
+you for 30 minutes. How it ends:
 
 | End | Do |
 |---|---|
-| rows and `snapshot` | this list |
-| `watch: time` | start it again with the digest it printed |
-| `watch: error` | the same. It fails again: tell the user why, and start it again at your next wake |
-| `watch: not chief` | run `state chief check`: exit 0 = start one with no digest, else stop |
-| no end line seen, as at a start, after a crash or a handover | start one with no digest: it prints every row |
+| items | this list |
+| `watch: error` | start it again. It fails again: tell the user why, and start it at your next wake |
+| `watch: not chief` | run `state chief check`: exit 0 = start it again, else stop |
+| no end seen, as when Bash's timeout stopped it | start it again |
 
-Read no transcript and no full report, and never poll. A `not_found` PR or an
-`approver none` row: tell the user once. `approver none`
-means `/etc/kategory/approver`, the file with the approver's GitHub login, is
+After a deploy of a new `state`, hand chief over once: the old session holds the
+old skill.
+
+Read no transcript and no full report, and never poll. `nobody is set
+to approve PRs` means `/etc/kategory/approver`, the file with the approver's GitHub login, is
 missing here, and nothing can merge. Only the user sets it: look no further.
 
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
@@ -95,7 +96,7 @@ it.
   answers there.
 - Then the agents at work and the open PRs, one short line each.
 - Exit 1: say what the `error` row could not read. The other rows hold.
-- Run it once after a resume or a handover too: only it shows `unmoved` rows.
+- Run it once after a resume or a handover too.
 
 This list may hold many questions in one turn. Your own questions stay one per
 turn, in plain text. Never use `state ask` for them: an open question in your
@@ -159,20 +160,19 @@ You have news for the agent that owns a question or a PR. Run
 |---|---|
 | its run finished, its session live or not | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
 | live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
-| live, exit 0 | send one message to its `address` |
+| live, exit 0 | `chief tell <run> --item <handle> "<text>"`, no `--item` when no item asked for it. Send the text it prints to the address it prints |
 | dead, or its run closed by chief and the user wants the work | `chief start revive <run>`, `alive` on the session it prints, then the same message. An answer stored before the revive needs none. One stored after it does |
 
 - Exit 1 once is not dead: a session just launched or handing over looks the
   same. Run `chief open`, then `alive` again, on the session the run's `agent`
   row names now, if it has one. Dead is exit 1 twice. Exit 2 is "cannot tell",
   never dead: run it once more, then show the user.
-- Load SendMessage with ToolSearch. `to` is the whole `address`, `uds:...`. No
-  address: show the user. A stale socket: run `alive` again for the new one.
+- Load SendMessage with ToolSearch. `to` is the whole address, `uds:...`. No
+  address: show the user. A stale socket: run the command again for the new one.
 - `success` means queued, not read. Never send the same text twice. The message
   may be held by a dialog in the agent's session: tell the user to look there.
-- An `unmoved` row: the answer is stored, and its agent logged no work since. No
-  note says it was told: tell it now. Else leave it: an agent that edits code
-  logs nothing.
+- An `unmoved` row of `chief open`: the answer is stored, and its agent logged no
+  work since. Leave it: the watch prints it when it is time to tell the agent.
 
 The message, but for an answer (`answers.md` holds those texts):
 `<the fact, with its link>. <The act>. Then state next.`
