@@ -6,6 +6,7 @@ module State.Show (
     parsePositive,
     firstLine,
     onOneLine,
+    breaksLine,
     timeText,
     parseTimeText,
     jsonText,
@@ -51,9 +52,11 @@ which some renderers still break on.
 -}
 onOneLine :: Text -> Text
 onOneLine =
-    Text.unwords
-        . Text.words
-        . Text.map (\c -> if c `elem` ['\x85', '\x2028', '\x2029'] then ' ' else c)
+    Text.unwords . Text.words . Text.map (\c -> if breaksLine c then ' ' else c)
+
+-- | Unicode's mandatory line breaks (UAX #14 classes BK, CR, LF and NL).
+breaksLine :: Char -> Bool
+breaksLine = (`elem` ['\n', '\v', '\f', '\r', '\x85', '\x2028', '\x2029'])
 
 {- | A time in the store's RFC 3339 s5.6 profile: UTC, uppercase @T@ and
 @Z@, exactly 3 fraction digits, so 24 characters and text order is time

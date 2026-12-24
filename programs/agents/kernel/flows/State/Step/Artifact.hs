@@ -36,7 +36,6 @@ module State.Step.Artifact (
     parseNonBlank,
     knownNonBlank,
     nonBlankText,
-    breaksLine,
     Shape (..),
     ReviewTarget (..),
     RunFlow (..),
@@ -167,7 +166,7 @@ import State.Requirement.Id (
     parseRequirementId,
     requirementIdText,
  )
-import State.Show (parsePositive, tshow)
+import State.Show (breaksLine, parsePositive, tshow)
 import System.FilePath (isAbsolute)
 
 -- | The draft PR, synced from GitHub.
@@ -407,10 +406,6 @@ knownNonBlank raw =
 
 nonBlankText :: NonBlank -> Text
 nonBlankText (NonBlank text) = text
-
--- | Unicode's mandatory line breaks (UAX #14 classes BK, CR, LF and NL).
-breaksLine :: Char -> Bool
-breaksLine = (`elem` ['\n', '\v', '\f', '\r', '\x85', '\x2028', '\x2029'])
 
 -- | A GitHub repository as @gh@ names it, @OWNER/REPO@.
 data Repo = Repo {owner :: Text, name :: Text}

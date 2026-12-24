@@ -217,13 +217,12 @@ import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (jsonText, timeText, tshow)
+import State.Show (breaksLine, jsonText, timeText, tshow)
 import State.Step.Artifact (
     Base (..),
     DraftPr (..),
     EpicName,
     baseText,
-    breaksLine,
     epicNameText,
     nonBlankText,
     shaText,

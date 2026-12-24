@@ -225,7 +225,6 @@ import State.Run.Id (
     EventRef (..),
     Key (..),
     ShardId,
-    breaksLine,
     newShardId,
     newSliceId,
     parseEventId,
@@ -249,6 +248,7 @@ import State.Run.SelfResume (
 import State.Run.Stopgap (StopgapAt (..), StopgapKey, parseStopgapKey)
 import State.Run.Tier qualified as RunTier
 import State.Run.Trigger (Trigger (..))
+import State.Show (breaksLine)
 import State.Step.Artifact (
     ShellPath,
     knownNonBlank,
