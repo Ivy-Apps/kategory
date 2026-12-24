@@ -175,8 +175,12 @@ agentOf members unreadRoots asking live =
     Agent
         { run = runLedBy members unreadRoots live.id
         , activity = case live.activity of
-            Asking _ | live.id `elem` asking -> Resting
-            other -> other
+            Asking line
+                | live.id `elem` asking -> Resting
+                | otherwise -> Asking line
+            Resting -> Resting
+            AtDialog kind -> AtDialog kind
+            Working kind -> Working kind
         , session = live.id
         , title = live.title
         }
@@ -192,10 +196,11 @@ runLedBy members unreadRoots session =
             | fmap (.session) (leadOf root.logged) == Just session ->
                 let step = stepOf root.state
                  in Just (InRun (rootOf root) step, goesOn step)
+            | otherwise -> Nothing
         Unread run
             | any (\unread -> unread.run == run && ledNow unread == Just session) unreadRoots ->
                 Just (UnreadableRun run, False)
-        _ -> Nothing
+            | otherwise -> Nothing
     goesOn = \case
         AtStep _ -> True
         Ended _ -> False
