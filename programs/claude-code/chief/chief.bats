@@ -82,11 +82,17 @@ plan() {
 
 revive='.case = {kind: "revive", run: "abc123"}'
 
-# The assembled script, its settings as default.nix's toShellVars writes them.
 chief() {
+  assemble
+  timeout 30 bash -euo pipefail "$WORK/chief" "$@"
+}
+
+# $WORK/chief, its settings as default.nix's toShellVars writes them.
+assemble() {
   {
     echo "sessions_program=/store/claude-sessions"
     echo "claude=(claude --flavor-flag) end_seconds=1 lock_seconds=${lock_seconds:-5} confirm_seconds=${confirm_seconds:-20}"
+    echo "watch_seconds=${watch_seconds:-20}"
     echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
     echo "source '$BATS_TEST_DIRNAME/archive.sh'"
@@ -94,7 +100,6 @@ chief() {
     echo "source '$BATS_TEST_DIRNAME/chief.sh'"
     echo 'main "$@"'
   } >"$WORK/chief"
-  timeout 30 bash -euo pipefail "$WORK/chief" "$@"
 }
 
 # refused <words>: exit 2 with the words and a fix, and nothing recorded or started.
@@ -252,10 +257,11 @@ END
   [[ "$stderr" == *"its tmux session chief-11111111 still runs"*"tmux -L chief-11111111 attach"* ]] || fail "$stderr"
 }
 
-# A process waits for the lock, as the kernel lists it. In a pid namespace it
-# lists none whose holder has exited, so the test's holder is a live flock.
+# lock_awaited <name>: a process waits for that lock, as the kernel lists it. In
+# a pid namespace it lists none whose holder has exited, so the test's holder is
+# a live flock.
 lock_awaited() {
-  grep -q -- "-> FLOCK .*:$(stat -c %i "$XDG_STATE_HOME/chief/start.lock") " /proc/locks
+  grep -q -- "-> FLOCK .*:$(stat -c %i "$XDG_STATE_HOME/chief/$1") " /proc/locks
 }
 
 @test "a start waits for the one before it, then starts" {
@@ -266,7 +272,7 @@ lock_awaited() {
 
   lock_seconds=30 in_background chief start new
   local starting=$!
-  wait_until lock_awaited
+  wait_until lock_awaited start.lock
   [ ! -s "$CALLS" ] || fail_showing "$CALLS" "it did not wait"
   : >"$WORK/released"
 
@@ -385,9 +391,11 @@ END
   [ ! -e "$XDG_STATE_HOME/chief" ] || fail "the lock was taken"
 }
 
-# The kernel, printing the session program it was given and its arguments, one a line.
+# The kernel, printing the session program it was given and its arguments, one a
+# line, once it told a watch its run.
 stub_told() {
-  stub state 'printf "<%s>\n" "$CHIEF_SESSIONS" "$@"'
+  stub state '[ "$2" != check ] || { echo abc123; exit; }
+printf "<%s>\n" "$CHIEF_SESSIONS" "$@"'
 }
 
 @test "open hands the kernel each repository named" {
@@ -403,6 +411,114 @@ stub_told() {
 
   run --separate-stderr chief watch 0123456789abcdef
   [ "$output" = $'</store/claude-sessions>\n<chief>\n<watch>\n<0123456789abcdef>' ] || fail "$output $stderr"
+}
+
+# A kernel whose watch runs until it is ended, and tells so in
+# $WORK/watching/<pid>. Its caller leads the run $RUN.
+stub_watching() {
+  mkdir "$WORK/watching"
+  stub state 'case "$2" in
+  check) echo "$RUN" ;;
+  watch) : >"$WORK/watching/$$"; exec sleep 600 ;;
+esac'
+  assemble
+}
+
+# start_watch <run>: a watch by the chief of that run, its pid in $!.
+start_watch() {
+  in_background env RUN="$1" bash -euo pipefail "$WORK/chief" watch
+}
+
+@test "a new watch ends this chief's older one, and goes on" {
+  stub_watching
+  start_watch abc123
+  local older=$!
+  wait_for "$WORK/watching/$older"
+
+  start_watch abc123
+  local newer=$!
+  wait_for "$WORK/watching/$newer"
+
+  wait_until dead "$older"
+  alive "$newer" || fail "no watch is left"
+}
+
+@test "a new watch leaves another chief's running" {
+  stub_watching
+  start_watch def456
+  local others=$!
+  wait_for "$WORK/watching/$others"
+  start_watch abc123
+  local older=$!
+  wait_for "$WORK/watching/$older"
+
+  start_watch abc123
+  wait_for "$WORK/watching/$!"
+
+  wait_until dead "$older"
+  alive "$others" || fail "another chief's watch was ended"
+}
+
+@test "a new watch starts only once what the older one left behind lets go of the lock" {
+  stub_watching
+  # As a gh the kernel started: it outlives its parent, with the lock's descriptor.
+  stub state 'case "$2" in
+  check) echo "$RUN" ;;
+  watch)
+    : >"$WORK/watching/$$"
+    wait_for "$WORK/released" &
+    exec sleep 600 ;;
+esac'
+  start_watch abc123
+  local older=$!
+  wait_for "$WORK/watching/$older"
+
+  start_watch abc123
+  local newer=$!
+  wait_until dead "$older"
+  [ ! -e "$WORK/watching/$newer" ] || fail "it started beside the older one's child"
+  : >"$WORK/released"
+
+  wait_for "$WORK/watching/$newer"
+}
+
+@test "a watch that cannot prove whose lock it waits for signals nobody, and is refused" {
+  stub_watching
+  in_background sleep 600
+  local bystander=$!
+  mkdir -p "$XDG_STATE_HOME/chief"
+  # A pid used again: the process of that number started at another time.
+  echo "$bystander 1" >"$XDG_STATE_HOME/chief/watch-abc123"
+  exec 8>>"$XDG_STATE_HOME/chief/watch-abc123"
+  flock 8
+
+  RUN=abc123 watch_seconds=0 run --separate-stderr chief watch 8>&-
+
+  refused "another watch of this chief still runs"
+  alive "$bystander" || fail "a process that is no watch was ended"
+}
+
+@test "a caller that is not chief gets no watch, the kernel's reason and exit, and the end chief knows" {
+  stub state '[ "$2" = check ] || { echo watched; exit; }; echo why >&2; exit "$CHECK_EXIT"'
+
+  CHECK_EXIT=2 run --separate-stderr chief watch
+  [ "$status $output $stderr" = "2 watch: not chief why" ] || fail "$status $output $stderr"
+
+  CHECK_EXIT=1 run --separate-stderr chief watch
+  [ "$status $output $stderr" = "1 watch: error why" ] || fail "$status $output $stderr"
+}
+
+@test "watch --help prints the kernel's, and leaves the running watch alone" {
+  stub_watching
+  start_watch abc123
+  local running=$!
+  wait_for "$WORK/watching/$running"
+  stub_told
+
+  run --separate-stderr chief watch --help
+
+  [ "$output" = $'</store/claude-sessions>\n<chief>\n<watch>\n<--help>' ] || fail "$output $stderr"
+  alive "$running" || fail "the running watch was ended"
 }
 
 @test "merge hands the kernel each argument as it was given" {
@@ -426,7 +542,8 @@ stub_told() {
 }
 
 @test "the kernel's stdout, stderr and exit code are chief's" {
-  stub state 'echo said; echo why >&2; exit 7'
+  stub state '[ "$2" != check ] || { echo abc123; exit; }
+echo said; echo why >&2; exit 7'
   local verb
   for verb in open watch merge; do
     run --separate-stderr chief "$verb"

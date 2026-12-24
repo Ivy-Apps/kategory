@@ -29,7 +29,8 @@
 # wait, the agents that run and the PRs not merged. Exit 1: an error row says
 # what could not be read.
 # chief watch [<digest>]: waits for a new line of what waits on the user or on
-# chief, one that digest does not hold, and prints the new ones and a digest.
+# chief, one that digest does not hold, and prints the new ones and a digest. It
+# ends the older watch of this chief's run, so one runs at a time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
 #
@@ -57,7 +58,7 @@ main() {
       admin "$@"
       ;;
     open) in_kernel "$@" ;;
-    watch) in_kernel "$@" ;;
+    watch) watch "$@" ;;
     merge) in_kernel "$@" ;;
     sessions)
       shift
@@ -87,6 +88,71 @@ usage() {
 # answers for a session. Always this one, whatever the caller's environment says.
 in_kernel() {
   CHIEF_SESSIONS=$sessions_program exec state chief "$@"
+}
+
+# watch <args>, the verb among them: the kernel's watch, once it is the only one
+# of this chief.
+watch() {
+  local run
+  case " $* " in
+    *" --help "* | *" -h "*) in_kernel "$@" ;;
+    *) ;;
+  esac
+  run=$(state chief check) || no_watch "$?"
+  take_watch "$run"
+  in_kernel "$@"
+}
+
+# no_watch <exit of the check>: ends as the kernel's own watch does, whose last
+# line tells chief what to do. The check said why on stderr.
+no_watch() {
+  case "$1" in
+    2) echo "watch: not chief" ;;
+    *) echo "watch: error" ;;
+  esac
+  exit "$1"
+}
+
+# take_watch <run>: holds fd 8 on the watch lock of that run, for as long as this
+# process lives, `state` after its exec included. The file names its holder, which
+# is ended first. A holder is signalled only while the lock is taken and its pid
+# still has the start time written there: a pid used again is another process.
+# The file is never deleted, as a second one would be a second lock.
+take_watch() {
+  local dir file line holder
+  dir=$(state_dir)
+  file="$dir/watch-$1"
+  # Appending: opening it must not empty the holder's line.
+  exec 8>>"$file"
+  if ! flock -n 8; then
+    IFS= read -r line <"$file" || line=
+    # shellcheck disable=SC2310 # no start time means the process is gone
+    if holder=$(process_line "${line%% *}") && [ "$holder" = "$line" ]; then
+      kill -TERM "${line%% *}" 2>/dev/null || true
+    fi
+    flock -w "$watch_seconds" 8 ||
+      refuse "another watch of this chief still runs after $watch_seconds s" \
+        "stop its background task, then run this one again"
+  fi
+  process_line "$$" >"$file"
+}
+
+# process_line <pid>: "<pid> <start time>", which no other process ever has; 1
+# when it is gone. An exec keeps both.
+process_line() {
+  local os stat started
+  local -a fields
+  os=$(uname -s)
+  if [ "$os" = Darwin ]; then
+    started=$(LC_ALL=C TZ=UTC /bin/ps -o lstart= -p "$1") || return 1
+  else
+    stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    # Field 22, starttime, counted from field 3, the first after the name, which
+    # may hold spaces and parentheses: proc_pid_stat(5).
+    read -r -a fields <<<"${stat##*) }"
+    started=${fields[19]}
+  fi
+  printf '%s %s\n' "$1" "$started"
 }
 
 # sessions <args>: read only, so it takes no lock. A caller that is not chief gets
@@ -171,11 +237,18 @@ close_issue() {
 # would keep the lock, so each one that may is started with 9>&-. Not {fd}: a
 # redirection of a named one outlives its command and would drop the lock here.
 take_lock() {
-  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
-  mkdir -p "$dir"
+  local dir
+  dir=$(state_dir)
   exec 9>"$dir/start.lock"
   flock -w "$lock_seconds" 9 ||
     refuse "another chief command still runs after $lock_seconds s" "run this one again once it is done"
+}
+
+# state_dir: the folder of chief's locks, made when there is none.
+state_dir() {
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
+  mkdir -p "$dir"
+  printf '%s\n' "$dir"
 }
 
 # check_planned <json>: the kernel's start, every field this script reads. The
