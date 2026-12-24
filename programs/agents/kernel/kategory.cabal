@@ -697,9 +697,11 @@ library effects-testlib
     , kategory:effects
     , kategory:flows
     , kategory:testlib
+    , process
     , temporary
     , text
     , time
+    , unix
 
 library log-testlib
   import:             shared-properties

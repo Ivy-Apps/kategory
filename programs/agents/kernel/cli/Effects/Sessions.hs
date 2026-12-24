@@ -23,8 +23,9 @@ module Effects.Sessions (
 import Control.Exception (IOException, try)
 import Data.Aeson (Value, eitherDecodeStrictText, withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
-import Data.Bifunctor (bimap, first)
-import Data.List (find)
+import Data.Bifunctor (first)
+import Data.Foldable (find, toList)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -120,26 +121,29 @@ answerTo args =
 -- | What @alive@ proves of a session.
 data Processes
     = None
-    | -- | Those that run, and a doubt left of another, or no text.
-      Some Text [Process]
+    | -- | Those that run, and any doubt left of another.
+      Some (Maybe Text) (NonEmpty Process)
 
 data Process = Process {kind :: Text, address :: Maybe Address}
 
 processesOf :: (ExitCode, String, String) -> Either Text Processes
 processesOf = \case
-    (ExitSuccess, out, doubt) ->
-        bimap
-            Text.pack
-            (Some (firstLine doubt))
-            (traverse processOf (Text.lines (Text.pack out)))
+    (ExitSuccess, out, err) ->
+        first Text.pack (traverse processOf (Text.lines (Text.pack out)))
+            >>= maybe (Left "the session program named no process") (Right . Some (doubtIn err))
+                . nonEmpty
     (ExitFailure 1, _, _) -> Right None
     (ExitFailure code, _, err) -> Left (failure code err)
+  where
+    doubtIn err = case firstLine err of
+        "" -> Nothing
+        why -> Just why
 
 told :: Either Text Processes -> SessionState
 told = \case
     Left why -> CannotTell why
     Right None -> Dead
-    Right (Some doubt processes) -> ofKinds doubt (map (.kind) processes)
+    Right (Some doubt processes) -> ofKinds doubt (fmap (.kind) processes)
 
 reached :: Either Text Processes -> Reach
 reached = \case
@@ -149,7 +153,7 @@ reached = \case
         maybe
             (Unreached "the session program named no address of it")
             ReachedAt
-            (listToMaybe (mapMaybe (.address) processes))
+            (listToMaybe (mapMaybe (.address) (toList processes)))
 
 failure :: Int -> String -> Text
 failure code err = "exit " <> tshow code <> ": " <> firstLine err
@@ -157,14 +161,11 @@ failure code err = "exit " <> tshow code <> ": " <> firstLine err
 {- | A session resumed twice has two processes: it is idle only when both are,
 and no doubt is left of another.
 -}
-ofKinds :: Text -> [Text] -> SessionState
-ofKinds doubt = \case
-    [] -> CannotTell "the session program named no process"
-    kinds -> case find (/= "idle") kinds of
-        Just kind -> AtWork kind
-        Nothing
-            | Text.null doubt -> Idle
-            | otherwise -> CannotTell doubt
+ofKinds :: Maybe Text -> NonEmpty Text -> SessionState
+ofKinds doubt kinds = case (find (/= "idle") kinds, doubt) of
+    (Just kind, _) -> AtWork kind
+    (Nothing, Just why) -> CannotTell why
+    (Nothing, Nothing) -> Idle
 
 processOf :: Text -> Either String Process
 processOf line = eitherDecodeStrictText line >>= parseEither process

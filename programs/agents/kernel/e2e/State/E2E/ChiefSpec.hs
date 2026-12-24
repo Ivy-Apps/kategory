@@ -33,6 +33,7 @@ import State.Step.Artifact (Sha (..))
 import State.Step.Artifact qualified as Artifact
 import System.FilePath ((</>))
 import System.Posix.Files (fileMode, getFileStatus, intersectFileModes)
+import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -116,10 +117,13 @@ handedOverBy session bin hookBin repo = do
     pure ()
 
 {- | What each item is that a watch prints. One GitHub tells of takes a minute of
-real time: the watch prints it once a second read tells it too.
+real time: the watch prints it once a second read tells it too. A watch has no
+end of its own, so one that prints nothing in three minutes fails.
 -}
 watched :: FilePath -> Repo -> IO [Text]
-watched bin repo = headings <$> (succeeded =<< state bin repo ["chief", "watch"])
+watched bin repo =
+    timeout (180 * 1000000) (state bin repo ["chief", "watch"])
+        >>= maybe (fail "chief watch printed no item in 180 s") (fmap headings . succeeded)
 
 {- | The repo as chief's session @s1@ sees it: every session is idle, only
 @s1@ and @s2@ run, and @gh@ shows no repository @o/gone@. It

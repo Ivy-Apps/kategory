@@ -103,13 +103,10 @@ in_kernel() {
 # of this chief.
 watch() {
   local run
-  case " $* " in
-    *" --help "* | *" -h "*) in_kernel "$@" ;;
-    *) ;;
-  esac
-  # Before the older watch is ended: a refusal must leave chief with one.
+  # Its help, or a refusal: the kernel says it and watches nothing, so the older
+  # watch must stay.
   if [ "$#" -gt 1 ]; then
-    refuse "chief watch takes no digest any more" "chief watch"
+    in_kernel "$@"
   fi
   run=$(state chief check) || no_watch "$?"
   take_watch "$run"
@@ -127,8 +124,8 @@ no_watch() {
 }
 
 # take_watch <run>: holds fd 8 on the watch lock of that run, for as long as this
-# process lives, `state` after its exec included. The file names its holder, which
-# is ended first. A holder is signalled only while the lock is taken and its pid
+# process lives, `state` after its exec included, but not the children of `state`.
+# The file names its holder, which is ended first. A holder is signalled only while the lock is taken and its pid
 # still has the start time written there: a pid used again is another process.
 # The file is never deleted, as a second one would be a second lock.
 take_watch() {

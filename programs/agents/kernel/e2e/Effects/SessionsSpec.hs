@@ -112,6 +112,11 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
         program <- stub dir (process "idle" <> addressed "a" <> addressed "b")
         askReach [("CHIEF_SESSIONS", program)] `shouldReturn` ReachedAt (Address "a")
 
+    it "tells no address for want of a process when none is named" $ \dir -> do
+        program <- stub dir "exit 0\n"
+        askReach [("CHIEF_SESSIONS", program)]
+            `shouldReturn` Unreached "the session program named no process"
+
     it "reads every live session the harness's program gives" $ \dir -> do
         answers <-
             either fail pure

@@ -458,9 +458,9 @@ start_watch() {
   alive "$others" || fail "another chief's watch was ended"
 }
 
-@test "a new watch starts only once what the older one left behind lets go of the lock" {
+@test "a watch is refused while what an ended one left behind holds the lock, and starts after" {
   stub_watching
-  # As a gh the kernel started: it outlives its parent, with the lock's descriptor.
+  # A child that outlives its parent, with the lock's descriptor.
   stub state 'case "$2" in
   check) echo "$RUN" ;;
   watch)
@@ -472,13 +472,16 @@ esac'
   local older=$!
   wait_for "$WORK/watching/$older"
 
-  start_watch abc123
-  local newer=$!
+  kill -TERM "$older"
   wait_until dead "$older"
-  [ ! -e "$WORK/watching/$newer" ] || fail "it started beside the older one's child"
-  : >"$WORK/released"
 
-  wait_for "$WORK/watching/$newer"
+  RUN=abc123 watch_seconds=0 run --separate-stderr chief watch
+  refused "another watch of this chief still runs"
+
+  : >"$WORK/released"
+  assemble
+  start_watch abc123
+  wait_for "$WORK/watching/$!"
 }
 
 @test "a watch that cannot prove whose lock it waits for signals nobody, and is refused" {
@@ -507,30 +510,23 @@ esac'
   [ "$status $output $stderr" = "1 watch: error why" ] || fail "$status $output $stderr"
 }
 
-@test "a watch with an old digest is refused, and leaves the running watch alone" {
-  stub_watching
-  start_watch abc123
-  local running=$!
-  wait_for "$WORK/watching/$running"
-
-  RUN=abc123 run --separate-stderr chief watch 0123456789abcdef
-
-  refused "chief watch takes no digest any more"
-  [[ "$stderr" == *"fix: chief watch"* ]] || fail "$stderr"
-  alive "$running" || fail "the running watch was ended"
-}
-
-@test "watch --help prints the kernel's, and leaves the running watch alone" {
+@test "watch with an argument is the kernel's to answer, and leaves the running watch alone" {
   stub_watching
   start_watch abc123
   local running=$!
   wait_for "$WORK/watching/$running"
   stub_told
 
-  run --separate-stderr chief watch --help
+  local argument
+  for argument in --help 0123456789abcdef; do
+    run --separate-stderr chief watch "$argument"
 
-  [ "$output" = $'</store/claude-sessions>\n<chief>\n<watch>\n<--help>' ] || fail "$output $stderr"
-  alive "$running" || fail "the running watch was ended"
+    [ "$output" = "</store/claude-sessions>
+<chief>
+<watch>
+<$argument>" ] || fail "$argument: $output $stderr"
+    alive "$running" || fail "$argument: the running watch was ended"
+  done
 }
 
 @test "merge hands the kernel each argument as it was given" {

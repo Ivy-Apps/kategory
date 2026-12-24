@@ -77,7 +77,12 @@ import Effects.Console qualified as Console
 import Effects.Ctx (Ctx, runCtxIO)
 import Effects.Ctx qualified as Ctx
 import Effects.Environment (Environment, lookupEnv, runEnvironmentIO)
-import Effects.FileSystem (RoFileSystem, WrFileSystem, runFileSystemIO)
+import Effects.FileSystem (
+    RoFileSystem,
+    WrFileSystem,
+    keepDescriptors,
+    runFileSystemIO,
+ )
 import Effects.FileSystem qualified as FileSystem
 import Effects.Gh (Gh, runGhIO)
 import Effects.Gh qualified as Gh
@@ -680,6 +685,7 @@ a child's arguments the file system's; stdin is read as bytes.
 runArgvIO :: (forall es. (Shell es) => [Text] -> Eff es ExitCode) -> IO ()
 runArgvIO program = do
     useUtf8
+    keepDescriptors
     argv <- argvText <$> Posix.getArgs
     exitWith =<< case argv of
         Left failure -> TextIO.hPutStr stderr (failureText "argv" failure) $> exitOf failure.exit
