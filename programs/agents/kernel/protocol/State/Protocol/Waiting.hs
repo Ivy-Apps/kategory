@@ -1,6 +1,6 @@
 {- | What a user's root runs wait on or claim, one typed row each: the
-questions for the user, the PRs handed over, the runs over and not yet
-archived. Read from the logs alone, so a row is a claim, never GitHub's word.
+questions for the user, the answers chief relayed that no agent took up, the
+PRs handed over, the runs over and not yet archived. Read from the logs alone, so a row is a claim, never GitHub's word.
 
 Only a user's own root runs count: another run's question goes to whoever
 started it, never to the user.
@@ -11,12 +11,24 @@ module State.Protocol.Waiting (
     parseCode,
     codeText,
 
+    -- * Answers as typed
+    Typed (..),
+    TypedAnswer (..),
+    SplitFault (..),
+    splitAnswers,
+
     -- * Open questions
     OpenQuestion (..),
     Due (..),
     openQuestions,
     questionCode,
     named,
+
+    -- * Answers through chief
+    Relayed (..),
+    RelayedBy (..),
+    Askable (..),
+    askable,
 
     -- * The report
     Root (..),
@@ -30,11 +42,14 @@ module State.Protocol.Waiting (
     overRowsKept,
 ) where
 
-import Data.Char (isAsciiLower, isAsciiUpper, toUpper)
+import Control.Applicative ((<|>))
+import Data.Char (isAsciiLower, isAsciiUpper, isSpace, toUpper)
 import Data.Foldable (toList)
 import Data.List (genericLength, nub, partition, sortOn)
 import Data.List.NonEmpty (NonEmpty)
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -55,11 +70,20 @@ import State.Protocol.Lineage (
     everyRun,
     heldAcross,
     lastMoved,
+    movedSince,
     unread,
  )
-import State.Run.Ask (Above (TheUser), QId (..), Question (..), deliver)
+import State.Protocol.RelayedAnswer (Decided (..), decided)
+import State.Run.Ask (
+    Above (TheUser),
+    QId (..),
+    Question (..),
+    deliver,
+    parseQId,
+ )
 import State.Run.Event (
     Asking (..),
+    Decider (..),
     Envelope (..),
     Event (Asked, SessionStarted),
     Session (..),
@@ -101,6 +125,41 @@ codeText code = Text.cons code.letter (tshow code.number)
 
 asciiLetter :: Char -> Bool
 asciiLetter c = isAsciiLower c || isAsciiUpper c
+
+-- | A question as typed: its short code, or its id in full.
+data Typed = TypedCode Code | TypedQId QId
+    deriving stock (Eq, Show)
+
+-- | An answer as typed: the question it is to, and its words, never blank.
+data TypedAnswer = TypedAnswer {to :: Typed, words :: Text}
+    deriving stock (Eq, Show)
+
+-- | Why a text is no list of answers.
+data SplitFault
+    = -- | It starts with this word, which names no question.
+      NoQuestion Text
+    | NoAnswer Typed
+    deriving stock (Eq, Show)
+
+{- | The answers of @K52 A, N7 3@. Only a comma before a code or a full id
+starts the next one, so an answer may hold commas. A code anywhere else stays
+in the answer: whoever knows the questions judges it.
+-}
+splitAnswers :: Text -> Either SplitFault (NonEmpty TypedAnswer)
+splitAnswers raw =
+    maybe (Left (NoQuestion raw)) (traverse answerOf) (NonEmpty.nonEmpty answers)
+  where
+    answers =
+        NonEmpty.groupBy (\_ piece -> isNothing (named' piece)) (Text.splitOn "," raw)
+    named' = typed . fst . firstWord
+    answerOf pieces = case (typed word, Text.strip rest) of
+        (Nothing, _) -> Left (NoQuestion word)
+        (Just to, "") -> Left (NoAnswer to)
+        (Just to, answer) -> Right (TypedAnswer to answer)
+      where
+        (word, rest) = firstWord (Text.intercalate "," (toList pieces))
+    firstWord = Text.break isSpace . Text.stripStart
+    typed word = TypedCode <$> parseCode word <|> TypedQId <$> parseQId word
 
 {- | A question the user is to answer. Its 'QId' may name a child run, whose
 question the root forwarded: the answer goes to the root.
@@ -147,18 +206,82 @@ dueOf = \case
     ForAnswer -> Just DueNow
     ForLater _ -> Just DueLater
 
-{- | The question's code: @X@ with no repo known, or no letter in its name. The
-number is never 0, which is the seq of its run's start.
+{- | An answer that came through chief, the newest decision on its question. As
+with an 'OpenQuestion', the question may be a child run's.
 -}
-questionCode :: OpenQuestion -> Code
-questionCode open = Code (maybe 'X' toUpper initial) number
+data Relayed = Relayed
+    { root :: Root
+    , lead :: Maybe Lead
+    , question :: Question
+    , by :: RelayedBy
+    , line :: Natural
+    -- ^ The seq of the decision in the root's log.
+    , decidedAt :: UTCTime
+    }
+    deriving stock (Eq, Show)
+
+-- | Whose decision chief relayed: the user's words, or its own with a proof.
+data RelayedBy = ByTheUser | ByChief
+    deriving stock (Bounded, Enum, Eq, Show)
+
+relayedBy :: Decider -> Maybe RelayedBy
+relayedBy = \case
+    InAgentSession -> Nothing
+    UserSaid _ -> Just ByTheUser
+    ByProof _ -> Just ByChief
+
+{- | The relayed answers this run holds, oldest first: none once it is over, as
+its agent goes on no more. A question open again is an 'OpenQuestion' alone.
+-}
+relayedAnswers :: Lineage -> [Relayed]
+relayedAnswers lineage
+    | usersOwn lineage && not (Fold.over lineage.state) =
+        [ Relayed (rootOf lineage) (leadOf lineage.logged) question by newest.line at
+        | newest <- sortOn (.line) (Map.elems newestOf)
+        , Just by <- [relayedBy newest.decider]
+        , isNothing (pendingAt lineage.state newest.qid)
+        , Just question <- [Map.lookup newest.qid questions]
+        , Just at <- [Map.lookup newest.line times]
+        ]
+    | otherwise = []
   where
-    initial = Text.find asciiLetter . (.name) =<< open.root.repo
-    QId _ number = open.question.qid
+    newestOf = Map.fromList [(one.qid, one) | one <- decided lineage.logged]
+    questions =
+        Map.fromList
+            [ (asking.question.qid, asking.question)
+            | line <- keptLines lineage.logged
+            , Asked asking _ <- [line.event]
+            ]
+    times = Map.fromList [(line.seq, line.ts) | line <- toList lineage.logged]
+
+-- | The relayed answers whose agent did nothing in the run since.
+unmoved :: Lineage -> [Relayed]
+unmoved lineage =
+    [one | one <- relayedAnswers lineage, not (movedSince one.line lineage.logged)]
+
+-- | A question an answer through chief may name, and the root run it goes to.
+data Askable = Askable {root :: Root, question :: Question}
+    deriving stock (Eq, Show)
+
+{- | The questions open, then those answered through chief, moved on or not: so
+the user corrects an answer with the code chief showed.
+-}
+askable :: Lineage -> [Askable]
+askable lineage =
+    [Askable open.root open.question | open <- openQuestions lineage]
+        <> [Askable one.root one.question | one <- relayedAnswers lineage]
+
+{- | The code of a question in this root run: @X@ with no repo known, or no
+letter in its name. The number is never 0, which is the seq of its run's start.
+-}
+questionCode :: Root -> QId -> Code
+questionCode root (QId _ number) = Code (maybe 'X' toUpper initial) number
+  where
+    initial = Text.find asciiLetter . (.name) =<< root.repo
 
 -- | The questions this code names: none, the one, or all that share it.
 named :: Code -> [OpenQuestion] -> [OpenQuestion]
-named code = filter ((== code) . questionCode)
+named code = filter (\open -> questionCode open.root open.question.qid == code)
 
 -- | What every row says of its root run.
 data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}
@@ -177,6 +300,8 @@ data Ending = EndFinished | EndStopped
 
 data Row
     = QuestionRow OpenQuestion
+    | -- | An answer chief relayed, whose agent logged no act of its own since.
+      UnmovedRow Relayed
     | -- | A PR handed over ready, for the root 'heldAcross' gives it to.
       PrRow Root Life Url
     | -- | A run over whose session is still open, to archive, and when it got over.
@@ -185,11 +310,13 @@ data Row
 
 data Report = Report
     { rows :: [Row]
-    -- ^ The questions oldest first, then the PRs by address, then the runs over.
+    {- ^ The questions oldest first, then the unmoved answers oldest first, then
+    the PRs by address, then the runs over.
+    -}
     , silent :: Natural
-    {- ^ Active roots with no question for the user, whose whole tree logged
-    nothing for longer than 'stallAfter'. None with a child at work that this
-    kernel cannot read: that one may have logged since.
+    {- ^ Active roots with no question for the user and no unmoved answer, whose
+    whole tree logged nothing for longer than 'stallAfter'. None with a child at
+    work that this kernel cannot read: that one may have logged since.
     -}
     , older :: Natural
     -- ^ The runs whose rows 'recent' left out.
@@ -207,6 +334,7 @@ report now members =
     Report
         { rows =
             map QuestionRow (sortOn (.askedAt) (concatMap openQuestions roots))
+                <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
                 <> prRows roots
                 <> mapMaybe (overRow (sessionsKept lineages)) roots
         , silent = genericLength (filter (isSilent now) roots)
@@ -239,6 +367,7 @@ overRowsKept = 14 * nominalDay
 overSince :: Row -> Maybe (RunId, UTCTime)
 overSince = \case
     QuestionRow _ -> Nothing
+    UnmovedRow _ -> Nothing
     PrRow _ Live _ -> Nothing
     PrRow root (Over _ since) _ -> Just (root.run, since)
     OverRow root _ _ since -> Just (root.run, since)
@@ -277,6 +406,7 @@ isSilent :: UTCTime -> Lineage -> Bool
 isSilent now lineage =
     not (Fold.over lineage.state)
         && null (openQuestions lineage)
+        && null (unmoved lineage)
         && null unreadAtWork
         && diffUTCTime now (treeActivity lineage) > stallAfter
   where

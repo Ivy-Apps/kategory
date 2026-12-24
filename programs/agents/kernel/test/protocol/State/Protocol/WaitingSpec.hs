@@ -2,6 +2,7 @@
 module State.Protocol.WaitingSpec (spec) where
 
 import Data.Char (isAscii)
+import Data.Foldable (toList)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -31,15 +32,29 @@ import State.Protocol.LineageGen (
  )
 import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.Waiting
-import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
+import State.Review.Verification (Quote (..))
+import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..), qidText)
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
     Start (..),
     TaskState (Merged),
  )
-import State.Run.EventGen (absolutePath, lineOf, oneLine, run, runId, start)
-import State.Run.RunGen (childLead, refTo)
+import State.Run.EventGen (
+    absolutePath,
+    inSession,
+    lineOf,
+    oneLine,
+    run,
+    runId,
+    start,
+    titled,
+    verbatim,
+ )
+import State.Run.Observation (Observation (WakeArmed), Quiet (..))
+import State.Run.RunGen (childLead, leadSpawn, refTo)
+import State.Run.Trigger (StartSource (Resumed), Trigger (..))
 import State.Show (tshow)
+import State.Step.Ship (Outcome (GapsDone))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -48,7 +63,7 @@ spec = describe "State.Protocol.Waiting" $ do
     describe "a code" $ do
         it "takes the first letter of the repo's name, X when there is none" $
             map
-                (codeText . questionCode . asked (QId run 52))
+                (codeText . codeOf . asked (QId run 52))
                 [ Just (Repo "acme" "kategory")
                 , Just (Repo "acme" "10-ivy")
                 , Just (Repo "acme" "42")
@@ -57,7 +72,7 @@ spec = describe "State.Protocol.Waiting" $ do
                 `shouldBe` ["K52", "I52", "X52", "X52"]
 
         it "parses back from its text, in any case" . hedgehog $ do
-            code <- questionCode . snd <$> forAll genQuestion
+            code <- codeOf . snd <$> forAll genQuestion
             map (parseCode . ($ codeText code)) [id, Text.toLower]
                 === [Just code, Just code]
 
@@ -79,7 +94,7 @@ spec = describe "State.Protocol.Waiting" $ do
                     ]
             cover 10 "shared" (length sharing > 1)
             cover 10 "alone" (length sharing == 1)
-            named (questionCode picked) (map snd drawn) === sharing
+            named (codeOf picked) (map snd drawn) === sharing
 
     describe "openQuestions" $ do
         it "names the root run, its session and transcript, and when it was asked" $
@@ -306,6 +321,135 @@ spec = describe "State.Protocol.Waiting" $ do
                 [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
                 `shouldBe` Report [] 0 0 0
 
+    describe "an answer through chief" $ do
+        it "is a row of the root run, by who decided it, a child's question too" $
+            map
+                (rowsOf . pure)
+                [ answered (QId run 2) byUser
+                , answered (QId run 2) byChief
+                , answered (QId (runId "c1") 9) byUser
+                , answered (QId run 2) InAgentSession
+                ]
+                `shouldBe` [ [UnmovedRow (relayed (QId run 2) ByTheUser 4)]
+                           , [UnmovedRow (relayed (QId run 2) ByChief 4)]
+                           , [UnmovedRow (relayed (QId (runId "c1") 9) ByTheUser 4)]
+                           , []
+                           ]
+
+        it "is one row per question, by its newest decision" $
+            rowsOf
+                [ led
+                    "r1"
+                    inRepo
+                    ( forTheUser 2 "Which?"
+                        <> [ answerOf (QId run 2) byChief
+                           , Voided 4 "the user answered it"
+                           , answerOf (QId run 2) byUser
+                           , Instructed
+                                ( Instruction
+                                    RuleInstruction
+                                    (verbatim "K2 B")
+                                    (Just (About (QId run 2) (Chose "B")))
+                                )
+                                Nothing
+                           ]
+                    )
+                ]
+                `shouldBe` [UnmovedRow (relayed (QId run 2) ByTheUser 7)]
+
+        it "is no row of a run over, nor of a caller's" $
+            map
+                (\root -> [row | row@(UnmovedRow _) <- rowsOf [root]])
+                [ led "r1" start (forTheUser 2 "Which?" <> [answerOf (QId run 2) byUser, stopped])
+                , led
+                    "r1"
+                    byCaller
+                    ( forwardedTo TheCaller 2 "Which?"
+                        <> [Answered (QId run 2) (Chose "A") TheCaller byUser]
+                    )
+                ]
+                `shouldBe` [[], []]
+
+        it
+            "comes back as a question alone once its answer is voided, words of the user's or not"
+            $ [ ( length [() | QuestionRow _ <- shown]
+                , length shown
+                , map (.question.qid) (askable root)
+                )
+              | words' <- [[], [about]]
+              , let root =
+                        rootOf
+                            ( led
+                                "r1"
+                                start
+                                ( forTheUser 2 "Which?"
+                                    <> [answerOf (QId run 2) byChief, Voided 4 "undone"]
+                                    <> words'
+                                )
+                            )
+              , let shown = rowsOf [Read root]
+              ]
+                `shouldBe` replicate 2 (1, 1, [QId run 2])
+
+        it "keeps its row on a line that does not show its agent at work" $
+            [ (name, stillThere (line' (answered (QId run 2) byUser)))
+            | (name, line') <- idle
+            ]
+                `shouldBe` [(name, True) | (name, _) <- idle]
+
+        it "loses its row once its agent works, a voided act too, but stays askable" $
+            [ (name, stillThere root, map (.question.qid) (askable (rootOf root)))
+            | (name, line') <- working
+            , let root = line' (answered (QId run 2) byUser)
+            ]
+                `shouldBe` [(name, False, [QId run 2]) | (name, _) <- working]
+
+        it "keeps the same rows however late it is" . hedgehog $ do
+            wait <- forAll (Gen.integral (Range.linear 0 (100 * 86400)))
+            let root = answered (QId run 2) byUser
+                shown =
+                    recent (after 4 (fromInteger wait)) (report (after 4 (fromInteger wait)) [root])
+            cover 20 "past the silent limit" (wait > 30 * 60)
+            (shown.rows, shown.silent) === (rowsOf [root], 0)
+
+        it "counts its run silent again once its agent worked and stopped logging" $
+            (report (after 5 (30 * 60 + 1)) [by' Cli note (answered (QId run 2) byUser)]).silent
+                `shouldBe` 1
+
+    describe "splitAnswers" $ do
+        it "gives each question its own answer, by a code or a full id" $
+            map
+                (fmap (map typedText . toList) . splitAnswers)
+                ["K52 A, N7 3", "k52  use A, not B,r1:7 no", "K52 A and N7 3", "K52 1,5 MB"]
+                `shouldBe` [ Right [("K52", "A"), ("N7", "3")]
+                           , Right [("K52", "use A, not B"), ("r1:7", "no")]
+                           , Right [("K52", "A and N7 3")]
+                           , Right [("K52", "1,5 MB")]
+                           ]
+
+        it "refuses a text that names no question first, and a question with no answer" $
+            map
+                (either faultText (const "split") . splitAnswers)
+                ["", "use A, N7 3", "K52", "K52 A, N7", "K52, N7 3"]
+                `shouldBe` [ "no question: "
+                           , "no question: use"
+                           , "no answer: K52"
+                           , "no answer: N7"
+                           , "no answer: K52"
+                           ]
+
+        it "splits what it joins, and loses no word" . hedgehog $ do
+            typed <-
+                forAll (Gen.nonEmpty (Range.linear 1 5) ((,) <$> genTyped <*> genWords))
+            cover 20 "a comma in an answer" (any (Text.elem ',' . snd) typed)
+            cover 20 "several answers" (length typed > 1)
+            fmap
+                (map typedText . toList)
+                ( splitAnswers
+                    (Text.intercalate ", " [to <> " " <> said | (to, said) <- toList typed])
+                )
+                === Right (toList typed)
+
     describe "recent" $ do
         it
             "leaves out the rows of a run over for more than 14 days, not at them, and counts it once"
@@ -336,6 +480,65 @@ spec = describe "State.Protocol.Waiting" $ do
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
     childIn place = engineerFrom childLead {Event.repo = Just place} "c1" []
+    answered qid decider =
+        led
+            "r1"
+            inRepo
+            [ Asked (Asking (questionOf qid "Which?") (StateName "context") Itself) mempty
+            , Forwarded qid TheUser
+            , answerOf qid decider
+            ]
+    relayed qid by n =
+        Relayed
+            (Root (runId "r1") EngineerFlow (Just repo))
+            (Just leader)
+            (questionOf qid "Which?")
+            by
+            n
+            (at n)
+    about =
+        Instructed
+            ( Instruction
+                RuleInstruction
+                (verbatim "K2 B")
+                (Just (About (QId run 2) (Chose "B")))
+            )
+            Nothing
+    stillThere root = QId run 2 `elem` [unread.question.qid | UnmovedRow unread <- rowsOf [root]]
+    hook = Hook (Digest "d")
+    outcome = stepTook GapsDone
+    span' = leadSpawn (AgentRole "fixer")
+    idle :: [(Text, Member -> Member)]
+    idle =
+        [ ("a harness start", by' Cli (LineageGen.sessionBy (ByHarness Resumed)))
+        , ("a resume", by' Cli (LineageGen.sessionBy (ByInit Nothing)))
+        , ("a restart", by' Cli Restarted)
+        , ("a move", by' Cli (WorktreeMoved (absolutePath "/w") Nothing))
+        , ("a reopen", by' Cli (Reopened "go on"))
+        , ("a void", by' Cli (Voided 1 "a typo"))
+        , ("a wake", by' Cli (Observed (WakeArmed (Quiet 1800))))
+        , ("a refusal", by' Cli (Refused (Note (RefusalCode "barred") "no" "do")))
+        ,
+            ( "an instruction"
+            , by'
+                Cli
+                (Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing)
+            )
+        , ("another relayed answer", by' Cli (answerOf (QId run 3) byChief))
+        , ("another run's gap sweep", by' Cli (GapSourced 1 minBound))
+        , ("a need closed", by' Cli (UserNeededDone 1 Nothing))
+        , ("a worker's hand-back by the hook", by' hook (saidReady one))
+        , ("an outcome by the hook", by' hook outcome)
+        ]
+    working :: [(Text, Member -> Member)]
+    working =
+        [ ("an outcome", by' Cli outcome)
+        , ("a note", by' Cli note)
+        , ("a hand-back recorded", by' Cli (saidReady one))
+        , ("an answer in its session", by' Cli (answerOf (QId run 3) InAgentSession))
+        , ("a spawn, which a hook logs", by' hook span')
+        , ("a note voided since", by' Cli (Voided 5 "a typo") . by' Cli note)
+        ]
 
 repo :: Repo
 repo = Repo "acme" "kategory"
@@ -370,6 +573,50 @@ forwardedTo above n text = [asks n text, Forwarded (QId run n) above]
 
 forTheUser :: Natural -> Text -> [Event]
 forTheUser = forwardedTo TheUser
+
+byUser, byChief :: Decider
+byUser = UserSaid (verbatim "K2 A")
+byChief = ByProof (Proof (runId "f1") (InstructedLine 3) (Quote (titled "A")) 17)
+
+answerOf :: QId -> Decider -> Event
+answerOf qid = Answered qid (Chose "A") TheUser
+
+{- | The run with one more line of its lead's session, by this writer. It only
+joins the log: most events need a state of their own to fold.
+-}
+by' :: Source -> Event -> Member -> Member
+by' source event root = Read lineage {logged = lineage.logged <> pure added}
+  where
+    lineage = rootOf root
+    line' = lineOf run (fromIntegral (length lineage.logged)) event
+    added = (inSession leadSession line') {source = source}
+
+typedText :: TypedAnswer -> (Text, Text)
+typedText answer = (toText answer.to, answer.words)
+
+toText :: Typed -> Text
+toText = \case
+    TypedCode code -> codeText code
+    TypedQId qid -> qidText qid
+
+faultText :: SplitFault -> Text
+faultText = \case
+    NoQuestion word -> "no question: " <> word
+    NoAnswer to -> "no answer: " <> toText to
+
+genTyped :: Gen Text
+genTyped = Gen.element ["K52", "N7", "X1", "r1:7", "c1:12"]
+
+-- | An answer's words, with codes and commas, but no code right after a comma.
+genWords :: Gen Text
+genWords =
+    Text.unwords
+        <$> Gen.list
+            (Range.linear 1 5)
+            (Gen.element ["A", "use", "3", "yes, but", "not N7 or"])
+
+codeOf :: OpenQuestion -> Code
+codeOf open = questionCode open.root open.question.qid
 
 numberOf :: OpenQuestion -> Natural
 numberOf open = case open.question.qid of QId _ n -> n

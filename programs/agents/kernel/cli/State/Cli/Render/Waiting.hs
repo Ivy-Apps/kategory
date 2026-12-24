@@ -22,6 +22,8 @@ import State.Protocol.Waiting (
     Ending (..),
     Lead (..),
     OpenQuestion (..),
+    Relayed (..),
+    RelayedBy (..),
     Report (..),
     Root (..),
     Row (..),
@@ -29,7 +31,7 @@ import State.Protocol.Waiting (
     overRowsKept,
     questionCode,
  )
-import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
+import State.Run.Ask (QId, Question (..), kindName, oneLineText, qidText)
 import State.Run.Event (SessionId (..))
 import State.Run.Id (runIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
@@ -53,6 +55,8 @@ help :: [Text]
 help =
     [ described (map dueText every) questionColumns
         <> " A code is the first letter of the repo's name, X with none known, and the question's number. The run goes on without a parked one's answer."
+    , described [unmovedKind] unmovedColumns
+        <> " An answer given through chief, by the user or by chief itself. The run logged no work of its own since: its agent may not have read it, or works and logs nothing."
     , described [prKind] prColumns
         <> " Handed over ready, as the log claims: it may be merged since."
     , described (map endingText every) overColumns
@@ -69,6 +73,7 @@ help =
 row :: Row -> [Maybe Text]
 row = \case
     QuestionRow open -> Just (dueText open.due) : cells questionColumns open
+    UnmovedRow relayed -> Just unmovedKind : cells unmovedColumns relayed
     PrRow root _ url -> Just prKind : cells prColumns (root, url)
     OverRow root lead ending _ -> Just (endingText ending) : cells overColumns (root, lead)
   where
@@ -79,13 +84,25 @@ data Column from = Column {name :: Text, cell :: from -> Maybe Text}
 
 questionColumns :: [Column OpenQuestion]
 questionColumns =
-    [ Column "code" (Just . codeText . questionCode)
-    , Column "question id" (Just . qidText . (.question.qid))
-    , Column "question kind" (Just . kindName . (.question.kind))
-    ]
+    map (of' (\open -> (open.root, open.question.qid))) namingColumns
+        <> [Column "question kind" (Just . kindName . (.question.kind))]
         <> map (of' (.root)) rootColumns
         <> map (of' (.lead)) leadColumns
         <> [Column "text" (Just . oneLineText . (.question.text))]
+
+unmovedColumns :: [Column Relayed]
+unmovedColumns =
+    map (of' (\relayed -> (relayed.root, relayed.question.qid))) namingColumns
+        <> map (of' (.root)) rootColumns
+        <> map (of' (.lead)) leadColumns
+        <> [Column "decided by" (Just . byText . (.by))]
+
+-- | What names a question: in this root run, by its id.
+namingColumns :: [Column (Root, QId)]
+namingColumns =
+    [ Column "code" (Just . codeText . uncurry questionCode)
+    , Column "question id" (Just . qidText . snd)
+    ]
 
 prColumns :: [Column (Root, Url)]
 prColumns = map (of' fst) rootColumns <> [Column "url" (Just . urlText . snd)]
@@ -120,7 +137,7 @@ counts =
     [ Count
         "silent"
         (.silent)
-        ( "active runs with no question logged nothing for "
+        ( "active runs with no question and no unmoved answer logged nothing for "
             <> tshow (whole (stallAfter / 60))
             <> " minutes"
         )
@@ -139,6 +156,14 @@ counts =
 
 prKind :: Text
 prKind = "pr"
+
+unmovedKind :: Text
+unmovedKind = "unmoved"
+
+byText :: RelayedBy -> Text
+byText = \case
+    ByTheUser -> "user"
+    ByChief -> "chief"
 
 dueText :: Due -> Text
 dueText = \case
