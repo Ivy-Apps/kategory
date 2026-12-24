@@ -924,22 +924,24 @@ spec = describe "state chief start over the doubles" $ do
 
                 logRowsIn world "/theirs" `shouldReturn` rows
 
-            it "leaves a closed run closed, and git as it was, when another live run works in its worktree" $ \world -> do
-                _ <- briefed world
-                (run, _) <- closedAtOther world
-                cdInto world "/other"
-                -- Past the bytes that made the closed run's id.
-                modifyIORef' world (\w -> w {entropy = drop 32 w.entropy})
-                holder <- startedIn world ["--notes", "/holder"]
-                cdInto world "/work"
-                rows <- logRowsIn world "/theirs"
-                before' <- made world
+            it
+                "leaves a closed run closed, and git as it was, when another live run works in its worktree"
+                $ \world -> do
+                    _ <- briefed world
+                    (run, _) <- closedAtOther world
+                    cdInto world "/other"
+                    -- Past the bytes that made the closed run's id.
+                    modifyIORef' world (\w -> w {entropy = drop 32 w.entropy})
+                    holder <- startedIn world ["--notes", "/holder"]
+                    cdInto world "/work"
+                    rows <- logRowsIn world "/theirs"
+                    before' <- made world
 
-                (said, _) <- refusal world "" ["chief", "start", "revive", run]
+                    (said, _) <- refusal world "" ["chief", "start", "revive", run]
 
-                said `shouldSatisfy` Text.isInfixOf holder
-                made world `shouldReturn` before'
-                logRowsIn world "/theirs" `shouldReturn` rows
+                    said `shouldSatisfy` Text.isInfixOf holder
+                    made world `shouldReturn` before'
+                    logRowsIn world "/theirs" `shouldReturn` rows
 
             it "refuses a finished run" $ \world -> do
                 _ <- briefed world

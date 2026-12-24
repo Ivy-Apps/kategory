@@ -2477,7 +2477,9 @@ spec = describe "State.Run.Fold" $ do
         replay
             g
             ( logOf
-                (started :| fuelSet Balanced : [Stopped stop, Stopped (Stop (Gave Failed) "again")])
+                ( started :| fuelSet Balanced
+                    : [Stopped stop, Stopped (Stop (Gave Failed) "again")]
+                )
             )
             `shouldBe` Left (Barred run (AfterStop stop))
 

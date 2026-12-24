@@ -13,7 +13,13 @@ import Hedgehog.Range qualified as Range
 import State.Category.Flow (scopePath)
 import State.Category.Fuel (Area (..), Fuel (Balanced))
 import State.Protocol.Handback
-import State.Run.Ask (Kind (..), QId (..), Question (..), Weight (..), oneLineText)
+import State.Run.Ask (
+    Kind (..),
+    QId (..),
+    Question (..),
+    Weight (..),
+    oneLineText,
+ )
 import State.Run.Codec (parseStopLine)
 import State.Run.Event (
     AgentId (..),
@@ -149,10 +155,13 @@ spec = describe "State.Protocol.Handback" $ do
         $ stopLine (Event.Stop (Event.Gave Event.Replan) "no such table")
             `shouldBe` "NEEDS_DECISION plan wrong: no such table"
 
-    it "never reads chief's close from a hand-back, not even from its own line" . hedgehog $ do
-        why <- forAll genOneLine
-        parseStopLine (stopLine (Event.Stop Event.ClosedByChief (oneLineText why)))
-            === Just (Event.Stop (Event.Gave Event.Blocked) ("closed by chief: " <> oneLineText why))
+    it "never reads chief's close from a hand-back, not even from its own line"
+        . hedgehog
+        $ do
+            why <- forAll genOneLine
+            parseStopLine (stopLine (Event.Stop Event.ClosedByChief (oneLineText why)))
+                === Just
+                    (Event.Stop (Event.Gave Event.Blocked) ("closed by chief: " <> oneLineText why))
 
     it "reads the Brief: line's version, and refuses one that is no v<n>" $
         map
@@ -633,7 +642,10 @@ typing = describe "typeHandback" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Typed
-                                    [ HandedBack c1 (Just (refTo "t1")) (Ended (Event.Stop (Event.Gave Event.Blocked) "no access"))
+                                    [ HandedBack
+                                        c1
+                                        (Just (refTo "t1"))
+                                        (Ended (Event.Stop (Event.Gave Event.Blocked) "no access"))
                                     ]
                                     (Just (oneLine "BLOCKED no access"))
                                 )

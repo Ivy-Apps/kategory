@@ -152,26 +152,29 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         ran.err `shouldSatisfy` any (Text.isInfixOf (other <> " is NOT recorded"))
         ran.err `shouldSatisfy` any (Text.isInfixOf "--reopen")
 
-    it "names the revive for a later answer to a run chief closed, which then takes it" $ \world -> do
-        (_, other) <- asked world
-        _ <- state world ["answer", other <> " A", "--said", "A"]
-        closedByChiefIn world otherNotes
-        let revive = ["chief", "start", "revive", Text.takeWhile (/= ':') other]
-            answer = state world ["answer", other <> " B", "--said", "B"]
+    it
+        "names the revive for a later answer to a run chief closed, which then takes it"
+        $ \world -> do
+            (_, other) <- asked world
+            _ <- state world ["answer", other <> " A", "--said", "A"]
+            closedByChiefIn world otherNotes
+            let revive = ["chief", "start", "revive", Text.takeWhile (/= ':') other]
+                answer = state world ["answer", other <> " B", "--said", "B"]
 
-        ran <- answer
+            ran <- answer
 
-        (ran.code, filter (Text.isPrefixOf "fix: ") ran.err)
-            `shouldBe` ( 2
-                       ,
-                           [ "fix: "
-                                <> Text.unwords revive
-                                <> "  # it opens the run again; then run the same state answer again"
-                           ]
-                       )
-        _ <- succeeded =<< state world revive
-        again <- answer
-        (again.code, map (Text.isPrefixOf "told the agent: ") again.out) `shouldBe` (0, [True])
+            (ran.code, filter (Text.isPrefixOf "fix: ") ran.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "fix: "
+                                    <> Text.unwords revive
+                                    <> "  # it opens the run again; then run the same state answer again"
+                               ]
+                           )
+            _ <- succeeded =<< state world revive
+            again <- answer
+            (again.code, map (Text.isPrefixOf "told the agent: ") again.out)
+                `shouldBe` (0, [True])
 
     it
         "exits 1 when the store fails at a middle answer, and lands the ones around it"

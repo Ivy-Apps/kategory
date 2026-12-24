@@ -1352,7 +1352,10 @@ appendEvent = appendEventAfter 0
 -- | The run of these notes closed by chief, as a sweep of its dead runs logs it.
 closedByChiefIn :: IORef World -> FilePath -> IO ()
 closedByChiefIn world dir =
-    editLogIn world dir (appendEvent (Stopped (Stop ClosedByChief "its session is gone")))
+    editLogIn
+        world
+        dir
+        (appendEvent (Stopped (Stop ClosedByChief "its session is gone")))
 
 -- | 'appendEvent', this long after the last row.
 appendEventAfter :: NominalDiffTime -> Event -> [EventRow] -> [EventRow]

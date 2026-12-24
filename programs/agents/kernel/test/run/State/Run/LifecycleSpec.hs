@@ -3,7 +3,12 @@ module State.Run.LifecycleSpec (spec) where
 
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
-import State.Run.Event (Event (..), Stop (..), StopCause (Gave), StopReason (..))
+import State.Run.Event (
+    Event (..),
+    Stop (..),
+    StopCause (Gave),
+    StopReason (..),
+ )
 import State.Run.EventGen (genEvent, genGap, genStanding, genStop)
 import State.Run.Lifecycle
 import Test.Hspec (Spec, describe, it, shouldBe)

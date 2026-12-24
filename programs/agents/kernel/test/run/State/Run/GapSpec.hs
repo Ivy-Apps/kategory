@@ -11,7 +11,12 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Artifact (Uri)
 import State.Category.Flow (AgentRole (..))
-import State.Run.Event (Event (..), Stop (..), StopCause (Gave), StopReason (..))
+import State.Run.Event (
+    Event (..),
+    Stop (..),
+    StopCause (Gave),
+    StopReason (..),
+ )
 import State.Run.EventGen (
     bareGap,
     gapText,
@@ -227,7 +232,10 @@ spec = describe "State.Run.Gap" $ do
                     g
                     ( logOf
                         ( started
-                            :| [Gapped gap, Stopped (Stop (Gave Blocked) "no access"), GapMoved 1 (Close (Fixed pr1))]
+                            :| [ Gapped gap
+                               , Stopped (Stop (Gave Blocked) "no access")
+                               , GapMoved 1 (Close (Fixed pr1))
+                               ]
                         )
                     )
                 )

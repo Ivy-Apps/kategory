@@ -46,7 +46,15 @@ import State.Run.Event (
     AgentLaunch (..),
     Asker (Itself),
     Asking (..),
-    Event (Asked, EpicMoved, Forwarded, Reopened, SelfResumed, Stopped, WorktreeMoved),
+    Event (
+        Asked,
+        EpicMoved,
+        Forwarded,
+        Reopened,
+        SelfResumed,
+        Stopped,
+        WorktreeMoved
+    ),
     RunId,
     SessionId (..),
     Sha (..),
@@ -401,7 +409,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 closed = live <> [closedByChief why]
                 ledBy = inSession "a" start
                 pendingOf root = root.state.pending
-            cover 20 "some still pending" (or (not <$> answers))
+            cover 20 "some still pending" (any not answers)
             length (pendingOf (ledBy live)) === length (filter not answers)
             fmap (.from) (revives (ledBy live)) === Right FromActive
             fmap (.from) (revives (ledBy closed)) === Right FromClosed
@@ -411,7 +419,9 @@ spec = describe "State.Protocol.ChiefStart" $ do
 
         it "refuses a child chief closed, naming its root" $
             revives
-                (rootOf (led r1 start {Event.principal = byParent} [(leadSession, closedByChief "gone")]))
+                ( rootOf
+                    (led r1 start {Event.principal = byParent} [(leadSession, closedByChief "gone")])
+                )
                 `shouldBe` Left (IsChildOf (runId "p1"))
 
         it "refuses_every_run_that_is_over_or_a_child_and_else_names_its_latest_bind"

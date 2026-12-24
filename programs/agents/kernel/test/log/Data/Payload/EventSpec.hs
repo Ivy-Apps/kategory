@@ -466,7 +466,11 @@ spec = describe "Data.Payload.Event" $ do
 
     describe "reads a stop stored before chief could close a run"
         $ for_
-            [("blocked", Blocked), ("failed", Failed), ("replan", Replan), ("rounds", OutOfRounds)]
+            [ ("blocked", Blocked)
+            , ("failed", Failed)
+            , ("replan", Replan)
+            , ("rounds", OutOfRounds)
+            ]
         $ \(spelled, reason) ->
             it (Text.unpack spelled) $
                 let row =
@@ -2095,7 +2099,10 @@ eventGoldens =
                 child
                 (Just t1)
                 (Awaits Merge (oneLine "https://github.com/o/r/pull/7"))
-           , HandedBack child (Just t1) (Ended (Stop (Gave OutOfRounds) "three rounds, still red"))
+           , HandedBack
+                child
+                (Just t1)
+                (Ended (Stop (Gave OutOfRounds) "three rounds, still red"))
            , HandedBack
                 child
                 Nothing

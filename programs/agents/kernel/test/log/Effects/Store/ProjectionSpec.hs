@@ -339,12 +339,17 @@ spec = describe "Effects.Store.Projection" $ do
             let current = ddlOf "run_states"
                 older = Text.replace ", 'closed')" ")" current
             older `shouldSatisfy` (/= current)
-            opened dir shippedProjections (`appendedAll` numbered (started :| [fuelSet Balanced]))
+            opened
+                dir
+                shippedProjections
+                (`appendedAll` numbered (started :| [fuelSet Balanced]))
             raw dir $ \c ->
                 mapM_ (execute_ c) ["DROP TABLE run_states", SQLite.Query older]
 
             opened dir shippedProjections $ \store ->
-                appended store (line 3 (Event.Stopped (Stop ClosedByChief "its session is gone")))
+                appended
+                    store
+                    (line 3 (Event.Stopped (Stop ClosedByChief "its session is gone")))
 
             raw dir (`query_` "SELECT status, stop_reason, stop_detail FROM run_states")
                 `shouldReturn` [("stopped", "closed", "its session is gone") :: (Text, Text, Text)]
@@ -1841,7 +1846,10 @@ tenXRun =
                 (Cli,)
                 [ Held (TaskRef (TaskId "t1") 5) (Url "u1")
                 , Held (TaskRef (TaskId "t1") 5) (Url "u2")
-                , HandedBack c1 (Just (TaskRef (TaskId "t1") 5)) (Ended (Stop (Gave Replan) "re-plan"))
+                , HandedBack
+                    c1
+                    (Just (TaskRef (TaskId "t1") 5))
+                    (Ended (Stop (Gave Replan) "re-plan"))
                 , ActedOn (TaskRef (TaskId "t1") 5) (Url "u1")
                 , asked 11 Pick Itself
                 , RuledOn (q 11) (ruling (Just (AnsweredBy (Hashed (Digest spawnDigest)))))

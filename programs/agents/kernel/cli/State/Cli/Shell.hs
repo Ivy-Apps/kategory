@@ -5534,7 +5534,8 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         ChiefStart.FromActive -> pure ()
         ChiefStart.FromClosed -> do
             live <- heldAt (absPathText worktree)
-            for_ (Place.heldBy asked.run live) $ throwError . placeRefused what . Place.HeldBy
+            for_ (Place.heldBy asked.run live) $
+                throwError . placeRefused what . Place.HeldBy
     isWorktree worktree >>= \case
         True -> FileSystem.inDirectory (absPathText worktree) $ do
             -- It stands, so no repository has to be known: a 10x's run directory has none.
@@ -5559,7 +5560,8 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     case revival.from of
         ChiefStart.FromActive -> pure ()
         ChiefStart.FromClosed ->
-            Monad.void (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
+            Monad.void
+                (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
     session <- newSession
     pure
         ( startText
