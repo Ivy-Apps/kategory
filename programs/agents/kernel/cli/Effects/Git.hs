@@ -304,8 +304,7 @@ fetchCommit :: (Git :> es) => Sha -> Fetch -> Eff es (Either Text ())
 fetchCommit sha = send . FetchCommit sha
 
 {- | Origin's branch fetched, its remote-tracking ref (@origin/<branch>@)
-moved to it and @FETCH_HEAD@ left alone; or why not, as for no origin or no
-network.
+moved to it; or why not, as for no origin or no network.
 -}
 fetchBranch :: (Git :> es) => Branch -> Eff es (Either Text ())
 fetchBranch = send . FetchBranch
@@ -509,17 +508,7 @@ runGitIO = interpret $ \_ -> \case
                             False -> pure (Left (shaText sha <> " is not on origin's " <> ref))
       where
         ref = fetchRef sha from
-    -- The full refspec: by its bare name git takes a tag before the branch, and
-    -- a clone that fetches less moves no tracking ref, both with exit 0.
-    FetchBranch (Branch branch) ->
-        void
-            <$> git
-                [ "fetch"
-                , "--quiet"
-                , "--no-write-fetch-head"
-                , "origin"
-                , "+refs/heads/" <> branch <> ":refs/remotes/origin/" <> branch
-                ]
+    FetchBranch (Branch branch) -> void <$> git ["fetch", "--quiet", "origin", branch]
     -- Literal pathspecs: a name holding @*@ or @:@ means itself. Without @-r@ a spec lists one level.
     ListBlobs sha specs ->
         git
