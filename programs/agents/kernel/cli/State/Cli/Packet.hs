@@ -27,14 +27,13 @@ module State.Cli.Packet (
     coreTokens,
     overBudget,
     digestLabel,
-    lastMaybe,
 ) where
 
 import Data.ByteString qualified as ByteString
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe)
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -51,6 +50,7 @@ import State.Artifact (
     newest,
  )
 import State.Category.Flow (AgentRole)
+import State.List (lastMaybe)
 import State.Run.Event (
     Envelope (..),
     Event (..),
@@ -59,6 +59,7 @@ import State.Run.Event (
     SpanId (..),
     SpanStart (..),
     artifactsOf,
+    lastEnd,
     parseRunLabel,
     spansOf,
  )
@@ -214,13 +215,7 @@ spansIn kept =
         , bytes = utf8Bytes started.brief + maybe 0 (utf8Bytes . handedBack . snd) end
         }
     | (spanId, started) <- spansOf kept
-    , let end =
-            lastMaybe
-                [ (line.seq, ending)
-                | line <- kept
-                , SpanEnded s ending _ _ <- [line.event]
-                , s == spanId
-                ]
+    , let end = lastEnd kept spanId
     ]
   where
     handedBack = \case
@@ -310,6 +305,3 @@ digestLabel = case parseRunLabel "digest" of
 
 utf8Bytes :: Text -> Natural
 utf8Bytes = fromIntegral . ByteString.length . encodeUtf8
-
-lastMaybe :: [a] -> Maybe a
-lastMaybe = listToMaybe . reverse

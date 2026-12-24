@@ -119,9 +119,11 @@ import State.Run.Event hiding (Fresh, Merge)
 import State.Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
 import State.Run.EventGen (
     absolutePath,
+    answeredHere,
     bareGap,
     corrected,
     fuelSet,
+    genDecider,
     genEnvelope,
     genEvent,
     genInstruction,
@@ -142,6 +144,7 @@ import State.Run.EventGen (
     genTold,
     genVerdicts,
     hookLine,
+    launchIn,
     line,
     lineOf,
     listedOf,
@@ -172,6 +175,7 @@ import State.Run.RunGen (
     commit,
     enoughIn,
     finalized,
+    fleetGraph,
     forkGraph,
     g,
     genAccepted,
@@ -295,7 +299,7 @@ spec = describe "State.Run.Fold" $ do
             )
             `shouldBe` Set.fromList
                 [ event
-                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, reviewGraph]
+                | flow <- [g, tenXGraph, architectGraph, upgraderGraph, fleetGraph, reviewGraph]
                 , ((place, name), edge) <- Map.toList flow.edges
                 , edge.arrow /= Stay
                 , isNothing (unrecorded flow place)
@@ -850,6 +854,7 @@ spec = describe "State.Run.Fold" $ do
                 TenX -> inherited === []
                 Architect -> inherited === []
                 Upgrader -> inherited === []
+                Fleet -> inherited === []
         it "a_loop's_notes_never_replace_a_kind_already_gathered" . hedgehog $ do
             origin <- forAll Gen.enumBounded
             text <- forAll genText
@@ -2250,7 +2255,7 @@ spec = describe "State.Run.Fold" $ do
 
         it "the_answer_that_came_down_is_the_answer_the_run_holds" . hedgehog $ do
             (state, logged) <- forAll genAskLog
-            let answers = [(qid, reply) | Answered qid reply _ <- NonEmpty.toList logged]
+            let answers = [(qid, reply) | Answered qid reply _ _ <- NonEmpty.toList logged]
             cover 5 "an answer" (not (null answers))
             map (heldAnswer state . fst) answers === map (Just . snd) answers
 
@@ -2276,7 +2281,9 @@ spec = describe "State.Run.Fold" $ do
                     evalEither
                         ( replay
                             g
-                            (logOf (parkedLog <> pure (Answered qid reply (deliver state.start.principal))))
+                            ( logOf
+                                (parkedLog <> pure (answeredHere qid reply (deliver state.start.principal)))
+                            )
                         )
                 ( [p | p <- answeredState.pending, p.asking.question.qid == qid]
                     , heldAnswer answeredState qid
@@ -2301,7 +2308,7 @@ spec = describe "State.Run.Fold" $ do
         it "an_answer_to_a_question_never_asked_is_refused" . hedgehog $ do
             (state, logged) <- forAll genAskLog
             let unasked = QId run 1000
-            case replay g (logOf (logged <> pure (Answered unasked (Chose "yes") TheUser))) of
+            case replay g (logOf (logged <> pure (answeredHere unasked (Chose "yes") TheUser))) of
                 Left (NotPending qid) -> qid === unasked
                 Left (Barred _ (AfterStop _)) -> state.stopped /== Nothing
                 refused -> annotateShow refused >> failure
@@ -2352,6 +2359,17 @@ spec = describe "State.Run.Fold" $ do
             state <- either (fail . show) pure (replay g logged)
             (Right state.at, append g state hooked {seq = 3})
                 `shouldBe` ((.at) <$> replay g (line 0 started :| []), Right AlreadyLogged)
+        it "reads the agents it launched in log order, a voided launch gone" $ do
+            let logged =
+                    logOf
+                        ( started
+                            :| map (Launched . launchIn . SessionId) ["s1", "s2", "s3"]
+                            <> [Voided 2 "that session never started"]
+                        )
+
+            (.at) <$> replay g logged `shouldBe` (.at) <$> replay g (logOf (started :| []))
+            launches (map (.event) (fst (unvoided (toList logged))))
+                `shouldBe` map (launchIn . SessionId) ["s1", "s3"]
 
     {- A stop then a reopen at any point a generated run is live: the
     run is frozen as it stood (law Freeze), and goes on as if never stopped. -}
@@ -2478,7 +2496,7 @@ spec = describe "State.Run.Fold" $ do
                                 mempty
                           , Forwarded asked TheUser
                           , Stopped stop
-                          , Answered asked (Chose "yes") TheUser
+                          , answeredHere asked (Chose "yes") TheUser
                           ]
                     )
                 )
@@ -3628,7 +3646,7 @@ questions = describe "questions" $ do
                           , RuledOn (q 2) proposal
                           , Forwarded (q 1) TheUser
                           , Forwarded (q 4) TheUser
-                          , Answered (q 4) yes TheUser
+                          , answeredHere (q 4) yes TheUser
                           ]
                     )
                 )
@@ -3646,7 +3664,9 @@ questions = describe "questions" $ do
         (.pending)
             <$> replay
                 g
-                (logOf (started :| fuelSet Balanced : parkedQ <> [Answered (q 1) yes TheUser]))
+                ( logOf
+                    (started :| fuelSet Balanced : parkedQ <> [answeredHere (q 1) yes TheUser])
+                )
             `shouldBe` Right []
 
     it "refuses a ruling or a forward of a parked question: only its answer is left" $
@@ -3675,7 +3695,7 @@ questions = describe "questions" $ do
                         g
                         ( logOf
                             ( started :| fuelSet Balanced
-                                : [ask 1 Design, Forwarded (q 1) TheUser, Answered (q 1) reply TheUser]
+                                : [ask 1 Design, Forwarded (q 1) TheUser, answeredHere (q 1) reply TheUser]
                             )
                         )
             )
@@ -3790,7 +3810,9 @@ questions = describe "questions" $ do
     it "refuses an answer to a question the run never forwarded" $
         replay
             g
-            (logOf (started :| fuelSet Balanced : [ask 1 Design, Answered (q 1) yes TheUser]))
+            ( logOf
+                (started :| fuelSet Balanced : [ask 1 Design, answeredHere (q 1) yes TheUser])
+            )
             `shouldBe` Left (NotForwarded (q 1))
 
     it "refuses a retag once the question is forwarded" $
@@ -3826,12 +3848,12 @@ questions = describe "questions" $ do
             `shouldBe` Left (AskedTwice (q 1))
 
     it "takes an answer it holds again as no news, and refuses another" $ do
-        let answered = [ask 1 Design, Forwarded (q 1) TheUser, Answered (q 1) yes TheUser]
+        let answered = [ask 1 Design, Forwarded (q 1) TheUser, answeredHere (q 1) yes TheUser]
         map
             ( \more ->
                 (.answers) <$> replay g (logOf (started :| fuelSet Balanced : answered <> more))
             )
-            [[], [Answered (q 1) yes TheUser]]
+            [[], [answeredHere (q 1) yes TheUser]]
             `shouldBe` replicate
                 2
                 ( Right
@@ -3839,14 +3861,34 @@ questions = describe "questions" $ do
                         (Question (q 1) Design (oneLine "a question"))
                         yes
                         (StateName "implement")
+                        InAgentSession
                     ]
                 )
         replay
             g
             ( logOf
-                (started :| fuelSet Balanced : answered <> [Answered (q 1) (Chose "no") TheUser])
+                ( started :| fuelSet Balanced
+                    : answered <> [answeredHere (q 1) (Chose "no") TheUser]
+                )
             )
             `shouldBe` Left (AnsweredOtherwise (q 1) yes)
+
+    it "an_answer_repeated_by_the_agent_keeps_who_decided_it" . hedgehog $ do
+        decider <- forAll genDecider
+        cover 40 "relayed or proven" (decider /= InAgentSession)
+        let answered =
+                logOf
+                    ( started
+                        :| [ fuelSet Balanced
+                           , ask 1 Design
+                           , Forwarded (q 1) TheUser
+                           , Answered (q 1) yes TheUser decider
+                           ]
+                    )
+        state <- evalEither (replay g answered)
+        map (.decider) state.answers === [decider]
+        append g state (line 100 (answeredHere (q 1) yes TheUser))
+            === Right AlreadyLogged
 
     it "refuses asking an answered question again" $
         replay
@@ -3855,7 +3897,7 @@ questions = describe "questions" $ do
                 ( started :| fuelSet Balanced
                     : [ ask 1 Design
                       , Forwarded (q 1) TheUser
-                      , Answered (q 1) yes TheUser
+                      , answeredHere (q 1) yes TheUser
                       , ask 1 Design
                       ]
                 )
@@ -3923,11 +3965,11 @@ questions = describe "questions" $ do
                 Answer _ -> []
                 Halt -> [first]
             -- An answer that came down, given again, is no news; another is refused.
-            for_ [(qid, answer, by) | Answered qid answer by <- events] $ \(qid, answer, by) -> do
+            for_ [(qid, answer, by) | Answered qid answer by _ <- events] $ \(qid, answer, by) -> do
                 again <-
-                    evalEither (replay g (runLog rung (events <> [Answered qid answer by])))
+                    evalEither (replay g (runLog rung (events <> [answeredHere qid answer by])))
                 (again.answers, again.pending) === (state.answers, state.pending)
-                replay g (runLog rung (events <> [Answered qid (orNot answer) by]))
+                replay g (runLog rung (events <> [answeredHere qid (orNot answer) by]))
                     === Left (AnsweredOtherwise qid answer)
   where
     q = QId run
@@ -4107,8 +4149,8 @@ userFacts = describe "the user's instructions and needs" $ do
   where
     -- A run of these events after its start, at seq 0.
     replayed events = replay g (logOf (started :| events))
-    goal = Instruction GoalInstruction (verbatim "ship it")
-    rule = Instruction RuleInstruction (verbatim "no new verb")
+    goal = Instruction GoalInstruction (verbatim "ship it") Nothing
+    rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")
 
@@ -4302,7 +4344,7 @@ genAskLog = do
                 , (10, same (RetaggedSecurity <$> known))
                 , (40, same (RuledOn <$> known <*> genProposal))
                 , (30, same (Forwarded <$> known <*> above))
-                , (20, same (Answered <$> known <*> genReply <*> above))
+                , (20, same (Answered <$> known <*> genReply <*> above <*> genDecider))
                 , (10, same (QuestionParked <$> known <*> genOneLine))
                 , (1, same (pure (Stopped halt)))
                 ]
@@ -4390,7 +4432,7 @@ climb from question = \case
             (False, Pass : _) -> do
                 (logs, end) <- climb (ChildRun rung.run) raised above
                 let closing = case end of
-                        Answer answer -> Answered question.qid answer up
+                        Answer answer -> answeredHere question.qid answer up
                         Halt -> Stopped halt
                 pure ((taken <> [event Pass, closing]) : logs, end)
 

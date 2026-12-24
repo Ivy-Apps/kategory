@@ -19,7 +19,6 @@ import State.Category.Flow (AgentRole (..))
 import State.FlowName (FlowName (..), flowText)
 import State.Protocol.Relay
 import State.Run.Event (
-    Checkout (..),
     Envelope (..),
     Event (..),
     Handover (..),
@@ -28,7 +27,6 @@ import State.Run.Event (
     SessionId (..),
     SpanId (..),
     SpanOrigin (..),
-    SpanStart (..),
     TaskRef (..),
  )
 import State.Run.EventGen (
@@ -50,6 +48,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (Standing (..))
 import State.Run.Observation (Observation (..), Quiet (..))
+import State.Run.RunGen (leadSpan, leadSpawn)
 import State.Run.SelfResume (
     Launch (..),
     RelayRefusal (..),
@@ -61,6 +60,8 @@ import State.Run.SelfResume (
 import State.Run.Trigger (Trigger (..))
 import State.Run.Trigger qualified as Trigger
 import State.Step.Artifact (
+    Branch (..),
+    Repo (..),
     nonBlankText,
     parseNonBlank,
     shellPath,
@@ -139,6 +140,18 @@ spec = describe "State.Protocol.Relay" $ do
         it "relays nothing before any handover" $
             relay RunActive Drained [] `shouldBe` NothingToRelay
 
+    describe "parseTitle"
+        $ for_
+            [ ("fix - the; parser", True)
+            , ("-p", False)
+            , ("fix it;", False)
+            , (" ", False)
+            , ("a\nb", False)
+            ]
+        $ \(raw, taken) ->
+            it ((if taken then "takes " else "refuses ") <> show raw) $
+                isJust (parseTitle raw) `shouldBe` taken
+
     describe "sessionTitle" $ do
         for_ titles $ \(what, flow, notes, repoName, title) ->
             it what $
@@ -154,9 +167,8 @@ spec = describe "State.Protocol.Relay" $ do
                 restart <- forAll (Gen.integral (Range.linear 1 maxRestarts))
                 let title = titleOf flow notes repoName restart
                 cover 5 "a leading dash" ("/-" `Text.isInfixOf` Text.pack notes)
-                isJust (parseNonBlank title) === True
+                isJust (parseTitle title) === True
                 assert (("restart " <> Text.pack (show restart)) `Text.isInfixOf` title)
-                assert (not ("-" `Text.isPrefixOf` title))
 
         it "titles a notes dir named <flow>-<owner>-<repo>-<slug> by its slug"
             . hedgehog
@@ -168,6 +180,17 @@ spec = describe "State.Protocol.Relay" $ do
                 slug <- forAll genSlug
                 let notes = "/tmp/" <> Text.intercalate "-" [flowText flow, owner, repoName, slug]
                 titleOf flow (Text.unpack notes) (Just repoName) 3 === slug <> " · restart 3"
+
+        it "titles the dir engineerDir names by its branch and suffix" . hedgehog $ do
+            owner <- forAll genWord
+            repoName <- forAll genWord
+            parts <- forAll (Gen.list (Range.linear 1 3) genSlug)
+            suffix <- forAll (Gen.element ["", "-r2", "-0a1b2c3d"])
+            let branch = Branch (Text.intercalate "/" parts)
+                dir = engineerDir suffix branch (Repo owner repoName)
+            cover 5 "a slash in the branch" (length parts > 1)
+            titleOf EngineerFlow (dropTrailing dir) (Just repoName) 3
+                === Text.intercalate "-" parts <> suffix <> " · restart 3"
 
         it
             "titles a 10x folder by its slug, its date last, whichever end the date is at"
@@ -559,26 +582,6 @@ genLog = do
                 ]
             )
 
--- | The lead's own spawn of this role: its span under no other.
-leadSpawn :: AgentRole -> Event
-leadSpawn = leadSpan Fresh
-
--- | A span of the lead's own, begun this way.
-leadSpan :: SpanOrigin -> AgentRole -> Event
-leadSpan begun role =
-    SpanStarted
-        SpanStart
-            { role
-            , family = role
-            , harness = Harness "claude-code"
-            , brief = "Work."
-            , parent = Nothing
-            , model = Nothing
-            , step = Nothing
-            , checkout = NoRepo
-            , origin = begun
-            }
-
 genHandover :: Gen Event
 genHandover =
     HandedOver
@@ -690,10 +693,14 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
                 )
             )
 
+-- | A dir as init logs it, with no slash at its end.
+dropTrailing :: Text -> FilePath
+dropTrailing = Text.unpack . Text.dropWhileEnd (== '/')
+
 -- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
 titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
 titleOf flow notes repoName =
-    nonBlankText . sessionTitle flow notes repoName (runId "0a1b2c3d")
+    nonBlankText . titleText . sessionTitle flow notes repoName (runId "0a1b2c3d")
 
 -- | What a notes dir's name gives: the case, flow, notes, repo name and title.
 titles :: [(String, FlowName, FilePath, Maybe Text, Text)]

@@ -7,9 +7,11 @@ and every failure in the shape the session analyzer (@programs/agents/analyze/an
 -}
 module State.Cli.Command (
     Command (..),
+    Relayed (..),
     noReviewedHead,
     NextFormat (..),
     WakeStep (..),
+    ChiefStep (..),
     Until (seq),
     RunCommand (..),
     Retrying (..),
@@ -55,6 +57,11 @@ module State.Cli.Command (
     unknownEvent,
     anyEvent,
     openQid,
+    openNamed,
+    questionInRun,
+    mayAskIt,
+    relayForm,
+    relayOtherForm,
     notOpenYet,
     retryOf,
     reopenedAlready,
@@ -156,6 +163,12 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Snapshot qualified as Snapshot (
+    Digest,
+    help,
+    parseDigest,
+ )
+import State.Cli.Render.Waiting qualified as WaitingReport (help)
 import State.FlowName (
     ReviewedFlow (..),
     flowKind,
@@ -163,7 +176,30 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefArchive (Ended (..), Ending (..))
+import State.Protocol.ChiefMerge (Judged (..))
+import State.Protocol.ChiefStart (
+    Ask (Ask),
+    NewAgent (NewAgent),
+    Revive (Revive),
+    Round (Round),
+    leadOf,
+    roleName,
+ )
+import State.Protocol.CloseIssue (
+    Closing,
+    Reason (DuplicateOf, Targetless),
+    closing,
+    parseIssueRef,
+    targetlessName,
+ )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
+import State.Protocol.ProvenAnswer (
+    Claim (..),
+    ClaimedSource (..),
+    Picked,
+    parsePicked,
+ )
 import State.Protocol.Record (
     Args (..),
     Arity (..),
@@ -172,6 +208,7 @@ import State.Protocol.Record (
     Recordable (..),
     Recording (..),
     Slot (..),
+    answerCommand,
     capFixes,
     causeOwnerCommand,
     causeSettledCommand,
@@ -183,11 +220,14 @@ import State.Protocol.Record (
     extendOption,
     failedHandback,
     failedPipe,
+    forwardCommand,
     gapSourceUsage,
     recordCommand,
     recordFix,
     recordGone,
     recordables,
+    reopenInit,
+    resumeInit,
     reviewPlanDone,
     shardDeferCommand,
     shardDropCommand,
@@ -198,7 +238,14 @@ import State.Protocol.Record (
     triageDone,
     usageOf,
  )
-import State.Protocol.Relay (EndWait, endWaitName)
+import State.Protocol.Relay (
+    EndWait,
+    endWaitName,
+    parseTitle,
+    titleRule,
+    titleText,
+ )
+import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding (
@@ -210,6 +257,7 @@ import State.Review.Finding (
     lineText,
     locationText,
     parseConcernId,
+    pathFromTop,
     pathText,
     undecidedText,
  )
@@ -225,7 +273,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (parseSlot, slotText)
 import State.Review.Slot qualified as Review
-import State.Review.Verification (VerifierGroup)
+import State.Review.Verification (Quote (..), VerifierGroup)
 import State.Role (RoleDef (..), defaultFlow, fuelTakes)
 import State.Role qualified as Role
 import State.Run.Ask (
@@ -260,6 +308,7 @@ import State.Run.Codec qualified as Codec
 import State.Run.Epic (EpicMove (..))
 import State.Run.Epic qualified as Epic
 import State.Run.Event (
+    AgentLaunch (AgentLaunch),
     AgentRole (..),
     Asker (..),
     Asking (..),
@@ -304,10 +353,12 @@ import State.Run.Event (
     Verbatim,
     parseRunId,
     parseRunLabel,
+    parseSessionId,
     parseVerbatim,
     roleText,
     runFlowName,
     runIdText,
+    verbatimText,
  )
 import State.Run.Event qualified as Event
 import State.Run.Feedback qualified as Feedback
@@ -350,13 +401,14 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (sqlLoad, sqlText, tshow)
+import State.Show (counted, parsePositive, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
     EpicName,
     NonBlank,
     PlanCall (..),
+    PrAddress,
     ReviewTarget (..),
     Shape (..),
     ShellPath,
@@ -366,6 +418,7 @@ import State.Step.Artifact (
     parseEpicName,
     parseNamesOrNone,
     parseNonBlank,
+    parsePrAddress,
     parsePrUrl,
     parseRepo,
     parseSha,
@@ -419,6 +472,8 @@ data Command
       RelayAwait EndWait Natural
     | -- | A sleeper the lead's turn end armed: its arming, or its check ("State.Run.Wake").
       Wake WakeStep
+    | -- | What a program run for the user's fleet lead asks of the run its session leads ("State.Protocol.Caller").
+      Chief ChiefStep
     | {- | The lead waits on a resumed reviewer, polling its run, then gets the
       next step. Not under @wake@: a wake is the top lead's sleeper its hooks
       drive between turns, while this blocks inside a subagent's own turn.
@@ -440,6 +495,8 @@ data Command
       -}
       ChangeGap EventRef GapChange
     | OnRun RunCommand
+    | -- | Answers chief writes into the root runs that asked.
+      RelayAnswers Relayed
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
       ConcernRaise ConcernId
     | {- | The slice's branch merged into the PR branch at this commit, its
@@ -460,6 +517,8 @@ data Command
       format; its JSON on the head given, when the run stored none.
       -}
       ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
+    | -- | What the user's root runs wait on or claim, or the one open question this code names.
+      ReportWaiting (Maybe Waiting.Code)
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
     | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
@@ -476,11 +535,44 @@ counts from 1, as the log's first line is its @started@.
 newtype Until = Until {seq :: Natural}
     deriving stock (Eq, Show)
 
+-- | The answers chief writes into the runs that asked.
+data Relayed
+    = -- | The user's: their words, and the reply to each question named, whichever root run asked it.
+      InTheirWords Verbatim (NonEmpty (Waiting.Typed, Reply))
+    | -- | Chief's own, on proof: one question, and the option it picks.
+      OnProof Claim Waiting.Typed Picked
+    deriving stock (Eq, Show)
+
 {- | A sleeper's moves: armed as the lead's turn ends, its polls for a child
 the lead spawned that ended since, then its check.
 -}
 data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
+
+{- | @state chief@: which run this session leads as chief, read only; an
+agent it launched, logged to that run; an agent's session to start; the wait
+for a snapshot other than the one it has seen; the merge of a PR the snapshot
+shows as approved; an issue to
+close on GitHub; or a run whose session may end, or which one did and how.
+-}
+data ChiefStep
+    = CheckChief
+    | LogLaunch AgentLaunch
+    | WatchChief (Maybe Snapshot.Digest)
+    | MergeChief PrAddress (Maybe Judged)
+    | StartNew NewAgent
+    | StartRound Round
+    | StartRevive Revive
+    | CloseIssue Closing
+    | ArchiveRun RunId (Maybe Ended)
+    deriving stock (Eq, Show)
+
+-- | How the wrapper that ended a session names it.
+endingName :: Ending -> Text
+endingName = \case
+    WasGone -> "gone"
+    EndedByInterrupt -> "interrupted"
+    EndedByTerm -> "terminated"
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
 data Retrying = Afresh | Reopen
@@ -664,19 +756,6 @@ notesInit role =
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
 
-{- | The init that takes the run over from any worktree and binds the session
-that runs it: only init's output binds (the @bind@ hook). The run goes on in
-its own worktree while that stands, and init prints the @cd@ there; one
-whose worktree is gone moves to the caller's (#719), save a child's own
-worktree under the state home: init refuses it and says how to add it back.
--}
-resumeInit :: RunId -> Text
-resumeInit run = "state init --resume " <> runIdText run
-
--- | 'resumeInit' of a stopped run, which it reopens saying why: the why a shell word.
-reopenInit :: RunId -> Text -> Text
-reopenInit run why = resumeInit run <> " --reopen " <> why
-
 -- | A path as a shell line reads it back: bare when it can be, else single-quoted.
 pathWord :: FilePath -> Text
 pathWord path = case shellPath path of
@@ -709,6 +788,7 @@ initLineOf = \case
     TenXFlow -> tenXInitFix
     ArchitectFlow -> notesFlowInit ArchitectFlow
     UpgraderFlow -> notesFlowInit UpgraderFlow
+    FleetFlow -> notesFlowInit FleetFlow
     ReviewFlow -> reviewInitFix Review
     PrReviewFlow -> reviewInitFix PrReview
 
@@ -845,7 +925,10 @@ commandInfo ::
     Steps -> ScopePath -> [Text] -> ParserInfo (Either Failure Command)
 commandInfo steps scope argv =
     Optparse.info
-        ( Optparse.hsubparser commands
+        ( ( Optparse.hsubparser commands
+                -- Programs call it, so the help every session reads leaves it out.
+                <|> Optparse.hsubparser (Optparse.internal <> chief)
+          )
             <**> Optparse.helper
             <**> Optparse.simpleVersioner (showVersion version)
         )
@@ -1027,9 +1110,27 @@ commandInfo steps scope argv =
                                 )
                             <|> pure AsChosen
                         )
-                    <*> sentence "<answer>"
+                    <*> (if relays argv then many else some) (textArgument "<answer>")
                     <*> optional
                         (textOption "by" "user|<run>" "who answered, when not whoever started the run")
+                    <*> optional
+                        ( textOption
+                            "said"
+                            "<words>"
+                            "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
+                        )
+                    <*> optional
+                        ( textOption
+                            "quote"
+                            "<line>"
+                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed"
+                        )
+                    <*> optional
+                        ( textOption
+                            "file"
+                            "<path>"
+                            "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
+                        )
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
                     (\r -> OnRun (StopRun (Stop r why)))
@@ -1288,6 +1389,17 @@ commandInfo steps scope argv =
                                                 )
                                             <|> pure Review.PlainText
                                         )
+                                )
+                            <> Optparse.command
+                                "waiting"
+                                ( Optparse.info
+                                    ( fmap ReportWaiting . traverse waitingCode
+                                        <$> optional (textArgument "<code>")
+                                    )
+                                    ( Optparse.progDesc
+                                        "What waits on the user now, over every run they started; with a question's code, that question alone"
+                                        <> Optparse.footerDoc (Just (vsep (map paragraph waitingFooter)))
+                                    )
                                 )
                         )
                     )
@@ -1613,10 +1725,7 @@ commandInfo steps scope argv =
                     ( \slice worktree -> OnRun (Record (MovesSlice slice (const (WorktreeCut worktree))))
                     )
                         <$> sliceIdOf raw
-                        <*> parsedOr
-                            ("worktree " <> path)
-                            "a worktree is an absolute path, such as /work/p3-parser"
-                            (absPath (Text.unpack path))
+                        <*> absoluteWorktree "worktree" path
               )
                 <$> textArgument "<id>"
                 <*> textArgument "<path>"
@@ -1796,6 +1905,281 @@ commandInfo steps scope argv =
             "check"
             "Check the run, logged: exit 2 wakes the lead, with what to tell it on stderr; exit 0 lets it sleep"
             (pure (Right (Wake Check)))
+    chief =
+        sub
+            "chief"
+            "What the fleet run this session leads as chief is, what it launched, the PRs it merges, the issues it closes and the sessions it ends"
+            ( Optparse.hsubparser
+                ( chiefCheck
+                    <> chiefStart
+                    <> chiefLaunched
+                    <> chiefWatch
+                    <> chiefMerge
+                    <> chiefCloseIssue
+                    <> chiefArchive
+                )
+            )
+    chiefCheck =
+        sub
+            "check"
+            "Whether this session is chief, read only: exit 0 prints its run's id alone; any other exit says why it is not"
+            (pure (Right (Chief CheckChief)))
+    chiefStart =
+        sub
+            "start"
+            "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
+            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
+    chiefStartNew =
+        sub
+            "new"
+            "A new agent, on a new branch in a worktree of its own"
+            ( ( \ask base branch role fuel ->
+                    helpedBy
+                        "chief start new --help"
+                        ( Chief . StartNew
+                            <$> (NewAgent <$> ask <*> pure base <*> pure branch <*> leadAt role fuel)
+                        )
+              )
+                <$> askOptions
+                <*> textOption "base" "<branch>" "origin's branch its own is cut from"
+                <*> textOption "branch" "<b>" "its new branch"
+                <*> textOption "role" (choices roleName) "the lead it runs as"
+                <*> runFuel
+            )
+    chiefStartRound =
+        sub
+            "round"
+            "An engineer's round on an open PR, in the worktree of its head branch"
+            ( ( \ask pr fuel ->
+                    helpedBy
+                        "chief start round --help"
+                        ( Chief . StartRound
+                            <$> ( Round
+                                    <$> ask
+                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
+                                    <*> fuelAt fuel
+                                )
+                        )
+              )
+                <$> askOptions
+                <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
+                <*> runFuel
+            )
+    chiefStartRevive =
+        sub
+            "revive"
+            "A new session for a run whose own is dead, in the run's worktree"
+            ( ( \run dir ->
+                    helpedBy
+                        "chief start revive --help"
+                        (Chief . StartRevive <$> (Revive <$> runId run <*> traverse repoDir dir))
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    ( textOption
+                        "repo"
+                        "<dir>"
+                        "a directory of the run's repository, absolute: needed when its worktree is gone"
+                    )
+            )
+    repoDir dir =
+        parsedOr
+            ("--repo " <> dir)
+            "it is the absolute path of a directory in the repository"
+            (absPath (Text.unpack dir))
+    helpedBy asking = first (\failure -> failure {fixes = pure asking})
+    -- What every start of an agent for work names.
+    askOptions =
+        ( \dir title brief goal ->
+            Ask
+                <$> repoDir dir
+                <*> sessionTitleOf title
+                <*> parsedOr
+                    ("--brief " <> brief)
+                    "a brief is an artifact, <run>:<seq>, as state artifact printed it"
+                    (parseEventRef brief)
+                <*> parsedOr
+                    "--goal"
+                    "the goal is the user's words: one character at least that is no space"
+                    (parseVerbatim goal)
+        )
+            <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+            <*> textOption "title" "<t>" "its session's title, one line"
+            <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
+            <*> textOption "goal" "<goal>" "the user's words, word for word"
+    runFuel =
+        optional
+            ( textOption
+                "fuel"
+                (choices fuelName)
+                "its run's Fuel: without it the agent asks the user"
+            )
+    fuelAt =
+        traverse
+            ( \raw ->
+                parsedOr
+                    ("--fuel " <> raw)
+                    ("Fuel is one of " <> choices fuelName)
+                    (parseFuel raw)
+            )
+    leadAt roleRaw fuelRaw = do
+        role <-
+            parsedOr
+                ("--role " <> roleRaw)
+                ("a role is one of " <> choices roleName)
+                (parseByName roleName roleRaw)
+        fuel <- fuelAt fuelRaw
+        first
+            ( \fixed ->
+                usage
+                    ("--fuel with --role " <> roleRaw)
+                    ("its Fuel is always " <> fuelName fixed <> ": leave --fuel out")
+            )
+            (leadOf role fuel)
+    sessionTitleOf raw = parsedOr ("--title " <> raw) titleRule (parseTitle raw)
+    chiefLaunched =
+        sub
+            "launched"
+            "Log an agent chief launched, to chief's run wherever it is called: the same launch again logs nothing"
+            ( ( \repo worktree branch title session ->
+                    first
+                        (\failure -> failure {fixes = pure "state chief launched --help"})
+                        ( Chief . LogLaunch
+                            <$> ( AgentLaunch
+                                    <$> repoOf repo
+                                    <*> absoluteWorktree "--worktree" worktree
+                                    <*> parsedOr
+                                        ("--branch " <> branch)
+                                        "one line, not blank"
+                                        (Branch branch <$ parseNonBlank branch)
+                                    <*> (titleText <$> sessionTitleOf title)
+                                    <*> sessionIdOf session
+                                )
+                        )
+              )
+                <$> textOption "repo" "<owner/name>" "the GitHub repo it works in"
+                <*> textOption "worktree" "<path>" "its worktree, absolute"
+                <*> textOption "branch" "<b>" "its branch"
+                <*> textOption "title" "<t>" "its session's title, one line"
+                <*> textOption "session" "<id>" "its session's id"
+            )
+    sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
+    chiefWatch =
+        Optparse.command
+            "watch"
+            ( Optparse.info
+                ( fmap (Chief . WatchChief) . traverse seenDigest
+                    <$> optional (textArgument "<digest>")
+                )
+                ( Optparse.progDesc
+                    "Wait until what waits on the user or on chief is not the snapshot of this digest, then print it; with no digest, print it now"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
+                )
+            )
+    chiefMerge =
+        Optparse.command
+            "merge"
+            ( Optparse.info
+                ( ( \url judged -> Chief <$> (MergeChief <$> handedOver url <*> traverse judgedBy judged)
+                  )
+                    <$> textArgument "<pr url>"
+                    <*> optional
+                        ( (,)
+                            <$> textOption
+                                "judged"
+                                "<head>"
+                                "the full sha of the PR's head, whose change since the approval you read"
+                            <*> textArgument "<why it may land>"
+                        )
+                )
+                ( Optparse.progDesc
+                    "Squash-merge a PR that `chief watch` prints as approved, at the head it read"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph mergeFooter)))
+                )
+            )
+    handedOver raw =
+        parsedOr
+            ("pull request " <> raw)
+            ("the PR is " <> prUrlRule)
+            (parsePrAddress raw)
+    judgedBy (sha, why) =
+        Judged
+            <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)
+            <*> parsedOr "the reason after --judged" "one line, not blank" (parseNonBlank why)
+    seenDigest raw =
+        parsedOr
+            ("digest " <> raw)
+            "a digest is the 16 hex digits of a snapshot's last line"
+            (Snapshot.parseDigest raw)
+    chiefCloseIssue =
+        sub
+            "close-issue"
+            "Close one GitHub issue and say why in one public line, only in a repository the user named to chief: a closed one is left as it is"
+            ( ( \issue reason why ->
+                    first
+                        (\failure -> failure {fixes = pure "state chief close-issue --help"})
+                        ( do
+                            ref <-
+                                parsedOr
+                                    ("issue " <> issue)
+                                    "an issue is <owner>/<name>#<number>"
+                                    (parseIssueRef issue)
+                            because <- reason
+                            words' <- parsedOr ("--why " <> why) "one line, not blank" (parseNonBlank why)
+                            Chief . CloseIssue
+                                <$> parsedOr
+                                    ("--duplicate-of the issue itself, " <> issue)
+                                    "a duplicate names another issue"
+                                    (closing ref because words')
+                        )
+              )
+                <$> textArgument "<owner/name>#<number>"
+                <*> ( ( \raw ->
+                            Targetless
+                                <$> parsedOr
+                                    ("--reason " <> raw)
+                                    ("one of " <> choices targetlessName)
+                                    (parseByName targetlessName raw)
+                      )
+                        <$> textOption "reason" (choices targetlessName) "why GitHub records it closed"
+                        <|> ( \raw ->
+                                DuplicateOf
+                                    <$> parsedOr
+                                        ("--duplicate-of " <> raw)
+                                        "an issue's number, from 1"
+                                        (parsePositive raw)
+                            )
+                            <$> textOption
+                                "duplicate-of"
+                                "<number>"
+                                "the issue of the same repository it repeats"
+                    )
+                <*> textOption "why" "<one line>" "the public line's words, after its AI disclosure"
+            )
+    chiefArchive =
+        sub
+            "archive"
+            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees"
+            ( ( \run ended ->
+                    fmap Chief $
+                        ArchiveRun
+                            <$> runId run
+                            <*> sequenceA ended
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    ( ( \how session ->
+                            Ended
+                                <$> named "--ended" (parseByName endingName) how
+                                <*> sessionIdOf session
+                      )
+                        <$> textOption
+                            "ended"
+                            (choices endingName)
+                            "how the session ended: gone before, interrupted or terminated"
+                        <*> textOption "session" "<id>" "the session that ended"
+                    )
+            )
     relayEnded =
         sub
             "ended"
@@ -1927,6 +2311,26 @@ commandInfo steps scope argv =
             <> " when it ends."
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
+    waitingFooter =
+        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+        ]
+            <> map ("- " <>) WaitingReport.help
+            <> [ "An absent value is \\N, a count of 0 has no line."
+               , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
+               ]
+    mergeFooter =
+        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
+        , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
+        , "Exit 1: GitHub or git did not answer, or the PR is not merged at that head. The same call again is safe."
+        ]
+    watchFooter =
+        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+        ]
+            <> map ("- " <>) Snapshot.help
+            <> [ "An absent value is \\N."
+               , "With no change it ends with `watch: time`, exit 0, after 110 minutes: watch again with the same digest."
+               , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
+               ]
     -- A bullet's lines after its first hang under its text.
     paragraph line =
         hang
@@ -1977,12 +2381,93 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode words' by = case (mode, by) of
+    answerOf qid mode given by userWords quoted file = case (quoted, file) of
+        (Just line, _) -> provenAnswer whole mode by userWords line file
+        (Nothing, Just _) ->
+            Left (provenUsage "--file" "it says where a --quote stands, and there is none")
+        (Nothing, Nothing)
+            | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
+            | otherwise -> plainAnswer qid mode (Text.unwords given) by
+      where
+        whole = Text.unwords (qid : given)
+    plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
         (AsOther, _) -> OnRun . Answer qid (Other words') <$> traverse above by
         (AsPark, Nothing) -> OnRun . Park qid <$> oneLine words'
         (AsPark, Just _) ->
             Left (usage "--park with --by" "a park is the run's own: it names no one above")
+    relayedAnswers whole mode by userWords = do
+        answers <- case (mode, by) of
+            (_, Just _) ->
+                Left
+                    ( relayUsage
+                        "--by"
+                        "an answer through chief is the user's: --said gives its words"
+                    )
+            (AsPark, Nothing) -> Left (relayUsage "--park" "only the run that asked parks its question")
+            (AsChosen, Nothing) -> fmap (replying Chose) <$> first unsplit (Waiting.splitAnswers whole)
+            (AsOther, Nothing) -> pure . replying Other <$> first unsplit (Waiting.wholeAnswer whole)
+        verbatim <-
+            maybe
+                ( Left
+                    ( relayUsage
+                        "no --said"
+                        "an answer by code is relayed by chief, and carries the user's own words"
+                    )
+                )
+                Right
+                (parseVerbatim =<< userWords)
+        Right (RelayAnswers (InTheirWords verbatim answers))
+    provenAnswer whole mode by userWords line file = do
+        case (mode, by, userWords) of
+            (AsChosen, Nothing, Nothing) -> Right ()
+            (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
+            (AsPark, _, _) -> no "--park" "only the run that asked parks its question"
+            (AsChosen, Just _, _) -> no "--by" "an answer on proof is chief's own"
+            (AsChosen, Nothing, Just _) -> no "--said" "an answer is the user's words or chief's proof, never both"
+        first unsplit (Waiting.splitAnswers whole) >>= \case
+            answer :| [] ->
+                fmap RelayAnswers $
+                    OnProof
+                        <$> (Claim <$> quote <*> maybe (Right UsersOwnLine) fromFile file)
+                        <*> pure answer.to
+                        <*> parsedOr
+                            ("answer " <> verbatimText answer.words)
+                            "an answer on proof is an option's label, on one line"
+                            (parsePicked (verbatimText answer.words))
+            _ :| _ : _ -> no "several answers" "a proof answers one question"
+      where
+        no :: Text -> Text -> Either Failure a
+        no what why = Left (provenUsage what why)
+        quote =
+            maybe
+                (no "--quote" "it is one line of text, not blank")
+                (Right . Quote)
+                (parseNonBlank line)
+        fromFile raw =
+            maybe
+                ( no
+                    ("--file " <> raw)
+                    "it is a path from the repo's top, neither absolute nor with .. in it"
+                )
+                (Right . FileOnMain)
+                (pathFromTop raw)
+    provenUsage what why = Failure BadInput what why (pure provenForm)
+    replying reply answer = (answer.to, reply (verbatimText answer.words))
+    unsplit = \case
+        Waiting.NoQuestion word ->
+            relayUsage
+                ("answer " <> word)
+                "it starts with no question's code, such as K52, or full qid"
+        Waiting.NoAnswer before to ->
+            Failure
+                BadInput
+                ("question " <> Waiting.typedText to)
+                "it has no answer after it"
+                ( relayForm "<qid>"
+                    :| [relayOtherForm (Waiting.typedText one) | Just one <- [before]]
+                )
+    relayUsage what why = Failure BadInput what why (pure (relayForm "<qid>"))
     oneWordEach qid = \case
         [] -> Right qid
         _ : _ ->
@@ -2167,6 +2652,14 @@ repoOf raw =
         ("--repo " <> raw)
         "a repo is <owner>/<name>, as gh names it"
         (parseRepo raw)
+
+-- | A worktree's path, its refusal opening with the argument as this command names it.
+absoluteWorktree :: Text -> Text -> Either Failure AbsPath
+absoluteWorktree argument raw =
+    parsedOr
+        (argument <> " " <> raw)
+        "a worktree is an absolute path, such as /work/p3-parser"
+        (absPath (Text.unpack raw))
 
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =
@@ -2385,6 +2878,25 @@ textArgument value = Optparse.strArgument (Optparse.metavar (Text.unpack value))
 -- | One or more words, joined: a shell user need not quote a sentence.
 sentence :: Text -> Optparse.Parser Text
 sentence value = Text.unwords <$> some (textArgument value)
+
+{- | Whether this @state answer@ is typed as relayed: its first argument may
+then hold the answers too. A plain one lacking its words is optparse's to refuse.
+-}
+relays :: [Text] -> Bool
+relays argv =
+    or
+        [ flag `Text.isPrefixOf` word
+        | flag <- ["--said", "--quote", "--file"]
+        , word <- argv
+        ]
+        || any namesCode (take 1 (drop 1 argv))
+
+-- | Whether the text starts with a question's code, which only a relayed answer takes.
+namesCode :: Text -> Bool
+namesCode raw = case Waiting.leadingQuestion raw of
+    Just (Waiting.TypedCode _) -> True
+    Just (Waiting.TypedQId _) -> False
+    Nothing -> False
 
 -- | The usage failure, with @state help@ as the fix.
 usage :: Text -> Text -> Failure
@@ -2662,6 +3174,7 @@ hatchOf = \case
         NoteOn {} -> Nothing
         MoveEpic {} -> Nothing
         RaiseFrom {} -> Nothing
+    RelayAnswers {} -> Nothing
     Init {} -> Nothing
     InitResume {} -> Nothing
     Next _ -> Nothing
@@ -2677,6 +3190,7 @@ hatchOf = \case
     RelayEnded {} -> Nothing
     RelayAwait {} -> Nothing
     Wake {} -> Nothing
+    Chief {} -> Nothing
     AwaitResumes -> Nothing
     ShowArtifact {} -> Nothing
     Register {} -> Nothing
@@ -2686,6 +3200,7 @@ hatchOf = \case
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
+    ReportWaiting {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
     Reviewers {} -> Nothing
@@ -2776,6 +3291,7 @@ eventHatch = \case
     Event.TaskHead {} -> Nothing
     Event.TaskBaseChanged {} -> Nothing
     Event.Instructed {} -> Nothing
+    Event.Launched {} -> Nothing
     Event.UserNeeded {} -> Nothing
     Event.UserNeededDone {} -> Nothing
     Event.StopgapSet {} -> Nothing
@@ -3400,7 +3916,7 @@ explain g strict fuel at = \case
         refused
             (qidText qid)
             "it was forwarded: only its answer is left"
-            (answer qid)
+            (answerCommand qid)
     NotForwarded qid ->
         choose
             (qidText qid)
@@ -3410,7 +3926,7 @@ explain g strict fuel at = \case
         refused
             (qidText qid)
             "it is parked: only its answer is left"
-            (answer qid)
+            (answerCommand qid)
     AnsweredOtherwise qid earlier ->
         refused
             ("another answer to " <> qidText qid)
@@ -3421,8 +3937,7 @@ explain g strict fuel at = \case
             refused
                 ("a ruling on " <> kindName kind)
                 ("this run forwards a " <> kindName kind <> " question")
-                ( "state forward "
-                    <> qidText qid
+                ( forwardCommand qid
                     -- A refused ruling logs no raise, so the forward raises again; one asked as Security stays so.
                     <> (if kind == Ask.Security then " --raise security" else "")
                 )
@@ -3447,7 +3962,7 @@ explain g strict fuel at = \case
         refused
             "the answer"
             "only whoever started the run answers it"
-            (answer qid `commented` "with no --by: whoever started the run answers")
+            (answerCommand qid `commented` "with no --by: whoever started the run answers")
     UnknownBasis qid event ->
         refused
             "unknown_basis"
@@ -4029,7 +4544,6 @@ explain g strict fuel at = \case
                             `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
                    ]
             )
-    answer qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
     rule qid =
         Text.unwords
             [ "state rule"
@@ -4043,7 +4557,7 @@ explain g strict fuel at = \case
             ]
     triage qid =
         (rule qid `commented` "to rule on it here")
-            :| ["state forward " <> qidText qid `commented` "to send it up"]
+            :| [forwardCommand qid `commented` "to send it up"]
     basedRule qid =
         rule qid
             <> " --basis \"obvious:"
@@ -4834,3 +5348,86 @@ openQid state raw = case parseQId raw of
     why = case open of
         [] -> "no question is open"
         _ -> "it is not open; open: " <> Text.unwords (map qidText open)
+
+-- | The code of an open question as typed: no letter and number is refused.
+waitingCode :: Text -> Either Failure Waiting.Code
+waitingCode raw =
+    maybe
+        (Left (unnamed raw "a question's code is a letter and its number, such as K52"))
+        Right
+        (Waiting.parseCode raw)
+
+{- | The report cut to the one open question this code names, and to the count
+of the runs this kernel cannot read. None, or several that share it, is
+refused: each of the several with its id and its root run, and none with that
+count, as such a run may ask it.
+-}
+openNamed :: Waiting.Code -> Waiting.Report -> Either Failure Waiting.Report
+openNamed code report = case Waiting.named code open of
+    [question] ->
+        Right
+            report
+                { Waiting.rows = [Waiting.QuestionRow question]
+                , Waiting.silent = 0
+                , Waiting.older = 0
+                }
+    [] ->
+        Left
+            ( refused
+                ( "no open question has this code"
+                    <> foldMap (", but " <>) (mayAskIt report.unreadable)
+                )
+            )
+    shared ->
+        Left
+            ( refused
+                ("several open questions share it: " <> Text.intercalate ", " (map inRun shared))
+            )
+  where
+    open = [question | Waiting.QuestionRow question <- report.rows]
+    refused = unnamed (Waiting.codeText code)
+    inRun question = questionInRun question.question.qid question.root.run
+
+-- | A question and the root run it goes to, where a code alone does not tell it.
+questionInRun :: QId -> RunId -> Text
+questionInRun qid root = qidText qid <> " in run " <> runIdText root
+
+-- | Why a look-up by code may miss a question: this many runs do not read. None for no run.
+mayAskIt :: Natural -> Maybe Text
+mayAskIt = \case
+    0 -> Nothing
+    unread ->
+        Just
+            ( "this kernel cannot read "
+                <> counted (fromIntegral unread) "run" "runs"
+                <> ", which may ask it"
+            )
+
+-- | An answer through chief to the question named so, as a fix line shows it.
+relayForm :: Text -> Text
+relayForm question =
+    "state answer \""
+        <> question
+        <> " "
+        <> slotName AnswerSlot
+        <> "\""
+        <> saidWords
+
+-- | 'relayForm' for a reply taken whole: what looks like another question's name is part of it.
+relayOtherForm :: Text -> Text
+relayOtherForm question =
+    ("state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords)
+        `commented` "when the name is part of the answer"
+
+-- | Chief's own answer, on proof, as a fix line shows it.
+provenForm :: Text
+provenForm =
+    "state answer \"<qid> <option>\" --quote \"<line>\""
+        `commented` "with --file <path> when the line is in a file of the asking run's repo"
+
+saidWords :: Text
+saidWords = " --said \"<the user's words>\""
+
+-- | A code that names no one open question, and why.
+unnamed :: Text -> Text -> Failure
+unnamed code why = Failure BadInput ("code " <> code) why (pure "state report waiting")

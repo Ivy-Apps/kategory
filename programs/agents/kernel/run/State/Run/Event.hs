@@ -20,6 +20,8 @@ module State.Run.Event (
     runIdText,
     SessionId (..),
     parseSessionId,
+    newSessionId,
+    sessionText,
     Digest (..),
     Event (..),
     Start (..),
@@ -100,6 +102,8 @@ module State.Run.Event (
     tasksInOrder,
     builtOn,
     Child (..),
+    AgentLaunch (..),
+    launches,
     ChildTask (..),
     Said (..),
     Waiting (..),
@@ -113,7 +117,11 @@ module State.Run.Event (
     SliceMove (..),
     SliceEnding (..),
     ReviewerMove (..),
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
     Instruction (..),
+    About (..),
     InstructionKind (..),
     Verbatim,
     parseVerbatim,
@@ -126,10 +134,15 @@ module State.Run.Event (
     Need (..),
     artifactsOf,
     spansOf,
+    lastEnd,
+    endsOf,
     isSpawn,
     placeOf,
 ) where
 
+import Data.Bits ((.&.), (.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Char (isAlphaNum, isAscii, isDigit, isSpace)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
@@ -147,6 +160,7 @@ import State.Category.Fuel (Area)
 import State.Category.Step (EventName, Outcome, StateName (..))
 import State.FlowName (LedFlow (..))
 import State.LineCounts (LineCounts)
+import State.List (lastMaybe)
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
 import State.Review.Finding qualified as Review
@@ -154,7 +168,7 @@ import State.Review.Handback (Concern)
 import State.Review.Log qualified as Log
 import State.Review.Reviewer (ReviewerId)
 import State.Review.Slot (Placed, Slot)
-import State.Review.Verification (Verification, VerifierGroup)
+import State.Review.Verification (Quote, Verification, VerifierGroup)
 import State.Role (AgentRole (..), FlowName (..), roleText)
 import State.Run.Ask (
     Above,
@@ -193,6 +207,7 @@ import State.Run.SelfResume (SelfResume)
 import State.Run.Stopgap (StopgapAt)
 import State.Run.Tier (Tier)
 import State.Run.Trigger (Trigger)
+import State.Show (hexText)
 import State.Step.Artifact (
     Base (..),
     Branch (..),
@@ -253,11 +268,34 @@ eventId envelope = case envelope.source of
     Hook digest -> Hashed digest
 
 newtype SessionId = SessionId Text
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
 -- | A harness session's id; an empty one is no session at all.
 parseSessionId :: Text -> Maybe SessionId
 parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
+
+{- | The id of a session the kernel starts, from 16 random bytes: a UUID
+version 4, lowercase (RFC 9562 4), its version and variant bits set over
+theirs (5.4).
+-}
+newSessionId :: ByteString -> SessionId
+newSessionId random =
+    SessionId
+        ( Text.intercalate
+            "-"
+            [ hexText (ByteString.take size (ByteString.drop start marked))
+            | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
+            ]
+        )
+  where
+    marked = ByteString.pack (zipWith mark [0 :: Int ..] (ByteString.unpack random))
+    mark at byte = case at of
+        6 -> 0x40 .|. (byte .&. 0x0f)
+        8 -> 0x80 .|. (byte .&. 0x3f)
+        _ -> byte
+
+sessionText :: SessionId -> Text
+sessionText (SessionId raw) = raw
 
 data Event
     = Started Start
@@ -290,8 +328,8 @@ data Event
       RuledOn QId Proposal
     | -- | This run passed the question up, to whoever started it.
       Forwarded QId Above
-    | -- | The answer that came down, and who gave it.
-      Answered QId Reply Above
+    | -- | The answer that came down, who gave it, and who decided it.
+      Answered QId Reply Above Decider
     | {- | The question waits for a later answer, and why: it stays open, and
       only 'Answered' closes it. Not @Parked@: a task's 'TaskState' is.
       -}
@@ -414,6 +452,8 @@ data Event
       logged at this seq, if one is named (@dcterms:replaces@).
       -}
       Instructed Instruction (Maybe Natural)
+    | -- | The run's lead launched an agent in a session of its own.
+      Launched AgentLaunch
     | -- | The user must do something by hand, open until a 'UserNeededDone' names its seq.
       UserNeeded Need
     | -- | The need logged at this seq of the run is done, maybe with a note.
@@ -775,6 +815,20 @@ newtype RefusalCode = RefusalCode {codeText :: Text}
 data Child = Child {run :: RunId, task :: ChildTask TaskRef, worktree :: FilePath}
     deriving stock (Eq, Show)
 
+{- | An agent launched in a session of its own: the repo and worktree it
+works in, its branch, its session's title and id. The id ties it to the runs
+it starts: it may leave its worktree.
+-}
+data AgentLaunch = AgentLaunch
+    { repo :: Repo
+    , worktree :: AbsPath
+    , branch :: Branch
+    , title :: NonBlank
+    -- ^ As logged: an older one may be no title a launcher can pass on.
+    , session :: SessionId
+    }
+    deriving stock (Eq, Show)
+
 -- | A child's hand-back, typed: only 'AsksUp' and 'Awaits' leave it running.
 data Said
     = {- | @READY@, its summary, and its weightiest ruling: 'Important' when
@@ -888,8 +942,51 @@ data SliceEnding
       BriefHandedOver
     deriving stock (Eq, Show, Enum, Bounded)
 
--- | What the user told the run to keep to, of this kind, in the user's own words.
-data Instruction = Instruction {kind :: InstructionKind, text :: Verbatim}
+-- | Who decided an answer, whoever wrote it down.
+data Decider
+    = -- | Given in the run's own session, or handed down by its parent run: not relayed by chief.
+      InAgentSession
+    | -- | The user, through chief, in these words.
+      UserSaid Verbatim
+    | -- | Chief on its own, on this proof.
+      ByProof Proof
+    deriving stock (Eq, Show)
+
+{- | Why chief may answer for the user: a quote of the user's from a source,
+and the opinion chief asked for. The run is stored once, so the source and
+the opinion are never of two runs.
+-}
+data Proof = Proof
+    { chief :: RunId
+    , foundIn :: ProofSource
+    -- ^ Not @source@: that is the 'Envelope' field.
+    , quote :: Quote
+    , opinion :: Natural
+    -- ^ The seq of the opinion's line in chief's run.
+    }
+    deriving stock (Eq, Show)
+
+-- | Where a proof's quote stands.
+data ProofSource
+    = -- | The 'Instructed' line at this seq of chief's run.
+      InstructedLine Natural
+    | -- | A line of a file, as the repo holds it at this commit.
+      RepoFile Repo Sha Review.Path Review.Line
+    deriving stock (Eq, Show)
+
+{- | What the user told the run to keep to, of this kind, in the user's own
+words, and the question it is about, if chief relayed it as a reply to one.
+Only a rule is about a question: the decoder refuses any other kind.
+-}
+data Instruction = Instruction
+    { kind :: InstructionKind
+    , text :: Verbatim
+    , about :: Maybe About
+    }
+    deriving stock (Eq, Show)
+
+-- | The question the user's words are about, and the reply they give it.
+data About = About {question :: QId, reply :: Reply}
     deriving stock (Eq, Show)
 
 {- | The user's words as given: a character at least that is no space, line
@@ -980,6 +1077,7 @@ labelsOf = \case
     TaskHead {} -> mempty
     TaskBaseChanged {} -> mempty
     Instructed {} -> mempty
+    Launched {} -> mempty
     UserNeeded {} -> mempty
     UserNeededDone {} -> mempty
     StopgapSet {} -> mempty
@@ -1061,6 +1159,7 @@ isObservation = \case
     TaskHead {} -> False
     TaskBaseChanged {} -> False
     Instructed {} -> False
+    Launched {} -> False
     UserNeeded {} -> False
     UserNeededDone {} -> False
     StopgapSet {} -> False
@@ -1125,10 +1224,29 @@ placeOf start logged =
             )
         )
 
+-- | The agents a run launched, in log order: of the events a replay keeps, so a voided launch is none.
+launches :: [Event] -> [AgentLaunch]
+launches kept = [launch | Launched launch <- kept]
+
 -- | The spans these lines start, each with its id.
 spansOf :: (Foldable t) => t Envelope -> [(SpanId, SpanStart)]
 spansOf logged =
     [(SpanId e.seq, start) | e <- toList logged, SpanStarted start <- [e.event]]
+
+{- | How this span ended, and the seq of the line that says so, if it ended.
+The last end counts: a real hand-back replaces an end with none.
+-}
+lastEnd :: (Foldable t) => t Envelope -> SpanId -> Maybe (Natural, SpanEnding)
+lastEnd logged = lastMaybe . endsOf logged
+
+-- | Every end these lines log for this span, each with its seq.
+endsOf :: (Foldable t) => t Envelope -> SpanId -> [(Natural, SpanEnding)]
+endsOf logged spanId =
+    [ (line.seq, ending)
+    | line <- toList logged
+    , SpanEnded ended ending _ _ <- [line.event]
+    , ended == spanId
+    ]
 
 {- | Whether a span's agent was spawned. A continuation is no spawn (ADR
 0026): the same agent works on, as an OpenTelemetry span Link ties a span

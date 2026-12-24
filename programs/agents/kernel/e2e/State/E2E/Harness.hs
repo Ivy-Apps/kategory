@@ -71,10 +71,10 @@ module State.E2E.Harness (
     goalRun,
     startedIn,
     shellLine,
-    lastMaybe,
     worktree,
     cLocale,
     worktreeAt,
+    originNamed,
     recorded,
     prUrl,
     prUrlString,
@@ -82,6 +82,7 @@ module State.E2E.Harness (
     pullRequest,
     Repo (..),
     exporting,
+    writeExecutable,
     commitLine,
     git,
     gitOut,
@@ -685,12 +686,18 @@ shellLine bin repo line = do
             ExitFailure n -> n
     pure (Ran code (Text.lines (Text.pack out)) (Text.lines (Text.pack err)))
 
-lastMaybe :: [a] -> Maybe a
-lastMaybe = foldl (\_ line -> Just line) Nothing
-
 -- | A worktree of its own on a new branch, as a child runs in; the repo as seen from it.
 worktree :: Repo -> String -> IO Repo
 worktree repo name = worktreeAt repo (repo.root </> name) name
+
+{- | The origin is GitHub's @o/<name>@ from now on, for every worktree: they
+share the config, and a run's start reads it.
+-}
+originNamed :: Repo -> String -> IO ()
+originNamed repo name =
+    git
+        repo
+        ["config", "remote.origin.url", "https://github.com/o/" <> name <> ".git"]
 
 -- | The repo's calls under the C locale, whose charset is ASCII.
 cLocale :: Repo -> Repo

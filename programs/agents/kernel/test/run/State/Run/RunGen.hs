@@ -4,6 +4,7 @@ module State.Run.RunGen (
     tenXGraph,
     architectGraph,
     upgraderGraph,
+    fleetGraph,
     reviewGraph,
     ticketUrl,
     finalized,
@@ -11,6 +12,8 @@ module State.Run.RunGen (
     givenPrompt,
     spawnPrompt,
     childSpawned,
+    leadSpawn,
+    leadSpan,
     userConfirms,
     securityGraph,
     securityScope,
@@ -19,6 +22,7 @@ module State.Run.RunGen (
     flowGraph,
     tenXAt,
     tenXReplay,
+    tenXLog,
     plainTask,
     roundTask,
     breakdownJson,
@@ -102,6 +106,7 @@ import State.Flow.Collect (Sing (Collect))
 import State.Flow.Combinator (parallel)
 import State.Flow.Role.Architect (architect)
 import State.Flow.Role.Engineer (engineer)
+import State.Flow.Role.Fleet (fleet)
 import State.Flow.Role.TenX (tenX)
 import State.Flow.Role.Upgrader (upgrader)
 import State.Role (drawnOutcomes)
@@ -110,6 +115,7 @@ import State.Run.Codec (flowText)
 import State.Run.Event
 import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
+    answeredHere,
     fuelSet,
     genOutcomeNamed,
     line,
@@ -196,6 +202,9 @@ architectGraph = either (error . show) id (graph architect)
 upgraderGraph :: OpenGraph
 upgraderGraph = either (error . show) id (graph upgrader)
 
+fleetGraph :: OpenGraph
+fleetGraph = either (error . show) id (graph fleet)
+
 -- | The ticket an architect run writes its design into.
 ticketUrl :: Url
 ticketUrl = Url "https://github.com/o/r/issues/1"
@@ -234,6 +243,26 @@ spawnPrompt =
 childSpawned :: Event
 childSpawned = Spawned (Child (runId "c1") Untasked "/wt/c1")
 
+-- | The lead's own spawn of this role: its span under no other.
+leadSpawn :: AgentRole -> Event
+leadSpawn = leadSpan Fresh
+
+-- | A span of the lead's own, begun this way.
+leadSpan :: SpanOrigin -> AgentRole -> Event
+leadSpan begun role =
+    SpanStarted
+        SpanStart
+            { role
+            , family = role
+            , harness = Harness "claude-code"
+            , brief = "Work."
+            , parent = Nothing
+            , model = Nothing
+            , step = Nothing
+            , checkout = NoRepo
+            , origin = begun
+            }
+
 -- | The talk's picks of an engineer's prompt, to give or spawn on.
 enginePrompt :: Text -> [Event]
 enginePrompt how =
@@ -249,7 +278,7 @@ userConfirms :: Natural -> StateName -> [Event]
 userConfirms n at =
     [ Asked (Asking question at Itself) mempty
     , Forwarded question.qid TheUser
-    , Answered question.qid (Chose "yes") TheUser
+    , answeredHere question.qid (Chose "yes") TheUser
     ]
   where
     question = Question (QId run n) Confirm (oneLine (stateNameText at <> ": confirmed?"))
@@ -261,6 +290,7 @@ flowGraph = \case
     TenXFlow -> tenXGraph
     ArchitectFlow -> architectGraph
     UpgraderFlow -> upgraderGraph
+    FleetFlow -> fleetGraph
     ReviewFlow -> reviewGraph
     PrReviewFlow -> prReviewGraph
 
@@ -272,8 +302,11 @@ tenXAt tasks = either (error . show) id . tenXReplay tasks
 
 -- | 'tenXAt', or the fold's refusal of an event.
 tenXReplay :: NonEmpty Task -> [Event] -> Either Refusal RunState
-tenXReplay tasks events =
-    replay tenXGraph (logOf (Started tenXStart :| toFanOut <> events))
+tenXReplay tasks = replay tenXGraph . tenXLog tasks
+
+-- | The log 'tenXReplay' replays.
+tenXLog :: NonEmpty Task -> [Event] -> NonEmpty Envelope
+tenXLog tasks events = logOf (Started tenXStart :| toFanOut <> events)
   where
     tenXStart = start {Event.flow = Leads TenX}
     toFanOut =

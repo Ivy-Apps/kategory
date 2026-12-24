@@ -46,6 +46,7 @@ import State.Run.Ask qualified as Ask (deliver)
 import State.Run.Event hiding (Stopped)
 import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
+    answeredHere,
     corrected,
     fuelSet,
     genAgentGone,
@@ -304,7 +305,7 @@ spec = describe "State.Protocol.Advice" $ do
                 let stuckFirst =
                         [ Asked (Asking goOn gathering Itself) mempty
                         , Forwarded goOn.qid TheUser
-                        , Answered goOn.qid (Chose "yes") TheUser
+                        , answeredHere goOn.qid (Chose "yes") TheUser
                         ]
                 next noFacts (runAt (knobs Balanced <> stuckFirst <> questions 60))
                     `shouldBe` Ask Stuck "Interview questions: 60 of 60 used, none left: go on?"
@@ -319,7 +320,7 @@ spec = describe "State.Protocol.Advice" $ do
                         <> questions 60
                         <> [ Asked (Asking goOn gathering Itself) mempty
                            , Forwarded goOn.qid TheUser
-                           , Answered goOn.qid (Chose "yes") TheUser
+                           , answeredHere goOn.qid (Chose "yes") TheUser
                            ]
             next noFacts (runAt onStuck)
                 `shouldBe` offering
@@ -435,7 +436,7 @@ spec = describe "State.Protocol.Advice" $ do
                         ( knobs Balanced
                             <> take 14 happyPath
                             <> asked
-                            <> [Answered question.qid (Chose "confirmed") TheUser]
+                            <> [answeredHere question.qid (Chose "confirmed") TheUser]
                         )
             next noFacts answered
                 `shouldBe` offering
@@ -451,7 +452,7 @@ spec = describe "State.Protocol.Advice" $ do
                         ( knobs Balanced
                             <> take 14 happyPath
                             <> asked
-                            <> [ Answered question.qid (Chose "questions") TheUser
+                            <> [ answeredHere question.qid (Chose "questions") TheUser
                                , stepTook ConfirmQuestions
                                , stepTook PresentDone
                                ]
@@ -485,7 +486,7 @@ spec = describe "State.Protocol.Advice" $ do
                                 <> take 14 happyPath
                                 <> questioned 20
                                 <> asked
-                                <> [Answered question.qid (Chose "questions") TheUser]
+                                <> [answeredHere question.qid (Chose "questions") TheUser]
                             )
                 commandsOnly (next noFacts answered)
                     `shouldBe` offering
@@ -505,7 +506,7 @@ spec = describe "State.Protocol.Advice" $ do
                                 <> take 14 happyPath
                                 <> questioned 20
                                 <> asked
-                                <> [ Answered question.qid (Chose "questions") TheUser
+                                <> [ answeredHere question.qid (Chose "questions") TheUser
                                    , Extended "the user asks questions first"
                                    ]
                             )
@@ -983,7 +984,7 @@ spec = describe "State.Protocol.Advice" $ do
                     ]
             map
                 (next noFacts . tenXAt (t1 :| []))
-                [forwarded, forwarded <> [Answered stuckOn.qid (Chose "retry") TheUser]]
+                [forwarded, forwarded <> [answeredHere stuckOn.qid (Chose "retry") TheUser]]
                 `shouldBe` [ AwaitAnswer stuckOn
                            , Spawn (AgentRole "engineer") (Just (ForTask (TaskId "t1")))
                            ]
@@ -1149,7 +1150,7 @@ spec = describe "State.Protocol.Advice" $ do
                 ( tenXAt
                     (t1 :| [])
                     ( fromChild
-                        <> [Forwarded asks.qid TheUser, Answered asks.qid (Chose "postgres") TheUser]
+                        <> [Forwarded asks.qid TheUser, answeredHere asks.qid (Chose "postgres") TheUser]
                     )
                 )
                 `shouldBe` Resume (runId "c1") "with the answer to c1:1: postgres"
@@ -1834,7 +1835,7 @@ spec = describe "State.Protocol.Advice" $ do
                         )
                         mempty
                   , Forwarded (QId run i) TheUser
-                  , Answered (QId run i) (Chose "yes") TheUser
+                  , answeredHere (QId run i) (Chose "yes") TheUser
                   ]
                 | i <- [1 .. n]
                 ]

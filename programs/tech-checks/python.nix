@@ -51,6 +51,9 @@ let
             "gaps-report.v1.schema.json"
             "gaps-report.json"
             "gap-enums.json"
+            # test_claude_sessions.py holds the program to the answers the
+            # kernel's SessionsSpec reads.
+            "sessions-alive.json"
           ]
         ) root)
       ]
@@ -107,6 +110,7 @@ in
         )
       );
       AGENT_HOOK_CLAUDE_TOOLS = claude.hookAdapter.toolsFile;
+      CLAUDE_SESSIONS = lib.getExe claude.sessions;
       AGENT_HOOK_OPENCODE = lib.getExe opencode.hookAdapter.bin;
       AGENT_HOOK_OPENCODE_TOOLS = opencode.hookAdapter.toolsFile;
       # The opencode-kategory profile's hooks: test_guards.py runs the

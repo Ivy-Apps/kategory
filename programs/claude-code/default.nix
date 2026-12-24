@@ -248,6 +248,15 @@ let
       claude = [ "${claude-code}/bin/claude" ] ++ flags;
     };
 
+  # chief for a flavor that starts its sessions with these flags.
+  mkChief =
+    flags:
+    import ./chief {
+      inherit pkgs lib;
+      claude = [ "${claude-code}/bin/claude" ] ++ flags;
+      inherit (claudeHookAdapter) sessions;
+    };
+
   # claude-relay end to end (relay/e2e.sh), its successor a fake Claude Code
   # that records how it started.
   relayE2e =
@@ -268,15 +277,67 @@ let
       {
         nativeBuildInputs = [
           agents.state
+          runId
           pkgs.git
           pkgs.jq
           pkgs.tmux
         ];
       }
       ''
-        bash ${./relay/e2e.sh} ${lib.getExe relay}
+        bash ${./relay/e2e.sh} ${lib.getExe relay} ${./test-support/bind.sh}
         touch "$out"
       '';
+
+  # chief archive end to end (chief/archive-e2e.sh), which reads /proc.
+  chiefArchiveE2e =
+    pkgs.runCommand "chief-archive-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          runId
+          pkgs.git
+          pkgs.jq
+        ];
+      }
+      ''
+        bash ${./chief/archive-e2e.sh} ${lib.getExe (mkChief [ ])} ${./test-support/bind.sh}
+        touch "$out"
+      '';
+
+  # chief end to end (chief/e2e.sh), its agents a fake Claude Code that does
+  # what an agent does first.
+  chiefE2e =
+    let
+      fakeClaude = pkgs.writeShellScript "fake-claude" (
+        lib.concatMapStrings builtins.readFile [
+          ./test-support/bind.sh
+          ./chief/fakes/claude.sh
+        ]
+      );
+      chief = import ./chief {
+        inherit pkgs lib;
+        claude = [ "${fakeClaude}" ];
+        inherit (claudeHookAdapter) sessions;
+      };
+    in
+    pkgs.runCommand "chief-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          runId
+          claudeHookAdapter.sessions
+          pkgs.git
+          pkgs.jq
+          pkgs.tmux
+        ];
+      }
+      ''
+        bash ${./chief/e2e.sh} ${lib.getExe chief} ${./test-support/bind.sh}
+        touch "$out"
+      '';
+
+  # The run each end-to-end script reads from what `state init` printed.
+  runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./test-support/run-id.sh);
 
 in
 rec {
@@ -364,6 +425,7 @@ rec {
     # The factory's sessions start as its Remote Control servers start them:
     # the unwrapped binary, its files already in ~/.claude.
     relay = mkRelay [ ];
+    chief = mkChief [ ];
     agentFiles = toHomeFiles factoryAgentSources;
     # What the wrapper puts on PATH, for hosts whose sessions run `unwrapped`.
     inherit (factoryProfile) runtime;
@@ -381,13 +443,17 @@ rec {
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
     deny = import ./deny.nix;
-    inherit mkRelay telemetryEnv;
+    inherit mkRelay mkChief telemetryEnv;
     withListener = hookSettings.withListener (lib.getExe listener);
   };
 
   # The adapter running a profile's hooks and the tool table it reads, for
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
+
+  # claude-sessions, on no session's PATH by its own name: a program that asks
+  # about sessions wires it, and `chief sessions` hands it to a chief session.
+  inherit (claudeHookAdapter) sessions;
 
   # The lead's sleeper every flavor's settings run, and claude-kategory's
   # listener start, for `shell-embedded`.
@@ -412,6 +478,8 @@ rec {
         hiddenSkills = lib.attrNames skillOverrides;
         skillNames = agents.skills.names;
         baseProfileSkills = baseProfile.skills;
+        factoryProfileSkills = factoryProfile.skills;
+        chiefSkill = agents.skills.all.chief;
         inherit agentSources factoryAgentSources;
         inherit wakeSleep;
         flavorSettings = lib.listToAttrs (
@@ -438,10 +506,17 @@ rec {
       };
     in
     # linkFarm drops config's passthru: `just skill-budget` builds `.report`.
-    (pkgs.linkFarm "claude-config" {
-      relay = relayE2e;
-      inherit config;
-    }).overrideAttrs
+    (pkgs.linkFarm "claude-config" (
+      {
+        relay = relayE2e;
+        inherit config;
+      }
+      # Linux only: chief starts nothing on Darwin, and both read /proc.
+      // lib.optionalAttrs pkgs.stdenv.isLinux {
+        chief = chiefE2e;
+        chief-archive = chiefArchiveE2e;
+      }
+    )).overrideAttrs
       (old: {
         passthru = old.passthru // {
           inherit (config) report;

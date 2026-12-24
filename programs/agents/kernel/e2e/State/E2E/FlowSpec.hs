@@ -3,6 +3,8 @@ from init to its end, its questions, and the events it refuses.
 -}
 module State.E2E.FlowSpec (spec) where
 
+import Data.Aeson (Value (Null))
+import Data.Foldable (for_)
 import Data.Text qualified as Text
 import State.E2E.Drive
 import State.E2E.Harness
@@ -10,7 +12,7 @@ import System.FilePath ((</>))
 import Test.Hspec (Spec, it, shouldBe, shouldContain, shouldSatisfy)
 
 spec :: Spec
-spec = stateSpec $ \bin _hookBin -> do
+spec = stateSpec $ \bin hookBin -> do
     it "runs the engineer flow at Balanced from init to its end" $ \repo -> do
         transcript <- drive bin repo balancedPath
         transcript `shouldBe` balancedTranscript
@@ -287,6 +289,106 @@ spec = stateSpec $ \bin _hookBin -> do
                                     <> " https://github.com/o/r/issues/9"
                                ]
                            )
+
+    it
+        "keeps a fleet run at its hub: two bursts of research, a handover, a new session's resume with its meters, and an end two voids undo"
+        $ \repo -> do
+            run <- fleetAtHub bin hookBin repo
+            let onHub =
+                    filter (\line -> any (`Text.isPrefixOf` line) ["  at ", "  Researchers: "])
+                -- One researcher spawned and handed back: where the run is then.
+                burst agent = do
+                    _ <- driveOn bin repo [Record ["fleet.research"]]
+                    _ <- workerAt hookBin repo Null agent
+                    onHub <$> (succeeded =<< state bin repo ["next"])
+            bursts <- traverse burst ["a1", "a2"]
+            handBacks <- length <$> eventsOf ["fleet/research.handed_back"] repo run
+            relayedTo "s2" bin hookBin repo run
+            resumed <- succeeded =<< state bin repo ["next"]
+            ended <- driveOn bin repo [Record ["fleet.enough"], Record ["fleet/notes.done"]]
+            done <- succeeded =<< state bin repo ["next"]
+            -- Another fleet run of the store, ended too: seqs count per run.
+            other <- worktree repo "w2"
+            _ <- startedIn bin other ["--notes", repo.root </> "n2", "--flow", "fleet"]
+            _ <-
+                driveOn
+                    bin
+                    other
+                    [ Record ["fuel.set", "low"]
+                    , Record ["fleet.enough"]
+                    , Record ["fleet/notes.done"]
+                    ]
+            -- The undo query of the chief skill, then its voids.
+            undo <-
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        [ "sql"
+                        , "SELECT seq, type FROM events WHERE run_id = '"
+                            <> Text.unpack run
+                            <> "' AND type IN ('fleet.enough', 'fleet/notes.done') ORDER BY seq DESC"
+                        ]
+            for_ (drop 1 undo) $ \row ->
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        ["void", Text.unpack (Text.takeWhile (/= '\t') row), "ended in error"]
+            reopened <- succeeded =<< state bin repo ["next"]
+            let hubAt used = ["  at fleet: a branch you pick", "  Researchers: " <> used]
+            ( bursts
+                , handBacks
+                , onHub resumed
+                , ended
+                , take 1 done
+                , onHub reopened
+                )
+                `shouldBe` ( [hubAt "1 of 50 used, 49 left", hubAt "2 of 50 used, 48 left"]
+                           , 2
+                           , hubAt "2 of 50 used, 48 left"
+                           , ["fleet.enough -> fleet/notes", "fleet/notes.done -> out"]
+                           , ["DONE " <> Text.pack (repo.notes </> "notes.md")]
+                           , hubAt "2 of 50 used, 48 left"
+                           )
+
+    it "gives the session that resumes a fleet run its rule, answer and research" $
+        \repo -> do
+            run <- fleetAtHub bin hookBin repo
+            _ <-
+                succeeded
+                    =<< state bin repo ["record", "instructed", "rule", "category means kategory"]
+            qid <- askedQid bin repo "Design" ["which", "template?"]
+            _ <-
+                succeeded =<< state bin repo ["answer", Text.unpack qid, "the", "small", "one"]
+            writeFile (repo.notes </> "setups.md") "the setups compared"
+            _ <-
+                succeeded
+                    =<< state
+                        bin
+                        repo
+                        [ "artifact"
+                        , repo.notes </> "setups.md"
+                        , "--kind"
+                        , "research"
+                        , "--tier"
+                        , "core"
+                        ]
+            relayedTo "s2" bin hookBin repo run
+            packet <- succeeded =<< state bin repo ["resume"]
+            filter
+                ( \line ->
+                    any (`Text.isInfixOf` line) ["category means", "which template?", "setups.md"]
+                )
+                packet
+                `shouldBe` [ "  5 rule \"category means kategory\""
+                           , "  " <> qid <> " Design: which template? - the small one"
+                           , "research "
+                                <> run
+                                <> ":9 "
+                                <> Text.pack (repo.notes </> "setups.md")
+                                <> " ~5 tok: the setups compared"
+                           ]
 
     it
         "rules on its child's Design question once it spawned the child on its prompt, and still asks the user its own"
@@ -598,3 +700,21 @@ spec = stateSpec $ \bin _hookBin -> do
           | ran <- refused
           ]
             `shouldBe` replicate 2 (2, ["it is not open; open: " <> qid], ["fix: state pending"])
+
+-- | A fleet run at Low with the user's goal, at its hub; its id.
+fleetAtHub :: FilePath -> FilePath -> Repo -> IO Text.Text
+fleetAtHub bin hookBin repo = do
+    run <-
+        initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
+    _ <-
+        succeeded =<< state bin repo ["record", "instructed", "goal", "run my agents"]
+    _ <- driveOn bin repo [Record ["fuel.set", "low"]]
+    pure run
+
+-- | Hands the run over at its context limit, and this session resumes it.
+relayedTo :: Text.Text -> FilePath -> FilePath -> Repo -> Text.Text -> IO ()
+relayedTo session bin hookBin repo run = do
+    _ <- succeeded =<< state bin repo contextHandover
+    _ <- succeeded =<< state bin repo relaySuccessor
+    _ <- resumedBy session bin hookBin repo run
+    pure ()

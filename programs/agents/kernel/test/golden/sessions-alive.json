@@ -1,0 +1,32 @@
+{
+  "idle": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"idle\"}}"
+    ],
+    "doubt": false
+  },
+  "busy": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"busy\"}}"
+    ],
+    "doubt": false
+  },
+  "at a dialog": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"waiting\", \"for\": \"input needed\"}}"
+    ],
+    "doubt": false
+  },
+  "dead": { "exit": 1, "out": [], "doubt": false },
+  "cannot tell": { "exit": 2, "out": [], "doubt": true },
+  "idle, and in a process it cannot read": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"idle\"}}"
+    ],
+    "doubt": true
+  }
+}

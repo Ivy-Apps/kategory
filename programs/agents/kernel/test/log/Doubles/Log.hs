@@ -2,7 +2,7 @@
 @events@ row each, read and written through the same mapping
 ("Effects.Log"'s 'decision'), so they fail and read as the real ones do. As
 in the store, a run exists once its start is written, with the @runs@ row
-that start gives, and its children and notes are read from that row alone.
+that start gives, and its parent, children and notes are read from that row alone.
 Events for a run never started that do not start it throw, and so do events
 whose seqs do not follow the log's or whose hook digest the run holds
 already. Blobs are the store's, not a run's: one per key, the first kept.
@@ -19,6 +19,8 @@ module Doubles.Log (
     written,
 ) where
 
+import Data.Aeson (Object, Value (String), decodeStrictText)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow (..))
 import Data.Entity.Event (EventRow (..))
@@ -31,7 +33,7 @@ import Data.List (minimumBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Ord (Down (..), comparing)
 import Data.Payload.Event (dumpLine)
 import Data.Payload.Upcast (Upcasts)
@@ -51,6 +53,7 @@ import Effects.Log (
     Beside (..),
     Log (..),
     Logged (..),
+    Position (..),
     Unread,
     blobRead,
     decision,
@@ -75,6 +78,7 @@ import State.Run.Event (
     ReviewTarget (ReviewsPr),
     RunFlow (Reviews),
     RunId,
+    SessionId (..),
     Start (flow),
     Usage (..),
     runIdText,
@@ -88,9 +92,10 @@ the order they were stored.
 data Runs = Runs Access [(RunId, Kept)] (Map Text BlobRow) [Stored.UsageRow]
 
 {- | Whether the store takes writes: read-only, every lock throws, as a full
-disk or a lock held past the wait fails the real store's.
+disk or a lock held past the wait fails the real store's. 'ReadOnlyFor' fails
+the locks of one run alone, as a wait that runs out during that run's turn.
 -}
-data Access = Writable | ReadOnly
+data Access = Writable | ReadOnly | ReadOnlyFor RunId
 
 {- | A run's @runs@ row as its start wrote it, its rows in seq order, and
 where its @run_states@ row places it, as the store's own last append
@@ -130,11 +135,24 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     AppendUsage new ->
         get >>= \case
             Runs ReadOnly _ _ _ -> throwIO (userError "the run store is read-only")
-            Runs Writable kept blobs requests ->
-                put (Runs Writable kept blobs (foldl' storedOnce requests (fmap usageRow new)))
+            Runs access kept blobs requests ->
+                put (Runs access kept blobs (foldl' storedOnce requests (fmap usageRow new)))
     -- The double opens no file: nothing to migrate.
     Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
+    Roots -> indexed (\index -> isNothing index.parentRunId) <$> get
+    -- Events are only ever appended, so their count is the last one's position.
+    LastPosition ->
+        get <&> \store -> case sum (map (length . snd) (rowsOf store)) of
+            0 -> Nothing
+            n -> Just (Position (fromIntegral n))
+    ActiveRoots ->
+        get <&> \(Runs _ kept _ _) ->
+            [ run
+            | (run, Kept {index, placed = Just at}) <- kept
+            , isNothing index.parentRunId
+            , at.status == statusName ActiveCase
+            ]
     InNotes notes -> indexed (\index -> index.notesDir == Text.pack notes) <$> get
     ActiveAt worktree -> activeIn worktree <$> get
     LastAt worktree ->
@@ -155,6 +173,12 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     , reviewed == pr
                     ]
                 )
+    OfSession (SessionId session) ->
+        get <&> \store ->
+            [ run
+            | (run, rows) <- rowsOf store
+            , any (\row -> row.sessionId == Just session && startsOrBinds row) rows
+            ]
     SpanTotals run -> totalsIn upcasts run <$> get
     OpenGaps ->
         get
@@ -170,6 +194,15 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
 
+-- | Whether the row starts its run or binds a session to it, by the raw row, as the store's query reads it.
+startsOrBinds :: EventRow -> Bool
+startsOrBinds row = case row.eventType of
+    "started" -> True
+    "session_started" ->
+        (KeyMap.lookup "source" =<< decodeStrictText @Object row.payload)
+            == Just (String "init")
+    _ -> False
+
 -- | One decision under the lock, which is a write lock, as the real store's BEGIN IMMEDIATE is.
 lockedIn ::
     (State Runs :> es) =>
@@ -177,7 +210,9 @@ lockedIn ::
 lockedIn upcasts run decide =
     get >>= \case
         Runs ReadOnly _ _ _ -> throwIO (userError "the run store is read-only")
-        store@(Runs Writable _ _ _) -> do
+        Runs (ReadOnlyFor failing) _ _ _
+            | failing == run -> throwIO (userError "the run store is read-only")
+        store -> do
             let (write, result) = decision upcasts (decide store) (rowsIn run store)
             for_ write $ \new ->
                 either
@@ -377,17 +412,21 @@ editRows run edit (Runs _ kept blobs requests) =
         requests
 
 {- | The store with this batch to the run, as the store's own append writes
-it under the lock, the store writable again; or why the store refuses it,
+it under the lock, its access as it was; or why the store refuses it,
 as its constraints do. A blob whose key is stored already is left as it is.
 -}
 written :: RunId -> Batch -> Runs -> Either String Runs
-written run Batch {write, blobs = new} (Runs _ kept blobs requests) = case (lookup run kept, write) of
+written run Batch {write, blobs = new} (Runs access kept blobs requests) = case (lookup run kept, write) of
     (Nothing, Start index rows) ->
-        ( \logged -> Runs Writable (kept <> [(run, Kept index logged Nothing)]) stored requests
+        ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing)]) stored requests
         )
             <$> appended [] rows
     (Just k, Append rows) ->
-        (\logged -> editRows run (const logged) (Runs Writable kept stored requests))
+        ( \logged ->
+            withAccess
+                access
+                (editRows run (const logged) (Runs access kept stored requests))
+        )
             <$> appended k.rows rows
     (Nothing, Append _) -> Left "events for a run never started"
     (Just _, Start _ _) -> Left "the run was started already"

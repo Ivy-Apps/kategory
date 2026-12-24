@@ -32,6 +32,7 @@ import State.Cli.Command (
     InitArgs (..),
     Location (..),
     Origin (..),
+    Relayed (..),
     Review (..),
     RunCommand (..),
     Until (..),
@@ -51,12 +52,14 @@ import State.Cli.Query (Group (..), Period (..), Range (..), parseBound)
 import State.Cli.Render (fuelRoleName, fuelRoles)
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
+import State.Protocol.ProvenAnswer (Claim (..), ClaimedSource (..), pickedText)
 import State.Protocol.Record (
     Recordable (..),
     Recording (..),
     recordables,
     usageOf,
  )
+import State.Protocol.Waiting (codeText, typedText)
 import State.Review.Finding qualified as Review
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
@@ -69,6 +72,7 @@ import State.Review.Seed (
     noFacts,
  )
 import State.Review.Slot (ShardRef (WholeDiff), Slot (..))
+import State.Review.Verification (Quote (..))
 import State.Role (drawnDecoders)
 import State.Run.Ask (
     Above (..),
@@ -614,11 +618,14 @@ spec = describe "State.Cli.Command" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Instructed
-                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small."))
+                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
                                     Nothing
                                 )
                            , Right
-                                (Instructed (Instruction RuleInstruction (verbatim "no new verb")) (Just 4))
+                                ( Instructed
+                                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                    (Just 4)
+                                )
                            ]
 
         it
@@ -1047,7 +1054,7 @@ spec = describe "State.Cli.Command" $ do
             case parseCommand steps ["render", "fuel", "--role", "nope"] of
                 Right (_, Left refused) ->
                     refused.why
-                        `shouldBe` "--role is one of engineer|10x|architect|upgrader|review-lead|researcher|refactorer"
+                        `shouldBe` "--role is one of engineer|10x|architect|upgrader|fleet|review-lead|researcher|refactorer"
                 _ -> expectationFailure "not a refusal"
 
         it "takes a question's words as one line, asked by the run itself" $
@@ -1078,6 +1085,140 @@ spec = describe "State.Cli.Command" $ do
                         (chosen, other, qid, oneLineText why)
                             `shouldBe` (Chose "use Y", Other "add a CLI", "r1:1", "after the release")
                 _ -> expectationFailure "not an answer, an other reply and a park"
+
+        it
+            "takes answers by code or qid, with the user's words, as chief's relayed ones"
+            $ [ case parse argv of
+                    Right (RelayAnswers (InTheirWords said answers)) ->
+                        Just
+                            (verbatimText said, [(typedText to, reply) | (to, reply) <- toList answers])
+                    _ -> Nothing
+              | argv <-
+                    [ ["answer", "K52 A, N7 3", "--said", "K52 A, N7 3"]
+                    , ["answer", "k52", "A", "--said", "A"]
+                    , ["answer", "0e0e0e0e:4 A, but later", "--said", "A"]
+                    , ["answer", "K52", "--other", "both, N7 too", "--said", "both"]
+                    ]
+              ]
+                `shouldBe` [ Just ("K52 A, N7 3", [("K52", Chose "A"), ("N7", Chose "3")])
+                           , Just ("A", [("K52", Chose "A")])
+                           , Just ("A", [("0e0e0e0e:4", Chose "A, but later")])
+                           , Just ("both", [("K52", Other "both, N7 too")])
+                           ]
+
+        it "refuses a relayed answer it cannot take, showing the form" $
+            [ (failure.what, toList failure.fixes)
+            | argv <-
+                [ ["answer", "K52 A"]
+                , ["answer", "K52 A", "--said", " "]
+                , ["answer", "K52", "--said", "A"]
+                , ["answer", "A", "--said", "A"]
+                , ["answer", "K52 A", "--by", "user", "--said", "A"]
+                , ["answer", "K52", "--park", "later", "--said", "later"]
+                ]
+            , Right (_, Left failure) <- [parseCommand steps argv]
+            ]
+                `shouldBe` [ (what, ["state answer \"<qid> <answer>\" --said \"<the user's words>\""])
+                           | what <-
+                                [ "no --said"
+                                , "no --said"
+                                , "question K52"
+                                , "answer A"
+                                , "--by"
+                                , "--park"
+                                ]
+                           ]
+
+        it
+            "offers --other when a bare code after a comma may be part of the answer before it"
+            $ [ (failure.what, toList failure.fixes)
+              | argv <-
+                    [ ["answer", "K52 use S3, R2", "--said", "S3, R2"]
+                    , ["answer", "K52 A, N7 use S3, R2", "--said", "S3, R2"]
+                    ]
+              , Right (_, Left failure) <- [parseCommand steps argv]
+              ]
+                `shouldBe` [ ( "question R2"
+                             ,
+                                 [ "state answer \"<qid> <answer>\" --said \"<the user's words>\""
+                                 , "state answer "
+                                    <> before'
+                                    <> " --other \"<answer>\" --said \"<the user's words>\"  # when the name is part of the answer"
+                                 ]
+                             )
+                           | before' <- ["K52", "N7"]
+                           ]
+
+        it "takes chief's own answer to one question, on a quote and where it stands" $
+            [ case parse argv of
+                Right (RelayAnswers (OnProof claim to picked)) ->
+                    Just (claim, typedText to, pickedText picked)
+                _ -> Nothing
+            | argv <-
+                [ ["answer", "K52 A", "--quote", "We use sqlite"]
+                , ["answer", "0e0e0e0e:4", "A", "--quote", "sqlite", "--file", "docs/rules.md"]
+                ]
+            ]
+                `shouldBe` [ Just (Claim (Quote (knownNonBlank "We use sqlite")) UsersOwnLine, "K52", "A")
+                           , Just
+                                ( Claim
+                                    (Quote (knownNonBlank "sqlite"))
+                                    (FileOnMain (Review.path "docs/rules.md"))
+                                , "0e0e0e0e:4"
+                                , "A"
+                                )
+                           ]
+
+        it "refuses an answer on proof it cannot take, showing the form" $
+            [ (failure.exit, failure.what, toList failure.fixes)
+            | argv <-
+                [ ["K52 A", "--quote", "x", "--said", "A"]
+                , ["K52", "--other", "both", "--quote", "x"]
+                , ["K52", "--park", "later", "--quote", "x"]
+                , ["K52 A", "--quote", "x", "--by", "user"]
+                , ["K52 A, N7 B", "--quote", "x"]
+                , ["K52 A", "--quote", " "]
+                , ["K52 A", "--quote", "a\nb"]
+                , ["K52 A", "--file", "docs/rules.md"]
+                , ["K52 A", "--file", "docs/rules.md", "--said", "A"]
+                , ["K52 A", "--quote", "x", "--file", "/etc/passwd"]
+                , ["K52 A", "--quote", "x", "--file", "docs/../../rules.md"]
+                ]
+            , Right (_, Left failure) <- [parseCommand steps ("answer" : argv)]
+            ]
+                `shouldBe` [ ( BadInput
+                             , what
+                             ,
+                                 [ "state answer \"<qid> <option>\" --quote \"<line>\"  # with --file <path> when the line is in a file of the asking run's repo"
+                                 ]
+                             )
+                           | what <-
+                                [ "--said"
+                                , "--other"
+                                , "--park"
+                                , "--by"
+                                , "several answers"
+                                , "--quote"
+                                , "--quote"
+                                , "--file"
+                                , "--file"
+                                , "--file /etc/passwd"
+                                , "--file docs/../../rules.md"
+                                ]
+                           ]
+
+        it "still tells a plain answer with no words what is missing" $
+            map
+                (failureWhat . parse)
+                [["answer", "0e0e0e0e:1"], ["answer", "0e0e0e0e:1", "--park"], ["answer"]]
+                `shouldBe` [ Just "Missing: <answer>"
+                           , Just "Missing: <answer>"
+                           , Just "Missing: <qid> <answer>"
+                           ]
+
+        it "shows the relayed form in the answer's help" $
+            helpOf ["answer", "--help"]
+                `shouldSatisfy` Text.isInfixOf "state answer \"K52 A, N7 3\" --said" . Text.unwords . Text.words
 
         it "takes a stop's reason and the rest as why" $
             case parse ["stop", "blocked", "no", "access"] of
@@ -1603,6 +1744,20 @@ spec = describe "State.Cli.Command" $ do
                     ( "--by role,model,role"
                     , "role is named twice: each group is one column, named once"
                     )
+
+    describe "report waiting" $ do
+        let reportedWaiting argv = case parse ("report" : "waiting" : argv) of
+                Right (ReportWaiting code) -> Right (codeText <$> code)
+                Right _ -> Left "not the waiting report"
+                Left why -> Left why
+        it "takes no argument, or a question's code in any case" $
+            map reportedWaiting [[], ["K52"], ["k52"]]
+                `shouldBe` [Right Nothing, Right (Just "K52"), Right (Just "K52")]
+        it "refuses a word that is no code" $
+            fmap
+                (\failure -> (failure.what, failure.fixes))
+                (refusal ["report", "waiting", "52"])
+                `shouldBe` Right ("code 52", pure "state report waiting")
 
     describe "help" $ do
         it "record's help lists every event the flow's arrows take" $

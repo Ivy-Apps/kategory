@@ -31,6 +31,7 @@ import State.Artifact (absPath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Graph (Node (..), OpenGraph (..), Place (..))
 import State.Category.Step (StateName (..), stepName)
+import State.FlowName (LedFlow (TenX))
 import State.Protocol.Advice (Readiness (..))
 import State.Protocol.Binding (
     AgentId (..),
@@ -77,7 +78,17 @@ import State.Run.Event (
     unreported,
     verbatimText,
  )
-import State.Run.EventGen (aWait, fuelSet, line, logOf, run, runId, started)
+import State.Run.EventGen (
+    aWait,
+    fuelSet,
+    inSession,
+    line,
+    logOf,
+    run,
+    runId,
+    sessionBegun,
+    started,
+ )
 import State.Run.Fold (RunState (..))
 import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
 import State.Run.Id (SpanId (..))
@@ -347,6 +358,21 @@ spec = describe "the hooks" $ do
                         []
               )
                 `shouldBe` Just (ByInit (Just (AgentId "a1")))
+
+        it
+            "binds a session after a subagent's bind only when the subagent is another session's"
+            $ do
+                let resumedAfter session =
+                        (.trigger)
+                            <$> initSession
+                                (called Nothing)
+                                Nothing
+                                [ inSession (SessionId "s") (line 1 (sessionBegun (ByInit Nothing)))
+                                , inSession session (line 2 (sessionBegun (ByInit (Just (AgentId "a1")))))
+                                ]
+
+                map resumedAfter [SessionId "s", SessionId "s0"]
+                    `shouldBe` [Nothing, Just (ByInit Nothing)]
 
         it "reads a subagent's start, by its agent" $
             parseHookEvent (agentStart "engineer")
@@ -978,6 +1004,13 @@ spec = describe "the hooks" $ do
                 , "resume 0a1b2c3d now"
                 ]
                 `shouldBe` replicate 6 (Just Resume)
+
+        it "take a run over under its flow's skill when a resume prompt is typed" $ do
+            resumePrompt TenX (runId "0a1b2c3d") `shouldBe` "/10x-engineer resume 0a1b2c3d"
+            for_ [minBound ..] $ \flow -> do
+                let (skill, args) = Text.breakOn " " (resumePrompt flow (runId "0a1b2c3d"))
+                (leadSkill =<< Text.stripPrefix "/" skill, typedOf args)
+                    `shouldBe` (Just (flowSkill flow), Just Resume)
 
         it "are a goal when resume does not lead them" $
             map typedOf ["fix the resume page", "resumed work"]

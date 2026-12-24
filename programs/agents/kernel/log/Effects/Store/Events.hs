@@ -20,17 +20,23 @@ module Effects.Store.Events (
     blob,
     misnumbered,
     children,
+    roots,
+    lastPosition,
+    rootsAt,
     inNotes,
     latestReviewOf,
+    ofSession,
     appendUsage,
 ) where
 
 import Control.Exception (throwIO)
+import Control.Monad ((<=<))
 import Data.Entity.Blob (BlobRow (..), blobInsert)
 import Data.Entity.Event (EventRow (..), eventInsert)
 import Data.Entity.Run (RunRow, runInsert)
 import Data.Entity.Usage (UsageRow, usageInsert)
 import Data.Foldable (for_, toList, traverse_)
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe)
 import Data.Projection (enumIn)
@@ -40,6 +46,7 @@ import Database.SQLite.Simple (
     Only (..),
     Query (..),
     query,
+    query_,
     withImmediateTransaction,
  )
 import Effects.Store.Connection (Store (..))
@@ -225,6 +232,28 @@ children :: Store -> Text -> IO [Text]
 children (Store conn _) =
     ids conn "SELECT id FROM runs WHERE parent_run_id = ? ORDER BY rowid"
 
+{- | The runs started under no other run, oldest first, as 'children' orders
+them. Read from @runs@, not @run_states@, which has no row of a run whose log
+does not read.
+-}
+roots :: Store -> IO [Text]
+roots (Store conn _) =
+    map fromOnly
+        <$> query_ conn "SELECT id FROM runs WHERE parent_run_id IS NULL ORDER BY rowid"
+
+-- | The highest position of any run's event; none in an empty store.
+lastPosition :: Store -> IO (Maybe Int64)
+lastPosition (Store conn _) =
+    (fromOnly <=< listToMaybe) <$> query_ conn "SELECT max(position) FROM events"
+
+-- | The 'roots' the projection holds with this status (a @run_states.status@ spelling), oldest first.
+rootsAt :: Store -> Text -> IO [Text]
+rootsAt (Store conn _) =
+    ids
+        conn
+        "SELECT r.id FROM runs r JOIN run_states s ON s.run_id = r.id \
+        \WHERE r.parent_run_id IS NULL AND s.status = ? ORDER BY r.rowid"
+
 -- | The runs started in this notes dir, oldest first, as 'children' orders them.
 inNotes :: Store -> Text -> IO [Text]
 inNotes (Store conn _) =
@@ -240,6 +269,19 @@ latestReviewOf (Store conn _) =
             conn
             "SELECT r.id FROM runs r JOIN events e ON e.run_id = r.id AND e.seq = 1 \
             \WHERE json_extract(e.data, '$.review_pr') = ? ORDER BY r.rowid DESC LIMIT 1"
+
+{- | The runs holding a @started@ row of this session or its bind, a
+@session_started@ row from @state init@, oldest first, as 'children' orders
+them.
+-}
+ofSession :: Store -> Text -> IO [Text]
+ofSession (Store conn _) =
+    ids
+        conn
+        "SELECT id FROM runs WHERE id IN \
+        \(SELECT run_id FROM events WHERE session_id = ? AND (type = 'started' \
+        \OR type = 'session_started' AND json_extract(data, '$.source') = 'init')) \
+        \ORDER BY rowid"
 
 ids :: Connection -> Query -> Text -> IO [Text]
 ids conn sql key = map fromOnly <$> query conn sql (Only key)

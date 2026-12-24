@@ -11,7 +11,8 @@
 # to naming the continue tool in STATE_CONTINUER. The
 # factory's settings hold every context cut (context-cuts.jq: the built-ins
 # and bridge tools it turns off, and the auto-mode researcher rule). Every
-# flavor's lead instructions carry the engineering topic.
+# flavor's lead instructions carry the engineering topic. The factory has
+# /chief, hidden from the model, so it adds nothing to a session's listing.
 #
 # Sizes are programs/agents' budget and budget/'s, each `<ceiling key> <subject>
 # <bytes>` lines, against their ceilings in tokens merged. A size over its ceiling
@@ -25,6 +26,9 @@
   skillNames,
   # Skills every flavor gets: the base profile's.
   baseProfileSkills,
+  # Skills the factory's flavors get.
+  factoryProfileSkills,
+  chiefSkill,
   roleSkills,
   agentSources,
   factoryAgentSources,
@@ -66,6 +70,7 @@ assert lib.assertMsg (
 assert lib.assertMsg (
   uninstalledPreloads == [ ]
 ) "subagents preload skill(s) not in the base profile: ${toString uninstalledPreloads}";
+assert lib.assertMsg (lib.elem "chief" factoryProfileSkills) "no factory profile installs /chief";
 pkgs.runCommand "claude-config-check"
   {
     nativeBuildInputs = [
@@ -128,6 +133,9 @@ pkgs.runCommand "claude-config-check"
         check_agent ${name} ${factoryAgentSources.${name}}
       '') agentSources
     )}
+
+    [ "$(frontmatter ${chiefSkill}/SKILL.md | yq -r '."disable-model-invocation" // false')" = true ] ||
+      { echo "chief skill: not hidden, so every session lists it" >&2; exit 1; }
 
     # The base profile's hooks reach every flavor: one adapter entry per event,
     # matched on the hooks' tools, every tool after one (the context guard),

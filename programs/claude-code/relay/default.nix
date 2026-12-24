@@ -40,6 +40,7 @@ shellCheck.writeShellApplication {
       idle_seconds = idleSeconds;
     })
     (shellCheck.fragment ./trust.sh)
+    (shellCheck.fragment ./session.sh)
     (shellCheck.fragment ./relay.sh)
     ''main "$@"''
   ];

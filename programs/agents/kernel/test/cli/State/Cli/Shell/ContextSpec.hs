@@ -25,12 +25,15 @@ import State.Cli.Shell.World (
     Act (..),
     Ran (..),
     World (..),
+    addWorktree,
     appendSpan,
     atWorktree,
+    cdInto,
     delegating,
     draftPr,
     driveOn,
     editLog,
+    exported,
     hook,
     logged,
     loggedEvents,
@@ -40,6 +43,7 @@ import State.Cli.Shell.World (
     putFile,
     refinePasses,
     removeFile,
+    sessionExported,
     sessionStart,
     startedIn,
     startedRun,
@@ -120,6 +124,25 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                                , 0
                                , ["hi"]
                                )
+
+        it
+            "shows a fleet run's artifact to another session in another worktree, its file gone"
+            $ \world -> do
+                sessionExported world
+                fleet <- startedIn world ["--flow", "fleet"]
+                putFile world "/work/brief.md" "the brief\n"
+                _ <-
+                    succeeded
+                        =<< state world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+                removeFile world "/work/brief.md"
+                addWorktree world "/other"
+                cdInto world "/other"
+                exported world "STATE_SESSION" "s7"
+                _ <- startedIn world ["--notes", "/theirs"]
+
+                shown <- state world ["artifact", "show", fleet <> ":2"]
+
+                (shown.code, shown.out) `shouldBe` (0, ["the brief"])
 
         it "refuses a missing path and logs the refusal as file_unreadable" $ \world -> do
             _ <- startedRun world
@@ -672,7 +695,7 @@ goalsOf world =
     ( \lines' ->
         [ (line.seq, verbatimText text)
         | line <- lines'
-        , Instructed (Instruction GoalInstruction text) Nothing <- [line.event]
+        , Instructed (Instruction GoalInstruction text Nothing) Nothing <- [line.event]
         ]
     )
         <$> logged world

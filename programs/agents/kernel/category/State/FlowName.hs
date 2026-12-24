@@ -29,6 +29,7 @@ fixedFuel = \case
     EngineerFlow -> Nothing
     ArchitectFlow -> Nothing
     UpgraderFlow -> Nothing
+    FleetFlow -> Nothing
     ReviewFlow -> Nothing
     PrReviewFlow -> Nothing
 
@@ -41,6 +42,7 @@ data FlowName
     | TenXFlow
     | ArchitectFlow
     | UpgraderFlow
+    | FleetFlow
     | ReviewFlow
     | PrReviewFlow
     deriving stock (Eq, Show, Enum, Bounded)
@@ -48,7 +50,7 @@ data FlowName
 {- | A flow its role leads: every flow but the review flows, whose run
 reviews a target instead ("State.Step.Artifact" 'RunFlow').
 -}
-data LedFlow = Engineer | TenX | Architect | Upgrader
+data LedFlow = Engineer | TenX | Architect | Upgrader | Fleet
     deriving stock (Eq, Show, Enum, Bounded)
 
 ledFlow :: LedFlow -> FlowName
@@ -57,6 +59,7 @@ ledFlow = \case
     TenX -> TenXFlow
     Architect -> ArchitectFlow
     Upgrader -> UpgraderFlow
+    Fleet -> FleetFlow
 
 -- | A flow whose run reviews a target ("State.Step.Artifact" 'RunFlow').
 data ReviewedFlow = Review | PrReview
@@ -74,6 +77,7 @@ flowKind = \case
     TenXFlow -> Right TenX
     ArchitectFlow -> Right Architect
     UpgraderFlow -> Right Upgrader
+    FleetFlow -> Right Fleet
     ReviewFlow -> Left Review
     PrReviewFlow -> Left PrReview
 
@@ -96,6 +100,7 @@ flowText = \case
     TenXFlow -> "10x"
     ArchitectFlow -> "architect"
     UpgraderFlow -> "upgrader"
+    FleetFlow -> "fleet"
     ReviewFlow -> "review"
     PrReviewFlow -> "pr-review"
 

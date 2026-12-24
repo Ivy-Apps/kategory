@@ -8,6 +8,11 @@ module State.Cli.View (
     section,
     pendingLines,
     answerLine,
+    proofSourceText,
+    replacedNote,
+    LaterWords (..),
+    laterWords,
+    quoted,
     gapHeadline,
     BriefRefusal (..),
     briefPart,
@@ -29,8 +34,10 @@ module State.Cli.View (
 
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
+import Data.Aeson (Value (String))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Bool (bool)
+import Data.Char (isControl, ord)
 import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -41,6 +48,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
+import Numeric (showHex)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, absPathText, uriText)
 import State.Category.Flow (Runner (..), qualifyEvent)
@@ -85,13 +93,23 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
+import State.Protocol.Relay (engineerDir)
+import State.Protocol.RelayedAnswer (
+    Decided (..),
+    askerBelow,
+    askingOf,
+    newestDecided,
+    replacedBefore,
+ )
 import State.Review.BodyKind (Reader (Verifier))
 import State.Review.Finding (
     Decision (..),
     Finding (..),
     findingIdText,
+    lineText,
     locationPath,
     locationText,
+    pathText,
  )
 import State.Review.Finding qualified as Finding
 import State.Review.Log qualified as Log
@@ -102,19 +120,22 @@ import State.Review.Reviewer (
  )
 import State.Review.Seed (Tiered (..))
 import State.Review.Slot (Placed (..), Slot (..), slotText)
-import State.Review.Verification (VerifierGroup)
+import State.Review.Verification (VerifierGroup, quoteText)
 import State.Role (leads, ledBy, runnerRole)
 import State.Run.Ask (
     ChildTask (..),
     Link (..),
     Parent (..),
     Principal (ByRole),
+    QId,
     Question (..),
     byWeight,
     kindName,
     oneLineText,
+    otherNote,
     qidText,
     replyText,
+    replyWords,
     rulingLine,
  )
 import State.Run.Codec (
@@ -133,8 +154,12 @@ import State.Run.Event (
     Asking (..),
     Branch,
     Child (run),
+    Decider (..),
     Envelope (..),
     Event (Observed, SelfResumed),
+    Instruction (..),
+    Proof (..),
+    ProofSource (..),
     Repo (..),
     RunFlow (..),
     RunId,
@@ -151,6 +176,7 @@ import State.Run.Event (
     runFlowName,
     runIdText,
     runLabelText,
+    verbatimText,
  )
 import State.Run.Fold (
     Answer (..),
@@ -191,17 +217,18 @@ import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task (TaskWork)
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (timeText, tshow)
+import State.Show (jsonText, timeText, tshow)
 import State.Step.Artifact (
     Base (..),
     DraftPr (..),
     EpicName,
     baseText,
+    breaksLine,
     epicNameText,
     nonBlankText,
     shaText,
     shellPathText,
-    slugChar,
+    shortSha,
  )
 import State.Step.Catalog (AnyStep (..))
 import State.Step.Fan qualified as Fan
@@ -224,10 +251,11 @@ import State.Table (
 the tasks of each breakdown a later one replaced, questions, rulings, the
 lines each label is on, gaps, what the harness was observed doing, the steps
 of its self-resumes with their times; and which hook records which of the
-flow's events. The lines are the run's log, voided ones left out.
+flow's events. The lines are the run's whole log: only a voided one tells
+what an answer replaced.
 -}
-showRun :: Steps -> OpenGraph -> RunState -> [Envelope] -> Text
-showRun steps g state kept =
+showRun :: Steps -> OpenGraph -> RunState -> NonEmpty Envelope -> Text
+showRun steps g state logged =
     Text.unlines $
         [ "run: "
             <> runIdText state.run
@@ -255,8 +283,8 @@ showRun steps g state kept =
                 ]
             <> section "reviewers:" (reviewerLines state)
             <> section "pending:" (pendingLines state)
-            <> section "rulings:" (map rulingLine (byWeight state.rulings))
-            <> section "answered:" (map answerLine state.answers)
+            <> section "rulings:" (concatMap ruled (byWeight state.rulings))
+            <> section "answered:" (concatMap answered state.answers <> map snd later.alone)
             <> section
                 "labels:"
                 [ runLabelText label
@@ -279,6 +307,13 @@ showRun steps g state kept =
                 ]
             <> section "hooks:" (hookLines steps g (strictness state.start))
   where
+    (kept, _) = Fold.unvoided (toList logged)
+    later = laterWords state logged
+    ruled ruling = rulingLine ruling : later.under ruling.qid
+    answered answer =
+        answerLine answer
+            : replacedNote state.run logged answer.about.qid
+                <> later.under answer.about.qid
     linkLine = \case
         InFan (Tasked task) -> ["task: " <> taskIdText task]
         InFan Untasked -> ["untasked: the parent handed on its request whole"]
@@ -344,16 +379,121 @@ section title = \case
     [] -> []
     items -> title : map ("  " <>) items
 
--- | A forwarded question and the answer that came down.
+{- | A forwarded question and the answer that came down, and who decided it
+when chief relayed it.
+-}
 answerLine :: Answer -> Text
 answerLine answered =
-    qidText answered.about.qid
-        <> " "
-        <> kindName answered.about.kind
-        <> ": "
-        <> oneLineText answered.about.text
+    questionHead answered.about
         <> " - "
-        <> replyText answered.about.kind answered.given
+        <> case answered.decider of
+            InAgentSession -> replyText kind answered.given
+            UserSaid words' ->
+                relayed ("the user, through chief: " <> quoted (verbatimText words'))
+            ByProof proof ->
+                relayed
+                    ( "chief, on its own: "
+                        <> quoted (quoteText proof.quote)
+                        <> ", "
+                        <> proofSourceText proof
+                    )
+  where
+    kind = answered.about.kind
+    relayed who =
+        Text.unwords
+            ( quoted (replyWords answered.given)
+                : map
+                    (\note -> "(" <> note <> ")")
+                    (maybeToList (otherNote kind answered.given) <> [who])
+            )
+
+-- | Where a proof's quote stands: the line of chief's run, or the repo's file at its commit.
+proofSourceText :: Proof -> Text
+proofSourceText proof = case proof.foundIn of
+    InstructedLine n -> "instructed " <> numberedText proof.chief n
+    RepoFile repo sha path at ->
+        repoText repo
+            <> "@"
+            <> shortSha sha
+            <> " "
+            <> pathText path
+            <> ":"
+            <> lineText at
+
+{- | The line under an answer that replaced another one of chief's own: work
+may stand on the old one. A question a child run asked had its answer handed
+down, so that child is told too. None when nothing was replaced.
+-}
+replacedNote :: RunId -> NonEmpty Envelope -> QId -> [Text]
+replacedNote run logged qid =
+    [ "  replaced: chief had answered "
+        <> quoted (replyWords old.reply)
+        <> ". Check what you did with it"
+        <> foldMap
+            (\child -> " and tell run " <> runIdText child)
+            (askerBelow run logged qid)
+    | old <- maybeToList (replacedBefore logged qid)
+    ]
+
+{- | The user's words chief logged beside a question, as they came after its
+answer or ruling and could not replace it.
+-}
+data LaterWords = LaterWords
+    { under :: QId -> [Text]
+    -- ^ The line to print under the question's answer or ruling, if there is one.
+    , alone :: [(QId, Text)]
+    -- ^ The same for each question with neither, as its task was parked.
+    }
+
+laterWords :: RunState -> NonEmpty Envelope -> LaterWords
+laterWords state logged =
+    LaterWords
+        { under = \qid ->
+            [ "  the user also said, " <> said one | one <- maybeToList (Map.lookup qid later)
+            ]
+        , alone =
+            [ (qid, asked qid <> " - the user said, " <> said one)
+            | (qid, one) <- Map.toList (Map.withoutKeys later closed)
+            ]
+        }
+  where
+    -- An answer newer than the words settled them: its line is no instruction.
+    later =
+        Map.mapMaybe
+            (\one -> (one.reply,) <$> Map.lookup one.line state.instructions)
+            (newestDecided state logged)
+    closed =
+        Set.fromList (map (.qid) state.rulings <> map (.about.qid) state.answers)
+    said (reply, instruction) =
+        "through chief: "
+            <> quoted (replyWords reply)
+            <> " ("
+            <> quoted (verbatimText instruction.text)
+            <> ")"
+    asked qid =
+        maybe
+            (qidText qid)
+            (questionHead . (.question))
+            (askingOf logged qid)
+
+questionHead :: Question -> Text
+questionHead question =
+    qidText question.qid
+        <> " "
+        <> kindName question.kind
+        <> ": "
+        <> oneLineText question.text
+
+{- | Text as a JSON string on one line, so no line break or terminal escape in
+it can fake a line. JSON itself leaves some of both as they are.
+-}
+quoted :: Text -> Text
+quoted = Text.concatMap escaped . jsonText . String
+  where
+    escaped c
+        | isControl c || breaksLine c =
+            "\\u" <> Text.justifyRight 4 '0' (Text.pack (showHex (ord c) ""))
+        | otherwise = Text.singleton c
 
 {- | What the hooks record of the flow's events, so no agent records them
 by hand: the spawn and the hand-back of each step a subagent runs as a child
@@ -733,6 +873,7 @@ untaskedBrief state worktree = \case
     flow@TenXFlow -> requestBrief state flow
     flow@ArchitectFlow -> requestBrief state flow
     flow@UpgraderFlow -> requestBrief state flow
+    flow@FleetFlow -> requestBrief state flow
 
 {- | A child review run's brief: the parent's Fuel, and the line that starts
 its run on the parent's PR, else its diff from the base: it reviews the
@@ -919,26 +1060,14 @@ initLine state flow notesText taskText =
     -- The default flow is left out, so an engineer's line reads as it always has.
     flowFlag = maybe "" (" --flow " <>) (namedFlowText flow)
 
-{- | The notes dir the engineer skill names for a task's run,
-@/tmp/engineer-<owner>-<repo>-<slug>/@, the slug its branch with each
-character but a 'slugChar' a @-@: a @/@, and whatever a shell would read.
+{- | The notes dir the engineer skill names for a task's run ('engineerDir').
 The run of the task's nth round gets @-r<n>@, and a retry, a child beyond one
 per round, @-t<n>@ for the nth child of the task (#429): an earlier run's dir
 is finished. As the task's children only grow, each child's dir is fresh.
 -}
 engineerNotes :: Int -> Int -> Branch -> Repo -> Text
-engineerNotes rounds tried branch repo =
-    "/tmp/engineer-"
-        <> repo.owner
-        <> "-"
-        <> repo.name
-        <> "-"
-        <> Text.map slug (branchText branch)
-        <> roundSuffix
-        <> trySuffix
-        <> "/"
+engineerNotes rounds tried = engineerDir (roundSuffix <> trySuffix)
   where
-    slug c = if slugChar c then c else '-'
     roundSuffix = if rounds > 0 then "-r" <> tshow rounds else ""
     trySuffix = if tried > rounds then "-t" <> tshow (tried + 1) else ""
 

@@ -115,6 +115,7 @@ effectOf = \case
     TaskHead _ _ -> Works
     TaskBaseChanged {} -> Works
     Instructed _ _ -> Works
+    Launched _ -> Works
     UserNeeded _ -> Works
     StopgapSet {} -> Works
     StopgapUnset _ _ -> Works

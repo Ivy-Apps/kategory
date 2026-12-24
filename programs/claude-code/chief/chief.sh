@@ -1,0 +1,278 @@
+# shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
+# chief start new|round|revive <flags>: starts an agent's session for the chief
+# session that calls it, in a tmux server of its own under Remote Control.
+#
+#   lock     one chief command at a time, held until the session is seen running
+#   decide   `state chief start`: the kernel checks the caller, places and
+#            locks the worktree, and prints the start as one JSON object
+#   guard    no session that may still hold the run or the branch is running
+#   trust    the worktree, or fail with what the user has to trust
+#   record   `state chief launched`, for a launch: a revive is the run's own
+#   start    the session, with the id the kernel picked
+#   confirm  until claude-sessions sees it: tmux starts even when Claude Code
+#            exits at once
+#
+# On macOS nothing starts: the last two steps are a command to paste.
+#
+# chief archive <run>: ends the session of an agent that finished, and unlocks
+# its worktree (archive.sh).
+# chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
+#
+# stdout of these three holds one line, what was done or that command. Exit 0
+# done, 2 refused with nothing done, 1 failed.
+#
+# chief watch [<digest>]: prints what waits on the user or on chief, once it is
+# not the snapshot of that digest.
+# chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
+# as approved.
+#
+# These two are the kernel's: its output, words and exit codes are chief's.
+#
+# chief sessions alive|last-text|waits ...: claude-sessions, for chief alone. Its
+# output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
+
+main() {
+  case "${1-}" in
+    start)
+      shift
+      start "$@"
+      ;;
+    archive)
+      shift
+      archive "$@"
+      ;;
+    close-issue)
+      shift
+      close_issue "$@"
+      ;;
+    watch) in_kernel "$@" ;;
+    merge) in_kernel "$@" ;;
+    sessions)
+      shift
+      sessions "$@"
+      ;;
+    -h | --help) usage ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+usage() {
+  echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
+  echo "       chief archive <run>"
+  echo "       chief close-issue ... (chief close-issue --help lists its flags)"
+  echo "       chief watch [<digest>]"
+  echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief sessions alive <session id> | last-text <session id> | waits [<session id>...]"
+  echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
+}
+
+# in_kernel <verb> <args>: `state` knows no harness, so it is told which program
+# answers for a session. Always this one, whatever the caller's environment says.
+in_kernel() {
+  CHIEF_SESSIONS=$sessions_program exec state chief "$@"
+}
+
+# sessions <args>: read only, so it takes no lock. A caller that is not chief gets
+# exit 2 whatever the check's own exit: 1 would read as a proven no.
+sessions() {
+  state chief check >/dev/null || exit 2
+  exec claude-sessions "$@"
+}
+
+start() {
+  # The kernel parses the flags, so its help is the only list of them.
+  case " ${1-} ${2-} " in
+    *" --help "* | *" -h "*)
+      state chief start "$@"
+      return
+      ;;
+    *) ;;
+  esac
+  take_lock
+
+  local planned
+  # A refusal's exit and words are the kernel's. A process git leaves behind
+  # must not keep the lock, so the kernel does not get it.
+  planned=$(state chief start "$@" 9>&-) || exit
+  check_planned "$planned"
+
+  local session title worktree prompt kind repo branch tmux_name platform
+  session=$(jq -r .session <<<"$planned")
+  title=$(jq -r .title <<<"$planned")
+  worktree=$(jq -r .worktree <<<"$planned")
+  prompt=$(jq -r .prompt <<<"$planned")
+  kind=$(jq -r .case.kind <<<"$planned")
+  platform=$(platform_of)
+
+  refuse_running "$planned"
+  trust_or_refuse "$worktree" "run the same command again"
+  case "$kind" in
+    revive)
+      # Named after the run, so tmux itself refuses a second revive of it.
+      tmux_name="chief-$(jq -r .case.run <<<"$planned")"
+      ;;
+    launch)
+      repo=$(jq -r .case.repo <<<"$planned")
+      branch=$(jq -r .case.branch <<<"$planned")
+      tmux_name=$(launch_name "$session")
+      record_launch "$repo" "$worktree" "$branch" "$title" "$session"
+      ;;
+    *)
+      echo "chief: a start of kind $kind, which check_planned lets through and start does not know" >&2
+      exit 1
+      ;;
+  esac
+
+  if [ "$platform" = darwin ]; then
+    if [ "$kind" = revive ]; then
+      # Nothing here can tell that an earlier one was printed: a revive is not
+      # recorded, and no tmux session holds its name.
+      echo "chief: a revive printed earlier for this run would start a second session on it: paste only the newest command" >&2
+    fi
+    print_command "$worktree" "$title" "$prompt" "$session"
+  else
+    start_or_fail "$worktree" "$tmux_name" "$platform" "$title" "$prompt" "$session"
+    confirm "$session" "$tmux_name"
+    printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
+  fi
+}
+
+close_issue() {
+  # The kernel parses the flags, so its help is the only list of them.
+  case "${1-}" in
+    -h | --help)
+      state chief close-issue --help
+      return
+      ;;
+    *) ;;
+  esac
+  take_lock
+  state chief close-issue "$@" 9>&-
+}
+
+# Holds fd 9 on the lock file until this script ends. A child that outlives it
+# would keep the lock, so each one that may is started with 9>&-. Not {fd}: a
+# redirection of a named one outlives its command and would drop the lock here.
+take_lock() {
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
+  mkdir -p "$dir"
+  exec 9>"$dir/start.lock"
+  flock -w "$lock_seconds" 9 ||
+    refuse "another chief command still runs after $lock_seconds s" "run this one again once it is done"
+}
+
+# check_planned <json>: the kernel's start, every field this script reads. The
+# ids are single words, as they become tmux names and are listed one a line.
+check_planned() {
+  jq -e '
+    def text: type == "string" and length > 0;
+    def id: type == "string" and test("\\A[A-Za-z0-9_-]+\\z");
+    def ids: type == "array" and all(id);
+    (.session | id) and (.title | text)
+      and (.worktree | text) and (.prompt | text)
+      and (.dead | ids) and (.tmux_gone | ids)
+      and (.case
+        | (.kind == "launch" and (.repo | text) and (.branch | text))
+          or (.kind == "revive" and (.run | id)))
+  ' <<<"$1" >/dev/null || {
+    echo "chief: state chief start printed no start this chief can read, so nothing was started" >&2
+    echo "fix: update chief and state to the same version" >&2
+    exit 1
+  }
+}
+
+# refuse_running <json>: refuses while a session that may hold the run or the
+# branch still runs. Its tmux session counts too: one that waits on a dialog
+# never shows as running, but goes on once answered.
+refuse_running() {
+  local id name dead tmux_gone status
+  dead=$(jq -r '.dead[]' <<<"$1")
+  tmux_gone=$(jq -r '.tmux_gone[]' <<<"$1")
+  for id in $dead; do
+    status=0
+    claude-sessions alive "$id" >/dev/null || status=$?
+    case "$status" in
+      1) ;;
+      0) refuse "session $id still works on this" "message that session, or end it first" ;;
+      *) refuse "cannot tell whether session $id still works on this" "run the same command again" ;;
+    esac
+    name=$(launch_name "$id")
+    refuse_tmux "$name"
+  done
+  for name in $tmux_gone; do
+    refuse_tmux "$name"
+  done
+}
+
+refuse_tmux() {
+  # shellcheck disable=SC2310 # a predicate
+  if tmux_runs "$1"; then
+    refuse "a session started for this is still open in tmux: $1" \
+      "look at it with: tmux -L $1 attach, and end it before a new start"
+  fi
+}
+
+# launch_name <session id>: the tmux name a launch gets, found again from its id.
+launch_name() {
+  printf 'chief-%s\n' "${1:0:8}"
+}
+
+# record_launch <repo> <worktree> <branch> <title> <session id>
+record_launch() {
+  state chief launched --repo "$1" --worktree "$2" --branch "$3" \
+    --title "$4" --session "$5" >&2
+}
+
+# print_command <dir> <title> <prompt> <session id>: one line that starts the
+# session from any terminal. That terminal has neither this session's config
+# dir, where the login and the trust are, nor its PATH, where `state` is.
+print_command() {
+  local dir=$1 title=$2 prompt=$3 session=$4
+  local -a line=("PATH=$PATH") command=()
+  if [ -n "${CLAUDE_CONFIG_DIR-}" ]; then
+    line+=("CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR")
+  fi
+  session_command "$title" "$prompt" --session-id "$session" --name "$title"
+  line+=("${command[@]}")
+  printf 'cd %s && env %s\n' "${dir@Q}" "${line[*]@Q}"
+}
+
+# start_or_fail <dir> <tmux name> <platform> <title> <prompt> <session id>
+start_or_fail() {
+  # shellcheck disable=SC2310 # its last command is the start, whose status it returns
+  if ! start_session "$1" "$2" "$3" "$4" "$5" --session-id "$6" --name "$4" 9>&-; then
+    refuse_tmux "$2"
+    echo "chief: tmux did not start the session $2" >&2
+    exit 1
+  fi
+}
+
+# confirm <session id> <tmux name>: waits until the session shows as running.
+# "Cannot tell" is a not yet: Claude Code may be writing its record.
+confirm() {
+  local deadline=$((SECONDS + confirm_seconds))
+  until claude-sessions alive "$1" >/dev/null 2>&1; do
+    # shellcheck disable=SC2310 # a predicate
+    if ! tmux_runs "$2"; then
+      echo "chief: session $1 exited at once, and its tmux session $2 is gone" >&2
+      echo "fix: run the same command again" >&2
+      exit 1
+    fi
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "chief: session $1 did not show as running within $confirm_seconds s, but its tmux session $2 still runs" >&2
+      echo "fix: look at it with: tmux -L $2 attach, and start no second one while it is there" >&2
+      exit 1
+    fi
+    sleep 0.2
+  done
+}
+
+# refuse <what> <fix>
+refuse() {
+  echo "chief: $1" >&2
+  echo "fix: $2" >&2
+  exit 2
+}

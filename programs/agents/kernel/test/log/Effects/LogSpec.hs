@@ -72,18 +72,30 @@ import State.Run.Event (
     ReviewTarget (..),
     RunFlow (..),
     RunId,
+    SessionId (..),
     Shape (..),
     Source (..),
     Start (..),
+    Stop (..),
+    StopReason (..),
     TaskId (..),
     Url (..),
     runIdText,
  )
-import State.Run.EventGen (absolutePath, genEnvelope, genStart, genTime, runId)
+import State.Run.EventGen (
+    absolutePath,
+    genEnvelope,
+    genStart,
+    genTime,
+    inSession,
+    runId,
+    sessionBegun,
+ )
 import State.Run.Fold (Append (..), append, replay)
 import State.Run.Fold qualified as Fold
-import State.Run.Id (EventRef (EventRef))
+import State.Run.Id (AgentId (..), EventRef (EventRef))
 import State.Run.RunGen (g)
+import State.Run.Trigger (StartSource (..), Trigger (..))
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory)
@@ -372,6 +384,36 @@ contract on = do
 
         found `shouldBe` [[top, other], [child], []]
 
+    it "lists the runs with no parent run, in the order they started, and no child" $ do
+        found <- backend [started other, childOf other child, started top] Log.roots
+
+        found `shouldBe` [other, top]
+
+    it
+        "has no last position while empty, and one that each append to any run raises"
+        $ do
+            none <- backend [] Log.lastPosition
+            moved <- backend [started top, started other] $ do
+                before <- Log.lastPosition
+                still <- Log.lastPosition
+                locked top (const ([followed top 2], ()))
+                after <- Log.lastPosition
+                pure (before == still, before < after)
+
+            (none, moved) `shouldBe` (Nothing, (True, True))
+
+    it "lists the active runs with no parent run: no stopped one and no child" $ do
+        let stop = envelope top 2 (Stopped (Stop Blocked "done"))
+        found <-
+            backend [started other, childOf other child, started top, stop] Log.activeRoots
+
+        found `shouldBe` [other]
+
+    it "lists a run with no parent run whose log it cannot read" $ do
+        found <- on shipped [started top, started other] [appended unknownRow] Log.roots
+
+        found `shouldBe` [top, other]
+
     it "finds the run placed in a worktree last, not the one started there last" $ do
         let moved run n path = envelope run n (WorktreeMoved (absolutePath path) Nothing)
         found <-
@@ -390,6 +432,35 @@ contract on = do
                     (traverse Log.latestReviewOf [Url pr7, Url "https://github.com/o/r/pull/9"])
 
             found `shouldBe` [Just top, Nothing]
+
+    it "lists the runs a session started or bound, oldest first, and no other" $ do
+        let mine = SessionId "s1"
+            theirs = SessionId "s2"
+            unbound = runId "dddd0000"
+        found <-
+            backend
+                [ inSession theirs (started other)
+                , inSession mine (started top)
+                , inSession theirs (started child)
+                , inSession theirs (started unbound)
+                , inSession mine (envelope child 2 (sessionBegun (ByInit (Just (AgentId "a1")))))
+                , inSession mine (envelope top 2 (sessionBegun (ByInit Nothing)))
+                , inSession mine (envelope unbound 2 (sessionBegun (ByHarness Startup)))
+                , inSession mine (followed other 2)
+                ]
+                (traverse Log.ofSession [mine, theirs, SessionId "s3"])
+
+        found `shouldBe` [[top, child], [other, child, unbound], []]
+
+    it "lists a session's run whose log holds a row it cannot read" $ do
+        found <-
+            on
+                shipped
+                [inSession (SessionId "s1") (started top)]
+                [appended unknownRow]
+                (Log.ofSession (SessionId "s1"))
+
+        found `shouldBe` [top]
 
     it "throws on events for a run never started that do not start it" $ do
         failed <-

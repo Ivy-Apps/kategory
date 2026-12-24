@@ -58,7 +58,9 @@ rules:
     target: "**/{{script-name}}.sh"
     exclude:
       # Test doubles for the bats suites and the checks.
+      - "programs/claude-code/chief/fakes/**"
       - "programs/claude-code/relay/fakes/**"
+      - "programs/claude-code/test-support/**"
 
       # Straight-line build phases with no branch: a broken one fails its package.
       - "programs/playwright/install-compiled.sh"
@@ -72,7 +74,9 @@ rules:
       # A flake check's own script: it is the test.
       - "programs/opencode/check.sh"
       - "programs/claude-code/hooks/contract/check.sh"
+      - "programs/claude-code/chief/e2e.sh"
       - "programs/claude-code/relay/e2e.sh"
+      - "programs/claude-code/chief/archive-e2e.sh"
       - "programs/opencode/check-headless.sh"
       - "programs/opencode/check-headless-review.sh"
       - "programs/opencode/check-headless-resume.sh"

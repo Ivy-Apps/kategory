@@ -15,6 +15,7 @@ module State.Artifact (
     AbsPath,
     absPath,
     absPathText,
+    pathText,
     pathComponent,
     Uri,
     parseUri,
@@ -45,16 +46,14 @@ module State.Artifact (
 import Crypto.Hash.SHA256 qualified as SHA256
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.ByteString.Builder (byteStringHex, toLazyByteString)
-import Data.ByteString.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding qualified as Text
 import Network.URI (parseAbsoluteURI)
 import Numeric.Natural (Natural)
+import State.Show (hexText)
 import State.Step.Artifact (Repo, lowerHex, parseRepo)
 import System.FilePath (isAbsolute, normalise)
 
@@ -133,6 +132,10 @@ absPath path
 absPathText :: AbsPath -> FilePath
 absPathText (AbsPath path) = path
 
+-- | 'absPathText' for a message.
+pathText :: AbsPath -> Text
+pathText = Text.pack . absPathText
+
 {- | The text as one path component, 'Nothing' when it would name another
 directory: empty, @.@, @..@, or holding a @/@ or NUL. A path built from it
 stays in the directory it is joined to.
@@ -171,13 +174,7 @@ newtype Sha256 = Sha256 Text
     deriving stock (Eq, Ord, Show)
 
 sha256Of :: ByteString -> Sha256
-sha256Of =
-    Sha256
-        . Text.decodeLatin1
-        . Lazy.toStrict
-        . toLazyByteString
-        . byteStringHex
-        . SHA256.hash
+sha256Of = Sha256 . hexText . SHA256.hash
 
 -- | A digest as the log and the store spell it: 64 lowercase hex, nothing else.
 parseSha256 :: Text -> Maybe Sha256

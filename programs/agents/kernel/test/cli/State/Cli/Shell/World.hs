@@ -12,17 +12,26 @@ module State.Cli.Shell.World (
     state,
     stateIn,
     inWorld,
+    ranProgram,
     hook,
     succeeded,
+    sectionOf,
     askedQId,
+    askedToUser,
+    askedHere,
+    codeFor,
     askedWithAdvice,
     fixesOf,
     fixLines,
     refusal,
+    refusesAll,
+    rowsOfBoth,
     ranAsWritten,
     ranFilled,
     startedRun,
     startedIn,
+    startedFleet,
+    chiefOf,
     addRequirements,
     requirementsAdded,
     atPlanAt,
@@ -42,6 +51,8 @@ module State.Cli.Shell.World (
     readyReview,
     spawnReviewer,
     spawnReviewerAs,
+    spawnedAndBound,
+    reportedBy,
     reviewerHandsBack,
     researched,
     researchedLoops,
@@ -57,6 +68,11 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    byOthersAgent,
+    byOthersSession,
+    handsOver,
+    readied,
+    withOrigin,
     otherNotes,
     filedGap,
     harnessGap,
@@ -67,6 +83,7 @@ module State.Cli.Shell.World (
     loggedIn,
     runOf,
     storeDown,
+    storeDownFor,
     loggedEvents,
     loggedEventsIn,
     reviewSources,
@@ -95,8 +112,20 @@ module State.Cli.Shell.World (
     prUrl,
     notes,
     boundRun,
+    takenOverBy,
+    takenOver,
+    threeLevels,
+    directLevels,
+    climbed,
+    midNotes,
+    grandNotes,
+    midWorktree,
+    grandWorktree,
+    takenOverFirst,
     sessionExported,
     exported,
+    launchOf,
+    replacing,
     drained,
     unreviewedHandover,
     reviewedHandover,
@@ -132,6 +161,7 @@ module State.Cli.Shell.World (
     spawnResultOf,
     spawnResultBy,
     initRan,
+    initRanBy,
     leadInitRan,
     leadInitRanIn,
     typedSkill,
@@ -205,13 +235,35 @@ import Doubles.Console (Streams (..), runConsoleCaptured)
 import Doubles.Ctx (runCtxScripted)
 import Doubles.Environment (runEnvironmentGiven)
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
-import Doubles.Gh (printedPr, runGhScripted)
+import Doubles.Gh (Tracker, noTracker, printedPr, runGhScripted)
 import Doubles.Git (
+    Checkouts (..),
     OtherTops (..),
-    Worktree (..),
+    Reach (..),
+    Trees,
+    Worktree (
+        Worktree,
+        branch,
+        committed,
+        gitDir,
+        head,
+        history,
+        mergeBases,
+        numstats,
+        onOrigin,
+        originBranches,
+        originTips,
+        pullHeads,
+        reaches,
+        trees
+    ),
+    noCheckouts,
+    noTrees,
     runGitMissing,
     runGitScripted,
  )
+import Doubles.Git qualified as Git (Worktree (origin))
+import Doubles.GitHubPulls (GitHub, noPulls, runGitHubPulls)
 import Doubles.Listener (runListenerIdle)
 import Doubles.Log (
     Access (..),
@@ -223,17 +275,24 @@ import Doubles.Log (
     withAccess,
  )
 import Doubles.Random (runRandomFixed)
-import Effectful (Eff, runPureEff)
+import Doubles.Sessions (runSessionsScripted)
+import Effectful (Eff, runPureEff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.State.Static.Local (runState)
+import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
+import Effects.Gh (RateLimit (..))
 import Effects.Git (Since (..))
+import Effects.Log qualified as RunLog
+import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
 import Numeric.Natural (Natural)
 import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
 import State.Review.Conversation qualified as Conversation
@@ -251,24 +310,27 @@ import State.Run.Event (
     DraftPr (..),
     Envelope (..),
     Event (..),
+    FlowName (TenXFlow),
     Harness (..),
     RunId,
+    SessionId (..),
     Sha (..),
     Source (..),
     SpanOrigin (..),
-    SpanStart (..),
+    SpanStart (SpanStart),
     Start (..),
     Task (..),
     Url (..),
     runIdText,
  )
+import State.Run.Event qualified as Task (Task (flow))
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Step.Artifact (PrAddress (..), parseRepo)
+import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
-import Test.Hspec (expectationFailure)
+import Test.Hspec (expectationFailure, shouldBe, shouldSatisfy)
 
 {- | Everything outside the process. The worktree's commits on @feat@ are
 counted: each changes one line, as the e2e's do.
@@ -281,15 +343,25 @@ data World = World
     , gitDir :: Either Text FilePath
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
+    , checkouts :: Checkouts
+    -- ^ What each worktree git placed is on, its lock, and the repo's other branches.
+    , reaches :: Map FilePath Reach
+    -- ^ Where each worktree's HEAD is besides here, by top, where it is not simply pushed.
     , gitOnPath :: Bool
     -- ^ Without it every git call throws, as a missing binary's spawn does.
     , origin :: Maybe Text
     -- ^ The URL of the remote @origin@, if the repo has one.
+    , originBranches :: [Branch]
+    -- ^ Origin's branches, its default first.
+    , originTips :: [(Branch, Sha)]
+    -- ^ Where those of them are that are not at HEAD.
     , branch :: Maybe Branch
     , commits :: Int
     , pr :: PrView
     , graphql :: [(GraphQl, Value)]
     -- ^ GitHub's reply to each GraphQL query; any other is an outage.
+    , tracker :: Tracker
+    -- ^ The issues of one repository on GitHub.
     , originShas :: [Sha]
     -- ^ The commits origin serves by sha that the repo lacks.
     , originPulls :: [(Natural, Sha)]
@@ -298,8 +370,13 @@ data World = World
     -- ^ Each file's text at a commit the repo has, by its path from the top.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history.
+    , trees :: Trees
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
+    , github :: GitHub
+    -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
+    , sessions :: [(SessionId, SessionState)]
+    -- ^ Each session's state; nobody can tell of any other.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -325,17 +402,29 @@ newWorld = do
             , runs = noRuns
             , gitDir = Right "/work/.git"
             , others = []
+            , checkouts = noCheckouts
+            , reaches = Map.empty
             , gitOnPath = True
             , origin = Nothing
+            , originBranches = [Branch "main"]
+            , originTips = []
             , branch = Just (Branch "feat")
             , commits = 0
             , pr = PrViewFailed "no pull requests found for branch \"feat\"\n"
             , graphql = []
+            , tracker = noTracker
             , originShas = []
             , originPulls = []
             , committed = []
             , mergeBases = []
+            , trees = noTrees
             , ctxDiffs = []
+            , github =
+                noPulls
+                    (Repo "o" "r")
+                    PullGen.repo
+                    (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
+            , sessions = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -403,32 +492,46 @@ inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
 inWorld world program = atomicModifyIORef' world $ \w ->
     let ((a, _), after) = withDoubles "" program w in (after, a)
 
+-- | A program's run with nothing on stdin, its output kept, unlike 'inWorld'.
+ranProgram ::
+    IORef World -> (forall es. (Shell.Shell es) => Eff es ExitCode) -> IO Ran
+ranProgram world = run world ""
+
 withDoubles ::
     ByteString ->
     (forall es. (Shell.Shell es) => Eff es a) ->
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let ((((opened, OtherTops others), disk), streams), clock) =
-            runPureEff
-                . runClockFake w.clock
-                . runConsoleCaptured input
-                . runEnvironmentGiven w.env
-                . runState w.disk
-                . runState (OtherTops w.others)
-                . runFileSystemInMemory
-                . runCtxScripted w.ctxDiffs
-                . runGhScripted w.branch w.pr w.graphql
-                . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
-                . runListenerIdle
-                . runErrorNoCallStack @OpenRefusal
-                . runState w.runs
-                . runLogInMemory shipped
-                . runRandomFixed w.entropy
-                $ program
+    let ( ((((((opened, github), tracker), OtherTops others), checkouts), disk), streams)
+            , clock
+            ) =
+                runPureEff
+                    . runClockFake w.clock
+                    . runConsoleCaptured input
+                    . runEnvironmentGiven w.env
+                    . runState w.disk
+                    . runState w.checkouts
+                    . runState (OtherTops w.others)
+                    . runFileSystemInMemory
+                    . runState w.tracker
+                    . runCtxScripted w.ctxDiffs
+                    . runSessionsScripted w.sessions
+                    . runState w.github
+                    . runGhScripted w.branch w.pr w.graphql
+                    . runGitHubPulls
+                    . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
+                    . runListenerIdle
+                    . runErrorNoCallStack @OpenRefusal
+                    . runState w.runs
+                    . runLogInMemory shipped
+                    . runRandomFixed w.entropy
+                    $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {clock, entropy, runs, disk, others})
+     in ( (a, streams)
+        , w {clock, entropy, runs, disk, others, checkouts, tracker, github}
+        )
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -444,17 +547,29 @@ worktreeOf w =
                   | since <-
                         [OriginBranch (Branch "main"), BaseCommit (headOf 0), NamedRef (Branch "main")]
                   ]
-        , origin = w.origin
+        , Git.origin = w.origin
         , history = map headOf [0 .. w.commits - 1]
         , onOrigin = w.originShas
         , pullHeads = w.originPulls
         , committed = w.committed
         , mergeBases = w.mergeBases
+        , trees = w.trees
+        , originBranches = w.originBranches
+        , originTips = w.originTips
+        , reaches = w.reaches
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.
 headOf :: Int -> Sha
 headOf n = Sha (Text.justifyRight 40 '0' (Text.pack (show n)))
+
+-- | The section of the output titled so, and its indented lines.
+sectionOf :: Text -> [Text] -> [Text]
+sectionOf title = takeSection . dropWhile (/= title)
+  where
+    takeSection = \case
+        heading : rest -> heading : takeWhile ("  " `Text.isPrefixOf`) rest
+        [] -> []
 
 -- | The output of a call that must succeed.
 succeeded :: Ran -> IO [Text]
@@ -468,6 +583,22 @@ succeeded ran
 -- | @state ask@ with these words, which must succeed: the qid it prints.
 askedQId :: IORef World -> [Text] -> IO Text
 askedQId world = fmap fst . askedWithAdvice world
+
+-- | The id of a Design question this run asks the user.
+askedToUser :: IORef World -> IO Text
+askedToUser world = askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
+
+-- | A question asked in the run 'inOtherRun' starts: the run's id and the question's.
+askedHere :: IORef World -> IO (Text, Text)
+askedHere world = do
+    qid <- askedToUser world
+    loggedIn world otherNotes >>= \case
+        first : _ -> pure (runIdText first.run, qid)
+        [] -> fail "no run logged"
+
+-- | The code of the question with this id, in a repo whose name starts with this letter.
+codeFor :: Text -> Text -> Text
+codeFor letter qid = letter <> Text.takeWhileEnd (/= ':') qid
 
 -- | 'askedQId', with the advice the ask prints after its qid.
 askedWithAdvice :: IORef World -> [Text] -> IO (Text, [Text])
@@ -491,6 +622,18 @@ refusal world input argv = do
             ("", [])
                 <$ expectationFailure
                     ("not refused with a fix: " <> show (argv, ran.code, ran.err))
+
+-- | The answer is refused for this reason, and neither run logs a line: the one here and 'inOtherRun'.
+refusesAll :: IORef World -> Text -> [Text] -> IO ()
+refusesAll world why argv = do
+    before' <- rowsOfBoth world
+    ran <- state world ("answer" : argv)
+    after' <- rowsOfBoth world
+    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
+
+rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
+rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 
 -- | The fix lines among a refusal's lines, each as written.
 fixLines :: [Text] -> [Text]
@@ -555,6 +698,17 @@ nextIn top = "next: cd " <> Text.pack top <> " && state next"
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
+
+-- | A fleet run started here, bound to no session.
+startedFleet :: IORef World -> IO Text
+startedFleet world = startedIn world ["--flow", "fleet"]
+
+-- | A fleet run session @s1@ started and leads.
+chiefOf :: IORef World -> IO Text
+chiefOf world = do
+    sessionExported world
+    fleet <- startedFleet world
+    fleet <$ takenOverBy world "s1" Null fleet
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()
@@ -818,14 +972,21 @@ spawnReviewer world agent reviewer = spawnReviewerAs world (reviewerRole reviewe
 
 -- | 'spawnReviewer' of an agent of this role.
 spawnReviewerAs :: IORef World -> Text -> Text -> Text -> IO ()
-spawnReviewerAs world role agent reviewer = do
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "spawn"
-                (spawnedWith role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
+spawnReviewerAs world role agent reviewer =
+    spawnedAndBound world role agent ("Reviewer: " <> reviewer <> "\nReview it.\n")
+
+-- | The lead spawns an agent of this role and id with this prompt, its spawner's hook binding it.
+spawnedAndBound :: IORef World -> Text -> Text -> Text -> IO ()
+spawnedAndBound world role agent prompt = do
+    _ <- succeeded =<< harnessSpawn world (spawnedWith role agent prompt)
     _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
+    pure ()
+
+-- | 'spawnedAndBound', then the agent hands back this report, its hook recording it.
+reportedBy :: IORef World -> Text -> Text -> Text -> Text -> IO ()
+reportedBy world role agent prompt report = do
+    spawnedAndBound world role agent prompt
+    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
     pure ()
 
 -- | 'spawnReviewer', then the agent hands back this report, its hook recording it.
@@ -839,11 +1000,7 @@ reviewerHandsBack world agent reviewer report = do
 
 -- | A researcher of this role and agent id spawned and handing back this report, each by its hook.
 researched :: IORef World -> Text -> Text -> Text -> IO ()
-researched world role agent report = do
-    _ <- succeeded =<< harnessSpawn world (spawnedAs role agent)
-    _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
-    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
-    pure ()
+researched world role agent = reportedBy world role agent (workPrompt role)
 
 {- | A review's risk loop walked as a strict run plans on: its research,
 its skeptic 'researched' with READY and facts, its enough and its
@@ -928,6 +1085,40 @@ inOtherRun world calls = do
     _ <- startedIn world ["--notes", Text.pack otherNotes]
     done <- calls
     done <$ atWorktree world "/work"
+
+-- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
+byOthersAgent :: IORef World -> [Text] -> IO [Text]
+byOthersAgent world argv =
+    byOthersSession world "/other" (succeeded =<< state world argv)
+
+-- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
+byOthersSession :: IORef World -> FilePath -> IO a -> IO a
+byOthersSession world top calls = do
+    atWorktree world top
+    exported world "STATE_SESSION" "s2"
+    done <- calls
+    sessionExported world
+    done <$ atWorktree world "/work"
+
+-- | The run of this worktree hands 'prUrl' over and finishes.
+handsOver :: IORef World -> IO ()
+handsOver world = do
+    readied world
+    void (succeeded =<< state world ["record", "gaps.done"])
+
+-- | The run of this worktree has 'prUrl' ready.
+readied :: IORef World -> IO ()
+readied world =
+    for_
+        [ ["record", "fuel.set", "max"]
+        , ["override", "ready", "to", "hand", "over"]
+        , ["record", "ready.done", prUrl]
+        ]
+        (succeeded <=< state world)
+
+-- | Runs started from now on name this remote's repository.
+withOrigin :: IORef World -> Text -> IO ()
+withOrigin world url = modifyIORef' world (\w -> w {origin = Just url})
 
 -- | The notes of the run 'inOtherRun' starts.
 otherNotes :: FilePath
@@ -1219,6 +1410,14 @@ runIn w dir =
 storeDown :: IORef World -> IO ()
 storeDown world = modifyIORef' world (\w -> w {runs = withAccess ReadOnly w.runs})
 
+-- | The run store takes no write to the run started in these notes; every other write lands.
+storeDownFor :: IORef World -> FilePath -> IO ()
+storeDownFor world dir = modifyIORef' world $ \w ->
+    w
+        { runs =
+            maybe w.runs (\found -> withAccess (ReadOnlyFor found) w.runs) (runIn w dir)
+        }
+
 -- | A file's bytes as written, if it exists.
 fileBytes :: IORef World -> FilePath -> IO (Maybe ByteString)
 fileBytes world path = Map.lookup path . (.disk.files) <$> readIORef world
@@ -1280,6 +1479,84 @@ boundRun world = do
     sessionExported world
     runOf world
 
+-- | The run taken over by @state init --resume@ in this session, by its lead ('Null') or this subagent.
+takenOverBy :: IORef World -> Text -> Value -> Text -> IO ()
+takenOverBy world session agent run' = do
+    printed <- succeeded =<< state world ["init", "--resume", run']
+    void $
+        succeeded
+            =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
+
+{- | A top 10x at its fan-out over a 10x task, that task's 10x child at its
+own fan-out, and an engineer grandchild under it, each in its own worktree;
+later calls run in the grandchild's. The three runs' ids, top first.
+-}
+threeLevels :: IORef World -> IO (Text, Text, Text)
+threeLevels world = do
+    top <- tenXAtFanOutOf world [(plainTask "t1" []) {Task.flow = TenXFlow}]
+    atWorktree world midWorktree
+    mid <-
+        startedIn world ["--notes", Text.pack midNotes, "--parent", top, "--task", "t1"]
+    mapM_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+    atWorktree world grandWorktree
+    grand <-
+        startedIn
+            world
+            ["--notes", Text.pack grandNotes, "--parent", mid, "--task", "t1"]
+    pure (top, mid, grand)
+
+{- | A 10x run at no fan-out, an engineer its direct child, and an engineer
+that one's direct child, each in its own worktree; later calls run in the
+grandchild's. Their ids, top first.
+-}
+directLevels :: IORef World -> IO (Text, Text, Text)
+directLevels world = do
+    top <- startedIn world ["--flow", "10x"]
+    atWorktree world midWorktree
+    mid <- startedIn world ["--notes", Text.pack midNotes, "--parent", top]
+    atWorktree world grandWorktree
+    grand <- startedIn world ["--notes", Text.pack grandNotes, "--parent", mid]
+    pure (top, mid, grand)
+
+{- | The grandchild asks a Design question, the middle run forwards it, and
+the top forwards it to the user; later calls run in the top's worktree.
+Its qid.
+-}
+climbed :: IORef World -> IO Text
+climbed world = do
+    qid <- askedQId world ["--kind", "Design", "which", "store?"]
+    atWorktree world midWorktree
+    _ <- succeeded =<< state world ["forward", qid]
+    atWorktree world "/work"
+    _ <- succeeded =<< state world ["forward", qid]
+    pure qid
+
+midNotes, grandNotes, midWorktree, grandWorktree :: FilePath
+midNotes = "/mid"
+grandNotes = "/grand"
+midWorktree = "/mid-work"
+grandWorktree = "/grand-work"
+
+{- | Session @s2@ takes the run over as the program reads the clock: after its
+unlocked read of the run, before its lock.
+-}
+takenOverFirst ::
+    (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
+takenOverFirst run' = interpose $ \env -> \case
+    Now -> takenOver "s2" run' *> passthrough env Now
+    other -> passthrough env other
+
+-- | This session takes the run over inside another program: its last bind again, for this session.
+takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
+takenOver session run' = RunLog.locked run' ((,()) . foldMap bindOf)
+  where
+    bindOf before' =
+        [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
+        | lastOne <- take 1 (reverse before'.events)
+        , bound@Envelope {event = SessionStarted _} <-
+            take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
+        ]
+
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.
 sessionExported :: IORef World -> IO ()
 sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SESSION" "s1" w.env})
@@ -1287,6 +1564,26 @@ sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SES
 -- | An environment variable the commands and hooks the test runs next see.
 exported :: IORef World -> String -> String -> IO ()
 exported world name value = modifyIORef' world (\w -> w {env = Map.insert name value w.env})
+
+-- | A launch logged by chief under this title, of session @s9@.
+launchOf :: Text -> [Text]
+launchOf title =
+    [ "chief"
+    , "launched"
+    , "--repo"
+    , "acme/widget"
+    , "--worktree"
+    , "/wt/a"
+    , "--branch"
+    , "feat-a"
+    ]
+        <> ["--title", title, "--session", "s9"]
+
+-- | These arguments with this option's value replaced.
+replacing :: Text -> Text -> [Text] -> [Text]
+replacing option value argv = case break (== option) argv of
+    (kept, _ : _ : rest) -> kept <> [option, value] <> rest
+    _ -> argv
 
 -- | The lead's context past its warn limit alone: the run drains.
 drained :: IORef World -> IO ()
@@ -1378,7 +1675,11 @@ spawned role = spawnedAs role "a1"
 
 -- | The lead spawns a subagent of this role that will be this agent, by the call 'spawnCall' names.
 spawnedAs :: Text -> Text -> LBS.ByteString
-spawnedAs role agent = spawnedWith role agent ("Work as the " <> role <> ".")
+spawnedAs role agent = spawnedWith role agent (workPrompt role)
+
+-- | The prompt of a spawn whose words no test reads.
+workPrompt :: Text -> Text
+workPrompt role = "Work as the " <> role <> "."
 
 -- | The lead spawns implementer @a1@ with its brief for this slice at v1, as @state brief@ prints it.
 spawnedSlice :: Text -> LBS.ByteString

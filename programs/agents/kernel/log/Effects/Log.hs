@@ -25,17 +25,23 @@ module Effects.Log (
     Logged (..),
     Unread (..),
     children,
+    roots,
+    Position (..),
+    lastPosition,
+    activeRoots,
     inNotes,
     activeAt,
     lastAt,
     placeOf,
     latestReviewOf,
+    ofSession,
     spanTotals,
     openGaps,
     openRootRead,
     report,
     reportedGaps,
     gapsReport,
+    terminalLines,
     usageReport,
     sql,
     runLogIO,
@@ -82,7 +88,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Tsv (tsv)
+import Data.Tsv (terminalLines, tsv)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -137,6 +143,7 @@ import State.Run.Event (
     EventId (..),
     ModelId (..),
     RunId,
+    SessionId (..),
     Url (..),
     Usage (Usage),
     parseRunId,
@@ -171,11 +178,15 @@ data Log :: Effect where
     -- | The store opened as its interpreter opens it, migrated: nothing read or written.
     Open :: Log m ()
     Children :: RunId -> Log m [RunId]
+    Roots :: Log m [RunId]
+    LastPosition :: Log m (Maybe Position)
+    ActiveRoots :: Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
     LastAt :: FilePath -> Log m (Maybe RunId)
     PlaceOf :: RunId -> Log m (Maybe FilePath)
     LatestReviewOf :: Url -> Log m (Maybe RunId)
+    OfSession :: SessionId -> Log m [RunId]
     {- | Each span of the run and its tokens: its requests' sums, else what
     its end reported, as a log from before the usage rows has it.
     -}
@@ -324,6 +335,30 @@ open = send Open
 children :: (Log :> es) => RunId -> Eff es [RunId]
 children = send . Children
 
+{- | The runs with no parent run, oldest first. One whose log this binary
+cannot read is still listed, so a caller can name it rather than lose it.
+-}
+roots :: (Log :> es) => Eff es [RunId]
+roots = send Roots
+
+-- | An event's place in the append order over all runs.
+newtype Position = Position Int64
+    deriving stock (Eq, Ord, Show)
+
+{- | The last event's position, of any run; none in an empty store. While it
+stands still no run has moved: read it before the runs, so an event appended
+during that read moves it. Usage rows do not.
+-}
+lastPosition :: (Log :> es) => Eff es (Maybe Position)
+lastPosition = send LastPosition
+
+{- | The 'roots' whose projection is still active, oldest first: a read of no
+log. As with 'activeAt', a binary that wrote the run last says so. A run whose
+log that binary could not read has no projection and is not listed.
+-}
+activeRoots :: (Log :> es) => Eff es [RunId]
+activeRoots = send ActiveRoots
+
 -- | The runs started in this notes dir, oldest first.
 inNotes :: (Log :> es) => FilePath -> Eff es [RunId]
 inNotes = send . InNotes
@@ -356,6 +391,14 @@ it: 'State.Step.Artifact.parsePrUrl' admits one spelling of each PR.
 -}
 latestReviewOf :: (Log :> es) => Url -> Eff es (Maybe RunId)
 latestReviewOf = send . LatestReviewOf
+
+{- | The runs this session started, or bound by @state init@, its subagents'
+among them, oldest first. A session that only began in a run's worktree is
+not of it. Read from the rows, so a run whose log this binary cannot read is
+listed too.
+-}
+ofSession :: (Log :> es) => SessionId -> Eff es [RunId]
+ofSession = send . OfSession
 
 -- | Each span of the run and its tokens, as @v_spans@ derives them.
 spanTotals :: (Log :> es) => RunId -> Eff es (Map SpanId Usage)
@@ -454,11 +497,15 @@ onStore upcasts path op store = case op of
     AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
     Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
+    Roots -> Store.roots store >>= runIds
+    LastPosition -> fmap Position <$> Store.lastPosition store
+    ActiveRoots -> Store.rootsAt store active >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
     LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
     LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
+    OfSession (SessionId session) -> Store.ofSession store session >>= runIds
     SpanTotals run ->
         Map.fromList . map totalsOf
             <$> Sql.readOnly path (Report.spanTotals (runIdText run))

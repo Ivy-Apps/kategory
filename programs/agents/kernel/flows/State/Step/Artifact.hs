@@ -47,6 +47,8 @@ module State.Step.Artifact (
     parsePrUrl,
     PrAddress (..),
     prAddress,
+    parsePrAddress,
+    prUrl,
     prUrlRule,
     ShellPath,
     Topic (..),
@@ -60,8 +62,11 @@ module State.Step.Artifact (
     shortSha,
     urlText,
     branchText,
+    branchSlug,
     repoText,
     sameRepo,
+    RepoKey,
+    repoKey,
     shellPath,
     shellPathText,
     shellPathRule,
@@ -162,7 +167,7 @@ import State.Requirement.Id (
     parseRequirementId,
     requirementIdText,
  )
-import State.Show (parsePositive)
+import State.Show (parsePositive, tshow)
 import System.FilePath (isAbsolute)
 
 -- | The draft PR, synced from GitHub.
@@ -424,11 +429,19 @@ parseRepo raw = case Text.splitOn "/" raw of
 repoText :: Repo -> Text
 repoText repo = repo.owner <> "/" <> repo.name
 
--- | Whether two repos are one: GitHub's owner and repo names are case-insensitive.
+-- | Whether two repos are one, by their 'repoKey'.
 sameRepo :: Repo -> Repo -> Bool
-sameRepo left right = folded left == folded right
-  where
-    folded repo = (Text.toCaseFold repo.owner, Text.toCaseFold repo.name)
+sameRepo left right = repoKey left == repoKey right
+
+{- | What tells one repo from another, ordered as its folded 'repoText'. Never
+shown: it has lost the spelling.
+-}
+newtype RepoKey = RepoKey Text
+    deriving stock (Eq, Ord)
+
+-- | GitHub's owner and repo names are case-insensitive, so the key folds both.
+repoKey :: Repo -> RepoKey
+repoKey = RepoKey . Text.toCaseFold . repoText
 
 {- | A pull request's URL as GitHub prints it,
 @https://github.com/OWNER/REPO/pull/N@: a 'parseRepo' repo and a number
@@ -446,6 +459,11 @@ holds every URL a step reports, not PR URLs alone.
 -}
 prAddress :: Url -> Maybe PrAddress
 prAddress (Url raw) = parsePrAddress raw
+
+-- | The URL that names it, the one spelling 'parsePrUrl' reads back.
+prUrl :: PrAddress -> Url
+prUrl pr =
+    Url ("https://github.com/" <> repoText pr.repo <> "/pull/" <> tshow pr.number)
 
 parsePrAddress :: Text -> Maybe PrAddress
 parsePrAddress raw = case Text.splitOn "/" <$> Text.stripPrefix "https://github.com/" raw of
@@ -481,6 +499,10 @@ shellPathRule = "an absolute path of ASCII letters, digits and ._/@+-"
 -- | A character a shell word holds unquoted, with no meaning to the shell: ASCII letters, digits, @.@, @_@ and @-@.
 slugChar :: Char -> Bool
 slugChar c = isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("._-" :: String)
+
+-- | A branch as one path component a shell reads unquoted: each character but a 'slugChar' a @-@.
+branchSlug :: Branch -> Text
+branchSlug (Branch branch) = Text.map (\c -> if slugChar c then c else '-') branch
 
 {- | Text as one shell word: as it is when all 'slugChar's, else single-quoted
 with each @'@ written @'\\''@ (POSIX XCU 2.2.2), so a printed line runs as it

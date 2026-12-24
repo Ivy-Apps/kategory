@@ -46,7 +46,7 @@ today.
 
 | Planned | Today |
 |---|---|
-| Agents choose from a library of flows and compose them for any task | Flows are fixed: engineer, 10x, architect and review ([FLOWS](FLOWS.md)) |
+| Agents choose from a library of flows and compose them for any task | Flows are fixed: engineer, 10x, architect, upgrader, fleet and review ([FLOWS](FLOWS.md)) |
 | A cheap, fast model reaches a top model's quality, because each flow hands it small jobs | Claude is the main model |
 | Harder enforcement of `state` | Hooks gate a lead's work until `state init`, not every action after ([`Route.hs`][route]) |
 | Codex backend | Claude Code, and OpenCode, which runs the same hooks through a plugin ([KATEGORY: known gaps](../KATEGORY.md#known-gaps)) |

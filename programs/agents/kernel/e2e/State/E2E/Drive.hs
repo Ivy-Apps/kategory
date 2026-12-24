@@ -15,6 +15,7 @@ module State.E2E.Drive (
     Stopped (..),
     stoppedChildren,
     reopenOf,
+    fleetRun,
     childRun,
     directChild,
     childAtWork,
@@ -89,6 +90,7 @@ import State.Cli.Shell.World (
  )
 import State.Cli.View qualified as View
 import State.E2E.Harness
+import State.List (lastMaybe)
 import State.Role (graphOf, runnerRole)
 import State.Run.Event (FlowName (..), Task (flow))
 import State.Run.Fold qualified as Fold
@@ -295,6 +297,11 @@ stoppedChildren bin hookBin repo tasks = do
 reopenOf :: Text -> [String]
 reopenOf task = ["retry", Text.unpack task, "--reopen", "--why", "the plan holds"]
 
+-- | A fleet run of the user's, bound by the session @s1@.
+fleetRun :: FilePath -> FilePath -> Repo -> IO Text
+fleetRun bin hookBin repo =
+    initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
+
 -- | The child run a parent's brief starts for this task, its notes in @dir@ under the repo's root; its id.
 childRun :: FilePath -> Repo -> Text -> FilePath -> Text -> IO Text
 childRun bin repo parent dir task =
@@ -461,6 +468,7 @@ initLineRunsIn child repo = case child of
     TenXFlow -> repo
     ArchitectFlow -> repo
     UpgraderFlow -> repo
+    FleetFlow -> repo
 
 -- | The fix a refused command prints, after what it refused and why.
 fixOf :: FilePath -> Repo -> [String] -> IO Text

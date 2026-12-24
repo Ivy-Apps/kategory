@@ -1,5 +1,6 @@
 {- | What the shell reads of the worktree from git, and the worktrees it
-adds and removes for child runs, and the commits it fetches for a review:
+adds, removes, locks and unlocks, and places for the sessions chief starts,
+the work only it holds, and the commits it fetches for a review:
 the git on PATH, run in the directory 'Effects.FileSystem.inDirectory' scopes. A failed git command is the first line of why.
 -}
 module Effects.Git (
@@ -17,6 +18,17 @@ module Effects.Git (
     Removal (..),
     worktreeRemove,
     worktreePrune,
+    HeadAt (..),
+    StartPoint (..),
+    Cut (..),
+    worktreePlace,
+    worktreeLock,
+    worktreeRecord,
+    BranchAt (..),
+    findBranch,
+    defaultBranch,
+    originTip,
+    branchNamed,
     Fetch (..),
     fetchCommit,
     fetchBranch,
@@ -25,9 +37,22 @@ module Effects.Git (
     blobText,
     fileAt,
     mergeBase,
+    Reapply (..),
+    mergeTree,
+    treeOf,
+    DiffShape (..),
+    treeDiff,
+    LocalWork (..),
+    localWork,
+    LockReason (..),
+    Lock (..),
+    lockAt,
+    Unlock (..),
+    worktreeUnlock,
     runGitIO,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Exception (throwIO)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
@@ -38,6 +63,7 @@ import Data.Functor (void, (<&>))
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -51,9 +77,11 @@ import Effectful (
     (:>),
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
-import Effects.FileSystem (RoFileSystem, procHere)
+import Effects.FileSystem (RoFileSystem, exists, procHere, resolved)
 import Numeric.Natural (Natural)
+import State.Artifact (AbsPath, absPath)
 import State.LineCounts (LineCounts, lineCountsOf)
+import State.MergedTree (Merged (..), TreeId (..))
 import State.Review.Adr (
     BlobId (..),
     Listed (..),
@@ -86,11 +114,24 @@ data Git :: Effect where
     WorktreeAdd :: FilePath -> Sha -> Git m (Either Text ())
     WorktreeRemove :: FilePath -> Removal -> Git m (Either Text ())
     WorktreePrune :: Git m (Either Text ())
+    WorktreePlace :: LockReason -> FilePath -> StartPoint -> Git m (Either Text ())
+    WorktreeLock :: LockReason -> FilePath -> Git m (Either Text ())
+    WorktreeRecord :: FilePath -> Git m (Either Text (Maybe HeadAt))
+    FindBranch :: Branch -> Git m (Either Text BranchAt)
+    DefaultBranch :: Git m (Either Text Branch)
+    OriginTip :: Branch -> Git m (Either Text Sha)
+    BranchNamed :: Text -> Git m (Maybe Branch)
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
     FetchBranch :: Branch -> Git m (Either Text ())
     ListBlobs :: Sha -> NonEmpty Spec -> Git m [Listed]
     BlobText :: BlobId -> Git m Text
     MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
+    MergeTree :: Reapply -> Git m (Either Text Merged)
+    TreeOf :: Sha -> Git m (Either Text TreeId)
+    TreeDiff :: DiffShape -> TreeId -> Sha -> Git m (Either Text Text)
+    LocalWork :: [Sha] -> Git m LocalWork
+    LockAt :: FilePath -> Git m (Either Text Lock)
+    WorktreeUnlock :: LockReason -> FilePath -> Git m (Either Text Unlock)
 
 type instance DispatchOf Git = Dynamic
 
@@ -162,22 +203,108 @@ worktreeAdd :: (Git :> es) => FilePath -> Sha -> Eff es (Either Text ())
 worktreeAdd path = send . WorktreeAdd path
 
 {- | The worktree at the path removed, even from inside it; or why git
-refused, as for a path that is no worktree or, removed 'IfClean', one with
-changes ('Removal').
+refused, as for a path that is no worktree, one with changes removed
+'IfClean', or one whose directory stands removed 'RecordOnly' ('Removal').
 -}
 worktreeRemove :: (Git :> es) => FilePath -> Removal -> Eff es (Either Text ())
 worktreeRemove path = send . WorktreeRemove path
 
 {- | How a worktree goes: with its changes (@--force@), or only while it
 has none. A modified, untracked or ignored file is one, and so is a commit
-only its HEAD reaches: plain git counts neither of the last two.
+only its HEAD reaches: plain git counts neither of the last two. Or only the
+record of one whose directory is gone, locked or not: 'worktreePrune' keeps a
+locked one and drops every other gone one with it. That record may be all that
+names a detached HEAD's commits: read it first ('worktreeRecord').
 -}
-data Removal = Forced | IfClean
+data Removal = Forced | IfClean | RecordOnly
     deriving stock (Eq, Show)
 
 -- | The repo's record of each worktree whose directory is gone, dropped.
 worktreePrune :: (Git :> es) => Eff es (Either Text ())
 worktreePrune = send WorktreePrune
+
+-- | What a worktree's HEAD is on.
+data HeadAt = OnBranch Branch | Detached Sha
+    deriving stock (Eq, Show)
+
+-- | What a placed worktree starts on.
+data StartPoint
+    = NewBranch Cut
+    | -- | Detached at the tip of origin's branch, fetched first.
+      AtOrigin Branch
+    | {- | A branch or commit that exists. A branch only origin has is
+      fetched and made here, tracking origin's where the clone fetches it; one here stays at its own tip,
+      which may be behind origin's.
+      -}
+      Existing HeadAt
+    deriving stock (Eq, Show)
+
+{- | A new branch and origin's branch it is cut from, fetched first. It
+tracks nothing: tracking its base, a bare @git push@ could push to that.
+-}
+data Cut = Cut {branch :: Branch, base :: Branch}
+    deriving stock (Eq, Show)
+
+{- | A new locked worktree of this repo at the path, the path's missing
+parents made; or why git refused, as for a path taken or still recorded, a
+branch another worktree holds or a new branch that exists.
+
+Traps: git refuses a taken path only after it made the new branch, which then
+stays, so test the path first. And two placements at once can both check out
+one branch, so callers take turns.
+-}
+worktreePlace ::
+    (Git :> es) => LockReason -> FilePath -> StartPoint -> Eff es (Either Text ())
+worktreePlace reason path = send . WorktreePlace reason path
+
+{- | The worktree at the path locked, so no prune or cleanup takes it. One
+locked already keeps its lock and reason, and the main checkout, which git
+cannot lock, is left: both succeed.
+-}
+worktreeLock :: (Git :> es) => LockReason -> FilePath -> Eff es (Either Text ())
+worktreeLock reason = send . WorktreeLock reason
+
+{- | What git records the worktree at the path to be on, its directory there
+or gone; 'Nothing' for no record. A worktree in the middle of a rebase is
+recorded detached.
+-}
+worktreeRecord :: (Git :> es) => FilePath -> Eff es (Either Text (Maybe HeadAt))
+worktreeRecord = send . WorktreeRecord
+
+-- | Where a branch is.
+data BranchAt
+    = -- | Checked out in the worktree at this path, whose directory may be gone.
+      InWorktree FilePath
+    | -- | In this repo, in no worktree.
+      NotCheckedOut
+    | OnlyOnOrigin
+    | Nowhere
+    deriving stock (Eq, Show)
+
+{- | Where the branch is; or why git could not tell. It asks origin itself,
+not the last fetch, and only for a branch this repo lacks.
+-}
+findBranch :: (Git :> es) => Branch -> Eff es (Either Text BranchAt)
+findBranch = send . FindBranch
+
+{- | Origin's default branch, asked of origin itself, as a fetch never moves
+@origin/HEAD@; or why there is none.
+-}
+defaultBranch :: (Git :> es) => Eff es (Either Text Branch)
+defaultBranch = send DefaultBranch
+
+{- | The commit origin's branch is at now, asked of origin itself: this repo
+may lack it. Or why there is none.
+-}
+originTip :: (Git :> es) => Branch -> Eff es (Either Text Sha)
+originTip = send . OriginTip
+
+{- | The text as a branch's name, by git's rules (@git check-ref-format
+--branch@); 'Nothing' for one git refuses or reads as another name, as its
+shorthand for the branch checked out before.
+-}
+branchNamed :: (Git :> es) => Text -> Eff es (Maybe Branch)
+branchNamed = send . BranchNamed
 
 {- | The commit in this repo: already here, or fetched from origin. Or why
 not, as for a ref origin lacks or one that no longer reaches the commit.
@@ -232,6 +359,94 @@ another base could read other files, is rare enough to skip.
 mergeBase :: (Git :> es) => Sha -> Branch -> Eff es (Maybe Sha)
 mergeBase sha = send . MergeBase sha
 
+-- | A PR's approved commit and its head, and main's head: each here, as 'fetchCommit' proves.
+data Reapply = Reapply {approved :: Sha, head :: Sha, main :: Sha}
+    deriving stock (Eq, Show)
+
+{- | The approved commit merged with the newest main that the head holds,
+their merge base. A head that only took main in, by rebase or merge, has
+exactly the clean tree ('treeOf'). Or why there is none: git failed, as for
+a commit the repo lacks or histories that share none, or the two have more
+than one merge base. Each base of a criss-cross lacks main's work that
+another holds, so a head that dropped that work could read as identical.
+
+This read, 'treeOf' and 'treeDiff' leave out what could hide a change: a
+@.gitattributes@ file, a replace ref, the merge and diff settings. Some gaps
+stay, at 'unhidden'.
+-}
+mergeTree :: (Git :> es) => Reapply -> Eff es (Either Text Merged)
+mergeTree = send . MergeTree
+
+-- | The commit's tree, or why git failed.
+treeOf :: (Git :> es) => Sha -> Eff es (Either Text TreeId)
+treeOf = send . TreeOf
+
+-- | The whole change, or the lines changed per file.
+data DiffShape = Patch | Stat
+    deriving stock (Eq, Show)
+
+{- | What changed from the tree to the commit, decoded leniently; empty only
+when the commit has that tree. A binary file is named, its bytes are not shown.
+-}
+treeDiff ::
+    (Git :> es) => DiffShape -> TreeId -> Sha -> Eff es (Either Text Text)
+treeDiff shape tree = send . TreeDiff shape tree
+
+-- | Whether the worktree holds work that is nowhere else.
+data LocalWork
+    = NoLocalWork
+    | -- | A changed or untracked file, or a commit: the first one.
+      Holds Text
+    | -- | The repo has no remote at all, so nothing was compared.
+      NoRemote
+    | -- | Git or origin did not answer: why.
+      Unreadable Text
+    deriving stock (Eq, Show)
+
+{- | The work only this worktree holds: a modified or untracked file, or a
+commit of its HEAD that neither a branch of origin nor one of these merged
+heads reaches. A commit only a local branch or tag reaches is work too. An
+ignored file is not.
+
+It fetches origin's branches first and drops the refs of those deleted there:
+a stale one would pass a commit origin no longer has. Each merged head must be
+in this repo ('fetchCommit'), else the answer is 'Unreadable'.
+-}
+localWork :: (Git :> es) => [Sha] -> Eff es LocalWork
+localWork = send . LocalWork
+
+-- | Why a worktree is locked, one line: git keeps it with the lock.
+newtype LockReason = LockReason Text
+    deriving stock (Eq, Show)
+
+-- | A worktree's lock.
+data Lock
+    = -- | Nor is a main checkout ever, or a path that is no worktree.
+      NotLocked
+    | LockedNoReason
+    | LockedFor LockReason
+    deriving stock (Eq, Show)
+
+-- | The lock of the worktree at the path, its directory there or gone; or why git failed.
+lockAt :: (Git :> es) => FilePath -> Eff es (Either Text Lock)
+lockAt = send . LockAt
+
+-- | What became of a worktree's lock.
+data Unlock
+    = Unlocked
+    | -- | Nor is a main checkout ever, or a path that is no worktree.
+      WasNotLocked
+    | -- | Someone else's lock, with its reason if it gives one: left as it is.
+      KeptLocked (Maybe LockReason)
+    deriving stock (Eq, Show)
+
+{- | The worktree at the path unlocked, its directory there or gone, only when
+it is locked for exactly this reason; or why git failed.
+-}
+worktreeUnlock ::
+    (Git :> es) => LockReason -> FilePath -> Eff es (Either Text Unlock)
+worktreeUnlock reason = send . WorktreeUnlock reason
+
 runGitIO :: (IOE :> es, RoFileSystem :> es) => Eff (Git : es) a -> Eff es a
 runGitIO = interpret $ \_ -> \case
     Toplevel -> fmap (Text.unpack . Text.strip) <$> git ["rev-parse", "--show-toplevel"]
@@ -255,14 +470,80 @@ runGitIO = interpret $ \_ -> \case
     WorktreeRemove path removal -> case removal of
         Forced -> removed ["--force"]
         IfClean -> lostOnRemoval path >>= maybe (removed []) (pure . Left)
+        -- One @--force@ takes an unlocked worktree, two a locked one.
+        RecordOnly ->
+            exists path >>= \case
+                True ->
+                    pure (Left (Text.pack path <> " is there, so more than its record would go"))
+                False -> removed ["--force", "--force"]
       where
         removed forced = void <$> git (["worktree", "remove"] <> forced <> [Text.pack path])
     WorktreePrune -> void <$> git ["worktree", "prune"]
+    WorktreePlace (LockReason reason) path start -> case start of
+        NewBranch Cut {branch = Branch new, base} ->
+            fromOrigin base (add ["--no-track", "-b", new])
+        AtOrigin branch -> fromOrigin branch (add ["--detach"])
+        Existing (Detached sha) -> add ["--detach"] (shaText sha)
+        Existing (OnBranch branch@(Branch name)) ->
+            branchAt branch >>= \case
+                Left why -> pure (Left why)
+                Right (InWorktree _) -> add [] name
+                Right NotCheckedOut -> add [] name
+                -- Named in full: by the bare name git may take a tag instead, detached.
+                -- Tracking is git's default here. @--track@ would fail in a clone that fetches less.
+                Right OnlyOnOrigin -> fromOrigin branch (add ["-b", name])
+                Right Nowhere -> pure (Left ("no branch " <> name <> " here or on origin"))
+      where
+        -- @--quiet@: the progress git prints first would be read as why it failed.
+        add options at =
+            void
+                <$> git
+                    ( ["worktree", "add", "--quiet", "--lock", "--reason", reason]
+                        <> options
+                        <> [Text.pack path, at]
+                    )
+        fromOrigin branch use = freshFromOrigin branch >>= either (pure . Left) use
+    WorktreeLock (LockReason reason) path ->
+        git ["worktree", "lock", "--reason", reason, Text.pack path] >>= \case
+            Right _ -> pure (Right ())
+            -- git fails alike for a lock that is there, a main checkout and no worktree.
+            Left why -> do
+                named <- resolved path
+                worktreeRecords <&> \case
+                    Right records | named `elem` settled records -> Right ()
+                    _ -> Left why
+      where
+        -- git lists the main checkout first.
+        settled records =
+            mapMaybe (.top) (take 1 records <> filter ((/= NotLocked) . (.locked)) records)
+    WorktreeRecord path -> fmap ((.at) =<<) <$> recordAt path
+    FindBranch branch -> branchAt branch
+    DefaultBranch ->
+        git ["ls-remote", "--symref", "origin", "HEAD"]
+            <&> (>>= maybe (Left "origin's HEAD names no branch") Right . symbolic)
+      where
+        symbolic =
+            fmap Branch
+                . listToMaybe
+                . mapMaybe (Text.stripPrefix "ref: refs/heads/" . fst)
+                . remoteRefs
+    OriginTip branch@(Branch name) ->
+        git ["ls-remote", "origin", headRef branch] <&> (>>= maybe missing Right . tip)
+      where
+        missing = Left ("no branch " <> name <> " on origin")
+        tip out =
+            Field.decode Field.sha . fst
+                =<< find ((== headRef branch) . snd) (remoteRefs out)
+    BranchNamed name ->
+        git ["check-ref-format", "--branch", name] <&> \case
+            Right out | out == name <> "\n" -> Just (Branch name)
+            _ -> Nothing
     FetchCommit sha from ->
         hasCommit sha >>= \case
             True -> pure (Right ())
+            -- An agent may be using its own FETCH_HEAD.
             False ->
-                git ["fetch", "--quiet", "origin", ref] >>= \case
+                git ["fetch", "--quiet", "--no-write-fetch-head", "origin", ref] >>= \case
                     Left why -> pure (Left why)
                     Right _ ->
                         hasCommit sha >>= \case
@@ -283,14 +564,224 @@ runGitIO = interpret $ \_ -> \case
     MergeBase sha (Branch base) ->
         exitOne ["rev-parse", "--verify", "--quiet", base <> "^{commit}"] >>= \case
             Nothing -> pure Nothing
-            Just resolved ->
-                exitOne ["merge-base", shaText sha, Text.strip resolved]
+            Just commit ->
+                exitOne ["merge-base", shaText sha, Text.strip commit]
                     >>= traverse
                         ( \out -> case Field.decode Field.sha (Text.strip out) of
                             Just found -> pure found
                             Nothing ->
                                 liftIO (throwIO (userError ("git merge-base: not a sha: " <> Text.unpack out)))
                         )
+    MergeTree commits ->
+        oneMergeBase commits.head commits.main >>= \case
+            Left why -> pure (Left why)
+            Right base -> do
+                let args =
+                        unhidden
+                            [ "merge-tree"
+                            , "--write-tree"
+                            , "--name-only"
+                            , shaText base
+                            , shaText commits.approved
+                            ]
+                gitBytes args <&> \(code, bytes) ->
+                    let (named, report) = Text.breakOn "\n" (decodeUtf8Lenient bytes)
+                     in case (code, treeIn named) of
+                            (ExitSuccess, Right tree) -> Right (Clean tree)
+                            -- A commit the repo lacks exits 1 too, but prints no tree.
+                            (ExitFailure 1, Right tree) -> Right (Conflicted tree (Text.drop 1 report))
+                            (ExitSuccess, Left why) -> Left why
+                            (ExitFailure n, _) -> Left (failed args n "")
+    TreeOf sha ->
+        (treeIn . Text.strip =<<)
+            <$> git (unhidden ["rev-parse", "--verify", shaText sha <> "^{tree}"])
+    TreeDiff shape (TreeId tree) sha -> do
+        let args =
+                unhidden
+                    [ "diff-tree"
+                    , case shape of Patch -> "-p"; Stat -> "--stat"
+                    , "--no-ext-diff"
+                    , "--no-textconv"
+                    , "--ignore-submodules=none"
+                    , tree
+                    , shaText sha
+                    ]
+        gitBytes args <&> \case
+            (ExitSuccess, bytes) -> Right (decodeUtf8Lenient bytes)
+            (ExitFailure code, _) -> Left (failed args code "")
+    LocalWork merged ->
+        git ["remote"] >>= \case
+            Left why -> pure (Unreadable why)
+            Right remotes
+                | Text.null remotes -> pure NoRemote
+                | otherwise ->
+                    fetchBranches >>= \case
+                        Left why -> pure (Unreadable why)
+                        Right _ ->
+                            either Unreadable (maybe NoLocalWork Holds)
+                                <$> heldOnlyHere
+                                    []
+                                    ["--untracked-files=normal"]
+                                    (map shaText merged <> ["--remotes=origin"])
+                                    "no branch of origin or merged pull request reaches"
+      where
+        -- The refspec is explicit, so a clone that fetches less sees every branch.
+        -- No maintenance: it would run on in the background.
+        fetchBranches =
+            git
+                [ "fetch"
+                , "--quiet"
+                , "--no-auto-maintenance"
+                , "--prune"
+                , "origin"
+                , "+refs/heads/*:refs/remotes/origin/*"
+                ]
+    LockAt path -> lockRecorded path
+    -- git fails alike for no lock, a main checkout and no worktree, so the record decides.
+    WorktreeUnlock reason path ->
+        lockRecorded path >>= \case
+            Left why -> pure (Left why)
+            Right NotLocked -> pure (Right WasNotLocked)
+            Right LockedNoReason -> pure (Right (KeptLocked Nothing))
+            Right (LockedFor held)
+                | held == reason ->
+                    (Unlocked <$) <$> git ["worktree", "unlock", Text.pack path]
+                | otherwise -> pure (Right (KeptLocked (Just held)))
+
+-- | The merge base of the two commits, or why there is not exactly one.
+oneMergeBase ::
+    (IOE :> es, RoFileSystem :> es) => Sha -> Sha -> Eff es (Either Text Sha)
+oneMergeBase head' main' =
+    git (unhidden ["merge-base", "--all", shaText head', shaText main']) <&> \case
+        Left why -> Left why
+        Right out -> case traverse (Field.decode Field.sha) (Text.lines out) of
+            Just [base] -> Right base
+            Just bases ->
+                Left
+                    ( shaText head'
+                        <> " and main's head "
+                        <> shaText main'
+                        <> " have "
+                        <> tshow (length bases)
+                        <> " merge bases, so what main brought in is unclear: rebase the branch on main"
+                    )
+            Nothing -> Left ("git merge-base: not shas: " <> out)
+
+{- | Git's arguments with nothing the repo holds or sets able to hide a
+change: attributes read from the empty tree, no replace ref, git's own merge
+and diff drivers. An empty @merge.default@ names no driver, while @text@ would
+name one that a @[merge "text"]@ section replaces.
+
+Known gaps, all in this clone's own git dir, so no commit can bring one:
+@info/attributes@, @info/grafts@, @shallow@ and a @[merge ""]@ section.
+-}
+unhidden :: [Text] -> [Text]
+unhidden =
+    ( [ "--no-replace-objects"
+      , "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+      , "-c"
+      , "core.attributesFile=/dev/null"
+      , "-c"
+      , "merge.default="
+      , "-c"
+      , "merge.renormalize=false"
+      , "-c"
+      , "diff.default.binary=auto"
+      , "-c"
+      , "core.bigFileThreshold=512m"
+      ]
+        <>
+    )
+
+treeIn :: Text -> Either Text TreeId
+treeIn out = case Field.decode Field.sha out of
+    Just (Sha tree) -> Right (TreeId tree)
+    Nothing -> Left ("git named no tree: " <> out)
+
+lockRecorded ::
+    (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Either Text Lock)
+lockRecorded path = fmap (maybe NotLocked (.locked)) <$> recordAt path
+
+branchAt ::
+    (IOE :> es, RoFileSystem :> es) => Branch -> Eff es (Either Text BranchAt)
+branchAt branch =
+    git ["for-each-ref", "--format=%(refname)%00%(worktreepath)", ref] >>= \case
+        Left why -> pure (Left why)
+        -- The pattern also takes each branch below the name, as @a/b@ for @a@.
+        Right out -> case lookup ref (map (Text.breakOn "\0") (Text.lines out)) of
+            Just "\0" -> pure (Right NotCheckedOut)
+            Just holder -> pure (Right (InWorktree (Text.unpack (Text.drop 1 holder))))
+            Nothing -> fmap onOrigin <$> git ["ls-remote", "origin", ref]
+  where
+    ref = headRef branch
+    onOrigin out = if any ((== ref) . snd) (remoteRefs out) then OnlyOnOrigin else Nowhere
+
+-- | Each line of @git ls-remote@: the sha, or what a symbolic ref names, and the ref.
+remoteRefs :: Text -> [(Text, Text)]
+remoteRefs = map (fmap (Text.drop 1) . Text.breakOn "\t") . Text.lines
+
+{- | Origin's branch fetched: the remote-tracking ref now at its tip, in
+full. The refspec is explicit, so it moves in a clone that fetches less and
+never takes a tag of the name. No maintenance: it would run on in the
+background, holding a lock the caller's process passed down.
+-}
+freshFromOrigin ::
+    (IOE :> es, RoFileSystem :> es) => Branch -> Eff es (Either Text Text)
+freshFromOrigin branch@(Branch name) =
+    fmap (const tracking)
+        <$> git
+            [ "fetch"
+            , "--quiet"
+            , "--no-auto-maintenance"
+            , "origin"
+            , "+" <> headRef branch <> ":" <> tracking
+            ]
+  where
+    tracking = "refs/remotes/origin/" <> name
+
+headRef :: Branch -> Text
+headRef (Branch name) = "refs/heads/" <> name
+
+-- | A worktree as git records it, its directory there or gone.
+data Record = Record
+    { top :: Maybe AbsPath
+    -- ^ Resolved, as 'resolved' gives a path.
+    , at :: Maybe HeadAt
+    -- ^ None for a bare repo, which git lists too.
+    , locked :: Lock
+    }
+
+-- | What git records of the worktree at the path, 'Nothing' for none.
+recordAt ::
+    (IOE :> es, RoFileSystem :> es) =>
+    FilePath -> Eff es (Either Text (Maybe Record))
+recordAt path = do
+    named <- resolved path
+    fmap (find ((== Just named) . (.top))) <$> worktreeRecords
+
+-- | Every worktree git records, the main checkout first.
+worktreeRecords ::
+    (IOE :> es, RoFileSystem :> es) => Eff es (Either Text [Record])
+worktreeRecords =
+    fmap
+        ( map (record . Text.splitOn "\0")
+            . filter (not . Text.null)
+            . Text.splitOn "\0\0"
+        )
+        <$> git ["worktree", "list", "--porcelain", "-z"]
+  where
+    record fields =
+        Record
+            { top = absPath . Text.unpack =<< value "worktree " fields
+            , at =
+                (OnBranch . Branch <$> value "branch refs/heads/" fields)
+                    <|> (Detached <$> (Field.decode Field.sha =<< value "HEAD " fields))
+            , locked = case value "locked" fields of
+                Nothing -> NotLocked
+                Just "" -> LockedNoReason
+                Just reason -> LockedFor (LockReason (Text.drop 1 reason))
+            }
+    value label = listToMaybe . mapMaybe (Text.stripPrefix label)
 
 {- | Why removing the worktree at the path would lose work that plain @git
 worktree remove@ counts as clean: a file git ignores, or a commit only its
@@ -304,23 +795,33 @@ shares, so a stashed change survives without one.
 lostOnRemoval ::
     (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Maybe Text)
 lostOnRemoval path =
-    inWorktree ["status", "--ignored", "--porcelain"] >>= \case
-        Left why -> pure (Just why)
+    either Just id
+        <$> heldOnlyHere
+            ["-C", Text.pack path]
+            ["--ignored"]
+            ["--branches", "--tags", "--remotes"]
+            "no branch, tag or remote reaches"
+
+{- | The first file @git status@ lists with these options, else the first
+commit of HEAD outside the revisions, told with the words for them; 'Nothing'
+for neither, or why git failed. The first argument is git's own options.
+-}
+heldOnlyHere ::
+    (IOE :> es, RoFileSystem :> es) =>
+    [Text] -> [Text] -> [Text] -> Text -> Eff es (Either Text (Maybe Text))
+heldOnlyHere options listed safe unreached =
+    git (options <> ["status", "--porcelain"] <> listed) >>= \case
+        Left why -> pure (Left why)
         Right files
-            | not (Text.null files) -> pure (Just ("it holds files: " <> firstOf files))
+            | not (Text.null files) ->
+                pure (Right (Just ("it holds files: " <> firstOf files)))
             | otherwise ->
-                inWorktree ["rev-list", "HEAD", "--not", "--branches", "--tags", "--remotes"]
-                    <&> \case
-                        Left why -> Just why
-                        Right commits
-                            | Text.null commits -> Nothing
-                            | otherwise ->
-                                Just
-                                    ( "its HEAD holds commits no branch, tag or remote reaches: "
-                                        <> firstOf commits
-                                    )
+                git (options <> ["rev-list", "HEAD", "--not"] <> safe) <&> fmap commitsHeld
   where
-    inWorktree args = git (["-C", Text.pack path] <> args)
+    commitsHeld commits
+        | Text.null commits = Nothing
+        | otherwise =
+            Just ("its HEAD holds commits " <> unreached <> ": " <> firstOf commits)
     firstOf = Text.takeWhile (/= '\n')
 
 {- | Stdout, or 'Nothing' when git exits 1; any other failure throws, with
@@ -336,17 +837,25 @@ exitOne args =
 -- | A blob's bytes, as they are: git's own output is text, a file's need not be.
 blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString
 blob (BlobId object) =
-    procHere "git" ["cat-file", "blob", Text.unpack object] >>= \catFile ->
-        liftIO . withCreateProcess catFile {std_out = CreatePipe} $ \_ out _ process -> case out of
-            Nothing -> throwIO (userError "git cat-file blob: no stdout")
+    gitBytes ["cat-file", "blob", object] >>= \case
+        (ExitSuccess, bytes) -> pure bytes
+        (ExitFailure code, _) ->
+            liftIO
+                ( throwIO
+                    (userError ("git cat-file blob " <> Text.unpack object <> ": exit " <> show code))
+                )
+
+-- | Git's exit code and stdout's bytes, its why left on stderr.
+gitBytes ::
+    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (ExitCode, ByteString)
+gitBytes args =
+    procHere "git" (map Text.unpack args) >>= \started ->
+        liftIO . withCreateProcess started {std_out = CreatePipe} $ \_ out _ process -> case out of
+            Nothing -> throwIO (userError "git: no stdout")
             Just handle -> do
                 hSetBinaryMode handle True
                 bytes <- ByteString.hGetContents handle
-                waitForProcess process >>= \case
-                    ExitSuccess -> pure bytes
-                    ExitFailure code ->
-                        throwIO
-                            (userError ("git cat-file blob " <> Text.unpack object <> ": exit " <> show code))
+                (,bytes) <$> waitForProcess process
 
 -- | The ref @git fetch origin@ asks for to get the commit.
 fetchRef :: Sha -> Fetch -> Text
@@ -365,12 +874,20 @@ git = fmap (first snd) . gitExit
 gitExit ::
     (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either (Int, Text) Text)
 gitExit args =
+    gitRan args <&> \case
+        (ExitSuccess, out, _) -> Right (Text.pack out)
+        (ExitFailure code, _, err) -> Left (code, failed args code err)
+
+gitRan ::
+    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (ExitCode, String, String)
+gitRan args =
     procHere "git" (map Text.unpack args)
         >>= liftIO . (`readCreateProcessWithExitCode` "")
-        >>= \case
-            (ExitSuccess, out, _) -> pure (Right (Text.pack out))
-            (ExitFailure code, _, err) ->
-                pure
-                    (Left (code, "git " <> Text.unwords args <> ": " <> orExit code (firstLine err)))
+
+-- | Why git failed: the first line of its stderr, or its exit code when it said nothing.
+failed :: [Text] -> Int -> String -> Text
+failed args code err = "git " <> Text.unwords args <> ": " <> why
   where
-    orExit code line = if Text.null line then "exit " <> Text.pack (show code) else line
+    why = case firstLine err of
+        "" -> "exit " <> tshow code
+        line -> line

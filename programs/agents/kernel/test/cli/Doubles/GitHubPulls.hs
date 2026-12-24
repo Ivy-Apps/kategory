@@ -1,0 +1,195 @@
+{- | GitHub as it stands over time, on the fake clock: one repository and its
+PRs, read by the query of "State.Protocol.Pull.Query" and changed by a merge or
+by what a test plans. Every list is whole: 'saidSince' and 'cutReviews' are not
+played.
+-}
+module Doubles.GitHubPulls (
+    GitHub (..),
+    noPulls,
+    runGitHubPulls,
+    answer,
+) where
+
+import Data.Aeson (Value (Null), object, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Foldable (toList)
+import Data.List (partition)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (UTCTime)
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (throwIO)
+import Effectful.State.Static.Local (State, gets, modify, state)
+import Effects.Clock (Clock, now)
+import Effects.Gh (Gh (..), GhOutage (..), RateLimit (..))
+import Numeric.Natural (Natural)
+import State.GraphQl (GraphQl (..), repoVariables)
+import State.Protocol.Pull
+import State.Protocol.PullReply
+import State.Show (tshow)
+import State.Step.Artifact (
+    PrAddress (..),
+    Repo,
+    Sha,
+    branchText,
+    prAddress,
+    repoKey,
+    shaText,
+ )
+import Text.Read (readMaybe)
+
+data GitHub = GitHub
+    { repo :: Repo
+    -- ^ The only one this account sees.
+    , facts :: RepoFacts
+    , pulls :: Map Natural PullFacts
+    , down :: Maybe Text
+    -- ^ Why every query fails, while it does.
+    , limit :: RateLimit
+    , planned :: [(UTCTime, GitHub -> GitHub)]
+    -- ^ What changes from these times on.
+    , reads :: [UTCTime]
+    -- ^ When each query came, the newest first.
+    }
+
+noPulls :: Repo -> RepoFacts -> RateLimit -> GitHub
+noPulls repo facts limit =
+    GitHub
+        { repo
+        , facts
+        , pulls = Map.empty
+        , down = Nothing
+        , limit
+        , planned = []
+        , reads = []
+        }
+
+-- | The PRs' query, a merge and the rate limit; any other call goes to the GitHub below.
+runGitHubPulls ::
+    (Clock :> es, Gh :> es, State GitHub :> es) => Eff es a -> Eff es a
+runGitHubPulls = interpose $ \env -> \case
+    GraphQlQuery query | "query Pulls(" `Text.isPrefixOf` query.document -> do
+        at <- upToNow
+        modify (\hub -> hub {reads = at : hub.reads})
+        gets @GitHub (.down) >>= maybe (gets (answer query)) (throwIO . GhOutage)
+    PrMerge url headSha -> do
+        at <- upToNow
+        state (merged at (prAddress url) headSha)
+    ReadRateLimit -> upToNow *> (Right <$> gets @GitHub (.limit))
+    other -> passthrough env other
+
+-- | Apply what was planned up to now.
+upToNow :: (Clock :> es, State GitHub :> es) => Eff es UTCTime
+upToNow = do
+    at <- now
+    modify $ \hub ->
+        let (due, later) = partition ((<= at) . fst) hub.planned
+         in foldl (flip snd) hub {planned = later} due
+    pure at
+
+-- | As gh: it says something only when it did not merge.
+merged :: UTCTime -> Maybe PrAddress -> Sha -> GitHub -> (Text, GitHub)
+merged at address headSha hub = case address of
+    Just pr
+        | repoKey pr.repo == repoKey hub.repo
+        , Just pull@PullFacts {stage = UpForMerge _} <- Map.lookup pr.number hub.pulls ->
+            if pull.head == headSha
+                then
+                    ( "gh pr merge said nothing: ExitSuccess"
+                    , hub {pulls = Map.insert pr.number pull {stage = MergedAt at} hub.pulls}
+                    )
+                else ("GraphQL: Head branch was modified. Review and try the merge again.", hub)
+    _ -> ("GraphQL: Pull Request is not mergeable", hub)
+
+-- | GitHub's reply to the PRs' query: only what its document asks for.
+answer :: GraphQl -> GitHub -> Value
+answer query hub
+    | query.variables /= repoVariables hub.repo = replied [["repository"]] Null
+    | otherwise =
+        replied
+            [["repository", alias number] | (number, Nothing) <- asked]
+            ( object
+                ( ("defaultBranchRef" .= branch hub.facts)
+                    : [ Key.fromText (alias number) .= maybe Null pullJson pull
+                      | (number, pull) <- asked
+                      ]
+                )
+            )
+  where
+    replied = reply query.document hub.facts.viewer . map notFound
+    asked =
+        [ (number, Map.lookup number hub.pulls)
+        | number <- mapMaybe (numberIn . snd) (Text.breakOnAll marker query.document)
+        ]
+    numberIn =
+        readMaybe
+            . Text.unpack
+            . Text.takeWhile (/= ')')
+            . Text.drop (Text.length marker)
+    marker = "pullRequest(number: "
+    alias number = "p" <> tshow number
+    branch facts =
+        mainRef
+            facts.defaultBranch
+            Nothing
+            (page [requiredRule facts.required])
+            facts.mainHead
+            (rollup (map checkJson facts.mainChecks))
+
+pullJson :: PullFacts -> Value
+pullJson pull =
+    object $
+        ("headRefOid" .= shaText pull.head) : case pull.stage of
+            MergedAt at -> [stateIs "MERGED", mainBase, "mergedAt" .= at]
+            ClosedUnmerged -> [stateIs "CLOSED", mainBase]
+            BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchText base, "isDraft" .= False]
+            InDraft -> [stateIs "OPEN", mainBase, "isDraft" .= True]
+            UpForMerge open ->
+                [ stateIs "OPEN"
+                , mainBase
+                , "isDraft" .= False
+                , "headRefName" .= branchText open.branch
+                , "mergeable" .= case open.mergeability of
+                    Mergeable -> "MERGEABLE" :: Text
+                    Conflicted -> "CONFLICTING"
+                , "statusCheckRollup" .= rollup (map checkJson open.checks)
+                , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
+                , "comments" .= page (map commentNode open.said)
+                , basesChanged (toList open.baseChanged)
+                , suites [(Just who, at) | (who, at) <- open.pushes]
+                ]
+                    -- As GitHub, each opinion is in the list of reviews too.
+                    <> reviews
+                        [reviewNode opinion.author opinion.at "" page [] | opinion <- open.opinions]
+  where
+    stateIs name = "state" .= (name :: Text)
+    mainBase = "baseRefName" .= ("main" :: Text)
+    opinionJson opinion =
+        opinionNode
+            ( case opinion.verdict of
+                Approves -> "APPROVED"
+                WantsChanges -> "CHANGES_REQUESTED"
+            )
+            opinion
+
+-- | A check as a commit status would be, or a run of its app.
+checkJson :: Reported -> Value
+checkJson check = case check.source of
+    CommitStatus ->
+        statusNode
+            ( case check.outcome of
+                Passed -> "SUCCESS"
+                Unfinished -> "PENDING"
+                Cancelled -> "ERROR"
+                Failed -> "FAILURE"
+            )
+            check
+    CheckRun {} -> case check.outcome of
+        Passed -> runNode "COMPLETED" (Just "SUCCESS") check
+        Unfinished -> runNode "IN_PROGRESS" Nothing check
+        Cancelled -> runNode "COMPLETED" (Just "CANCELLED") check
+        Failed -> runNode "COMPLETED" (Just "FAILURE") check

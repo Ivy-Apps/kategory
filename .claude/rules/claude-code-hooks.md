@@ -139,6 +139,21 @@ end, in every run the session is bound to.
 `task_id`. A background agent its lead stops with it gets no `SubagentStop`,
 and at a background agent's own `SubagentStop` it is still listed running.
 
+`claude-sessions` (`claude_sessions.py`, exported as `sessions`, on no
+session's PATH by its own name: `chief` wires it in, passes it through to a chief
+session as `chief sessions`, and gives it to `state` to tell whether an agent's
+session runs) is a second, read-only program on the adapter's transcript
+parser: `alive`, `last-text` and `waits`, for a program that drives sessions. It reads
+`sessions/<pid>.json` under Claude's config dir, whose format is undocumented:
+observed on 2.1.357, `procStart` is the process's start time (field 22 of
+`/proc/<pid>/stat`), and `status` is `busy`, `shell`, `idle`, `waiting` (with
+`waitingFor`) or not there yet. `messagingSocketPath`, when there, is the socket
+SendMessage reaches the session by: `alive` prints it as `address`,
+`uds:<path>`. A session is alive only when its pid runs with
+that start time. Exit 1 is a proven no; an unknown shape or any failure exits
+2, "cannot tell", so a Claude Code update that changes the format never reads
+as "dead". Recheck the format on an update.
+
 Only documented hook features, and no field outside Claude's hooks docs.
 
 **No hook rewrites tool input (`updatedInput`): it denies with a reason.**
@@ -182,7 +197,13 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   another session's `state init` bound the run (its latest `session_started`
   with trigger `init`), the old session's `state` calls are denied with
   `was taken over by session <s> at seq <n>` and a `fix:` line that says to
-  stop, no `cd`.
+  stop, no `cd`. A subagent's `chief`, `state chief` or relayed `state answer`
+  (a code, `--said` or `--quote`) is denied, bound to a run or not (`chiefOnly`); its
+  plain `state answer <qid> <text>` is not. It is read past leading assignments and
+  `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
+  [strips those](https://code.claude.com/docs/en/permissions.md) before it
+  matches an allow rule: `Bash(chief *)` approves `timeout 30 chief merge`.
+  It stops mistakes only: `docs/harness/GUARDRAILS.md` lists what passes.
 - **Guard.** Part of `route`, which also runs `PreToolUse` on `Edit`,
   `Write` and `Agent`. A lead bound to no run (a role that leads a flow,
   spawned or the root session's `lead_role` as `claude --agent review-lead`

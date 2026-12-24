@@ -110,6 +110,7 @@ import State.Run.EventGen (
     fuelSet,
     genArtifact,
     genCheckout,
+    genDecider,
     genGap,
     genGapMove,
     genIJson,
@@ -196,7 +197,7 @@ asking events = do
                         [ pure (Event.RetaggedSecurity qid)
                         , RuledOn qid <$> genProposal
                         , pure (Forwarded qid TheUser)
-                        , (\reply -> Answered qid reply TheUser) <$> genReply
+                        , (\reply -> Answered qid reply TheUser) <$> genReply <*> genDecider
                         , QuestionParked qid <$> genOneLine
                         ]
                   | open <- take 1 (reverse state.pending)
