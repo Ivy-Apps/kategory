@@ -925,7 +925,8 @@ the opinion are never of two runs.
 -}
 data Proof = Proof
     { chief :: RunId
-    , source :: ProofSource
+    , foundIn :: ProofSource
+    -- ^ Not @source@: that is the 'Envelope' field.
     , quote :: Quote
     , opinion :: Natural
     -- ^ The seq of the opinion's line in chief's run.

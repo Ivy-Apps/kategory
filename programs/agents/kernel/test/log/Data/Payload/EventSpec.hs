@@ -400,9 +400,7 @@ spec = describe "Data.Payload.Event" $ do
                 item <- forAll genItem
                 e <- (\e -> e {event = item}) <$> forAll genEnvelope
                 let row = eventRow e
-                    keyless = case payloadValue row.payload of
-                        Object o -> Object (KeyMap.delete "tier" o)
-                        other -> other
+                    keyless = without "tier" row.payload
                 decodeRow shipped row {Row.payload = jsonText keyless}
                     === Known e {event = untiered item}
 
@@ -417,10 +415,10 @@ spec = describe "Data.Payload.Event" $ do
                     UserSaid _ -> True
                     _ -> False
                 cover 5 "chief, on an instruction" $ case decider of
-                    ByProof Proof {source = InstructedLine _} -> True
+                    ByProof Proof {foundIn = InstructedLine _} -> True
                     _ -> False
                 cover 5 "chief, on a repo file" $ case decider of
-                    ByProof Proof {source = RepoFile {}} -> True
+                    ByProof Proof {foundIn = RepoFile {}} -> True
                     _ -> False
                 let answeredBy who = e {event = Answered (QId (runId "c1") 3) (Chose "A") TheUser who}
                     inSession' = answeredBy InAgentSession
@@ -447,21 +445,22 @@ spec = describe "Data.Payload.Event" $ do
                 keyless === payloadValue (eventRow plain).payload
                 decodeRow shipped row {Row.payload = jsonText keyless} === Known plain
 
-    it "reads an answer whose decider or proof source is of no kind it knows as unknown" $
-        for_
+    it
+        "reads an answer whose decider or proof source is of no kind it knows as unknown"
+        $ for_
             [ "{\"kind\":\"martian\",\"words\":\"A\"}"
             , "{\"kind\":\"proven\",\"run\":\"r7f2\",\"source\":{\"kind\":\"martian\"},\"quote\":\"q\",\"opinion\":17}"
             ]
-            $ \decidedBy ->
-                let row =
-                        (eventRow refused)
-                            { Row.eventType = "answered"
-                            , Row.payload =
-                                "{\"qid\":\"c1:3\",\"reply\":\"chose\",\"answer\":\"A\",\"by\":{\"kind\":\"user\"},\"decided_by\":"
-                                    <> decidedBy
-                                    <> "}"
-                            }
-                 in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+        $ \decidedBy ->
+            let row =
+                    (eventRow refused)
+                        { Row.eventType = "answered"
+                        , Row.payload =
+                            "{\"qid\":\"c1:3\",\"reply\":\"chose\",\"answer\":\"A\",\"by\":{\"kind\":\"user\"},\"decided_by\":"
+                                <> decidedBy
+                                <> "}"
+                        }
+             in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
     it "decode_is_total: any row decodes, its type and data kept when not known"
         . hedgehog
@@ -2264,10 +2263,18 @@ eventGoldens =
                 (DepsSet Set.empty)
            ]
     , Instructed
-        (Instruction GoalInstruction (verbatim "Ship the stopgap rows.\nKeep it small.") Nothing)
+        ( Instruction
+            GoalInstruction
+            (verbatim "Ship the stopgap rows.\nKeep it small.")
+            Nothing
+        )
         Nothing
-        :| [ Instructed (Instruction ScopeInstruction (verbatim "only the kernel") Nothing) (Just 4)
-           , Instructed (Instruction RuleInstruction (verbatim "no new verb") Nothing) Nothing
+        :| [ Instructed
+                (Instruction ScopeInstruction (verbatim "only the kernel") Nothing)
+                (Just 4)
+           , Instructed
+                (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                Nothing
            , Instructed
                 (Instruction PermissionInstruction (verbatim "you may rebase the epic") Nothing)
                 Nothing

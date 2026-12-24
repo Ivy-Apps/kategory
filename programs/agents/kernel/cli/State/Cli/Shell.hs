@@ -7228,7 +7228,8 @@ initRun here args = do
                     begun at =
                         concat
                             [ [Started (start at)]
-                            , [ Instructed (Instruction GoalInstruction text Nothing) Nothing | text <- toList args.goal
+                            , [ Instructed (Instruction GoalInstruction text Nothing) Nothing
+                              | text <- toList args.goal
                               ]
                             , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
                             ]

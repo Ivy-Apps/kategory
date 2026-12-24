@@ -619,7 +619,10 @@ spec = describe "State.Cli.Command" $ do
                                     Nothing
                                 )
                            , Right
-                                (Instructed (Instruction RuleInstruction (verbatim "no new verb") Nothing) (Just 4))
+                                ( Instructed
+                                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                    (Just 4)
+                                )
                            ]
 
         it

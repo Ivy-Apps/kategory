@@ -2542,11 +2542,11 @@ deciderData = \case
     InAgentSession -> mempty
     UserSaid said ->
         pair "decided_by" . pairs $ tag "user_said" <> "words" .= verbatimText said
-    ByProof (Proof {chief, source, quote = Verification.Quote quote, opinion}) ->
+    ByProof (Proof {chief, foundIn, quote = Verification.Quote quote, opinion}) ->
         pair "decided_by" . pairs $
             tag "proven"
                 <> "run" .= runIdText chief
-                <> pair "source" (proofSourceEncoding source)
+                <> pair "source" (proofSourceEncoding foundIn)
                 <> "quote" .= Artifact.nonBlankText quote
                 <> "opinion" .= opinion
 

@@ -2255,7 +2255,7 @@ spec = describe "State.Run.Fold" $ do
 
         it "the_answer_that_came_down_is_the_answer_the_run_holds" . hedgehog $ do
             (state, logged) <- forAll genAskLog
-            let answers = [(qid, reply) | Answered qid reply _ _ <-NonEmpty.toList logged]
+            let answers = [(qid, reply) | Answered qid reply _ _ <- NonEmpty.toList logged]
             cover 5 "an answer" (not (null answers))
             map (heldAnswer state . fst) answers === map (Just . snd) answers
 
@@ -2281,7 +2281,9 @@ spec = describe "State.Run.Fold" $ do
                     evalEither
                         ( replay
                             g
-                            (logOf (parkedLog <> pure (answeredHere qid reply (deliver state.start.principal))))
+                            ( logOf
+                                (parkedLog <> pure (answeredHere qid reply (deliver state.start.principal)))
+                            )
                         )
                 ( [p | p <- answeredState.pending, p.asking.question.qid == qid]
                     , heldAnswer answeredState qid
@@ -3662,7 +3664,9 @@ questions = describe "questions" $ do
         (.pending)
             <$> replay
                 g
-                (logOf (started :| fuelSet Balanced : parkedQ <> [answeredHere (q 1) yes TheUser]))
+                ( logOf
+                    (started :| fuelSet Balanced : parkedQ <> [answeredHere (q 1) yes TheUser])
+                )
             `shouldBe` Right []
 
     it "refuses a ruling or a forward of a parked question: only its answer is left" $
@@ -3806,7 +3810,9 @@ questions = describe "questions" $ do
     it "refuses an answer to a question the run never forwarded" $
         replay
             g
-            (logOf (started :| fuelSet Balanced : [ask 1 Design, answeredHere (q 1) yes TheUser]))
+            ( logOf
+                (started :| fuelSet Balanced : [ask 1 Design, answeredHere (q 1) yes TheUser])
+            )
             `shouldBe` Left (NotForwarded (q 1))
 
     it "refuses a retag once the question is forwarded" $
@@ -3861,7 +3867,9 @@ questions = describe "questions" $ do
         replay
             g
             ( logOf
-                (started :| fuelSet Balanced : answered <> [answeredHere (q 1) (Chose "no") TheUser])
+                ( started :| fuelSet Balanced
+                    : answered <> [answeredHere (q 1) (Chose "no") TheUser]
+                )
             )
             `shouldBe` Left (AnsweredOtherwise (q 1) yes)
 
@@ -3879,7 +3887,8 @@ questions = describe "questions" $ do
                     )
         state <- evalEither (replay g answered)
         map (.decider) state.answers === [decider]
-        append g state (line 100 (answeredHere (q 1) yes TheUser)) === Right AlreadyLogged
+        append g state (line 100 (answeredHere (q 1) yes TheUser))
+            === Right AlreadyLogged
 
     it "refuses asking an answered question again" $
         replay

@@ -198,8 +198,7 @@ import State.Run.Ask (
     parseOneLine,
  )
 import State.Run.Event
-import State.Run.Event qualified as Logged (Envelope (source))
-import State.Run.Fold(Worker (..), WorkerNode (OnNoNode))
+import State.Run.Fold (Worker (..), WorkerNode (OnNoNode))
 import State.Run.Gap (
     Closure (..),
     Evidence (..),
@@ -555,7 +554,8 @@ genInstruction =
     Instruction
         <$> Gen.enumBounded
         <*> genVerbatim
-        <*> Gen.maybe (About <$> genQId <*> genReply)
+        -- Not Gen.maybe: it draws Nothing, the usual case, too rarely.
+        <*> Gen.choice [pure Nothing, Just <$> (About <$> genQId <*> genReply)]
 
 -- | An answer given in the run's own session, as every answer was before chief relayed any.
 answeredHere :: QId -> Reply -> Above -> Event
@@ -1649,7 +1649,7 @@ inSession session (Envelope source n ts ofRun head' _ event) =
 
 -- | A hook's line: its id is the digest, whatever its seq.
 hookLine :: Text -> Natural -> Event -> Envelope
-hookLine digest n event = (line n event) {Logged.source = Hook (Digest digest)}
+hookLine digest n event = (line n event) {source = Hook (Digest digest)}
 
 -- | A log of these events, numbered from 0.
 logOf :: NonEmpty Event -> NonEmpty Envelope

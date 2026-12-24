@@ -162,7 +162,6 @@ import State.Run.Event (
     EpicMove (..),
     Event (
         ActedOn,
-        Answered,
         Asked,
         EpicMoved,
         FedBack,
@@ -1880,7 +1879,7 @@ childRun = lineOf c1 1 started :| []
 
 -- | The user's instruction of this kind, in these words, retiring the one at this seq if named.
 instructed :: Event.InstructionKind -> Text -> Maybe Natural -> Event
-instructed kind words' = Event.Instructed (Event.Instruction kind (verbatim words'))
+instructed kind words' = Event.Instructed (Event.Instruction kind (verbatim words') Nothing)
 
 -- | The line as the lead's root session writes it, when it starts a span.
 rooted :: Envelope -> Envelope

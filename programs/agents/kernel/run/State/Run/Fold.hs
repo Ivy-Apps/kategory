@@ -3500,13 +3500,15 @@ forwarded state qid to = do
             }
 
 -- | 'append' takes the answer the run holds again as no news; another is refused.
-answered :: RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
+answered ::
+    RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
 answered state qid reply by decider = case heldAnswer state qid of
     Just earlier -> Left (AnsweredOtherwise qid earlier)
     Nothing -> firstAnswer state qid reply by decider
 
 -- | Only a forwarded question is answered from above: a parked one was forwarded before it was parked ('parked').
-firstAnswer :: RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
+firstAnswer ::
+    RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
 firstAnswer state qid reply by decider = do
     asking <- forwardedAsking qid state.pending
     fromAbove state.start.principal qid by
