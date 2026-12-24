@@ -21,6 +21,7 @@ module Effects.Store.Events (
     misnumbered,
     children,
     roots,
+    rootsAt,
     inNotes,
     latestReviewOf,
     ofSession,
@@ -236,6 +237,14 @@ roots :: Store -> IO [Text]
 roots (Store conn _) =
     map fromOnly
         <$> query_ conn "SELECT id FROM runs WHERE parent_run_id IS NULL ORDER BY rowid"
+
+-- | The 'roots' the projection holds with this status (a @run_states.status@ spelling), oldest first.
+rootsAt :: Store -> Text -> IO [Text]
+rootsAt (Store conn _) =
+    ids
+        conn
+        "SELECT r.id FROM runs r JOIN run_states s ON s.run_id = r.id \
+        \WHERE r.parent_run_id IS NULL AND s.status = ? ORDER BY r.rowid"
 
 -- | The runs started in this notes dir, oldest first, as 'children' orders them.
 inNotes :: Store -> Text -> IO [Text]

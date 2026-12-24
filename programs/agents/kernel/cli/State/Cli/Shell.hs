@@ -293,7 +293,7 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
-import State.Protocol.ChiefStart (NewAgent (..))
+import State.Protocol.ChiefStart (Ask (..), NewAgent (..), Round (..), RoundPr (..))
 import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.Handback (
     Handback (..),
@@ -2810,6 +2810,7 @@ execute steps = \case
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Chief (StartNew agent) -> saying $ chiefStartsNew agent
+    Chief (StartRound asked) -> saying $ chiefStartsRound asked
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4336,10 +4337,10 @@ at a time, as two at once could place one branch.
 chiefStartsNew :: (Shell es) => NewAgent -> Eff es (Either Failure Text)
 chiefStartsNew agent = runErrorNoCallStack $ do
     _ <- orRefuse =<< chiefRunHere
-    _ <- orRefuse =<< storedArtifact agent.brief
+    _ <- orRefuse =<< storedArtifact ask.brief
     base <- branchTyped "--base" agent.base
     branch <- branchTyped "--branch" agent.branch
-    (mainCheckout, repo) <- orRefuse =<< repositoryAt agent.dir
+    (mainCheckout, repo) <- orRefuse =<< repositoryAt asking ask.dir
     path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
     let at = absPathText path
     found <-
@@ -4359,30 +4360,17 @@ chiefStartsNew agent = runErrorNoCallStack $ do
     prompt <-
         orRefuse
             ( Bifunctor.first
-                promptTooLong
-                (ChiefStart.newPrompt session repo base branch agent.lead agent.brief agent.goal)
+                (promptTooLong asking)
+                (ChiefStart.newPrompt session repo base branch agent.lead ask.brief ask.goal)
             )
     orGitFailed ("worktree " <> pathText path)
         =<< inRepo (place placing at branch base)
-    pure
-        ( jsonText
-            ( ChiefStart.startingJson
-                ChiefStart.Starting
-                    { session
-                    , title = agent.title
-                    , repo
-                    , worktree = path
-                    , prompt
-                    , dead = ChiefStart.maybeLive earlier
-                    , kind = ChiefStart.Launch branch
-                    }
-            )
-            <> "\n"
-        )
+    pure (launchText session ask.title repo path prompt earlier branch)
   where
-    byChief = Git.LockReason "chief"
+    ask = agent.ask
+    asking = "chief start new --help"
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
-    inRepo = FileSystem.inDirectory (absPathText agent.dir)
+    inRepo = FileSystem.inDirectory (absPathText ask.dir)
     place placing at branch base = case placing of
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
@@ -4390,7 +4378,7 @@ chiefStartsNew agent = runErrorNoCallStack $ do
     branchTyped option raw =
         orRefuse
             . maybe
-                (Left (startRefused (option <> " " <> raw) "git takes no such branch name"))
+                (Left (startRefused asking (option <> " " <> raw) "git takes no such branch name"))
                 Right
             =<< Git.branchNamed raw
     branchFound = \case
@@ -4399,6 +4387,175 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         Git.OnlyOnOrigin -> pure ChiefStart.BranchExists
         Git.InWorktree holder -> ChiefStart.CheckedOutAt <$> FileSystem.resolved holder
 
+{- | @state chief start round@: an engineer's session on an open PR's head
+branch, as 'chiefStartsNew' prints one. Its worktree is reused while its
+directory stands, else made anew.
+
+Known gap: a branch here that is behind origin stays so, in a new worktree
+too. Moving it could lose commits only it has, so the engineer brings it up to
+date.
+-}
+chiefStartsRound :: (Shell es) => Round -> Eff es (Either Failure Text)
+chiefStartsRound asked = runErrorNoCallStack $ do
+    _ <- orRefuse =<< chiefRunHere
+    _ <- orRefuse =<< storedArtifact ask.brief
+    (mainCheckout, repo) <- orRefuse =<< repositoryAt asking ask.dir
+    allowed (ChiefStart.ofRepository repo asked.pr.address)
+    branches <- allowed . ChiefStart.takesRound repo =<< orRefuse =<< prShown asked.pr
+    -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
+    members <- traverse memberOf =<< Log.activeRoots
+    allowed (ChiefStart.notHeld asked.pr.address [root | Read root <- members])
+    let branch = branches.head
+    mainAt <- FileSystem.resolved mainCheckout
+    path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
+    found <-
+        headFound mainAt
+            =<< orGitFailed ("branch " <> Artifact.branchText branch)
+            =<< inRepo (Git.findBranch branch)
+    there <- atPath path
+    placing <- allowed (ChiefStart.placeRound path there found)
+    earlier <- launchedOn repo branch
+    session <- Event.newSessionId <$> randomBytes 16
+    prompt <-
+        orRefuse
+            ( Bifunctor.first
+                (promptTooLong asking)
+                (ChiefStart.roundPrompt session repo branches asked.pr.url asked.fuel ask.brief ask.goal)
+            )
+    worktree <- place placing path branch
+    pure (launchText session ask.title repo worktree prompt earlier branch)
+  where
+    ask = asked.ask
+    asking = "chief start round --help"
+    inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
+    inRepo = FileSystem.inDirectory (absPathText ask.dir)
+    allowed :: (Error Failure :> es') => Either ChiefStart.RoundRefusal a -> Eff es' a
+    allowed = orRefuse . Bifunctor.first (roundRefused asking asked.pr.url)
+    headFound mainAt = \case
+        Git.Nowhere -> pure ChiefStart.HeadNowhere
+        Git.NotCheckedOut -> pure ChiefStart.InNoWorktree
+        Git.OnlyOnOrigin -> pure ChiefStart.InNoWorktree
+        Git.InWorktree holder -> do
+            at <- FileSystem.resolved holder
+            stands <- FileSystem.exists (absPathText at)
+            pure $ case (at == mainAt, stands) of
+                (True, _) -> ChiefStart.InMainCheckout at
+                (False, True) -> ChiefStart.StandingAt at
+                (False, False) -> ChiefStart.GoneAt at
+    atPath path =
+        FileSystem.exists (absPathText path) >>= \case
+            True -> pure ChiefStart.Occupied
+            False ->
+                maybe ChiefStart.Free (const ChiefStart.Recorded)
+                    <$> (orAt path =<< inRepo (Git.worktreeRecord (absPathText path)))
+    orAt at = orGitFailed ("worktree " <> pathText at)
+    place placing path branch = case placing of
+        ChiefStart.Reuses at ->
+            at <$ (orAt at =<< inRepo (Git.worktreeLock byChief (absPathText at)))
+        ChiefStart.Places -> made
+        ChiefStart.Replaces gone -> do
+            orAt gone =<< inRepo (Git.worktreeRemove (absPathText gone) Git.RecordOnly)
+            made
+      where
+        made =
+            path
+                <$ ( orAt path
+                        =<< inRepo
+                            ( Git.worktreePlace
+                                byChief
+                                (absPathText path)
+                                (Git.Existing (Git.OnBranch branch))
+                            )
+                   )
+
+-- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
+prShown ::
+    (Gh :> es) => RoundPr -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
+prShown pr =
+    try (Gh.graphql (ChiefStart.prQuery pr.address)) <&> \case
+        Left (Gh.GhOutage why) -> Left (outage (Text.strip why))
+        Right reply -> Bifunctor.first (outage . Text.pack) (ChiefStart.parsePullRequest reply)
+  where
+    outage why =
+        Failure
+            Outage
+            ("--pr " <> urlText pr.url)
+            why
+            (pure "run the same command again once GitHub and gh work")
+
+roundRefused :: Text -> Event.Url -> ChiefStart.RoundRefusal -> Failure
+roundRefused asking pr = \case
+    ChiefStart.PrElsewhere repo ->
+        onPr ("--repo is of " <> Artifact.repoText repo <> ": name a directory of the PR's repository")
+    ChiefStart.NoSuchPr -> onPr "GitHub shows no such PR"
+    ChiefStart.PrIsClosed -> onPr "it is closed: a round needs an open PR"
+    ChiefStart.PrIsMerged -> onPr "it is merged: a round needs an open PR"
+    ChiefStart.HeadElsewhere at ->
+        onPr
+            ( "its head is in "
+                <> maybe "a repository that is gone" Artifact.repoText at
+                <> ": a round needs it in the PR's own repository"
+            )
+    ChiefStart.HeldByRun run ->
+        heldBy run ("run " <> runIdText run <> " has it and is not over: message its session")
+    ChiefStart.MaybeHeldBy run child ->
+        heldBy
+            run
+            ( "run "
+                <> runIdText run
+                <> " is not over, and its child run "
+                <> runIdText child
+                <> ", which may have it, does not read: message its session"
+            )
+    ChiefStart.InMain at ->
+        onPr
+            ( "its head is checked out in the main checkout "
+                <> pathText at
+                <> ": switch that to another branch"
+            )
+    ChiefStart.HeadMissing -> onPr "its head branch is neither here nor on origin"
+    ChiefStart.PlaceTaken ->
+        onPr "something else is at the path of its worktree, or git records one there: remove it"
+  where
+    onPr = startRefused asking ("--pr " <> urlText pr)
+    heldBy run why =
+        (onPr why)
+            { fixes =
+                pure
+                    ( ("chief start revive " <> runIdText run)
+                        `commented` "when its session is dead"
+                    )
+            }
+
+-- | Why every worktree chief places is locked.
+byChief :: Git.LockReason
+byChief = Git.LockReason "chief"
+
+-- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
+launchText ::
+    SessionId ->
+    NonBlank ->
+    Repo ->
+    AbsPath ->
+    ChiefStart.Prompt ->
+    [ChiefStart.Launched] ->
+    Branch ->
+    Text
+launchText session title repo worktree prompt earlier branch =
+    jsonText
+        ( ChiefStart.startingJson
+            ChiefStart.Starting
+                { session
+                , title
+                , repo
+                , worktree
+                , prompt
+                , dead = ChiefStart.maybeLive earlier
+                , kind = ChiefStart.Launch branch
+                }
+        )
+        <> "\n"
+
 -- | The value, or the failure ends the steps it is in.
 orRefuse :: (Error Failure :> es) => Either Failure a -> Eff es a
 orRefuse = either throwError pure
@@ -4406,8 +4563,8 @@ orRefuse = either throwError pure
 -- | The main checkout of the repository a directory is in, and its GitHub repo.
 repositoryAt ::
     (Git :> es, RoFileSystem :> es) =>
-    AbsPath -> Eff es (Either Failure (FilePath, Repo))
-repositoryAt dir =
+    Text -> AbsPath -> Eff es (Either Failure (FilePath, Repo))
+repositoryAt asking dir =
     FileSystem.exists (absPathText dir) >>= \case
         False -> pure (refused "no such directory")
         True -> FileSystem.inDirectory (absPathText dir) $ do
@@ -4421,7 +4578,7 @@ repositoryAt dir =
                 (Nothing, _) -> refused "it is in no git repository"
                 (Just _, Nothing) -> refused "its origin is no GitHub repository"
   where
-    refused = Left . startRefused ("--repo " <> pathText dir)
+    refused = Left . startRefused asking ("--repo " <> pathText dir)
 
 {- | What each fleet run logged as launched on this branch, with the run its
 session started: a leftover may be an earlier chief's. A fleet run whose log
@@ -4462,12 +4619,14 @@ newRefused branch path = \case
                 <> ", launched there, does not read: upgrade state, or name another branch"
             )
   where
-    onBranch = startRefused ("--branch " <> Artifact.branchText branch)
-    atPath = startRefused ("worktree " <> pathText path)
+    onBranch = startRefused asking ("--branch " <> Artifact.branchText branch)
+    atPath = startRefused asking ("worktree " <> pathText path)
+    asking = "chief start new --help"
 
-promptTooLong :: ChiefStart.PromptTooLong -> Failure
-promptTooLong (ChiefStart.PromptTooLong size) =
+promptTooLong :: Text -> ChiefStart.PromptTooLong -> Failure
+promptTooLong asking (ChiefStart.PromptTooLong size) =
     startRefused
+        asking
         "--goal"
         ( "the prompt would be "
             <> tshow size
@@ -4476,8 +4635,9 @@ promptTooLong (ChiefStart.PromptTooLong size) =
             <> ": shorten it and put the rest in the brief"
         )
 
-startRefused :: Text -> Text -> Failure
-startRefused what why = Failure BadInput what why (pure "chief start new --help")
+-- | A refusal whose fix is this command's help.
+startRefused :: Text -> Text -> Text -> Failure
+startRefused asking what why = Failure BadInput what why (pure asking)
 
 -- | What git gave, or the refusal that it failed at this.
 orGitFailed :: (Error Failure :> es) => Text -> Either Text a -> Eff es a
