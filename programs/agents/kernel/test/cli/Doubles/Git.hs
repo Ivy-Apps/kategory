@@ -511,7 +511,7 @@ fromOrigin :: Worktree -> Sha -> Fetch -> Either Text ()
 fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
     (Nothing, _) ->
         Left
-            ( "git fetch --quiet origin "
+            ( "git fetch --quiet --no-write-fetch-head origin "
                 <> ref
                 <> ": fatal: 'origin' does not appear to be a git repository"
             )
@@ -519,7 +519,7 @@ fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
         | sha `elem` worktree.onOrigin -> Right ()
         | otherwise ->
             Left
-                ( "git fetch --quiet origin "
+                ( "git fetch --quiet --no-write-fetch-head origin "
                     <> ref
                     <> ": fatal: remote error: upload-pack: not our ref "
                     <> text
@@ -529,7 +529,7 @@ fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
         Just _ -> Left (text <> " is not on origin's " <> ref)
         Nothing ->
             Left
-                ( "git fetch --quiet origin "
+                ( "git fetch --quiet --no-write-fetch-head origin "
                     <> ref
                     <> ": fatal: couldn't find remote ref "
                     <> ref

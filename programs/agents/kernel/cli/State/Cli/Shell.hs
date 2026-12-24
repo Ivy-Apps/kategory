@@ -4501,7 +4501,8 @@ provenFor chief claim picked relay = do
     qid = relay.question.qid
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
-A fetch that fails is an outage: the local ref may be stale.
+Origin itself names the commit, so no local ref is trusted. One that does not
+answer is an outage.
 -}
 fileOnMain ::
     (Git :> es, RoFileSystem :> es) =>
@@ -4515,16 +4516,15 @@ fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root
                 origin <- originRepoHere
                 if maybe False (Artifact.sameRepo repo) origin
                     then
-                        Git.fetchBranch mainBranch >>= \case
+                        tipHere >>= \case
                             Left why -> pure (Left (Proven.notFetched qid why))
-                            Right () ->
-                                Git.commitAt tracked >>= \case
-                                    Nothing -> pure (Left (Proven.notFetched qid "origin/main names no commit after it"))
-                                    Just tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
+                            Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
                     else pure (Left (Proven.otherRepo qid top repo))
   where
-    -- In full: a branch or tag named origin/main cannot shadow it.
-    tracked = Branch ("refs/remotes/origin/" <> Artifact.branchText mainBranch)
+    tipHere =
+        Git.originTip mainBranch >>= \case
+            Left why -> pure (Left why)
+            Right tip -> (tip <$) <$> Git.fetchCommit tip Git.ShaOnOrigin
 
 -- | The reply, as this run logs it by who decided it, and the state it reaches.
 relayedInto ::
