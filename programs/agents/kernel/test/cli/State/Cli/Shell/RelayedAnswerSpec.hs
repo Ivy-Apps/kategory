@@ -468,15 +468,6 @@ asked world = do
         qid <$ takenOverBy world "s2" Null run
     pure (fleet, other)
 
--- | The other run's own agent runs this in its session.
-byOthersAgent :: IORef World -> [Text] -> IO [Text]
-byOthersAgent world argv = do
-    atWorktree world "/other"
-    exported world "STATE_SESSION" "s2"
-    out <- succeeded =<< state world argv
-    sessionExported world
-    out <$ atWorktree world "/work"
-
 {- | The other run's question open again, its agent's answer voided, with words
 of the user's relayed in between; this runs right after those words.
 -}

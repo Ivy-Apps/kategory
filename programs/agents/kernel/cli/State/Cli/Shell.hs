@@ -4485,10 +4485,7 @@ provenFor chief claim picked relay = do
                 pure (Right (proof, Nothing))
             | otherwise -> do
                 startedThere <-
-                    maybe
-                        (pure [])
-                        (fmap catMaybes . (traverse Log.firstEvent <=< Log.ofSession))
-                        (NonEmpty.head root.logged).session
+                    maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
                 let judged searched =
                         ProvenAnswer.prove
                             Evidence {chief = own, root, startedThere, searched}
@@ -5359,10 +5356,15 @@ launchedOn :: (Log :> es) => Repo -> Branch -> Eff es [ChiefStart.Launched]
 launchedOn repo branch = traverse withOwn . filter onBranch =<< fleetLaunches
   where
     onBranch launch = Artifact.sameRepo repo launch.repo && launch.branch == branch
-    withOwn launch = do
-        firsts <- traverse Log.firstEvent =<< Log.ofSession launch.session
-        pure
-            (ChiefStart.Launched launch (Caller.ownRun launch.session (catMaybes firsts)))
+    withOwn launch =
+        ChiefStart.Launched launch . Caller.ownRun launch.session
+            <$> firstEventsOf launch.session
+
+-- | The first event of each run the session started or bound, oldest first, as 'Caller.ownRun' takes them.
+firstEventsOf ::
+    (Log :> es) => SessionId -> Eff es [Either Log.Unread Envelope]
+firstEventsOf session =
+    catMaybes <$> (traverse Log.firstEvent =<< Log.ofSession session)
 
 {- | What each fleet run logged as launched. A fleet run whose log does not
 read is passed over, as one old broken log would else block every start.

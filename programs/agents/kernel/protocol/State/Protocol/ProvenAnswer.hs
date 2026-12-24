@@ -44,7 +44,7 @@ import State.Run.Event (
     AgentRole (..),
     Asking (..),
     Envelope (..),
-    Event (SpanEnded),
+    Event (RetaggedSecurity, SpanEnded),
     Instruction (..),
     Proof (..),
     ProofSource (..),
@@ -114,7 +114,7 @@ data Refusal
     | NotWaiting NotOpen
     | -- | This run of the lineage holds the question as a kind only the user answers.
       UsersKind RunId Kind
-    | -- | No second opinion on the question, as this run words it, has handed back.
+    | -- | No second opinion on the question, as this run words it, has said anything.
       NoOpinion
     | -- | An opinion does not agree: its line 1, as received.
       NotAgreed Text
@@ -171,17 +171,19 @@ openQuestion state qid = case pendingAt state qid of
         ForAnswer -> Right pending.asking.question
 
 {- | The first run of the lineage that holds the question as a kind only the
-user answers. Its asked line and its pending state both count: a kind may be
-raised or lowered on the way up.
+user answers. The kind it was asked as and a raise to Security both count,
+open there or closed: a kind may be raised or lowered on the way up.
 -}
 usersKind :: Lineage -> QId -> Maybe (RunId, Kind)
 usersKind root qid =
     listToMaybe
-        [ (held.state.run, asking.question.kind)
+        [ (held.state.run, kind)
         | held <- everyRun root
-        , Just asking <-
-            [(.asking) <$> pendingAt held.state qid, askingOf (keptLines held) qid]
-        , not (provable asking.question.kind)
+        , let kept = keptLines held
+        , kind <-
+            [asking.question.kind | Just asking <- [askingOf kept qid]]
+                <> [Security | RetaggedSecurity raised <- map (.event) kept, raised == qid]
+        , not (provable kind)
         ]
 
 -- | Whether proof may answer a question of this kind.
@@ -195,40 +197,55 @@ provable = \case
     Security -> False
     Stuck -> False
 
-{- | The seq of the newest opinion on the question, when every one that handed
-back agrees. All must, so chief cannot ask until one does. An objection counts
-though chief voided its line; a voided agreement proves nothing.
+{- | The seq of the newest opinion on the question, when every one that said
+something agrees. All must, so chief cannot ask until one does. An objection
+counts though chief voided its line; a voided agreement proves nothing. The
+kept lines are judged too: a voided hand-back no longer replaces the message
+its agent closed with.
 -}
 agreedOpinion :: Lineage -> Question -> Picked -> Either Refusal Natural
 agreedOpinion chief question picked = do
-    for_ (find (not . agrees) (map snd (opinionsOn question (toList chief.logged)))) $
-        Left . NotAgreed . Text.takeWhile (/= '\n')
-    maybe
-        (Left NoOpinion)
-        (Right . maximum)
-        (NonEmpty.nonEmpty (map fst (opinionsOn question (keptLines chief))))
+    for_
+        ( find
+            (not . agrees)
+            (map snd (opinionsOn question (toList chief.logged) <> kept))
+        )
+        $ Left . NotAgreed . Text.takeWhile (/= '\n')
+    maybe (Left NoOpinion) (Right . maximum) (NonEmpty.nonEmpty (map fst kept))
   where
+    kept = opinionsOn question (keptLines chief)
     -- Line 1 as text: a hand-back with no token is stored as ready.
     agrees message = case (lineOneWord message, wholeAnswer <$> tokenPayload message) of
         (Just ReadyWord, Just (Right (TypedAnswer (TypedQId qid) answer))) ->
             qid == question.qid && Text.strip (verbatimText answer) == pickedText picked
         _ -> False
 
-{- | The hand-backs of the second opinions asked on this question, each with the
-seq of its line. Each one, not a span's 'lastEnd': once chief voids a hand-back,
-the span takes another.
+{- | What the second opinions asked on this question said, each with the seq of
+its line: every hand-back, or the message an agent closed with where no
+hand-back replaced it. Each one, not a span's 'lastEnd': once chief voids a
+hand-back, the span takes another.
 -}
 opinionsOn :: Question -> [Envelope] -> [(Natural, Text)]
 opinionsOn question logged =
-    [ (line.seq, message)
+    [ (at, message)
     | (spanId, start) <- spansOf logged
     , start.role == AgentRole "second-opinion"
     , asksIt start.brief
-    , line <- logged
-    , SpanEnded ended (WithHandback _ message) _ _ <- [line.event]
-    , ended == spanId
+    , let ends =
+            [ (line.seq, ending)
+            | line <- logged
+            , SpanEnded ended ending _ _ <- [line.event]
+            , ended == spanId
+            ]
+    , (at, ending) <- ends
+    , Just message <- [saidBy at ending [n | (n, WithHandback _ _) <- ends]]
     ]
   where
+    saidBy at ending handedBack = case ending of
+        WithHandback _ message -> Just message
+        NoHandback closing
+            | any (> at) handedBack -> Nothing
+            | otherwise -> closing
     -- The question's own line, so an opinion on reworded options binds nothing.
     asksIt brief =
         oneLineText question.text `Text.isInfixOf` brief
