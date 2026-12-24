@@ -587,7 +587,7 @@ spec = describe "state chief start over the doubles" $ do
                 run <- deadAtOther world
                 onBranchAt world "/other" "else"
                 rows <- logRowsIn world "/theirs"
-                chiefRows <- logRowsIn world "/n"
+                chiefRows <- logRows world
 
                 ran <- state world ["chief", "start", "revive", run]
 
@@ -612,7 +612,7 @@ spec = describe "state chief start over the doubles" $ do
                                , Map.singleton "/other" (LockReason "chief")
                                )
                 logRowsIn world "/theirs" `shouldReturn` rows
-                logRowsIn world "/n" `shouldReturn` chiefRows
+                logRows world `shouldReturn` chiefRows
 
             it
                 "makes one git no longer records anew on its launch's branch, by the launch's title"
