@@ -97,6 +97,7 @@ module State.Cli.Shell.World (
     notes,
     boundRun,
     takenOverBy,
+    takenOver,
     sessionExported,
     exported,
     drained,
@@ -230,6 +231,7 @@ import Doubles.Git (
     runGitScripted,
  )
 import Doubles.Git qualified as Git (Worktree (origin))
+import Doubles.GitHubPulls (GitHub, noPulls, runGitHubPulls)
 import Doubles.Listener (runListenerIdle)
 import Doubles.Log (
     Access (..),
@@ -242,11 +244,13 @@ import Doubles.Log (
  )
 import Doubles.Random (runRandomFixed)
 import Doubles.Sessions (runSessionsScripted)
-import Effectful (Eff, runPureEff)
+import Effectful (Eff, runPureEff, (:>))
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.State.Static.Local (runState)
 import Effects.Ctx (CtxDiff (..))
+import Effects.Gh (RateLimit (..))
 import Effects.Git (Since (..))
+import Effects.Log qualified as EventLog
 import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
 import Numeric.Natural (Natural)
@@ -254,6 +258,7 @@ import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
 import State.Review.Conversation qualified as Conversation
@@ -273,7 +278,7 @@ import State.Run.Event (
     Event (..),
     Harness (..),
     RunId,
-    SessionId,
+    SessionId (..),
     Sha (..),
     Source (..),
     SpanOrigin (..),
@@ -285,7 +290,7 @@ import State.Run.Event (
  )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Step.Artifact (PrAddress (..), parseRepo)
+import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
@@ -322,6 +327,8 @@ data World = World
     , trees :: Trees
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
+    , github :: GitHub
+    -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
     , sessions :: [(SessionId, SessionState)]
     -- ^ Each session's state; nobody can tell of any other.
     , clock :: UTCTime
@@ -361,6 +368,8 @@ newWorld = do
             , mergeBases = []
             , trees = noTrees
             , ctxDiffs = []
+            , github =
+                noPulls (Repo "o" "r") PullGen.repo (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
             , sessions = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
@@ -435,7 +444,7 @@ withDoubles ::
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let ((((opened, OtherTops others), disk), streams), clock) =
+    let (((((opened, github), OtherTops others), disk), streams), clock) =
             runPureEff
                 . runClockFake w.clock
                 . runConsoleCaptured input
@@ -445,7 +454,9 @@ withDoubles input program w =
                 . runFileSystemInMemory
                 . runCtxScripted w.ctxDiffs
                 . runSessionsScripted w.sessions
+                . runState w.github
                 . runGhScripted w.branch w.pr w.graphql
+                . runGitHubPulls
                 . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
                 . runListenerIdle
                 . runErrorNoCallStack @OpenRefusal
@@ -455,7 +466,7 @@ withDoubles input program w =
                 $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {clock, entropy, runs, disk, others})
+     in ((a, streams), w {clock, entropy, runs, disk, others, github})
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -1319,6 +1330,16 @@ takenOverBy world session agent run' = do
     void $
         succeeded
             =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
+
+-- | This session takes the run over inside another program: its last bind again, for this session.
+takenOver :: (EventLog.Log :> es) => Text -> RunId -> Eff es ()
+takenOver session run' = EventLog.locked run' ((,()) . foldMap bindOf)
+  where
+    bindOf before' =
+        [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
+        | lastOne <- take 1 (reverse before'.events)
+        , bound@Envelope {event = SessionStarted _} <- take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
+        ]
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.
 sessionExported :: IORef World -> IO ()
