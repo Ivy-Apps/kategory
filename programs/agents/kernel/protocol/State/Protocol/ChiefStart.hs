@@ -40,6 +40,7 @@ module State.Protocol.ChiefStart (
     RevivedFrom (..),
     ReviveRefusal (..),
     revivable,
+    revivedFlow,
     unchangedSince,
     reviveRepo,
     dropsHolder,
@@ -555,13 +556,10 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
         ClosedByChief -> led FromClosed flow
         Gave _ -> Left (HasStopped stop)
   where
-    led from = \case
-        Reviews _ _ -> Left HasNoLead
-        Leads flow ->
-            maybe
-                (Left LedByNone)
-                (\leader -> Right Revival {flow, leader, successors, from, place})
-                (((.session) <$> claim) <|> started)
+    led from ran = do
+        flow <- revivedFlow ran
+        leader <- maybe (Left LedByNone) Right (((.session) <$> claim) <|> started)
+        Right Revival {flow, leader, successors, from, place}
     place = placeOf state.start (fst (Fold.unvoided (toList logged)))
     claim = latestClaim logged
     started = listToMaybe (toList logged) >>= (.session)
@@ -571,6 +569,12 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
         , maybe True ((line.seq >) . (.seq)) claim
         , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
         ]
+
+-- | The flow a new session leads on in a run of this one, if a lead resumes it.
+revivedFlow :: RunFlow -> Either ReviveRefusal LedFlow
+revivedFlow = \case
+    Reviews _ _ -> Left HasNoLead
+    Leads flow -> Right flow
 
 {- | Whether the run, by its state and log read again, may still be revived as
 this says: another leader or place means a session took it over since.

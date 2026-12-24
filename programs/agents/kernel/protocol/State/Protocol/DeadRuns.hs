@@ -14,6 +14,7 @@ module State.Protocol.DeadRuns (
     outcomeLine,
 ) where
 
+import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List (isPrefixOf, partition)
 import Data.List.NonEmpty (NonEmpty)
@@ -24,6 +25,7 @@ import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
 import State.Artifact (AbsPath, absPathText)
 import State.FlowName (LedFlow (Fleet))
 import State.Protocol.ChiefArchive (Kept, PrState (..), Target (..), keptLine)
+import State.Protocol.ChiefStart (revivedFlow)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     Lineage (..),
@@ -139,14 +141,10 @@ data Outcome
       WentOn
     deriving stock (Bounded, Enum, Eq, Show)
 
-{- | Whether @chief start revive@ brings the run of this flow back: it refuses a
-review, which no lead resumes.
--}
+-- | Whether @chief start revive@ brings the run of this flow back.
 canRevive :: RunFlow -> Outcome -> Bool
 canRevive flow = \case
-    StoppedNow -> case flow of
-        Leads _ -> True
-        Reviews _ _ -> False
+    StoppedNow -> isRight (revivedFlow flow)
     WasOver -> False
     WentOn -> False
 
