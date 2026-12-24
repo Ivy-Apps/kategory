@@ -172,6 +172,7 @@ import State.Cli.Command (
     pathWord,
     refusalCode,
     refusedNote,
+    relayForm,
     reopenInit,
     reopenedAlready,
     rerunWith,
@@ -202,6 +203,7 @@ import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
 import State.Cli.Query (boundsAt)
+import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Waiting qualified as WaitingReport (rows)
@@ -392,6 +394,7 @@ import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
+import State.Protocol.RelayedAnswer (askerBelow, logWith, toLog)
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.Waiting qualified as Waiting
@@ -449,6 +452,7 @@ import State.Run.Event (
     Branch (..),
     Checkout (..),
     Child (..),
+    Decider (..),
     DraftPr (..),
     Envelope (..),
     EpicMove (..),
@@ -672,6 +676,10 @@ data Told
       exit 3: why, on stderr. A gate tells it from an error, exit 1.
       -}
       Unfinished Text Text
+    | {- | Answers relayed, some of them not recorded: those that were, on
+      stdout, and why each other was not, on stderr.
+      -}
+      Partly Exit Text Text
 
 -- | A command's text, said.
 saying :: (Functor f) => f (Either Failure Text) -> f (Either Failure Told)
@@ -694,6 +702,7 @@ main argv =
                         Right (Woken reminder) -> Console.err reminder $> ExitFailure 2
                         Right (Unwatched why) -> Console.err why $> ExitFailure 1
                         Right (Unfinished out why) -> Console.out out *> Console.err why $> ExitFailure 3
+                        Right (Partly exit out why) -> Console.out out *> Console.err why $> exitOf exit
                         Left failure -> failed sub failure
   where
     failed sub failure = Console.err (failureText sub failure) $> exitOf failure.exit
@@ -875,7 +884,7 @@ jobReply steps name input call job = case job of
     Routes (RunsShell command)
         | Just why <-
             (call.agent *> Route.parentlessInit steps command)
-                <|> (call.agent *> Route.chiefOnly command)
+                <|> (call.agent *> Route.chiefOnly steps command)
                 <|> Route.initNotLast command ->
             pure (Deny why)
     Routes gate ->
@@ -1675,7 +1684,7 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
                 : maybeToList (restartOf steps Startup loaded.state)
         Nothing -> []
     goal loaded = case (typed, goalOf loaded.state) of
-        (Just text, Nothing) -> [Instructed (Instruction GoalInstruction text) Nothing]
+        (Just text, Nothing) -> [Instructed (Instruction GoalInstruction text Nothing) Nothing]
         (Just _, Just _) -> []
         (Nothing, _) -> []
 
@@ -2302,7 +2311,7 @@ runAnswer steps call found want = case want of
                     let (new, _, out) = adviceOf steps id facts told Nothing tools stamp after
                      in ( map (.envelope) restart <> new
                         , recordedLines restart
-                            <> showRun steps after.g after.state (keptLines after)
+                            <> showRun steps after.g after.state after.logged
                             -- A compaction dropped the rows @state next@ printed once: print them again.
                             <> foldMap
                                 ("\n" <>)
@@ -2931,6 +2940,7 @@ execute steps = \case
                 Left failure -> pure (Left failure)
                 Right () -> onRunCommand command
     OnRun command -> saying $ onRunCommand command
+    RelayAnswers said answers -> relayAnswers said answers
   where
     onRunCommand command =
         -- Read before the lock, as GitHub is: the requirements a review run under a parent reviews.
@@ -2941,6 +2951,7 @@ execute steps = \case
             >>= \case
                 Left failure -> pure (Left failure)
                 Right (reviewing, judged, atHead) -> do
+                    answerer <- answererHere command
                     -- And the file the command names, and the run's files.
                     file <- traverse readAt (fileOf command)
                     unknown <- Monad.filterM unstored (evidenceOf command)
@@ -2950,7 +2961,7 @@ execute steps = \case
                     again <- rereadable
                     handingBack
                         steps
-                        ( \stamp run -> case heldFor command stamp run of
+                        ( \stamp run -> case heldFor answerer command stamp run of
                             Just failure -> (eventsOnly [], Left failure)
                             Nothing ->
                                 let (owed, asked) = dueBefore command stamp run
@@ -2972,7 +2983,7 @@ execute steps = \case
                                                 judged
                                                 asked.g
                                                 asked.state
-                                                (keptLines asked)
+                                                asked.logged
                                                 (Relay.modeOf stamp.session (keptLines asked))
                                                 (nextAsk asked)
                                                 command
@@ -3074,6 +3085,38 @@ childJudgedHere = \case
             Nothing -> pure (Right Nothing)
             Just run -> childJudgement run
     _ -> pure (Right Nothing)
+
+-- | Whether the session that answers or parks a question is proven to be chief.
+data Answerer = ByChief | NotKnownChief
+
+{- | Who answers or parks a question, read without the lock as 'reviewingHere'
+reads; for any other command, no run is read. A fleet run that does not read
+proves nothing, so it never keeps an agent from answering.
+-}
+answererHere ::
+    (Environment :> es, Log :> es) => RunCommand -> Eff es Answerer
+answererHere = \case
+    Answer {} -> answerer
+    Park _ _ -> answerer
+    Record _ -> pure NotKnownChief
+    RecordUnknown _ -> pure NotKnownChief
+    Brief _ _ -> pure NotKnownChief
+    ShowRun -> pure NotKnownChief
+    Override _ _ -> pure NotKnownChief
+    Void _ _ -> pure NotKnownChief
+    AskOwn {} -> pure NotKnownChief
+    AskFrom {} -> pure NotKnownChief
+    RuleOn {} -> pure NotKnownChief
+    Forward _ _ -> pure NotKnownChief
+    Retry {} -> pure NotKnownChief
+    StopRun _ -> pure NotKnownChief
+    Pending -> pure NotKnownChief
+    ListRequirements -> pure NotKnownChief
+    NoteOn {} -> pure NotKnownChief
+    MoveEpic _ _ -> pure NotKnownChief
+    RaiseFrom _ _ -> pure NotKnownChief
+  where
+    answerer = either (const NotKnownChief) (const ByChief) <$> chiefRunHere
 
 {- | For a triage, each false positive's line beside its file at the
 reviewed head, read with git before the lock, the run read without it as
@@ -4299,6 +4342,97 @@ chiefLaunched launch =
             <> " is in run "
             <> runIdText chief
             <> "\n"
+
+{- | @state answer@ by chief: the user's words written into the root run that
+asked each question, then down to the child that asked it there. Every
+question is resolved before the first write, and judged again under its run's
+lock. No transaction spans runs, so a refusal or an outage of one stops no
+other, and the same command again adds only what is missing. Nothing is logged
+of a refusal: the run's agent did not make it.
+-}
+relayAnswers ::
+    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
+    Verbatim -> NonEmpty (Waiting.Typed, Ask.Reply) -> Eff es (Either Failure Told)
+relayAnswers said answers =
+    chiefRunHere >>= \case
+        Left failure -> pure (Left failure)
+        Right _ -> do
+            members <- traverse memberOf =<< Log.roots
+            case RelayedAnswer.resolve members answers of
+                Left failure -> pure (Left failure)
+                Right relays -> Right . told . toList <$> traverse written relays
+  where
+    written relay =
+        outageAware (refusalAware (onLog (write relay) relay.root)) >>= \case
+            Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
+            Right (Left failure) -> pure (Left failure)
+            Right (Right (line, asker)) ->
+                Right . (line <>) <$> maybe (pure "") (relayedDown said relay) asker
+    write relay stamp run =
+        either
+            (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state))
+            id
+            $ do
+                _ <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
+                (new, after) <- relayedInto said relay stamp run
+                Right
+                    ( new
+                    , Right
+                        ( Right
+                            ( RelayedAnswer.recordedLine relay after (map (.event) new)
+                            , askerBelow run.state.run run.logged relay.question.qid
+                            )
+                        )
+                    )
+    told results = case partitionEithers results of
+        ([], landed) -> Said (Text.concat landed)
+        (failures, landed) ->
+            Partly
+                (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
+                (Text.concat landed)
+                (foldMap (failureText "answer") failures)
+
+{- | The relayed answer, written into the child that asked the question of the
+run above, then on down to the run that asked it first. What goes down is what
+the user said, not the answer the run above holds: it may only have logged the
+words beside that. A child that has the words logs nothing and is still walked
+through, so a relay run again reaches what a crash left out. The answer landed
+at the root, so a child that did not take it fails nothing: it is told.
+-}
+relayedDown ::
+    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
+    Verbatim -> RelayedAnswer.Relay -> RunId -> Eff es Text
+relayedDown said relay child =
+    outageAware (refusalAware (onLog write child)) >>= \case
+        Left failure -> pure (RelayedAnswer.unwrittenBelow child failure)
+        Right (untold, asker) -> (untold <>) <$> maybe (pure "") (relayedDown said relay) asker
+  where
+    qid = relay.question.qid
+    write stamp run =
+        let (new, untold) = case logged stamp run of
+                Left why -> ([], RelayedAnswer.refusedBelow qid run.state why)
+                Right (events, _) -> (events, "")
+         in (new, Right (untold, askerBelow child run.logged qid))
+    logged stamp run = do
+        RelayedAnswer.heldBelow run.logged qid
+        Bifunctor.first
+            (\failure -> failure.what <> " - " <> failure.why)
+            (relayedInto said relay stamp run)
+
+-- | What the user said of the question, as this run logs it, and the state it reaches.
+relayedInto ::
+    Verbatim ->
+    RelayedAnswer.Relay ->
+    Stamp ->
+    Loaded ->
+    Either Failure ([Envelope], RunState)
+relayedInto said relay stamp run =
+    Bifunctor.bimap
+        (explainIn run.g run.state)
+        (Bifunctor.bimap (map (.envelope)) (.state))
+        $ logWith
+            (commit stamp run . map (Cli,))
+            (toLog run.state run.logged relay.question.qid relay.reply (UserSaid said))
 
 -- | The locked run, if the caller's session still leads it as chief.
 stillChief :: Stamp -> Loaded -> Either Failure RunId
@@ -5690,14 +5824,14 @@ planOf ::
     Maybe Picks ->
     OpenGraph ->
     RunState ->
-    -- | The run's log, voided lines left out.
-    [Envelope] ->
+    -- | The run's log, voided lines still in.
+    NonEmpty Envelope ->
     -- | The caller session's place in a handover.
     Relay.Mode ->
     QId ->
     RunCommand ->
     Either Unplanned Plan
-planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state kept mode next = \case
+planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state logged mode next = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
@@ -5957,13 +6091,14 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                         <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
                 )
             )
-    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state kept)))
+    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state logged)))
     Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
     ListRequirements -> Right (Plan [] (\_ _ -> printed (requirementsFile reviewing reviewed)))
     Brief role part -> case briefPart steps g state (worktreeOf state.start kept) role part of
         Right text -> Right (Plan [] (\_ _ -> printed text))
         Left refusal -> Left (Told (briefRefused role refusal))
   where
+    (kept, _) = Fold.unvoided (toList logged)
     reviewed = reviewRequirements reviewing state
     parentsRequirements =
         Failure
@@ -6192,7 +6327,7 @@ answerEvents ::
 answerEvents state qid reply by = do
     above <- unlogged (answeredBy state.start.principal qid by)
     forward <- forwardedFirst state qid
-    Right (forward <> [Answered qid reply above])
+    Right (forward <> [Answered qid reply above InAgentSession])
 
 {- | Who an answer is from: whoever @--by@ names, else whoever relays it to
 the run's agent, the user or the caller. A parent run writes its answer down
@@ -6884,7 +7019,7 @@ data Loaded = Loaded
 keptEvents :: Loaded -> [Event]
 keptEvents = map (.event) . keptLines
 
--- | The run's log, voided lines left out: what @show@ lists.
+-- | The run's log, voided lines left out.
 keptLines :: Loaded -> [Envelope]
 keptLines run = fst (Fold.unvoided (toList run.logged))
 
@@ -6973,12 +7108,13 @@ heldInHandover strict mode event = case (mode, event) of
     (Relay.HandsOver _, _) -> Right ()
     (Relay.Leads, _) -> Right ()
 
-{- | Why the command waits for the caller to take the run over ('untaken'):
-a @state record@ moves the run on as its lead. Every other command, a read
-or the run's own question, goes on.
+{- | Why the caller may not run the command here. A @state record@ moves the
+run on as its lead, so it waits for the caller to take the run over
+('untaken'). An answer or a park by chief must say whose it is
+('unmarked'). Every other command, a read or the run's own question, goes on.
 -}
-heldFor :: RunCommand -> Stamp -> Loaded -> Maybe Failure
-heldFor command stamp run = case command of
+heldFor :: Answerer -> RunCommand -> Stamp -> Loaded -> Maybe Failure
+heldFor answerer command stamp run = case command of
     Record _ -> untaken stamp run
     RecordUnknown _ -> Nothing
     Brief _ _ -> Nothing
@@ -6990,14 +7126,38 @@ heldFor command stamp run = case command of
     RuleOn {} -> Nothing
     Forward _ _ -> Nothing
     Retry {} -> Nothing
-    Answer {} -> Nothing
-    Park _ _ -> Nothing
+    Answer raw _ _ -> unmarked answerer raw stamp run
+    Park raw _ -> unmarked answerer raw stamp run
     StopRun _ -> Nothing
     Pending -> Nothing
     ListRequirements -> Nothing
     NoteOn {} -> Nothing
     MoveEpic _ _ -> Nothing
     RaiseFrom _ _ -> untaken stamp run
+
+{- | Chief's plain answer or park in a run another session leads: the log
+would tell it as the user's own, given in that session. A question the run
+does not hold is left to the command's own refusal. Nothing is logged.
+-}
+unmarked :: Answerer -> Text -> Stamp -> Loaded -> Maybe Failure
+unmarked answerer raw stamp run = case answerer of
+    NotKnownChief -> Nothing
+    ByChief -> do
+        claim <- latestClaim (keptLines run)
+        Monad.guard (Just claim.session /= stamp.session)
+        qid <- either (const Nothing) Just (answeredQid run.state raw)
+        Just
+            ( Failure
+                BadInput
+                ("run " <> runIdText run.state.run)
+                ( "session "
+                    <> sessionText claim.session
+                    <> " leads it, and a plain answer or park by chief would be taken as the user's own there"
+                )
+                ( pure
+                    (relayForm (qidText qid) `commented` "once the user answered it")
+                )
+            )
 
 {- | A session that never took the run over, after its lead handed it over
 ('Hook.awaitsTakeOver'), neither advances nor records it: its @state init
@@ -7231,14 +7391,14 @@ it of that run, the question and its answer.
 -}
 data Down = Down {above :: RunId, child :: RunId, qid :: QId, sent :: Sent}
 
--- | What goes down: the answer, or why the question is parked.
-data Sent = Replied Ask.Reply | ParkedFor OneLine
+-- | What goes down: the answer and who decided it, or why the question is parked.
+data Sent = Replied Ask.Reply Decider | ParkedFor OneLine
 
 -- | The event that writes it in the child's log, and the command that writes it there by hand.
 sentEvent :: Down -> (Event, Text)
 sentEvent down = case down.sent of
-    Replied reply ->
-        ( Answered down.qid reply (ParentRun down.above)
+    Replied reply decider ->
+        ( Answered down.qid reply (ParentRun down.above) decider
         , "state answer "
             <> qidText down.qid
             <> otherFlag reply
@@ -7273,11 +7433,17 @@ downOf before after qid = do
                 ]
     sent <-
         listToMaybe
-            [Replied reply | (answered, _, reply) <- Fold.given after, answered == qid]
+            [ Replied reply decider
+            | (answered, _, reply) <- Fold.given after
+            , answered == qid
+            ]
             <|> (ParkedFor <$> Fold.parkedFor after qid)
     Just (Down after.run asker qid sent)
   where
     fans = Map.elems before.fans
+    -- The run's own ruling holds no answer: its agent gave it in its session.
+    decider =
+        maybe InAgentSession (.decider) (find ((== qid) . (.about.qid)) after.answers)
 
 {- | The answer, appended to the asking child's log under its lock by ids
 hashed from both runs and the question, so a retry appends it once; then on
@@ -7301,7 +7467,7 @@ answeredDown down =
                 ([runIdText down.above, qidText down.qid, runIdText down.child] <> parkKey)
             )
     parkKey = case down.sent of
-        Replied _ -> []
+        Replied _ _ -> []
         ParkedFor why -> ["parked", oneLineText why]
     write stamp run = case commit stamp run [(source, event)] of
         Right (new, after) -> (map (.envelope) new, Right (run.state, after.state))
@@ -7553,7 +7719,8 @@ initRun here args = do
                     begun at =
                         concat
                             [ [Started (start at)]
-                            , [ Instructed (Instruction GoalInstruction text) Nothing | text <- toList args.goal
+                            , [ Instructed (Instruction GoalInstruction text Nothing) Nothing
+                              | text <- toList args.goal
                               ]
                             , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
                             ]

@@ -5,7 +5,7 @@ module State.E2E.StoreSpec (spec) where
 
 import Concurrently (allAtOnce, bothAtOnce)
 import Control.Monad (replicateM_, void, (<=<))
-import Data.Aeson (Value (Null, Number, String), encode, object, (.=))
+import Data.Aeson (Value (Number, String), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Either (rights)
@@ -724,11 +724,6 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                , [1, 1, 2]
                                )
-
--- | A fleet run of the user's, bound by the session @s1@.
-fleetRun :: FilePath -> FilePath -> Repo -> IO Text
-fleetRun bin hookBin repo =
-    initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
 
 {- | How long the racing writers' test holds the write lock: 3 s past one
 'busyWait', so every writer that starts within 3 s outwaits SQLite's own

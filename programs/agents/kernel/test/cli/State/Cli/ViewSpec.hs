@@ -3,7 +3,7 @@ module State.Cli.ViewSpec (spec) where
 import Data.Bifunctor (bimap)
 import Data.ByteString qualified as BS
 import Data.Either (fromLeft, fromRight)
-import Data.Foldable (for_, toList)
+import Data.Foldable (for_)
 import Data.List ((\\))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
@@ -219,7 +219,7 @@ spec = describe "the texts that need no run" $ do
     describe "state show" $ do
         it
             "lists which hook records the spawn and the hand-back of each step a subagent runs"
-            $ showRun steps g (runAt []) [] `shouldSatisfy` \text ->
+            $ shown steps [] `shouldSatisfy` \text ->
                 all
                     (`Text.isInfixOf` text)
                     [ "hooks:\n"
@@ -229,7 +229,7 @@ spec = describe "the texts that need no run" $ do
                     ]
 
         it "lists the run's gaps, oldest first, each after its seq" $
-            showRun steps g (runAt [Gapped (bareGap "one"), Gapped (bareGap "two")]) []
+            shown steps [Gapped (bareGap "one"), Gapped (bareGap "two")]
                 `shouldSatisfy` Text.isInfixOf
                     "gaps:\n  1 harness other slowdown \"one\" (area plan, by engineer): open\n  2 harness other slowdown \"two\" (area plan, by engineer): open\n"
 
@@ -240,7 +240,7 @@ spec = describe "the texts that need no run" $ do
                     , Noted "live" "on main" mempty Core
                     , Noted "traps" "warm cache" (runLabels ["code", "design"]) Archive
                     ]
-            showRun steps g (runAt events) (toList (logOf (started :| events)))
+            shown steps events
                 `shouldSatisfy` Text.isInfixOf "labels:\n  code: r7f2:4\n  design: r7f2:2, r7f2:4\n"
 
         it "lists what the harness was observed doing, each after its seq" $ do
@@ -250,7 +250,7 @@ spec = describe "the texts that need no run" $ do
                         (AgentErrored (AgentKey (AgentId "a1b2")) RateLimited "You've hit\nyour limit")
                     , Observed (SessionEnded EndedByExit Nothing)
                     ]
-            showRun steps g (runAt events) (toList (logOf (started :| events)))
+            shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 agent error rate_limited (subagent a1b2): You've hit your limit\n  3 session ended: exited\n"
 
@@ -261,7 +261,7 @@ spec = describe "the texts that need no run" $ do
                     , Observed (ResumeContext (Tokens 41210))
                     , Observed (ItemLoaded 2 (Tokens 2304))
                     ]
-            showRun steps g (runAt events) (toList (logOf (started :| events)))
+            shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 context at handover: 312480 tokens\n  3 context at resume: 41210 tokens\n  4 loaded the item at seq 2, ~2304 tokens\n"
 
@@ -281,16 +281,12 @@ spec = describe "the texts that need no run" $ do
                             (VerdictReread "1.blockers.4 unproven no caller reaches it")
                         )
                     ]
-            showRun steps g (runAt events) (toList (logOf (started :| events)))
+            shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n  3 hand-back repaired (verifier, 1.blockers.4): verdict_reread\n"
 
         it "lists no labels when no line carries one" $
-            showRun
-                steps
-                g
-                (runAt [fuelSet Balanced, Noted "traps" "cold cache" mempty Useful])
-                []
+            shown steps [fuelSet Balanced, Noted "traps" "cold cache" mempty Useful]
                 `shouldSatisfy` (not . Text.isInfixOf "labels:")
 
     describe "how work begins" $ do
@@ -523,6 +519,7 @@ spec = describe "the texts that need no run" $ do
                     `shouldBe` beginText steps Nothing (CalledSkill TenXSkill)
                 beginText steps Nothing (TypedSkill EngineerSkill Nothing) `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init ...`", "`state next`"]
   where
+    shown steps events = showRun steps g (runAt events) (logOf (started :| events))
     -- The brief of a run that works where it started.
     briefAt steps graph run = brief steps graph run run.start.worktree
     -- A run of this review flow of a diff from main, with this reviewer planted.

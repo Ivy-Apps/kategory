@@ -9,6 +9,8 @@ import State.Protocol.Waiting (
     Lead (..),
     Life (..),
     OpenQuestion (..),
+    Relayed (..),
+    RelayedBy (..),
     Report (..),
     Root (..),
     Row (..),
@@ -27,6 +29,8 @@ spec = describe "State.Cli.Render.Waiting" $ do
                 { rows =
                     [ QuestionRow asked
                     , QuestionRow asked {due = DueLater}
+                    , UnmovedRow answered
+                    , UnmovedRow answered {by = ByChief}
                     , PrRow root Live (Url "https://github.com/acme/kategory/pull/1")
                     , OverRow root (Just lead) EndFinished time
                     , OverRow root (Just lead) EndStopped time
@@ -36,6 +40,8 @@ spec = describe "State.Cli.Render.Waiting" $ do
                 (map Just . Text.words)
                 [ "question K5 c1:5 Pick r1 engineer acme/kategory a /t/a.jsonl Which?"
                 , "parked K5 c1:5 Pick r1 engineer acme/kategory a /t/a.jsonl Which?"
+                , "unmoved K5 c1:5 r1 engineer acme/kategory a /t/a.jsonl user"
+                , "unmoved K5 c1:5 r1 engineer acme/kategory a /t/a.jsonl chief"
                 , "pr r1 engineer acme/kategory https://github.com/acme/kategory/pull/1"
                 , "finished r1 engineer acme/kategory a /t/a.jsonl"
                 , "stopped r1 engineer acme/kategory a /t/a.jsonl"
@@ -48,6 +54,7 @@ spec = describe "State.Cli.Render.Waiting" $ do
                 none
                     { rows =
                         [ QuestionRow asked
+                        , UnmovedRow answered
                         , PrRow root Live (Url "u")
                         , OverRow root Nothing EndStopped time
                         ]
@@ -57,7 +64,7 @@ spec = describe "State.Cli.Render.Waiting" $ do
                        | said <- help
                        , (kinds, columns) <- [Text.breakOn ": " said]
                        , kind <- Text.splitOn ", " kinds
-                       , kind `elem` ["question", "pr", "stopped"]
+                       , kind `elem` ["question", "unmoved", "pr", "stopped"]
                        ]
 
     it "gives an unknown repo, session and transcript no value" $
@@ -87,6 +94,7 @@ spec = describe "State.Cli.Render.Waiting" $ do
     root = Root (runId "r1") EngineerFlow (Just (Repo "acme" "kategory"))
     lead = Lead (SessionId "a") (Just (absolutePath "/t/a.jsonl"))
     time = (lineOf (runId "r1") 5 started).ts
+    answered = Relayed root (Just lead) asked.question ByTheUser 7 time
     asked =
         OpenQuestion
             { root

@@ -42,6 +42,7 @@ library category
     State.Category.Step
     State.Category.Ty
     State.FlowName
+    State.List
     State.Show
 
   build-depends:
@@ -191,6 +192,7 @@ library protocol
     State.Protocol.Record
     State.Protocol.Recorded
     State.Protocol.Relay
+    State.Protocol.RelayedAnswer
     State.Protocol.Usage
     State.Protocol.Waiting
 
@@ -301,6 +303,7 @@ library cli
     State.Cli.Poster.Ledger
     State.Cli.Poster.Step
     State.Cli.Poster.Wait
+    State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
     State.Cli.Render.Waiting
@@ -602,6 +605,7 @@ library protocol-testlib
     State.Protocol.LineageSpec
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
+    State.Protocol.RelayedAnswerSpec
     State.Protocol.RelaySpec
     State.Protocol.UsageSpec
     State.Protocol.WaitingSpec
@@ -742,6 +746,7 @@ library cli-testlib
     State.Cli.Poster.ShellSpec
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
+    State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.MermaidSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
@@ -759,11 +764,13 @@ library cli-testlib
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
     State.Cli.Shell.RecordGapSpec
+    State.Cli.Shell.RelayedAnswerSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
     State.Cli.Shell.SliceSpec
+    State.Cli.Shell.UnmarkedAnswerSpec
     State.Cli.Shell.VerifySpec
     State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
@@ -953,6 +960,7 @@ test-suite state-e2e
     State.E2E.HooksSpec
     State.E2E.ListenerSpec
     State.E2E.PosterSpec
+    State.E2E.RelayedAnswerSpec
     State.E2E.ResumeSpec
     State.E2E.ReviewerResumeSpec
     State.E2E.StoreSpec

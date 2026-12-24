@@ -243,8 +243,9 @@ Seven state hooks, each `state-hook <name>`
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;
-- a subagent's `chief` or `state chief`, behind `timeout 30` and the like
-  too. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
+- a subagent's `chief` or `state chief`, or its `state answer` by a code or
+  with `--said`, which relays the user's words. Behind `timeout 30` and the
+  like too. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
   substitution, a script file and a crashed hook let it pass;
 - a `state` call aimed at another run than the agent's own or its child's;
 - a `state` call of a session whose run another session's `state init` took

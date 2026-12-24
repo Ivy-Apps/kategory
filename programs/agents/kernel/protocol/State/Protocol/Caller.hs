@@ -22,8 +22,9 @@ module State.Protocol.Caller (
 import Control.Monad (guard)
 import Data.Either (partitionEithers)
 import Data.List (sortOn)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe)
 import State.FlowName (LedFlow (Fleet))
+import State.List (lastMaybe)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Run.Ask (Principal (..))
 import State.Run.Event (
@@ -116,7 +117,7 @@ chiefRun ::
     Maybe SessionId -> [Candidate unread] -> Either (NotChief unread) RunId
 chiefRun caller candidates = case caller of
     Nothing -> Left NoSession
-    Just session -> case (newest leading, unread, newest refused) of
+    Just session -> case (lastMaybe leading, unread, lastMaybe refused) of
         (Just run, _, _) -> Right run
         (Nothing, why : _, _) -> Left (CannotTell why)
         (Nothing, [], Just why) -> Left why
@@ -130,7 +131,6 @@ chiefRun caller candidates = case caller of
             (\fleet -> (isUsers fleet.principal, (.ts) <$> fleet.claim))
             [fleet | FleetRun fleet <- candidates]
     unread = [why | Unreadable why <- candidates]
-    newest = listToMaybe . reverse
 
 -- | The run, if this session leads it as chief.
 ledBy :: SessionId -> Held -> Either (NotChief unread) RunId
