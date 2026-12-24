@@ -113,7 +113,7 @@ resolve members answers = do
                 ( refused
                     (Waiting.codeText code)
                     ("no question open or answered through chief has this code" <> fold unread)
-                    ( "state report waiting"
+                    ( "chief open"
                         :| [ relayForm "<qid>"
                                 `commented` "a question closed otherwise, as by a ruling, takes its full qid"
                            ]
@@ -174,7 +174,7 @@ byQId members qid reply = case find (isRight . taken) askers <|> find holds root
             ( refused
                 (qidText qid)
                 "no run this kernel reads holds it"
-                (pure "state report waiting")
+                (pure "chief open")
             )
   where
     QId asker _ = qid
@@ -208,7 +208,7 @@ takesUsers state logged qid = do
             ( refused
                 (qidText qid)
                 ("run " <> runIdText state.run <> ": " <> why)
-                (pure ("state report waiting" `commented` "the questions the user may answer"))
+                (pure ("chief open" `commented` "the questions the user may answer"))
             )
 
 askedIn :: NonEmpty Envelope -> QId -> Maybe Asking

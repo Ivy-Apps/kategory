@@ -179,7 +179,6 @@ import State.Cli.Command (
     notOpenYet,
     notStarted,
     noteLines,
-    openNamed,
     openQid,
     optparseText,
     outsideRunTree,
@@ -232,7 +231,6 @@ import State.Cli.Render.Snapshot qualified as SnapshotText (
     stateDetail,
     stateName,
  )
-import State.Cli.Render.Waiting qualified as WaitingReport (rows)
 import State.Cli.Rest (
     ApiPath (..),
     ListResult (..),
@@ -2935,7 +2933,6 @@ execute steps = \case
         at <- Clock.now
         Right <$> Log.usageReport (boundsAt at range) run groups
     ReportReview pr format -> reportReview pr format
-    ReportWaiting code -> saying $ reportWaiting code
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
     Resume run k -> saying $ resumePacket run k
@@ -3538,23 +3535,6 @@ reportReview pr format =
                     <> statusName (Review.statusOf report.outcome)
                     <> " - its review is final once the run finishes\n"
                 )
-
-{- | @state report waiting@: what the user's root runs wait on or claim, or
-the one open question this code names and how many runs do not read. Every
-root is read whole, its child runs too, and nothing is written.
--}
-reportWaiting ::
-    (Clock :> es, Log :> es) => Maybe Waiting.Code -> Eff es (Either Failure Text)
-reportWaiting code = do
-    members <- traverse memberOf =<< Log.roots
-    at <- Clock.now
-    let full = Waiting.report at members
-    pure
-        (inLines <$> maybe (Right (Waiting.recent at full)) (`openNamed` full) code)
-  where
-    inLines cut = case WaitingReport.rows cut of
-        [] -> "nothing waits\n"
-        lines' -> Log.terminalLines lines'
 
 {- | The run and every run below it. One whose log does not read or replay is
 'Unread', never left out, and the runs below it are not looked for.

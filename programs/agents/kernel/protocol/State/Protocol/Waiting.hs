@@ -1,7 +1,7 @@
-{- | What a user's root runs wait on or claim, one typed row each: the
-questions for the user, the answers chief relayed that no agent took up, the
-PRs handed over, the runs over and not yet archived. Read from the logs alone,
-so a row is a claim, never GitHub's word.
+{- | What a user's root runs wait on or claim: the questions for the user, the
+answers chief relayed that no agent took up, the PRs handed over, the runs
+over and not yet archived. Read from the logs alone, so each is a claim, never
+GitHub's word.
 
 Only a user's own root runs count: another run's question goes to whoever
 started it, never to the user.
@@ -31,23 +31,18 @@ module State.Protocol.Waiting (
 
     -- * Answers through chief
     Relayed (..),
-    RelayedBy (..),
     Askable (..),
     askable,
     unmoved,
     unreadRuns,
 
-    -- * The report
+    -- * The root runs
     Root (..),
     Lead (..),
-    Life (..),
     Ending (..),
-    Row (..),
-    Report (..),
-    report,
-    timeless,
-    recent,
-    overRowsKept,
+    endingOf,
+    OverRun (..),
+    overRuns,
     usersPrs,
     readyPrs,
     usersRoots,
@@ -60,7 +55,7 @@ module State.Protocol.Waiting (
 import Control.Applicative ((<|>))
 import Data.Char (isAsciiLower, isAsciiUpper, isSpace, toUpper)
 import Data.Foldable (toList)
-import Data.List (genericLength, nub, partition, sortOn)
+import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -69,24 +64,21 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
+import Data.Time (UTCTime)
 import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.FlowName (FlowName)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
-    AtWork (OpenChild),
     HeldPr (..),
     Lineage (..),
     Member (..),
     PrClaim (..),
-    atWork,
     endedSessions,
     everyRun,
     heldAcross,
     keptLines,
-    lastMoved,
     movedSince,
     unread,
  )
@@ -112,8 +104,6 @@ import State.Run.Event (
     placeOf,
  )
 import State.Run.Fold (
-    ChildId (RunChild),
-    Open (..),
     Pending (..),
     RunState (..),
     Waits (..),
@@ -122,9 +112,9 @@ import State.Run.Fold (
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Standing (..))
-import State.Run.Stall (lastActivity, stallAfter)
+import State.Run.Stall (lastActivity)
 import State.Show (parsePositive, tshow)
-import State.Step.Artifact (Repo (..), Url, runFlowName, sameRepo)
+import State.Step.Artifact (Repo (..), runFlowName, sameRepo)
 
 {- | What a user types to name an open question: the first letter of its
 repo's name and its 'QId''s number, @K52@. Short, so two open questions can
@@ -264,22 +254,18 @@ data Relayed = Relayed
     { root :: Root
     , lead :: Maybe Lead
     , question :: Question
-    , by :: RelayedBy
     , line :: Natural
     -- ^ The seq of the decision in the root's log.
     , decidedAt :: UTCTime
     }
     deriving stock (Eq, Show)
 
--- | Whose decision chief relayed: the user's words, or its own with a proof.
-data RelayedBy = ByTheUser | ByChief
-    deriving stock (Bounded, Enum, Eq, Show)
-
-relayedBy :: Decider -> Maybe RelayedBy
-relayedBy = \case
-    InAgentSession -> Nothing
-    UserSaid _ -> Just ByTheUser
-    ByProof _ -> Just ByChief
+-- | Whether chief relayed it: the user's words, or its own decision with a proof.
+throughChief :: Decider -> Bool
+throughChief = \case
+    InAgentSession -> False
+    UserSaid _ -> True
+    ByProof _ -> True
 
 {- | The relayed answers this run holds, oldest first: none once it is over, as
 its agent goes on no more. A question open again is an 'OpenQuestion' alone.
@@ -291,13 +277,12 @@ relayedAnswers lineage
             (rootOf lineage)
             (leadOf lineage.logged)
             asking.question
-            by
             newest.line
             at
         | newest <-
             sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
         , isNothing (pendingAt lineage.state newest.qid)
-        , Just by <- [relayedBy newest.decider]
+        , throughChief newest.decider
         , Just asking <- [askingOf (keptLines lineage) newest.qid]
         , Just at <- [Map.lookup newest.line times]
         ]
@@ -336,7 +321,7 @@ named ::
     Code -> [asked] -> [asked]
 named code = filter (\one -> questionCode one.root one.question.qid == code)
 
--- | What every row says of its root run.
+-- | What a reader is told of a root run.
 data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}
     deriving stock (Eq, Show)
 
@@ -344,102 +329,27 @@ data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}
 data Lead = Lead {session :: SessionId, transcript :: Maybe AbsPath}
     deriving stock (Eq, Show)
 
--- | Whether the run goes on, or how it got over and when.
-data Life = Live | Over Ending UTCTime
-    deriving stock (Eq, Show)
-
 data Ending = EndFinished | EndStopped
     deriving stock (Bounded, Enum, Eq, Show)
 
-data Row
-    = QuestionRow OpenQuestion
-    | -- | An answer chief relayed, whose agent logged no act of its own since.
-      UnmovedRow Relayed
-    | -- | A PR handed over ready, for the root 'heldAcross' gives it to.
-      PrRow Root Life Url
-    | -- | A run over whose session is still open, to archive, and when it got over.
-      OverRow Root (Maybe Lead) Ending UTCTime
-    deriving stock (Eq, Show)
-
-data Report = Report
-    { rows :: [Row]
-    {- ^ The questions oldest first, then the unmoved answers oldest first, then
-    the PRs by address, then the runs over.
-    -}
-    , silent :: Natural
-    {- ^ Active roots with no question for the user and no unmoved answer, whose
-    whole tree logged nothing for longer than 'stallAfter'. None with a child at
-    work that this kernel cannot read: that one may have logged since.
-    -}
-    , older :: Natural
-    -- ^ The runs whose rows 'recent' left out.
-    , unreadable :: Natural
-    -- ^ The roots, and the runs below a user's root, that this kernel cannot read.
-    }
-    deriving stock (Eq, Show)
-
--- | The report on these root runs, oldest first.
-report :: UTCTime -> [Member] -> Report
-report now members =
-    (timeless members)
-        { silent = genericLength (filter (isSilent now) (usersRoots members))
-        }
-
-{- | The report but for its silent count, which alone reads the time: zero here.
-So a reader that compares two sees no row come or leave by time alone.
+{- | A run over whose session is still open, to archive, and the session that
+leads it.
 -}
-timeless :: [Member] -> Report
-timeless members =
-    Report
-        { rows =
-            map QuestionRow (sortOn (.askedAt) (concatMap openQuestions roots))
-                <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
-                <> prRows members
-                <> mapMaybe (overRow (sessionsKept lineages)) roots
-        , silent = 0
-        , older = 0
-        , unreadable =
-            genericLength (unreadRuns members)
-        }
-  where
-    lineages = [lineage | Read lineage <- members]
-    roots = usersRoots members
+data OverRun = OverRun {root :: Root, session :: Maybe SessionId, ending :: Ending}
+    deriving stock (Eq, Show)
+
+-- | Those of the user's root runs, in their order.
+overRuns :: [Member] -> [OverRun]
+overRuns members =
+    mapMaybe
+        (overRun (sessionsKept [lineage | Read lineage <- members]))
+        (usersRoots members)
 
 -- | The roots, and the runs below a user's root, that this kernel cannot read.
 unreadRuns :: [Member] -> [RunId]
 unreadRuns members =
     [run | Unread run <- members]
         <> concat [unread root | Read root <- members, usersOwn root]
-
-{- | The report without the rows of the runs over for longer than
-'overRowsKept', each such run counted as older.
--}
-recent :: UTCTime -> Report -> Report
-recent now full =
-    full
-        { rows = kept
-        , older = full.older + genericLength (nub (map fst (mapMaybe overSince old)))
-        }
-  where
-    (old, kept) = partition (any (isOld . snd) . overSince) full.rows
-    isOld since = diffUTCTime now since > overRowsKept
-
--- | How long a run over keeps its rows in 'recent'.
-overRowsKept :: NominalDiffTime
-overRowsKept = 14 * nominalDay
-
--- | The run a row is of and when it got over, if it did.
-overSince :: Row -> Maybe (RunId, UTCTime)
-overSince = \case
-    QuestionRow _ -> Nothing
-    UnmovedRow _ -> Nothing
-    PrRow _ Live _ -> Nothing
-    PrRow root (Over _ since) _ -> Just (root.run, since)
-    OverRow root _ _ since -> Just (root.run, since)
-
-prRows :: [Member] -> [Row]
-prRows members =
-    [PrRow (rootOf root) (lifeOf root) pr.url | (root, pr) <- readyPrs members]
 
 {- | The PRs the user's root runs hold, one each, for the root 'heldAcross'
 gives it to: a merge any root logged holds.
@@ -452,14 +362,12 @@ readyPrs :: [Member] -> [(Lineage, HeldPr)]
 readyPrs = filter ((== PrReady) . (.claim) . snd) . usersPrs
 
 -- | None for an active run, nor for one led by a session of these, 'sessionsKept'.
-overRow :: Set SessionId -> Lineage -> Maybe Row
-overRow keep lineage = case lifeOf lineage of
-    Live -> Nothing
-    Over ending since
-        | any ((`Set.member` keep) . (.session)) lead -> Nothing
-        | otherwise -> Just (OverRow (rootOf lineage) lead ending since)
+overRun :: Set SessionId -> Lineage -> Maybe OverRun
+overRun keep lineage
+    | any (`Set.member` keep) session = Nothing
+    | otherwise = OverRun (rootOf lineage) session <$> endingOf lineage.state
   where
-    lead = leadOf lineage.logged
+    session = (.session) <$> leadOf lineage.logged
 
 {- | The sessions not to archive: those that lead a run that goes on, whoever
 started it, and those that ended already. A child run its root left unfinished
@@ -472,21 +380,6 @@ sessionsKept roots =
   where
     live = goingOn (concatMap everyRun (goingOn roots))
     goingOn = filter (not . Fold.over . (.state))
-
-isSilent :: UTCTime -> Lineage -> Bool
-isSilent now lineage =
-    not (Fold.over lineage.state)
-        && null (openQuestions lineage)
-        && null (unmoved lineage)
-        && null unreadAtWork
-        && diffUTCTime now (treeActivity lineage) > stallAfter
-  where
-    unreadAtWork =
-        [ run
-        | OpenChild _ open <- atWork lineage
-        , RunChild run <- [open.child]
-        , run `elem` unread lineage
-        ]
 
 -- | The newest 'lastActivity' of the run and the runs below it that were read.
 treeActivity :: Lineage -> UTCTime
@@ -529,10 +422,9 @@ leadOf logged = lead <$> latestClaim logged
         , Just transcript <- [bind.transcript]
         ]
 
-lifeOf :: Lineage -> Life
-lifeOf lineage = case Fold.standingOf lineage.state of
-    RunActive -> Live
-    RunFinished -> Over EndFinished since
-    RunStopped _ -> Over EndStopped since
-  where
-    since = lastMoved lineage.logged
+-- | How the run got over, none while it goes on.
+endingOf :: RunState -> Maybe Ending
+endingOf state = case Fold.standingOf state of
+    RunActive -> Nothing
+    RunFinished -> Just EndFinished
+    RunStopped _ -> Just EndStopped

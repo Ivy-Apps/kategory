@@ -57,7 +57,6 @@ module State.Cli.Command (
     unknownEvent,
     anyEvent,
     openQid,
-    openNamed,
     questionInRun,
     mayAskIt,
     relayForm,
@@ -169,7 +168,6 @@ import State.Cli.Render.Snapshot qualified as Snapshot (
     help,
     parseDigest,
  )
-import State.Cli.Render.Waiting qualified as WaitingReport (help)
 import State.FlowName (
     ReviewedFlow (..),
     flowKind,
@@ -519,8 +517,6 @@ data Command
       format; its JSON on the head given, when the run stored none.
       -}
       ReportReview Artifact.Url (Review.Format (Maybe Artifact.Sha))
-    | -- | What the user's root runs wait on or claim, or the one open question this code names.
-      ReportWaiting (Maybe Waiting.Code)
     | -- | One read-only SELECT over the run store, its rows as TSV.
       Sql Text
     | -- | The OTLP logs endpoint on this loopback port, storing each model request it gets ("Effects.Listener").
@@ -1393,17 +1389,6 @@ commandInfo steps scope argv =
                                                 )
                                             <|> pure Review.PlainText
                                         )
-                                )
-                            <> Optparse.command
-                                "waiting"
-                                ( Optparse.info
-                                    ( fmap ReportWaiting . traverse waitingCode
-                                        <$> optional (textArgument "<code>")
-                                    )
-                                    ( Optparse.progDesc
-                                        "What waits on the user now, over every run they started; with a question's code, that question alone"
-                                        <> Optparse.footerDoc (Just (vsep (map paragraph waitingFooter)))
-                                    )
                                 )
                         )
                     )
@@ -2331,13 +2316,6 @@ commandInfo steps scope argv =
             <> " when it ends."
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
-    waitingFooter =
-        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
-        ]
-            <> map ("- " <>) WaitingReport.help
-            <> [ "An absent value is \\N, a count of 0 has no line."
-               , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
-               ]
     mergeFooter =
         [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
@@ -3231,7 +3209,6 @@ hatchOf = \case
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
     ReportReview {} -> Nothing
-    ReportWaiting {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
     Reviewers {} -> Nothing
@@ -5380,45 +5357,6 @@ openQid state raw = case parseQId raw of
         [] -> "no question is open"
         _ -> "it is not open; open: " <> Text.unwords (map qidText open)
 
--- | The code of an open question as typed: no letter and number is refused.
-waitingCode :: Text -> Either Failure Waiting.Code
-waitingCode raw =
-    maybe
-        (Left (unnamed raw "a question's code is a letter and its number, such as K52"))
-        Right
-        (Waiting.parseCode raw)
-
-{- | The report cut to the one open question this code names, and to the count
-of the runs this kernel cannot read. None, or several that share it, is
-refused: each of the several with its id and its root run, and none with that
-count, as such a run may ask it.
--}
-openNamed :: Waiting.Code -> Waiting.Report -> Either Failure Waiting.Report
-openNamed code report = case Waiting.named code open of
-    [question] ->
-        Right
-            report
-                { Waiting.rows = [Waiting.QuestionRow question]
-                , Waiting.silent = 0
-                , Waiting.older = 0
-                }
-    [] ->
-        Left
-            ( refused
-                ( "no open question has this code"
-                    <> foldMap (", but " <>) (mayAskIt report.unreadable)
-                )
-            )
-    shared ->
-        Left
-            ( refused
-                ("several open questions share it: " <> Text.intercalate ", " (map inRun shared))
-            )
-  where
-    open = [question | Waiting.QuestionRow question <- report.rows]
-    refused = unnamed (Waiting.codeText code)
-    inRun question = questionInRun question.question.qid question.root.run
-
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
 questionInRun qid root = qidText qid <> " in run " <> runIdText root
@@ -5458,7 +5396,3 @@ provenForm =
 
 saidWords :: Text
 saidWords = " --said \"<the user's words>\""
-
--- | A code that names no one open question, and why.
-unnamed :: Text -> Text -> Failure
-unnamed code why = Failure BadInput ("code " <> code) why (pure "state report waiting")

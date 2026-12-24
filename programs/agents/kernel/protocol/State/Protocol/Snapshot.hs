@@ -20,7 +20,7 @@ module State.Protocol.Snapshot (
 ) where
 
 import Data.List (genericLength)
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
@@ -36,14 +36,15 @@ import State.Protocol.Lineage (
 import State.Protocol.Pull (Approver, PullState (..))
 import State.Protocol.Waiting (
     Lead (..),
-    Report (..),
+    OpenQuestion,
+    OverRun,
     Root,
-    Row (..),
     leadOf,
+    openQuestions,
+    overRuns,
     rootOf,
-    timeless,
+    usersRoots,
  )
-import State.Protocol.Waiting qualified as Asked (OpenQuestion (lead))
 import State.Run.Event (SessionId, Start (..))
 import State.Run.Fold qualified as Fold
 import State.Step.Artifact (Repo, RunFlow (..), Sha, Url)
@@ -52,8 +53,8 @@ import State.Step.Artifact (Repo, RunFlow (..), Sha, Url)
 
 data Snapshot = Snapshot
     { approver :: Approver
-    , waiting :: [Row]
-    -- ^ The questions and the runs over alone, with no transcript.
+    , questions :: [OpenQuestion]
+    , over :: [OverRun]
     , pulls :: [PullRow]
     , redMains :: [Repo]
     , notFound :: Natural
@@ -89,7 +90,8 @@ snapshot :: UTCTime -> Approver -> [Member] -> [Repo] -> [PullRead] -> Snapshot
 snapshot chiefStarted approver members redMains reads' =
     Snapshot
         { approver
-        , waiting = mapMaybe trimmed (timeless members).rows
+        , questions = concatMap openQuestions (usersRoots members)
+        , over = overRuns members
         , pulls =
             [ PullRow
                 { state
@@ -107,20 +109,6 @@ snapshot chiefStarted approver members redMains reads' =
         }
   where
     ended = endedSessions [run.logged | Read root <- members, run <- everyRun root]
-
-{- | The row less its transcript's path. None for a PR, which GitHub tells
-better, nor for an unmoved answer, which is chief's own act.
--}
-trimmed :: Row -> Maybe Row
-trimmed = \case
-    QuestionRow open -> Just (QuestionRow open {Asked.lead = pathless <$> open.lead})
-    UnmovedRow _ -> Nothing
-    PrRow {} -> Nothing
-    OverRow root lead ending since ->
-        Just (OverRow root (pathless <$> lead) ending since)
-  where
-    pathless :: Lead -> Lead
-    pathless lead = lead {transcript = Nothing}
 
 -- | Whether a PR in this state asks for anyone, a merged one if its merge is news.
 hasRow :: (UTCTime -> Bool) -> PullState -> Bool
