@@ -62,6 +62,22 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
         (opened.code, take 2 (map (take 3) (cells opened.out)))
             `shouldBe` (0, [["question", codeFor "R" qid, qid], ["dead", "1", "0"]])
 
+    it
+        "gives a session whose run does not read no row, and one with no run a plain row"
+        $ \world -> do
+            _ <- working world
+            editLogIn world otherNotes appendUnread
+            later world (25 * 60 * 60)
+
+            opened <- state world ["chief", "open", "o/r"]
+
+            ( opened.code
+                , filter ((`elem` [["agent"], ["dead"]]) . take 1) (cells opened.out)
+                )
+                `shouldBe` ( 0
+                           , [["agent", "\\N", "\\N", "\\N", "\\N", "waits: permission", "s7", "\\N"]]
+                           )
+
     it "shows the questions of two roots, each with the code of its repository" $ \world -> do
         _ <- chiefOf world
         besideChief world []
