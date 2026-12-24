@@ -310,7 +310,7 @@ mergesAsWatched approvedWorld = do
         head' = foldMap (shaText . (.head)) (Map.lookup 1 given.github.pulls)
         judgement' = if judged then ["--judged", head', "fine"] else []
 
-    watched <- evalIO (newIORef given >>= watchedAWhile))
+    watched <- evalIO (newIORef given >>= watchedAWhile)
     merged <- evalIO $ do
         world <- newIORef given
         merge world judgement' *> isMerged world
