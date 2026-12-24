@@ -136,8 +136,7 @@ hasRow news = \case
     Commented _ -> True
     CheckMissing _ -> True
     Ready -> True
-    NoRequiredCheck -> True
-    MainRed -> True
+    Blocked _ -> True
     Held _ -> True
     Approved {} -> True
 
