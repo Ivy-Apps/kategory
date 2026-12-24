@@ -59,7 +59,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
             ran <- merge world []
 
-            (ran.code, take 1 ran.out, kinds (drop 1 ran.out))
+            (ran.code, take 1 ran.out, drop 1 ran.out)
                 `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha], [])
             isMerged world >>= (`shouldBe` True)
 
