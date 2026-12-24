@@ -4,6 +4,7 @@ session is gone.
 -}
 module State.Cli.Shell.ArchiveSpec (spec) where
 
+import Control.Exception (AsyncException (ThreadKilled))
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null, String), decodeStrictText, object, (.=))
 import Data.Foldable (for_, traverse_)
@@ -14,7 +15,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Doubles.Git (Checkouts (..), Reach (..))
-import Effects.Git (LockReason (..))
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (catch, throwIO)
+import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
@@ -592,12 +596,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
         it "closes the others when one fails, and says which" $ \world -> do
             failing <- agentOf world []
-            addWorktree world "/two"
-            other <-
-                inSession
-                    world
-                    "s7"
-                    (atWorktree world "/two" *> boundHere world "s7" "/two-notes")
+            other <- otherAgent world
             quietFor 25 world
             storeDownFor world agentNotes
             swept <- state world sweep
@@ -607,6 +606,15 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                     ("failed " <> failing <> ": ") `Text.isPrefixOf` failed
                         && fix == "fix: run chief archive --dead again: it closes those left"
                 _ -> False
+
+        it "says what it closed before it goes on, so a sweep cut short has said it" $ \world -> do
+            agent <- agentOf world []
+            _ <- otherAgent world
+            quietFor 25 world
+
+            killed <- ranProgram world (killedAtLockOf otherWorktree (Shell.main sweep))
+
+            (killed.code, killed.out) `shouldBe` (143, ["closed " <> agent])
 
         it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
             agent <- agentOf world []
@@ -726,6 +734,17 @@ sweep = ["chief", "archive", "--dead"]
 reviveFix :: Text
 reviveFix = "fix: to bring one back: chief start revive <run>"
 
+-- | The process killed as git is asked for the lock of this worktree.
+killedAtLockOf :: (Git :> es) => FilePath -> Eff es ExitCode -> Eff es ExitCode
+killedAtLockOf place program =
+    interpose
+        ( \env -> \case
+            LockAt path | path == place -> throwIO ThreadKilled
+            other -> passthrough env other
+        )
+        program
+        `catch` \(_ :: AsyncException) -> pure (ExitFailure 143)
+
 -- | So many hours later, only chief's session runs.
 quietFor :: NominalDiffTime -> IORef World -> IO ()
 quietFor hours world = later world (hours * 60 * 60) *> besideChief world []
@@ -815,6 +834,15 @@ agentOf world argv = do
     asAgent world $ do
         agent <- startedIn world (["--notes", Text.pack agentNotes] <> argv)
         agent <$ takenOverBy world "s9" Null agent
+
+-- | A second run, which session s7 leads in 'otherWorktree'; its id.
+otherAgent :: IORef World -> IO Text
+otherAgent world = do
+    addWorktree world otherWorktree
+    inSession
+        world
+        "s7"
+        (atWorktree world otherWorktree *> boundHere world "s7" "/two-notes")
 
 -- | Session s9 launched by chief in 'agentWorktree', which chief locked for it.
 launchedLocked :: IORef World -> IO ()
@@ -914,8 +942,9 @@ launch session =
     , session
     ]
 
-agentWorktree, agentNotes :: FilePath
+agentWorktree, agentNotes, otherWorktree :: FilePath
 agentWorktree = "/agent"
+otherWorktree = "/two"
 agentNotes = "/agent-notes"
 
 -- | The agent's worktree locked, with this reason if one is given.

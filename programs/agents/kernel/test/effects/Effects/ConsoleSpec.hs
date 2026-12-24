@@ -1,0 +1,36 @@
+module Effects.ConsoleSpec (spec) where
+
+import Control.Exception (bracket)
+import Effectful (runEff)
+import Effects.Console (out, runConsoleIO)
+import GHC.IO.Handle (hDuplicate, hDuplicateTo)
+import System.Directory (getFileSize)
+import System.IO (
+    BufferMode (BlockBuffering),
+    Handle,
+    hClose,
+    hSetBuffering,
+    stdout,
+ )
+import System.IO.Temp (withSystemTempFile)
+import Test.Hspec (Spec, describe, it, shouldBe)
+
+spec :: Spec
+spec = describe "Effects.Console" $
+    it "has the text out before it goes on, as the process may be killed next" $
+        withSystemTempFile "stdout" $ \path file -> do
+            -- As the runtime buffers a stdout that is no terminal.
+            hSetBuffering file (BlockBuffering Nothing)
+
+            written <- stdoutTo file $ do
+                runEff (runConsoleIO (out "closed r1\n"))
+                getFileSize path
+
+            written `shouldBe` 10
+
+-- | The action's result, this process's stdout being that file until it is done.
+stdoutTo :: Handle -> IO a -> IO a
+stdoutTo file act =
+    bracket (hDuplicate stdout) restored (const (hDuplicateTo file stdout *> act))
+  where
+    restored saved = hDuplicateTo saved stdout *> hClose saved

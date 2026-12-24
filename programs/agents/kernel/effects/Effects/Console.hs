@@ -28,7 +28,7 @@ import Effectful (
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
 import GHC.IO.Encoding (setFileSystemEncoding, setLocaleEncoding)
-import System.IO (hSetEncoding, mkTextEncoding, stderr, stdout, utf8)
+import System.IO (hFlush, hSetEncoding, mkTextEncoding, stderr, stdout, utf8)
 
 data Console :: Effect where
     ReadStdin :: Console m ByteString
@@ -42,7 +42,7 @@ type instance DispatchOf Console = Dynamic
 readStdin :: (Console :> es) => Eff es ByteString
 readStdin = send ReadStdin
 
--- | Text on stdout, as given: no newline is added.
+-- | Text on stdout, as given: no newline is added. A reader has it even when the process is killed next.
 out :: (Console :> es) => Text -> Eff es ()
 out = send . Out
 
@@ -57,7 +57,7 @@ err = send . Err
 runConsoleIO :: (IOE :> es) => Eff (Console : es) a -> Eff es a
 runConsoleIO = interpret $ \_ -> \case
     ReadStdin -> liftIO BS.getContents
-    Out text -> liftIO (Text.putStr text)
+    Out text -> liftIO (Text.putStr text *> hFlush stdout)
     OutBytes bytes -> liftIO (BS.putStr bytes)
     Err text -> liftIO (Text.hPutStr stderr text)
 

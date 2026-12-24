@@ -5089,7 +5089,9 @@ chiefArchive run ended = runErrorNoCallStack $ do
     refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
 
 {- | @state chief archive --dead@: every run 'DeadRuns.closable' closed, one
-line each. A failure in one leaves the others to go on.
+line each. The line is out before the next run is closed: no later sweep says
+it again, should this one be cut short. A failure in one leaves the others to
+go on.
 -}
 chiefArchiveDead :: (Shell es) => Eff es (Either Failure Told)
 chiefArchiveDead = runErrorNoCallStack $ do
@@ -5101,8 +5103,9 @@ chiefArchiveDead = runErrorNoCallStack $ do
     told dead . partitionEithers <$> traverse (closing launched) dead.closable
   where
     closing launched aim =
-        Bifunctor.first (notClosed aim.named.state.run)
-            <$> outageAware (refusalAware (closeDead launched aim))
+        outageAware (refusalAware (closeDead launched aim)) >>= \case
+            Left failure -> pure (Left (notClosed aim.named.state.run failure))
+            Right (done, line) -> Right done <$ Console.out (line <> "\n")
     cannotJudge why =
         Failure
             BadInput
@@ -5122,19 +5125,18 @@ chiefArchiveDead = runErrorNoCallStack $ do
                     <> DeadRuns.graceText
                     <> "\n"
                 )
-        ([], done) -> Said (lines' done)
+        ([], done) -> Said (reviveFix done)
         (failures, done) ->
             Partly
                 Outage
-                (lines' done)
+                (reviveFix done)
                 ( Text.concat failures
                     <> "fix: run chief archive --dead again: it closes those left\n"
                 )
-    lines' done =
-        foldMap ((<> "\n") . snd) done
-            <> if any ((== DeadRuns.StoppedNow) . fst) done
-                then "fix: to bring one back: chief start revive <run>\n"
-                else ""
+    reviveFix done
+        | DeadRuns.StoppedNow `elem` done =
+            "fix: to bring one back: chief start revive <run>\n"
+        | otherwise = ""
 
 {- | One dead run closed, as 'Outcome' says, and its line. Its stop is logged
 last, so the next sweep finishes one cut short. It is read again before each
