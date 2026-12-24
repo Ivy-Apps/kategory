@@ -9,6 +9,7 @@ module State.Protocol.ChiefMerge (
     Mergeable (..),
     Refused (..),
     verdict,
+    verdictOnceLogged,
 
     -- * What changed since the approval
     changedFrom,
@@ -66,6 +67,8 @@ data Mergeable = Mergeable
 data Refused
     = NotShown
     | NotApproved PullState
+    | -- | A run logged it as merged, and GitHub reads otherwise.
+      OnlyLogged PullState
     | -- | The head is this one now, not the one judged.
       JudgedOther Sha
     deriving stock (Eq, Show)
@@ -78,6 +81,15 @@ verdict judged = \case
         | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
         | otherwise -> MayMerge (Mergeable approval.commit head' words')
     Found _ state -> Refuse (NotApproved state)
+
+{- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
+and nobody merges what a run says is done.
+-}
+verdictOnceLogged :: Found -> Verdict
+verdictOnceLogged = \case
+    NotFound -> Refuse NotShown
+    Found _ (Merged _ head') -> AlreadyMerged head'
+    Found _ state -> Refuse (OnlyLogged state)
 
 {- | The tree to read the change to the head's tree from. Nothing: the head is
 what was approved, with main taken in at most.

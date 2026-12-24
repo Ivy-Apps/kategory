@@ -137,31 +137,36 @@ spec = describe "State.Protocol.Pull" $ do
         it
             "want changes until a later push or reply of the agents, then wait for a new look"
             $ do
-                open wanting `shouldBe` ChangesRequested
+                open wanting `shouldBe` ChangesRequested (at 100)
                 open wanting {pushes = [(agent, at 101)]} `shouldBe` Ready headSha
                 open wanting {said = [says agent 101]} `shouldBe` Ready headSha
         it "stay unanswered by someone else, by an edit, or by a push of unknown time" $ do
-            open wanting {pushes = [(someone, at 101)]} `shouldBe` ChangesRequested
+            open wanting {pushes = [(someone, at 101)]} `shouldBe` ChangesRequested (at 100)
             open wanting {said = [(says agent 50) {edited = Just (at 101)}]}
-                `shouldBe` ChangesRequested
-            open wanting {pushes = []} `shouldBe` ChangesRequested
+                `shouldBe` ChangesRequested (at 100)
+            open wanting {pushes = []} `shouldBe` ChangesRequested (at 100)
         it "take the head as pushed when a suite first saw it" $
             open wanting {pushes = [(agent, at 50), (agent, at 101)]}
-                `shouldBe` ChangesRequested
+                `shouldBe` ChangesRequested (at 100)
         it "are a comment to answer, with or without an approval" $ do
-            open approvable {said = [says approver 100]} `shouldBe` Commented
-            open approvable {opinions = [], said = [says approver 70]} `shouldBe` Commented
+            open approvable {said = [says approver 100]} `shouldBe` Commented (at 100)
+            open approvable {opinions = [], said = [says approver 70]}
+                `shouldBe` Commented (at 70)
         it "count from their last edit" $
             open approvable {said = [(says approver 10) {edited = Just (at 101)}]}
-                `shouldBe` Commented
+                `shouldBe` Commented (at 101)
+        it "are another state with each word more, in a request for changes too" $ do
+            let words' = [says approver 200, says approver 300]
+            open approvable {said = words'} `shouldBe` Commented (at 300)
+            open wanting {said = words'} `shouldBe` ChangesRequested (at 300)
         it "are settled by a later approval" $
             isApproved (open approvable {said = [says approver 99]}) `shouldBe` True
         it "go with the approved state once answered" $
             open approvable {said = [says approver 99, says approver 100, says agent 101]}
                 `shouldBe` Approved (Approval approvedSha (at 100)) headSha [says approver 100]
         it "are a comment to answer when GitHub left out some since the approval" $
-            [isApproved (open approvable {saidSince = Just (at time)}) | time <- [99, 100]]
-                `shouldBe` [True, False]
+            [open approvable {saidSince = Just (at time)} | time <- [99, 100]]
+                `shouldBe` [open approvable, Commented (at 100)]
 
     describe "approved" $ do
         it "needs every gate: weaken any one and it is gone" . hedgehog $ do
@@ -190,7 +195,7 @@ spec = describe "State.Protocol.Pull" $ do
                             (Approver approver)
                             facts
                             (pull (UpForMerge green {said = more <> green.said}))
-                with [says approver later] === Commented
+                with [says approver later] === Commented (at later)
                 assert (isApproved (with [says approver later, says agent (later + 1)]))
 
 type World = (OwnerAtWork, Approver, RepoFacts, Stage)

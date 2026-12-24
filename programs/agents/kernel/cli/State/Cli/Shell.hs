@@ -4360,17 +4360,15 @@ chiefMerge url judged = runErrorNoCallStack $ do
             pure
             (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs runs.members))
     case (snd held).claim of
-        PrMerged ->
-            (("merged " <> Artifact.urlText url <> ", as a run logged\n") <>)
-                <$> snapshotAfter runs
-        PrReady -> mergeReady runs held
+        PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
+        PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
         PrWorking -> throwError notHandedOver
         PrSetAside -> throwError notHandedOver
   where
     notHandedOver = mergeRefused url "no run holds it handed over"
-    mergeReady runs held = do
+    mergeBy verdict runs held = do
         now' <- readPull runs held
-        case ChiefMerge.verdict judged (foundIn now') of
+        case verdict (foundIn now') of
             ChiefMerge.Refuse why -> throwError (mergeRefused url (mergeRefusedText why))
             ChiefMerge.AlreadyMerged head' -> (mergedLine head' <>) <$> snapshotAfter runs
             ChiefMerge.MayMerge mergeable -> do
@@ -4413,7 +4411,7 @@ snapshotAfter :: (Shell es) => Runs -> Eff es Text
 snapshotAfter runs =
     Clock.within 60 (outageAware (refusalAware again)) <&> \case
         Just (Right (Right (got, _))) -> got.text
-        _ -> "snapshot: none, it could not be read: run state chief watch\n"
+        _ -> "snapshot: none, it could not be read: run chief watch\n"
   where
     again = foldedRuns (Just runs) >>= traverse (`readSnapshot` nothingKept)
 
@@ -4461,7 +4459,9 @@ changeSince url members mains mergeable
                 <*> git (Git.treeDiff Git.Stat tree mergeable.head)
     git call = call >>= orStop
 
--- | The change in a file of chief's notes dir, and the call that merges once it is judged.
+{- | The change in a file of chief's notes dir, and the call that merges once it
+is judged: @chief@'s, as @state@ alone cannot ask whether a session is idle.
+-}
 askJudged ::
     (Shell es) => Artifact.Url -> Mergeable -> Change -> Eff es (Either Failure ())
 askJudged url mergeable change =
@@ -4488,7 +4488,7 @@ askJudged url mergeable change =
                 , fixes =
                     pure
                         ( Text.unwords
-                            [ "state chief merge"
+                            [ "chief merge"
                             , Artifact.urlText url
                             , "--judged"
                             , Artifact.shaText mergeable.head
@@ -4519,13 +4519,15 @@ wordsText = foldMap $ \said ->
 mergeRefusedText :: ChiefMerge.Refused -> Text
 mergeRefusedText = \case
     ChiefMerge.NotShown -> "GitHub does not show it to this account"
-    ChiefMerge.NotApproved state ->
-        "it is "
-            <> SnapshotText.stateName state
-            <> foldMap (": " <>) (SnapshotText.stateDetail state)
-            <> ", not approved"
+    ChiefMerge.NotApproved state -> "it is " <> stands state <> ", not approved"
+    ChiefMerge.OnlyLogged state ->
+        "a run logged it as merged, but on GitHub it is " <> stands state
     ChiefMerge.JudgedOther head' ->
         "its head is " <> Artifact.shaText head' <> " now, not the one judged"
+  where
+    stands state =
+        SnapshotText.stateName state
+            <> foldMap (": " <>) (SnapshotText.stateDetail state)
 
 -- | Nothing was merged, and the same call again would say the same.
 mergeRefused :: Artifact.Url -> Text -> Failure
@@ -4535,7 +4537,7 @@ mergeRefused url why =
         (Artifact.urlText url)
         (why <> ", so nothing was merged")
         ( pure
-            ("state chief watch" `commented` "it prints a PR that can be merged as approved")
+            ("chief watch" `commented` "it prints a PR that can be merged as approved")
         )
 
 -- | Nobody can tell that the PR is merged at the head asked for.
@@ -4546,7 +4548,7 @@ mergeFailed url why =
         (Artifact.urlText url)
         why
         ( pure
-            ( ("state chief merge " <> Artifact.urlText url)
+            ( ("chief merge " <> Artifact.urlText url)
                 `commented` "safe to run again: it reads where the PR stands first"
             )
         )

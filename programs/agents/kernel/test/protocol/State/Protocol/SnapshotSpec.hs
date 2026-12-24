@@ -57,8 +57,8 @@ spec = describe "State.Protocol.Snapshot" $ do
                 , ChecksRunning
                 , Conflicting
                 , Red ("ci-ok" :| [])
-                , ChangesRequested
-                , Commented
+                , ChangesRequested (at 20)
+                , Commented (at 20)
                 , CheckMissing ("ci-ok" :| [])
                 , Ready headSha
                 , NoRequiredCheck
@@ -70,8 +70,8 @@ spec = describe "State.Protocol.Snapshot" $ do
             ]
                 `shouldBe` [ Conflicting
                            , Red ("ci-ok" :| [])
-                           , ChangesRequested
-                           , Commented
+                           , ChangesRequested (at 20)
+                           , Commented (at 20)
                            , CheckMissing ("ci-ok" :| [])
                            , Ready headSha
                            , NoRequiredCheck

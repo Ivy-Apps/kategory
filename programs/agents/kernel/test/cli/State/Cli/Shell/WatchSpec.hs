@@ -24,6 +24,7 @@ import State.Protocol.PullGen (
     at,
     check,
     mainSha,
+    says,
  )
 import State.Run.Event (
     Branch (..),
@@ -131,6 +132,27 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                     (watched, took) <- timed world (state world ["chief", "watch", seen])
 
                     (watched.code, kinds watched.out, took) `shouldBe` (0, [kind, "snapshot"], 135)
+
+        for_
+            [ ("a comment", "commented", \o -> o {said = [says approver 200]})
+            ,
+                ( "a request for changes"
+                , "changes_requested"
+                , \o -> o {opinions = [approval {verdict = WantsChanges}]}
+                )
+            ]
+            $ \(name, kind, waits) ->
+                it
+                    ("prints more words of the approver, " <> name <> " of theirs still unanswered")
+                    $ \world -> do
+                        _ <- handedOver world
+                        change world (onOpen waits)
+                        seen <- digestNow world
+                        plan world [(90, onOpen (\o -> o {said = says approver 300 : o.said}))]
+
+                        watched <- state world ["chief", "watch", seen]
+
+                        kinds watched.out `shouldBe` [kind, "snapshot"]
 
         it "prints a red default branch" $ \world -> do
             _ <- handedOver world

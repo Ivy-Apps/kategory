@@ -1903,7 +1903,7 @@ commandInfo steps scope argv =
                         )
                 )
                 ( Optparse.progDesc
-                    "Squash-merge a PR that `state chief watch` prints as approved, at the head it read"
+                    "Squash-merge a PR that `chief watch` prints as approved, at the head it read"
                     <> Optparse.footerDoc (Just (vsep (map paragraph mergeFooter)))
                 )
             )

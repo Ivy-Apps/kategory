@@ -40,12 +40,12 @@ module State.Protocol.Pull (
     settle,
 ) where
 
-import Control.Applicative (asum)
-import Control.Monad (guard)
+import Control.Applicative (asum, (<|>))
+import Control.Monad (guard, mfilter)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Function (on)
 import Data.List (nub)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -229,8 +229,10 @@ data PullState
     | Draft
     | Conflicting
     | Red (NonEmpty Text)
-    | ChangesRequested
-    | Commented
+    | -- | With when the approver last wrote: more words are another state.
+      ChangesRequested UTCTime
+    | -- | With when the approver last wrote, or up to when GitHub left words out.
+      Commented UTCTime
     | ChecksRunning
     | CheckMissing (NonEmpty Text)
     | Ready Sha
@@ -269,8 +271,8 @@ gates named repo pull = case pull.stage of
             asum
                 [ Conflicting <$ guard (open.mergeability == Conflicted)
                 , Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])
-                , ChangesRequested <$ guard (wantsChanges repo.viewer approver open)
-                , Commented <$ guard (unansweredWords repo.viewer approver open)
+                , ChangesRequested <$> unansweredChanges repo.viewer approver open
+                , Commented <$> unansweredWords repo.viewer approver open
                 , ChecksRunning <$ guard (running open)
                 , CheckMissing <$> namesOf (== Missing)
                 ]
@@ -307,20 +309,23 @@ countedApproval approver open = do
     guard (maybe True (opinion.at >) open.baseChanged)
     pure (Approval commit opinion.at)
 
-wantsChanges :: Login -> Maybe Login -> OpenFacts -> Bool
-wantsChanges viewer approver open =
-    any (unanswered viewer open . (.at)) (opinionOf WantsChanges approver open)
+-- | When the approver last wrote, while the changes they want wait for an answer.
+unansweredChanges :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
+unansweredChanges viewer approver open = do
+    wanted <- (.at) <$> opinionOf WantsChanges approver open
+    guard (unanswered viewer open wanted)
+    pure (maximum (wanted :| map lastTouched (wordsOf approver open)))
 
-{- | Whether the approver's newest words wait for an answer. An approval
-settles the words before it, and needs every word after it to be known.
+{- | When the approver last wrote, while those words wait for an answer. An
+approval settles the words before it, and needs every word after it to be
+known: else, up to when some are not.
 -}
-unansweredWords :: Login -> Maybe Login -> OpenFacts -> Bool
+unansweredWords :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
 unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approver open of
-    Nothing -> any (unanswered viewer open) newest
-    Just approved ->
-        any (>= approved) open.saidSince
-            || any (\at -> at >= approved && unanswered viewer open at) newest
+    Nothing -> waiting
+    Just approved -> mfilter (>= approved) waiting <|> mfilter (>= approved) open.saidSince
   where
+    waiting = mfilter (unanswered viewer open) newest
     newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))
 
 {- | Whether the agents' account neither pushed the head nor wrote after this

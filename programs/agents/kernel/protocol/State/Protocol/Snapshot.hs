@@ -129,8 +129,8 @@ hasRow news = \case
     ChecksRunning -> False
     Conflicting -> True
     Red _ -> True
-    ChangesRequested -> True
-    Commented -> True
+    ChangesRequested _ -> True
+    Commented _ -> True
     CheckMissing _ -> True
     Ready _ -> True
     NoRequiredCheck -> True

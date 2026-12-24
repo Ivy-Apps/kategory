@@ -56,15 +56,15 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         (printed quiet).text `shouldBe` "snapshot\te3b0c44298fc1c14\n"
 
     it
-        "names each state, and in its detail the checks, the hold or that there are words"
+        "names each state, and in its detail the checks, the hold, the time or that there are words"
         $ [ (stateName state, stateDetail state)
           | state <- shownStates <> [Closed, OtherBase, Draft, ChecksRunning]
           ]
             `shouldBe` [ ("merged", Nothing)
                        , ("conflicting", Nothing)
                        , ("red", Just "ci-ok, lint")
-                       , ("changes_requested", Nothing)
-                       , ("commented", Nothing)
+                       , ("changes_requested", Just "2026-01-02T00:00:01.000Z")
+                       , ("commented", Just "2026-01-02T00:00:02.000Z")
                        , ("check_missing", Just "ci-ok")
                        , ("ready", Nothing)
                        , ("no_required_check", Nothing)
@@ -129,8 +129,8 @@ shownStates =
     [ Merged (at 0) headSha
     , Conflicting
     , Red ("lint" :| ["ci-ok"])
-    , ChangesRequested
-    , Commented
+    , ChangesRequested (at 1)
+    , Commented (at 2)
     , CheckMissing ("ci-ok" :| [])
     , Ready headSha
     , NoRequiredCheck
