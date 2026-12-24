@@ -209,12 +209,23 @@ spec = describe "State.Protocol.Open" $ do
     asking = \case
         QuestionRow open -> Just ("question" :: Text, open.root.run)
         UnmovedRow relayed -> Just ("unmoved", relayed.root.run)
-        _ -> Nothing
+        AgentRow _ -> Nothing
+        DeadRow _ _ -> Nothing
+        PrRow _ _ -> Nothing
+        DependabotRow _ _ -> Nothing
+        MoreRow _ _ -> Nothing
+        NoRepoRow -> Nothing
+        ErrorRow _ -> Nothing
     told = \case
         PrRow _ _ -> 1
         DependabotRow _ numbers -> length numbers
         MoreRow _ count -> fromIntegral count
-        _ -> 0
+        QuestionRow _ -> 0
+        UnmovedRow _ -> 0
+        AgentRow _ -> 0
+        DeadRow _ _ -> 0
+        NoRepoRow -> 0
+        ErrorRow _ -> 0
     runName agent = case agent.run of
         InRun root _ -> lookup root.run [(runId name, name) | name <- ["r1", "r2"]]
         _ -> Nothing
@@ -259,10 +270,14 @@ rowsNaming named since members =
 kinds :: [Row] -> [Text]
 kinds = map $ \case
     QuestionRow _ -> "question"
+    UnmovedRow _ -> "unmoved"
+    AgentRow _ -> "agent"
     DeadRow closable young -> "dead " <> number closable <> " " <> number young
+    PrRow _ _ -> "pr"
+    DependabotRow _ _ -> "dependabot"
+    MoreRow _ _ -> "more"
     NoRepoRow -> "no_repo"
     ErrorRow _ -> "error"
-    _ -> "other"
   where
     number count = if count == 0 then "0" else "1"
 
