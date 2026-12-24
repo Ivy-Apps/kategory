@@ -467,6 +467,7 @@ library category-testlib
     , kategory:category
     , kategory:testlib
     , text
+    , time
 
 library flows-testlib
   import:             shared-properties

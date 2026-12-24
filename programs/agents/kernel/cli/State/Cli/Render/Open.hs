@@ -91,7 +91,7 @@ help =
     , described [unmovedKind] unmovedColumns
         <> " An answer given through chief. The run logged no work of its own since."
     , described [agentKind] agentColumns
-        <> " Each session that runs, but chief's own. The step is finished or stopped for a run over, unreadable for one this `state` cannot read."
+        <> " Each session that runs, but chief's own and one whose run this `state` cannot read. The step is finished or stopped for a run over."
     , described [deadKind] deadColumns
         <> " Runs whose session is gone. chief archive --dead closes the first number, the others were at work less than "
         <> graceText
@@ -126,7 +126,6 @@ agentRunColumns :: [Column AgentRun]
 agentRunColumns =
     [ Column "run" $ \case
         NoRun -> Nothing
-        UnreadableRun run -> Just (runIdText run)
         InRun root _ -> Just (runIdText root.run)
     , Column "flow" (fmap (flowText . (.flow)) . rootRead)
     , Column "repo" (fmap repoText . ((.repo) <=< rootRead))
@@ -135,11 +134,9 @@ agentRunColumns =
   where
     rootRead = \case
         InRun root _ -> Just root
-        UnreadableRun _ -> Nothing
         NoRun -> Nothing
     stepText = \case
         NoRun -> Nothing
-        UnreadableRun _ -> Just "unreadable"
         InRun _ (AtStep step) -> Just (stateNameText step)
         InRun _ (Ended ending) -> Just (endingText ending)
 

@@ -22,7 +22,7 @@ import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
-import State.Protocol.LiveSessions (Activity (Resting))
+import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
 import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Stopped),
@@ -972,7 +972,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             _ <- agentOf world []
             before' <- loggedIn world agentNotes
             quietFor 25 world
-            modifyIORef' world (\w -> w {live = Left "session s4: its file is no JSON"})
+            modifyIORef'
+                world
+                (\w -> w {live = Partial "session s4: its file is no JSON" []})
 
             unjudged <- state world sweep
 

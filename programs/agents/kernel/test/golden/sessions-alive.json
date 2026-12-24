@@ -28,5 +28,12 @@
       "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"idle\"}}"
     ],
     "doubt": true
+  },
+  "idle, and has an address": {
+    "exit": 0,
+    "out": [
+      "{\"sessionId\": \"00000000-0000-4000-8000-000000000001\", \"pid\": 7, \"activity\": {\"kind\": \"idle\"}, \"address\": \"uds:/run/s.sock\"}"
+    ],
+    "doubt": false
   }
 }
