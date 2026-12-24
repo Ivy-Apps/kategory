@@ -28,7 +28,10 @@ spec = describe "Effects.Console" $
 
             written `shouldBe` 10
 
--- | The action's result, this process's stdout being that file until it is done.
+{- | The action's result, this process's stdout being that file until it is
+done. Only for the serial e2e suite: an item or a report line running beside it
+would write to the file too.
+-}
 stdoutTo :: Handle -> IO a -> IO a
 stdoutTo file act =
     bracket (hDuplicate stdout) restored (const (hDuplicateTo file stdout *> act))

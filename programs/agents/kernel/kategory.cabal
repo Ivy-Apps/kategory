@@ -673,7 +673,6 @@ library effects-testlib
   other-modules:
     Effects.BackoffSpec
     Effects.ClockSpec
-    Effects.ConsoleSpec
     Effects.FileSystemSpec
     Effects.RandomSpec
 
@@ -988,6 +987,7 @@ test-suite state-e2e
   hs-source-dirs:     e2e
   main-is:            Main.hs
   other-modules:
+    Effects.ConsoleSpec
     Effects.CtxSpec
     Effects.GhSpec
     Effects.GitSpec
