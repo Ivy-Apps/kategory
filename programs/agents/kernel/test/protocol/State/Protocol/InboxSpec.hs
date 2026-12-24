@@ -7,7 +7,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (LedFlow (Fleet, TenX))
+import State.FlowName (FlowName (TenXFlow), LedFlow (Fleet, TenX))
 import State.Login (Login (..))
 import State.Protocol.Inbox
 import State.Protocol.InboxGen
@@ -70,7 +70,7 @@ import State.Run.Observation (
     WakeDecision (Woke),
     WakeReason (Silent),
  )
-import State.Run.RunGen (refTo)
+import State.Run.RunGen (plainTask, refTo, tenXLog)
 import State.Run.Trigger (Trigger (ByInit))
 import State.Step.Artifact (RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -324,8 +324,6 @@ spec = describe "State.Protocol.Inbox" $ do
             | (sessions, root) <-
                 [ (alive Resting, owner asked)
                 , (alive Resting, owner (ready one))
-                , (alive Resting, tenX [TaskMoved (refTo "t1") (InReview one)] [])
-                , (alive Resting, tenX [TaskMoved (refTo "t1") (InCi one)] [])
                 , ([], owner [note])
                 , (alive Resting, owner answered)
                 , (alive Resting, owner [failed])
@@ -338,7 +336,26 @@ spec = describe "State.Protocol.Inbox" $ do
                     )
                 ]
             ]
-                `shouldBe` replicate 11 []
+                `shouldBe` replicate 9 []
+
+        it "never calls a 10x quiet whose PR is in review, or whose next task waits for one in CI" $
+            [ quiets
+                (hours 7)
+                (alive Resting)
+                [ logging
+                    leadSession
+                    (sessionBy (ByInit Nothing))
+                    (readFrom TenXFlow (tenXLog tasks moves) [])
+                ]
+            | let alone = plainTask "t1" [] :| []
+                  inOrder = plainTask "t1" [] :| [plainTask "t2" ["t1"]]
+            , (tasks, moves) <-
+                [ (inOrder, [])
+                , (alone, [TaskMoved (refTo "t1") (InReview one)])
+                , (inOrder, [TaskMoved (refTo "t1") (InCi one)])
+                ]
+            ]
+                `shouldBe` [[QuietSixHours], [], []]
 
         it "calls none quiet while the sessions are not all told" $
             [ kindOf item

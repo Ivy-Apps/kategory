@@ -291,6 +291,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         takenOverBy world "s1" Null chief
         inOtherRun world $
             takenOverBy world "s2" Null . runIdText =<< otherRun world
+        exported world "STATE_APPROVER_FILE" approverFile
+        putFile world approverFile "ana\n"
         restsSince <- (.clock) <$> readIORef world
         besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
         let after wait = do
