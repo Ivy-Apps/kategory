@@ -99,6 +99,7 @@ module State.Cli.Shell.World (
     takenOverBy,
     sessionExported,
     exported,
+    replacing,
     drained,
     unreviewedHandover,
     reviewedHandover,
@@ -1325,6 +1326,12 @@ sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SES
 -- | An environment variable the commands and hooks the test runs next see.
 exported :: IORef World -> String -> String -> IO ()
 exported world name value = modifyIORef' world (\w -> w {env = Map.insert name value w.env})
+
+-- | These arguments with this option's value replaced.
+replacing :: Text -> Text -> [Text] -> [Text]
+replacing option value argv = case break (== option) argv of
+    (kept, _ : _ : rest) -> kept <> [option, value] <> rest
+    _ -> argv
 
 -- | The lead's context past its warn limit alone: the run drains.
 drained :: IORef World -> IO ()

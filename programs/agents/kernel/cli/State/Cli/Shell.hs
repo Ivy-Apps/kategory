@@ -293,6 +293,8 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
+import State.Protocol.ChiefStart (NewAgent (..))
+import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.Handback (
     Handback (..),
     Refusal (..),
@@ -562,7 +564,7 @@ import State.Step.Fuel (Outcome (LevelSet))
 import State.Step.ReviewRun qualified as ReviewRun
 import State.Table (Steps, familyOf, parseRoles, parseSteps)
 import System.Exit (ExitCode (..), exitWith)
-import System.FilePath (equalFilePath, takeDirectory, (</>))
+import System.FilePath (equalFilePath, takeDirectory, takeFileName, (</>))
 import System.IO (stderr)
 import System.IO.Error (isDoesNotExistError)
 import System.Posix.Env.ByteString qualified as Posix
@@ -2807,6 +2809,7 @@ execute steps = \case
     AwaitResumes -> awaitResumes steps
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4324,6 +4327,168 @@ launchedOtherwise run session =
                 `commented` "its launched line: repeat those facts, or name the session launched now"
             )
         )
+
+{- | @state chief start new@: a new agent's session, as the JSON object its
+launcher starts it from, its worktree placed and locked. Every fact is read,
+and every refusal made, before git makes anything. The launcher runs one start
+at a time, as two at once could place one branch.
+-}
+chiefStartsNew :: (Shell es) => NewAgent -> Eff es (Either Failure Text)
+chiefStartsNew agent = runErrorNoCallStack $ do
+    _ <- orRefuse =<< chiefRunHere
+    _ <- orRefuse =<< storedArtifact agent.brief
+    base <- branchTyped "--base" agent.base
+    branch <- branchTyped "--branch" agent.branch
+    (mainCheckout, repo) <- orRefuse =<< repositoryAt agent.dir
+    path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
+    let at = absPathText path
+    found <-
+        branchFound
+            =<< orGitFailed ("branch " <> Artifact.branchText branch)
+            =<< inRepo (Git.findBranch branch)
+    occupied <- FileSystem.exists at
+    placed <- Log.lastAt at
+    earlier <- launchedOn repo branch
+    placing <-
+        orRefuse
+            ( Bifunctor.first
+                (newRefused branch path)
+                (ChiefStart.placeNew path found occupied placed earlier)
+            )
+    session <- Event.newSessionId <$> randomBytes 16
+    prompt <-
+        orRefuse
+            ( Bifunctor.first
+                promptTooLong
+                (ChiefStart.newPrompt session repo base branch agent.lead agent.brief agent.goal)
+            )
+    orGitFailed ("worktree " <> pathText path)
+        =<< inRepo (place placing at branch base)
+    pure
+        ( jsonText
+            ( ChiefStart.startingJson
+                ChiefStart.Starting
+                    { session
+                    , title = agent.title
+                    , repo
+                    , worktree = path
+                    , prompt
+                    , dead = ChiefStart.maybeLive earlier
+                    , kind = ChiefStart.Launch branch
+                    }
+            )
+            <> "\n"
+        )
+  where
+    byChief = Git.LockReason "chief"
+    inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
+    inRepo = FileSystem.inDirectory (absPathText agent.dir)
+    place placing at branch base = case placing of
+        ChiefStart.CutsBranch ->
+            Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
+        ChiefStart.ReusesLeftover -> Git.worktreeLock byChief at
+    branchTyped option raw =
+        orRefuse
+            . maybe
+                (Left (startRefused (option <> " " <> raw) "git takes no such branch name"))
+                Right
+            =<< Git.branchNamed raw
+    branchFound = \case
+        Git.Nowhere -> pure ChiefStart.NoBranch
+        Git.NotCheckedOut -> pure ChiefStart.BranchExists
+        Git.OnlyOnOrigin -> pure ChiefStart.BranchExists
+        Git.InWorktree holder -> ChiefStart.CheckedOutAt <$> FileSystem.resolved holder
+
+-- | The value, or the failure ends the steps it is in.
+orRefuse :: (Error Failure :> es) => Either Failure a -> Eff es a
+orRefuse = either throwError pure
+
+-- | The main checkout of the repository a directory is in, and its GitHub repo.
+repositoryAt ::
+    (Git :> es, RoFileSystem :> es) =>
+    AbsPath -> Eff es (Either Failure (FilePath, Repo))
+repositoryAt dir =
+    FileSystem.exists (absPathText dir) >>= \case
+        False -> pure (refused "no such directory")
+        True -> FileSystem.inDirectory (absPathText dir) $ do
+            common <- Git.commonDir
+            repo <- originRepoHere
+            pure $ case (common, repo) of
+                (Just gitDir, Just found)
+                    | takeFileName gitDir == ".git" -> Right (takeDirectory gitDir, found)
+                    | otherwise ->
+                        refused "its repository has no main checkout to place a worktree under"
+                (Nothing, _) -> refused "it is in no git repository"
+                (Just _, Nothing) -> refused "its origin is no GitHub repository"
+  where
+    refused = Left . startRefused ("--repo " <> pathText dir)
+
+{- | What each fleet run logged as launched on this branch, with the run its
+session started: a leftover may be an earlier chief's. A fleet run whose log
+does not read is passed over, as one old broken log would else block every
+start.
+-}
+launchedOn :: (Log :> es) => Repo -> Branch -> Eff es [ChiefStart.Launched]
+launchedOn repo branch = do
+    fleets <- Monad.filterM isFleet =<< Log.roots
+    logs <- rights <$> traverse wholeLog fleets
+    traverse withOwn (concatMap onBranch logs)
+  where
+    isFleet run = maybe False ((== Leads Fleet) . (.flow)) <$> startedAs run
+    onBranch events =
+        [ launch
+        | launch <- launches (map (.event) (fst (Fold.unvoided (toList events))))
+        , Artifact.sameRepo repo launch.repo
+        , launch.branch == branch
+        ]
+    withOwn launch = do
+        firsts <- traverse Log.firstEvent =<< Log.ofSession launch.session
+        pure
+            (ChiefStart.Launched launch (Caller.ownRun launch.session (catMaybes firsts)))
+
+newRefused :: Branch -> AbsPath -> ChiefStart.NewRefusal -> Failure
+newRefused branch path = \case
+    ChiefStart.BranchTaken -> onBranch "it exists, here or on origin: name a new one"
+    ChiefStart.BranchHeld holder ->
+        onBranch
+            ("it exists, in the worktree " <> pathText holder <> ": name a new one")
+    ChiefStart.PathTaken -> atPath "something is there already: name another branch"
+    ChiefStart.RunStartedThere run ->
+        atPath ("run " <> runIdText run <> " started there: name another branch")
+    ChiefStart.MaybeStartedThere session ->
+        atPath
+            ( "a run of session "
+                <> sessionText session
+                <> ", launched there, does not read: upgrade state, or name another branch"
+            )
+  where
+    onBranch = startRefused ("--branch " <> Artifact.branchText branch)
+    atPath = startRefused ("worktree " <> pathText path)
+
+promptTooLong :: ChiefStart.PromptTooLong -> Failure
+promptTooLong (ChiefStart.PromptTooLong size) =
+    startRefused
+        "--goal"
+        ( "the prompt would be "
+            <> tshow size
+            <> " bytes, over "
+            <> tshow ChiefStart.maxPromptBytes
+            <> ": shorten it and put the rest in the brief"
+        )
+
+startRefused :: Text -> Text -> Failure
+startRefused what why = Failure BadInput what why (pure "chief start new --help")
+
+-- | What git gave, or the refusal that it failed at this.
+orGitFailed :: (Error Failure :> es) => Text -> Either Text a -> Eff es a
+orGitFailed what = orRefuse . Bifunctor.first failed
+  where
+    failed why =
+        Failure
+            Outage
+            what
+            why
+            (pure "fix what git says, then run the same command again")
 
 {- | The run this session leads as chief ('Caller.chiefRun'), read without the
 lock. Each run's first event tells its flow, so only a fleet run's log is

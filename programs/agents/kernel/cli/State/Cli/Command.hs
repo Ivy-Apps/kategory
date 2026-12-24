@@ -166,6 +166,13 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefStart (
+    NewAgent (NewAgent),
+    leadOf,
+    parseTitle,
+    roleName,
+    titleRule,
+ )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
     Args (..),
@@ -493,9 +500,9 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only, or an
-agent it launched, logged to that run.
+agent it launched, logged to that run, or an agent's session to start.
 -}
-data ChiefStep = CheckChief | LogLaunch AgentLaunch
+data ChiefStep = CheckChief | LogLaunch AgentLaunch | StartNew NewAgent
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1828,12 +1835,81 @@ commandInfo steps scope argv =
         sub
             "chief"
             "What the fleet run this session leads as chief is, and what it launched"
-            (Optparse.hsubparser (chiefCheck <> chiefLaunched))
+            (Optparse.hsubparser (chiefCheck <> chiefStart <> chiefLaunched))
     chiefCheck =
         sub
             "check"
             "Whether this session is chief, read only: exit 0 prints its run's id alone; any other exit says why it is not"
             (pure (Right (Chief CheckChief)))
+    chiefStart =
+        sub
+            "start"
+            "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
+            (Optparse.hsubparser chiefStartNew)
+    chiefStartNew =
+        sub
+            "new"
+            "A new agent, on a new branch in a worktree of its own"
+            ( ( \dir base branch role title brief goal fuel ->
+                    first
+                        (\failure -> failure {fixes = pure "chief start new --help"})
+                        ( Chief . StartNew
+                            <$> ( NewAgent
+                                    <$> parsedOr
+                                        ("--repo " <> dir)
+                                        "it is the absolute path of a directory in the repository"
+                                        (absPath (Text.unpack dir))
+                                    <*> pure base
+                                    <*> pure branch
+                                    <*> leadAt role fuel
+                                    <*> parsedOr ("--title " <> title) titleRule (parseTitle title)
+                                    <*> parsedOr
+                                        ("--brief " <> brief)
+                                        "a brief is an artifact, <run>:<seq>, as state artifact printed it"
+                                        (parseEventRef brief)
+                                    <*> parsedOr
+                                        "--goal"
+                                        "the goal is the user's words: one character at least that is no space"
+                                        (parseVerbatim goal)
+                                )
+                        )
+              )
+                <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+                <*> textOption "base" "<branch>" "origin's branch its own is cut from"
+                <*> textOption "branch" "<b>" "its new branch"
+                <*> textOption "role" (choices roleName) "the lead it runs as"
+                <*> textOption "title" "<t>" "its session's title, one line"
+                <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
+                <*> textOption "goal" "<goal>" "the user's words, word for word"
+                <*> optional
+                    ( textOption
+                        "fuel"
+                        (choices fuelName)
+                        "its run's Fuel: without it the agent asks the user"
+                    )
+            )
+    leadAt roleRaw fuelRaw = do
+        role <-
+            parsedOr
+                ("--role " <> roleRaw)
+                ("a role is one of " <> choices roleName)
+                (parseByName roleName roleRaw)
+        fuel <-
+            traverse
+                ( \raw ->
+                    parsedOr
+                        ("--fuel " <> raw)
+                        ("Fuel is one of " <> choices fuelName)
+                        (parseFuel raw)
+                )
+                fuelRaw
+        first
+            ( \fixed ->
+                usage
+                    ("--fuel with --role " <> roleRaw)
+                    ("its Fuel is always " <> fuelName fixed <> ": leave --fuel out")
+            )
+            (leadOf role fuel)
     chiefLaunched =
         sub
             "launched"
