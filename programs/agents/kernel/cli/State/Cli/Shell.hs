@@ -4465,9 +4465,10 @@ changeSince repo members mains commits
             git (Git.mergeTree (Git.Reapply commits.approved commits.head main'))
         headTree <- git (Git.treeOf commits.head)
         for (ChiefMerge.changedFrom merged headTree) $ \tree ->
-            Change
-                <$> git (Git.treeDiff Git.Patch tree commits.head)
-                <*> git (Git.treeDiff Git.Stat tree commits.head)
+            let diff shape =
+                    ChiefMerge.underConflicts merged
+                        <$> git (Git.treeDiff shape tree commits.head)
+             in Change <$> diff Git.Patch <*> diff Git.Stat
     git call = call >>= orStop
 
 {- | The change in a file of chief's notes dir, and the call that merges once it

@@ -43,7 +43,6 @@ module State.Protocol.Pull (
 import Control.Applicative (asum, (<|>))
 import Control.Monad (guard, mfilter)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
-import Data.Function (on)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -53,16 +52,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
+import State.Login (Login (..))
 import State.Step.Artifact (Branch, Sha)
 
 -- * The facts
-
--- | A GitHub account's login. GitHub ignores its case, so equality does too.
-newtype Login = Login Text
-    deriving stock (Show)
-
-instance Eq Login where
-    (==) = (==) `on` \(Login raw) -> Text.toCaseFold raw
 
 data RepoFacts = RepoFacts
     { viewer :: Login
@@ -87,7 +80,7 @@ data PullFacts = PullFacts {head :: Sha, stage :: Stage}
 data Stage
     = MergedAt UTCTime
     | ClosedUnmerged
-    | -- | Its base is not the default branch.
+    | -- | Its base is not the default branch, merged or not.
       BasedOn Branch
     | InDraft
     | UpForMerge OpenFacts
@@ -100,7 +93,11 @@ data OpenFacts = OpenFacts
     -- ^ The newest of each account with write access.
     , said :: [Said]
     , saidSince :: Maybe UTCTime
-    -- ^ GitHub left out words up to this time. Nothing: it gave them all.
+    -- ^ GitHub left out comments last touched up to this time. Nothing: it gave them all.
+    , cutReviews :: [Maybe Login]
+    {- ^ Who wrote each review it did not give whole, so whose words may be new
+    unseen. Nothing: it does not say whose.
+    -}
     , pushes :: [(Login, UTCTime)]
     -- ^ Who pushed the head, and when a check suite first saw it.
     , baseChanged :: Maybe UTCTime
@@ -217,8 +214,10 @@ parseApprover text = case Text.words <$> text of
 -- | The approver, unless it is this account, the agents'.
 independentOf :: Login -> Approver -> Approver
 independentOf viewer = \case
-    Approver login | login == viewer -> NoApprover IsTheAgent
-    approver -> approver
+    NoApprover why -> NoApprover why
+    Approver login
+        | login == viewer -> NoApprover IsTheAgent
+        | otherwise -> Approver login
 
 -- * The state
 
@@ -314,13 +313,18 @@ unansweredChanges viewer approver open = do
 
 {- | When the approver last wrote, while those words wait for an answer. An
 approval settles the words before it, and needs every word after it to be
-known: else, up to when some are not.
+known: else, up to when some are not. A review GitHub cut has no time of its
+own, so then it is the approver's last known.
 -}
 unansweredWords :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
 unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approver open of
     Nothing -> waiting
-    Just approved -> mfilter (>= approved) waiting <|> mfilter (>= approved) open.saidSince
+    Just approved ->
+        mfilter (>= approved) waiting
+            <|> mfilter (>= approved) open.saidSince
+            <|> maximum (approved :| foldMap pure newest) <$ guard someCut
   where
+    someCut = any (maybe True ((== approver) . Just)) open.cutReviews
     waiting = mfilter (unanswered viewer open) newest
     newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))
 

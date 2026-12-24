@@ -311,7 +311,7 @@ forge sha observed = do
     strangers =
         map
             Login
-            ["github-actions", "octocat", "github-actions[bot] ", "GitHub-Actions[bot]"]
+            ["github-actions", "octocat", "github-actions[bot] "]
 
 {- | A plan whose comments end with their findings' markers, as rendered.
 Comments draw their findings from a small pool, so a finding often sits on

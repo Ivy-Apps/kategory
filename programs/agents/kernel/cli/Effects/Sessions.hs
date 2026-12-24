@@ -2,8 +2,9 @@
 @CHIEF_SESSIONS@ tells: the kernel knows no harness, and the program does.
 
 The contract: @<program> alive <session id>@ exits 0 with one JSON line per
-live process of the session, its state at @.activity.kind@; exits 1 when it
-proved that none runs; anything else is "cannot tell".
+live process of the session, its state at @.activity.kind@, and a line on
+stderr when it could not read some process, which may be the session's too;
+exits 1 when it proved that none runs; anything else is "cannot tell".
 -}
 module Effects.Sessions (
     Sessions (..),
@@ -68,20 +69,26 @@ runSessionsIO = interpret $ \_ (StateOf (SessionId session)) ->
 
 told :: (ExitCode, String, String) -> SessionState
 told = \case
-    (ExitSuccess, out, _) ->
+    (ExitSuccess, out, doubt) ->
         either
             (CannotTell . Text.pack)
-            ofKinds
+            (ofKinds (firstLine doubt))
             (traverse kindOf (Text.lines (Text.pack out)))
     (ExitFailure 1, _, _) -> Dead
     (ExitFailure code, _, err) ->
         CannotTell ("exit " <> tshow code <> ": " <> firstLine err)
 
--- | A session resumed twice has two processes: it is idle only when both are.
-ofKinds :: [Text] -> SessionState
-ofKinds = \case
+{- | A session resumed twice has two processes: it is idle only when both are,
+and no doubt is left of another.
+-}
+ofKinds :: Text -> [Text] -> SessionState
+ofKinds doubt = \case
     [] -> CannotTell "the session program named no process"
-    kinds -> maybe Idle AtWork (find (/= "idle") kinds)
+    kinds -> case find (/= "idle") kinds of
+        Just kind -> AtWork kind
+        Nothing
+            | Text.null doubt -> Idle
+            | otherwise -> CannotTell doubt
 
 kindOf :: Text -> Either String Text
 kindOf line = eitherDecodeStrictText line >>= parseEither kind

@@ -31,6 +31,11 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
     for_
         [ ("at work when any process is", process "idle" <> process "busy", AtWork "busy")
         ,
+            ( "at work when a process is, whatever it could not read"
+            , process "busy" <> "echo why >&2\n"
+            , AtWork "busy"
+            )
+        ,
             ( "not known when no process is named"
             , "exit 0\n"
             , CannotTell "the session program named no process"
@@ -56,6 +61,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
                 , ("at a dialog", AtWork "waiting")
                 , ("dead", Dead)
                 , ("cannot tell", CannotTell "exit 2: why")
+                , ("idle, and in a process it cannot read", CannotTell "why")
                 ]
 
     it "asks for the session by its id" $ \dir -> do
@@ -84,18 +90,21 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             $ sessionState (SessionId "s1")
     process kind = "echo '{\"pid\":7,\"activity\":{\"kind\":\"" <> kind <> "\"}}'\n"
 
-data Answer = Answer {exit :: Int, out :: [String]}
+data Answer = Answer {exit :: Int, out :: [String], doubt :: Bool}
 
 instance FromJSON Answer where
-    parseJSON = withObject "answer" $ \o -> Answer <$> o .: "exit" <*> o .: "out"
+    parseJSON = withObject "answer" $ \o ->
+        Answer <$> o .: "exit" <*> o .: "out" <*> o .: "doubt"
 
--- | The body of a program that gives this answer, a reason on stderr.
+-- | The body of a program that gives this answer, the reason for a doubt on stderr.
 answering :: Answer -> String
 answering answer =
     unlines $
         ["cat <<'END'"]
             <> answer.out
-            <> ["END", "echo why >&2", "exit " <> show answer.exit]
+            <> ["END"]
+            <> ["echo why >&2" | answer.doubt]
+            <> ["exit " <> show answer.exit]
 
 stub :: FilePath -> String -> IO FilePath
 stub dir body = do

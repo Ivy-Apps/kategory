@@ -23,6 +23,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
+import Data.Time (UTCTime)
 import State.FlowName (LedFlow (TenX))
 import State.Protocol.Lineage (
     HeldPr (..),
@@ -55,9 +56,9 @@ import State.Step.Artifact (
  )
 
 {- | What no later read can change, so a process asks for it once: the PRs seen
-merged, and the account that asks.
+merged, with when and at which head, and the account that asks.
 -}
-data Kept = Kept {viewer :: Maybe Login, merged :: Map PrKey (Sha, PullState)}
+data Kept = Kept {viewer :: Maybe Login, merged :: Map PrKey (UTCTime, Sha)}
 
 nothingKept :: Kept
 nothingKept = Kept Nothing Map.empty
@@ -126,7 +127,7 @@ replied named known prs replies =
                 <> foldMap pure known.viewer
             )
     states =
-        Map.map (fmap Settled) known.merged
+        Map.map (\(at, head') -> (head', Settled (Merged at))) known.merged
             <> Map.fromList
                 [ ((repoKey repo, number), (pull.head, gates named facts pull))
                 | (repo, PullsRead facts pulls) <- replies
@@ -145,9 +146,9 @@ kept answer =
     Kept
         answer.account
         ( Map.fromList
-            [ (key, (head', state))
+            [ (key, (at, head'))
             | pull <- answer.pulls
-            , Found head' state@(Merged _) <- [pull.found]
+            , Found head' (Merged at) <- [pull.found]
             , Just key <- [prKey pull.url]
             ]
         )

@@ -38,6 +38,7 @@ import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Traversable (mapAccumL)
 import Numeric.Natural (Natural)
+import State.Login (Login (..))
 import State.Review.Finding (
     Marker (..),
     PartComments (..),
@@ -74,10 +75,6 @@ parsePrNumber = fmap PrNumber . parsePositive
 
 prNumberText :: PrNumber -> Text
 prNumberText (PrNumber number) = tshow number
-
--- | A GitHub account's login, as the REST API spells it.
-newtype Login = Login Text
-    deriving stock (Eq, Show)
 
 {- | The account a workflow's @GITHUB_TOKEN@ posts as. The REST API names it
 with the @[bot]@ suffix; GraphQL drops it.

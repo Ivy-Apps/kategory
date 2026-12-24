@@ -25,7 +25,7 @@ import Effects.Git (
     treeOf,
  )
 import Effects.TempRepo (commitIn, gitIn, headIn)
-import Hedgehog (Gen, evalIO, forAll, (===))
+import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.MergedTree (Merged (..), TreeId)
@@ -38,7 +38,9 @@ import Test.Hspec (
     SpecWith,
     around,
     describe,
+    expectationFailure,
     it,
+    shouldBe,
     shouldContain,
     shouldReturn,
     shouldSatisfy,
@@ -55,7 +57,10 @@ spec = describe "Effects.Git trees" $ do
             "never calls a head that only took main in changed, however often and by whatever way"
         $ hedgehog
         $ do
-            steps <- forAll (Gen.list (Range.linear 1 5) genStep)
+            -- Constant: so few cases never grow the size a linear range waits for.
+            steps <- forAll (Gen.list (Range.constant 1 5) genStep)
+            let ways = map fst steps
+            cover 20 "takes main in both ways" (Rebase `elem` ways && Merge `elem` ways)
             verdict <- evalIO . withPr $ \pr -> do
                 for_ steps (uncurry (taking pr))
                 verdictOf pr
@@ -93,8 +98,22 @@ different = describe "a head that changed" $ do
     it "is conflicted, never clean, when main was taken in over a conflict" $ \pr -> do
         clashing pr
         (merged, _) <- treesOf pr
-        merged `shouldSatisfy` \case Right (Conflicted _) -> True; _ -> False
+        merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
         changeOf pr Patch >>= (`shouldContain` "-<<<<<<<")
+
+    it "names a conflict that leaves no marker, beside one that does" $ \pr -> do
+        _ <- gitIn pr.dir ["rm", "--quiet", "main.txt"]
+        approved <- commitIn pr.dir [] "delete"
+        mainMoves pr "edited"
+        clashing Pr {dir = pr.dir, approved}
+
+        (merged, _) <- treesOf Pr {dir = pr.dir, approved}
+
+        case merged of
+            Right (Conflicted _ report) -> do
+                take 2 (Text.lines report) `shouldBe` ["main.txt", "pr.txt"]
+                report `shouldSatisfy` Text.isInfixOf "CONFLICT (modify/delete): main.txt"
+            other -> expectationFailure (show other)
 
     it "shows a byte that is no UTF-8 rather than failing" $ \pr -> do
         _ <- gitIn pr.dir ["config", "core.autocrlf", "false"]
@@ -102,6 +121,21 @@ different = describe "a head that changed" $ do
         _ <- gitIn pr.dir ["latin"]
         _ <- commitIn pr.dir [] "latin"
         changeOf pr Patch >>= (`shouldContain` "+x\65533")
+
+    it
+        "is an error when main and the head share two merge bases, as one alone would hide lost work"
+        $ \pr -> do
+            _ <- gitIn pr.dir ["switch", "--quiet", "--create", "side", "main"]
+            _ <- commitIn pr.dir [("side.txt", "side\n")] "side"
+            mainMoves pr "m1"
+            _ <- gitIn pr.dir ["branch", "before", "main"]
+            _ <- gitIn pr.dir ["switch", "--quiet", "main"]
+            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "side"]
+            _ <- gitIn pr.dir ["switch", "--quiet", "pr"]
+            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "side"]
+            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "--strategy=ours", "before"]
+            (merged, _) <- treesOf pr
+            merged `shouldSatisfy` isLeft
 
     it "is an error at a commit the repo lacks, not a conflict" $ \pr -> do
         let gone = Sha (Text.replicate 40 "f")
@@ -112,22 +146,37 @@ different = describe "a head that changed" $ do
 
 hiding :: SpecWith Pr
 hiding = describe "an attempt to hide an edit" $ do
-    it "fails by .gitattributes, an external diff and a text conversion" $ \pr -> do
-        _ <- gitIn pr.dir ["config", "diff.external", "true"]
-        _ <- gitIn pr.dir ["config", "diff.quiet.textconv", "true"]
+    it "fails by a .gitattributes that calls the file binary" $ \pr -> do
         _ <-
             commitIn
                 pr.dir
-                [(".gitattributes", "*.txt -diff diff=quiet\n"), ("pr.txt", "evil\n")]
+                [(".gitattributes", "*.txt -diff\n"), ("pr.txt", "evil\n")]
                 "hide"
         changeOf pr Patch >>= (`shouldContain` "+evil")
+
+    for_
+        [ ("an external diff", "diff.external", "true")
+        , ("a text conversion", "diff.default.textconv", "true")
+        , ("a diff driver that calls every file binary", "diff.default.binary", "true")
+        , ("a size from which a file is not diffed", "core.bigFileThreshold", "1")
+        ]
+        $ \(name, key, value) -> it ("fails by a setting of the clone: " <> name) $ \pr -> do
+            _ <- gitIn pr.dir ["config", key, value]
+            _ <- commitIn pr.dir [("pr.txt", "evil\n")] "evil"
+            changeOf pr Patch >>= (`shouldContain` "+evil")
+
+    it "fails by a setting of the clone that replaces git's own merge driver" $ \pr -> do
+        _ <- gitIn pr.dir ["config", "merge.text.driver", "true"]
+        clashing pr
+        (merged, _) <- treesOf pr
+        merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
 
     it "fails by a merge attribute or a default driver that settles the conflict" $ \pr -> do
         _ <- gitIn pr.dir ["config", "merge.default", "union"]
         _ <- commitIn pr.dir [(".gitattributes", "* merge=union\n")] "union"
         clashing pr
         (merged, _) <- treesOf pr
-        merged `shouldSatisfy` \case Right (Conflicted _) -> True; _ -> False
+        merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
 
     it "fails by a replace ref that puts the approved commit in the head's place" $ \pr -> do
         evil <- commitIn pr.dir [("pr.txt", "evil\n")] "evil"
@@ -156,7 +205,7 @@ hiding = describe "an attempt to hide an edit" $ do
 data Pr = Pr {dir :: FilePath, approved :: Sha}
 
 data Way = Rebase | Merge
-    deriving stock (Show)
+    deriving stock (Eq, Show)
 
 data Verdict = Identical | Changed
     deriving stock (Eq, Show)
@@ -200,8 +249,8 @@ clashing pr = do
     _ <- gitIn pr.dir ["switch", "--quiet", "main"]
     _ <- commitIn pr.dir [("pr.txt", "clash\n")] "clash"
     _ <- gitIn pr.dir ["switch", "--quiet", "pr"]
-    void
-        (gitIn pr.dir ["merge", "--quiet", "--no-edit", "--strategy-option=ours", "main"])
+    _ <- gitIn pr.dir ["merge", "--quiet", "--no-commit", "--strategy=ours", "main"]
+    void (commitIn pr.dir [] "merge")
 
 treesOf :: Pr -> IO (Either Text Merged, Either Text TreeId)
 treesOf pr = do
@@ -227,7 +276,7 @@ changeOf pr shape = do
     let from =
             either
                 (error . Text.unpack)
-                (\case Clean tree -> tree; Conflicted tree -> tree)
+                (\case Clean tree -> tree; Conflicted tree _ -> tree)
                 merged
     either (error . Text.unpack) Text.unpack <$> inPr pr (treeDiff shape from head')
 

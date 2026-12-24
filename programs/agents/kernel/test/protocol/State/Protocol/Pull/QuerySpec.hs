@@ -17,6 +17,7 @@ import Data.Time (UTCTime)
 import Hedgehog (Gen, assert, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.GraphQl (GraphQl (..), Variable (..))
 import State.Protocol.Pull
 import State.Protocol.Pull.Query
@@ -27,9 +28,11 @@ import State.Protocol.PullGen (
     at,
     headSha,
     mainSha,
+    someone,
  )
 import State.Protocol.PullGen qualified as PullGen
-import State.Step.Artifact (Branch (..), Repo (..), Sha (..))
+import State.Protocol.PullReply
+import State.Step.Artifact (Branch (..), Repo (..), shaText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -75,11 +78,12 @@ spec = describe "State.Protocol.Pull.Query" $ do
                                     (Just approver)
                                     (at 100)
                                     Nothing
-                                    ["Nice.", "Rename this?", "1 more inline comments, not read"]
+                                    ["Nice.", "Rename this?"]
                                 , Said (Just agent) (at 110) Nothing ["Done."]
                                 , Said Nothing (at 40) (Just (at 45)) ["Hello"]
                                 ]
                             , saidSince = Nothing
+                            , cutReviews = []
                             , pushes = [(agent, at 50)]
                             , baseChanged = Just (at 30)
                             }
@@ -94,56 +98,129 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 (stageOf . with . (("mergeable" .= t "UNKNOWN") :))
                 [["state" .= t "CLOSED"], ["isDraft" .= True], ["baseRefName" .= t "epic/x"]]
                 `shouldBe` [Right ClosedUnmerged, Right InDraft, Right (BasedOn (Branch "epic/x"))]
+        it "reads a PR on another base as that, merged, closed or a draft" $
+            map
+                (stageOf . with . (["baseRefName" .= t "epic/x", "mergedAt" .= at 300] <>))
+                [["state" .= t "MERGED"], ["state" .= t "CLOSED"], ["isDraft" .= True]]
+                `shouldBe` replicate 3 (Right (BasedOn (Branch "epic/x")))
+        it "reads a dismissed review as no opinion" $
+            fmap
+                opinionsOf
+                ( stageOf
+                    ( with
+                        ["latestOpinionatedReviews" .= page [opinionNode "DISMISSED" PullGen.approval]]
+                    )
+                )
+                `shouldBe` Right (Just [])
+        it "reads a check of an app that has no workflows" $ do
+            let scan = Reported "scan" (CheckRun (Just 9) Nothing Nothing) (Just (at 60)) Failed
+            fmap
+                checksOf
+                ( stageOf
+                    (with ["statusCheckRollup" .= rollup [runNode "COMPLETED" (Just "FAILURE") scan]])
+                )
+                `shouldBe` Right (Just [scan])
         it "refuses an open PR whose mergeability GitHub has not computed" $
             stageOf (with ["mergeable" .= t "UNKNOWN"]) `shouldSatisfy` isLeft
         it "reads a commit nothing ran on as one with no checks" $
             fmap checksOf (stageOf (with ["statusCheckRollup" .= Null]))
                 `shouldBe` Right (Just [])
         it "refuses a further page of reviews, of checks or of rules" $ do
-            stageOf (with ["latestOpinionatedReviews" .= cut "hasNextPage" [approval]])
+            stageOf
+                ( with
+                    [ "latestOpinionatedReviews"
+                        .= cut "hasNextPage" [opinionNode "APPROVED" PullGen.approval]
+                    ]
+                )
                 `shouldSatisfy` isLeft
             stageOf
                 (with ["statusCheckRollup" .= object ["contexts" .= cut "hasNextPage" [ciNode]]])
                 `shouldSatisfy` isLeft
-            parsePulls
-                (7 :| [])
-                (reply (repository (cut "hasNextPage" []) [("p7", openPull)]))
+            parsed (7 :| []) [] (repository (cut "hasNextPage" []) [("p7", openPull)])
                 `shouldSatisfy` isLeft
-        it "says from when it knows the words when older ones were left out" $
+        it "says up to when the comments left out were touched" $
             fmap
                 sinceOf
-                (stageOf (with ["comments" .= cut "hasPreviousPage" [comment 90, comment 80]]))
-                `shouldBe` Right (Just (at 80))
-        it "does not know an approver's words when their review was left out" $
+                ( stageOf
+                    ( with
+                        [ "comments"
+                            .= cut
+                                "hasPreviousPage"
+                                [commentNode (ghostSaid 90 95), commentNode (ghostSaid 80 85)]
+                        ]
+                    )
+                )
+                `shouldBe` Right (Just (at 85))
+        it "names the author of each review left out, as far as GitHub names them" $ do
+            let cutTo total authors =
+                    cutOf <$> stageOf (with (reviewsCut total authors [approvalWords]))
+            cutTo 1 [approver] `shouldBe` Right (Just [])
+            cutTo 3 [someone, Login "eve", approver]
+                `shouldBe` Right (Just [Just someone, Just (Login "eve")])
+            cutTo 3 [someone] `shouldBe` Right (Just [Just someone, Nothing])
+        it "names the author of a review with more inline comments than a page" $
             fmap
-                sinceOf
-                (stageOf (with ["reviews" .= cut "hasPreviousPage" [review "bob" 90 "Hm." 0 []]]))
-                `shouldBe` Right (Just (at 100))
+                cutOf
+                ( stageOf
+                    ( with
+                        ( reviews
+                            [reviewNode (Just approver) (at 100) "" (cut "hasNextPage") [(Nothing, "Hm.")]]
+                        )
+                    )
+                )
+                `shouldBe` Right (Just [Just approver])
+        it "blocks an approved PR when a review of the approver was left out" $ do
+            let withOlder who =
+                    stateOf
+                        (with (reviewsCut 3 [who, approver, agent] [approvalWords, agentReply]))
+            withOlder approver `shouldBe` Right (Commented (at 100))
+            withOlder someone `shouldBe` Right ChecksRunning
+        it "blocks a PR whose approver edited an inline comment after the approval" $ do
+            let editedAt seconds =
+                    with
+                        ( reviews
+                            [ reviewNode
+                                (Just approver)
+                                (at 100)
+                                ""
+                                page
+                                [(Just (at seconds), "Do not merge.")]
+                            , agentReply
+                            ]
+                        )
+            stateOf (editedAt 120) `shouldBe` Right (Commented (at 120))
+            stateOf (editedAt 105) `shouldBe` Right ChecksRunning
+        it "blocks an approved PR when a left out comment may be edited since" $ do
+            let oldest = commentNode (ghostSaid 10 120)
+            stateOf (with ["comments" .= cut "hasPreviousPage" [oldest]])
+                `shouldBe` Right (Commented (at 120))
         it "takes a bare approval as no words" $
             fmap
                 saidOf
                 ( stageOf
-                    (with ["reviews" .= page [review "ana" 100 "" 0 []], "comments" .= page []])
+                    ( with
+                        ( reviews [reviewNode (Just approver) (at 100) "" page []]
+                            <> ["comments" .= page []]
+                        )
+                    )
                 )
                 `shouldBe` Right (Just [])
         it "maps every value GitHub documents for a check, and refuses another" $ do
-            let run state conclusion =
-                    checksOutcome
-                        (object (["status" .= t state, "conclusion" .= conclusion] <> ciFields))
-            map (run "COMPLETED" . String) ["SUCCESS", "NEUTRAL", "SKIPPED"]
+            let run state conclusion = checksOutcome (runNode state conclusion (ciRun Passed))
+            map (run "COMPLETED" . Just) ["SUCCESS", "NEUTRAL", "SKIPPED"]
                 `shouldBe` replicate 3 (Just [Passed])
-            map (run "COMPLETED" . String) ["CANCELLED", "STALE"]
+            map (run "COMPLETED" . Just) ["CANCELLED", "STALE"]
                 `shouldBe` replicate 2 (Just [Cancelled])
             map
-                (run "COMPLETED" . String)
+                (run "COMPLETED" . Just)
                 ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED"]
                 `shouldBe` replicate 4 (Just [Failed])
-            map (`run` Null) ["REQUESTED", "QUEUED", "IN_PROGRESS", "WAITING", "PENDING"]
+            map (`run` Nothing) ["REQUESTED", "QUEUED", "IN_PROGRESS", "WAITING", "PENDING"]
                 `shouldBe` replicate 5 (Just [Unfinished])
-            [run "COMPLETED" (String "NEW"), run "NEW" Null, run "COMPLETED" Null]
+            [run "COMPLETED" (Just "NEW"), run "NEW" Nothing, run "COMPLETED" Nothing]
                 `shouldBe` [Nothing, Nothing, Nothing]
             map
-                (checksOutcome . status)
+                (checksOutcome . (`statusNode` deploy))
                 ["SUCCESS", "EXPECTED", "PENDING", "FAILURE", "ERROR", "NEW"]
                 `shouldBe` [ Just [Passed]
                            , Just [Unfinished]
@@ -157,20 +234,18 @@ spec = describe "State.Protocol.Pull.Query" $ do
         it "NOT_FOUND on a PR leaves that one out" $
             fmap
                 pullsOf
-                ( parsePulls
+                ( parsed
                     (7 :| [9])
-                    ( failing
-                        [notFound ["repository", "p9"]]
-                        (repository someRules [("p7", openPull), ("p9", Null)])
-                    )
+                    [notFound ["repository", "p9"]]
+                    (repository someRules [("p7", openPull), ("p9", Null)])
                 )
                 `shouldBe` Right [(7, True), (9, False)]
         it "NOT_FOUND on the repository is no repository" $
-            parsePulls (7 :| []) (failing [notFound ["repository"]] Null)
+            parsed (7 :| []) [notFound ["repository"]] Null
                 `shouldBe` Right RepoNotFound
         it "is needed for a null: one without is refused" $ do
-            parsePulls (7 :| []) (reply Null) `shouldSatisfy` isLeft
-            parsePulls (7 :| []) (reply (repository someRules [("p7", Null)]))
+            parsed (7 :| []) [] Null `shouldSatisfy` isLeft
+            parsed (7 :| []) [] (repository someRules [("p7", Null)])
                 `shouldSatisfy` isLeft
         it "of any other kind or place never gives a value" . hedgehog $ do
             bad <- forAll genOtherError
@@ -178,7 +253,7 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 forAll (Gen.list (Range.linear 0 2) (pure (notFound ["repository", "p9"])))
             errors <- forAll (Gen.shuffle (bad : known))
             let whole = repository someRules [("p7", openPull), ("p9", Null)]
-            assert (isLeft (parsePulls (7 :| [9]) (failing errors whole)))
+            assert (isLeft (parsed (7 :| [9]) errors whole))
 
 genOtherError :: Gen Value
 genOtherError =
@@ -201,7 +276,7 @@ genOtherError =
 
 readOne :: Value -> Either String (RepoFacts, [(Bool, Stage)])
 readOne node =
-    parsePulls (7 :| []) (reply (repository someRules [("p7", node)])) >>= \case
+    parsed (7 :| []) [] (repository someRules [("p7", node)]) >>= \case
         RepoNotFound -> Left "no repository"
         PullsRead facts pulls -> Right (facts, [(pr.head == headSha, pr.stage) | (_, Just pr) <- pulls])
 
@@ -216,9 +291,28 @@ pullsOf = \case
     RepoNotFound -> []
     PullsRead _ pulls -> [(toInteger number, isJust found) | (number, found) <- pulls]
 
+-- | Where the PR stands with nobody at work on it.
+stateOf :: Value -> Either String PullState
+stateOf node = do
+    (facts, _) <- readOne node
+    stage <- stageOf node
+    pure $ case gates (Approver approver) facts (PullGen.pull stage) of
+        Settled state -> state
+        NeedsOwner green -> settle green NobodyAtWork
+
 sinceOf :: Stage -> Maybe UTCTime
 sinceOf = \case
     UpForMerge facts -> facts.saidSince
+    _ -> Nothing
+
+cutOf :: Stage -> Maybe [Maybe Login]
+cutOf = \case
+    UpForMerge facts -> Just facts.cutReviews
+    _ -> Nothing
+
+opinionsOf :: Stage -> Maybe [Opinion]
+opinionsOf = \case
+    UpForMerge facts -> Just facts.opinions
     _ -> Nothing
 
 saidOf :: Stage -> Maybe [Said]
@@ -234,24 +328,19 @@ checksOf = \case
 checksOutcome :: Value -> Maybe [Outcome]
 checksOutcome node =
     either (const Nothing) (fmap (map (.outcome)) . checksOf) $
-        stageOf (with ["statusCheckRollup" .= object ["contexts" .= page [node]]])
+        stageOf (with ["statusCheckRollup" .= rollup [node]])
 
 ciRun :: Outcome -> Reported
 ciRun = PullGen.check "ci-ok"
 
 -- * The reply GitHub gives
 
-reply :: Value -> Value
-reply repo = object ["data" .= answer repo]
-
-failing :: [Value] -> Value -> Value
-failing errors repo = object ["data" .= answer repo, "errors" .= errors]
-
-answer :: Value -> Value
-answer repo = object ["viewer" .= login "acme-agent", "repository" .= repo]
-
-notFound :: [Text] -> Value
-notFound = failure "NOT_FOUND"
+-- | What the query for these PRs reads of this repository, with these errors.
+parsed :: NonEmpty Natural -> [Value] -> Value -> Either String PullsReply
+parsed numbers errors =
+    parsePulls numbers . reply query.request.document agent errors
+  where
+    query = NonEmpty.head (pullsQueries (Repo "acme" "api") numbers)
 
 failure :: Text -> [Text] -> Value
 failure kind path = object ["type" .= kind, "path" .= path, "message" .= t "Could not resolve"]
@@ -259,33 +348,16 @@ failure kind path = object ["type" .= kind, "path" .= path, "message" .= t "Coul
 repository :: Value -> [(Text, Value)] -> Value
 repository rules pulls =
     object
-        ( ("defaultBranchRef" .= main)
+        ( ( "defaultBranchRef"
+                .= mainRef (Branch "main") (Just ["legacy"]) rules mainSha (rollup [ciNode])
+          )
             : [Key.fromText name .= node | (name, node) <- pulls]
         )
-  where
-    main =
-        object
-            [ "name" .= t "main"
-            , "refUpdateRule" .= object ["requiredStatusCheckContexts" .= [t "legacy"]]
-            , "rules" .= rules
-            , "target"
-                .= object
-                    [ "oid" .= shaOf mainSha
-                    , "statusCheckRollup" .= object ["contexts" .= page [ciNode]]
-                    ]
-            ]
 
 someRules :: Value
 someRules =
     page
-        [ object
-            [ "type" .= t "REQUIRED_STATUS_CHECKS"
-            , "parameters"
-                .= object
-                    [ "requiredStatusChecks"
-                        .= [object ["context" .= t "ci-ok", "integrationId" .= Number 15368]]
-                    ]
-            ]
+        [ requiredRule [PullGen.ciOk]
         , object ["type" .= t "DELETION", "parameters" .= Null]
         ]
 
@@ -300,113 +372,31 @@ with changed = object (fields <> changed)
         [ "state" .= t "OPEN"
         , "isDraft" .= False
         , "baseRefName" .= t "main"
-        , "headRefOid" .= shaOf headSha
+        , "headRefOid" .= shaText headSha
         , "mergeable" .= t "MERGEABLE"
         , "mergedAt" .= Null
-        , "statusCheckRollup" .= object ["contexts" .= page [ciNode, status "PENDING"]]
-        , "latestOpinionatedReviews" .= page [approval]
-        , "reviews" .= page [approvalWords, agentReply]
-        , "comments" .= page [comment 40]
-        , "timelineItems" .= object ["nodes" .= [object ["createdAt" .= at 30]]]
-        , "commits"
-            .= object
-                [ "nodes"
-                    .= [ object
-                            ["commit" .= object ["checkSuites" .= object ["nodes" .= [suite, unpushed]]]]
-                       ]
-                ]
+        , "statusCheckRollup" .= rollup [ciNode, statusNode "PENDING" deploy]
+        , "latestOpinionatedReviews" .= page [opinionNode "APPROVED" PullGen.approval]
+        , "comments" .= page [commentNode (ghostSaid 40 45)]
+        , basesChanged [at 30]
+        , suites [(Just agent, at 50), (Nothing, at 51)]
         ]
-    suite =
-        object ["createdAt" .= at 50, "push" .= object ["pusher" .= login "acme-agent"]]
-    unpushed = object ["createdAt" .= at 51, "push" .= Null]
-
-approval :: Value
-approval =
-    object
-        [ "author" .= login "ana"
-        , "submittedAt" .= at 100
-        , "state" .= t "APPROVED"
-        , "commit" .= object ["oid" .= shaOf approvedSha]
-        ]
+            <> reviews [approvalWords, agentReply]
 
 -- | The approval again, as the list of reviews has it, and the agents' reply in its thread.
 approvalWords, agentReply :: Value
-approvalWords = review "ana" 100 "Nice." 2 ["Rename this?"]
-agentReply = review "acme-agent" 110 "" 1 ["Done."]
+approvalWords = reviewNode (Just approver) (at 100) "Nice." page [(Nothing, "Rename this?")]
+agentReply = reviewNode (Just agent) (at 110) "" page [(Nothing, "Done.")]
 
-review :: Text -> Integer -> Text -> Int -> [Text] -> Value
-review who seconds body total inline =
-    object
-        [ "author" .= login who
-        , "submittedAt" .= at seconds
-        , "lastEditedAt" .= Null
-        , "body" .= body
-        , "comments"
-            .= object
-                [ "totalCount" .= total
-                , "nodes" .= [object ["body" .= words'] | words' <- inline]
-                ]
-        ]
-
--- | A comment of an account since deleted, edited once.
-comment :: Integer -> Value
-comment seconds =
-    object
-        [ "author" .= Null
-        , "createdAt" .= at seconds
-        , "lastEditedAt" .= at (seconds + 5)
-        , "body" .= t "Hello"
-        ]
+-- | A comment of an account since deleted, written and edited then.
+ghostSaid :: Integer -> Integer -> Said
+ghostSaid seconds edited = Said Nothing (at seconds) (Just (at edited)) ["Hello"]
 
 ciNode :: Value
-ciNode = object (["status" .= t "COMPLETED", "conclusion" .= t "SUCCESS"] <> ciFields)
+ciNode = runNode "COMPLETED" (Just "SUCCESS") (ciRun Passed)
 
-ciFields :: [Pair]
-ciFields =
-    [ "__typename" .= t "CheckRun"
-    , "name" .= t "ci-ok"
-    , "startedAt" .= at 60
-    , "checkSuite"
-        .= object
-            [ "app" .= object ["databaseId" .= Number 15368]
-            , "workflowRun"
-                .= object ["event" .= t "pull_request", "workflow" .= object ["name" .= t "Check"]]
-            ]
-    ]
-
-status :: Text -> Value
-status state =
-    object
-        [ "__typename" .= t "StatusContext"
-        , "context" .= t "deploy"
-        , "state" .= state
-        , "createdAt" .= at 60
-        ]
-
--- | A whole list.
-page :: [Value] -> Value
-page = paged []
-
--- | A page that says there are more on this side.
-cut :: Text -> [Value] -> Value
-cut side = paged [side]
-
-paged :: [Text] -> [Value] -> Value
-paged more nodes =
-    object
-        [ "pageInfo"
-            .= object
-                [ Key.fromText side .= (side `elem` more)
-                | side <- ["hasNextPage", "hasPreviousPage"]
-                ]
-        , "nodes" .= nodes
-        ]
-
-login :: Text -> Value
-login who = object ["login" .= who]
-
-shaOf :: Sha -> Text
-shaOf (Sha raw) = raw
+deploy :: Reported
+deploy = Reported "deploy" CommitStatus (Just (at 60)) Unfinished
 
 -- | A literal in JSON.
 t :: Text -> Text
