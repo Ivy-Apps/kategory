@@ -9,13 +9,13 @@ module State.Protocol.Pull.Query (
     parsePulls,
 ) where
 
-import Control.Monad (when)
+import Control.Monad (when, (>=>))
 import Data.Aeson (Object, Value (String))
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes, mapMaybe)
+import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -35,7 +35,6 @@ import State.Step.Artifact (
     Branch (..),
     Repo,
     named,
-    parsePrUrl,
     parseSha,
     unknownCase,
  )
@@ -47,7 +46,8 @@ data PullsQuery = PullsQuery {numbers :: NonEmpty Natural, request :: GraphQl}
     deriving stock (Eq, Show)
 
 {- | The queries that read these PRs, 50 in each: GitHub stops a query at 10
-seconds, and 50 took 3.4 on 2026-12-24.
+seconds, and 50 took 3.4 on 2026-12-24. They cost 19 points of the 5000 an
+hour: a list in each node of a list is the dear part, so reviews alone have one.
 -}
 pullsQueries :: Repo -> NonEmpty Natural -> NonEmpty PullsQuery
 pullsQueries repo (first :| rest) =
@@ -84,17 +84,15 @@ pullsDocument numbers =
             <> [ "  }"
                , "}"
                , "fragment Pull on PullRequest {"
-               , "  url state isDraft baseRefName headRefOid mergeable mergedAt"
+               , "  state isDraft baseRefName headRefOid mergeable mergedAt"
                , "  statusCheckRollup { ...Rollup }"
-               , "  latestOpinionatedReviews(first: 50, writersOnly: true) { pageInfo { hasNextPage } nodes { state commit { oid } ...Written } }"
-               , "  reviews(last: 30, states: [COMMENTED]) { pageInfo { hasPreviousPage } nodes { ...Written } }"
+               , "  latestOpinionatedReviews(first: 50, writersOnly: true) { pageInfo { hasNextPage } nodes { author { login } state submittedAt commit { oid } } }"
+               , "  reviews(last: 30, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { pageInfo { hasPreviousPage } nodes {"
+               , "    author { login } submittedAt lastEditedAt body comments(first: 20) { totalCount nodes { body } } } }"
                , "  comments(last: 50) { pageInfo { hasPreviousPage } nodes { author { login } createdAt lastEditedAt body } }"
                , "  timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {"
                , "    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } } }"
                , "  commits(last: 1) { nodes { commit { checkSuites(first: 10) { nodes { createdAt push { pusher { login } } } } } } }"
-               , "}"
-               , "fragment Written on PullRequestReview {"
-               , "  author { login } submittedAt lastEditedAt body comments(first: 20) { totalCount nodes { body } }"
                , "}"
                , "fragment Rollup on StatusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {"
                , "  __typename"
@@ -147,8 +145,8 @@ repoFacts viewer repo = do
         main .:? "refUpdateRule"
             >>= maybe (pure Nothing) (.:? "requiredStatusCheckContexts")
     rules <- main .: "rules" >>= wholePage requiredBy
-    RepoFacts viewer
-        <$> (Branch <$> main .: "name")
+    RepoFacts viewer . Branch
+        <$> main .: "name"
         <*> pure
             (concat rules <> [Required name Nothing | name <- maybe [] catMaybes classic])
         <*> (objectAt ["target"] main >>= rollup)
@@ -166,8 +164,7 @@ reads @UNKNOWN@, and its long list of checks is nobody's concern.
 pullFacts :: Branch -> Object -> Parser PullFacts
 pullFacts main pull =
     PullFacts
-        <$> (pull .: "url" >>= named "PR url" parsePrUrl)
-        <*> (pull .: "headRefOid" >>= named "commit sha" parseSha)
+        <$> (pull .: "headRefOid" >>= named "commit sha" parseSha)
         <*> (pull .: "state" >>= stage)
   where
     stage = \case
@@ -186,9 +183,10 @@ openFacts :: Object -> Parser OpenFacts
 openFacts pull = do
     mergeability <- pull .: "mergeable" >>= mergeabilityOf
     checks <- rollup pull
-    opinions <- pull .: "latestOpinionatedReviews" >>= wholePage opinion
-    reviews <- pull .: "reviews" >>= lastPage written
-    comments <- pull .: "comments" >>= lastPage comment
+    opinions <-
+        catMaybes <$> (pull .: "latestOpinionatedReviews" >>= wholePage opinion)
+    (reviewsSince, reviews) <- pull .: "reviews" >>= lastPage written
+    (commentsSince, comments) <- pull .: "comments" >>= lastPage comment
     changes <- pull .: "timelineItems" >>= nodesOf (.: "createdAt")
     commits <- pull .: "commits" >>= nodesOf (objectAt ["commit"])
     suites <- concat <$> traverse suitesOf commits
@@ -196,16 +194,16 @@ openFacts pull = do
         OpenFacts
             { mergeability
             , checks
-            , opinions = mapMaybe fst opinions
-            , said =
-                filter (not . null . (.texts)) (map snd opinions)
-                    <> reviews.said
-                    <> comments.said
-            , saidSince = max reviews.since comments.since
+            , opinions
+            , said = filter (not . null . (.texts)) reviews <> comments
+            , saidSince =
+                maximum (reviewsSince : commentsSince : map Just (wordsUnread opinions reviews))
             , pushes = catMaybes suites
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
+    -- Its words are in the page of reviews, unless that was cut before it.
+    wordsUnread opinions reviews = filter (`notElem` map (.at) reviews) (map (.at) opinions)
     mergeabilityOf = \case
         "MERGEABLE" -> pure Mergeable
         "CONFLICTING" -> pure Conflicted
@@ -223,21 +221,20 @@ openFacts pull = do
         pusher <- suite .:? "push" >>= maybe (pure Nothing) (.:? "pusher")
         for pusher (\who -> (,at) . Login <$> who .: "login")
 
--- | An opinion, none when it was dismissed, and the words sent with it.
-opinion :: Object -> Parser (Maybe Opinion, Said)
+-- | An opinion: none when it was dismissed.
+opinion :: Object -> Parser (Maybe Opinion)
 opinion review = do
-    words' <- written review
+    author <- authorOf review
+    at <- review .: "submittedAt"
     commit <-
         review .:? "commit"
             >>= traverse (\c -> c .: "oid" >>= named "commit sha" parseSha)
-    let given verdict = Just (Opinion words'.author verdict words'.at commit)
-    verdict <-
-        review .: "state" >>= \case
-            "APPROVED" -> pure (given Approves)
-            "CHANGES_REQUESTED" -> pure (given WantsChanges)
-            "DISMISSED" -> pure Nothing
-            other -> unknownCase "review state" other
-    pure (verdict, words')
+    let given verdict = Just Opinion {author, verdict, at, commit}
+    review .: "state" >>= \case
+        "APPROVED" -> pure (given Approves)
+        "CHANGES_REQUESTED" -> pure (given WantsChanges)
+        "DISMISSED" -> pure Nothing
+        other -> unknownCase "review state" other
 
 {- | A review's words: its body, then its inline comments. A single inline
 comment, or a reply in a thread, is a review with no body.
@@ -280,7 +277,7 @@ reported check =
             app <- suite .:? "app" >>= maybe (pure Nothing) (.:? "databaseId")
             run <- suite .:? "workflowRun"
             event <- maybe (pure Nothing) (.:? "event") run
-            workflow <- for run (\r -> objectAt ["workflow"] r >>= (.: "name"))
+            workflow <- for run (objectAt ["workflow"] >=> (.: "name"))
             Reported
                 <$> check .: "name"
                 <*> pure CheckRun {app, workflow, event}
@@ -332,14 +329,14 @@ wholePage node connection = do
     when more (fail "a list is longer than one page")
     nodesOf node connection
 
--- | The newest words of a list, and the time of the oldest of them when older ones were left out.
-data LastPage = LastPage {since :: Maybe UTCTime, said :: [Said]}
-
-lastPage :: (Object -> Parser Said) -> Object -> Parser LastPage
+{- | The newest words of a list, after the time of the oldest of them when older
+ones were left out.
+-}
+lastPage :: (Object -> Parser Said) -> Object -> Parser (Maybe UTCTime, [Said])
 lastPage node connection = do
     older <- objectAt ["pageInfo"] connection >>= (.: "hasPreviousPage")
     said <- nodesOf node connection
     case (older, NonEmpty.nonEmpty (map (.at) said)) of
-        (False, _) -> pure (LastPage Nothing said)
-        (True, Just times) -> pure (LastPage (Just (minimum times)) said)
+        (False, _) -> pure (Nothing, said)
+        (True, Just times) -> pure (Just (minimum times), said)
         (True, Nothing) -> fail "a page with no words says there are older ones"

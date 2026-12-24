@@ -106,6 +106,18 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 sinceOf
                 (stageOf (with ["comments" .= cut "hasPreviousPage" [comment 90, comment 80]]))
                 `shouldBe` Right (Just (at 80))
+        it "does not know an approver's words when their review was left out" $
+            fmap
+                sinceOf
+                (stageOf (with ["reviews" .= cut "hasPreviousPage" [review "bob" 90 "Hm." 0 []]]))
+                `shouldBe` Right (Just (at 100))
+        it "takes a bare approval as no words" $
+            fmap
+                saidOf
+                ( stageOf
+                    (with ["reviews" .= page [review "ana" 100 "" 0 []], "comments" .= page []])
+                )
+                `shouldBe` Right (Just [])
         it "maps every value GitHub documents for a check, and refuses another" $ do
             let run state conclusion =
                     checksOutcome
@@ -201,6 +213,11 @@ sinceOf = \case
     UpForMerge facts -> facts.saidSince
     _ -> Nothing
 
+saidOf :: Stage -> Maybe [Said]
+saidOf = \case
+    UpForMerge facts -> Just facts.said
+    _ -> Nothing
+
 checksOf :: Stage -> Maybe [Reported]
 checksOf = \case
     UpForMerge facts -> Just facts.checks
@@ -268,8 +285,7 @@ with :: [Pair] -> Value
 with changed = object (fields <> changed)
   where
     fields =
-        [ "url" .= t "https://github.com/acme/api/pull/7"
-        , "state" .= t "OPEN"
+        [ "state" .= t "OPEN"
         , "isDraft" .= False
         , "baseRefName" .= t "main"
         , "headRefOid" .= shaOf headSha
@@ -277,7 +293,7 @@ with changed = object (fields <> changed)
         , "mergedAt" .= Null
         , "statusCheckRollup" .= object ["contexts" .= page [ciNode, status "PENDING"]]
         , "latestOpinionatedReviews" .= page [approval]
-        , "reviews" .= page [review "acme-agent" 110 "" 1 ["Done."] []]
+        , "reviews" .= page [approvalWords, agentReply]
         , "comments" .= page [comment 40]
         , "timelineItems" .= object ["nodes" .= [object ["createdAt" .= at 30]]]
         , "commits"
@@ -294,17 +310,21 @@ with changed = object (fields <> changed)
 
 approval :: Value
 approval =
-    review
-        "ana"
-        100
-        "Nice."
-        2
-        ["Rename this?"]
-        ["state" .= t "APPROVED", "commit" .= object ["oid" .= shaOf approvedSha]]
+    object
+        [ "author" .= login "ana"
+        , "submittedAt" .= at 100
+        , "state" .= t "APPROVED"
+        , "commit" .= object ["oid" .= shaOf approvedSha]
+        ]
 
-review :: Text -> Integer -> Text -> Int -> [Text] -> [Pair] -> Value
-review who seconds body total inline more =
-    object $
+-- | The approval again, as the list of reviews has it, and the agents' reply in its thread.
+approvalWords, agentReply :: Value
+approvalWords = review "ana" 100 "Nice." 2 ["Rename this?"]
+agentReply = review "acme-agent" 110 "" 1 ["Done."]
+
+review :: Text -> Integer -> Text -> Int -> [Text] -> Value
+review who seconds body total inline =
+    object
         [ "author" .= login who
         , "submittedAt" .= at seconds
         , "lastEditedAt" .= Null
@@ -315,7 +335,6 @@ review who seconds body total inline more =
                 , "nodes" .= [object ["body" .= words'] | words' <- inline]
                 ]
         ]
-            <> more
 
 -- | A comment of an account since deleted, edited once.
 comment :: Integer -> Value

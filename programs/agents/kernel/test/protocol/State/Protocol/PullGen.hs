@@ -23,7 +23,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Protocol.Pull
-import State.Step.Artifact (Branch (..), Sha (..), Url (..))
+import State.Step.Artifact (Branch (..), Sha (..))
 
 approver, agent, someone :: Login
 approver = Login "ana"
@@ -52,7 +52,7 @@ repo =
         }
 
 pull :: Stage -> PullFacts
-pull = PullFacts (Url "https://github.com/acme/api/pull/7") headSha
+pull = PullFacts headSha
 
 -- | Pushed at 50 by the agent, approved at 100.
 approvable :: OpenFacts

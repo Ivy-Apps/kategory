@@ -50,7 +50,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
-import State.Step.Artifact (Branch, Sha, Url)
+import State.Step.Artifact (Branch, Sha)
 
 -- * The facts
 
@@ -76,7 +76,7 @@ data RepoFacts = RepoFacts
 data Required = Required {name :: Text, app :: Maybe Natural}
     deriving stock (Eq, Show)
 
-data PullFacts = PullFacts {url :: Url, head :: Sha, stage :: Stage}
+data PullFacts = PullFacts {head :: Sha, stage :: Stage}
     deriving stock (Eq, Show)
 
 -- | How far the PR is, with the facts that count there.
@@ -293,10 +293,7 @@ countedApproval approver open = do
 
 wantsChanges :: Login -> Maybe Login -> OpenFacts -> Bool
 wantsChanges viewer approver open =
-    maybe
-        False
-        (unanswered viewer open . (.at))
-        (opinionOf WantsChanges approver open)
+    any (unanswered viewer open . (.at)) (opinionOf WantsChanges approver open)
 
 {- | Whether the approver's newest words wait for an answer. An approval
 settles the words before it, and needs every word after it to be known.
@@ -305,7 +302,7 @@ unansweredWords :: Login -> Maybe Login -> OpenFacts -> Bool
 unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approver open of
     Nothing -> any (unanswered viewer open) newest
     Just approved ->
-        maybe False (>= approved) open.saidSince
+        any (>= approved) open.saidSince
             || any (\at -> at >= approved && unanswered viewer open at) newest
   where
     newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))

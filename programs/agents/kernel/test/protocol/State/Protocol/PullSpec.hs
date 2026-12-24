@@ -74,7 +74,7 @@ spec = describe "State.Protocol.Pull" $ do
             "count the newest start of a check run again, but none while one is unfinished"
             $ do
                 let run seconds outcome = (check "ci-ok" outcome) {started = at <$> seconds}
-                    now runs = gating [ciOk] runs
+                    now = gating [ciOk]
                 now [run (Just 2) Passed, run (Just 1) Failed]
                     `shouldBe` [("ci-ok", Outcome Passed)]
                 now [run (Just 1) Passed, run (Just 2) Failed]
