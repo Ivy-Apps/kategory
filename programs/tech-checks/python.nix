@@ -51,6 +51,9 @@ let
             "gaps-report.v1.schema.json"
             "gaps-report.json"
             "gap-enums.json"
+            # test_claude_sessions.py holds the program to the answers the
+            # kernel's SessionsSpec reads.
+            "sessions-alive.json"
           ]
         ) root)
       ]

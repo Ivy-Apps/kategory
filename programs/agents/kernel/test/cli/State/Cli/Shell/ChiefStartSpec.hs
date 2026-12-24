@@ -31,10 +31,8 @@ import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell.World
 import State.Protocol.ChiefStart (
     Role (EngineerRole),
-    RoundPr (address),
     leadOf,
     newPrompt,
-    parseRoundPr,
     prQuery,
     promptText,
  )
@@ -51,7 +49,7 @@ import State.Run.SelfResume (
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import State.Step.Artifact (Repo (..))
+import State.Step.Artifact (Repo (..), parsePrAddress)
 import Test.Hspec (
     Spec,
     before,
@@ -1181,7 +1179,7 @@ refusesRevive world argv run why =
 showsRoundPr :: IORef World -> Text -> Text -> IO ()
 showsRoundPr world standing from = modifyIORef' world $ \w ->
     w
-        { graphql = [(prQuery (fromJust (parseRoundPr roundUrl)).address, reply)]
+        { graphql = [(prQuery (fromJust (parsePrAddress roundUrl)), reply)]
         , originBranches = w.originBranches <> [Branch "fix/a"]
         }
   where

@@ -12,6 +12,7 @@ module State.Cli.Shell.World (
     state,
     stateIn,
     inWorld,
+    ranProgram,
     hook,
     succeeded,
     sectionOf,
@@ -63,6 +64,8 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    handsOver,
+    readied,
     withOrigin,
     otherNotes,
     filedGap,
@@ -104,6 +107,7 @@ module State.Cli.Shell.World (
     notes,
     boundRun,
     takenOverBy,
+    takenOver,
     threeLevels,
     directLevels,
     climbed,
@@ -209,7 +213,6 @@ import Data.Entity.Event qualified as Row
 import Data.Foldable (for_)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -231,6 +234,7 @@ import Doubles.Git (
     Checkouts (..),
     OtherTops (..),
     Reach (..),
+    Trees,
     Worktree (
         Worktree,
         branch,
@@ -244,13 +248,16 @@ import Doubles.Git (
         originBranches,
         originTips,
         pullHeads,
-        reaches
+        reaches,
+        trees
     ),
     noCheckouts,
+    noTrees,
     runGitMissing,
     runGitScripted,
  )
 import Doubles.Git qualified as Git (Worktree (origin))
+import Doubles.GitHubPulls (GitHub, noPulls, runGitHubPulls)
 import Doubles.Listener (runListenerIdle)
 import Doubles.Log (
     Access (..),
@@ -262,20 +269,24 @@ import Doubles.Log (
     withAccess,
  )
 import Doubles.Random (runRandomFixed)
+import Doubles.Sessions (runSessionsScripted)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.State.Static.Local (runState)
 import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
+import Effects.Gh (RateLimit (..))
 import Effects.Git (Since (..))
 import Effects.Log qualified as RunLog
+import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
 import Numeric.Natural (Natural)
 import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
 import State.Protocol.SlotFill (filler)
 import State.Review.Conversation qualified as Conversation
@@ -309,7 +320,7 @@ import State.Run.Event (
 import State.Run.Event qualified as Task (Task (flow))
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
-import State.Step.Artifact (PrAddress (..), parseRepo)
+import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
@@ -353,8 +364,13 @@ data World = World
     -- ^ Each file's text at a commit the repo has, by its path from the top.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history.
+    , trees :: Trees
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
+    , github :: GitHub
+    -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
+    , sessions :: [(SessionId, SessionState)]
+    -- ^ Each session's state; nobody can tell of any other.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -395,7 +411,14 @@ newWorld = do
             , originPulls = []
             , committed = []
             , mergeBases = []
+            , trees = noTrees
             , ctxDiffs = []
+            , github =
+                noPulls
+                    (Repo "o" "r")
+                    PullGen.repo
+                    (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
+            , sessions = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -463,34 +486,46 @@ inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
 inWorld world program = atomicModifyIORef' world $ \w ->
     let ((a, _), after) = withDoubles "" program w in (after, a)
 
+-- | A program's run with nothing on stdin, its output kept, unlike 'inWorld'.
+ranProgram ::
+    IORef World -> (forall es. (Shell.Shell es) => Eff es ExitCode) -> IO Ran
+ranProgram world = run world ""
+
 withDoubles ::
     ByteString ->
     (forall es. (Shell.Shell es) => Eff es a) ->
     World ->
     ((a, Streams), World)
 withDoubles input program w =
-    let ((((((opened, tracker), OtherTops others), checkouts), disk), streams), clock) =
-            runPureEff
-                . runClockFake w.clock
-                . runConsoleCaptured input
-                . runEnvironmentGiven w.env
-                . runState w.disk
-                . runState w.checkouts
-                . runState (OtherTops w.others)
-                . runFileSystemInMemory
-                . runState w.tracker
-                . runCtxScripted w.ctxDiffs
-                . runGhScripted w.branch w.pr w.graphql
-                . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
-                . runListenerIdle
-                . runErrorNoCallStack @OpenRefusal
-                . runState w.runs
-                . runLogInMemory shipped
-                . runRandomFixed w.entropy
-                $ program
+    let ( ((((((opened, github), tracker), OtherTops others), checkouts), disk), streams)
+            , clock
+            ) =
+                runPureEff
+                    . runClockFake w.clock
+                    . runConsoleCaptured input
+                    . runEnvironmentGiven w.env
+                    . runState w.disk
+                    . runState w.checkouts
+                    . runState (OtherTops w.others)
+                    . runFileSystemInMemory
+                    . runState w.tracker
+                    . runCtxScripted w.ctxDiffs
+                    . runSessionsScripted w.sessions
+                    . runState w.github
+                    . runGhScripted w.branch w.pr w.graphql
+                    . runGitHubPulls
+                    . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
+                    . runListenerIdle
+                    . runErrorNoCallStack @OpenRefusal
+                    . runState w.runs
+                    . runLogInMemory shipped
+                    . runRandomFixed w.entropy
+                    $ program
         -- The double opens no file, so it refuses none.
         ((a, entropy), runs) = either (error . show) id opened
-     in ((a, streams), w {clock, entropy, runs, disk, others, checkouts, tracker})
+     in ( (a, streams)
+        , w {clock, entropy, runs, disk, others, checkouts, tracker, github}
+        )
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -512,6 +547,7 @@ worktreeOf w =
         , pullHeads = w.originPulls
         , committed = w.committed
         , mergeBases = w.mergeBases
+        , trees = w.trees
         , originBranches = w.originBranches
         , originTips = w.originTips
         , reaches = w.reaches
@@ -1029,6 +1065,22 @@ inOtherRun world calls = do
     done <- calls
     done <$ atWorktree world "/work"
 
+-- | The run of this worktree hands 'prUrl' over and finishes.
+handsOver :: IORef World -> IO ()
+handsOver world = do
+    readied world
+    void (succeeded =<< state world ["record", "gaps.done"])
+
+-- | The run of this worktree has 'prUrl' ready.
+readied :: IORef World -> IO ()
+readied world =
+    for_
+        [ ["record", "fuel.set", "max"]
+        , ["override", "ready", "to", "hand", "over"]
+        , ["record", "ready.done", prUrl]
+        ]
+        (succeeded <=< state world)
+
 -- | Runs started from now on name this remote's repository.
 withOrigin :: IORef World -> Text -> IO ()
 withOrigin world url = modifyIORef' world (\w -> w {origin = Just url})
@@ -1456,20 +1508,18 @@ unlocked read of the run, before its lock.
 takenOverFirst ::
     (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
 takenOverFirst run' = interpose $ \env -> \case
-    Now -> RunLog.locked run' ((,()) . foldMap bindOf) >> passthrough env Now
+    Now -> takenOver "s2" run' *> passthrough env Now
     other -> passthrough env other
+
+-- | This session takes the run over inside another program: its last bind again, for this session.
+takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
+takenOver session run' = RunLog.locked run' ((,()) . foldMap bindOf)
   where
     bindOf before' =
-        [ bound
-            { session = Just (SessionId "s2")
-            , seq = (NonEmpty.last events).seq + 1
-            , source = Cli
-            }
-        | Just events <- [NonEmpty.nonEmpty before'.events]
-        , bound <-
-            take
-                1
-                [line | line@Envelope {event = SessionStarted _} <- reverse before'.events]
+        [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
+        | lastOne <- take 1 (reverse before'.events)
+        , bound@Envelope {event = SessionStarted _} <-
+            take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
         ]
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.

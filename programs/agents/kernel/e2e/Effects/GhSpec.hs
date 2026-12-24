@@ -9,6 +9,7 @@ import Data.ByteString.Lazy.Char8 qualified as LBS
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime (..), fromGregorian)
 import Effectful (Eff, IOE, runEff)
 import Effectful.Exception (try)
 import Effects.FileSystem (
@@ -23,11 +24,14 @@ import Effects.Gh (
     Gh,
     GhOutage (..),
     ListResult (..),
+    RateLimit (..),
     RestResponse (..),
     RestResult (..),
     graphql,
     header,
+    prMerge,
     prView,
+    rateLimit,
     restList,
     restPost,
     runGhWith,
@@ -36,7 +40,7 @@ import Numeric.Natural (Natural)
 import State.Protocol.Advice (PrRef (..), PrView (..))
 import State.Review.Gather (GraphQl (..), gatherQuery, similarPrsQuery)
 import State.Run.Observation (HttpStatus (statusCode))
-import State.Step.Artifact (PrAddress (..), Repo (..), Sha (..))
+import State.Step.Artifact (PrAddress (..), Repo (..), Sha (..), Url (..))
 import System.Directory (
     canonicalizePath,
     getPermissions,
@@ -240,6 +244,38 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
 
         got
             `shouldBe` ListFailed "gh api repos/acme/api/pulls/42/reviews: gh: Not Found (HTTP 404)\n"
+
+    it "squashes a PR only at the head it was given, and hands back gh's first line" $ \dir -> do
+        stubGh dir "echo 'X not mergeable' >&2\necho 'use --admin' >&2\nexit 1\n"
+
+        said <-
+            onStub dir (prMerge (Url "https://github.com/acme/api/pull/42") (Sha hexA))
+
+        argv <- argvOf dir
+        (said, argv)
+            `shouldBe` ( "X not mergeable"
+                       ,
+                           [ "pr"
+                           , "merge"
+                           , "https://github.com/acme/api/pull/42"
+                           , "--squash"
+                           , "--match-head-commit"
+                           , Text.unpack hexA
+                           ]
+                       )
+
+    it "reads what GraphQL points are left and when they reset, or gh's error" $ \dir -> do
+        stubGh
+            dir
+            "echo '{\"resources\":{\"core\":{\"remaining\":9,\"reset\":1},\"graphql\":{\"remaining\":0,\"reset\":86400}}}'\n"
+        known <- onStub dir rateLimit
+        stubGh dir "echo 'HTTP 502' >&2\nexit 1\n"
+        unknown <- onStub dir rateLimit
+
+        (known, unknown)
+            `shouldBe` ( Right (RateLimit 0 (UTCTime (fromGregorian 1970 1 2) 0))
+                       , Left "gh api rate_limit: HTTP 502"
+                       )
   where
     outageOf dir =
         either (\(GhOutage why) -> Just why) (const Nothing)

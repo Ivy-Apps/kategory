@@ -21,6 +21,7 @@ module Effects.Store.Events (
     misnumbered,
     children,
     roots,
+    lastPosition,
     rootsAt,
     inNotes,
     latestReviewOf,
@@ -29,11 +30,13 @@ module Effects.Store.Events (
 ) where
 
 import Control.Exception (throwIO)
+import Control.Monad ((<=<))
 import Data.Entity.Blob (BlobRow (..), blobInsert)
 import Data.Entity.Event (EventRow (..), eventInsert)
 import Data.Entity.Run (RunRow, runInsert)
 import Data.Entity.Usage (UsageRow, usageInsert)
 import Data.Foldable (for_, toList, traverse_)
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe)
 import Data.Projection (enumIn)
@@ -237,6 +240,11 @@ roots :: Store -> IO [Text]
 roots (Store conn _) =
     map fromOnly
         <$> query_ conn "SELECT id FROM runs WHERE parent_run_id IS NULL ORDER BY rowid"
+
+-- | The highest position of any run's event; none in an empty store.
+lastPosition :: Store -> IO (Maybe Int64)
+lastPosition (Store conn _) =
+    (fromOnly <=< listToMaybe) <$> query_ conn "SELECT max(position) FROM events"
 
 -- | The 'roots' the projection holds with this status (a @run_states.status@ spelling), oldest first.
 rootsAt :: Store -> Text -> IO [Text]

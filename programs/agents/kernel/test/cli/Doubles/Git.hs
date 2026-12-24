@@ -10,6 +10,8 @@ one placed on a branch or a commit has its own; each has its own lock
 module Doubles.Git (
     Worktree (..),
     OtherTops (..),
+    Trees (..),
+    noTrees,
     Reach (..),
     Checkouts (..),
     noCheckouts,
@@ -36,12 +38,14 @@ import Effectful.State.Static.Local (State, evalState, get, gets, modify, put)
 import Effects.Git (
     BranchAt (..),
     Cut (..),
+    DiffShape,
     Fetch (..),
     Git (..),
     HeadAt (..),
     LocalWork (..),
     Lock (..),
     LockReason,
+    Reapply,
     Removal (..),
     Since,
     StartPoint (..),
@@ -51,6 +55,7 @@ import Effects.Git (
  )
 import Numeric (readHex, showHex)
 import Numeric.Natural (Natural)
+import State.MergedTree (Merged, TreeId (..))
 import State.Review.Adr (BlobId (..), Listed (..), Mode (Regular), Spec (..))
 import State.Review.Finding (parsePath, pathText)
 import State.Run.Event (Branch (..), Sha (..))
@@ -76,6 +81,7 @@ data Worktree = Worktree
     -- ^ Each regular file's text at a commit, by its path from the top: the repo has each such commit.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
+    , trees :: Trees
     , originBranches :: [Branch]
     -- ^ Origin's branches, its default first, as the calls that ask origin see them.
     , originTips :: [(Branch, Sha)]
@@ -83,6 +89,16 @@ data Worktree = Worktree
     , reaches :: Map FilePath Reach
     -- ^ By top. One not here is 'Pushed', or 'Remoteless' while there is no 'origin'.
     }
+
+-- | What git answers of trees; anything not listed is an error, as for a commit the repo lacks.
+data Trees = Trees
+    { merged :: [(Reapply, Merged)]
+    , ofCommits :: [(Sha, TreeId)]
+    , diffs :: [((DiffShape, TreeId, Sha), Text)]
+    }
+
+noTrees :: Trees
+noTrees = Trees {merged = [], ofCommits = [], diffs = []}
 
 -- | Where a worktree's HEAD is besides here, as 'LocalWork' finds it.
 data Reach
@@ -376,6 +392,10 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                     ( userError
                         ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
                     )
+    MergeTree commits -> pure (scripted "merge-tree" commits worktree.trees.merged)
+    TreeOf sha -> pure (scripted "rev-parse" sha worktree.trees.ofCommits)
+    TreeDiff shape tree sha ->
+        pure (scripted "diff-tree" (shape, tree, sha) worktree.trees.diffs)
     LocalWork merged ->
         gitDirHere worktree >>= \case
             Left why -> pure (Unreadable why)
@@ -413,6 +433,10 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                         Right Unlocked
                             <$ modify @Checkouts (\c -> c {locks = Map.delete top c.locks})
                     | otherwise -> pure (Right (KeptLocked held))
+
+scripted :: (Eq k) => Text -> k -> [(k, v)] -> Either Text v
+scripted command key =
+    maybe (Left ("git " <> command <> ": fatal: bad object")) Right . lookup key
 
 {- | Whether the path is one git adds no worktree at: a file, a directory
 with entries or a worktree it still records, its directory gone or not. It
@@ -511,7 +535,7 @@ fromOrigin :: Worktree -> Sha -> Fetch -> Either Text ()
 fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
     (Nothing, _) ->
         Left
-            ( "git fetch --quiet origin "
+            ( "git fetch --quiet --no-write-fetch-head origin "
                 <> ref
                 <> ": fatal: 'origin' does not appear to be a git repository"
             )
@@ -519,7 +543,7 @@ fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
         | sha `elem` worktree.onOrigin -> Right ()
         | otherwise ->
             Left
-                ( "git fetch --quiet origin "
+                ( "git fetch --quiet --no-write-fetch-head origin "
                     <> ref
                     <> ": fatal: remote error: upload-pack: not our ref "
                     <> text
@@ -529,7 +553,7 @@ fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
         Just _ -> Left (text <> " is not on origin's " <> ref)
         Nothing ->
             Left
-                ( "git fetch --quiet origin "
+                ( "git fetch --quiet --no-write-fetch-head origin "
                     <> ref
                     <> ": fatal: couldn't find remote ref "
                     <> ref

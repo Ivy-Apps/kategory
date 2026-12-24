@@ -10,8 +10,6 @@ module State.Protocol.ChiefStart (
     Ask (..),
     NewAgent (..),
     Round (..),
-    RoundPr (url, address),
-    parseRoundPr,
     Role (..),
     roleName,
     Lead,
@@ -24,6 +22,7 @@ module State.Protocol.ChiefStart (
     placeNew,
     leftoverAt,
     maybeLive,
+    launchedTo,
     PullRequest (..),
     PrState (..),
     prQuery,
@@ -115,7 +114,6 @@ import State.Step.Artifact (
     branchText,
     named,
     nonBlankText,
-    parsePrUrl,
     prAddress,
     repoText,
     sameRepo,
@@ -189,17 +187,8 @@ data NewAgent = NewAgent {ask :: Ask, base :: Text, branch :: Text, lead :: Lead
     deriving stock (Eq, Show)
 
 -- | An engineer's round on a PR, and the Fuel its run is given, if any. No other lead takes a round.
-data Round = Round {ask :: Ask, pr :: RoundPr, fuel :: Maybe Fuel}
+data Round = Round {ask :: Ask, pr :: PrAddress, fuel :: Maybe Fuel}
     deriving stock (Eq, Show)
-
--- | A GitHub PR's URL and the address it names. Built by 'parseRoundPr' alone.
-data RoundPr = RoundPr {url :: Url, address :: PrAddress}
-    deriving stock (Eq, Show)
-
-parseRoundPr :: Text -> Maybe RoundPr
-parseRoundPr raw = do
-    url <- parsePrUrl raw
-    RoundPr url <$> prAddress url
 
 -- | A lead chief starts for the user.
 data Role = EngineerRole | TenXRole | ArchitectRole
@@ -320,6 +309,10 @@ maybeLive earlier = [launch.session | Launched {launch, own} <- earlier, open ow
         OwnRun _ -> False
         NoOwnRun -> True
         OwnRunUnread -> True
+
+-- | Whether the agent was launched on this branch of this repository.
+launchedTo :: Repo -> Branch -> AgentLaunch -> Bool
+launchedTo repo branch launch = sameRepo repo launch.repo && launch.branch == branch
 
 -- | What a round needs to know of its PR, as GitHub tells it.
 data PullRequest = PullRequest

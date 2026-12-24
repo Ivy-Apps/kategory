@@ -19,6 +19,7 @@ import Doubles.Git (
     Reach (..),
     Worktree (..),
     noCheckouts,
+    noTrees,
     runGitScripted,
  )
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
@@ -140,6 +141,7 @@ filesAt = describe "fileAt" $ do
                         , pullHeads = []
                         , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
                         , mergeBases = []
+                        , trees = noTrees
                         , originBranches = []
                         , originTips = []
                         , reaches = Map.empty
@@ -303,6 +305,7 @@ merges = describe "mergeBase" $ do
                         , pullHeads = []
                         , committed = []
                         , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
+                        , trees = noTrees
                         , originBranches = []
                         , originTips = []
                         , reaches = Map.empty
@@ -1152,6 +1155,7 @@ bare at =
         , pullHeads = []
         , committed = []
         , mergeBases = []
+        , trees = noTrees
         , originBranches = []
         , originTips = []
         , reaches = Map.empty

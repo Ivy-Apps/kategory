@@ -55,6 +55,7 @@ does. A read by URL gets the PR only when it is that PR's, else gh's
 not-found; a view that names no PR (a failure, a timeout) is what any read
 gets. A GraphQL query gets its scripted reply, or the tracker's for its
 issues; any other is an outage. Of REST it has a comment on a tracker's issue.
+It scripts no merge and no rate limit: such a call fails.
 -}
 runGhScripted ::
     (State Tracker :> es) =>
@@ -87,6 +88,8 @@ runGhScripted branch reply replies = interpret $ \_ -> \case
             Just (result, after) -> put after $> result
             Nothing -> throwIO (GhOutage ("runGhScripted has no issue at POST " <> tshow path))
     RestList (ApiPath path) -> throwIO (GhOutage ("runGhScripted scripts no REST: list " <> path))
+    PrMerge _ _ -> throwIO (GhOutage "runGhScripted scripts no merge")
+    ReadRateLimit -> throwIO (GhOutage "runGhScripted scripts no rate limit")
 
 -- | One repository's issues and PRs by number, and how GitHub takes the next writes.
 data Tracker = Tracker

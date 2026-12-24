@@ -18,8 +18,15 @@
 # its worktree (archive.sh).
 # chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
 #
-# stdout holds one line, what was done or that command. Exit 0 done, 2 refused
-# with nothing done, 1 failed.
+# stdout of these three holds one line, what was done or that command. Exit 0
+# done, 2 refused with nothing done, 1 failed.
+#
+# chief watch [<digest>]: prints what waits on the user or on chief, once it is
+# not the snapshot of that digest.
+# chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
+# as approved.
+#
+# These two are the kernel's: its output, words and exit codes are chief's.
 
 main() {
   case "${1-}" in
@@ -35,6 +42,8 @@ main() {
       shift
       close_issue "$@"
       ;;
+    watch) in_kernel "$@" ;;
+    merge) in_kernel "$@" ;;
     -h | --help) usage ;;
     *)
       usage >&2
@@ -47,6 +56,14 @@ usage() {
   echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
   echo "       chief archive <run>"
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
+  echo "       chief watch [<digest>]"
+  echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+}
+
+# in_kernel <verb> <args>: `state` knows no harness, so it is told which program
+# answers for a session. Always this one, whatever the caller's environment says.
+in_kernel() {
+  CHIEF_SESSIONS=$sessions_program exec state chief "$@"
 }
 
 start() {
