@@ -91,7 +91,7 @@ state next = load the log -> settledAdvice (record due events) -> advise -> held
 | `PARKED <qid> <why>` | the run's own question is parked above it | waits for the answer |
 | `AWAIT <ci\|merge\|worker\|children> <refs>` | the run waits on something outside it | ends its turn; a hook or the parent wakes it |
 | `RESUME <child> <with>` | a child run can go on: its answer came, or its CI | resumes that child |
-| `STOP <reason> <why>` | the run stopped (`blocked`, `failed`, `replan`, `rounds`): a stop freezes it, for a reopen | reports it |
+| `STOP <reason> <why>` | the run stopped (`blocked`, `failed`, `replan`, `rounds`, or `closed` by chief): a stop freezes it, for a reopen | reports it |
 | `DONE <refs>` | the run reached its end | reports what it names (a PR url, notes) |
 | `HANDBACK <line>` | a run with a caller: its own form of ASK, AWAIT, STOP or DONE | hands back to its caller with `<line>` |
 
