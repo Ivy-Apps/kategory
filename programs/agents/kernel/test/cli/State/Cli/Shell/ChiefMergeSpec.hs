@@ -29,6 +29,7 @@ import State.Protocol.PullGen (
     repo,
  )
 import State.Run.Event (Envelope (event), Event (Noted))
+import State.Run.RunGen (plainTask)
 import State.Step.Artifact (Branch (..), Sha (..), shaText)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
@@ -70,6 +71,18 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
         first' <- merge world []
         second' <- merge world []
         (first'.code, second'.code, second'.out) `shouldBe` (0, 0, first'.out)
+
+    it "says a PR is merged once a run logged so, whatever GitHub shows" $ \world -> do
+        approvedAsIs world
+        atWorktree world "/ten"
+        _ <- tenXAtFanOutBy world ["--notes", "/ten-notes"] [plainTask "t1" []]
+        _ <- succeeded =<< state world ["record", "task", "t1", "merged", prUrl]
+        change world (\hub -> hub {pulls = Map.empty})
+
+        ran <- merge world []
+
+        (ran.code, take 1 ran.out, kinds (drop 1 ran.out))
+            `shouldBe` (0, ["merged " <> prUrl <> ", as a run logged"], ["snapshot"])
 
     describe "merges nothing" $ do
         for_

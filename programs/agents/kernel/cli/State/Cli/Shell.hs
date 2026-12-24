@@ -380,7 +380,13 @@ import State.Protocol.Hook (
     wants,
  )
 import State.Protocol.Hook qualified as Hook
-import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..), prKey)
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    Member (..),
+    PrClaim (..),
+    prKey,
+ )
 import State.Protocol.Pull (
     Approver,
     Gated (..),
@@ -4351,27 +4357,36 @@ chiefMerge url judged = runErrorNoCallStack $ do
     runs <- orStop =<< foldedRuns Nothing
     held <-
         maybe
-            (throwError (mergeRefused url "no run holds it handed over and not merged"))
+            (throwError notHandedOver)
             pure
-            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.readyPrs runs.members))
-    now' <- readPull runs held
-    case ChiefMerge.verdict judged (foundIn now') of
-        ChiefMerge.Refuse why -> throwError (mergeRefused url (mergeRefusedText why))
-        ChiefMerge.AlreadyMerged head' -> (mergedLine head' <>) <$> snapshotAfter runs
-        ChiefMerge.MayMerge mergeable -> do
-            changeJudged runs now'.mainHeads mergeable
-            gh <- Gh.prMerge (snd held).url mergeable.head
-            after' <- readPull runs held
-            case ChiefMerge.landed mergeable.head (foundIn after') of
-                ChiefMerge.Landed ->
-                    ((wordsText mergeable.words <> mergedLine mergeable.head) <>)
-                        <$> snapshotAfter runs
-                ChiefMerge.LandedOther other ->
-                    throwError
-                        (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
-                ChiefMerge.NotLanded ->
-                    throwError (mergeFailed url ("it is not merged. gh said: " <> gh))
+            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs runs.members))
+    case (snd held).claim of
+        PrMerged ->
+            (("merged " <> Artifact.urlText url <> ", as a run logged\n") <>)
+                <$> snapshotAfter runs
+        PrReady -> mergeReady runs held
+        PrWorking -> throwError notHandedOver
+        PrSetAside -> throwError notHandedOver
   where
+    notHandedOver = mergeRefused url "no run holds it handed over"
+    mergeReady runs held = do
+        now' <- readPull runs held
+        case ChiefMerge.verdict judged (foundIn now') of
+            ChiefMerge.Refuse why -> throwError (mergeRefused url (mergeRefusedText why))
+            ChiefMerge.AlreadyMerged head' -> (mergedLine head' <>) <$> snapshotAfter runs
+            ChiefMerge.MayMerge mergeable -> do
+                changeJudged runs now'.mainHeads mergeable
+                gh <- Gh.prMerge (snd held).url mergeable.head
+                after' <- readPull runs held
+                case ChiefMerge.landed mergeable.head (foundIn after') of
+                    ChiefMerge.Landed ->
+                        ((wordsText mergeable.words <> mergedLine mergeable.head) <>)
+                            <$> snapshotAfter runs
+                    ChiefMerge.LandedOther other ->
+                        throwError
+                            (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
+                    ChiefMerge.NotLanded ->
+                        throwError (mergeFailed url ("it is not merged. gh said: " <> gh))
     readPull runs held =
         readPulls runs.members nothingKept [held]
             >>= either

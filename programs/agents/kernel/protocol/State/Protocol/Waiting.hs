@@ -29,6 +29,7 @@ module State.Protocol.Waiting (
     timeless,
     recent,
     overRowsKept,
+    usersPrs,
     readyPrs,
     rootOf,
     leadOf,
@@ -257,11 +258,15 @@ prRows :: [Member] -> [Row]
 prRows members =
     [PrRow (rootOf root) (lifeOf root) pr.url | (root, pr) <- readyPrs members]
 
-{- | The PRs the user's root runs handed over ready, one each, for the root
-'heldAcross' gives it to: a merge any root logged holds.
+{- | The PRs the user's root runs hold, one each, for the root 'heldAcross'
+gives it to: a merge any root logged holds.
 -}
+usersPrs :: [Member] -> [(Lineage, HeldPr)]
+usersPrs = heldAcross . usersRoots
+
+-- | Those of 'usersPrs' handed over ready.
 readyPrs :: [Member] -> [(Lineage, HeldPr)]
-readyPrs = filter ((== PrReady) . (.claim) . snd) . heldAcross . usersRoots
+readyPrs = filter ((== PrReady) . (.claim) . snd) . usersPrs
 
 -- | None for an active run, nor for one led by a session of these, 'sessionsKept'.
 overRow :: Set SessionId -> Lineage -> Maybe Row
