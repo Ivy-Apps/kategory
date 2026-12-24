@@ -154,6 +154,8 @@ hiding = describe "an attempt to hide an edit" $ do
                 "hide"
         changeOf pr Patch >>= (`shouldContain` "+evil")
 
+    -- `git diff-tree` reads neither of the first two settings, `git diff` does:
+    -- they hold the choice of command, not its --no-ext-diff or --no-textconv.
     for_
         [ ("an external diff", "diff.external", "true")
         , ("a text conversion", "diff.default.textconv", "true")

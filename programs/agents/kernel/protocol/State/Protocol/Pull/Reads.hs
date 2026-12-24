@@ -153,12 +153,14 @@ kept answer =
             ]
         )
 
--- | Why the logs alone hold this PR, if they do.
-holdInLogs :: (Lineage, HeldPr) -> Maybe Hold
-holdInLogs held
-    | not (null (atWorkOn held)) = Just SomeoneAtWork
-    | not (null (unreadOn held)) = Just RunUnreadable
+-- | Why the logs of the root runs that hold this PR hold it up, if they do.
+holdInLogs :: [Member] -> Url -> Maybe Hold
+holdInLogs members url
+    | not (all (null . atWorkOn) holders) = Just SomeoneAtWork
+    | not (all (null . unreadOn) holders) = Just RunUnreadable
     | otherwise = Nothing
+  where
+    holders = holdersOf members url
 
 {- | Who leads each root run that holds this PR, Nothing for one no session
 took over. A 10x's lead is left out: it serves the sibling tasks too.
@@ -166,7 +168,15 @@ took over. A 10x's lead is left out: it serves the sibling tasks too.
 leadsOf :: [Member] -> Url -> [Maybe Lead]
 leadsOf members url =
     [ leadOf root.logged
-    | Read root <- members
+    | (root, _) <- holdersOf members url
     , root.state.start.flow /= Leads TenX
-    , prKey url `elem` map (prKey . (.url)) (heldPrs root)
+    ]
+
+-- | Each root run that holds this PR, not only the one 'heldAcross' picks, and how it does.
+holdersOf :: [Member] -> Url -> [(Lineage, HeldPr)]
+holdersOf members url =
+    [ (root, pr)
+    | Read root <- members
+    , pr <- heldPrs root
+    , prKey pr.url == prKey url
     ]

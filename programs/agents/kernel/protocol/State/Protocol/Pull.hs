@@ -14,6 +14,7 @@ module State.Protocol.Pull (
     Opinion (..),
     Verdict (..),
     Said (..),
+    lastTouched,
 
     -- * Checks
     Reported (..),

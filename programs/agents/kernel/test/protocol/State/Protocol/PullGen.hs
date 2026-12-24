@@ -15,6 +15,7 @@ module State.Protocol.PullGen (
     says,
     check,
     genApprovable,
+    settled,
 ) where
 
 import Data.Text (Text)
@@ -84,6 +85,12 @@ check name =
         (CheckRun (Just 15368) (Just "Check") (Just "pull_request"))
         (Just (at 60))
 
+-- | Where the PR stands, whoever is at work on it told.
+settled :: OwnerAtWork -> Approver -> RepoFacts -> PullFacts -> PullState
+settled owner who facts pr = case gates who facts pr of
+    Settled state -> state
+    NeedsOwner green -> settle green owner
+
 {- | Facts under which every gate but the owner's holds, with what must not
 matter around them: other people's words and opinions, checks nobody requires,
 and the approver's words, settled or answered.
@@ -95,7 +102,7 @@ genApprovable = do
             (Range.linear 0 3)
             (check <$> Gen.element ["lint", "docs"] <*> Gen.enumBounded)
     onMain <- Gen.element [Passed, Unfinished, Cancelled]
-    settled <-
+    settledWords <-
         Gen.list (Range.linear 0 3) (says approver <$> Gen.integral (Range.linear 0 99))
     others <-
         Gen.list (Range.linear 0 3) (says someone <$> Gen.integral (Range.linear 0 900))
@@ -111,7 +118,8 @@ genApprovable = do
     opinions <-
         Gen.shuffle [approval, Opinion (Just someone) outsider (at 150) (Just headSha)]
     said <-
-        Gen.shuffle (settled <> others <> answered <> [reply | not (null answered)])
+        Gen.shuffle
+            (settledWords <> others <> answered <> [reply | not (null answered)])
     pure
         ( repo {mainChecks = [check "ci-ok" onMain]}
         , approvable

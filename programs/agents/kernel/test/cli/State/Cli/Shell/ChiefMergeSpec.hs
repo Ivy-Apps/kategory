@@ -249,6 +249,19 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             noted <- notesOf world
             (code, noted) `shouldBe` (ExitFailure 1, [judgedText])
 
+    it "prints the snapshot after it once GitHub answers again" $ \world -> do
+        approvedAsIs world
+        -- The reads before and after the merge end at 1 s and 2 s.
+        plan
+            world
+            [ (1.5, \hub -> hub {down = Just "HTTP 502"})
+            , (4, \hub -> hub {down = Nothing})
+            ]
+
+        ran <- ranProgram world (slowReads (Shell.main ["chief", "merge", prUrl]))
+
+        (ran.code, kinds (drop 1 ran.out)) `shouldBe` (0, ["merged", "snapshot"])
+
     it "is done though GitHub does not answer for the snapshot after it" $ \world -> do
         approvedAsIs world
         -- The reads before and after the merge end at 1 s and 2 s.
@@ -288,7 +301,7 @@ mergesAsWatched approvedWorld = do
     let approved = "approved" `elem` kinds watched.out
     cover 15 "merged" merged
     cover 5 "approved, not judged" (approved && not merged)
-    cover 30 "not approved" (not approved)
+    cover 15 "not approved" (not approved)
     merged === (approved && (judged || not changed))
 
 -- | 'handedOver', the PR's head being the very commit approved.

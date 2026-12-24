@@ -64,6 +64,11 @@ refuses it, or marks which words are not known. An edit can come at any time,
 so comments are listed by their last one. Reviews have no such order, and an
 edit of an inline comment does not touch its review: a review past the page
 is known by its author alone.
+
+Known gap: an agent's reply in a thread is a review too, so 30 newer ones push
+a review of the approver past the page, and the PR reads as commented on even
+once they approve again. Asking for their reviews alone needs their name
+in this query.
 -}
 pullsDocument :: NonEmpty Natural -> Text
 pullsDocument numbers =

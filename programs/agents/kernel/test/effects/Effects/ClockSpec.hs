@@ -9,7 +9,7 @@ import Data.Time (
  )
 import Doubles.Clock (runClockFake)
 import Effectful (runEff, runPureEff)
-import Effects.Clock (now, runClockIO, sleep)
+import Effects.Clock (now, runClockIO, sleep, within)
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -18,12 +18,18 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = do
-    describe "Effects.Clock" $
+    describe "Effects.Clock" $ do
         it "reads the time at least the slept duration later" $ do
             (before, after) <- runEff . runClockIO $ (,) <$> now <*> (sleep wait *> now)
 
             -- Each reading is floored to the millisecond, so the gap may lose up to one.
             diffUTCTime after before `shouldSatisfy` (>= wait - 0.001)
+
+        it "gives what an action within the limit gives" $
+            runEff (runClockIO (within 60 (pure 'a'))) >>= (`shouldBe` Just 'a')
+
+        it "stops an action past the limit, and gives nothing" $
+            runEff (runClockIO (within wait (sleep 60))) >>= (`shouldBe` Nothing)
 
     describe "Doubles.Clock" $ do
         it "reads the start plus the slept duration" $

@@ -3,6 +3,7 @@ have the shape GitHub gave on 2026-12-24, with invented names.
 -}
 module State.Protocol.Pull.QuerySpec (spec) where
 
+import Control.Monad ((>=>))
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Pair)
@@ -296,34 +297,31 @@ stateOf :: Value -> Either String PullState
 stateOf node = do
     (facts, _) <- readOne node
     stage <- stageOf node
-    pure $ case gates (Approver approver) facts (PullGen.pull stage) of
-        Settled state -> state
-        NeedsOwner green -> settle green NobodyAtWork
+    pure
+        (PullGen.settled NobodyAtWork (Approver approver) facts (PullGen.pull stage))
 
 sinceOf :: Stage -> Maybe UTCTime
-sinceOf = \case
-    UpForMerge facts -> facts.saidSince
-    _ -> Nothing
+sinceOf = openOf >=> (.saidSince)
 
 cutOf :: Stage -> Maybe [Maybe Login]
-cutOf = \case
-    UpForMerge facts -> Just facts.cutReviews
-    _ -> Nothing
+cutOf = fmap (.cutReviews) . openOf
 
 opinionsOf :: Stage -> Maybe [Opinion]
-opinionsOf = \case
-    UpForMerge facts -> Just facts.opinions
-    _ -> Nothing
+opinionsOf = fmap (.opinions) . openOf
 
 saidOf :: Stage -> Maybe [Said]
-saidOf = \case
-    UpForMerge facts -> Just facts.said
-    _ -> Nothing
+saidOf = fmap (.said) . openOf
 
 checksOf :: Stage -> Maybe [Reported]
-checksOf = \case
-    UpForMerge facts -> Just facts.checks
-    _ -> Nothing
+checksOf = fmap (.checks) . openOf
+
+openOf :: Stage -> Maybe OpenFacts
+openOf = \case
+    UpForMerge facts -> Just facts
+    MergedAt _ -> Nothing
+    ClosedUnmerged -> Nothing
+    BasedOn _ -> Nothing
+    InDraft -> Nothing
 
 checksOutcome :: Value -> Maybe [Outcome]
 checksOutcome node =

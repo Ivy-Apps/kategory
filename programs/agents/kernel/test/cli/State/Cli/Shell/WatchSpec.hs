@@ -23,6 +23,7 @@ import State.Protocol.PullGen (
     approver,
     at,
     check,
+    headSha,
     mainSha,
     says,
  )
@@ -46,9 +47,9 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (watched.code, map Text.unwords (Text.splitOn "\t" <$> watched.out))
                 `shouldBe` ( 0
                            ,
-                               [ "approved 04050607 engineer \\N s2 " <> prUrl <> " aaaaaaa \\N"
+                               [ "approved 04050607 engineer \\N s2 " <> prUrl <> " aaaaaaa bbbbbbb"
                                , "finished 04050607 engineer \\N s2 \\N"
-                               , "snapshot 24915f4251bd9b98"
+                               , "snapshot 0a9376f21d4148d1"
                                ]
                            )
 
@@ -111,6 +112,12 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             , ("a conflict", "conflicting", onOpen (\o -> o {mergeability = Conflicted}))
             , ("a red check", "red", onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
             , ("a push", "approved", onHead mainSha)
+            ,
+                ( "an approval, without words, of the head pushed since the last"
+                , "approved"
+                , onOpen
+                    (\o -> o {opinions = [Opinion (Just approver) Approves (at 200) (Just headSha)]})
+                )
             ,
                 ( "changes requested"
                 , "changes_requested"

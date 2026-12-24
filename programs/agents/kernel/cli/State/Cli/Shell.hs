@@ -413,7 +413,7 @@ import State.Protocol.Pull (
     parseApprover,
     settle,
  )
-import State.Protocol.Pull qualified as Pull (Said (..))
+import State.Protocol.Pull qualified as Pull (Said (..), lastTouched)
 import State.Protocol.Pull.Query (PullsQuery (..), parsePulls)
 import State.Protocol.Pull.Reads (Kept, nothingKept)
 import State.Protocol.Pull.Reads qualified as Reads
@@ -4468,15 +4468,19 @@ orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
 orStop = either throwError pure
 
 {- | The snapshot now, as a watch reads it. The merge is done, so whatever keeps
-it from being read is no failure.
+it from being read is no failure. Right after a merge GitHub may not know yet
+whether the other PRs still merge, so a read it does not answer is tried again.
 -}
 snapshotAfter :: (Shell es) => Runs -> Eff es Text
 snapshotAfter runs =
-    Clock.within 60 (outageAware (refusalAware again)) <&> \case
+    Clock.within 60 (outageAware (refusalAware (reading (3 :: Int)))) <&> \case
         Just (Right (Right (got, _))) -> got.text
         _ -> "snapshot: none, it could not be read: run chief watch\n"
   where
-    again = foldedRuns (Just runs) >>= traverse (`readSnapshot` nothingKept)
+    reading triesLeft =
+        foldedRuns (Just runs) >>= traverse (`readSnapshot` nothingKept) >>= \case
+            Right (Left _) | triesLeft > 1 -> Clock.sleep 5 *> reading (triesLeft - 1)
+            answer -> pure answer
 
 -- | What changed since the approval beyond main taken in, whole and per file.
 data Change = Change {patch :: Text, stat :: Text}
@@ -4577,7 +4581,7 @@ noteJudged pr commits why = onChiefLog $ \stamp run _ ->
 wordsText :: [Pull.Said] -> Text
 wordsText = foldMap $ \said ->
     "the approver wrote at "
-        <> tshow (fromMaybe said.at said.edited)
+        <> tshow (Pull.lastTouched said)
         <> ":\n"
         <> Text.unlines (map ("> " <>) (concatMap Text.lines said.texts))
 
@@ -4731,13 +4735,16 @@ readPulls members known prs = do
     pullRead ::
         (Sessions :> es) =>
         ((Lineage, HeldPr), Maybe (Artifact.Sha, Gated)) -> Eff es PullRead
-    pullRead (held@(owner, pr), gated) =
+    pullRead ((owner, pr), gated) =
         PullRead owner pr.url <$> case gated of
             Nothing -> pure NotFound
             Just (headSha, Settled state) -> pure (Found headSha state)
             Just (headSha, NeedsOwner approvable) ->
                 Found headSha . settle approvable
-                    <$> maybe (ownerAtWork <$> leadsNow pr.url) (pure . OnHold) (Reads.holdInLogs held)
+                    <$> maybe
+                        (ownerAtWork <$> leadsNow pr.url)
+                        (pure . OnHold)
+                        (Reads.holdInLogs members pr.url)
 
     -- Nothing for a run no session took over.
     leadsNow :: (Sessions :> es) => Artifact.Url -> Eff es [Maybe SessionState]

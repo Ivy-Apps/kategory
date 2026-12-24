@@ -307,11 +307,6 @@ stateOf = ownedBy NobodyAtWork
 ownedBy :: OwnerAtWork -> PullFacts -> PullState
 ownedBy owner = settled owner (Approver approver) repo
 
-settled :: OwnerAtWork -> Approver -> RepoFacts -> PullFacts -> PullState
-settled owner who facts pr = case gates who facts pr of
-    Settled state -> state
-    NeedsOwner green -> settle green owner
-
 isApproved :: PullState -> Bool
 isApproved = \case
     Approved {} -> True
