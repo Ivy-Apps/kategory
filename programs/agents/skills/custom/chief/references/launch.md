@@ -64,11 +64,17 @@ Register it with `state artifact <path> --kind brief --tier useful`. It prints
 
 ## Start it
 
+One of these, on one line and alone in its Bash call:
+
 ```bash
-chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer \
-  --title "<topic first>" --brief <run>:<seq> --goal "<the user's words>" --fuel max
-chief start round --repo ~/repos/<repo> --pr <url> \
-  --title "<topic first>" --brief <run>:<seq> --goal "<the user's words>" --fuel max
+chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<topic first>" --brief <run>:<seq> --goal "<the user's words>" --fuel max
+```
+
+```bash
+chief start round --repo ~/repos/<repo> --pr <url> --title "<topic first>" --brief <run>:<seq> --goal "<the user's words>" --fuel max
+```
+
+```bash
 chief start revive <run>
 ```
 
@@ -90,8 +96,9 @@ Tell the user one line: the title and the repo.
 - Exit 2 started nothing: do what its `fix:` line says. Exit 1 is a start that
   failed. If it says a tmux session still runs, start no second one: the user
   looks at it, often a dialog.
-- The first start in a repo needs the user's trust once. The refusal names the
-  folder. Pass it on.
+- "is not trusted": ask the user to trust the repo once, in the folder the
+  `fix:` line names. Then rerun the same command. It reuses the branch and
+  worktree the refused start made.
 - A round is refused while an unfinished run holds the PR. Reach that owner.
 - `new` run again after a failed start works with the same flags.
 - A title may not end in `;`.

@@ -26,6 +26,8 @@ session where the user sees and steers them all:
 - Keep no memory but your run: no notes files, no memory tool.
 - One live chief per folder. Yours is `state chief check`.
 - Never notify the user: the agents do.
+- Run each `chief ...` command alone in its Bash call. Never chain, pipe or
+  redirect it, or put a `cd` before it: the allow rule would miss it.
 - Launch without a plan round: the agent you launch plans with the user.
 
 ## Read when it comes
@@ -41,16 +43,17 @@ After a compaction, read the one you need again.
 
 ## At a wake
 
-In this order, in few calls:
+In this order, in few turns:
 
 1. Log the user's new words (What the run remembers).
 2. Act on every row in one turn. A row that only left needs no act. A row you
    acted on needs no second act until its head or its news changes.
 3. After acting, get one fresh digest. `chief merge` as your last act printed
    it. Else run `chief watch` once in the foreground.
-4. Stop your own old watch with TaskStop, then start `chief watch <digest>` with
-   `run_in_background: true, timeout: 7200000`. Keep exactly one. After a wake
-   that acted on nothing, leave a running one alone.
+4. Stop your own old watch with TaskStop, then start `chief watch <digest>`,
+   alone in a Bash call with `run_in_background: true, timeout: 7200000` and no
+   `&`. Keep exactly one. After a wake that acted on nothing, leave a running
+   one alone.
 5. Write your final text.
 
 The digest is the last cell of the `snapshot` line. How a watch ends:
@@ -73,10 +76,10 @@ start a watch if none runs. At the hub take neither option it lists.
 
 ## "What's open?"
 
-Run `state report waiting` and `chief sessions waits`, and use the newest watch
-rows. Show each question with its code, as `answers.md` says. An agent that
-only `waits` prints asked without `state ask`. It has no code: name its
-session, and the user answers there.
+Run `state report waiting` and `chief sessions waits`, each in its own Bash
+call, and use the newest watch rows. Show each question with its code, as
+`answers.md` says. An agent that only `waits` prints asked without `state ask`.
+It has no code: name its session, and the user answers there.
 
 This list may hold many questions in one turn. Your own questions stay one per
 turn, in plain text. Never use `state ask` for them: an open question in your
