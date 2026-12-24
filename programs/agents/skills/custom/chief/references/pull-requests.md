@@ -84,7 +84,13 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    that are idle with a clean PR.
    They are the `agent` rows of that repo in `chief open`, busy or idle, whose
    step is not `finished` or `stopped`. Look each time, also when an archive was
-   refused.
+   refused. Reach each as `SKILL.md`, Reaching an owner, says.
+   A `10x-engineer` row with `\N` as its repo may work there too. This lists the
+   repos of its child runs:
+
+   ```bash
+   state sql "SELECT DISTINCT json_extract(data, '$.repo') FROM events WHERE json_extract(data, '$.repo') IS NOT NULL AND run_id IN (SELECT id FROM runs WHERE parent_run_id = '<run>')"
+   ```
 
 ## Archive
 
