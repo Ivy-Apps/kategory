@@ -28,6 +28,7 @@ import State.Protocol.PullGen (
     approvedSha,
     approver,
     at,
+    blocked,
     check,
     genApprovable,
     mainSha,
@@ -61,6 +62,13 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             (ran.code, take 1 ran.out, kinds (drop 1 ran.out))
                 `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha], ["merged", "snapshot"])
             isMerged world >>= (`shouldBe` True)
+
+    it "merges an approved PR while a check runs that GitHub does not require" $ \world -> do
+        approvedAsIs world
+        change world (\hub -> hub {facts = hub.facts {required = []}})
+        change world (onOpen (\o -> o {checks = [check "check" Unfinished]}))
+
+        mergeOutcome world [] >>= (`shouldBe` (0, True))
 
     it "prints what the approver wrote at the approval or later" $ \world -> do
         approvedAsIs world
@@ -115,7 +123,8 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
     describe "merges nothing" $ do
         for_
-            [ ("with a red check", onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
+            [ ("with a red check", onOpen (blocked [check "ci-ok" Failed]))
+            , ("whose required check runs", onOpen (blocked [check "ci-ok" Unfinished]))
             , ("in conflict", onOpen (\o -> o {mergeability = Conflicted}))
             , ("not approved", onOpen (\o -> o {opinions = []}))
             ,
@@ -131,6 +140,18 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 approvedAsIs world
                 change world changed'
                 mergeOutcome world [] >>= (`shouldBe` (2, False))
+
+        it "of a PR GitHub blocks, says why, and does not try" $ \world -> do
+            approvedAsIs world
+            change world (onOpen (\o -> o {mergeability = Barred ByRule}))
+
+            ran <- merge world []
+
+            ran.code `shouldBe` 2
+            Text.unlines ran.err
+                `shouldSatisfy` \err ->
+                    "blocked: a rule of the repository" `Text.isInfixOf` err
+                        && not ("gh said" `Text.isInfixOf` err)
 
         it "when GitHub does not answer" $ \world -> do
             approvedAsIs world
@@ -244,10 +265,22 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 code <- inWorld world (slowMerge (Shell.main ["chief", "merge", prUrl]))
                 code `shouldBe` ExitFailure 1
 
-        it "fails when gh says it is done and the PR is open" $ \world -> do
+        it "is refused, with what GitHub reads now, once that is no longer approved" $ \world -> do
             approvedAsIs world
-            code <- inWorld world (idleMerge (Shell.main ["chief", "merge", prUrl]))
-            code `shouldBe` ExitFailure 1
+            plan world [(1, onOpen (\o -> o {mergeability = Barred BehindMain}))]
+
+            ran <- ranProgram world (slowMerge (Shell.main ["chief", "merge", prUrl]))
+
+            merged' <- isMerged world
+            (ran.code, merged') `shouldBe` (2, False)
+            Text.unlines ran.err `shouldSatisfy` Text.isInfixOf "blocked: behind main"
+
+        it "is to be tried once more, then shown to the user, while still approved" $ \world -> do
+            approvedAsIs world
+            ran <- ranProgram world (idleMerge (Shell.main ["chief", "merge", prUrl]))
+            ran.code `shouldBe` 1
+            for_ ["once more", "show the user"] $ \advice ->
+                Text.unlines ran.err `shouldSatisfy` Text.isInfixOf advice
 
         it "leaves the note that chief judged the change, logged before it" $ \world -> do
             pushedAs world (Clean (TreeId "a1"))
@@ -377,9 +410,9 @@ obstacles =
     , ("other base", hub (onPull (BasedOn (Branch "epic/x"))))
     , ("not shown", hub (\g -> g {pulls = Map.empty}))
     , ("GitHub down", hub (\g -> g {down = Just "HTTP 502"}))
-    , ("red", open (\o -> o {checks = check "ci-ok" Failed : o.checks}))
-    , ("running", open (\o -> o {checks = [check "ci-ok" Unfinished]}))
-    , ("check missing", open (\o -> o {checks = []}))
+    , ("red", open (\o -> blocked (check "ci-ok" Failed : o.checks) o))
+    , ("running", open (blocked [check "ci-ok" Unfinished]))
+    , ("check missing", open (blocked []))
     , ("conflict", open (\o -> o {mergeability = Conflicted}))
     , ("comment", open (\o -> o {said = says approver 400 : o.said}))
     ,
@@ -388,8 +421,7 @@ obstacles =
         )
     , ("no approval", open (\o -> o {opinions = []}))
     , ("base changed", open (\o -> o {baseChanged = Just (at 400)}))
-    , ("no required check", facts' (\f -> f {required = []}))
-    , ("red main", facts' (\f -> f {mainChecks = [check "ci-ok" Failed]}))
+    , ("behind main", open (\o -> o {mergeability = Barred BehindMain}))
     ,
         ( "another approver"
         , \w -> w {env = Map.insert "STATE_APPROVER_FILE" "/etc/steps.json" w.env}
@@ -399,7 +431,6 @@ obstacles =
     ]
   where
     hub f w = w {github = f w.github}
-    facts' f = hub (\g -> g {facts = f g.facts})
     open = hub . onOpen
     session is w = w {sessions = [(SessionId "s2", is)]}
 

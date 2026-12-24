@@ -10,7 +10,6 @@ module State.Protocol.PullReply (
 
     -- * Of a pull request
     reviews,
-    reviewsCut,
     reviewNode,
     opinionNode,
     commentNode,
@@ -92,34 +91,25 @@ requiredRule required =
 
 -- * Of a pull request
 
--- | The PR's reviews, all of them.
-reviews :: [Value] -> [Pair]
-reviews nodes = reviewsCut (length nodes) [] nodes
+-- | The newest reviews of the PR.
+reviews :: [Value] -> Pair
+reviews newest = "reviews" .= object ["nodes" .= newest]
 
--- | The newest of this many reviews, and the authors GitHub names from the oldest on.
-reviewsCut :: Int -> [Login] -> [Value] -> [Pair]
-reviewsCut total authors newest =
-    [ "reviews" .= object ["totalCount" .= total, "nodes" .= newest]
-    , "reviewers"
-        .= object ["nodes" .= [object ["author" .= loginNode who] | who <- authors]]
-    ]
-
--- | A review with this body and page of inline comments, each with its last edit.
+-- | A review with this body and these inline comments, each with its last edit.
 reviewNode ::
     Maybe Login ->
     UTCTime ->
     Text ->
-    ([Value] -> Value) ->
     [(Maybe UTCTime, Text)] ->
     Value
-reviewNode author at body paging inline =
+reviewNode author at body inline =
     object
         [ "author" .= fmap loginNode author
         , "submittedAt" .= at
         , "lastEditedAt" .= Null
         , "body" .= body
         , "comments"
-            .= paging
+            .= page
                 [object ["body" .= text, "lastEditedAt" .= edited] | (edited, text) <- inline]
         ]
 

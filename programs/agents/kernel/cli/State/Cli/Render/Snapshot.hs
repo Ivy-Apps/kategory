@@ -38,6 +38,7 @@ import State.Cli.Render.Waiting (
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
+    Block (..),
     Hold (..),
     PullState (..),
     WhyNoApprover (..),
@@ -137,13 +138,12 @@ help =
         , commentedKind
         , checkMissingKind
         , readyKind
-        , noRequiredCheckKind
-        , mainRedKind
+        , blockedKind
         , heldKind
         , approvedKind
         ]
         pullColumns
-        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and which commit was approved and when words last came with it. Only an approved one can be merged."
+        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is blocked or held, and which commit was approved and when words last came with it. Only an approved one can be merged."
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
     , "not_found: GitHub does not show this account some PR handed over. It has no count: a count that falls would be a new line."
@@ -158,7 +158,7 @@ mergedKind
     , commentedKind
     , checkMissingKind
     , readyKind
-    , noRequiredCheckKind
+    , blockedKind
     , mainRedKind
     , heldKind
     , approvedKind ::
@@ -170,7 +170,7 @@ changesRequestedKind = "changes_requested"
 commentedKind = "commented"
 checkMissingKind = "check_missing"
 readyKind = "ready"
-noRequiredCheckKind = "no_required_check"
+blockedKind = "blocked"
 mainRedKind = "main_red"
 heldKind = "held"
 approvedKind = "approved"
@@ -189,8 +189,7 @@ stateName = \case
     ChecksRunning -> "checks_running"
     CheckMissing _ -> checkMissingKind
     Ready -> readyKind
-    NoRequiredCheck -> noRequiredCheckKind
-    MainRed -> mainRedKind
+    Blocked _ -> blockedKind
     Held _ -> heldKind
     Approved {} -> approvedKind
 
@@ -201,6 +200,7 @@ stateDetail = \case
     CheckMissing checks -> Just (listed checks)
     ChangesRequested wrote -> Just (timeText wrote)
     Commented wrote -> Just (timeText wrote)
+    Blocked block -> Just (blockText block)
     Held hold -> Just (holdText hold)
     -- A new approval may let a changed head merge, and new words may object: each must change the line.
     Approved approval words' ->
@@ -212,13 +212,16 @@ stateDetail = \case
     Conflicting -> Nothing
     ChecksRunning -> Nothing
     Ready -> Nothing
-    NoRequiredCheck -> Nothing
-    MainRed -> Nothing
   where
     -- Sorted: GitHub promises no order.
     listed :: NonEmpty Text -> Text
     listed = Text.intercalate ", " . sort . NonEmpty.toList
     wordsNote words' = ", with words, last at " <> timeText (maximum (fmap lastTouched words'))
+
+blockText :: Block -> Text
+blockText = \case
+    BehindMain -> "behind main"
+    ByRule -> "a rule of the repository"
 
 holdText :: Hold -> Text
 holdText = \case

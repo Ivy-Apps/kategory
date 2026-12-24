@@ -18,6 +18,7 @@ import State.E2E.Harness
 import State.Protocol.Pull (
     OpenFacts (..),
     Opinion (..),
+    Outcome (Unfinished),
     PullFacts (..),
     RepoFacts (..),
     Stage (..),
@@ -127,14 +128,19 @@ approvedOnGitHub repo approved head' = do
         query = (NonEmpty.head (pullsQueries ofRepo (NonEmpty.singleton 1))).request
         farOff = UTCTime (fromGregorian 2099 1 1) 0
         hubAt stage =
-            (noPulls ofRepo PullGen.repo {mainHead = Sha mainHead} (RateLimit 5000 farOff))
+            ( noPulls
+                ofRepo
+                PullGen.repo {mainHead = Sha mainHead, required = []}
+                (RateLimit 5000 farOff)
+            )
                 { pulls = Map.singleton 1 (PullFacts (Sha head') stage)
                 }
         shows' file = Aeson.encodeFile (repo.root </> file)
         now =
             hubAt . UpForMerge $
                 PullGen.approvable
-                    { opinions = [PullGen.approval {commit = Just (Sha approved)}]
+                    { checks = [PullGen.check "check" Unfinished]
+                    , opinions = [PullGen.approval {commit = Just (Sha approved)}]
                     }
     shows' "now.json" (answer query now)
     shows'
