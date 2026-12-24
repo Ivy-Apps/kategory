@@ -1,12 +1,13 @@
 -- | Which items chief's inbox holds, and which of them a watch prints.
 module State.Protocol.InboxSpec (spec) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (FlowName (EngineerFlow))
+import State.FlowName (FlowName (EngineerFlow), LedFlow (TenX))
 import State.Login (Login (..))
 import State.Protocol.Inbox
 import State.Protocol.Lineage (Member (..))
@@ -44,13 +45,14 @@ import State.Run.Event (
     Asker (Itself),
     Decider (UserSaid),
     Envelope,
-    Event (Chief, Forwarded, HandedOver, Observed),
+    Event (Chief, Forwarded, HandedOver, Observed, TaskDropped, TaskMoved),
+    TaskState (InReview),
     Handover (..),
     HandoverReason (Context),
     SessionId (..),
     StateName (..),
  )
-import State.Run.Event qualified as Event (Event (Answered))
+import State.Run.Event qualified as Event (Event (Answered), Start (..))
 import State.Run.EventGen (
     asksWhich,
     inSession,
@@ -60,13 +62,14 @@ import State.Run.EventGen (
     start,
     verbatim,
  )
+import State.Run.RunGen (refTo)
 import State.Run.Id (Digest (..), Key (Main))
 import State.Run.Observation (
     ErrorKind (RateLimited),
     Observation (AgentErrored),
  )
 import State.Run.Trigger (Trigger (ByInit))
-import State.Step.Artifact (Repo (..))
+import State.Step.Artifact (Repo (..), RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -132,6 +135,19 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [AgentAtWork, RunDone, PrWaiting]
                            , [AgentAtWork, PrWaiting]
                            ]
+
+        it "asks to archive a finished 10x once the task of its open PR is dropped" $
+            [ shown
+                (hours 1)
+                (alive Resting)
+                [ foldl
+                    (flip (logging leadSession))
+                    (tenX (TaskMoved (refTo "t1") (InReview one) : dropped) [])
+                    (sessionBy (ByInit Nothing) : finished)
+                ]
+            | dropped <- [[], [TaskDropped (refTo "t1")]]
+            ]
+                `shouldBe` [[AgentAtWork], [AgentAtWork, RunDone]]
 
         it "tells of a stopped run whose session is gone until 24 hours after its stop" $
             [ shown (addUTCTime wait (at 2)) [] [owner [stopped]]
@@ -232,6 +248,28 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` [[AgentAtWork, PrMergedUntold], [AgentAtWork], [LostOther]]
 
+        it "tells of a 10x's merged PR though it moved since for a sibling task, none once it is over" $
+            [ kinds
+                (hours 1)
+                (alive Resting)
+                [root]
+                [ (pull (Merged (at 20)))
+                    { read = PullRead (rootOf root) one (Found headSha (Merged (at 20)))
+                    }
+                ]
+            | root <- [by10x [], later 60 (by10x []), later 60 (by10x [stopped])]
+            ]
+                `shouldBe` [ [AgentAtWork, PrMergedUntold]
+                           , [AgentAtWork, PrMergedUntold]
+                           , [AgentAtWork, RunStoppedEarly]
+                           ]
+
+        it "names a PR's run, the session that leads it and its head" $
+            [ (found.root, found.session, found.url, found.head)
+            | PullItem found _ <- items (at 9) [] [owner (ready one)] [pull Ready]
+            ]
+                `shouldBe` [(r1, Just leadSession, one, headSha)]
+
         it "calls a check slow an hour after the push, never when that is not known" $
             [ kinds now' [] [] [(pull ChecksRunning) {pushed}]
             | (now', pushed) <-
@@ -246,6 +284,12 @@ spec = describe "State.Protocol.Inbox" $ do
             act <- forAll (Gen.element [Answered, ChiefEvent.Merged, Archived, Seen])
             visible wait [] item === True
             visible wait [by chief' (Acted act (pure (keyOf item)))] item === False
+
+        it "wakes for a PR someone is to act on, not for one that waits or is gone" $
+            [ (state, map (.kind) (openAt (at 30) chief' [] (items (at 30) (alive Resting) [owner (ready one)] [pull state])))
+            | state <- map fst wakes <> silent
+            ]
+                `shouldBe` (map (fmap pure) wakes <> map (,[]) silent)
 
         it "hides one told for 15 minutes, then until its agent rests" $ hedgehog $ do
             seen <- forAll (Gen.element [NotSeen, Unsure, AtWork, Idle Nothing])
@@ -403,6 +447,26 @@ samples =
            , GitHubUnread (at 3) "why"
            ]
 
+-- | Each state of a PR that wakes chief, and as what.
+wakes :: [(PullState, Kind)]
+wakes =
+    [ (Merged (at 20), PrMergedUntold)
+    , (Conflicting, PrConflict)
+    , (Red ("ci-ok" :| []), PrRed)
+    , (ChangesRequested (at 20), PrWords)
+    , (Commented (at 20), PrWords)
+    , (Ready, PrReviewless)
+    , (Blocked ByRule, PrBlocked)
+    , (Blocked BehindMain, PrBlocked)
+    , (Approved (Approval headSha (at 10)) [], PrApproved)
+    ]
+
+-- | The other states.
+silent :: [PullState]
+silent =
+    [Closed, OtherBase, Draft, ChecksRunning, CheckMissing ("ci-ok" :| [])]
+        <> map Held [minBound ..]
+
 r1 :: Root
 r1 = Root (runId "r1") EngineerFlow Nothing
 
@@ -427,6 +491,9 @@ pull state =
 
 owner :: [Event] -> Member
 owner = led (runId "r1") start . map (leadSession,)
+
+by10x :: [Event] -> Member
+by10x = led (runId "r1") start {Event.flow = Leads TenX} . map (leadSession,)
 
 handover :: Event
 handover = HandedOver (Handover Context (verbatim "half") (pure (verbatim "rest")))
