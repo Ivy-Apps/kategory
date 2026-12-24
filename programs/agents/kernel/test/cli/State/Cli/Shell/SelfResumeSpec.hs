@@ -8,12 +8,16 @@ module State.Cli.Shell.SelfResumeSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.ByteString.Lazy qualified as LBS
+import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (diffUTCTime)
+import Doubles.Git (Checkouts (..))
+import Effects.Git (LockReason (..))
 import Numeric.Natural (Natural)
 import State.Cli.Shell.World
 import State.Run.RunGen (breakdownArgs, plainTask, resumeTail)
@@ -758,6 +762,26 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
                 filter (relayDir run `Text.isInfixOf`) relayed
                     `shouldBe` ["successor dir: " <> relayDir run]
+
+            for_
+                [ ("removes it at the run's end though chief locked it", "chief", [])
+                , ("keeps one another lock is on", "theirs", [()])
+                ]
+                $ \(name, reason, kept) -> it name $ \world -> do
+                    modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
+                    run <- bridgeLead world
+                    _ <- succeeded =<< state world relaySuccessor
+                    let relayTop = Text.unpack (relayDir run)
+                    modifyIORef' world $ \w ->
+                        w
+                            { checkouts =
+                                w.checkouts {locks = Map.singleton relayTop (LockReason reason)}
+                            }
+
+                    _ <- succeeded =<< state world ["stop", "failed", "no access"]
+
+                    others <- (.others) <$> readIORef world
+                    [() | top <- others, top == relayTop] `shouldBe` kept
 
     describe
         "state relay await, as the relay's end step waits before it ends the predecessor"

@@ -100,11 +100,11 @@ check_planned() {
     def text: type == "string" and length > 0;
     def id: type == "string" and test("\\A[A-Za-z0-9_-]+\\z");
     def ids: type == "array" and all(id);
-    (.session | id) and (.title | text) and (.repo | text)
+    (.session | id) and (.title | text)
       and (.worktree | text) and (.prompt | text)
       and (.dead | ids) and (.tmux_gone | ids)
       and (.case
-        | (.kind == "launch" and (.branch | text))
+        | (.kind == "launch" and (.repo | text) and (.branch | text))
           or (.kind == "revive" and (.run | id)))
   ' <<<"$1" >/dev/null || {
     echo "chief: state chief start printed no start this chief can read, so nothing was started" >&2
@@ -165,7 +165,7 @@ refuse_untrusted() {
 # record_launch <json> <worktree> <title> <session id>
 record_launch() {
   local repo branch
-  repo=$(jq -r .repo <<<"$1")
+  repo=$(jq -r .case.repo <<<"$1")
   branch=$(jq -r .case.branch <<<"$1")
   state chief launched --repo "$repo" --worktree "$2" --branch "$branch" \
     --title "$3" --session "$4" >&2

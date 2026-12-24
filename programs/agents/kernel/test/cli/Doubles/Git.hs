@@ -73,6 +73,8 @@ data Worktree = Worktree
     -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
     , originBranches :: [Branch]
     -- ^ Origin's branches, its default first, as the calls that ask origin see them.
+    , originTips :: [(Branch, Sha)]
+    -- ^ Where those of them are that are not at HEAD.
     }
 
 -- | The other worktrees' tops, each with its git dir at its top's @.git@.
@@ -226,10 +228,9 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                         )
                     pure (Right ())
             create branch = modify @Checkouts (\c -> c {branches = branch : c.branches})
-            -- Origin's every branch is at HEAD.
-            fetched branch@(Branch name) use = case worktree.head of
-                Just tip | onOriginNow worktree branch -> use tip
-                _ ->
+            fetched branch@(Branch name) use = case tipOnOrigin worktree branch of
+                Just tip -> use tip
+                Nothing ->
                     pure
                         (Left ("git fetch origin: fatal: couldn't find remote ref refs/heads/" <> name))
         case (here, start) of
@@ -263,6 +264,16 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                         then Right ()
                         else
                             Left ("git worktree lock " <> Text.pack path <> ": fatal: not a working tree")
+    WorktreeUnlock reason path -> do
+        top <- absolute path
+        Right ()
+            <$ modify @Checkouts
+                ( \c ->
+                    c
+                        { locks =
+                            Map.update (\held -> if held == reason then Nothing else Just held) top c.locks
+                        }
+                )
     WorktreeRecord path -> do
         top <- absolute path
         OtherTops tops <- get
@@ -292,6 +303,13 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                     "git ls-remote origin: fatal: 'origin' does not appear to be a git repository"
             (Just _, branch : _) -> Right branch
             (Just _, []) -> Left "origin's HEAD names no branch"
+    OriginTip branch@(Branch name) ->
+        pure
+            ( maybe
+                (Left ("no branch " <> name <> " on origin"))
+                Right
+                (tipOnOrigin worktree branch)
+            )
     BranchNamed name -> pure (if refName name then Just (Branch name) else Nothing)
     FetchCommit sha from ->
         has worktree sha >>= \case
@@ -412,6 +430,12 @@ branchIn worktree branch =
 
 onOriginNow :: Worktree -> Branch -> Bool
 onOriginNow worktree branch = isJust worktree.origin && branch `elem` worktree.originBranches
+
+tipOnOrigin :: Worktree -> Branch -> Maybe Sha
+tipOnOrigin worktree branch
+    | onOriginNow worktree branch =
+        lookup branch worktree.originTips <|> worktree.head
+    | otherwise = Nothing
 
 -- | Git's rules for a branch's name (git-check-ref-format(1)).
 refName :: Text -> Bool

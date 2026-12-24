@@ -7,7 +7,7 @@ import Data.Foldable (for_)
 import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (assert, forAll, (===))
+import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -16,6 +16,7 @@ import State.Category.Fuel (Fuel (..))
 import State.FlowName (LedFlow (Engineer))
 import State.Protocol.Caller (OwnRun (..))
 import State.Protocol.ChiefStart
+import State.Protocol.Hook (Typed (..), typedOf)
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     engineer,
@@ -34,13 +35,16 @@ import State.Run.Ask (
     Parent (..),
     Principal (..),
  )
+import State.Run.Epic (EpicMove (Opens))
 import State.Run.Event (
     AgentLaunch (..),
-    Event (SelfResumed, WorktreeMoved),
+    Event (EpicMoved, SelfResumed, WorktreeMoved),
     RunId,
     SessionId (..),
+    Sha (..),
     Verbatim,
     parseVerbatim,
+    verbatimText,
  )
 import State.Run.Event qualified as Envelope (Envelope (..))
 import State.Run.Event qualified as Event (Start (..))
@@ -57,6 +61,7 @@ import State.Step.Artifact (
     PrAddress (..),
     Repo (..),
     Shape (OwnPr),
+    parseEpicName,
     parseNonBlank,
  )
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -69,7 +74,6 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 object
                     [ "session" .= ("3f2a1b4c-0000-4000-8000-000000000000" :: Text)
                     , "title" .= ("fix it" :: Text)
-                    , "repo" .= ("acme/widget" :: Text)
                     , "worktree" .= ("/work/.claude/worktrees/chief-fix-a" :: Text)
                     , "prompt" .= ("/engineer resume 0a1b2c3d" :: Text)
                     , "dead" .= ["s7" :: Text]
@@ -77,10 +81,13 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     , "case" .= object kind
                     ]
         it "writes a launch with every key of the launcher's contract" $
-            startingJson (starting (Launch branch))
+            startingJson (starting (Launch repo branch))
                 `shouldBe` contract
                     []
-                    ["kind" .= ("launch" :: Text), "branch" .= ("fix/a" :: Text)]
+                    [ "kind" .= ("launch" :: Text)
+                    , "repo" .= ("acme/widget" :: Text)
+                    , "branch" .= ("fix/a" :: Text)
+                    ]
 
         it "names a revive's run and the successors that never took it over" $
             startingJson (starting (TakesOver run [tmuxOf 2]))
@@ -106,25 +113,34 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal go\n\
                     \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
 
-        it "gives an architect the user's words as typed, then its Fuel" $
-            fmap promptText (promptOf ArchitectRole (Just Max) "don't\nstop;")
+        it
+            "gives an architect its base, its Fuel and its brief, then the user's words as typed"
+            $ fmap promptText (promptOf ArchitectRole (Just Max) "don't\nstop;")
                 `shouldBe` Right
-                    "/architect don't\n\
-                    \stop;\n\
+                    "/architect Base: main\n\
                     \Fuel: max\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7\n\
+                    \The user's words:\n\
+                    \don't\n\
+                    \stop;\n\
+                    \End of the user's words."
 
-        it "gives a 10x engineer the user's words as typed" $
-            fmap promptText (promptOf TenXRole Nothing "ship it")
-                `shouldBe` Right
-                    "/10x-engineer ship it\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+        it "is_never_read_as_a_take_over_whatever_the_goal" . hedgehog $ do
+            role <- forAll (Gen.element [TenXRole, ArchitectRole])
+            words' <-
+                forAll (Gen.element ["resume the billing work", "resume", "resume 0a1b2c3d"])
+            let typed = Text.drop 1 . Text.dropWhile (/= ' ') . promptText
+            case typedOf . typed <$> promptOf role Nothing words' of
+                Right (Just (Goal goal)) -> do
+                    annotateShow goal
+                    assert (words' `elem` Text.lines (verbatimText goal))
+                other -> annotateShow other >> failure
 
         it
             "refuses a prompt one byte over the limit, counted in UTF-8, and takes one at it"
             $ do
                 let around =
-                        "/10x-engineer \nYour brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                        "/10x-engineer Base: main\nYour brief, to read before you plan: state artifact show 0a1b2c3d:7\nThe user's words:\n\nEnd of the user's words."
                     room = maxPromptBytes - Text.length around
                     -- A two-byte character, and one more where the room is odd.
                     full = Text.replicate (room `div` 2) "\233" <> Text.replicate (room `mod` 2) "a"
@@ -165,27 +181,29 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 isJust (parseTitle raw) `shouldBe` taken
 
     describe "placeNew" $ do
-        let place found occupied = placeNew here found occupied Nothing []
-            leftover = placeNew here (StandingAt here) True
+        let place found at = placeNew here found at Nothing []
+            leftover = placeNew here (StandingAt here) Occupied
         it "cuts a branch no one has at a free path" $
-            place NoBranch False `shouldBe` Right CutsBranch
+            place NoBranch Free `shouldBe` Right CutsBranch
 
-        it "refuses a path something is at" $
-            place NoBranch True `shouldBe` Left PathTaken
+        it "refuses a path something is at, or git records a worktree at" $
+            map (place NoBranch) [Occupied, Recorded]
+                `shouldBe` replicate 2 (Left PathTaken)
 
         it "refuses a branch that exists in no worktree" $
-            map (place InNoWorktree) [False, True] `shouldBe` replicate 2 (Left BranchTaken)
+            map (place InNoWorktree) [Free, Occupied]
+                `shouldBe` replicate 2 (Left BranchTaken)
 
         it
             "refuses a branch another worktree is on, standing, gone or the main checkout"
-            $ [ place (at there) occupied
+            $ [ place (at there) taken
               | at <- [StandingAt, GoneAt, InMainCheckout]
-              , occupied <- [False, True]
+              , taken <- [Free, Occupied]
               ]
                 `shouldBe` replicate 6 (Left (BranchHeld there))
 
         it "refuses its own worktree once the directory is gone" $
-            place (GoneAt here) False `shouldBe` Left (BranchHeld here)
+            place (GoneAt here) Recorded `shouldBe` Left (BranchHeld here)
 
         it "goes on with a leftover no run started in" $
             leftover Nothing [launchedBy "s7" NoOwnRun] `shouldBe` Right ReusesLeftover
@@ -200,6 +218,16 @@ spec = describe "State.Protocol.ChiefStart" $ do
         it "refuses a leftover whose session's run does not read" $
             leftover Nothing [launchedBy "s7" OwnRunUnread]
                 `shouldBe` Left (MaybeStartedThere (SessionId "s7"))
+
+    describe "leftoverAt" $
+        it "goes on with one at the base's tip alone" $
+            map
+                (leftoverAt (Branch "epic/x") (Sha "a"))
+                [Just (Sha "a"), Just (Sha "b"), Nothing]
+                `shouldBe` [ Right ()
+                           , Left (NotAtBase (Branch "epic/x"))
+                           , Left (NotAtBase (Branch "epic/x"))
+                           ]
 
     describe "maybeLive" $
         it "lists each session not known to have started a run of its own" $
@@ -263,7 +291,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 it ("refuses " <> name) $ takesRound repo shown `shouldBe` Left why
 
     describe "notHeld" $ do
-        let onOne = notHeld (PrAddress (Repo "Acme" "api") 1) . map rootOf
+        let onOne = notHeld (PrAddress (Repo "Acme" "api") 1) branch . map rootOf
             r1 = runId "r1"
         it "refuses the PR of a run that is not over" $
             onOne [onRound "r1" one []] `shouldBe` Left (HeldByRun r1)
@@ -284,13 +312,21 @@ spec = describe "State.Protocol.ChiefStart" $ do
                         , Unread (runId "c2")
                         ]
             onOne [inWidget] `shouldBe` Right ()
-            notHeld (PrAddress repo 1) [rootOf inWidget]
+            notHeld (PrAddress repo 1) branch [rootOf inWidget]
                 `shouldBe` Left (MaybeHeldBy (rootOf inWidget).state.run (runId "c2"))
+
+        it "refuses the head of an epic a run that is not over has open, and no other" $ do
+            let building repo' name =
+                    tenX [EpicMoved (fromJust (parseEpicName "x")) (Opens repo' (Branch name))] []
+            onOne [building (Repo "acme" "api") "fix/a"]
+                `shouldBe` Left (HeldByRun (rootOf (tenX [] [])).state.run)
+            onOne [building repo "fix/a"] `shouldBe` Right ()
+            onOne [building (Repo "acme" "api") "fix/b"] `shouldBe` Right ()
 
         it "takes it once its runs finished or stopped, or are on another PR" $ do
             onOne [onRound "r1" one finished, onRound "r2" one [stopped], engineer "r3" []]
                 `shouldBe` Right ()
-            notHeld (PrAddress (Repo "acme" "api") 2) [rootOf (onRound "r1" one [])]
+            notHeld (PrAddress (Repo "acme" "api") 2) branch [rootOf (onRound "r1" one [])]
                 `shouldBe` Right ()
 
     describe "placeRound"
@@ -315,7 +351,12 @@ spec = describe "State.Protocol.ChiefStart" $ do
                 , Left PlaceTaken
                 )
             ]
-        $ \(name, at, found, placed) -> it name $ placeRound here at found `shouldBe` placed
+        $ \(name, at, found, placed) -> it name $ placeRound here at found Nothing `shouldBe` placed
+
+    describe "placeRound beside an active run" $
+        it "refuses the standing worktree the run works in" $
+            placeRound here Free (StandingAt there) (Just run)
+                `shouldBe` Left (HeldByRun run)
 
     describe "revivable" $ do
         let revives root = revivable (runId "chief") root.state root.logged
@@ -364,7 +405,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
 
     describe "reviveRepo" $ do
         it "takes the run's repository, whatever its case" $
-            reviveRepo (Just repo) (Repo "Acme" "Widget") `shouldBe` Right repo
+            reviveRepo (Just repo) (Repo "Acme" "Widget") `shouldBe` Right ()
         it "refuses another one, and any for a run of none" $ do
             reviveRepo (Just repo) (Repo "acme" "api") `shouldBe` Left (RunElsewhere repo)
             reviveRepo Nothing repo `shouldBe` Left RepoUnknown
@@ -408,7 +449,6 @@ starting kind =
     Starting
         { session
         , title
-        , repo
         , worktree = here
         , prompt = revivePrompt Engineer run
         , dead = [SessionId "s7"]

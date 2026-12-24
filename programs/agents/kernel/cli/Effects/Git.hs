@@ -24,10 +24,12 @@ module Effects.Git (
     Cut (..),
     worktreePlace,
     worktreeLock,
+    worktreeUnlock,
     worktreeRecord,
     BranchAt (..),
     findBranch,
     defaultBranch,
+    originTip,
     branchNamed,
     Fetch (..),
     fetchCommit,
@@ -52,7 +54,7 @@ import Data.Functor (void, (<&>))
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -104,9 +106,11 @@ data Git :: Effect where
     WorktreePrune :: Git m (Either Text ())
     WorktreePlace :: LockReason -> FilePath -> StartPoint -> Git m (Either Text ())
     WorktreeLock :: LockReason -> FilePath -> Git m (Either Text ())
+    WorktreeUnlock :: LockReason -> FilePath -> Git m (Either Text ())
     WorktreeRecord :: FilePath -> Git m (Either Text (Maybe HeadAt))
     FindBranch :: Branch -> Git m (Either Text BranchAt)
     DefaultBranch :: Git m (Either Text Branch)
+    OriginTip :: Branch -> Git m (Either Text Sha)
     BranchNamed :: Text -> Git m (Maybe Branch)
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
     FetchBranch :: Branch -> Git m (Either Text ())
@@ -249,6 +253,13 @@ cannot lock, is left: both succeed.
 worktreeLock :: (Git :> es) => LockReason -> FilePath -> Eff es (Either Text ())
 worktreeLock reason = send . WorktreeLock reason
 
+{- | The worktree at the path unlocked if it is locked for exactly this
+reason. Any other lock stays, and that succeeds, as does a path with none.
+-}
+worktreeUnlock ::
+    (Git :> es) => LockReason -> FilePath -> Eff es (Either Text ())
+worktreeUnlock reason = send . WorktreeUnlock reason
+
 {- | What git records the worktree at the path to be on, its directory there
 or gone; 'Nothing' for no record. A worktree in the middle of a rebase is
 recorded detached.
@@ -277,6 +288,12 @@ findBranch = send . FindBranch
 -}
 defaultBranch :: (Git :> es) => Eff es (Either Text Branch)
 defaultBranch = send DefaultBranch
+
+{- | The commit origin's branch is at now, asked of origin itself: this repo
+may lack it. Or why there is none.
+-}
+originTip :: (Git :> es) => Branch -> Eff es (Either Text Sha)
+originTip = send . OriginTip
 
 {- | The text as a branch's name, by git's rules (@git check-ref-format
 --branch@); 'Nothing' for one git refuses or reads as another name, as its
@@ -405,7 +422,15 @@ runGitIO = interpret $ \_ -> \case
                     _ -> Left why
       where
         -- git lists the main checkout first.
-        settled records = mapMaybe (.top) (take 1 records <> filter (.locked) records)
+        settled records = mapMaybe (.top) (take 1 records <> filter (isJust . (.lock)) records)
+    WorktreeUnlock reason path -> do
+        named <- resolved path
+        worktreeRecords >>= \case
+            Left why -> pure (Left why)
+            Right records
+                | any (\at -> at.top == Just named && at.lock == Just reason) records ->
+                    void <$> git ["worktree", "unlock", Text.pack path]
+                | otherwise -> pure (Right ())
     WorktreeRecord path -> do
         named <- resolved path
         fmap ((.at) <=< find ((== Just named) . (.top)))
@@ -420,6 +445,13 @@ runGitIO = interpret $ \_ -> \case
                 . listToMaybe
                 . mapMaybe (Text.stripPrefix "ref: refs/heads/" . fst)
                 . remoteRefs
+    OriginTip branch@(Branch name) ->
+        git ["ls-remote", "origin", headRef branch] <&> (>>= maybe missing Right . tip)
+      where
+        missing = Left ("no branch " <> name <> " on origin")
+        tip out =
+            Field.decode Field.sha . fst
+                =<< find ((== headRef branch) . snd) (remoteRefs out)
     BranchNamed name ->
         git ["check-ref-format", "--branch", name] <&> \case
             Right out | out == name <> "\n" -> Just (Branch name)
@@ -504,7 +536,8 @@ data Record = Record
     -- ^ Resolved, as 'resolved' gives a path.
     , at :: Maybe HeadAt
     -- ^ None for a bare repo, which git lists too.
-    , locked :: Bool
+    , lock :: Maybe LockReason
+    -- ^ Its reason is empty where the lock gives none.
     }
 
 -- | Every worktree git records, the main checkout first.
@@ -524,7 +557,7 @@ worktreeRecords =
             , at =
                 (OnBranch . Branch <$> value "branch refs/heads/" fields)
                     <|> (Detached <$> (Field.decode Field.sha =<< value "HEAD " fields))
-            , locked = any ((== "locked") . Text.takeWhile (/= ' ')) fields
+            , lock = LockReason . Text.drop 1 <$> value "locked" fields
             }
     value label = listToMaybe . mapMaybe (Text.stripPrefix label)
 
