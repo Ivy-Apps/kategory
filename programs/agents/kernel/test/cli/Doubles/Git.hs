@@ -8,6 +8,8 @@ directories on the disk with it. Every worktree shares HEAD and branch.
 module Doubles.Git (
     Worktree (..),
     OtherTops (..),
+    Trees (..),
+    noTrees,
     runGitScripted,
     runGitMissing,
 ) where
@@ -25,8 +27,10 @@ import Effectful.Dispatch.Dynamic (interpret, reinterpret)
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, evalState, get, gets, modify)
 import Effects.Git (
+    DiffShape,
     Fetch (..),
     Git (..),
+    Reapply,
     Removal (..),
     Since,
     fetchRef,
@@ -34,6 +38,7 @@ import Effects.Git (
  )
 import Numeric (readHex, showHex)
 import Numeric.Natural (Natural)
+import State.MergedTree (Merged, TreeId (..))
 import State.Review.Adr (BlobId (..), Listed (..), Mode (Regular), Spec (..))
 import State.Review.Finding (parsePath, pathText)
 import State.Run.Event (Branch (..), Sha (..))
@@ -59,7 +64,18 @@ data Worktree = Worktree
     -- ^ Each regular file's text at a commit, by its path from the top: the repo has each such commit.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history, or its base names no commit.
+    , trees :: Trees
     }
+
+-- | What git answers of trees; anything not listed is an error, as for a commit the repo lacks.
+data Trees = Trees
+    { merged :: [(Reapply, Merged)]
+    , ofCommits :: [(Sha, TreeId)]
+    , diffs :: [((DiffShape, TreeId, Sha), Text)]
+    }
+
+noTrees :: Trees
+noTrees = Trees {merged = [], ofCommits = [], diffs = []}
 
 -- | The other worktrees' tops, each with its git dir at its top's @.git@.
 newtype OtherTops = OtherTops [FilePath]
@@ -230,6 +246,14 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                     ( userError
                         ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
                     )
+    MergeTree commits -> pure (scripted "merge-tree" commits worktree.trees.merged)
+    TreeOf sha -> pure (scripted "rev-parse" sha worktree.trees.ofCommits)
+    TreeDiff shape tree sha ->
+        pure (scripted "diff-tree" (shape, tree, sha) worktree.trees.diffs)
+
+scripted :: (Eq k) => Text -> k -> [(k, v)] -> Either Text v
+scripted command key =
+    maybe (Left ("git " <> command <> ": fatal: bad object")) Right . lookup key
 
 -- | The commits origin sent this run of the double: the repo has each one since.
 newtype Fetched = Fetched [Sha]
@@ -243,7 +267,7 @@ fromOrigin :: Worktree -> Sha -> Fetch -> Either Text ()
 fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
     (Nothing, _) ->
         Left
-            ( "git fetch --quiet origin "
+            ( "git fetch --quiet --no-write-fetch-head origin "
                 <> ref
                 <> ": fatal: 'origin' does not appear to be a git repository"
             )
@@ -251,7 +275,7 @@ fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
         | sha `elem` worktree.onOrigin -> Right ()
         | otherwise ->
             Left
-                ( "git fetch --quiet origin "
+                ( "git fetch --quiet --no-write-fetch-head origin "
                     <> ref
                     <> ": fatal: remote error: upload-pack: not our ref "
                     <> text
@@ -261,7 +285,7 @@ fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
         Just _ -> Left (text <> " is not on origin's " <> ref)
         Nothing ->
             Left
-                ( "git fetch --quiet origin "
+                ( "git fetch --quiet --no-write-fetch-head origin "
                     <> ref
                     <> ": fatal: couldn't find remote ref "
                     <> ref

@@ -11,7 +11,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
-import Doubles.Git (OtherTops (..), Worktree (..), runGitScripted)
+import Doubles.Git (OtherTops (..), Worktree (..), noTrees, runGitScripted)
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
 import Effectful.State.Static.Local (State, evalState)
@@ -108,6 +108,7 @@ filesAt = describe "fileAt" $ do
                         , pullHeads = []
                         , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
                         , mergeBases = []
+                        , trees = noTrees
                         }
                     program
             real
@@ -268,6 +269,7 @@ merges = describe "mergeBase" $ do
                         , pullHeads = []
                         , committed = []
                         , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
+                        , trees = noTrees
                         }
                     program
             real
@@ -530,6 +532,7 @@ bare at =
         , pullHeads = []
         , committed = []
         , mergeBases = []
+        , trees = noTrees
         }
 
 -- | The program on the double of this worktree, run in it at @/work@.

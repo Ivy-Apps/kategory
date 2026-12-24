@@ -211,6 +211,7 @@ import Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Doubles.Gh (printedPr, runGhScripted)
 import Doubles.Git (
     OtherTops (..),
+    Trees,
     Worktree (
         Worktree,
         branch,
@@ -221,8 +222,10 @@ import Doubles.Git (
         mergeBases,
         numstats,
         onOrigin,
-        pullHeads
+        pullHeads,
+        trees
     ),
+    noTrees,
     runGitMissing,
     runGitScripted,
  )
@@ -313,6 +316,7 @@ data World = World
     -- ^ Each file's text at a commit the repo has, by its path from the top.
     , mergeBases :: [((Sha, Branch), Sha)]
     -- ^ The merge base of a commit and a base; a pair not listed shares no history.
+    , trees :: Trees
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
     , clock :: UTCTime
@@ -350,6 +354,7 @@ newWorld = do
             , originPulls = []
             , committed = []
             , mergeBases = []
+            , trees = noTrees
             , ctxDiffs = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
@@ -465,6 +470,7 @@ worktreeOf w =
         , pullHeads = w.originPulls
         , committed = w.committed
         , mergeBases = w.mergeBases
+        , trees = w.trees
         }
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.

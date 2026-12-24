@@ -25,11 +25,16 @@ module Effects.Git (
     blobText,
     fileAt,
     mergeBase,
+    Reapply (..),
+    mergeTree,
+    treeOf,
+    DiffShape (..),
+    treeDiff,
     runGitIO,
 ) where
 
 import Control.Exception (throwIO)
-import Data.Bifunctor (first)
+import Data.Bifunctor (bimap, first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
@@ -54,6 +59,7 @@ import Effectful.Dispatch.Dynamic (interpret, send)
 import Effects.FileSystem (RoFileSystem, procHere)
 import Numeric.Natural (Natural)
 import State.LineCounts (LineCounts, lineCountsOf)
+import State.MergedTree (Merged (..), TreeId (..))
 import State.Review.Adr (
     BlobId (..),
     Listed (..),
@@ -91,6 +97,9 @@ data Git :: Effect where
     ListBlobs :: Sha -> NonEmpty Spec -> Git m [Listed]
     BlobText :: BlobId -> Git m Text
     MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
+    MergeTree :: Reapply -> Git m (Either Text Merged)
+    TreeOf :: Sha -> Git m (Either Text TreeId)
+    TreeDiff :: DiffShape -> TreeId -> Sha -> Git m (Either Text Text)
 
 type instance DispatchOf Git = Dynamic
 
@@ -232,6 +241,37 @@ another base could read other files, is rare enough to skip.
 mergeBase :: (Git :> es) => Sha -> Branch -> Eff es (Maybe Sha)
 mergeBase sha = send . MergeBase sha
 
+-- | A PR's approved commit and its head, and main's head: each here, as 'fetchCommit' proves.
+data Reapply = Reapply {approved :: Sha, head :: Sha, main :: Sha}
+    deriving stock (Eq, Show)
+
+{- | The approved commit merged with the newest main that the head holds,
+their merge base. A head that only took main in, by rebase or merge, has
+exactly the clean tree ('treeOf'). Or why git failed, as for a commit the
+repo lacks or histories that share none.
+
+This read, 'treeOf' and 'treeDiff' leave out what could hide a change: a
+@.gitattributes@ file, a replace ref, the merge and diff settings. One gap
+stays, at 'unhidden'.
+-}
+mergeTree :: (Git :> es) => Reapply -> Eff es (Either Text Merged)
+mergeTree = send . MergeTree
+
+-- | The commit's tree, or why git failed.
+treeOf :: (Git :> es) => Sha -> Eff es (Either Text TreeId)
+treeOf = send . TreeOf
+
+-- | The whole change, or the lines changed per file.
+data DiffShape = Patch | Stat
+    deriving stock (Eq, Show)
+
+{- | What changed from the tree to the commit, decoded leniently; empty only
+when the commit has that tree. A binary file is named, its bytes are not shown.
+-}
+treeDiff ::
+    (Git :> es) => DiffShape -> TreeId -> Sha -> Eff es (Either Text Text)
+treeDiff shape tree = send . TreeDiff shape tree
+
 runGitIO :: (IOE :> es, RoFileSystem :> es) => Eff (Git : es) a -> Eff es a
 runGitIO = interpret $ \_ -> \case
     Toplevel -> fmap (Text.unpack . Text.strip) <$> git ["rev-parse", "--show-toplevel"]
@@ -262,7 +302,7 @@ runGitIO = interpret $ \_ -> \case
         hasCommit sha >>= \case
             True -> pure (Right ())
             False ->
-                git ["fetch", "--quiet", "origin", ref] >>= \case
+                git ["fetch", "--quiet", "--no-write-fetch-head", "origin", ref] >>= \case
                     Left why -> pure (Left why)
                     Right _ ->
                         hasCommit sha >>= \case
@@ -291,6 +331,63 @@ runGitIO = interpret $ \_ -> \case
                             Nothing ->
                                 liftIO (throwIO (userError ("git merge-base: not a sha: " <> Text.unpack out)))
                         )
+    MergeTree commits ->
+        git (unhidden ["merge-base", shaText commits.head, shaText commits.main]) >>= \case
+            Left why -> pure (Left why)
+            Right base -> do
+                let args =
+                        unhidden
+                            [ "merge-tree"
+                            , "--write-tree"
+                            , "--no-messages"
+                            , Text.strip base
+                            , shaText commits.approved
+                            ]
+                gitRan args <&> \(code, out, err) -> case (code, treeIn (firstLine out)) of
+                    (ExitSuccess, Right tree) -> Right (Clean tree)
+                    -- A commit the repo lacks exits 1 too, but prints no tree.
+                    (ExitFailure 1, Right tree) -> Right (Conflicted tree)
+                    (ExitSuccess, Left why) -> Left why
+                    (ExitFailure n, _) -> Left (failed args n err)
+    TreeOf sha ->
+        (treeIn . Text.strip =<<)
+            <$> git (unhidden ["rev-parse", "--verify", shaText sha <> "^{tree}"])
+    TreeDiff shape (TreeId tree) sha -> do
+        let args =
+                unhidden
+                    [ "diff-tree"
+                    , case shape of Patch -> "-p"; Stat -> "--stat"
+                    , "--no-ext-diff"
+                    , "--no-textconv"
+                    , "--ignore-submodules=none"
+                    , tree
+                    , shaText sha
+                    ]
+        bimap (\code -> failed args code "") decodeUtf8Lenient <$> gitBytes args
+
+{- | Git's arguments with nothing the repo holds or sets able to hide a
+change: attributes read from the empty tree, no replace ref, git's own merge.
+Known gap: git still reads @$GIT_DIR/info/attributes@ and has no switch for
+it. It is a file of this clone, so no commit can bring one.
+-}
+unhidden :: [Text] -> [Text]
+unhidden =
+    ( [ "--no-replace-objects"
+      , "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+      , "-c"
+      , "core.attributesFile=/dev/null"
+      , "-c"
+      , "merge.default=text"
+      , "-c"
+      , "merge.renormalize=false"
+      ]
+        <>
+    )
+
+treeIn :: Text -> Either Text TreeId
+treeIn out = case Field.decode Field.sha out of
+    Just (Sha tree) -> Right (TreeId tree)
+    Nothing -> Left ("git named no tree: " <> out)
 
 {- | Why removing the worktree at the path would lose work that plain @git
 worktree remove@ counts as clean: a file git ignores, or a commit only its
@@ -336,17 +433,27 @@ exitOne args =
 -- | A blob's bytes, as they are: git's own output is text, a file's need not be.
 blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString
 blob (BlobId object) =
-    procHere "git" ["cat-file", "blob", Text.unpack object] >>= \catFile ->
-        liftIO . withCreateProcess catFile {std_out = CreatePipe} $ \_ out _ process -> case out of
-            Nothing -> throwIO (userError "git cat-file blob: no stdout")
+    gitBytes ["cat-file", "blob", object] >>= \case
+        Right bytes -> pure bytes
+        Left code ->
+            liftIO
+                ( throwIO
+                    (userError ("git cat-file blob " <> Text.unpack object <> ": exit " <> show code))
+                )
+
+-- | Stdout's bytes, or git's exit code, its why left on stderr.
+gitBytes ::
+    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either Int ByteString)
+gitBytes args =
+    procHere "git" (map Text.unpack args) >>= \started ->
+        liftIO . withCreateProcess started {std_out = CreatePipe} $ \_ out _ process -> case out of
+            Nothing -> throwIO (userError "git: no stdout")
             Just handle -> do
                 hSetBinaryMode handle True
                 bytes <- ByteString.hGetContents handle
-                waitForProcess process >>= \case
-                    ExitSuccess -> pure bytes
-                    ExitFailure code ->
-                        throwIO
-                            (userError ("git cat-file blob " <> Text.unpack object <> ": exit " <> show code))
+                waitForProcess process <&> \case
+                    ExitSuccess -> Right bytes
+                    ExitFailure code -> Left code
 
 -- | The ref @git fetch origin@ asks for to get the commit.
 fetchRef :: Sha -> Fetch -> Text
@@ -365,12 +472,20 @@ git = fmap (first snd) . gitExit
 gitExit ::
     (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either (Int, Text) Text)
 gitExit args =
+    gitRan args <&> \case
+        (ExitSuccess, out, _) -> Right (Text.pack out)
+        (ExitFailure code, _, err) -> Left (code, failed args code err)
+
+gitRan ::
+    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (ExitCode, String, String)
+gitRan args =
     procHere "git" (map Text.unpack args)
         >>= liftIO . (`readCreateProcessWithExitCode` "")
-        >>= \case
-            (ExitSuccess, out, _) -> pure (Right (Text.pack out))
-            (ExitFailure code, _, err) ->
-                pure
-                    (Left (code, "git " <> Text.unwords args <> ": " <> orExit code (firstLine err)))
+
+-- | Why git failed: the first line of its stderr, or its exit code when it said nothing.
+failed :: [Text] -> Int -> String -> Text
+failed args code err = "git " <> Text.unwords args <> ": " <> why
   where
-    orExit code line = if Text.null line then "exit " <> Text.pack (show code) else line
+    why = case firstLine err of
+        "" -> "exit " <> tshow code
+        line -> line

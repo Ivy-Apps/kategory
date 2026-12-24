@@ -1,0 +1,12 @@
+-- | What merging two trees gives: a git tree, with conflicts in it or none.
+module State.MergedTree (TreeId (..), Merged (..)) where
+
+import Data.Text (Text)
+
+-- | A git tree by its id: one content has one id.
+newtype TreeId = TreeId Text
+    deriving stock (Eq, Show)
+
+-- | A merge's tree. A conflicted one holds conflict markers, so it is never what anyone wrote.
+data Merged = Clean TreeId | Conflicted TreeId
+    deriving stock (Eq, Show)
