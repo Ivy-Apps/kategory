@@ -176,6 +176,7 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefAdmin qualified as ChiefAdmin
 import State.Protocol.ChiefArchive (Ended (..), Ending (..))
 import State.Protocol.ChiefMerge (Judged (..))
 import State.Protocol.ChiefStart (
@@ -550,10 +551,10 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an agent's session to start; the wait
-for a snapshot other than the one it has seen; the merge of a PR the snapshot
-shows as approved; an issue to
-close on GitHub; or a run whose session may end, or which one did and how.
+agent it launched, logged to that run; an agent's session to start, or the
+admin session; the wait for a snapshot other than the one it has seen; the
+merge of a PR the snapshot shows as approved; an issue to close on GitHub; or
+a run whose session may end, or which one did and how.
 -}
 data ChiefStep
     = CheckChief
@@ -563,6 +564,7 @@ data ChiefStep
     | StartNew NewAgent
     | StartRound Round
     | StartRevive Revive
+    | StartAdmin ChiefAdmin.Ask
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     deriving stock (Eq, Show)
@@ -1912,6 +1914,7 @@ commandInfo steps scope argv =
             ( Optparse.hsubparser
                 ( chiefCheck
                     <> chiefStart
+                    <> chiefAdmin
                     <> chiefLaunched
                     <> chiefWatch
                     <> chiefMerge
@@ -1981,6 +1984,29 @@ commandInfo steps scope argv =
                         "<dir>"
                         "a directory of the run's repository, absolute: needed when its worktree is gone"
                     )
+            )
+    chiefAdmin =
+        sub
+            "admin"
+            "The start of the one admin session, on a line of the user, read only: one JSON object, which the chief program starts it from"
+            ( ( \order prompt ->
+                    helpedBy
+                        "state chief admin --help"
+                        ( Chief . StartAdmin
+                            <$> ( ChiefAdmin.Ask
+                                    <$> seqOf order
+                                    <*> parsedOr
+                                        "the prompt"
+                                        "it is not blank and does not start with -"
+                                        (ChiefAdmin.parseOpening prompt)
+                                )
+                        )
+              )
+                <$> textOption
+                    "order"
+                    "<seq>"
+                    "the line of your run with the user's words that ask for the session"
+                <*> textArgument "<prompt>"
             )
     repoDir dir =
         parsedOr
