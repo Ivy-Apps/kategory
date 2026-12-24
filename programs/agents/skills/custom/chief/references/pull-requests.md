@@ -68,8 +68,7 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    After the user's yes, their GitHub approval still stands. Ask for no second
    one, unless GitHub does.
 
-   `--judged` takes the full sha, not the row's short one. A new push voids it:
-   read again.
+   `--judged` takes the full sha. A new push voids it: read again.
 5. Any other exit 2 says why. Do what it says, never `gh pr merge`.
 
 ## After a merge
