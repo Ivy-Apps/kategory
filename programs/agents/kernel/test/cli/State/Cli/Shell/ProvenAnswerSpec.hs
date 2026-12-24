@@ -13,6 +13,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Doubles.Log (Access (Writable), withAccess)
 import Numeric.Natural (Natural)
+import State.Artifact (sha256Of)
 import State.Cli.Shell.World
 import State.Review.Finding (lineFrom)
 import State.Review.Fixtures (path)
@@ -134,6 +135,46 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                     world
                     ("holds it as " <> kind <> ", a kind only the user answers")
                     (byUsersWords qid)
+
+    describe "a plan's confirm" $ do
+        it
+            "is recorded on the user's permission, with the plan file's sha as it is by then"
+            $ \world -> do
+                qid <- confirmingPlan world
+                agreedOn world qid
+                putFile world planFile "the plan, edited since"
+
+                ran <- state world (onPermission qid)
+
+                source <-
+                    flip PermittedPlan (sha256Of "the plan, edited since")
+                        <$> lastSeq world isInstructed
+                proof <- proofOf world source "small plans"
+                (ran.code, ran.err) `shouldBe` (0, [])
+                ran.out `shouldSatisfy` any (Text.isInfixOf userPermission)
+                answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
+
+        for_ unpermitted $ \(name, why, given, claim) ->
+            it ("is refused " <> name) $ \world -> do
+                qid <- confirmingPlan world
+                agreedOn world qid
+                given world
+                refusesAll world why ((qid <> " A") : claim)
+
+        it "is refused where its run registered no plan" $ \world -> do
+            qid <- confirming world
+            agreedOn world qid
+            refusesAll world "its run registered no plan" (byPermission qid)
+
+        it "gives way to the user's own words" $ \world -> do
+            qid <- confirmingPlan world
+            agreedOn world qid
+            _ <- succeeded =<< state world (onPermission qid)
+
+            ran <- state world ["answer", qid <> " B", "--said", "B, not that plan"]
+
+            (ran.code, ran.err) `shouldBe` (0, [])
+            map fst <$> answersIn world otherNotes `shouldReturn` [Chose "A", Chose "B"]
 
     it "refuses a question its run raised to security" $ \world -> do
         _ <- launchedAsking world "Design"
@@ -307,6 +348,27 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
     noOpinion = "no second-opinion agent has handed back on it"
     disagrees = "a second opinion does not agree, its line 1: "
 
+    unpermitted =
+        [
+            ( "on a rule, though it is the user's"
+            , "no line of a permission of the user's in force holds the quote \"sqlite\""
+            , \_ -> pure ()
+            , ["--quote", "sqlite"]
+            )
+        ,
+            ( "on a file, as while origin is down"
+            , "a plan's confirm takes no --file"
+            , \world -> modifyIORef' world (\w -> w {originBranches = []})
+            , ["--quote", "use sqlite", "--file", "docs/rules.md"]
+            )
+        ,
+            ( "while the plan file cannot be read"
+            , "its plan file cannot be read: /other/plan.md"
+            , (`removeFile` planFile)
+            , ["--quote", "small plans"]
+            )
+        ]
+
     quotes =
         [
             ( "a quote the user never said"
@@ -404,13 +466,55 @@ askingUnlaunched world kind = do
 
 -- | 'askingUnlaunched', in a repo of the origin the world has by now, if any.
 askingFromOther :: IORef World -> Text -> IO Text
-askingFromOther world kind = do
+askingFromOther world = askingAfter world (pure ())
+
+-- | 'askingFromOther', once the asking run did this.
+askingAfter :: IORef World -> IO () -> Text -> IO Text
+askingAfter world prepared kind = do
     chiefSaysRule world
     exported world "STATE_SESSION" "s2"
-    qid <-
-        inOtherRun world $
-            askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
+    qid <- inOtherRun world $ do
+        prepared
+        askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
     qid <$ sessionExported world
+
+{- | 'launchedAsking', the question the confirm of a plan its run registered.
+Chief logged the user's permission.
+-}
+confirmingPlan :: IORef World -> IO Text
+confirmingPlan world = confirmingAfter world $ do
+    putFile world planFile "the plan"
+    _ <-
+        succeeded =<< state world ["override", "plan", "the", "test", "starts", "here"]
+    void (succeeded =<< state world ["record", "plan.done", Text.pack planFile])
+
+-- | 'confirmingPlan', but its run registered no plan.
+confirming :: IORef World -> IO Text
+confirming world = confirmingAfter world (pure ())
+
+-- | The launched run does this, then asks at its confirm.
+confirmingAfter :: IORef World -> IO () -> IO Text
+confirmingAfter world planned = do
+    withOrigin world widgetUrl
+    mainHolds world rulesOnMain
+    qid <- askingAfter world (planned >> atConfirm) "Confirm"
+    _ <-
+        succeeded =<< state world ["record", "instructed", "permission", userPermission]
+    qid <$ launched world
+  where
+    atConfirm =
+        void
+            (succeeded =<< state world ["override", "confirm", "the", "test", "asks", "here"])
+
+planFile :: FilePath
+planFile = "/other/plan.md"
+
+userPermission :: Text
+userPermission = "You may confirm small plans yourself."
+
+onPermission, byPermission :: Text -> [Text]
+onPermission qid = "answer" : byPermission qid
+byPermission qid = [qid <> " A", "--quote", "small plans"]
 
 widgetUrl, rulesOnMain :: Text
 widgetUrl = "https://github.com/acme/widget"

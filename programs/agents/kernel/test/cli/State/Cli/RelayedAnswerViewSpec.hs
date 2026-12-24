@@ -10,6 +10,7 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import State.Artifact (sha256Of)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Cli.Resume qualified as Resume
 import State.Cli.Shell.World (sectionOf)
@@ -60,6 +61,7 @@ spec = describe "an answer chief relayed" $ do
                     (Review.path "docs/x.md")
                     (Review.line 12)
                 )
+            , proven (PermittedPlan 3 (sha256Of "the plan"))
             ]
             `shouldBe` [ ["r7f2:1 Design: Which? - B"]
                        , ["r7f2:1 Design: Which? - \"B\" (the user, through chief: \"K52 B\")"]
@@ -68,6 +70,9 @@ spec = describe "an answer chief relayed" $ do
                            ]
                        ,
                            [ "r7f2:1 Design: Which? - \"B\" (chief, on its own: \"no new verb\", acme/app@0123456 docs/x.md:12)"
+                           ]
+                       ,
+                           [ "r7f2:1 Design: Which? - \"B\" (chief, on its own: \"no new verb\", instructed f1:3)"
                            ]
                        ]
 
