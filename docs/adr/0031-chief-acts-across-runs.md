@@ -109,6 +109,10 @@ setting and never dismisses a review.
 - The admin session holds the account's login in a folder that is no
   repository. The net is the user's logged line, one session at a time and one
   folder, set at build.
+- What waits for chief is derived, never stored: chief's run logs only what a
+  wake printed (`items_shown`) and each act on an item (`chief_acted`), and an
+  item stays open until an act hides it. A new act is one case of `Act`, its
+  codec and its `settles` row.
 - Every act can be read later: in the log of the run that asked, in chief's
   run or on GitHub.
 
