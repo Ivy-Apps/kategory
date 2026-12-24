@@ -46,7 +46,7 @@ import State.Run.Ask (
  )
 import State.Run.Event (
     Decider (UserSaid),
-    Event (Asked, Forwarded),
+    Event (Asked, Forwarded, QuestionParked),
     SessionId (..),
     StateName (..),
  )
@@ -108,6 +108,16 @@ spec = describe "State.Protocol.Open" $ do
             , agent <- agentsOf [ledRun "r1" events] [] [live "a" (Asking "Which?")]
             ]
                 `shouldBe` [Resting, Asking "Which?"]
+
+        it "tell of a new question while an older one is parked" $
+            [ agent.activity
+            | agent <-
+                agentsOf
+                    [ledRun "r1" (asked <> [QuestionParked (QId run 2) (oneLine "later")])]
+                    []
+                    [live "a" (Asking "Where?")]
+            ]
+                `shouldBe` [Asking "Where?"]
 
     it "shows the questions of every root oldest first, then the unmoved answers so" $
         [ shown

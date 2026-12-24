@@ -38,6 +38,7 @@ import State.Protocol.Pull.OpenPrs (
  )
 import State.Protocol.Pull.Reads (UnreadRoot (run), ledNow)
 import State.Protocol.Waiting (
+    Due (DueNow),
     Ending,
     Lead (..),
     OpenQuestion (..),
@@ -138,7 +139,7 @@ openRows now chief named members unreadRoots live pulls =
   where
     roots = usersRoots members
     questions = sortOn (.askedAt) (concatMap openQuestions roots)
-    asking = [lead.session | open <- questions, Just lead <- [open.lead]]
+    asking = [lead.session | OpenQuestion {due = DueNow, lead = Just lead} <- questions]
     ofSessions sessions =
         map
             (AgentRow . agentOf members unreadRoots asking)
@@ -166,7 +167,9 @@ oncePerSession chief sessions =
         Working _ -> 2
         AtDialog _ -> 3
 
--- | A session of these has a question open with its code, so its text is not told again.
+{- | A session of these waits on a question that has its own row, so its text is
+not told again.
+-}
 agentOf :: [Member] -> [UnreadRoot] -> [SessionId] -> LiveSession -> Agent
 agentOf members unreadRoots asking live =
     Agent
