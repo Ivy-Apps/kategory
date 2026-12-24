@@ -1,8 +1,9 @@
 -- | Chief's acts on what a watch printed: each consumes its own item, and nothing when it is refused.
 module State.Cli.Shell.ActSpec (spec) where
 
+import Control.Monad ((<=<))
 import Data.Aeson (Value (Null))
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
@@ -116,16 +117,47 @@ spec = before newWorld . describe "chief's acts" $ do
         Text.unlines told.err `contains` "chief tell z9 --item ab00000000000000"
         acts world >>= (`shouldBe` [])
 
-    it "tells nobody when the session is gone, and names the revive" $ \world -> do
-        handle <- printed world
-        run' <- runIdText <$> otherRun world
+    it
+        "tells nobody when the session is gone, and names a round for a run that is done"
+        $ \world -> do
+            handle <- printed world
+            run' <- runIdText <$> otherRun world
+            gone world
+
+            told <- state world ["chief", "tell", run', "--item", handle, "go on"]
+
+            (told.code, told.out) `shouldBe` (2, [])
+            fixOf told.err
+                `shouldBe` [ "fix: chief start round --help  # a round if its PR is open, else chief start new"
+                           ]
+            acts world >>= (`shouldBe` [])
+
+    it "names the revive alone for an agent chief launched" $ \world -> do
+        run' <- launchedAgent world []
         gone world
 
-        told <- state world ["chief", "tell", run', "--item", handle, "go on"]
+        told <- state world ["chief", "tell", run', "go on"]
 
-        (told.code, told.out) `shouldBe` (2, [])
-        Text.unlines told.err `contains` ("chief start revive " <> run')
-        acts world >>= (`shouldBe` [])
+        (told.code, fixOf told.err) `shouldBe` (2, ["fix: chief start revive " <> run'])
+
+    it "names no revive for an agent it launched whose run is done or stopped" $ \_ -> do
+        fixes <-
+            traverse
+                ( \ending -> do
+                    world <- newWorld
+                    run' <- launchedAgent world ending
+                    gone world
+                    Text.replace run' "<run>" . Text.unlines . fixOf . (.err)
+                        <$> state world ["chief", "tell", run', "go on"]
+                )
+                [ [["override", "gaps", "it", "ends", "here"], ["record", "gaps.done"]]
+                , [["stop", "failed", "no", "access"]]
+                ]
+
+        fixes
+            `shouldBe` [ "fix: chief start round --help  # a round if its PR is open, else chief start new\n"
+                       , "fix: state init --resume <run> --reopen \"<why>\"  # only the user reopens it: ask first\n"
+                       ]
 
     it "refuses the acts of a session that is not chief" $ \world -> do
         handle <- printed world
@@ -152,8 +184,14 @@ spec = before newWorld . describe "chief's acts" $ do
         answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
 
         answered.code `shouldBe` 0
-        Text.unlines answered.out `contains` "chief start revive "
+        run' <- runIdText <$> otherRun world
+        fixOf answered.out
+            `shouldBe` [ "fix: chief start revive "
+                            <> run'
+                            <> "  # chief did not start it: show the user first, and run this on their word"
+                       ]
         acts world >>= (`shouldBe` [Answered])
+
     it "consumes the approved PR it merged, as the watch showed it" $ \world -> do
         handle <- printed world
 
@@ -195,6 +233,15 @@ spec = before newWorld . describe "chief's acts" $ do
         besideChief world []
         modifyIORef' world $ \w -> w {clock = addUTCTime seconds w.clock}
         firstAfter "item " =<< state world ["chief", "watch"]
+    fixOf = filter ("fix: " `Text.isPrefixOf`)
+    -- The run a launched session s2 started for itself, which did these after its Fuel was set.
+    launchedAgent world calls = do
+        _ <- chiefOf world
+        inLaunchedRun world $ do
+            own <- runIdText <$> otherRun world
+            takenOverBy world "s2" Null own
+            for_ (["record", "fuel.set", "max"] : calls) (succeeded <=< state world)
+            pure own
     contains text part = Text.isInfixOf part text `shouldBe` True
     -- The handle of the approved PR a watch printed.
     printed world = do

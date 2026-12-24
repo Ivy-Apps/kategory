@@ -84,7 +84,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         "prints an open question at once, whole, with its item, though GitHub is down"
         $ \world -> do
             _ <- chiefOf world
-            (_, qid) <- inOtherRun world (askedHere world)
+            (_, qid) <- inLaunchedRun world (askedHere world)
             change world (\hub -> hub {down = Just "HTTP 502"})
 
             (watched, took) <- timed world (state world ["chief", "watch"])
@@ -218,7 +218,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         "prints an item again when it was killed after it logged the item, before the print"
         $ \world -> do
             _ <- chiefOf world
-            _ <- inOtherRun world (askedHere world)
+            _ <- inLaunchedRun world (askedHere world)
 
             killed <- ranProgram world (unheard (Shell.main ["chief", "watch"]))
             next <- watchedAWhile world
@@ -467,7 +467,7 @@ startsWith out start' = map (Text.take (Text.length start')) (take 1 out) `shoul
 -- | An open question, for chief to answer, then for the user. A golden holds the rest.
 toAnswer, toShow :: Text
 toAnswer =
-    "an agent asks a question: if it is small and you have proof: chief answer \""
+    "an agent asks a question: if it is small and you have proof: chief answer '"
 toShow = "an agent asks a question: show the user, then chief seen "
 
 -- | 'handedOverThen', the run of @s2@ going on and its session at work: a PR held, that wakes nobody.

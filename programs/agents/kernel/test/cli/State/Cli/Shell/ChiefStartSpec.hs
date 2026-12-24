@@ -979,7 +979,14 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 run <- drivenAtOther world [Override "gaps", Record ["gaps.done"]]
 
-                refusesRevive world [run] run "it finished: start a new agent"
+                refusesMakingNothing
+                    world
+                    ["chief", "start", "revive", run]
+                    ( "state chief: run " <> run <> " - it finished: start a new agent"
+                    ,
+                        [ "chief start round --help  # a round if its PR is open, else chief start new"
+                        ]
+                    )
 
             it "refuses a run whose log does not read, making nothing" $ \world -> do
                 _ <- briefed world

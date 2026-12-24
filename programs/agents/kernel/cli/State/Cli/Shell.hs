@@ -4732,9 +4732,9 @@ openNow at runs listing prs pace = do
         facts =
             Inbox.Facts
                 { chief = runs.chief
-                , launched =
-                    Set.fromList
-                        [run | agent <- runs.launched, Caller.OwnRun run <- [agent.own]]
+                , chiefRun = (NonEmpty.head runs.chiefLog).run
+                , launched = startedBy (map (.launch) runs.launched)
+                , launchedHere = startedBy (launchesIn (toList runs.chiefLog))
                 , members = membersOf runs
                 , unreadRoots = unreadRootsOf runs
                 , listing
@@ -4747,6 +4747,16 @@ openNow at runs listing prs pace = do
             (toList runs.chiefLog)
             (Inbox.itemsToldTwice at facts (gitHub before))
         )
+  where
+    -- By the rule that lets chief answer on proof, and revive unasked.
+    startedBy launches' =
+        Set.fromList
+            [ root.state.run
+            | Read root <- membersOf runs
+            , isRight (ProvenAnswer.launchedBy launches' ownOf root)
+            ]
+    ownOf session = Map.findWithDefault Caller.NoOwnRun session owns
+    owns = Map.fromList [(agent.launch.session, agent.own) | agent <- runs.launched]
 
 -- | The one call to GitHub that is due, if any, and what it told.
 gitHubAsked ::
@@ -5086,9 +5096,9 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                         <> run
                         <> " takes messages is not known: "
                         <> onOneLine why
-                        <> "\nfix: chief tell "
-                        <> run
-                        <> " \"<text>\"\n"
+                        <> "\nfix: "
+                        <> Record.tellForm run Nothing
+                        <> "\n"
                     )
     answerMessage qid =
         "Your question "
@@ -5131,15 +5141,29 @@ chiefTell run handle text = runErrorNoCallStack $ do
   where
     what = "run " <> runIdText run
 
--- | How to bring the run's session back: on chief's own word only if chief started it.
-reviveFixOf :: (Log :> es) => Lineage -> Eff es Text
-reviveFixOf root =
-    maybe
-        ( command
-            `commented` "chief did not start it: show the user first, and run this on their word"
-        )
-        (const command)
-        <$> launchOfSession (NonEmpty.head root.logged).session
+{- | How the run's work goes on once its session is gone: a revive if its gate
+takes one, on chief's own word only if chief started it, else what that gate says.
+-}
+reviveFixOf ::
+    (Environment :> es, Error Failure :> es, Log :> es) => Lineage -> Eff es Text
+reviveFixOf root = do
+    own <- orStop =<< chiefRunHere
+    case ChiefStart.revivable own root.state root.logged of
+        Left refusal ->
+            NonEmpty.head . (.fixes)
+                <$> reviveRefused "chief start revive --help" root.state.run refusal
+        Right _ -> do
+            agents <- fleetLaunches
+            first' <-
+                maybe
+                    (pure Caller.NoOwnRun)
+                    (\session -> Caller.ownRun session <$> firstEventsOf session)
+                    (NonEmpty.head root.logged).session
+            pure $ case ProvenAnswer.launchedBy agents (const first') root of
+                Right () -> command
+                Left _ ->
+                    command
+                        `commented` "chief did not start it: show the user first, and run this on their word"
   where
     command = reviveForm (runIdText root.state.run)
 
@@ -5183,12 +5207,7 @@ actedOnFor to = actedOnWhere $ \logged key -> case Inbox.runShownFor logged key 
                     ("item " <> InboxText.handleText key)
                     ("it is about run " <> runIdText run <> ", so nothing was logged")
                     ( pure
-                        ( "chief tell "
-                            <> runIdText run
-                            <> " --item "
-                            <> InboxText.handleText key
-                            <> " \"<text>\""
-                        )
+                        (Record.tellForm (runIdText run) (Just (InboxText.handleText key)))
                     )
                 )
     _ -> Right ()
@@ -6190,7 +6209,14 @@ reviveRefused asking run = \case
                     `commented` "only the user reopens it: ask first"
                 )
             )
-    ChiefStart.HasFinished -> pure (ofRun "it finished: start a new agent")
+    ChiefStart.HasFinished ->
+        pure
+            ( fixedBy
+                "it finished: start a new agent"
+                ( "chief start round --help"
+                    `commented` "a round if its PR is open, else chief start new"
+                )
+            )
     ChiefStart.ChangedMeanwhile ->
         pure
             ( fixedBy
@@ -6415,10 +6441,12 @@ read is passed over, as one old broken log would else block every start.
 fleetLaunches :: (Log :> es) => Eff es [AgentLaunch]
 fleetLaunches = do
     fleets <- Monad.filterM isFleet =<< Log.roots
-    concatMap launched . rights <$> traverse wholeLog fleets
+    concatMap (launchesIn . toList) . rights <$> traverse wholeLog fleets
   where
     isFleet run = maybe False ((== Leads Fleet) . (.flow)) <$> startedAs run
-    launched events = launches (map (.event) (fst (Fold.unvoided (toList events))))
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided
 
 newRefused ::
     Text -> AbsPath -> Branch -> AbsPath -> ChiefStart.NewRefusal -> Failure

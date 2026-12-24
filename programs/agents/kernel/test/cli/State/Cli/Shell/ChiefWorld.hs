@@ -75,6 +75,22 @@ launchedOnto world repo branch =
         . replacing "--branch" branch
         $ launchOf "a round"
 
+{- | These calls in a run the agent of session @s2@ starts for itself, chief having
+launched it; later calls are chief's again.
+-}
+inLaunchedRun :: IORef World -> IO a -> IO a
+inLaunchedRun world calls = do
+    exported world "STATE_SESSION" "s2"
+    done <- inOtherRun world calls
+    sessionExported world
+    done <$ launchedS2 world
+
+-- | Chief launched session @s2@.
+launchedS2 :: IORef World -> IO ()
+launchedS2 world =
+    void
+        (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
+
 approverFile :: FilePath
 approverFile = "/etc/approver"
 

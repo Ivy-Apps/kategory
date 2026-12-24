@@ -1,10 +1,10 @@
-an agent asks a question: if it is small and you have proof: chief answer "X3 <option>" --quote "<line>", else show the user, then chief seen dd23091c5a0d83e9
+an agent asks a question: if it is small and you have proof: chief answer 'X3 <option>' --quote '<line>', else show the user, then chief seen dd23091c5a0d83e9
 item dd23091c5a0d83e9
   question X3 (r7f2:3, Pick): Which?
   run: r7f2 engineer
   asked: 2025-11-21T00:00:03.000Z
 
-an agent asks in its last text: if it is small and you have proof: chief tell r1 --item 8ea00f63347da34c "<text>", else show the user, then chief seen 8ea00f63347da34c
+an agent asks in its last text: if it is small and you have proof: chief tell r1 --item 8ea00f63347da34c '<text>', else show the user, then chief seen 8ea00f63347da34c
 item 8ea00f63347da34c
   run: r1 engineer
   session: a
@@ -16,7 +16,7 @@ item 6f3f4b1cc77dfe56
   session: a
   dialog: permission
 
-an agent did not use its answer: tell the agent again: chief tell r1 --item da2a629d9dc09ce3 "<text>"
+an agent did not use its answer: tell the agent again: chief tell r1 --item da2a629d9dc09ce3 '<text>'
 item da2a629d9dc09ce3
   question X3 (r7f2:3, Pick): Which?
   run: r1 engineer
@@ -26,7 +26,7 @@ the session of an agent you started is gone: chief start revive r1
 item a33b4539160b16d1
   run: r1 engineer
 
-the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1
+the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1, or on their word revive it: chief start revive r1
 item a33b4539160b16d1
   run: r1 engineer
 
@@ -38,27 +38,27 @@ an agent stopped before it was done: show the user, then chief seen 6241b67a1840
 item 6241b67a18404336
   run: r1 engineer
 
-an agent's last turn failed: solve it, then tell the agent: chief tell r1 --item 1f527761e7f9434a "<text>", or show the user, then chief seen 1f527761e7f9434a
+an agent's last turn failed: solve it, then tell the agent: chief tell r1 --item 1f527761e7f9434a '<text>', or show the user, then chief seen 1f527761e7f9434a
 item 1f527761e7f9434a
   run: r1 engineer
   error: limit
 
-an agent rests at its plan's confirm and asked nothing: tell it to ask the user with `state ask`: chief tell r1 --item 7164f723ba523d15 "<text>"
+an agent rests at its plan's confirm and asked nothing: tell it to ask the user with `state ask`: chief tell r1 --item 7164f723ba523d15 '<text>'
 item 7164f723ba523d15
   run: r1 engineer
   last progress: 2025-11-21T00:00:03.000Z
 
-an agent went quiet: find the cause, then send one message on how to go on: chief tell r1 --item 80982b15c19be2d2 "<text>"
+an agent went quiet: find the cause, then send one message on how to go on: chief tell r1 --item 80982b15c19be2d2 '<text>'
 item 80982b15c19be2d2
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
 
-an agent is quiet for 6 hours: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 "<text>", or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
+an agent is quiet for 6 hours: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
 item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
 
-a PR is merged and its agent does not know: chief tell r1 --item 6528c191ee5c2059 "<text>"
+a PR is merged and its agent does not know: chief tell r1 --item 6528c191ee5c2059 '<text>'
 item 6528c191ee5c2059
   pr: https://github.com/acme/api/pull/1
   state: merged
@@ -66,7 +66,7 @@ item 6528c191ee5c2059
   run: r1 engineer
   session: a
 
-a PR has a conflict: chief tell r1 --item 2df3b439b611930d "<text>"
+a PR has a conflict: chief tell r1 --item 2df3b439b611930d '<text>'
 item 2df3b439b611930d
   pr: https://github.com/acme/api/pull/1
   state: conflicting
@@ -74,7 +74,7 @@ item 2df3b439b611930d
   run: r1 engineer
   session: a
 
-a check of a PR failed: chief tell r1 --item c13ba564ee96a94c "<text>"
+a check of a PR failed: chief tell r1 --item c13ba564ee96a94c '<text>'
 item c13ba564ee96a94c
   pr: https://github.com/acme/api/pull/1
   state: red: ci
@@ -82,7 +82,7 @@ item c13ba564ee96a94c
   run: r1 engineer
   session: a
 
-the user wrote on a PR: chief tell r1 --item 9d52d281705f1e38 "<text>"
+the user wrote on a PR: chief tell r1 --item 9d52d281705f1e38 '<text>'
 item 9d52d281705f1e38
   pr: https://github.com/acme/api/pull/1
   state: commented: 2025-11-21T00:00:03.000Z
@@ -106,6 +106,14 @@ item ee86adead4651acf
   run: r1 engineer
   session: a
 
+an approved PR is behind main: chief tell r1 --item 6c8a57700c882335 '<text>'
+item 6c8a57700c882335
+  pr: https://github.com/acme/api/pull/1
+  state: blocked: behind main
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
 a PR is approved: chief merge https://github.com/acme/api/pull/1
 item 48c7d5aa1623820d
   pr: https://github.com/acme/api/pull/1
@@ -114,7 +122,7 @@ item 48c7d5aa1623820d
   run: r1 engineer
   session: a
 
-a check of a PR has no result after an hour: chief tell r1 --item 0dc9e3261c1819f3 "<text>"
+a check of a PR has no result after an hour: chief tell r1 --item 0dc9e3261c1819f3 '<text>'
 item 0dc9e3261c1819f3
   pr: https://github.com/acme/api/pull/1
   state: checks_running
@@ -122,7 +130,7 @@ item 0dc9e3261c1819f3
   run: r1 engineer
   session: a
 
-the main branch is red: tell the agent that broke it: chief tell <run> --item 97100f76036ead27 "<text>", or start a fix, then chief seen 97100f76036ead27
+the main branch is red: tell the agent that broke it: chief tell <run> --item 97100f76036ead27 '<text>', or start a fix, then chief seen 97100f76036ead27
 item 97100f76036ead27
   repo: acme/api
   head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

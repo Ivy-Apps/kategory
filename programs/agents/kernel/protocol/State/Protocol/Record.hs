@@ -19,6 +19,7 @@ module State.Protocol.Record (
     resumeInit,
     reopenInit,
     reviveForm,
+    tellForm,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -547,6 +548,13 @@ that chief closed: by its id, or a placeholder for one.
 -}
 reviveForm :: Text -> Text
 reviveForm run = "chief start revive " <> run
+
+{- | Chief's command that passes a message to a run's agent, about an item by its
+handle if there is one. In double quotes the shell would run a backtick of the text.
+-}
+tellForm :: Text -> Maybe Text -> Text
+tellForm run item =
+    "chief tell " <> run <> foldMap (" --item " <>) item <> " '<text>'"
 
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's
