@@ -46,14 +46,14 @@ import State.Protocol.Pull (
  )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Protocol.Waiting (OverRun (..))
-import State.Show (timeText)
+import State.Show (timeText, tshow)
 import State.Step.Artifact (repoText, shortSha, urlText)
 
 -- | One line of a snapshot, its newline included.
 data Line = Line {hash :: LineHash, text :: Text}
     deriving stock (Eq, Show)
 
--- | Names a line: the first 8 hex digits of its SHA-256.
+-- | Names a line: the first 'hashLength' hex digits of its SHA-256.
 newtype LineHash = LineHash Text
     deriving stock (Eq, Ord, Show)
 
@@ -147,7 +147,11 @@ help =
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
     , "not_found: GitHub does not show this account some PR handed over. It has no count: a count that falls would be a new line."
-    , "snapshot: the digest for the next watch. It holds 8 hex digits for each line printed so far that still stands, or is `none`."
+    , "snapshot: the digest for the next watch. It holds "
+        <> tshow hashLength
+        <> " hex digits for each line printed so far that still stands, or is `"
+        <> noLines
+        <> "`."
     ]
 
 -- The kinds of a PR's row, which the help lists and a state is named by.
