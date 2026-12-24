@@ -243,7 +243,9 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
         pure
             ( maybe
                 ( Left
-                    ( "git fetch --quiet origin "
+                    ( "git fetch --quiet --no-write-fetch-head origin +refs/heads/"
+                        <> branch
+                        <> ":refs/remotes/origin/"
                         <> branch
                         <> ": fatal: 'origin' does not appear to be a git repository"
                     )

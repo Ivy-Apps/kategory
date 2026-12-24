@@ -738,7 +738,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                     filter (relayDir run `Text.isInfixOf`) relayed
                         `shouldBe` [ "relay worktree "
                                         <> relayDir run
-                                        <> " starts at the local origin/main, as its fetch failed: git fetch --quiet origin main: fatal: 'origin' does not appear to be a git repository"
+                                        <> " starts at the local origin/main, as its fetch failed: git fetch --quiet --no-write-fetch-head origin +refs/heads/main:refs/remotes/origin/main: fatal: 'origin' does not appear to be a git repository"
                                    , "relay worktree "
                                         <> relayDir run
                                         <> " not added: origin/main names no commit to start it at"
