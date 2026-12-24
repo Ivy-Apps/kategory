@@ -18,16 +18,17 @@ import State.Protocol.LineageGen (
     engineerFrom,
     later,
     led,
+    live,
     note,
     readFrom,
     rootOf,
+    running,
     sessionEnd,
     stopped,
  )
 import State.Protocol.LiveSessions (
     Activity (Resting),
-    LiveSession (..),
-    LiveSessions (..),
+    LiveSessions,
  )
 import State.Run.Event (
     Envelope (..),
@@ -55,7 +56,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
         closes [quietDay] `shouldBe` [(True, False)]
 
     it "counts a day from the run's last act, to the second" $
-        [ named (deadRuns (addUTCTime wait (at 2)) (running []) [root])
+        [ named (deadRuns (addUTCTime wait (at 2)) (resting []) [root])
         | let root = memberOf (runId "r0") quietDay {quiet = Hours 72}
         , wait <- [24 * 60 * 60 - 1, 24 * 60 * 60]
         ]
@@ -72,7 +73,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
         named
             ( deadRuns
                 now
-                (running [])
+                (resting [])
                 [ boundBy (SessionId "s") "r0" [stopped]
                 , later 60 (boundBy (SessionId "s") "r1" [stopped, sessionEnd])
                 ]
@@ -80,13 +81,13 @@ spec = describe "State.Protocol.DeadRuns" $ do
             `shouldBe` ([], [])
 
     it "judges the session that leads the run now, not one that led it before" $
-        [ named (deadRuns now (running [SessionId session]) [rebound])
+        [ named (deadRuns now (resting [SessionId session]) [rebound])
         | session <- ["first", "second"]
         ]
             `shouldBe` [([runId "r0"], []), ([], [])]
 
     it "leaves a run while the session its lead went on in after /clear runs" $
-        [ named (deadRuns now (running [SessionId session]) [cleared])
+        [ named (deadRuns now (resting [SessionId session]) [cleared])
         | session <- ["before", "second", "after", "other"]
         ]
             `shouldBe` [([runId "r0"], []), ([], []), ([], []), ([runId "r0"], [])]
@@ -235,13 +236,11 @@ sweep :: [Shape] -> [Member] -> DeadRuns
 sweep shapes =
     deadRuns
         now
-        (running [sessionFor of' | (of', shape) <- numbered shapes, shape.runs])
+        (resting [sessionFor of' | (of', shape) <- numbered shapes, shape.runs])
 
-running :: [SessionId] -> LiveSessions
-running ids =
-    LiveSessions
-        (absolutePath "/config")
-        [LiveSession session Resting Nothing | session <- ids]
+-- | Only these sessions run, each at rest.
+resting :: [SessionId] -> LiveSessions
+resting ids = running "/config" [live session Resting | SessionId session <- ids]
 
 named :: DeadRuns -> ([RunId], [RunId])
 named dead = (map runOf dead.closable, map runOf dead.young)

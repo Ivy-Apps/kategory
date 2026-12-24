@@ -12,15 +12,17 @@ import State.Protocol.LineageGen (
     engineer,
     finished,
     led,
+    live,
     note,
     one,
     ready,
+    running,
     stopped,
  )
 import State.Protocol.LiveSessions (
     Activity (..),
-    LiveSession (..),
-    LiveSessions (..),
+    LiveSession,
+    LiveSessions,
  )
 import State.Protocol.Open
 import State.Protocol.Pull.OpenPrs (
@@ -51,7 +53,6 @@ import State.Run.Event (
  )
 import State.Run.Event qualified as Event (Event (Answered))
 import State.Run.EventGen (
-    absolutePath,
     asksWhich,
     oneLine,
     run,
@@ -133,7 +134,7 @@ spec = describe "State.Protocol.Open" $ do
                 , ledRun "r3" (note : asked <> [answer])
                 , ledRun "r4" (asked <> [answer])
                 ]
-                (Right (running []))
+                (Right (running "/t" []))
                 NoRepo
         , Just shown <- [asking row]
         ]
@@ -145,11 +146,11 @@ spec = describe "State.Protocol.Open" $ do
 
     it "shows a question and counts the run when its session is gone" $
         kinds
-            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Right (running [])) NoRepo)
+            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Right (running "/t" [])) NoRepo)
             `shouldBe` ["question", "dead 1 0", "no_repo"]
 
     it "counts a dead run that was at work today as too young" $
-        kinds (rowsAt 60 [ledRun "r1" [note]] (Right (running [])) NoRepo)
+        kinds (rowsAt 60 [ledRun "r1" [note]] (Right (running "/t" [])) NoRepo)
             `shouldBe` ["dead 0 1", "no_repo"]
 
     it "counts every dead run, the young ones and those chief may close" $
@@ -157,7 +158,7 @@ spec = describe "State.Protocol.Open" $ do
             ( rowsAt
                 since
                 [ledRun "r1" [note], ledRun "r2" [note]]
-                (Right (running []))
+                (Right (running "/t" []))
                 NoRepo
             )
         | since <- [60, 24 * 60 * 60 + 60]
@@ -175,7 +176,7 @@ spec = describe "State.Protocol.Open" $ do
                 [web]
                 0
                 [engineer "r1" (ready one)]
-                (Right (running []))
+                (Right (running "/t" []))
                 ( Answered
                     ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
                         :| [(web, Left RepoNotShown)]
@@ -194,7 +195,7 @@ spec = describe "State.Protocol.Open" $ do
                     named
                     0
                     [engineer "r1" (ready one)]
-                    (Right (running []))
+                    (Right (running "/t" []))
                     (Answered (pure (api, Left why)))
               | named <- [[], [Repo "Acme" "API"]]
               , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
@@ -212,7 +213,7 @@ spec = describe "State.Protocol.Open" $ do
                     rowsAt
                         0
                         []
-                        (Right (running []))
+                        (Right (running "/t" []))
                         (Answered (pure (api, Right (OpenPrs (length prs + past) prs))))
             sum (map told rows) === length prs + past
 
@@ -244,7 +245,8 @@ spec = describe "State.Protocol.Open" $ do
         ErrorRow _ -> 0
     runName agent = case agent.run of
         InRun root _ -> lookup root.run [(runId name, name) | name <- ["r1", "r2"]]
-        _ -> Nothing
+        UnreadableRun _ -> Nothing
+        NoRun -> Nothing
     unread =
         unreadRoot
             (runId "u1")
@@ -262,7 +264,7 @@ agentsOf members unread sessions =
             []
             members
             unread
-            (Right (running sessions))
+            (Right (running "/t" sessions))
             NoRepo
     ]
 
@@ -294,17 +296,6 @@ kinds = map $ \case
     MoreRow _ _ -> "more"
     NoRepoRow -> "no_repo"
     ErrorRow _ -> "error"
-
-running :: [LiveSession] -> LiveSessions
-running = LiveSessions (absolutePath "/t")
-
-live :: Text -> Activity -> LiveSession
-live name activity =
-    LiveSession
-        { id = SessionId name
-        , activity
-        , title = Nothing
-        }
 
 -- | A run that session @a@ leads.
 ledRun :: Text -> [Event] -> Member
