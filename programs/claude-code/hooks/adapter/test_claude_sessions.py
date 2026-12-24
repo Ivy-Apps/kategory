@@ -528,7 +528,10 @@ def test_live_lists_each_running_process_and_is_sure_iff_it_judged_all(
     assert isinstance(answer, CannotTell) == ("broken" in found)
 
 
-@given(text=st.text(st.characters(codec=None), max_size=20))
+# Lone surrogates too, which st.characters leaves out unless they are named.
+@given(
+    text=st.text(st.characters() | st.characters(categories=["Cs"]), max_size=20),
+)
 def test_live_prints_any_title_and_question_as_strict_json_on_one_line(
     text: str,
 ) -> None:
