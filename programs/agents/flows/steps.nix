@@ -843,6 +843,15 @@ in
         prose = researchProse;
         ops = [ ];
       };
+      # Chief's blind check on an answer it gives alone. `read` only: with no
+      # shell it cannot run `state answer` itself.
+      second_opinion = {
+        role = "second-opinion";
+        tools = [ "read" ];
+        skills = [ ];
+        prose = [ ];
+        ops = [ ];
+      };
       # The 10x skill's spike: one technical question, settled in a throwaway
       # clone or worktree.
       spike = {

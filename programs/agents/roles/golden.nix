@@ -370,6 +370,12 @@
       "topics/fuel.md"
     ];
   };
+  second-opinion = {
+    capabilities = [ "read" ];
+    skills = [ ];
+    operations = [ ];
+    prose = [ ];
+  };
   simplify-plan = {
     capabilities = [
       "read"
