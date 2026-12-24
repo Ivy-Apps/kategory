@@ -54,6 +54,7 @@ import State.Protocol.Lineage (
     endedSessions,
     everyRun,
     heldAcross,
+    keptLines,
     lastMoved,
     unread,
  )
@@ -134,7 +135,7 @@ openQuestions lineage
             pending.asking.question
             due
             line.ts
-        | line <- keptLines lineage.logged
+        | line <- keptLines lineage
         , Asked asking _ <- [line.event]
         , Just pending <- [pendingAt lineage.state asking.question.qid]
         , Just due <- [dueOf pending.waits]
@@ -307,15 +308,11 @@ rootOf lineage =
 on: a root led from outside any repo still works in its children's.
 -}
 repoOf :: Lineage -> Maybe Repo
-repoOf lineage = case snd (placeOf lineage.state.start (keptLines lineage.logged)) of
+repoOf lineage = case snd (placeOf lineage.state.start (keptLines lineage)) of
     Just repo -> Just repo
     Nothing -> case mapMaybe repoOf [child | Read child <- lineage.children] of
         repo : others | all (sameRepo repo) others -> Just repo
         _ -> Nothing
-
--- | The lines a replay keeps: neither a void nor the line it names.
-keptLines :: NonEmpty Envelope -> [Envelope]
-keptLines = fst . Fold.unvoided . toList
 
 leadOf :: NonEmpty Envelope -> Maybe Lead
 leadOf logged = lead <$> latestClaim logged

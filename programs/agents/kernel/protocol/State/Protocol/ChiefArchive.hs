@@ -1,0 +1,764 @@
+{- | Whether chief may end an agent's session, and which worktrees it then
+unlocks. Pure: the caller gathers the facts in this order.
+
+@
+target    the named run and its session, or why it is not to be ended
+scopeOf   all the session leads: 'prsToAsk' and 'placesToCheck' say what to read
+gate      every reason to refuse, or a 'Pass', whose 'passJson' the wrapper reads
+          (the wrapper ends the session)
+endLogged, unlocks, outputLine
+@
+
+A fact the caller did not gather refuses, or keeps the lock: it never passes.
+-}
+module State.Protocol.ChiefArchive (
+    -- * What to end
+    Target (session),
+    target,
+    endedTarget,
+    Scope,
+    scopeOf,
+    sessionOf,
+
+    -- * What to read
+    prsToAsk,
+    PrState (..),
+    prStateQuery,
+    parsePrState,
+    Place (..),
+    Check (..),
+    placesToCheck,
+    LocalWork (..),
+    Checkout (..),
+
+    -- * The gate
+    gate,
+    Refusal (..),
+    Unsafe (..),
+    Worded (..),
+    worded,
+    Pass,
+    passJson,
+
+    -- * After the end
+    endLogged,
+    Lock (..),
+    Use (..),
+    sharers,
+    Unlocks (..),
+    unlocks,
+    Kept (..),
+    Ending (..),
+    Ended (..),
+    outputLine,
+) where
+
+import Control.Monad (when)
+import Data.Aeson (Value, object, withObject, (.:), (.=))
+import Data.Aeson.Types (parseEither)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.Either (partitionEithers)
+import Data.Foldable (toList)
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Ord (Down (..))
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import State.Artifact (AbsPath, pathText)
+import State.Category.Flow (roleText)
+import State.FlowName (FlowName, LedFlow (..), flowText)
+import State.Protocol.Hook (Claim (..), latestClaim)
+import State.Protocol.Lineage (
+    AtWork (..),
+    HeldPr (..),
+    Lineage (..),
+    Member (..),
+    atWork,
+    endedSessions,
+    everyRun,
+    heldAcross,
+    keptLines,
+    unread,
+ )
+import State.Protocol.Record (
+    Slot (WhySlot),
+    answerCommand,
+    commented,
+    forwardCommand,
+    goneCommand,
+    reopenInit,
+    resumeInit,
+    slot,
+ )
+import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
+import State.Run.Ask (ChildTask (..), Question (..), oneLineText, qidText)
+import State.Run.Codec (stopText)
+import State.Run.Event (
+    AgentLaunch (..),
+    Asking (..),
+    Child (..),
+    Envelope (..),
+    Event (SelfResumed, SessionStarted),
+    Harness (..),
+    RunFlow (..),
+    Session (..),
+    SessionId,
+    SpanId (..),
+    Start (..),
+    Stop,
+    placeOf,
+    sessionText,
+ )
+import State.Run.Fold (
+    ChildId (..),
+    Open (..),
+    Pending (..),
+    RunState (..),
+    Waits (..),
+ )
+import State.Run.Fold qualified as Fold
+import State.Run.Id (RunId, runIdText)
+import State.Run.Lifecycle (Standing (..))
+import State.Run.SelfResume (SelfResume (SuccessorLaunched))
+import State.Run.Work (ChildRun (..))
+import State.Run.Work qualified as Work
+import State.Show (jsonText, tshow)
+import State.Step.Artifact (
+    PrAddress (..),
+    Sha,
+    Url,
+    parseSha,
+    runFlowName,
+    shellWord,
+    urlText,
+ )
+
+-- | A run whose own standing lets its session end, and that session.
+data Target = Target {named :: Lineage, session :: SessionId}
+
+{- | The session that leads this run, or the one that started it when none bound
+it. Refused for a run that goes on or stopped, but an architect's, and for a
+session that is chief's own, given first, or is being handed over.
+-}
+target :: SessionId -> Lineage -> Either Refusal Target
+target chief lineage = do
+    case (isArchitect lineage, Fold.standingOf lineage.state) of
+        (True, _) -> Right ()
+        (False, RunFinished) -> Right ()
+        (False, RunActive) -> Left (GoesOn run (flowOf lineage))
+        (False, RunStopped stop) -> Left (StoppedShort run stop)
+    session <- maybe (Left (NoSession run)) Right leader
+    when (session == chief) (Left (ChiefsOwn run))
+    when handingOver (Left (HandingOver run))
+    Right (Target lineage session)
+  where
+    run = lineage.state.run
+    claim = latestClaim lineage.logged
+    leader = leaderOf lineage
+    handingOver =
+        or
+            [ all ((line.seq >) . (.seq)) claim
+            | line <- keptLines lineage
+            , SelfResumed (SuccessorLaunched _) <- [line.event]
+            ]
+
+{- | The 'target' once this session, given first, ended. Refused when another
+one leads the run since: that one lives, so its worktrees stay locked.
+-}
+endedTarget :: SessionId -> SessionId -> Lineage -> Either Refusal Target
+endedTarget ended chief lineage = case leaderOf lineage of
+    Just now | now /= ended -> Left (TakenOver lineage.state.run ended now)
+    _ -> target chief lineage
+
+leaderOf :: Lineage -> Maybe SessionId
+leaderOf lineage = case latestClaim lineage.logged of
+    Just bound -> Just bound.session
+    Nothing -> (NonEmpty.head lineage.logged).session
+
+-- | All the session leads, as its runs' logs tell it, and what chief launched.
+data Scope = Scope
+    { target :: Target
+    , roots :: [Lineage]
+    -- ^ The runs it leads that are below no other of them.
+    , unreadRuns :: [RunId]
+    , launched :: [AgentLaunch]
+    }
+
+{- | From the target, every run its session started or bound, and the launches
+chief's run keeps. A run another session leads since is left out. One that
+does not read stays in: the session may lead it.
+-}
+scopeOf :: Target -> [Member] -> [AgentLaunch] -> Scope
+scopeOf aim bound launched = Scope {target = aim, roots, unreadRuns, launched}
+  where
+    led =
+        nubOrdOn
+            (.state.run)
+            (aim.named : [lineage | Read lineage <- bound, isLed lineage])
+    isLed lineage = leaderOf lineage == Just aim.session
+    roots = filter ((`Set.notMember` below) . (.state.run)) led
+    below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
+    unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
+
+-- | The session to end.
+sessionOf :: Scope -> SessionId
+sessionOf scope = scope.target.session
+
+runsOf :: Scope -> [Lineage]
+runsOf = concatMap everyRun . (.roots)
+
+-- | The PRs to ask GitHub about, each by the URL its 'PrState' is given under.
+prsToAsk :: Scope -> [Url]
+prsToAsk = map (.url) . heldBy
+
+heldBy :: Scope -> [HeldPr]
+heldBy scope = map snd (heldAcross scope.roots)
+
+-- | A PR as GitHub says it is now.
+data PrState
+    = PrOpen
+    | -- | With the head it was merged at, which a worktree may still be on.
+      PrMerged Sha
+    | PrClosed
+    | -- | GitHub did not say, and why.
+      PrUnknown Text
+    deriving stock (Eq, Show)
+
+-- | A PR's state and head, and nothing else of it.
+prStateQuery :: PrAddress -> GraphQl
+prStateQuery pr =
+    GraphQl
+        { document =
+            Text.unlines
+                [ "query PrState($owner: String!, $name: String!, $number: Int!) {"
+                , "  repository(owner: $owner, name: $name) {"
+                , "    pullRequest(number: $number) { state headRefOid }"
+                , "  }"
+                , "}"
+                ]
+        , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
+        }
+
+-- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
+parsePrState :: Value -> PrState
+parsePrState =
+    either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id
+        . parseEither shown
+  where
+    shown = withObject "reply" $ \o -> do
+        pr <- o .: "data" >>= (.: "repository") >>= (.: "pullRequest")
+        (pr .: "state") >>= \case
+            "OPEN" -> pure PrOpen
+            "CLOSED" -> pure PrClosed
+            "MERGED" ->
+                pr .: "headRefOid"
+                    >>= maybe (fail "its head is no sha") (pure . PrMerged) . parseSha
+            other -> fail ("no PR state: " <> Text.unpack other)
+
+-- | A worktree to read the 'LocalWork' of.
+data Place = Place {path :: AbsPath, check :: Check}
+    deriving stock (Eq, Show)
+
+-- | When a place is to be read: one that is not gets 'LeftOut'. The wider is first.
+data Check
+    = -- | Whenever it is there.
+      IfThere
+    | {- | Only when it is a linked git worktree: the session was merely launched
+      there, and a main checkout's changes may be anyone's.
+      -}
+      IfLinked
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
+{- | Where each run works, where chief launched the session, and where the
+session was launched, each path once.
+-}
+placesToCheck :: Scope -> [Place]
+placesToCheck scope = map (uncurry Place) (Map.toList (Map.fromListWith min candidates))
+  where
+    candidates =
+        [(workplace lineage, IfThere) | lineage <- runsOf scope]
+            <> [ (launch.worktree, IfThere)
+               | launch <- scope.launched
+               , launch.session == sessionOf scope
+               ]
+            <> [ (dir, IfLinked)
+               | lineage <- runsOf scope
+               , line <- toList lineage.logged
+               , line.session == Just (sessionOf scope)
+               , SessionStarted begun <- [line.event]
+               , Just dir <- [begun.launchDir]
+               ]
+
+workplace :: Lineage -> AbsPath
+workplace lineage = fst (placeOf lineage.state.start (keptLines lineage))
+
+-- | What a worktree holds that is nowhere else.
+data LocalWork
+    = NoLocalWork
+    | -- | Uncommitted or unpushed, and which.
+      Holds Text
+    | -- | Its repository has nowhere to push to.
+      NoRemote Checkout
+    | Unreadable Text
+    | -- | It is not there, or 'Check' leaves it out.
+      LeftOut
+    deriving stock (Eq, Show)
+
+-- | A repository's own checkout, or a worktree linked to it.
+data Checkout = MainCheckout | LinkedWorktree
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | Why a worktree is not known to be safe to give up.
+data Unsafe = HoldsWork Text | NowhereToPush | CannotCheck Text
+    deriving stock (Eq, Show)
+
+{- | None for a 10x root's own run directory with no remote: it holds the run's
+notes and stays on disk. That is a main checkout: a linked worktree is one of a
+project, where the 10x merely ran.
+-}
+unsafe :: Scope -> Map AbsPath LocalWork -> AbsPath -> Maybe Unsafe
+unsafe scope work path = case Map.lookup path work of
+    Nothing -> Just (CannotCheck "it was not checked")
+    Just NoLocalWork -> Nothing
+    Just LeftOut -> Nothing
+    Just (Holds what) -> Just (HoldsWork what)
+    Just (Unreadable why) -> Just (CannotCheck why)
+    Just (NoRemote MainCheckout) | path `elem` runDirs -> Nothing
+    Just (NoRemote _) -> Just NowhereToPush
+  where
+    runDirs = [workplace root | root <- scope.roots, root.state.start.flow == Leads TenX]
+
+-- | Why chief may not end the session.
+data Refusal
+    = -- | The named run, or another the session leads, is not over.
+      GoesOn RunId FlowName
+    | -- | The named run stopped before its end.
+      StoppedShort RunId Stop
+    | NoSession RunId
+    | ChiefsOwn RunId
+    | -- | A successor session was launched and has not taken the run over.
+      HandingOver RunId
+    | -- | The session that ended, and the one that leads the run since.
+      TakenOver RunId SessionId SessionId
+    | CannotRead RunId
+    | -- | A question the run still waits on, over or not, as its 'Standing' says.
+      Asks RunId SessionId Question Waits Standing
+    | OpenPr HeldPr
+    | -- | A PR whose state is not known, and why.
+      UnknownPr HeldPr Text
+    | UnsafePlace AbsPath Unsafe
+    deriving stock (Eq, Show)
+
+-- | The session may end, once nobody is at work in it.
+data Pass = Pass
+    { session :: SessionId
+    , harness :: Maybe Harness
+    -- ^ As the session's runs last name it: the wrapper knows which it can end.
+    , transcript :: Maybe AbsPath
+    -- ^ As they last name it too.
+    , unfinished :: Bool
+    , working :: [(RunId, AtWork)]
+    , releasable :: Set RunId
+    -- ^ The child runs at work that @state record gone@ takes: see 'releases'.
+    }
+    deriving stock (Eq, Show)
+
+-- | Every reason to refuse, or the pass.
+gate ::
+    Scope ->
+    [(Url, PrState)] ->
+    Map AbsPath LocalWork ->
+    Either (NonEmpty Refusal) Pass
+gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
+  where
+    pass =
+        Pass
+            { session = sessionOf scope
+            , harness = lastSaid (Just . (.harness)) scope
+            , transcript = lastSaid (.transcript) scope
+            , unfinished = not (all isOver scope.roots)
+            , working = [(root.state.run, one) | root <- scope.roots, one <- atWork root]
+            , releasable = foldMap (releases . (.state)) (runsOf scope)
+            }
+    refusals =
+        map CannotRead scope.unreadRuns
+            <> [ GoesOn root.state.run (flowOf root)
+               | root <- scope.roots
+               , not (isOver root || isArchitect root)
+               ]
+            <> asked
+            <> mapMaybe unsettled (heldBy scope)
+            <> [ UnsafePlace place.path why
+               | place <- placesToCheck scope
+               , Just why <- [unsafe scope work place.path]
+               ]
+    -- A child's question waits in the run above too, whose word on it counts.
+    asked =
+        [ Asks
+            state.run
+            (sessionOf scope)
+            pending.asking.question
+            pending.waits
+            (Fold.standingOf state)
+        | (state, pending) <-
+            nubOrdOn
+                (\(_, pending) -> pending.asking.question.qid)
+                [ (lineage.state, pending)
+                | lineage <- runsOf scope
+                , pending <- lineage.state.pending
+                ]
+        ]
+    unsettled pr = case lookup pr.url prs of
+        Nothing -> Just (UnknownPr pr "it was not asked about")
+        Just PrOpen -> Just (OpenPr pr)
+        Just (PrUnknown why) -> Just (UnknownPr pr why)
+        Just (PrMerged _) -> Nothing
+        Just PrClosed -> Nothing
+
+-- | What the session's starts say of it, by the last one that says it.
+lastSaid :: (Session -> Maybe a) -> Scope -> Maybe a
+lastSaid saidIn scope =
+    listToMaybe . map snd $
+        sortOn
+            (Down . fst)
+            [ (line.ts, said)
+            | lineage <- runsOf scope
+            , line <- toList lineage.logged
+            , line.session == Just (sessionOf scope)
+            , SessionStarted begun <- [line.event]
+            , Just said <- [saidIn begun]
+            ]
+
+{- | The children whose agent this run's lead may record as gone: those on a task,
+while the run goes on. The hand-back alone ends a child on no task.
+-}
+releases :: RunState -> Set RunId
+releases state = case Fold.standingOf state of
+    RunActive ->
+        Set.fromList
+            [ child.child.run
+            | fan <- Map.elems state.fans
+            , child <- Work.running fan
+            , Tasked _ <- [child.child.task]
+            ]
+    RunFinished -> Set.empty
+    RunStopped _ -> Set.empty
+
+{- | A refusal in words: what is refused, why, and what to do next, a command
+or a sentence each.
+-}
+data Worded = Worded {what :: Text, why :: Text, fixes :: NonEmpty Text}
+    deriving stock (Eq, Show)
+
+worded :: Refusal -> Worded
+worded = \case
+    GoesOn run flow ->
+        ofRun
+            run
+            ("this " <> flowText flow <> " run goes on")
+            ("wait until it finishes, then archive again" :| [byHand])
+    StoppedShort run stop ->
+        ofRun
+            run
+            ("it stopped before its end: " <> stopText stop)
+            ( ( reopenInit run (slot WhySlot)
+                    `commented` "in its session, then let it finish and archive again"
+              )
+                :| [byHand]
+            )
+    NoSession run -> ofRun run "its log names no session" (pure byHand)
+    ChiefsOwn run ->
+        ofRun
+            run
+            "chief's own session leads it"
+            (pure "name a run of an agent chief launched")
+    HandingOver run ->
+        ofRun
+            run
+            "a successor session was launched and has not taken it over yet"
+            ( "wait until the successor takes it over, then archive again"
+                :| [resumeInit run `commented` "in a new session, if the successor never came up"]
+            )
+    TakenOver run ended now ->
+        ofRun
+            run
+            ( "session "
+                <> sessionText now
+                <> " leads it now, not session "
+                <> sessionText ended
+                <> ", which ended: nothing was unlocked"
+            )
+            (pure "archive again, to end the session that leads it now")
+    CannotRead run ->
+        ofRun
+            run
+            "this session may lead it, and this kernel cannot read its log"
+            ( (("state dump " <> runIdText run) `commented` "to see what it holds")
+                :| [byHand]
+            )
+    Asks run session question waits standing ->
+        Worded
+            ("question " <> qidText question.qid)
+            ("run " <> runIdText run <> " still asks it: " <> oneLineText question.text)
+            (settle run session question waits standing)
+    OpenPr pr ->
+        ofPr
+            pr
+            "it is open"
+            ( pure
+                ( ("gh pr view " <> urlText pr.url)
+                    `commented` "merge or close it, then archive again"
+                )
+            )
+    UnknownPr pr why -> ofPr pr ("GitHub did not say where it stands: " <> why) (pure again)
+    UnsafePlace path why ->
+        Worded ("worktree " <> pathText path) (unsafeText why) $ case why of
+            HoldsWork _ ->
+                pure
+                    ( ("git -C " <> shellWord (pathText path) <> " status")
+                        `commented` "commit and push the work, or drop it if the user says so, then archive again"
+                    )
+            NowhereToPush -> "add a remote and push the work, then archive again" :| [byHand]
+            CannotCheck _ -> pure again
+  where
+    ofRun run = Worded ("run " <> runIdText run)
+    ofPr pr why =
+        Worded
+            ("PR " <> urlText pr.url)
+            (why <> ", held by run " <> runIdText pr.holder)
+    again = "archive again once it can be read"
+
+byHand :: Text
+byHand = "ask the user to end the session by hand"
+
+{- | How the session's agent settles a question it still waits on. A run that is
+over takes the answer to a question it forwarded, but forwards none: a stopped
+one is reopened first, and a finished one never settles it.
+-}
+settle :: RunId -> SessionId -> Question -> Waits -> Standing -> NonEmpty Text
+settle run session question waits standing = case (waits, standing) of
+    (ForAnswer, _) -> pure answer
+    (ForLater _, _) -> pure answer
+    (ForTriage, RunActive) -> forward :| [answer]
+    (ForTriage, RunStopped _) -> reopen :| [forward, answer]
+    (ForTriage, RunFinished) -> pure byHand
+  where
+    reopen =
+        reopenInit run (slot WhySlot)
+            `commented` ("in " <> its <> ", then")
+    forward = forwardCommand question.qid `commented` ("in " <> its <> ", then")
+    its = "session " <> sessionText session
+    answer =
+        answerCommand question.qid
+            `commented` ("in " <> its <> ", with the user's answer")
+
+{- | The one JSON object the wrapper reads, every key always there:
+@refuse_if_live@ refuses only while the session lives, as a dead one works on
+nothing.
+-}
+passJson :: Pass -> Text
+passJson pass =
+    jsonText
+        ( object
+            [ "session" .= sessionText pass.session
+            , "harness" .= ((\(Harness name) -> name) <$> pass.harness)
+            , "transcript" .= (pathText <$> pass.transcript)
+            , "unfinished" .= pass.unfinished
+            , "refuse_if_live"
+                .= (atWorkText pass.releasable <$> NonEmpty.nonEmpty pass.working)
+            ]
+        )
+
+atWorkText :: Set RunId -> NonEmpty (RunId, AtWork) -> Text
+atWorkText releasable working =
+    "still at work: "
+        <> Text.intercalate "; " (map (uncurry one) (toList working))
+        <> ". Then archive again, or ask the user to end the session by hand"
+  where
+    one root = \case
+        Turn -> "run " <> runIdText root <> " is in its turn: wait until the turn ends"
+        OpenChild run open -> case open.child of
+            RunChild child ->
+                "child run "
+                    <> runIdText child
+                    <> " ("
+                    <> roleText open.family
+                    <> ") of run "
+                    <> runIdText run
+                    <> " has not handed back: wait for it"
+                    <> ( if child `Set.member` releasable
+                            then
+                                ", or if its agent is gone, in run "
+                                    <> runIdText run
+                                    <> ": "
+                                    <> goneCommand (runIdText child)
+                            else ""
+                       )
+            SpanChild (SpanId n) ->
+                "agent "
+                    <> roleText open.family
+                    <> " (span "
+                    <> tshow n
+                    <> ") of run "
+                    <> runIdText run
+                    <> " has not ended: wait for it"
+
+-- | Whether the session's end is in its runs' logs, with no line of it since.
+endLogged :: Scope -> Bool
+endLogged scope = sessionOf scope `Set.member` endedSessions (map (.logged) (runsOf scope))
+
+-- | A worktree's git lock.
+data Lock
+    = NotLocked
+    | -- | With the reason chief's start gives.
+      LockedByChief
+    | -- | With another reason, or none.
+      LockedOtherwise (Maybe Text)
+    | LockUnreadable Text
+    deriving stock (Eq, Show)
+
+-- | A worktree's lock, and the runs that go on there, whoever leads them.
+data Use = Use {lock :: Lock, goingOn :: [Member]}
+
+-- | The launches of other sessions into these worktrees: read the runs each started or bound.
+sharers :: Scope -> [AgentLaunch]
+sharers scope =
+    [ launch
+    | launch <- scope.launched
+    , launch.session /= sessionOf scope
+    , launch.worktree `elem` map (.path) (placesToCheck scope)
+    ]
+
+data Unlocks = Unlocks {unlock :: [AbsPath], kept :: [(AbsPath, Kept)]}
+    deriving stock (Eq, Show)
+
+-- | Why a worktree stays locked.
+data Kept
+    = KeptUnsafe Unsafe
+    | {- | A run goes on that the session does not lead, there or of a session
+      launched there, and who leads it if it is known.
+      -}
+      UsedBy RunId (Maybe SessionId)
+    | -- | Chief launched another session there, which has no run yet.
+      LaunchedThere SessionId
+    | NotChiefs (Maybe Text)
+    | LockUnknown Text
+    | -- | Git refused the unlock, and why: for the caller, who tried it.
+      UnlockFailed Text
+    deriving stock (Eq, Show)
+
+{- | The worktrees to unlock and those that stay locked. One not locked is in
+neither. The last argument holds the runs of each of the 'sharers', wherever they
+are placed, as a 10x run is in a directory of its own.
+-}
+unlocks ::
+    Scope ->
+    Map AbsPath LocalWork ->
+    Map AbsPath Use ->
+    Map SessionId [Member] ->
+    Unlocks
+unlocks scope work uses theirs = Unlocks {unlock, kept}
+  where
+    (unlock, kept) =
+        partitionEithers
+            [ decided
+            | place <- placesToCheck scope
+            , Map.lookup place.path work /= Just LeftOut
+            , Just decided <- [decide place.path]
+            ]
+    decide path = case use.lock of
+        NotLocked -> Nothing
+        LockedOtherwise reason -> stays (NotChiefs reason)
+        LockUnreadable why -> stays (LockUnknown why)
+        LockedByChief -> case (unsafe scope work path, usersOf path use.goingOn) of
+            (Just why, _) -> stays (KeptUnsafe why)
+            (Nothing, user : _) -> stays user
+            (Nothing, []) -> Just (Left path)
+      where
+        use =
+            fromMaybe (Use (LockUnreadable "it was not read") []) (Map.lookup path uses)
+        stays why = Just (Right (path, why))
+    usersOf path goingOn =
+        mapMaybe userOf goingOn
+            <> concat
+                [ usersBy launch.session
+                | launch <- sharers scope
+                , launch.worktree == path
+                ]
+    usersBy sharer = case Map.findWithDefault [] sharer theirs of
+        [] -> [LaunchedThere sharer]
+        runs -> mapMaybe userOf (filter goesOn runs)
+    goesOn = \case
+        Unread _ -> True
+        Read lineage -> not (isOver lineage)
+    userOf = \case
+        Unread run -> Just (UsedBy run Nothing)
+        Read lineage -> case leaderOf lineage of
+            Just leader | leader == sessionOf scope -> Nothing
+            leader -> Just (UsedBy lineage.state.run leader)
+
+-- | How the session got to be gone.
+data Ending
+    = WasGone
+    | EndedByInterrupt
+    | EndedByTerm
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | The session that is gone, as the wrapper that ended it tells.
+data Ended = Ended {how :: Ending, session :: SessionId}
+    deriving stock (Eq, Show)
+
+-- | What the archive did, on one line whatever the reasons in it hold.
+outputLine :: Scope -> Ending -> [(AbsPath, Kept)] -> Text
+outputLine scope ending kept =
+    Text.unwords (Text.words (Text.intercalate "; " (gone <> map stays kept)))
+  where
+    said how =
+        "archived "
+            <> runIdText scope.target.named.state.run
+            <> ": session "
+            <> sessionText (sessionOf scope)
+            <> how
+    gone = case ending of
+        WasGone -> [said " was already gone"]
+        EndedByInterrupt -> [said " ended"]
+        EndedByTerm -> [said " ended"]
+    stays (path, why) = "worktree " <> pathText path <> " stays locked: " <> keptText why
+
+keptText :: Kept -> Text
+keptText = \case
+    KeptUnsafe why -> unsafeText why
+    UsedBy run leader ->
+        "run "
+            <> runIdText run
+            <> " goes on"
+            <> maybe "" ((", led by session " <>) . sessionText) leader
+    LaunchedThere session ->
+        "session "
+            <> sessionText session
+            <> " was launched there and has started no run"
+    NotChiefs Nothing -> "chief did not lock it, and its lock gives no reason"
+    NotChiefs (Just reason) -> "chief did not lock it, its lock says: " <> reason
+    LockUnknown why -> "its lock could not be read: " <> why
+    UnlockFailed why -> "git did not unlock it: " <> why
+
+unsafeText :: Unsafe -> Text
+unsafeText = \case
+    HoldsWork what -> "it holds work that is nowhere else: " <> what
+    NowhereToPush -> "its repository has no remote, so its work is nowhere else"
+    CannotCheck why -> "it could not be checked for local work: " <> why
+
+isOver :: Lineage -> Bool
+isOver = Fold.over . (.state)
+
+isArchitect :: Lineage -> Bool
+isArchitect lineage = lineage.state.start.flow == Leads Architect
+
+flowOf :: Lineage -> FlowName
+flowOf lineage = runFlowName lineage.state.start.flow
