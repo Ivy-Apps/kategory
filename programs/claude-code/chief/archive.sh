@@ -13,6 +13,9 @@
 #   record   `state chief archive --ended --session`, only once that session is
 #            gone: the kernel logs the end and unlocks, unless another one leads
 #            the run by then
+#
+# chief archive --dead: closes every run whose session is long gone, whole in
+# the kernel under the same lock. There is no session to end.
 
 archive() {
   # Alone, so that --ended, which trusts its caller, stays this script's.
@@ -21,8 +24,13 @@ archive() {
       state chief archive --help
       return
       ;;
+    1:--dead)
+      archive_dead
+      return
+      ;;
     1:*) ;;
-    *) refuse "archive takes one run, and got $# arguments" "chief archive <run>" ;;
+    *) refuse "archive takes one run or --dead alone, and got $# arguments" \
+      "chief archive <run>, or chief archive --dead" ;;
   esac
   take_lock
 
@@ -63,6 +71,14 @@ archive() {
     told+="; the phone may still list it"
   fi
   printf '%s\n' "$told"
+}
+
+# archive_dead: its output and exit codes are the kernel's. Not in_kernel, whose
+# exec would drop the lock or hand it to the kernel, and so to a process git
+# leaves behind.
+archive_dead() {
+  take_lock
+  CHIEF_SESSIONS=$sessions_program state chief archive --dead 9>&-
 }
 
 # check_decided <json>: the kernel's answer, every field this script reads.

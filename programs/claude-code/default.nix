@@ -297,6 +297,7 @@ let
           runId
           pkgs.git
           pkgs.jq
+          pkgs.libfaketime
         ];
       }
       ''

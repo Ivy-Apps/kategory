@@ -2,8 +2,8 @@
 # chief archive end to end, with the real kernel, git and claude-sessions, and
 # a process that stands for the agent's session. close-issue is only refused
 # here: what it does is on GitHub, and no test talks to it. Called with the
-# chief to test and ../test-support/bind.sh; `state`, `state-hook`, run-id, git
-# and jq on PATH. Linux only: it reads /proc.
+# chief to test and ../test-support/bind.sh; `state`, `state-hook`, run-id, git,
+# faketime and jq on PATH. Linux only: it reads /proc.
 set -euo pipefail
 chief=$1
 # shellcheck disable=SC1090 # an argument
@@ -32,15 +32,16 @@ git -C "$main" remote add origin "$root/origin.git"
 git -C "$main" worktree add -q -b agent "$work"
 git -C "$main" worktree lock --reason chief "$work"
 git -C "$main" push -q origin main agent
-# led_by <session> <dir> <flow>: sets `run` to a new run of <flow> in <dir>,
-# which <session>, launched there, started and leads.
+# led_by <session> <dir> <flow> [<hours>]: sets `run` to a new run of <flow> in
+# <dir>, which <session>, launched there, started that many hours ago and leads.
 led_by() {
   local printed
+  local -a ago=(faketime -f "-${4:-0}h")
   cd "$2"
-  printed=$(STATE_SESSION=$1 state init --flow "$3" --notes "$root/$3")
+  printed=$(STATE_SESSION=$1 "${ago[@]}" state init --flow "$3" --notes "$root/notes-$1")
   run=$(run-id <<<"$printed")
   [ -n "$run" ] || fail "state init named no run: $printed"
-  bind_payload "$1" "$2" "$2" "$printed" | state-hook bind >/dev/null
+  bind_payload "$1" "$2" "$2" "$printed" | "${ago[@]}" state-hook bind >/dev/null
   cd "$root"
 }
 led_by "$chief_session" "$main" fleet
@@ -109,3 +110,31 @@ CLAUDE_CONFIG_DIR=$root/config-other \
 # When nothing is open: archived, and again, the session gone already.
 archived "ended"
 archived "was already gone"
+
+# Given: an architect's run quiet for 25 h in a locked worktree of its own, its
+# session gone. The run archived above is unfinished too, but dead for less.
+dead=$main/.claude/worktrees/dead
+git -C "$main" worktree add -q -b dead "$dead"
+git -C "$main" worktree lock --reason chief "$dead"
+git -C "$main" push -q origin dead
+led_by 33333333-cccc-4ccc-8ccc-333333333333 "$dead" architect 25
+
+# swept <line...>: chief's sweep exits 0 and prints these lines. The dead run's
+# worktree and branch stand, and nothing keeps the worktree locked.
+swept() {
+  local said expected worktrees
+  expected=$(printf '%s\n' "$@")
+  said=$(STATE_SESSION=$chief_session "$chief" archive --dead) || fail "chief archive --dead failed: $said"
+  [ "$said" = "$expected" ] || fail "chief archive --dead printed: $said"
+  [ -e "$dead/.git" ] || fail "the dead run's worktree is gone"
+  git -C "$main" rev-parse -q --verify refs/heads/dead >/dev/null || fail "the dead run's branch is gone"
+  worktrees=$(git -C "$main" worktree list --porcelain)
+  ! grep -q '^locked' <<<"$worktrees" || fail "a worktree is still locked: $worktrees"
+}
+
+# When chief sweeps: the dead run is closed, and the second time nothing is.
+swept "closed $run" "fix: to bring one back: chief start revive <run>"
+closed=$(state dump "$run")
+swept "no run to close, 1 dead for less than 24 h"
+after=$(state dump "$run")
+[ "$after" = "$closed" ] || fail "the second sweep wrote to the closed run"

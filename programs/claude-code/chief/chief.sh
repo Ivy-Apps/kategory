@@ -16,10 +16,12 @@
 #
 # chief archive <run>: ends the session of an agent that finished, and unlocks
 # its worktree (archive.sh).
+# chief archive --dead: closes every run whose session is gone and that is quiet
+# for 24 h, and prints a line for each. Exit 1: some failed, the rest are closed.
 # chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
 #
-# stdout of these three holds one line, what was done or that command. Exit 0
-# done, 2 refused with nothing done, 1 failed.
+# stdout of the others above holds one line, what was done or that command. Exit
+# 0 done, 2 refused with nothing done, 1 failed.
 #
 # chief watch [<digest>]: waits for a new line of what waits on the user or on
 # chief, one that digest does not hold, and prints the new ones and a digest.
@@ -61,7 +63,7 @@ main() {
 
 usage() {
   echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
-  echo "       chief archive <run>"
+  echo "       chief archive <run> | --dead"
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief watch [<digest>]"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
