@@ -81,6 +81,22 @@ spec = describe "State.Protocol.Pull" $ do
                     `shouldBe` [("ci-ok", Outcome Failed)]
                 now [run (Just 2) Passed, run Nothing Unfinished]
                     `shouldBe` [("ci-ok", Outcome Unfinished)]
+        it "count apart, of one name, for another workflow, event or app" $ do
+            let passed = check "ci-ok" Passed
+                failedBefore source = passed {source, started = Just (at 1), outcome = Failed}
+            [ gating
+                [Required "ci-ok" Nothing]
+                [passed, failedBefore (CheckRun (Just app) (Just workflow) (Just event))]
+              | (app, workflow, event) <-
+                    [ (15368, "Check", "pull_request")
+                    , (15368, "Release", "pull_request")
+                    , (15368, "Check", "push")
+                    , (9, "Check", "pull_request")
+                    ]
+              ]
+                `shouldBe` map
+                    (\outcome -> [("ci-ok", Outcome outcome)])
+                    [Passed, Failed, Failed, Failed]
         it
             "of the default branch hold back an approved PR once failed, not while pending or cancelled"
             $ do
@@ -260,6 +276,14 @@ weakened =
         )
     , ("base changed", onPull (\green -> green {baseChanged = Just (at 100)}))
     , ("words left out", onPull (\green -> green {saidSince = Just (at 100)}))
+    ,
+        ( "a review of the approver left out"
+        , onPull (\green -> green {cutReviews = Just (Login "Ana") : green.cutReviews})
+        )
+    ,
+        ( "a review of nobody knows whom left out"
+        , onPull (\green -> green {cutReviews = Nothing : green.cutReviews})
+        )
     ]
   where
     inRepo change facts green = (NobodyAtWork, Approver approver, change facts, UpForMerge green)
