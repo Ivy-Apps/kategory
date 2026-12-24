@@ -92,7 +92,12 @@ import State.Protocol.Hook (
     hookName,
     opensChild,
  )
-import State.Protocol.RelayedAnswer (Decided (..), decided, replacedBefore)
+import State.Protocol.RelayedAnswer (
+    Decided (..),
+    askingOf,
+    newestDecided,
+    replacedBefore,
+ )
 import State.Review.BodyKind (Reader (Verifier))
 import State.Review.Finding (
     Decision (..),
@@ -148,7 +153,7 @@ import State.Run.Event (
     Child (run),
     Decider (..),
     Envelope (..),
-    Event (Asked, Observed, SelfResumed),
+    Event (Observed, SelfResumed),
     Instruction (..),
     Proof (..),
     ProofSource (..),
@@ -426,7 +431,8 @@ replacedNote logged qid =
     | old <- maybeToList (replacedBefore logged qid)
     ]
   where
-    askingChild = listToMaybe [run | Asking {from = ChildRun run} <- askingsOf qid logged]
+    askingChild =
+        listToMaybe [run | Just Asking {from = ChildRun run} <- [askingOf logged qid]]
 
 {- | The user's words chief logged beside a question, as they came after its
 answer or ruling and could not replace it.
@@ -450,12 +456,11 @@ laterWords state logged =
             ]
         }
   where
-    newest = Map.fromList [(one.qid, one) | one <- decided logged]
     -- An answer newer than the words settled them: its line is no instruction.
     later =
         Map.mapMaybe
             (\one -> (one.reply,) <$> Map.lookup one.line state.instructions)
-            newest
+            (newestDecided logged)
     closed =
         Set.fromList (map (.qid) state.rulings <> map (.about.qid) state.answers)
     said (reply, instruction) =
@@ -468,14 +473,7 @@ laterWords state logged =
         maybe
             (qidText qid)
             (questionHead . (.question))
-            (listToMaybe (askingsOf qid logged))
-
-askingsOf :: QId -> NonEmpty Envelope -> [Asking]
-askingsOf qid logged =
-    [ asking
-    | Asked asking _ <- map (.event) (toList logged)
-    , asking.question.qid == qid
-    ]
+            (askingOf logged qid)
 
 questionHead :: Question -> Text
 questionHead question =

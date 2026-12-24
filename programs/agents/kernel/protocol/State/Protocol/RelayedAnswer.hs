@@ -5,8 +5,9 @@ chief replace chief's own answer, and nothing replaces the user's.
 module State.Protocol.RelayedAnswer (
     -- * What stands
     Decided (..),
-    decided,
+    newestDecided,
     replacedBefore,
+    askingOf,
 
     -- * What to log
     ToLog,
@@ -17,16 +18,18 @@ module State.Protocol.RelayedAnswer (
 import Data.Foldable (toList)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Set qualified as Set
 import Numeric.Natural (Natural)
-import State.Run.Ask (QId, Reply, deliver)
+import State.Run.Ask (QId, Question (..), Reply, deliver)
 import State.Run.Event (
     About (..),
+    Asking (..),
     Decider (..),
     Envelope (..),
-    Event (Answered, Instructed, Voided),
+    Event (Answered, Asked, Instructed, Voided),
     Instruction (..),
     InstructionKind (RuleInstruction),
     Start (..),
@@ -43,10 +46,13 @@ data Decided = Decided
     }
     deriving stock (Eq, Show)
 
+-- | The decision to go by on each question the log keeps one for: its newest.
+newestDecided :: NonEmpty Envelope -> Map QId Decided
+newestDecided logged = Map.fromList [(one.qid, one) | one <- decided logged]
+
 {- | Every decision the log keeps, oldest first: its answers, and the user's
-words about a question logged beside its answer. The newest of a question is
-the one to go by. Words an instruction retired since are none, so a relay of
-them is news again.
+words about a question logged beside its answer. Words an instruction retired
+since are none, so a relay of them is news again.
 -}
 decided :: NonEmpty Envelope -> [Decided]
 decided logged = concatMap decisions kept
@@ -76,6 +82,15 @@ replacedBefore logged qid = do
         ]
   where
     (kept, dropped) = Fold.unvoided (toList logged)
+
+-- | The line that asked the question, as these lines hold it.
+askingOf :: (Foldable t) => t Envelope -> QId -> Maybe Asking
+askingOf logged qid =
+    listToMaybe
+        [ asking
+        | Asked asking _ <- map (.event) (toList logged)
+        , asking.question.qid == qid
+        ]
 
 answerIn :: Envelope -> [Decided]
 answerIn envelope =

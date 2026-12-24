@@ -7,13 +7,13 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
+import Data.Text (Text)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.RelayedAnswer
-import State.Review.Verification (Quote (..))
 import State.Run.Ask (
     Above (..),
     Basis (AnsweredBy),
@@ -31,10 +31,11 @@ import State.Run.EventGen (
     line,
     logOf,
     oneLine,
+    provenBy,
+    ruleAbout,
     run,
     runId,
     start,
-    titled,
     verbatim,
  )
 import State.Run.Fold (
@@ -132,7 +133,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
             cover 5 "beside chief's answer" (isJust (heldProof final) && not (null said))
             [ (now.reply, byChief now.decider)
               | not (null said)
-              , now <- take 1 (reverse (decided final.logged))
+              , now <- toList (Map.lookup asked (newestDecided final.logged))
               ]
                 === [(word, False) | word <- take 1 (reverse said)]
 
@@ -367,19 +368,15 @@ forwardedTo above = [asks asked Design, asks other Pick, Forwarded asked above]
 proposal :: Maybe Basis -> Proposal
 proposal basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
 
-wordsFor :: Reply -> Verbatim
-wordsFor reply = verbatim ("K2 " <> replyWords reply)
+wordsFor :: Reply -> Text
+wordsFor reply = "K2 " <> replyWords reply
 
 userSaid :: Reply -> Decider
-userSaid = UserSaid . wordsFor
+userSaid = UserSaid . verbatim . wordsFor
 
 -- | The user's words logged beside the answer, replacing this line.
 beside :: Reply -> Maybe Natural -> Event
-beside reply =
-    Instructed
-        (Instruction RuleInstruction (wordsFor reply) (Just (About asked reply)))
+beside reply = Instructed (ruleAbout asked reply (wordsFor reply))
 
 chiefProof :: Reply -> Decider
-chiefProof reply =
-    ByProof
-        (Proof (runId "f1") (InstructedLine 3) (Quote (titled (replyWords reply))) 17)
+chiefProof reply = provenBy (replyWords reply) (InstructedLine 3)

@@ -28,6 +28,7 @@ import State.Cli.Command (Exit (BadInput), Failure (..), relayForm, reopenInit)
 import State.Cli.View (quoted)
 import State.Protocol.Lineage (Lineage (..), Member (..), everyRun)
 import State.Protocol.Record (Slot (WhySlot), commented, slot)
+import State.Protocol.RelayedAnswer (askingOf)
 import State.Protocol.Waiting (Askable (..), Root (..), Typed (..))
 import State.Protocol.Waiting qualified as Waiting
 import State.Run.Ask (
@@ -44,7 +45,7 @@ import State.Run.Event (
     Asker (..),
     Asking (..),
     Envelope (..),
-    Event (Answered, Asked, Voided),
+    Event (Answered, Voided),
     RunId,
     Start (..),
     runIdText,
@@ -187,13 +188,7 @@ takesUsers state logged qid = do
             )
 
 askedIn :: NonEmpty Envelope -> QId -> Maybe Asking
-askedIn logged qid =
-    listToMaybe
-        [ asking
-        | line <- fst (Fold.unvoided (toList logged))
-        , Asked asking _ <- [line.event]
-        , asking.question.qid == qid
-        ]
+askedIn = askingOf . fst . Fold.unvoided . toList
 
 -- | What chief is told of an answer, by the events it added to the run.
 recordedLine :: Relay -> RunState -> [Event] -> Text
@@ -271,8 +266,8 @@ unwrittenBelow child failure =
 {- | A child whose run refused the user's words. No command is named: the same
 one is refused again, and a plain answer by chief is too.
 -}
-refusedBelow :: Relay -> RunState -> Text -> Text
-refusedBelow relay state why =
+refusedBelow :: QId -> RunState -> Text -> Text
+refusedBelow qid state why =
     below
         state.run
         ( why
@@ -280,7 +275,7 @@ refusedBelow relay state why =
             <> maybe
                 "no answer to it"
                 (("the answer " <>) . quoted . replyWords)
-                (Fold.heldAnswer state relay.question.qid)
+                (Fold.heldAnswer state qid)
         )
 
 below :: RunId -> Text -> Text
@@ -292,14 +287,7 @@ below child why =
         <> "\n"
 
 refused :: Text -> Text -> NonEmpty Text -> Failure
-refused question why fixes =
-    Showing
-        { exit = BadInput
-        , what = "question " <> question
-        , why
-        , shown = ""
-        , fixes
-        }
+refused question = Failure BadInput ("question " <> question)
 
 doubled :: (Eq a) => [a] -> Maybe a
 doubled = \case

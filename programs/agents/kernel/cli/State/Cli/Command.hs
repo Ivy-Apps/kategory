@@ -70,7 +70,6 @@ module State.Cli.Command (
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.List (nub)
 import Data.List qualified as List
@@ -2063,13 +2062,12 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode given by userWords = case (userWords, Waiting.typedQuestion firstWord) of
+    answerOf qid mode given by userWords = case (userWords, Waiting.leadingQuestion qid) of
         (Just raw, _) -> relayed (Just raw)
         (Nothing, Just (Waiting.TypedCode _)) -> relayed Nothing
         (Nothing, _) -> plainAnswer qid mode (Text.unwords given) by
       where
         whole = Text.unwords (qid : given)
-        firstWord = leadingWord qid
         relayed = relayedAnswers whole mode by
     plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
@@ -2527,13 +2525,10 @@ then hold the answers too. A plain one lacking its words is optparse's to refuse
 relays :: [Text] -> Bool
 relays argv = any ("--said" `Text.isPrefixOf`) argv || any namesCode (take 1 (drop 1 argv))
   where
-    namesCode raw = case Waiting.typedQuestion (leadingWord raw) of
+    namesCode raw = case Waiting.leadingQuestion raw of
         Just (Waiting.TypedCode _) -> True
         Just (Waiting.TypedQId _) -> False
         Nothing -> False
-
-leadingWord :: Text -> Text
-leadingWord = Text.takeWhile (not . isSpace) . Text.stripStart
 
 -- | The usage failure, with @state help@ as the fix.
 usage :: Text -> Text -> Failure

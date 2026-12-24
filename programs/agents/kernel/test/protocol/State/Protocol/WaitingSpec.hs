@@ -32,7 +32,6 @@ import State.Protocol.LineageGen (
  )
 import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.Waiting
-import State.Review.Verification (Quote (..))
 import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..), qidText)
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
@@ -44,10 +43,11 @@ import State.Run.EventGen (
     inSession,
     lineOf,
     oneLine,
+    provenBy,
+    ruleAbout,
     run,
     runId,
     start,
-    titled,
     verbatim,
  )
 import State.Run.Observation (Observation (WakeArmed), Quiet (..))
@@ -345,13 +345,7 @@ spec = describe "State.Protocol.Waiting" $ do
                         <> [ answerOf (QId run 2) byChief
                            , Voided 4 "the user answered it"
                            , answerOf (QId run 2) byUser
-                           , Instructed
-                                ( Instruction
-                                    RuleInstruction
-                                    (verbatim "K2 B")
-                                    (Just (About (QId run 2) (Chose "B")))
-                                )
-                                Nothing
+                           , about
                            ]
                     )
                 ]
@@ -496,14 +490,7 @@ spec = describe "State.Protocol.Waiting" $ do
             by
             n
             (at n)
-    about =
-        Instructed
-            ( Instruction
-                RuleInstruction
-                (verbatim "K2 B")
-                (Just (About (QId run 2) (Chose "B")))
-            )
-            Nothing
+    about = Instructed (ruleAbout (QId run 2) (Chose "B") "K2 B") Nothing
     stillThere root = QId run 2 `elem` [unread.question.qid | UnmovedRow unread <- rowsOf [root]]
     hook = Hook (Digest "d")
     outcome = stepTook GapsDone
@@ -576,7 +563,7 @@ forTheUser = forwardedTo TheUser
 
 byUser, byChief :: Decider
 byUser = UserSaid (verbatim "K2 A")
-byChief = ByProof (Proof (runId "f1") (InstructedLine 3) (Quote (titled "A")) 17)
+byChief = provenBy "A" (InstructedLine 3)
 
 answerOf :: QId -> Decider -> Event
 answerOf qid = Answered qid (Chose "A") TheUser

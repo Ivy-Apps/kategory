@@ -14,7 +14,6 @@ import State.Category.Fuel (Fuel (Balanced))
 import State.Cli.Resume qualified as Resume
 import State.Cli.View (showRun)
 import State.Review.Fixtures qualified as Review
-import State.Review.Verification (Quote (..))
 import State.Run.Ask (
     Above (..),
     Kind (..),
@@ -30,10 +29,11 @@ import State.Run.EventGen (
     fuelSet,
     logOf,
     oneLine,
+    provenBy,
+    ruleAbout,
     run,
     runId,
     start,
-    titled,
     verbatim,
  )
 import State.Run.RunGen (childLead, g, happyPath, loadSteps, runUnder)
@@ -280,15 +280,9 @@ said = UserSaid . verbatim
 proven :: ProofSource -> Decider
 proven = provenBy "no new verb"
 
-provenBy :: Text -> ProofSource -> Decider
-provenBy quote foundIn = ByProof (Proof (runId "f1") foundIn (Quote (titled quote)) 17)
-
 -- | The user's words logged beside the answer, as this reply.
 besideWith :: Reply -> Text -> Event
-besideWith reply words' =
-    Instructed
-        (Instruction RuleInstruction (verbatim words') (Just (About asked reply)))
-        Nothing
+besideWith reply words' = Instructed (ruleAbout asked reply words') Nothing
 
 -- | Words of the user's: some break the line, fake one or hold an escape.
 genWords :: Gen Text

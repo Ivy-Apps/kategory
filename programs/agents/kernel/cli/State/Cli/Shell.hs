@@ -4385,7 +4385,7 @@ relayedDown said relay child =
     qid = relay.question.qid
     write stamp run =
         let (new, untold) = case logged stamp run of
-                Left why -> ([], RelayedAnswer.refusedBelow relay run.state why)
+                Left why -> ([], RelayedAnswer.refusedBelow qid run.state why)
                 Right (events, _) -> (events, "")
          in (new, Right (untold, RelayedAnswer.askerBelow child run.logged qid))
     logged stamp run = do

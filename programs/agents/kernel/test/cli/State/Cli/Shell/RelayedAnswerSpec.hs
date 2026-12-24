@@ -6,24 +6,23 @@ import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World
-import State.Protocol.RelayedAnswer (Decided (..), decided)
-import State.Review.Verification (Quote (..))
+import State.Protocol.RelayedAnswer (Decided (..), newestDecided)
 import State.Run.Ask (Above (..), Reply (..), parseQId)
 import State.Run.Event (
     Decider (..),
     Envelope (..),
     Event (Answered),
-    Proof (..),
     ProofSource (InstructedLine),
     parseRunId,
     parseVerbatim,
     runIdText,
  )
-import State.Step.Artifact (parseNonBlank)
+import State.Run.EventGen (provenBy)
 import Test.Hspec (
     Spec,
     before,
@@ -107,7 +106,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     it "records the other answers when one run is over, and says which is not" $ \world -> do
         (fleet, other) <- asked world
         _ <- state world ["answer", other <> " A", "--said", "A"]
-        _ <- stoppedOther world
+        stoppedAt world "/other"
         before' <- loggedEventsIn world otherNotes
 
         ran <-
@@ -435,8 +434,7 @@ newestBelow world = traverse newest [notes, midNotes, grandNotes]
     newest dir =
         fmap (\one -> (one.reply, one.decider))
             . listToMaybe
-            . reverse
-            . maybe [] decided
+            . foldMap (Map.elems . newestDecided)
             . nonEmpty
             <$> loggedIn world dir
 
@@ -449,10 +447,6 @@ stoppedAt world top = do
     stopped <- state world ["stop", "replan", "no", "way", "on"]
     stopped.code `shouldBe` 0
     atWorktree world "/work"
-
--- | The other run stopped from its own worktree.
-stoppedOther :: IORef World -> IO ()
-stoppedOther world = stoppedAt world "/other"
 
 -- | The code of a question whose run knows no repo.
 codeOf :: Text -> Text
@@ -475,12 +469,6 @@ rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 chiefsOwn :: IORef World -> FilePath -> Above -> Text -> IO ()
 chiefsOwn world dir above qid =
     editLogIn world dir . appendEvent $
-        Answered (fromJust (parseQId qid)) (Chose "A") above (ByProof proof)
+        Answered (fromJust (parseQId qid)) (Chose "A") above proof
   where
-    proof =
-        Proof
-            { chief = fromJust (parseRunId "0e0e0e0e")
-            , foundIn = InstructedLine 3
-            , quote = Quote (fromJust (parseNonBlank "sqlite, always"))
-            , opinion = 4
-            }
+    proof = provenBy "sqlite, always" (InstructedLine 3)

@@ -1,6 +1,7 @@
 {- | What a user's root runs wait on or claim, one typed row each: the
 questions for the user, the answers chief relayed that no agent took up, the
-PRs handed over, the runs over and not yet archived. Read from the logs alone, so a row is a claim, never GitHub's word.
+PRs handed over, the runs over and not yet archived. Read from the logs alone,
+so a row is a claim, never GitHub's word.
 
 Only a user's own root runs count: another run's question goes to whoever
 started it, never to the user.
@@ -18,6 +19,7 @@ module State.Protocol.Waiting (
     splitAnswers,
     wholeAnswer,
     typedQuestion,
+    leadingQuestion,
 
     -- * Open questions
     OpenQuestion (..),
@@ -76,7 +78,7 @@ import State.Protocol.Lineage (
     movedSince,
     unread,
  )
-import State.Protocol.RelayedAnswer (Decided (..), decided)
+import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (
     Above (TheUser),
     QId (..),
@@ -153,8 +155,9 @@ splitAnswers raw =
     maybe (Left (NoQuestion raw)) (traverse answerOf) (NonEmpty.nonEmpty answers)
   where
     answers =
-        NonEmpty.groupBy (\_ piece -> isNothing (named' piece)) (Text.splitOn "," raw)
-    named' = typedQuestion . fst . firstWord
+        NonEmpty.groupBy
+            (\_ piece -> isNothing (leadingQuestion piece))
+            (Text.splitOn "," raw)
     answerOf = wholeAnswer . Text.intercalate "," . toList
 
 -- | One answer, never split: the question its first word names, then its words.
@@ -166,12 +169,16 @@ wholeAnswer raw = case (typedQuestion word, Text.strip rest) of
   where
     (word, rest) = firstWord raw
 
-firstWord :: Text -> (Text, Text)
-firstWord = Text.break isSpace . Text.stripStart
+-- | The question a text's first word names.
+leadingQuestion :: Text -> Maybe Typed
+leadingQuestion = typedQuestion . fst . firstWord
 
 -- | The question a word names.
 typedQuestion :: Text -> Maybe Typed
 typedQuestion word = TypedCode <$> parseCode word <|> TypedQId <$> parseQId word
+
+firstWord :: Text -> (Text, Text)
+firstWord = Text.break isSpace . Text.stripStart
 
 {- | A question the user is to answer. Its 'QId' may name a child run, whose
 question the root forwarded: the answer goes to the root.
@@ -248,22 +255,21 @@ its agent goes on no more. A question open again is an 'OpenQuestion' alone.
 relayedAnswers :: Lineage -> [Relayed]
 relayedAnswers lineage
     | usersOwn lineage && not (Fold.over lineage.state) =
-        [ Relayed (rootOf lineage) (leadOf lineage.logged) question by newest.line at
-        | newest <- sortOn (.line) (Map.elems newestOf)
+        [ Relayed
+            (rootOf lineage)
+            (leadOf lineage.logged)
+            asking.question
+            by
+            newest.line
+            at
+        | newest <- sortOn (.line) (Map.elems (newestDecided lineage.logged))
         , isNothing (pendingAt lineage.state newest.qid)
         , Just by <- [relayedBy newest.decider]
-        , Just question <- [Map.lookup newest.qid questions]
+        , Just asking <- [askingOf (keptLines lineage.logged) newest.qid]
         , Just at <- [Map.lookup newest.line times]
         ]
     | otherwise = []
   where
-    newestOf = Map.fromList [(one.qid, one) | one <- decided lineage.logged]
-    questions =
-        Map.fromList
-            [ (asking.question.qid, asking.question)
-            | line <- keptLines lineage.logged
-            , Asked asking _ <- [line.event]
-            ]
     times = Map.fromList [(line.seq, line.ts) | line <- toList lineage.logged]
 
 -- | The relayed answers whose agent did nothing in the run since.
