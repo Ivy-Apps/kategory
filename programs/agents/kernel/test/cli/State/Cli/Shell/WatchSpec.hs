@@ -5,6 +5,7 @@ import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, addUTCTime, diffUTCTime)
@@ -18,8 +19,8 @@ import Effects.Sessions (SessionState (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.Pull
-import State.Protocol.PullGen (approvable, approver, at, check, pull)
-import State.Run.Event (Branch (..), RunId, SessionId (..), parseRunId)
+import State.Protocol.PullGen (approvable, approval, approver, at, check, mainSha, pull)
+import State.Run.Event (Branch (..), Envelope (run), RunId, SessionId (..), parseRunId, runIdText)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -31,7 +32,14 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             watched <- state world ["chief", "watch"]
 
-            (watched.code, kinds watched.out) `shouldBe` (0, ["approved", "snapshot"])
+            (watched.code, map Text.unwords (Text.splitOn "\t" <$> watched.out))
+                `shouldBe` ( 0
+                           ,
+                               [ "approved 04050607 engineer \\N s2 " <> prUrl <> " aaaaaaa \\N"
+                               , "finished 04050607 engineer \\N s2 \\N"
+                               , "snapshot 24915f4251bd9b98"
+                               ]
+                           )
 
         it "holds an approved PR unless its session is idle or proven dead" $ \world -> do
             _ <- handedOver world
@@ -45,6 +53,21 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                     modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", sessionIs)]}
                     watched <- state world ["chief", "watch"]
                     kinds watched.out `shouldBe` [kind, "snapshot"]
+
+        it "holds it while its run has a turn, though the session is idle" $ \world -> do
+            _ <- handedOverThen world []
+
+            watched <- state world ["chief", "watch"]
+
+            kinds watched.out `shouldBe` ["held", "snapshot"]
+
+        it "counts a PR that GitHub does not show" $ \world -> do
+            _ <- handedOver world
+            modifyIORef' world $ \w -> w {github = w.github {pulls = Map.empty}}
+
+            watched <- state world ["chief", "watch"]
+
+            kinds watched.out `shouldBe` ["not_found", "snapshot"]
 
         for_
             [ ("missing", Nothing, "not named")
@@ -77,6 +100,12 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             [ ("a merge", "merged", onPull (MergedAt (addUTCTime (366 * 86400) (at 0))))
             , ("a conflict", "conflicting", onOpen (\o -> o {mergeability = Conflicted}))
             , ("a red check", "red", onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
+            , ("a push", "approved", \hub -> hub {pulls = Map.map (\pr -> pr {head = mainSha}) hub.pulls})
+            ,
+                ( "changes requested"
+                , "changes_requested"
+                , onOpen (\o -> o {opinions = [approval {verdict = WantsChanges}]})
+                )
             , ("a dismissed approval", "ready", onOpen (\o -> o {opinions = []}))
             ,
                 ( "words of the approver"
@@ -93,6 +122,34 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                     (watched, took) <- timed world (state world ["chief", "watch", seen])
 
                     (watched.code, kinds watched.out, took) `shouldBe` (0, [kind, "snapshot"], 135)
+
+        it "prints a red default branch" $ \world -> do
+            _ <- handedOver world
+            seen <- digestNow world
+            plan world [(90, \hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})]
+
+            watched <- state world ["chief", "watch", seen]
+
+            kinds watched.out `shouldBe` ["main_red", "main_red", "snapshot"]
+
+        it "prints without the PR once it is closed" $ \world -> do
+            _ <- handedOver world
+            seen <- digestNow world
+            plan world [(90, onPull ClosedUnmerged)]
+
+            watched <- state world ["chief", "watch", seen]
+
+            kinds watched.out `shouldBe` ["snapshot"]
+
+        it "reads the runs again once one moved" $ \world -> do
+            _ <- handedOver world
+            run <- otherRun world
+            seen <- digestNow world
+
+            ended <-
+                timed world (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
+
+            ended `shouldBe` (ExitSuccess, 75)
 
         it "prints nothing for a change that is gone 15 s later, and ends after 110 minutes" $ \world -> do
             _ <- handedOver world
@@ -125,8 +182,10 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             (watched, took) <- timed world (state world ["chief", "watch", seen])
 
-            (watched.code, watched.err, took)
-                `shouldBe` (1, ["o/r: HTTP 502", "watch: error"], 60 + 120 + 240 + 300)
+            readAt <- (.github.reads) <$> readIORef world
+            (watched.code, watched.err, took) `shouldBe` (1, ["o/r: HTTP 502", "watch: error"], 720)
+            -- The newest first, back to the read that gave the digest.
+            zipWith diffUTCTime readAt (drop 1 readAt) `shouldBe` [300, 240, 120, 60, 0]
 
         it "waits for the reset when the rate limit is spent" $ \world -> do
             _ <- handedOver world
@@ -155,18 +214,23 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             run <- maybe (fail "no run id") pure . parseRunId =<< handedOver world
             seen <- digestNow world
 
-            code <- inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen]))
+            ended <-
+                timed world (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
 
-            code `shouldBe` ExitFailure 2
+            ended `shouldBe` (ExitFailure 2, 60)
 
     it "refuses a digest that is none" $ \world -> do
         refused <- refusal world "" ["chief", "watch", "nope"]
         fst refused
             `shouldBe` "state chief: digest nope - a digest is the 16 hex digits of a snapshot's last line"
 
--- | A fleet run session @s1@ leads, and a run of session @s2@, idle, that handed over an approved PR.
+-- | A fleet run session @s1@ leads, and a finished run of session @s2@, idle, that handed over an approved PR.
 handedOver :: IORef World -> IO Text
-handedOver world = do
+handedOver world = handedOverThen world [["gaps.done"]]
+
+-- | 'handedOver', the run of @s2@ ending with these events after its PR was ready.
+handedOverThen :: IORef World -> [[Text]] -> IO Text
+handedOverThen world events = do
     sessionExported world
     chief <- startedIn world ["--flow", "fleet"]
     takenOverBy world "s1" Null chief
@@ -174,7 +238,8 @@ handedOver world = do
         _ <- succeeded =<< state world ["record", "fuel.set", "max"]
         _ <- succeeded =<< state world ["override", "ready", "to", "hand", "over"]
         _ <- succeeded =<< state world ["record", "ready.done", prUrl]
-        takenOverBy world "s2" Null =<< runOf world
+        takenOverBy world "s2" Null . runIdText =<< otherRun world
+        for_ events $ \event -> succeeded =<< state world ("record" : event)
     exported world "STATE_APPROVER_FILE" approverFile
     putFile world approverFile "ana\n"
     modifyIORef' world $ \w ->
@@ -184,11 +249,17 @@ handedOver world = do
             }
     pure chief
 
+-- | The run of session @s2@.
+otherRun :: IORef World -> IO RunId
+otherRun world =
+    maybe (fail "no other run") (pure . (.run)) . listToMaybe =<< loggedIn world otherNotes
+
 approverFile :: FilePath
 approverFile = "/etc/approver"
 
+-- | Each line's kind, but for the row that says the run of @s2@ is over.
 kinds :: [Text] -> [Text]
-kinds = map (Text.takeWhile (/= '\t'))
+kinds = filter (/= "finished") . map (Text.takeWhile (/= '\t'))
 
 -- | The digest of what a watch prints now.
 digestNow :: IORef World -> IO Text
