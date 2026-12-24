@@ -41,21 +41,24 @@ import State.Run.Ask (
     Above (TheUser),
     Kind (Pick),
     QId (..),
-    Question (..),
     Reply (Chose),
  )
 import State.Run.Event (
-    Decider (UserSaid),
-    Event (Asked, Forwarded, QuestionParked),
-    SessionId (..),
-    StateName (..),
- )
-import State.Run.Event qualified as Event (
     Asker (Itself),
-    Asking (..),
-    Event (Answered),
+    Decider (UserSaid),
+    Event (Forwarded, QuestionParked),
+    SessionId (..),
  )
-import State.Run.EventGen (absolutePath, oneLine, run, runId, start, verbatim)
+import State.Run.Event qualified as Event (Event (Answered))
+import State.Run.EventGen (
+    absolutePath,
+    asksWhich,
+    oneLine,
+    run,
+    runId,
+    start,
+    verbatim,
+ )
 import State.Show (tshow)
 import State.Step.Artifact (PrAddress (..), Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -309,16 +312,7 @@ ledRun :: Text -> [Event] -> Member
 ledRun name events = led (runId name) start [(SessionId "a", event) | event <- events]
 
 asked :: [Event]
-asked =
-    [ Asked
-        ( Event.Asking
-            (Question qid Pick (oneLine "Which?"))
-            (StateName "context")
-            Event.Itself
-        )
-        mempty
-    , Forwarded qid TheUser
-    ]
+asked = [asksWhich qid Pick Itself, Forwarded qid TheUser]
   where
     qid = QId run 2
 
