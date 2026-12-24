@@ -10,6 +10,7 @@ module State.Review.Gather (
     repoVariables,
     gatherQuery,
     similarPrsQuery,
+    repoNamed,
 
     -- * The pull request
     GatherReply (..),
@@ -380,7 +381,10 @@ parseGather value = do
             <*> o .: "url"
             <*> (o .: "repository" >>= repoNamed)
             <*> commentsOf o
-    repoNamed o = o .: "nameWithOwner" >>= named "repo" parseRepo
+
+-- | A repository node's own name, which its query asks for as @nameWithOwner@.
+repoNamed :: Object -> Parser Repo
+repoNamed o = o .: "nameWithOwner" >>= named "repo" parseRepo
 
 commentsOf :: Object -> Parser (Page Comment)
 commentsOf o = oldestFirst (.createdAt) <$> (o .: "comments" >>= page comment)

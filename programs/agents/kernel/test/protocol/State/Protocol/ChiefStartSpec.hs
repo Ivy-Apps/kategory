@@ -4,14 +4,14 @@ import Control.Monad (void)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_)
-import Data.Maybe (fromJust, isJust)
+import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Artifact (AbsPath, absPath)
+import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (..))
 import State.FlowName (LedFlow (Engineer))
 import State.Protocol.Caller (OwnRun (..))
@@ -30,6 +30,7 @@ import State.Protocol.LineageGen (
     stopped,
     tenX,
  )
+import State.Protocol.Relay (parseTitle)
 import State.Run.Ask (
     Link (Direct),
     Parent (..),
@@ -42,13 +43,11 @@ import State.Run.Event (
     RunId,
     SessionId (..),
     Sha (..),
-    Verbatim,
-    parseVerbatim,
     verbatimText,
  )
 import State.Run.Event qualified as Envelope (Envelope (..))
 import State.Run.Event qualified as Event (Start (..))
-import State.Run.EventGen (absolutePath, runId, start)
+import State.Run.EventGen (absolutePath, runId, start, titled, verbatim)
 import State.Run.Fold (RunState (..))
 import State.Run.Id (EventRef (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched), Successor (..))
@@ -167,18 +166,6 @@ spec = describe "State.Protocol.ChiefStart" $ do
             role <- forAll (Gen.element [EngineerRole, ArchitectRole])
             fuel <- forAll (Gen.maybe Gen.enumBounded)
             assert (isRight (leadOf role fuel))
-
-    describe "parseTitle"
-        $ for_
-            [ ("fix - the; parser", True)
-            , ("-p", False)
-            , ("fix it;", False)
-            , (" ", False)
-            , ("a\nb", False)
-            ]
-        $ \(raw, taken) ->
-            it ((if taken then "takes " else "refuses ") <> show raw) $
-                isJust (parseTitle raw) `shouldBe` taken
 
     describe "placeNew" $ do
         let place found at = placeNew here found at Nothing []
@@ -433,7 +420,7 @@ successor n =
     SelfResumed
         ( SuccessorLaunched
             ( SelfResume.Launch
-                (Successor title (tmuxOf n) (fromJust (parseNonBlank "linux")))
+                (Successor (titled "fix it") (tmuxOf n) (titled "linux"))
                 n
             )
         )
@@ -448,7 +435,7 @@ starting :: Case -> Starting
 starting kind =
     Starting
         { session
-        , title
+        , title = fromJust (parseTitle "fix it")
         , worktree = here
         , prompt = revivePrompt Engineer run
         , dead = [SessionId "s7"]
@@ -469,13 +456,16 @@ promptOf role fuel words' =
 launchedBy :: Text -> OwnRun -> Launched
 launchedBy by =
     Launched
-        AgentLaunch {repo, worktree = here, branch, title, session = SessionId by}
+        AgentLaunch
+            { repo
+            , worktree = here
+            , branch
+            , title = titled "fix it"
+            , session = SessionId by
+            }
 
 session :: SessionId
 session = SessionId "3f2a1b4c-0000-4000-8000-000000000000"
-
-title :: NonBlank
-title = fromJust (parseNonBlank "fix it")
 
 repo :: Repo
 repo = Repo "acme" "widget"
@@ -484,11 +474,5 @@ branch :: Branch
 branch = Branch "fix/a"
 
 here, there :: AbsPath
-here = path "/work/.claude/worktrees/chief-fix-a"
-there = path "/elsewhere"
-
-path :: FilePath -> AbsPath
-path = fromJust . absPath
-
-verbatim :: Text -> Verbatim
-verbatim = fromJust . parseVerbatim
+here = absolutePath "/work/.claude/worktrees/chief-fix-a"
+there = absolutePath "/elsewhere"
