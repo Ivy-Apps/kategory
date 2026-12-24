@@ -32,7 +32,7 @@ session where the user sees and steers them all:
 
 | Work | Read first |
 |---|---|
-| a `question` or `parked` row, the user's answer, an agent's plan confirm | `${CLAUDE_SKILL_DIR}/references/answers.md` |
+| a `question`, `parked` or `unmoved` row, the user's answer, an agent's plan confirm | `${CLAUDE_SKILL_DIR}/references/answers.md` |
 | the user wants something built, fixed or designed; a round | `${CLAUDE_SKILL_DIR}/references/launch.md` |
 | a PR row, `main_red`, `finished`, `stopped` | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
 | triage, closing issues | `${CLAUDE_SKILL_DIR}/references/triage.md` |
@@ -124,7 +124,10 @@ You have news for the agent that owns a question or a PR. Run
   address: show the user. A stale socket: run `alive` again for the new one.
 - `success` means queued, not read. Never send the same text twice. The message
   may be held by a dialog in the agent's session: tell the user to look there.
-- An `unmoved` row alone proves nothing: an agent that edits code logs nothing.
+- An `unmoved` row is no open question: its answer is stored, and its agent has
+  logged no work since. You never told that agent, or took the run over and no
+  note says it was told: tell it now. Else the row alone proves nothing: an
+  agent that edits code logs nothing.
 
 The message, but for an answer (`answers.md` holds those texts):
 `<the fact, with its link>. <The act>. Then state next.`
