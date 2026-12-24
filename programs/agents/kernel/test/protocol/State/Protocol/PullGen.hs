@@ -11,6 +11,7 @@ module State.Protocol.PullGen (
     repo,
     pull,
     approvable,
+    blocked,
     approval,
     says,
     check,
@@ -68,10 +69,13 @@ approvable =
         , opinions = [approval]
         , said = []
         , saidSince = Nothing
-        , cutReviews = []
         , pushes = [(agent, at 50)]
         , baseChanged = Nothing
         }
+
+-- | GitHub refuses the merge by a rule, as while a required one of these has not passed.
+blocked :: [Reported] -> OpenFacts -> OpenFacts
+blocked checks facts = facts {mergeability = Barred ByRule, checks}
 
 approval :: Opinion
 approval = Opinion (Just approver) Approves (at 100) (Just approvedSha)
@@ -94,7 +98,8 @@ settled owner who facts pr = case gates who facts pr of
 
 {- | Facts under which every gate but the owner's holds, with what must not
 matter around them: other people's words and opinions, checks nobody requires,
-and the approver's words, settled or answered.
+the default branch's checks, and the approver's words, settled, in the approval
+itself or answered.
 -}
 genApprovable :: Gen (RepoFacts, OpenFacts)
 genApprovable = do
@@ -102,7 +107,10 @@ genApprovable = do
         Gen.list
             (Range.linear 0 3)
             (check <$> Gen.element ["lint", "docs"] <*> Gen.enumBounded)
-    onMain <- Gen.element [Passed, Unfinished, Cancelled]
+    required <- Gen.element [[ciOk], []]
+    ci <- if null required then Gen.enumBounded else pure Passed
+    onMain <- Gen.enumBounded
+    inApproval <- Gen.subsequence [says approver 100]
     settledWords <-
         Gen.list (Range.linear 0 3) (says approver <$> Gen.integral (Range.linear 0 99))
     others <-
@@ -110,25 +118,28 @@ genApprovable = do
     answered <-
         Gen.list
             (Range.linear 0 2)
-            (says approver <$> Gen.integral (Range.linear 100 200))
+            (says approver <$> Gen.integral (Range.linear 101 200))
     reply <- says agent <$> Gen.integral (Range.linear 201 300)
     changed <- Gen.maybe (Gen.integral (Range.linear 0 99))
-    since <- Gen.maybe (Gen.integral (Range.linear 0 99))
-    cutReviews <- Gen.list (Range.linear 0 2) (pure (Just someone))
+    since <- Gen.maybe (Gen.integral (Range.linear 0 100))
     outsider <- Gen.element [Approves, WantsChanges]
     opinions <-
         Gen.shuffle [approval, Opinion (Just someone) outsider (at 150) (Just headSha)]
     said <-
         Gen.shuffle
-            (settledWords <> others <> answered <> [reply | not (null answered)])
+            ( settledWords
+                <> inApproval
+                <> others
+                <> answered
+                <> [reply | not (null answered)]
+            )
     pure
-        ( repo {mainChecks = [check "ci-ok" onMain]}
+        ( repo {required, mainChecks = [check "ci-ok" onMain]}
         , approvable
-            { checks = check "ci-ok" Passed : otherChecks
+            { checks = check "ci-ok" ci : otherChecks
             , opinions
             , said
             , saidSince = at <$> since
-            , cutReviews
             , baseChanged = at <$> changed
             }
         )

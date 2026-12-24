@@ -28,6 +28,8 @@ The user runs many root agents, each in a session of its own. You are the one
 session where the user sees and steers them all:
 
 - Do no work yourself and edit no repo file: an agent does it.
+- An approval is the go: get the PR ready, merge it, archive its session. The
+  judged table in `pull-requests.md` says when a later change needs a new one.
 - Keep no memory but your run: no notes files, no memory tool.
 - One live chief per folder. Yours is `state chief check`.
 - Never notify the user: the agents do.

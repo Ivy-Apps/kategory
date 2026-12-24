@@ -1,6 +1,7 @@
 {- | The pull requests of one repository, read from GitHub in one GraphQL
 query: its document, and its reply as "State.Protocol.Pull" facts. A reply
-that is partial or not understood is 'Left', never a guess.
+that is partial or not understood is 'Left', never a guess, but for one gap:
+a review GitHub cut from it goes unnoticed ('pullsDocument').
 -}
 module State.Protocol.Pull.Query (
     PullsQuery (..),
@@ -47,9 +48,9 @@ import State.Step.Artifact (
 data PullsQuery = PullsQuery {numbers :: NonEmpty Natural, request :: GraphQl}
     deriving stock (Eq, Show)
 
-{- | The queries that read these PRs, 50 in each: GitHub stops a query at 10
-seconds, and 50 took 3.4 on 2026-12-24. They cost 19 points of the 5000 an
-hour: a list in each node of a list is the dear part, so reviews alone have one.
+{- | The queries that read these PRs, 20 in each: GitHub stops a query at 10
+seconds and is slow to compute @mergeStateStatus@. With it, 50 timed out in 3
+of 4 busy repositories on 2026-12-24.
 -}
 pullsQueries :: Repo -> NonEmpty Natural -> NonEmpty PullsQuery
 pullsQueries repo (first :| rest) =
@@ -57,18 +58,15 @@ pullsQueries repo (first :| rest) =
         :| foldMap (toList . pullsQueries repo) (NonEmpty.nonEmpty later)
   where
     batch = first :| now
-    (now, later) = splitAt 49 rest
+    (now, later) = splitAt 19 rest
 
 {- | One alias per PR. A page that GitHub cuts short says so: 'parsePulls'
-refuses it, or marks which words are not known. An edit can come at any time,
-so comments are listed by their last one. Reviews have no such order, and an
-edit of an inline comment does not touch its review: a review past the page
-is known by its author alone.
+refuses it, or marks which comments are not known. An edit can come at any
+time, so comments are listed by their last one.
 
-Known gap: an agent's reply in a thread is a review too, so 30 newer ones push
-a review of the approver past the page, and the PR reads as commented on even
-once they approve again. Asking for their reviews alone needs their name
-in this query.
+Known gap: reviews have no such order, so only the newest 30 are read, each
+with 100 inline comments. An agent's reply in a thread is a review too: words
+of the approver in a review with 30 newer ones are not seen.
 -}
 pullsDocument :: NonEmpty Natural -> Text
 pullsDocument numbers =
@@ -94,13 +92,12 @@ pullsDocument numbers =
             <> [ "  }"
                , "}"
                , "fragment Pull on PullRequest {"
-               , "  state isDraft baseRefName headRefName headRefOid mergeable mergedAt"
+               , "  state isDraft baseRefName headRefName headRefOid mergeStateStatus mergedAt"
                , "  statusCheckRollup { ...Rollup }"
                , "  latestOpinionatedReviews(first: 50, writersOnly: true) { pageInfo { hasNextPage } nodes { author { login } state submittedAt commit { oid } } }"
-               , "  reviews(last: 30, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { totalCount nodes {"
+               , "  reviews(last: 30, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { nodes {"
                , "    author { login } submittedAt lastEditedAt body"
-               , "    comments(first: 100) { pageInfo { hasNextPage } nodes { lastEditedAt body } } } }"
-               , "  reviewers: reviews(first: 100, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { nodes { author { login } } }"
+               , "    comments(first: 100) { nodes { lastEditedAt body } } } }"
                , "  comments(last: 50, orderBy: {field: UPDATED_AT, direction: ASC}) { pageInfo { hasPreviousPage } nodes {"
                , "    author { login } createdAt updatedAt lastEditedAt body } }"
                , "  timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {"
@@ -172,7 +169,7 @@ repoFacts viewer repo = do
             (_ :: Text) -> pure []
     required check = Required <$> check .: "context" <*> check .:? "integrationId"
 
-{- | A PR's facts, as far as its stage asks: a merged PR's mergeability always
+{- | A PR's facts, as far as its stage asks: a merged PR's merge state always
 reads @UNKNOWN@, and its long list of checks is nobody's concern. On another
 base nothing else is: a merge into an epic's branch is not one into main.
 -}
@@ -195,11 +192,11 @@ pullFacts main pull = do
 openFacts :: Object -> Parser OpenFacts
 openFacts pull = do
     branch <- Branch <$> pull .: "headRefName"
-    mergeability <- pull .: "mergeable" >>= mergeabilityOf
+    mergeability <- pull .: "mergeStateStatus" >>= mergeabilityOf
     checks <- rollup pull
     opinions <-
         catMaybes <$> (pull .: "latestOpinionatedReviews" >>= wholePage opinion)
-    (cutReviews, reviews) <- reviewsOf pull
+    reviews <- pull .: "reviews" >>= nodesOf written
     (saidSince, comments) <- pull .: "comments" >>= commentsPage
     changes <- pull .: "timelineItems" >>= nodesOf (.: "createdAt")
     commits <- pull .: "commits" >>= nodesOf (objectAt ["commit"])
@@ -212,16 +209,19 @@ openFacts pull = do
             , opinions
             , said = filter (not . null . (.texts)) reviews <> comments
             , saidSince
-            , cutReviews
             , pushes = catMaybes suites
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
     mergeabilityOf = \case
-        "MERGEABLE" -> pure Mergeable
-        "CONFLICTING" -> pure Conflicted
+        "CLEAN" -> pure Mergeable
+        "UNSTABLE" -> pure Mergeable
+        "HAS_HOOKS" -> pure Mergeable
+        "DIRTY" -> pure Conflicted
+        "BEHIND" -> pure (Barred BehindMain)
+        "BLOCKED" -> pure (Barred ByRule)
         "UNKNOWN" -> fail "GitHub has not computed yet whether the PR merges"
-        other -> unknownCase "mergeability" other
+        other -> unknownCase "merge state" other
     suitesOf commit = commit .:? "checkSuites" >>= maybe (pure []) (nodesOf push)
     push suite = do
         at <- suite .: "createdAt"
@@ -241,40 +241,25 @@ opinion review = do
         "DISMISSED" -> pure Nothing
         other -> unknownCase "review state" other
 
-{- | The newest reviews, after the author of each that is older than these or
-has more inline comments than a page.
+{- | A review's words: its body, then its inline comments. A single inline
+comment, or a reply in a thread, is a review with no body.
 -}
-reviewsOf :: Object -> Parser ([Maybe Login], [Said])
-reviewsOf pull = do
-    newest <- pull .: "reviews"
-    total <- newest .: "totalCount"
-    reviews <- nodesOf written newest
-    authors <- pull .: "reviewers" >>= nodesOf authorOf
-    let older = take (total - length reviews) (authors <> repeat Nothing)
-    pure (older <> [said.author | (True, said) <- reviews], map snd reviews)
-
-{- | A review's words, its body, then its inline comments, after whether some
-of these are left out. A single inline comment, or a reply in a thread, is a
-review with no body.
--}
-written :: Object -> Parser (Bool, Said)
+written :: Object -> Parser Said
 written review = do
     body <- review .: "body"
-    comments <- review .: "comments"
-    more <- hasMore "hasNextPage" comments
-    inline <- nodesOf (\o -> (,) <$> o .:? "lastEditedAt" <*> o .: "body") comments
+    inline <-
+        review .: "comments"
+            >>= nodesOf (\o -> (,) <$> o .:? "lastEditedAt" <*> o .: "body")
     author <- authorOf review
     at <- review .: "submittedAt"
     edited <- review .:? "lastEditedAt"
     pure
-        ( more
-        , Said
+        Said
             { author
             , at
             , edited = maximum (edited : map fst inline)
             , texts = [body | not (Text.null (Text.strip body))] <> map snd inline
             }
-        )
 
 {- | The comments touched last, after the time the first of them was when
 others were left out: those were not touched since.
