@@ -126,7 +126,7 @@ refused() {
 state chief archive abc123
 claude-sessions alive $session
 claude-sessions alive $session
-state chief archive abc123 --ended interrupted
+state chief archive abc123 --ended interrupted --session $session
 END
 }
 
@@ -158,6 +158,28 @@ END
   for pid in "${processes[@]}"; do
     ! kill -0 "$pid" 2>/dev/null || fail "process $pid still runs"
   done
+}
+
+@test "a process that took up work while another was ending is not ended" {
+  runs "$idle"
+  runs "$idle"
+  # Each process is busy once one of them is gone.
+  stub claude-sessions 'kind=idle
+for row in "$PROCESSES"/*; do
+  kill -0 "${row##*/}" 2>/dev/null || kind=busy
+done
+for row in "$PROCESSES"/*; do
+  ! kill -0 "${row##*/}" 2>/dev/null || jq -c --arg kind "$kind" ".activity.kind = \$kind" "$row"
+done'
+
+  run --separate-stderr chief archive abc123
+
+  stopped 2 "session $session is not idle but busy"
+  local pid alive=0
+  for pid in "${processes[@]}"; do
+    ! kill -0 "$pid" 2>/dev/null || alive=$((alive + 1))
+  done
+  [ "$alive" -eq 1 ] || fail "$alive processes still run"
 }
 
 @test "one process that is not idle keeps every process of the session" {

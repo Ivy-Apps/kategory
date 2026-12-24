@@ -7,10 +7,11 @@
 #   decide   `state chief archive`: the kernel checks the caller and all that is
 #            open, and prints the session as one JSON object
 #   asks     an unfinished run's session asks nothing in its text
-#   idle     every process of the session, read as the last step before
+#   idle     every process of the session, read as the last step before each
 #   end      SIGINT, then SIGTERM
-#   record   `state chief archive --ended`, only once the session is gone: the
-#            kernel logs the end and unlocks
+#   record   `state chief archive --ended --session`, only once that session is
+#            gone: the kernel logs the end and unlocks, unless another one leads
+#            the run by then
 
 archive() {
   # Alone, so that --ended, which trusts its caller, stays this script's.
@@ -38,7 +39,7 @@ archive() {
   fi
   # Sets `how`.
   end_session "$session" "$refuse_if_live"
-  state chief archive "$run" --ended "$how" 9>&-
+  state chief archive "$run" --ended "$how" --session "$session" 9>&-
 }
 
 # check_decided <json>: the kernel's answer, every field this script reads.
@@ -75,10 +76,10 @@ refuse_asking() {
 }
 
 # end_session <session> <why not while it lives, or empty>: ends each process
-# of the session, or refuses with none signalled. Sets the caller's `how` to
-# the --ended it was.
+# of the session, or refuses, with none signalled unless one took up work while
+# another was ending. Sets the caller's `how` to the --ended it was.
 end_session() {
-  local session=$1 refuse_if_live=$2 rows doing pids pid said='' status=0
+  local session=$1 refuse_if_live=$2 rows pids pid first said='' status=0
   # From this read to the signals nothing slow: a turn may start in between.
   rows=$(claude-sessions alive "$session") || status=$?
   case "$status" in
@@ -92,13 +93,20 @@ end_session() {
   if [ -n "$refuse_if_live" ]; then
     refuse "session $session is $refuse_if_live" "settle that, then run the same command again"
   fi
-  doing=$(not_idle "$rows")
-  if [ -n "$doing" ]; then
-    refuse "session $session is not idle but $doing" \
-      "wait until its turn and its background shells are over, or answer its dialog, then run the same command again"
-  fi
+  refuse_not_idle "$session" "$rows"
   pids=$(jq -r .pid <<<"$rows")
+  first=${pids%%$'\n'*}
   for pid in $pids; do
+    # Ending the one before took seconds, so what was read is old.
+    if [ "$pid" != "$first" ]; then
+      status=0
+      rows=$(claude-sessions alive "$session") || status=$?
+      case "$status" in
+        0) refuse_not_idle "$session" "$rows" ;;
+        1) break ;;
+        *) refuse "cannot tell whether the rest of session $session is idle" "run the same command again" ;;
+      esac
+    fi
     # shellcheck disable=SC2310 # it returns whether the process is gone
     said+=$(end_process "$pid") || {
       echo "chief: session $session did not end, so nothing was unlocked" >&2
@@ -119,6 +127,16 @@ end_session() {
     # Each exited by itself after the read.
     *) how=gone ;;
   esac
+}
+
+# refuse_not_idle <session> <rows>: refuses while a process of it is not idle.
+refuse_not_idle() {
+  local doing
+  doing=$(not_idle "$2")
+  if [ -n "$doing" ]; then
+    refuse "session $1 is not idle but $doing" \
+      "wait until its turn and its background shells are over, or answer its dialog, then run the same command again"
+  fi
 }
 
 # not_idle <rows>: what the first row that is not idle does, or nothing.

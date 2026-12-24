@@ -5,25 +5,12 @@ module State.Cli.Shell.ChiefSpec (spec) where
 
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
-import Effects.Clock (Clock (..))
-import Effects.Log (Log)
-import Effects.Log qualified as Log
 import State.Cli.Route (stateCalls)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
-import State.Run.Event (
-    Envelope (..),
-    Event (SessionStarted),
-    RunId,
-    SessionId (..),
-    Source (Cli),
-    parseRunId,
- )
+import State.Run.Event (parseRunId)
 import State.Run.RunGen (loadSteps)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
@@ -344,22 +331,3 @@ launchOf title =
     , "feat-a"
     ]
         <> ["--title", title, "--session", "s9"]
-
-{- | Session @s2@ takes the run over as the program reads the clock: after its
-unlocked read of the run, before its lock.
--}
-takenOverFirst ::
-    (Clock :> es, Log :> es) => RunId -> Eff es a -> Eff es a
-takenOverFirst run = interpose $ \env -> \case
-    Now -> Log.locked run ((,()) . foldMap bindOf) >> passthrough env Now
-    other -> passthrough env other
-  where
-    bindOf before' =
-        [ bound
-            { session = Just (SessionId "s2")
-            , seq = (NonEmpty.last events).seq + 1
-            , source = Cli
-            }
-        | Just events <- [NonEmpty.nonEmpty before'.events]
-        , bound@Envelope {event = SessionStarted _} <- take 1 (reverse before'.events)
-        ]

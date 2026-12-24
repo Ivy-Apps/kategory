@@ -4310,16 +4310,17 @@ stillChief stamp run =
 
 {- | @state chief archive@: whether chief may end the session that leads the
 run, as the one JSON object the wrapper reads; or, the session ended, its end
-logged and the worktrees chief locked for it unlocked. After the end no fact
-refuses: a worktree that is not safe keeps its lock, and the line says so.
+logged and the worktrees chief locked for it unlocked. After the end a run
+another session took over still refuses, but no open work does: a worktree that
+is not safe keeps its lock, and the line says so.
 -}
 chiefArchive ::
-    (Shell es) => RunId -> Maybe ChiefArchive.Ending -> Eff es (Either Failure Text)
+    (Shell es) => RunId -> Maybe ChiefArchive.Ended -> Eff es (Either Failure Text)
 chiefArchive run ended = runErrorNoCallStack $ do
     chief <- orThrow =<< chiefRunHere
     (session, launched) <-
         orThrow =<< onLog (\stamp loaded -> ([], known stamp loaded)) chief
-    aim <- orThrow . refusedOn ChiefArchive.target session =<< orThrow =<< lineageOf run
+    aim <- orThrow . refusedOn targetOf session =<< orThrow =<< lineageOf run
     let ofTarget = ChiefArchive.scopeOf aim
         its = ChiefArchive.sessionOf (ofTarget [] [])
     bound <- traverse memberOf =<< Log.ofSession its
@@ -4338,8 +4339,9 @@ chiefArchive run ended = runErrorNoCallStack $ do
                     ((<> "\n") . ChiefArchive.passJson)
                     (ChiefArchive.gate scope prs work)
                 )
-        Just how -> (<> "\n") <$> afterEnd scope work how
+        Just gone -> (<> "\n") <$> afterEnd scope work gone.how
   where
+    targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
     orThrow = either throwError pure
     refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
     known stamp loaded = do
@@ -4441,7 +4443,9 @@ localWorkAt merged place =
     fetched (sha, number) = Git.fetchCommit sha (Git.PullHead number)
 
 -- | What git answers in this worktree, or why it could not be entered or git not run.
-gitIn :: (RoFileSystem :> es) => AbsPath -> Eff es (Either Text a) -> Eff es (Either Text a)
+gitIn ::
+    (RoFileSystem :> es) =>
+    AbsPath -> Eff es (Either Text a) -> Eff es (Either Text a)
 gitIn path ask =
     try (FileSystem.inDirectory (absPathText path) ask)
         <&> either (\(e :: IOException) -> Left (tshow e)) id
@@ -4467,7 +4471,8 @@ archiveRefused refusals =
         { exit = BadInput
         , what = first'.what
         , why = first'.why
-        , shown = foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
+        , shown =
+            foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
         , fixes = NonEmpty.nub (sconcat ((.fixes) <$> said))
         }
   where

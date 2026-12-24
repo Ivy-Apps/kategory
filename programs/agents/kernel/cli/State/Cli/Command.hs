@@ -166,7 +166,7 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
-import State.Protocol.ChiefArchive (Ending (..))
+import State.Protocol.ChiefArchive (Ended (..), Ending (..))
 import State.Protocol.CloseIssue (
     Closing,
     Reason (DuplicateOf),
@@ -502,13 +502,13 @@ data WakeStep = Arm | Poll | Check
 
 {- | @state chief@: which run this session leads as chief, read only; an
 agent it launched, logged to that run; an issue to close on GitHub; or a run
-whose session may end, or did and how.
+whose session may end, or which one did and how.
 -}
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
     | CloseIssue Closing
-    | ArchiveRun RunId (Maybe Ending)
+    | ArchiveRun RunId (Maybe Ended)
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -1848,7 +1848,9 @@ commandInfo steps scope argv =
         sub
             "chief"
             "What the fleet run this session leads as chief is, what it launched, the issues it closes and the sessions it ends"
-            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefCloseIssue <> chiefArchive))
+            ( Optparse.hsubparser
+                (chiefCheck <> chiefLaunched <> chiefCloseIssue <> chiefArchive)
+            )
     chiefCheck =
         sub
             "check"
@@ -1870,10 +1872,7 @@ commandInfo steps scope argv =
                                         "one line, not blank"
                                         (Branch branch <$ parseNonBlank branch)
                                     <*> titleOf title
-                                    <*> parsedOr
-                                        "--session"
-                                        "a session's id is not empty"
-                                        (parseSessionId session)
+                                    <*> sessionIdOf session
                                 )
                         )
               )
@@ -1883,6 +1882,7 @@ commandInfo steps scope argv =
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
             )
+    sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
     chiefCloseIssue =
         sub
             "close-issue"
@@ -1927,19 +1927,25 @@ commandInfo steps scope argv =
     chiefArchive =
         sub
             "archive"
-            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended, once it is gone: log its end and unlock its worktrees"
+            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees"
             ( ( \run ended ->
                     fmap Chief $
                         ArchiveRun
                             <$> runId run
-                            <*> traverse (named "--ended" (parseByName endingName)) ended
+                            <*> sequenceA ended
               )
                 <$> textArgument "<run>"
                 <*> optional
-                    ( textOption
-                        "ended"
-                        (choices endingName)
-                        "how the session ended: gone before, interrupted or terminated"
+                    ( ( \how session ->
+                            Ended
+                                <$> named "--ended" (parseByName endingName) how
+                                <*> sessionIdOf session
+                      )
+                        <$> textOption
+                            "ended"
+                            (choices endingName)
+                            "how the session ended: gone before, interrupted or terminated"
+                        <*> textOption "session" "<id>" "the session that ended"
                     )
             )
     relayEnded =

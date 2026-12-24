@@ -99,6 +99,7 @@ module State.Cli.Shell.World (
     notes,
     boundRun,
     takenOverBy,
+    takenOverFirst,
     sessionExported,
     exported,
     drained,
@@ -194,6 +195,7 @@ import Data.Entity.Event qualified as Row
 import Data.Foldable (for_)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -244,11 +246,14 @@ import Doubles.Log (
     withAccess,
  )
 import Doubles.Random (runRandomFixed)
-import Effectful (Eff, runPureEff)
+import Effectful (Eff, runPureEff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.State.Static.Local (runState)
+import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
 import Effects.Git (Since (..))
+import Effects.Log qualified as RunLog
 import Effects.Store.Connection (OpenRefusal)
 import Numeric.Natural (Natural)
 import State.Category.Flow (roleText)
@@ -274,6 +279,7 @@ import State.Run.Event (
     Event (..),
     Harness (..),
     RunId,
+    SessionId (..),
     Sha (..),
     Source (..),
     SpanOrigin (..),
@@ -1335,6 +1341,28 @@ takenOverBy world session agent run' = do
     void $
         succeeded
             =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
+
+{- | Session @s2@ takes the run over as the program reads the clock: after its
+unlocked read of the run, before its lock.
+-}
+takenOverFirst ::
+    (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
+takenOverFirst run' = interpose $ \env -> \case
+    Now -> RunLog.locked run' ((,()) . foldMap bindOf) >> passthrough env Now
+    other -> passthrough env other
+  where
+    bindOf before' =
+        [ bound
+            { session = Just (SessionId "s2")
+            , seq = (NonEmpty.last events).seq + 1
+            , source = Cli
+            }
+        | Just events <- [NonEmpty.nonEmpty before'.events]
+        , bound <-
+            take
+                1
+                [line | line@Envelope {event = SessionStarted _} <- reverse before'.events]
+        ]
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.
 sessionExported :: IORef World -> IO ()

@@ -15,6 +15,7 @@ module State.Protocol.ChiefArchive (
     -- * What to end
     Target,
     target,
+    endedTarget,
     Scope,
     scopeOf,
     sessionOf,
@@ -47,6 +48,7 @@ module State.Protocol.ChiefArchive (
     unlocks,
     Kept (..),
     Ending (..),
+    Ended (..),
     outputLine,
 ) where
 
@@ -147,15 +149,26 @@ target chief lineage = do
   where
     run = lineage.state.run
     claim = latestClaim lineage.logged
-    leader = case claim of
-        Just bound -> Just bound.session
-        Nothing -> (NonEmpty.head lineage.logged).session
+    leader = leaderOf lineage
     handingOver =
         or
             [ all ((line.seq >) . (.seq)) claim
             | line <- keptLines lineage
             , SelfResumed (SuccessorLaunched _) <- [line.event]
             ]
+
+{- | The 'target' once this session, given first, ended. Refused when another
+one leads the run since: that one lives, so its worktrees stay locked.
+-}
+endedTarget :: SessionId -> SessionId -> Lineage -> Either Refusal Target
+endedTarget ended chief lineage = case leaderOf lineage of
+    Just now | now /= ended -> Left (TakenOver lineage.state.run ended now)
+    _ -> target chief lineage
+
+leaderOf :: Lineage -> Maybe SessionId
+leaderOf lineage = case latestClaim lineage.logged of
+    Just bound -> Just bound.session
+    Nothing -> (NonEmpty.head lineage.logged).session
 
 -- | All the session leads, as its runs' logs tell it, and what chief launched.
 data Scope = Scope
@@ -227,7 +240,9 @@ prStateQuery pr =
 
 -- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
 parsePrState :: Value -> PrState
-parsePrState = either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id . parseEither shown
+parsePrState =
+    either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id
+        . parseEither shown
   where
     shown = withObject "reply" $ \o -> do
         pr <- o .: "data" >>= (.: "repository") >>= (.: "pullRequest")
@@ -318,6 +333,8 @@ data Refusal
     | ChiefsOwn RunId
     | -- | A successor session was launched and has not taken the run over.
       HandingOver RunId
+    | -- | The session that ended, and the one that leads the run since.
+      TakenOver RunId SessionId SessionId
     | CannotRead RunId
     | -- | A question the run still waits on, over or not, as its 'Standing' says.
       Asks RunId SessionId Question Waits Standing
@@ -437,6 +454,16 @@ worded = \case
             ( "wait until the successor takes it over, then archive again"
                 :| [resume run `commented` "in a new session, if the successor never came up"]
             )
+    TakenOver run ended now ->
+        ofRun
+            run
+            ( "session "
+                <> sessionText now
+                <> " leads it now, not session "
+                <> sessionText ended
+                <> ", which ended: nothing was unlocked"
+            )
+            (pure "archive again, to end the session that leads it now")
     CannotRead run ->
         ofRun
             run
@@ -495,7 +522,8 @@ settle run session question waits standing = case (waits, standing) of
     (ForTriage, RunFinished) -> pure byHand
   where
     reopen =
-        (resume run <> " --reopen " <> slot WhySlot) `commented` ("in " <> its <> ", then")
+        (resume run <> " --reopen " <> slot WhySlot)
+            `commented` ("in " <> its <> ", then")
     forward = ("state forward " <> qid) `commented` ("in " <> its <> ", then")
     qid = qidText question.qid
     its = "session " <> sessionText session
@@ -513,7 +541,8 @@ passJson pass =
         ( object
             [ "session" .= sessionText pass.session
             , "unfinished" .= pass.unfinished
-            , "refuse_if_live" .= (atWorkText pass.releasable <$> NonEmpty.nonEmpty pass.working)
+            , "refuse_if_live"
+                .= (atWorkText pass.releasable <$> NonEmpty.nonEmpty pass.working)
             ]
         )
 
@@ -642,6 +671,10 @@ data Ending
     | -- | It took a SIGTERM, which tells the harness's own servers nothing.
       EndedByTerm
     deriving stock (Bounded, Enum, Eq, Show)
+
+-- | The session that is gone, as the wrapper that ended it tells.
+data Ended = Ended {how :: Ending, session :: SessionId}
+    deriving stock (Eq, Show)
 
 -- | What the archive did, on one line whatever the reasons in it hold.
 outputLine :: Scope -> Ending -> [(AbsPath, Kept)] -> Text

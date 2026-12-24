@@ -89,6 +89,19 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             map (refusedTarget . architect) [[handover], [handover, bind]]
                 `shouldBe` [Just (HandingOver (runId "a1")), Nothing]
 
+    describe "endedTarget" $
+        it "refuses once another session leads the run, over or not" $
+            map
+                (either Just (const Nothing) . endedTarget leadSession chief . rootOf)
+                [ finishedEngineer []
+                , inSessionOf other (finishedEngineer [])
+                , inSessionOf other (engineer "e1" [bind])
+                ]
+                `shouldBe` [ Nothing
+                           , Just (TakenOver (runId "e1") leadSession other)
+                           , Just (TakenOver (runId "e1") leadSession other)
+                           ]
+
     describe "gate" $ do
         it "passes only with nothing open, unread or unsafe, and names all that is"
             . hedgehog
@@ -173,8 +186,9 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 [ForTriage, ForAnswer, ForLater (oneLine "later")]
                 `shouldBe` [2, 1, 1]
 
-        it "has a stopped run reopened before it forwards, and a finished one ended by hand" $
-            map
+        it
+            "has a stopped run reopened before it forwards, and a finished one ended by hand"
+            $ map
                 (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
                 [RunStopped (Stop Blocked "enough"), RunFinished]
                 `shouldBe` [ "state init --resume r --reopen \"<why>\"  # in session a, then"
@@ -194,8 +208,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 ]
                 `shouldBe` [PrOpen, PrClosed, PrMerged sha]
 
-        it "knows no state from a reply that shows none" $
-            for_
+        it "knows no state from a reply that shows none"
+            $ for_
                 [ Null
                 , object ["data" .= object ["repository" .= Null]]
                 , object ["data" .= object ["repository" .= object ["pullRequest" .= Null]]]
@@ -203,10 +217,10 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 , pullRequest ["state" .= String "MERGED"]
                 , pullRequest ["state" .= String "MERGED", "headRefOid" .= String "main"]
                 ]
-                $ \reply ->
-                    parsePrState reply `shouldSatisfy` \case
-                        PrUnknown why -> "its reply shows no PR: " `Text.isPrefixOf` why
-                        _ -> False
+            $ \reply ->
+                parsePrState reply `shouldSatisfy` \case
+                    PrUnknown why -> "its reply shows no PR: " `Text.isPrefixOf` why
+                    _ -> False
 
     describe "placesToCheck" $
         it "names each run's place, the launch and where the session began, each once" $
@@ -477,7 +491,9 @@ asksIn standing waits = Asks run leadSession (questionOf (QId run 2)) waits stan
 
 -- | GitHub's reply to 'prStateQuery' with these fields of the PR.
 pullRequest :: [Pair] -> Value
-pullRequest fields = object ["data" .= object ["repository" .= object ["pullRequest" .= object fields]]]
+pullRequest fields =
+    object
+        ["data" .= object ["repository" .= object ["pullRequest" .= object fields]]]
 
 genLocalWork :: Gen LocalWork
 genLocalWork =
