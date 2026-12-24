@@ -277,6 +277,7 @@ let
       {
         nativeBuildInputs = [
           agents.state
+          bindPayload
           pkgs.git
           pkgs.jq
           pkgs.tmux
@@ -286,6 +287,37 @@ let
         bash ${./relay/e2e.sh} ${lib.getExe relay}
         touch "$out"
       '';
+
+  # chief end to end (chief/e2e.sh), its agents a fake Claude Code that does
+  # what an agent does first.
+  chiefE2e =
+    let
+      chief = import ./chief {
+        inherit pkgs lib;
+        claude = [ "${pkgs.writeShellScript "fake-claude" (builtins.readFile ./chief/fakes/claude.sh)}" ];
+        inherit (claudeHookAdapter) sessions;
+      };
+    in
+    pkgs.runCommand "chief-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          bindPayload
+          claudeHookAdapter.sessions
+          pkgs.git
+          pkgs.jq
+          pkgs.tmux
+        ];
+      }
+      ''
+        bash ${./chief/e2e.sh} ${lib.getExe chief}
+        touch "$out"
+      '';
+
+  # The hook payload both e2e.sh bind a session with.
+  bindPayload = pkgs.writeShellScriptBin "bind-payload" (
+    builtins.readFile ./relay/fakes/bind-payload.sh
+  );
 
 in
 rec {
@@ -399,7 +431,8 @@ rec {
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };
 
-  # claude-sessions, on no PATH: a program that asks about sessions wires it.
+  # claude-sessions, on no session's PATH: a program that asks about sessions
+  # wires it, as chief does.
   inherit (claudeHookAdapter) sessions;
 
   # The lead's sleeper every flavor's settings run, and claude-kategory's
@@ -453,6 +486,7 @@ rec {
     # linkFarm drops config's passthru: `just skill-budget` builds `.report`.
     (pkgs.linkFarm "claude-config" {
       relay = relayE2e;
+      chief = chiefE2e;
       inherit config;
     }).overrideAttrs
       (old: {
