@@ -543,10 +543,10 @@ reopenInit :: RunId -> Text -> Text
 reopenInit run why = resumeInit run <> " --reopen " <> why
 
 {- | Chief's command that starts a new session for a run whose own is dead, or
-that chief closed.
+that chief closed: by its id, or a placeholder for one.
 -}
-reviveForm :: RunId -> Text
-reviveForm run = "chief start revive " <> runIdText run
+reviveForm :: Text -> Text
+reviveForm run = "chief start revive " <> run
 
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's

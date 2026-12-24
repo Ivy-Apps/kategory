@@ -41,6 +41,7 @@ import State.Protocol.Lineage (Lineage (..), Member (..), everyRun)
 import State.Protocol.Record (
     Slot (AnswerSlot, WhySlot),
     commented,
+    reviveForm,
     slot,
     slotName,
  )
@@ -257,7 +258,7 @@ notRecorded relay run failure =
                         )
                 ClosedByChief ->
                     pure
-                        ( ("chief start revive " <> runIdText relay.root)
+                        ( reviveForm (runIdText relay.root)
                             `commented` "it opens the run again; then run the same state answer again"
                         )
             Just RunActive -> failure.fixes

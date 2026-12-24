@@ -5139,7 +5139,8 @@ chiefArchiveDead = runErrorNoCallStack $ do
                     <> "fix: run chief archive --dead again: it closes those left\n"
                 )
     reviveFix revivable
-        | or revivable = "fix: to bring one back: chief start revive <run>\n"
+        | or revivable =
+            "fix: to bring one back: " <> reviveForm "<run>" <> "\n"
         | otherwise = ""
 
 {- | One dead run closed, as 'Outcome' says, and its line. Its worktrees are
@@ -5853,7 +5854,7 @@ reviveRefused asking run = \case
                     <> runIdText root
                     <> ", whose lead resumes it: revive that"
                 )
-                ("chief start revive " <> runIdText root)
+                (reviveForm (runIdText root))
             )
     ChiefStart.HasStopped stop ->
         pure
@@ -5868,7 +5869,7 @@ reviveRefused asking run = \case
         pure
             ( fixedBy
                 "it changed while this revived it, so its agent may be alive"
-                (reviveForm run `commented` "when its session is dead")
+                (reviveOnceDead run)
             )
     ChiefStart.HasNoLead -> pure (ofRun "it is a review, which no lead resumes: start a new one")
     ChiefStart.LedByNone ->
@@ -5910,6 +5911,10 @@ reviveRefused asking run = \case
   where
     ofRun = startRefused asking ("run " <> runIdText run)
     fixedBy why fix = (ofRun why) {fixes = pure fix}
+
+-- | The fix for a run whose session may live.
+reviveOnceDead :: RunId -> Text
+reviveOnceDead run = reviveForm (runIdText run) `commented` "when its session is dead"
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
@@ -5972,10 +5977,7 @@ roundRefused asking pr = \case
     heldBy run why =
         (onPr why)
             { fixes =
-                pure
-                    ( ("chief start revive " <> runIdText run)
-                        `commented` "when its session is dead"
-                    )
+                pure (reviveOnceDead run)
             }
 
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
