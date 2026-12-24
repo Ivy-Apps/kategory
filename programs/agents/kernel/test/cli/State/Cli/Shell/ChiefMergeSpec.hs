@@ -449,12 +449,6 @@ slowMerge = interpose $ \env -> \case
     PrMerge url sha -> sleep 1 *> passthrough env (PrMerge url sha)
     other -> passthrough env other
 
--- | Each read of GitHub takes a second.
-slowReads :: (Clock :> es, Gh :> es) => Eff es a -> Eff es a
-slowReads = interpose $ \env -> \case
-    GraphQlQuery query -> passthrough env (GraphQlQuery query) <* sleep 1
-    other -> passthrough env other
-
 -- | gh does nothing and says it is done.
 idleMerge :: (Gh :> es) => Eff es a -> Eff es a
 idleMerge = interpose $ \env -> \case
