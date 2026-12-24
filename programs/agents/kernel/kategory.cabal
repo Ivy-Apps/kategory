@@ -734,8 +734,8 @@ library cli-testlib
     Doubles.Gh
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
-    Doubles.Listener
     Doubles.GitHubPulls
+    Doubles.Listener
     Doubles.Sessions
     Effects.CtxFolderSpec
     Effects.GhRestSpec

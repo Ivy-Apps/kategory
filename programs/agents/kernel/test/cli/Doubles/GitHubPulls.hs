@@ -26,6 +26,7 @@ import Effects.Gh (Gh (..), GhOutage (..), RateLimit (..))
 import Numeric.Natural (Natural)
 import State.GraphQl (GraphQl (..), repoVariables)
 import State.Protocol.Pull
+import State.Show (tshow)
 import State.Step.Artifact (
     Branch (..),
     PrAddress (..),
@@ -35,7 +36,6 @@ import State.Step.Artifact (
     repoKey,
     shaText,
  )
-import State.Show (tshow)
 import Text.Read (readMaybe)
 
 data GitHub = GitHub
@@ -54,7 +54,15 @@ data GitHub = GitHub
 
 noPulls :: Repo -> RepoFacts -> RateLimit -> GitHub
 noPulls repo facts limit =
-    GitHub {repo, facts, pulls = Map.empty, down = Nothing, limit, planned = [], reads = []}
+    GitHub
+        { repo
+        , facts
+        , pulls = Map.empty
+        , down = Nothing
+        , limit
+        , planned = []
+        , reads = []
+        }
 
 -- | The PRs' query, a merge and the rate limit; any other call goes to the GitHub below.
 runGitHubPulls ::
@@ -101,7 +109,9 @@ answer query hub
             [["repository", alias number] | (number, Nothing) <- asked]
             ( object
                 ( ("defaultBranchRef" .= mainRef hub.facts)
-                    : [Key.fromText (alias number) .= maybe Null pullJson pull | (number, pull) <- asked]
+                    : [ Key.fromText (alias number) .= maybe Null pullJson pull
+                      | (number, pull) <- asked
+                      ]
                 )
             )
   where
@@ -109,13 +119,19 @@ answer query hub
         [ (number, Map.lookup number hub.pulls)
         | number <- mapMaybe (numberIn . snd) (Text.breakOnAll marker query.document)
         ]
-    numberIn = readMaybe . Text.unpack . Text.takeWhile (/= ')') . Text.drop (Text.length marker)
+    numberIn =
+        readMaybe
+            . Text.unpack
+            . Text.takeWhile (/= ')')
+            . Text.drop (Text.length marker)
     marker = "pullRequest(number: "
     alias number = "p" <> tshow number
     failing :: [[Text]] -> Value -> Value
     failing paths repository =
         object
-            ( ("data" .= object ["viewer" .= loginJson hub.facts.viewer, "repository" .= repository])
+            ( ( "data"
+                    .= object ["viewer" .= loginJson hub.facts.viewer, "repository" .= repository]
+              )
                 : ["errors" .= map notFound paths | not (null paths)]
             )
     notFound path = object ["type" .= ("NOT_FOUND" :: Text), "path" .= path]
@@ -127,7 +143,10 @@ mainRef facts =
         , "refUpdateRule" .= Null
         , "rules" .= page [rule]
         , "target"
-            .= object ["oid" .= shaText facts.mainHead, "statusCheckRollup" .= rollup facts.mainChecks]
+            .= object
+                [ "oid" .= shaText facts.mainHead
+                , "statusCheckRollup" .= rollup facts.mainChecks
+                ]
         ]
   where
     rule =
@@ -138,27 +157,31 @@ mainRef facts =
     required check = object ["context" .= check.name, "integrationId" .= check.app]
 
 pullJson :: PullFacts -> Value
-pullJson pull = object $
-    ("headRefOid" .= shaText pull.head) : case pull.stage of
-        MergedAt at -> [stateIs "MERGED", "mergedAt" .= at]
-        ClosedUnmerged -> [stateIs "CLOSED"]
-        BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchName base, "isDraft" .= False]
-        InDraft -> [stateIs "OPEN", mainBase, "isDraft" .= True]
-        UpForMerge open ->
-            [ stateIs "OPEN"
-            , mainBase
-            , "isDraft" .= False
-            , "mergeable" .= case open.mergeability of
-                Mergeable -> "MERGEABLE" :: Text
-                Conflicted -> "CONFLICTING"
-            , "statusCheckRollup" .= rollup open.checks
-            , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
-            , -- As GitHub, each opinion is in the list of reviews too.
-              "reviews" .= lastPage (map wordlessJson open.opinions)
-            , "comments" .= lastPage (map saidJson open.said)
-            , "timelineItems" .= object ["nodes" .= [object ["createdAt" .= at] | Just at <- [open.baseChanged]]]
-            , "commits" .= object ["nodes" .= [object ["commit" .= object ["checkSuites" .= suites open.pushes]]]]
-            ]
+pullJson pull =
+    object $
+        ("headRefOid" .= shaText pull.head) : case pull.stage of
+            MergedAt at -> [stateIs "MERGED", "mergedAt" .= at]
+            ClosedUnmerged -> [stateIs "CLOSED"]
+            BasedOn base -> [stateIs "OPEN", "baseRefName" .= branchName base, "isDraft" .= False]
+            InDraft -> [stateIs "OPEN", mainBase, "isDraft" .= True]
+            UpForMerge open ->
+                [ stateIs "OPEN"
+                , mainBase
+                , "isDraft" .= False
+                , "mergeable" .= case open.mergeability of
+                    Mergeable -> "MERGEABLE" :: Text
+                    Conflicted -> "CONFLICTING"
+                , "statusCheckRollup" .= rollup open.checks
+                , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
+                , -- As GitHub, each opinion is in the list of reviews too.
+                  "reviews" .= lastPage (map wordlessJson open.opinions)
+                , "comments" .= lastPage (map saidJson open.said)
+                , "timelineItems"
+                    .= object ["nodes" .= [object ["createdAt" .= at] | Just at <- [open.baseChanged]]]
+                , "commits"
+                    .= object
+                        ["nodes" .= [object ["commit" .= object ["checkSuites" .= suites open.pushes]]]]
+                ]
   where
     stateIs name = "state" .= (name :: Text)
     mainBase = "baseRefName" .= ("main" :: Text)
@@ -212,7 +235,8 @@ rollup checks = object ["contexts" .= page (map checkJson checks)]
             [ "__typename" .= ("CheckRun" :: Text)
             , "name" .= check.name
             , "startedAt" .= check.started
-            , "status" .= if check.outcome == Unfinished then "IN_PROGRESS" else "COMPLETED" :: Text
+            , "status"
+                .= if check.outcome == Unfinished then "IN_PROGRESS" else "COMPLETED" :: Text
             , "conclusion" .= case check.outcome of
                 Passed -> Just "SUCCESS" :: Maybe Text
                 Unfinished -> Nothing
@@ -221,7 +245,10 @@ rollup checks = object ["contexts" .= page (map checkJson checks)]
             , "checkSuite"
                 .= object
                     [ "app" .= object ["databaseId" .= app]
-                    , "workflowRun" .= fmap (\name -> object ["event" .= event, "workflow" .= object ["name" .= name]]) workflow
+                    , "workflowRun"
+                        .= fmap
+                            (\name -> object ["event" .= event, "workflow" .= object ["name" .= name]])
+                            workflow
                     ]
             ]
 

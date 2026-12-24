@@ -369,7 +369,10 @@ newWorld = do
             , trees = noTrees
             , ctxDiffs = []
             , github =
-                noPulls (Repo "o" "r") PullGen.repo (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
+                noPulls
+                    (Repo "o" "r")
+                    PullGen.repo
+                    (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
             , sessions = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
@@ -1338,7 +1341,8 @@ takenOver session run' = EventLog.locked run' ((,()) . foldMap bindOf)
     bindOf before' =
         [ bound {session = Just (SessionId session), seq = lastOne.seq + 1, source = Cli}
         | lastOne <- take 1 (reverse before'.events)
-        , bound@Envelope {event = SessionStarted _} <- take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
+        , bound@Envelope {event = SessionStarted _} <-
+            take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
         ]
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.

@@ -19,8 +19,23 @@ import Effects.Sessions (SessionState (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.Pull
-import State.Protocol.PullGen (approvable, approval, approver, at, check, mainSha, pull)
-import State.Run.Event (Branch (..), Envelope (run), RunId, SessionId (..), parseRunId, runIdText)
+import State.Protocol.PullGen (
+    approvable,
+    approval,
+    approver,
+    at,
+    check,
+    mainSha,
+    pull,
+ )
+import State.Run.Event (
+    Branch (..),
+    Envelope (run),
+    RunId,
+    SessionId (..),
+    parseRunId,
+    runIdText,
+ )
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -100,7 +115,11 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             [ ("a merge", "merged", onPull (MergedAt (addUTCTime (366 * 86400) (at 0))))
             , ("a conflict", "conflicting", onOpen (\o -> o {mergeability = Conflicted}))
             , ("a red check", "red", onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
-            , ("a push", "approved", \hub -> hub {pulls = Map.map (\pr -> pr {head = mainSha}) hub.pulls})
+            ,
+                ( "a push"
+                , "approved"
+                , \hub -> hub {pulls = Map.map (\pr -> pr {head = mainSha}) hub.pulls}
+                )
             ,
                 ( "changes requested"
                 , "changes_requested"
@@ -126,7 +145,9 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         it "prints a red default branch" $ \world -> do
             _ <- handedOver world
             seen <- digestNow world
-            plan world [(90, \hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})]
+            plan
+                world
+                [(90, \hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})]
 
             watched <- state world ["chief", "watch", seen]
 
@@ -147,22 +168,26 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             seen <- digestNow world
 
             ended <-
-                timed world (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
+                timed
+                    world
+                    (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
 
             ended `shouldBe` (ExitSuccess, 75)
 
-        it "prints nothing for a change that is gone 15 s later, and ends after 110 minutes" $ \world -> do
-            _ <- handedOver world
-            seen <- digestNow world
-            plan
-                world
-                [ (90, onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
-                , (130, onOpen (const approvable))
-                ]
+        it
+            "prints nothing for a change that is gone 15 s later, and ends after 110 minutes"
+            $ \world -> do
+                _ <- handedOver world
+                seen <- digestNow world
+                plan
+                    world
+                    [ (90, onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
+                    , (130, onOpen (const approvable))
+                    ]
 
-            (watched, took) <- timed world (state world ["chief", "watch", seen])
+                (watched, took) <- timed world (state world ["chief", "watch", seen])
 
-            (watched.code, watched.out, took) `shouldBe` (0, ["watch: time"], 6600)
+                (watched.code, watched.out, took) `shouldBe` (0, ["watch: time"], 6600)
 
         it "reads the runs once while the store stands still" $ \world -> do
             _ <- handedOver world
@@ -183,7 +208,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (watched, took) <- timed world (state world ["chief", "watch", seen])
 
             readAt <- (.github.reads) <$> readIORef world
-            (watched.code, watched.err, took) `shouldBe` (1, ["o/r: HTTP 502", "watch: error"], 720)
+            (watched.code, watched.err, took)
+                `shouldBe` (1, ["o/r: HTTP 502", "watch: error"], 720)
             -- The newest first, back to the read that gave the digest.
             zipWith diffUTCTime readAt (drop 1 readAt) `shouldBe` [300, 240, 120, 60, 0]
 
@@ -195,12 +221,16 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             plan
                 world
                 [ (0, \hub -> limited' 0 hub {down = Just "API rate limit exceeded"})
-                , (3000, \hub -> onOpen (\o -> o {opinions = []}) (limited' 5000 hub {down = Nothing}))
+                ,
+                    ( 3000
+                    , \hub -> onOpen (\o -> o {opinions = []}) (limited' 5000 hub {down = Nothing})
+                    )
                 ]
 
             (watched, took) <- timed world (state world ["chief", "watch", seen])
 
-            (watched.code, kinds watched.out, took) `shouldBe` (0, ["ready", "snapshot"], 3015)
+            (watched.code, kinds watched.out, took)
+                `shouldBe` (0, ["ready", "snapshot"], 3015)
 
     describe "a session that is not chief" $ do
         it "is told so, with the reason" $ \world -> do
@@ -215,7 +245,9 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             seen <- digestNow world
 
             ended <-
-                timed world (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
+                timed
+                    world
+                    (inWorld world (takenOverAsleep run (Shell.main ["chief", "watch", seen])))
 
             ended `shouldBe` (ExitFailure 2, 60)
 
@@ -252,7 +284,8 @@ handedOverThen world events = do
 -- | The run of session @s2@.
 otherRun :: IORef World -> IO RunId
 otherRun world =
-    maybe (fail "no other run") (pure . (.run)) . listToMaybe =<< loggedIn world otherNotes
+    maybe (fail "no other run") (pure . (.run)) . listToMaybe
+        =<< loggedIn world otherNotes
 
 approverFile :: FilePath
 approverFile = "/etc/approver"
@@ -270,7 +303,12 @@ digestNow world = do
 -- | GitHub changes so, this long from now.
 plan :: IORef World -> [(NominalDiffTime, GitHub -> GitHub)] -> IO ()
 plan world changes = modifyIORef' world $ \w ->
-    w {github = w.github {planned = [(addUTCTime after w.clock, change) | (after, change) <- changes]}}
+    w
+        { github =
+            w.github
+                { planned = [(addUTCTime after w.clock, change) | (after, change) <- changes]
+                }
+        }
 
 -- | The one PR at another stage.
 onPull :: Stage -> GitHub -> GitHub
