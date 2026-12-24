@@ -299,10 +299,11 @@ import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.LineageGen qualified as LineageGen (live, running)
 import State.Protocol.LiveSessions (
     Activity (Resting),
-    LiveSession (LiveSession),
-    LiveSessions (LiveSessions),
+    LiveSession,
+    LiveSessions,
  )
 import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
@@ -741,8 +742,8 @@ besideChief :: IORef World -> [LiveSession] -> IO ()
 besideChief world beside = modifyIORef' world $ \w ->
     w
         { live =
-            Right . LiveSessions (absolutePath "/home/u/.claude") $
-                LiveSession (SessionId "s1") Resting Nothing : beside
+            Right . LineageGen.running "/home/u/.claude" $
+                LineageGen.live "s1" Resting : beside
         }
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.

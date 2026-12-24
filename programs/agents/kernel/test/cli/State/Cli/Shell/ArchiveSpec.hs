@@ -22,10 +22,8 @@ import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
-import State.Protocol.LiveSessions (
-    Activity (Resting),
-    LiveSession (..),
- )
+import State.Protocol.LineageGen qualified as LineageGen (live)
+import State.Protocol.LiveSessions (Activity (Resting))
 import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Stopped),
@@ -749,7 +747,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             quietFor 25 world
             besideChief
                 world
-                [LiveSession (SessionId "s9") Resting Nothing]
+                [LineageGen.live "s9" Resting]
 
             swept <- succeeded =<< state world sweep
 
