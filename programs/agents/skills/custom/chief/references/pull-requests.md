@@ -57,7 +57,7 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    | The change is | Do |
    |---|---|
    | a small bug fix, a clear win or a CI fix | merge with `--judged` |
-   | very big, a changed design, a new risk, malicious, or you are unsure | ask the user, with the link |
+   | very big, a changed design, a new risk, off the user's intent, malicious, or you are unsure | ask the user, with the link |
 
    A fix that makes a failing check pass is small, even in a workflow file. To
    weaken or skip a check, or to touch auth, secrets, permissions or a policy,

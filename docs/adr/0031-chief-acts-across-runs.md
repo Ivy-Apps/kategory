@@ -59,8 +59,8 @@ and waits for the user when chief is unsure.**
   Chief reads it and judges the code, not its messages or comments.
 - A small bug fix, a clear win or a CI fix merges with
   `chief merge <pr> --judged <full head sha> "<why>"`.
-- A very big change, a changed design, a new risk, a malicious change or an
-  unsure case goes to the user. To weaken or skip a check, or to touch auth,
+- A very big change, a changed design, a new risk, a malicious change, one off
+  the user's intent or an unsure case goes to the user. To weaken or skip a check, or to touch auth,
   secrets, permissions or a policy, is a new risk.
 - The judgment is logged with the head's SHA before the merge. The merge
   names that SHA too, so a newer push needs a new judgment.
