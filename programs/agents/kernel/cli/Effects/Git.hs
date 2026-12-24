@@ -34,7 +34,7 @@ module Effects.Git (
 ) where
 
 import Control.Exception (throwIO)
-import Data.Bifunctor (bimap, first)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isRight)
@@ -253,8 +253,8 @@ than one merge base. Each base of a criss-cross lacks main's work that
 another holds, so a head that dropped that work could read as identical.
 
 This read, 'treeOf' and 'treeDiff' leave out what could hide a change: a
-@.gitattributes@ file, a replace ref, the merge and diff settings. One gap
-stays, at 'unhidden'.
+@.gitattributes@ file, a replace ref, the merge and diff settings. Some gaps
+stay, at 'unhidden'.
 -}
 mergeTree :: (Git :> es) => Reapply -> Eff es (Either Text Merged)
 mergeTree = send . MergeTree
@@ -341,16 +341,18 @@ runGitIO = interpret $ \_ -> \case
                         unhidden
                             [ "merge-tree"
                             , "--write-tree"
-                            , "--no-messages"
+                            , "--name-only"
                             , shaText base
                             , shaText commits.approved
                             ]
-                gitRan args <&> \(code, out, err) -> case (code, treeIn (firstLine out)) of
-                    (ExitSuccess, Right tree) -> Right (Clean tree)
-                    -- A commit the repo lacks exits 1 too, but prints no tree.
-                    (ExitFailure 1, Right tree) -> Right (Conflicted tree)
-                    (ExitSuccess, Left why) -> Left why
-                    (ExitFailure n, _) -> Left (failed args n err)
+                gitBytes args <&> \(code, bytes) ->
+                    let (named, report) = Text.breakOn "\n" (decodeUtf8Lenient bytes)
+                     in case (code, treeIn named) of
+                            (ExitSuccess, Right tree) -> Right (Clean tree)
+                            -- A commit the repo lacks exits 1 too, but prints no tree.
+                            (ExitFailure 1, Right tree) -> Right (Conflicted tree (Text.drop 1 report))
+                            (ExitSuccess, Left why) -> Left why
+                            (ExitFailure n, _) -> Left (failed args n "")
     TreeOf sha ->
         (treeIn . Text.strip =<<)
             <$> git (unhidden ["rev-parse", "--verify", shaText sha <> "^{tree}"])
@@ -365,7 +367,9 @@ runGitIO = interpret $ \_ -> \case
                     , tree
                     , shaText sha
                     ]
-        bimap (\code -> failed args code "") decodeUtf8Lenient <$> gitBytes args
+        gitBytes args <&> \case
+            (ExitSuccess, bytes) -> Right (decodeUtf8Lenient bytes)
+            (ExitFailure code, _) -> Left (failed args code "")
 
 -- | The merge base of the two commits, or why there is not exactly one.
 oneMergeBase ::
@@ -387,9 +391,12 @@ oneMergeBase head' main' =
             Nothing -> Left ("git merge-base: not shas: " <> out)
 
 {- | Git's arguments with nothing the repo holds or sets able to hide a
-change: attributes read from the empty tree, no replace ref, git's own merge.
-Known gap: git still reads @$GIT_DIR/info/attributes@ and has no switch for
-it. It is a file of this clone, so no commit can bring one.
+change: attributes read from the empty tree, no replace ref, git's own merge
+and diff drivers. An empty @merge.default@ names no driver, while @text@ would
+name one that a @[merge "text"]@ section replaces.
+
+Known gaps, all in this clone's own git dir, so no commit can bring one:
+@info/attributes@, @info/grafts@, @shallow@ and a @[merge ""]@ section.
 -}
 unhidden :: [Text] -> [Text]
 unhidden =
@@ -398,9 +405,13 @@ unhidden =
       , "-c"
       , "core.attributesFile=/dev/null"
       , "-c"
-      , "merge.default=text"
+      , "merge.default="
       , "-c"
       , "merge.renormalize=false"
+      , "-c"
+      , "diff.default.binary=auto"
+      , "-c"
+      , "core.bigFileThreshold=512m"
       ]
         <>
     )
@@ -455,16 +466,16 @@ exitOne args =
 blob :: (IOE :> es, RoFileSystem :> es) => BlobId -> Eff es ByteString
 blob (BlobId object) =
     gitBytes ["cat-file", "blob", object] >>= \case
-        Right bytes -> pure bytes
-        Left code ->
+        (ExitSuccess, bytes) -> pure bytes
+        (ExitFailure code, _) ->
             liftIO
                 ( throwIO
                     (userError ("git cat-file blob " <> Text.unpack object <> ": exit " <> show code))
                 )
 
--- | Stdout's bytes, or git's exit code, its why left on stderr.
+-- | Git's exit code and stdout's bytes, its why left on stderr.
 gitBytes ::
-    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either Int ByteString)
+    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (ExitCode, ByteString)
 gitBytes args =
     procHere "git" (map Text.unpack args) >>= \started ->
         liftIO . withCreateProcess started {std_out = CreatePipe} $ \_ out _ process -> case out of
@@ -472,9 +483,7 @@ gitBytes args =
             Just handle -> do
                 hSetBinaryMode handle True
                 bytes <- ByteString.hGetContents handle
-                waitForProcess process <&> \case
-                    ExitSuccess -> Right bytes
-                    ExitFailure code -> Left code
+                (,bytes) <$> waitForProcess process
 
 -- | The ref @git fetch origin@ asks for to get the commit.
 fetchRef :: Sha -> Fetch -> Text
