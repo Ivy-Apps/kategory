@@ -41,6 +41,7 @@ import Effects.Git (
     Unlock (..),
     blobText,
     diffCounts,
+    fetchBranch,
     fetchCommit,
     fileAt,
     headBranch,
@@ -91,6 +92,7 @@ spec :: Spec
 spec = describe "Effects.Git" $ do
     worktrees
     around withOrigin fetches
+    around withOrigin branchFetches
     around withOrigin works
     around withRepo unlocks
     around withRepo filesAt
@@ -341,6 +343,46 @@ fetches = describe "fetchCommit" $ do
 
             real `shouldBe` inDoubleOn (clonedDouble cloned) program
             real `shouldBe` [Done, Done, Refused, Done, Refused, Refused]
+
+branchFetches :: SpecWith Cloned
+branchFetches = describe "fetchBranch" $ do
+    it
+        "moves the tracking ref to the branch's tip where origin has a tag of its name"
+        $ \cloned -> do
+            _ <-
+                gitIn
+                    cloned.origin
+                    ["update-ref", "refs/tags/main", Text.unpack (shaText cloned.repo.head)]
+
+            fetched <- inRepo cloned.repo (fetchBranch (Branch "main"))
+
+            fetched `shouldBe` Right ()
+            revisionIn cloned.repo "refs/remotes/origin/main" `shouldReturn` cloned.onBase
+
+    it "moves the tracking ref in a clone whose fetch config leaves the branch out" $ \cloned -> do
+        _ <-
+            gitIn
+                cloned.repo.work
+                ["config", "remote.origin.fetch", "+refs/heads/topic:refs/remotes/origin/topic"]
+
+        fetched <- inRepo cloned.repo (fetchBranch (Branch "main"))
+
+        fetched `shouldBe` Right ()
+        revisionIn cloned.repo "refs/remotes/origin/main" `shouldReturn` cloned.onBase
+
+    it "leaves FETCH_HEAD at the last fetch of the agent's own" $ \cloned -> do
+        _ <- gitIn cloned.repo.work ["fetch", "--quiet", "origin", "refs/pull/7/head"]
+
+        fetched <- inRepo cloned.repo (fetchBranch (Branch "main"))
+
+        fetched `shouldBe` Right ()
+        revisionIn cloned.repo "FETCH_HEAD" `shouldReturn` cloned.prHead
+
+-- | The commit the revision names in the repo's main worktree.
+revisionIn :: Repo -> String -> IO Sha
+revisionIn repo revision =
+    Sha . Text.strip . Text.pack
+        <$> gitIn repo.work ["rev-parse", "--verify", revision]
 
 -- | The double of the clone: origin serves its base commit by sha and its PR head as PR 7.
 clonedDouble :: Cloned -> Worktree
@@ -757,7 +799,7 @@ withOrigin test = withSystemTempDirectory "state-git" $ \raw -> do
     root <- canonicalizePath raw
     let origin = root </> "origin"
         work = root </> "work"
-    _ <- gitIn root ["init", "--quiet", origin]
+    _ <- gitIn root ["init", "--quiet", "--initial-branch=main", origin]
     _ <- commitIn origin [] "first"
     _ <- gitIn root ["clone", "--quiet", origin, work]
     sha <- headIn work
