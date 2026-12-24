@@ -29,5 +29,5 @@ chief close-issue <owner/name>#<n> --reason completed --why "<one line>"
 `--why` is public. Name the proof, such as the PR that fixed it. Leave out the
 AI line: the program adds it.
 
-Then tell the user in one short text what you closed and why. Add what you ask
-and what you would start first.
+Then tell the user in one short text what you closed and why, and what you
+would start first. Ask about one issue a turn, and say how many wait.
