@@ -5105,7 +5105,9 @@ chiefArchiveDead = runErrorNoCallStack $ do
     closing launched aim =
         outageAware (refusalAware (closeDead launched aim)) >>= \case
             Left failure -> pure (Left (notClosed aim.named.state.run failure))
-            Right (done, line) -> Right done <$ Console.out (line <> "\n")
+            Right (done, line) ->
+                Right (DeadRuns.canRevive aim.named.state.start.flow done)
+                    <$ Console.out (line <> "\n")
     cannotJudge why =
         Failure
             BadInput
@@ -5125,17 +5127,16 @@ chiefArchiveDead = runErrorNoCallStack $ do
                     <> DeadRuns.graceText
                     <> "\n"
                 )
-        ([], done) -> Said (reviveFix done)
-        (failures, done) ->
+        ([], revivable) -> Said (reviveFix revivable)
+        (failures, revivable) ->
             Partly
                 Outage
-                (reviveFix done)
+                (reviveFix revivable)
                 ( Text.concat failures
                     <> "fix: run chief archive --dead again: it closes those left\n"
                 )
-    reviveFix done
-        | DeadRuns.StoppedNow `elem` done =
-            "fix: to bring one back: chief start revive <run>\n"
+    reviveFix revivable
+        | or revivable = "fix: to bring one back: chief start revive <run>\n"
         | otherwise = ""
 
 {- | One dead run closed, as 'Outcome' says, and its line. Its stop is logged

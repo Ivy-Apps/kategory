@@ -639,6 +639,14 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             done <- succeeded =<< state world sweep
             done `shouldBe` ["closed " <> agent <> ": it was over"]
 
+        it "closes a review with no word of a revive, which refuses one" $ \world -> do
+            agent <- agentOf world ["--flow", "review", "--pr", prUrl]
+            quietFor 25 world
+
+            done <- succeeded =<< state world sweep
+
+            done `shouldBe` ["closed " <> agent]
+
         it "closes a run whose worktree is gone" $ \world -> do
             agent <- agentOf world []
             removeWorktree world agentWorktree
