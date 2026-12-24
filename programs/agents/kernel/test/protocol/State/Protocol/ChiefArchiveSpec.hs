@@ -191,9 +191,9 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             $ map
                 (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
                 [RunStopped (Stop Blocked "enough"), RunFinished]
-                `shouldBe` [ "state init --resume r --reopen \"<why>\"  # in session a, then"
-                                :| [ "state forward r:2  # in session a, then"
-                                   , "state answer r:2 \"<answer>\"  # in session a, with the user's answer"
+                `shouldBe` [ "state init --resume r7f2 --reopen \"<why>\"  # in session a, then"
+                                :| [ "state forward r7f2:2  # in session a, then"
+                                   , "state answer r7f2:2 \"<answer>\"  # in session a, with the user's answer"
                                    ]
                            , "ask the user to end the session by hand" :| []
                            ]
@@ -206,7 +206,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 , ["state" .= String "CLOSED", "headRefOid" .= commit]
                 , ["state" .= String "MERGED", "headRefOid" .= commit]
                 ]
-                `shouldBe` [PrOpen, PrClosed, PrMerged sha]
+                `shouldBe` [PrOpen, PrClosed, PrMerged (Sha commit)]
 
         it "knows no state from a reply that shows none"
             $ for_
@@ -481,9 +481,9 @@ asks asker n = Asked (Asking (questionOf (QId asker n)) (StateName "context") It
 questionOf :: QId -> Question
 questionOf qid = Question qid Pick (oneLine "Which?")
 
--- | 'sha' as GitHub writes it.
+-- | A commit as GitHub writes it, in full.
 commit :: Text
-commit = let Sha text = sha in text
+commit = Text.replicate 40 "a"
 
 -- | A question of the run @r@, waiting so.
 asksIn :: Standing -> Waits -> Refusal

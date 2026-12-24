@@ -376,7 +376,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 )
             ,
                 ( "a lock with no reason"
-                , \world -> locked world Nothing
+                , (`locked` Nothing)
                 , "chief did not lock it, and its lock gives no reason"
                 )
             ,

@@ -4430,7 +4430,7 @@ localWorkAt merged place =
                 False -> pure ChiefArchive.LeftOut
     -- A main checkout's own git dir is the repo's common one.
     isLinked =
-        (\top common -> maybe False (/= (either (const "") id top </> ".git")) common)
+        (\top common -> maybe False (/= (fromRight "" top </> ".git")) common)
             <$> Git.toplevel
             <*> Git.commonDir
     held = do
