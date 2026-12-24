@@ -26,6 +26,8 @@
   gh ? pkgs.gh,
   # flags -> claude-relay starting its sessions with them (../relay).
   mkRelay,
+  # flags -> chief starting its sessions with them (../chief).
+  mkChief,
   # The grep -E pattern a ~/.claude path hits: relocate.sh fails on one left.
   homePathPattern,
   # The OTLP export env in `settings`, and settings -> settings with the
@@ -98,21 +100,25 @@ let
     };
   };
 
-  # A successor session starts as this wrapper starts one, its files already
-  # linked by the session before it.
-  relay = mkRelay [
+  # A session another one starts, a successor's or chief's agent's, starts as
+  # this wrapper starts one, its files already linked by the session before it.
+  sessionFlags = [
     "--settings"
     "${target.settingsFile}"
   ];
+  relay = mkRelay sessionFlags;
+  chief = mkChief sessionFlags;
 
   # What load.sh puts ahead of the caller's PATH. tmux and claude-relay start
   # the session that takes a run on after a context handover, but only when
-  # opted in with `AGENT_RELAY=claude-relay claude-kategory`.
+  # opted in with `AGENT_RELAY=claude-relay claude-kategory`. chief starts the
+  # agents of a fleet run.
   runtimePath = lib.makeBinPath (
     target.runtime
     ++ [
       claude-code
       relay
+      chief
       pkgs.tmux
       gh
       pkgs.git
