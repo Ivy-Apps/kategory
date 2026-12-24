@@ -52,7 +52,8 @@ led_by 33333333-cccc-4ccc-8ccc-333333333333 "$dead" architect
 dead_run=$run
 store=$XDG_STATE_HOME/state/kernel-v2.db
 [ ! -e "$store-wal" ] || fail "the store is still open"
-LC_ALL=C sed -Ei "s/[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:]{8}\.[0-9]{3}Z)/$(date -u -d '2 days ago' +%F)\1/g" "$store"
+two_days_ago=$(date -u -d '2 days ago' +%F)
+LC_ALL=C sed -Ei "s/[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:]{8}\.[0-9]{3}Z)/$two_days_ago\1/g" "$store"
 
 # And: chief's fleet run, and an agent's architect run in a worktree chief
 # locked, its branch pushed.
