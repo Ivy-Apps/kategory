@@ -262,14 +262,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "tells of an architect's child on no task only to wait for it" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]
             child <- asAgent world $ do
-                traverse_
-                    (succeeded <=< state world)
-                    [ ["record", "fuel.set", "balanced"]
-                    , ["record", "architect.prompt"]
-                    , ["record", "prompt_kind.engineer"]
-                    , ["record", "prompt_how.spawn"]
-                    , ["record", "spawn/brief.written", "/notes/prompt-store.md"]
-                    ]
+                atPromptSpawn world
                 addWorktree world childWorktree
                 untaskedChild world agent
 
@@ -292,12 +285,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "tells of a child on a task how to record that its agent is gone" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]
             (tenX, child) <- asAgent world $ do
-                traverse_
-                    (succeeded <=< state world)
-                    [ ["record", "fuel.set", "balanced"]
-                    , ["record", "architect.prompt"]
-                    , ["record", "prompt_kind.10x"]
-                    ]
+                atPromptSpawn world
                 addWorktree world "/ten-x"
                 atWorktree world "/ten-x"
                 tenX <-
@@ -497,6 +485,18 @@ agentOf world argv = do
     asAgent world $ do
         agent <- startedIn world (["--notes", Text.pack agentNotes] <> argv)
         agent <$ takenOverBy world "s9" Null agent
+
+-- | An architect's run at the spawn of the engineer it wrote a prompt for.
+atPromptSpawn :: IORef World -> IO ()
+atPromptSpawn world =
+    traverse_
+        (succeeded <=< state world)
+        [ ["record", "fuel.set", "balanced"]
+        , ["record", "architect.prompt"]
+        , ["record", "prompt_kind.engineer"]
+        , ["record", "prompt_how.spawn"]
+        , ["record", "spawn/brief.written", "/notes/prompt-store.md"]
+        ]
 
 -- | An engineer's run that ended with no PR.
 finishedAgent :: IORef World -> IO Text
