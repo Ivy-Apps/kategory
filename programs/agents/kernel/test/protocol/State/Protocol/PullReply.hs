@@ -25,6 +25,9 @@ module State.Protocol.PullReply (
     -- * Pages
     page,
     cut,
+
+    -- * What a document asks for
+    selectedBy,
 ) where
 
 import Data.Aeson (Value (..), object, (.=))

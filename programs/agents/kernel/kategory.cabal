@@ -195,6 +195,7 @@ library protocol
     State.Protocol.Lineage
     State.Protocol.ProvenAnswer
     State.Protocol.Pull
+    State.Protocol.Pull.OpenPrs
     State.Protocol.Pull.Query
     State.Protocol.Pull.Reads
     State.Protocol.Ready
@@ -620,6 +621,7 @@ library protocol-testlib
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
     State.Protocol.ProvenAnswerSpec
+    State.Protocol.Pull.OpenPrsSpec
     State.Protocol.Pull.QuerySpec
     State.Protocol.PullSpec
     State.Protocol.ReadySpec
