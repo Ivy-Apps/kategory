@@ -15,6 +15,7 @@ import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
 import State.Run.Event (Envelope (run), RunId, SessionId (..), runIdText)
+import State.Step.Artifact (Sha)
 
 -- | A fleet run session @s1@ leads, and a finished run of session @s2@, idle, that handed over an approved PR.
 handedOver :: IORef World -> IO Text
@@ -60,13 +61,17 @@ digestNow world = do
     out <- succeeded =<< state world ["chief", "watch"]
     pure (Text.takeWhileEnd (/= '\t') (Text.concat (take 1 (reverse out))))
 
+-- | GitHub changes so, now.
+change :: IORef World -> (GitHub -> GitHub) -> IO ()
+change world f = modifyIORef' world $ \w -> w {github = f w.github}
+
 -- | GitHub changes so, this long from now.
 plan :: IORef World -> [(NominalDiffTime, GitHub -> GitHub)] -> IO ()
 plan world changes = modifyIORef' world $ \w ->
     w
         { github =
             w.github
-                { planned = [(addUTCTime after w.clock, change) | (after, change) <- changes]
+                { planned = [(addUTCTime after w.clock, f) | (after, f) <- changes]
                 }
         }
 
@@ -74,6 +79,14 @@ plan world changes = modifyIORef' world $ \w ->
 onPull :: Stage -> GitHub -> GitHub
 onPull stage hub = hub {pulls = Map.map (\pr -> pr {stage}) hub.pulls}
 
--- | The one PR open, with these facts of 'approvable' changed.
+-- | The one PR with these facts changed, while it is open.
 onOpen :: (OpenFacts -> OpenFacts) -> GitHub -> GitHub
-onOpen change = onPull (UpForMerge (change approvable))
+onOpen f hub = hub {pulls = Map.map (\pr -> pr {stage = opened pr.stage}) hub.pulls}
+  where
+    opened = \case
+        UpForMerge facts -> UpForMerge (f facts)
+        other -> other
+
+-- | The one PR at another head.
+onHead :: Sha -> GitHub -> GitHub
+onHead sha hub = hub {pulls = Map.map (\pr -> PullFacts sha pr.stage) hub.pulls}

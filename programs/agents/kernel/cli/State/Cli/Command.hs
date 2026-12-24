@@ -499,8 +499,8 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only, an agent
-it launched, logged to that run, or the wait for a snapshot other than the one
-it has seen.
+it launched, logged to that run, the wait for a snapshot other than the one it
+has seen, or the merge of a PR the snapshot shows as approved.
 -}
 data ChiefStep
     = CheckChief

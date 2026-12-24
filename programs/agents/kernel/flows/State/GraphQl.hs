@@ -9,10 +9,12 @@ module State.GraphQl (
     ErrorType (..),
     optionalErrors,
     objectAt,
+    optionalIn,
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Aeson (Object, Value (String))
+import Control.Monad (join)
+import Data.Aeson (FromJSON, Key, Object, Value (String))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.List (isPrefixOf)
@@ -68,7 +70,7 @@ optionalErrors prefixes = parseEither $ withObject "reply" $ \reply -> do
     -- GitHub names the type at the top level, the spec's way is extensions.code.
     errorType e = do
         type' <- e .:? "type"
-        code <- e .:? "extensions" >>= maybe (pure Nothing) (.:? "code")
+        code <- optionalIn "extensions" "code" e
         pure (ErrorType <$> (type' <|> code))
 
 -- | The object at the end of these keys.
@@ -76,3 +78,7 @@ objectAt :: [Text] -> Object -> Parser Object
 objectAt keys start = foldl step (pure start) keys
   where
     step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
+
+-- | This key of the object at the outer one: Nothing when either is absent or null.
+optionalIn :: (FromJSON a) => Key -> Key -> Object -> Parser (Maybe a)
+optionalIn outer key o = o .:? outer >>= fmap join . traverse (.:? key)

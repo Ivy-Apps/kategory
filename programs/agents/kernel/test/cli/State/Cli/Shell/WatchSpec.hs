@@ -73,7 +73,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         it "counts a PR that GitHub does not show" $ \world -> do
             _ <- handedOver world
-            modifyIORef' world $ \w -> w {github = w.github {pulls = Map.empty}}
+            change world (\hub -> hub {pulls = Map.empty})
 
             watched <- state world ["chief", "watch"]
 
@@ -98,8 +98,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         it "leaves out a PR into an epic's branch" $ \world -> do
             _ <- handedOver world
-            modifyIORef' world $ \w ->
-                w {github = onPull (BasedOn (Branch "epic/x")) w.github}
+            change world (onPull (BasedOn (Branch "epic/x")))
 
             watched <- state world ["chief", "watch"]
 
@@ -110,11 +109,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             [ ("a merge", "merged", onPull (MergedAt (addUTCTime (366 * 86400) (at 0))))
             , ("a conflict", "conflicting", onOpen (\o -> o {mergeability = Conflicted}))
             , ("a red check", "red", onOpen (\o -> o {checks = [check "ci-ok" Failed]}))
-            ,
-                ( "a push"
-                , "approved"
-                , \hub -> hub {pulls = Map.map (\pr -> pr {head = mainSha}) hub.pulls}
-                )
+            , ("a push", "approved", onHead mainSha)
             ,
                 ( "changes requested"
                 , "changes_requested"
@@ -127,11 +122,11 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 , onOpen (\o -> o {said = [Said (Just approver) (at 200) Nothing ["Why?"]]})
                 )
             ]
-            $ \(name, kind, change) ->
+            $ \(name, kind, changed) ->
                 it ("prints " <> name <> " once a second read finds it too") $ \world -> do
                     _ <- handedOver world
                     seen <- digestNow world
-                    plan world [(90, change)]
+                    plan world [(90, changed)]
 
                     (watched, took) <- timed world (state world ["chief", "watch", seen])
 

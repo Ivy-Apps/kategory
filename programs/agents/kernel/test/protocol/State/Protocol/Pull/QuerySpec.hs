@@ -383,21 +383,21 @@ status state =
         , "createdAt" .= at 60
         ]
 
+-- | A whole list.
 page :: [Value] -> Value
-page nodes =
-    object
-        [ "pageInfo" .= object ["hasNextPage" .= False, "hasPreviousPage" .= False]
-        , "nodes" .= nodes
-        ]
+page = paged []
 
--- | A page that says there are more.
+-- | A page that says there are more on this side.
 cut :: Text -> [Value] -> Value
-cut side nodes =
+cut side = paged [side]
+
+paged :: [Text] -> [Value] -> Value
+paged more nodes =
     object
         [ "pageInfo"
             .= object
-                [ "hasNextPage" .= (side == "hasNextPage")
-                , "hasPreviousPage" .= (side == "hasPreviousPage")
+                [ Key.fromText side .= (side `elem` more)
+                | side <- ["hasNextPage", "hasPreviousPage"]
                 ]
         , "nodes" .= nodes
         ]

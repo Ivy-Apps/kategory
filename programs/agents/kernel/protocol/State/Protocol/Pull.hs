@@ -41,6 +41,7 @@ module State.Protocol.Pull (
 ) where
 
 import Control.Applicative (asum)
+import Control.Monad (guard)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Function (on)
 import Data.List (nub)
@@ -266,11 +267,11 @@ gates named repo pull = case pull.stage of
     UpForMerge open ->
         maybe (approvalGates repo pull.head approver open) Settled $
             asum
-                [ Conflicting <$ onlyIf (open.mergeability == Conflicted)
+                [ Conflicting <$ guard (open.mergeability == Conflicted)
                 , Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])
-                , ChangesRequested <$ onlyIf (wantsChanges repo.viewer approver open)
-                , Commented <$ onlyIf (unansweredWords repo.viewer approver open)
-                , ChecksRunning <$ onlyIf (running open)
+                , ChangesRequested <$ guard (wantsChanges repo.viewer approver open)
+                , Commented <$ guard (unansweredWords repo.viewer approver open)
+                , ChecksRunning <$ guard (running open)
                 , CheckMissing <$> namesOf (== Missing)
                 ]
       where
@@ -303,7 +304,7 @@ countedApproval :: Maybe Login -> OpenFacts -> Maybe Approval
 countedApproval approver open = do
     opinion <- opinionOf Approves approver open
     commit <- opinion.commit
-    onlyIf (maybe True (opinion.at >) open.baseChanged)
+    guard (maybe True (opinion.at >) open.baseChanged)
     pure (Approval commit opinion.at)
 
 wantsChanges :: Login -> Maybe Login -> OpenFacts -> Bool
@@ -348,9 +349,6 @@ wordsOf approver open = case approver of
 
 lastTouched :: Said -> UTCTime
 lastTouched words' = maybe words'.at (max words'.at) words'.edited
-
-onlyIf :: Bool -> Maybe ()
-onlyIf holds = if holds then Just () else Nothing
 
 -- | Who works on the PR now, as far as its owner's runs and sessions tell.
 data OwnerAtWork = NobodyAtWork | OnHold Hold

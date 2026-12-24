@@ -177,13 +177,14 @@ runGhWith gh = interpret $ \_ -> \case
                 "" -> "gh pr merge said nothing: " <> tshow code
                 said -> said
     ReadRateLimit ->
-        timed gh seconds "" ["api", "-H", apiVersion, "rate_limit"] <&> \case
-            Nothing -> Left ("gh api rate_limit: no reply in " <> tshow seconds <> " s")
-            Just (ExitFailure _, _, err) -> Left ("gh api rate_limit: " <> firstLine err)
-            Just (ExitSuccess, out, _) ->
-                first
-                    (("gh api rate_limit: " <>) . Text.pack)
-                    (eitherDecodeStrictText (Text.pack out) >>= parseEither graphqlLimit)
+        timed gh seconds "" ["api", "-H", apiVersion, "rate_limit"]
+            <&> first ("gh api rate_limit: " <>) . \case
+                Nothing -> Left ("no reply in " <> tshow seconds <> " s")
+                Just (ExitFailure _, _, err) -> Left (firstLine err)
+                Just (ExitSuccess, out, _) ->
+                    first
+                        Text.pack
+                        (eitherDecodeStrictText (Text.pack out) >>= parseEither graphqlLimit)
     GraphQlQuery query ->
         timed gh seconds "" (graphqlArgs query) >>= \case
             Nothing ->

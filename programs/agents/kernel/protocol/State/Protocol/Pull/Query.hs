@@ -10,7 +10,7 @@ module State.Protocol.Pull.Query (
 ) where
 
 import Control.Monad (when, (>=>))
-import Data.Aeson (Object, Value (String))
+import Data.Aeson (Key, Object, Value (String))
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -27,6 +27,7 @@ import State.GraphQl (
     OptionalError (..),
     objectAt,
     optionalErrors,
+    optionalIn,
     repoVariables,
  )
 import State.Protocol.Pull
@@ -34,6 +35,7 @@ import State.Show (tshow)
 import State.Step.Artifact (
     Branch (..),
     Repo,
+    Sha,
     named,
     parseSha,
     unknownCase,
@@ -142,14 +144,13 @@ repoFacts :: Login -> Object -> Parser RepoFacts
 repoFacts viewer repo = do
     main <- objectAt ["defaultBranchRef"] repo
     classic <-
-        main .:? "refUpdateRule"
-            >>= maybe (pure Nothing) (.:? "requiredStatusCheckContexts")
+        optionalIn "refUpdateRule" "requiredStatusCheckContexts" main
     rules <- main .: "rules" >>= wholePage requiredBy
     RepoFacts viewer . Branch
         <$> main .: "name"
         <*> pure
             (concat rules <> [Required name Nothing | name <- maybe [] catMaybes classic])
-        <*> (target main >>= (.: "oid") >>= named "commit sha" parseSha)
+        <*> (target main >>= shaAt "oid")
         <*> (target main >>= rollup)
   where
     target = objectAt ["target"]
@@ -166,7 +167,7 @@ reads @UNKNOWN@, and its long list of checks is nobody's concern.
 pullFacts :: Branch -> Object -> Parser PullFacts
 pullFacts main pull =
     PullFacts
-        <$> (pull .: "headRefOid" >>= named "commit sha" parseSha)
+        <$> shaAt "headRefOid" pull
         <*> (pull .: "state" >>= stage)
   where
     stage = \case
@@ -220,7 +221,7 @@ openFacts pull = do
     suitesOf commit = commit .:? "checkSuites" >>= maybe (pure []) (nodesOf push)
     push suite = do
         at <- suite .: "createdAt"
-        pusher <- suite .:? "push" >>= maybe (pure Nothing) (.:? "pusher")
+        pusher <- optionalIn "push" "pusher" suite
         for pusher (\who -> (,at) . Login <$> who .: "login")
 
 -- | An opinion: none when it was dismissed.
@@ -228,9 +229,7 @@ opinion :: Object -> Parser (Maybe Opinion)
 opinion review = do
     author <- authorOf review
     at <- review .: "submittedAt"
-    commit <-
-        review .:? "commit"
-            >>= traverse (\c -> c .: "oid" >>= named "commit sha" parseSha)
+    commit <- review .:? "commit" >>= traverse (shaAt "oid")
     let given verdict = Just Opinion {author, verdict, at, commit}
     review .: "state" >>= \case
         "APPROVED" -> pure (given Approves)
@@ -262,6 +261,9 @@ written review = do
                     <> [tshow left <> " more inline comments, not read" | left > 0]
             }
 
+shaAt :: Key -> Object -> Parser Sha
+shaAt key o = o .: key >>= named "commit sha" parseSha
+
 authorOf :: Object -> Parser (Maybe Login)
 authorOf o = o .:? "author" >>= traverse (fmap Login . (.: "login"))
 
@@ -276,10 +278,11 @@ reported check =
     check .: "__typename" >>= \case
         "CheckRun" -> do
             suite <- check .: "checkSuite"
-            app <- suite .:? "app" >>= maybe (pure Nothing) (.:? "databaseId")
-            run <- suite .:? "workflowRun"
-            event <- maybe (pure Nothing) (.:? "event") run
-            workflow <- for run (objectAt ["workflow"] >=> (.: "name"))
+            app <- optionalIn "app" "databaseId" suite
+            event <- optionalIn "workflowRun" "event" suite
+            workflow <-
+                suite .:? "workflowRun"
+                    >>= traverse (objectAt ["workflow"] >=> (.: "name"))
             Reported
                 <$> check .: "name"
                 <*> pure CheckRun {app, workflow, event}

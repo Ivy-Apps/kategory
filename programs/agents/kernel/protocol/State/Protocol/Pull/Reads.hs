@@ -18,6 +18,7 @@ module State.Protocol.Pull.Reads (
     leadsOf,
 ) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -63,10 +64,9 @@ nothingKept = Kept Nothing Map.empty
 -- | The queries that tell of these PRs what is not kept, each with its repository.
 pullsAsked :: Kept -> [(Lineage, HeldPr)] -> [(Repo, PullsQuery)]
 pullsAsked known prs =
-    [ (fst (NonEmpty.head group), query)
-    | group <- Map.elems byRepo
-    , query <-
-        NonEmpty.toList (pullsQueries (fst (NonEmpty.head group)) (snd <$> group))
+    [ (repo, query)
+    | group@((repo, _) :| _) <- Map.elems byRepo
+    , query <- NonEmpty.toList (pullsQueries repo (snd <$> group))
     ]
   where
     byRepo =
@@ -78,8 +78,8 @@ pullsAsked known prs =
             , Just pr <- [prAddress held.url]
             ]
 
--- | Whole replies, one per query, read together.
-data Replied = Replied
+-- | Whole replies, one per query, read together, and what they tell of each PR.
+data Replied pull = Replied
     { approver :: Approver
     -- ^ None when it is the agents' own account.
     , redMains :: [Repo]
@@ -88,14 +88,20 @@ data Replied = Replied
     -}
     , mainHeads :: [(Repo, Sha)]
     -- ^ The head of each default branch asked for.
-    , pulls :: [((Lineage, HeldPr), Maybe (Sha, Gated))]
-    -- ^ Each PR in order, with its head. Nothing: GitHub does not show it.
+    , pulls :: [pull]
+    -- ^ One for each PR, in order.
     , account :: Maybe Login
     -- ^ The one that asks.
     }
+    deriving stock (Functor, Foldable, Traversable)
 
+-- | Each PR with its head and how far its gates let it. Nothing: GitHub does not show it.
 replied ::
-    Approver -> Kept -> [(Lineage, HeldPr)] -> [(Repo, PullsReply)] -> Replied
+    Approver ->
+    Kept ->
+    [(Lineage, HeldPr)] ->
+    [(Repo, PullsReply)] ->
+    Replied ((Lineage, HeldPr), Maybe (Sha, Gated))
 replied named known prs replies =
     Replied
         { approver = maybe named (`independentOf` named) account
@@ -133,13 +139,13 @@ replied named known prs replies =
         UpForMerge _ -> True
 
 -- | What to keep of a read, for the reads after it.
-kept :: Replied -> [PullRead] -> Kept
-kept answer reads' =
+kept :: Replied PullRead -> Kept
+kept answer =
     Kept
         answer.account
         ( Map.fromList
             [ (key, (head', state))
-            | pull <- reads'
+            | pull <- answer.pulls
             , Found head' state@(Merged _ _) <- [pull.found]
             , Just key <- [prKey pull.url]
             ]

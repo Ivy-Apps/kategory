@@ -120,16 +120,12 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             $ \(name, changed') -> it ("of a PR " <> name) $ \world -> do
                 approvedAsIs world
                 change world changed'
-                ran <- merge world []
-                merged' <- isMerged world
-                (ran.code, merged') `shouldBe` (2, False)
+                mergeOutcome world [] >>= (`shouldBe` (2, False))
 
         it "when GitHub does not answer" $ \world -> do
             approvedAsIs world
             change world (\hub -> hub {down = Just "HTTP 502"})
-            ran <- merge world []
-            merged' <- isMerged world
-            (ran.code, merged') `shouldBe` (1, False)
+            mergeOutcome world [] >>= (`shouldBe` (1, False))
 
         it "of a PR no run handed over" $ \world -> do
             approvedAsIs world
@@ -139,16 +135,12 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
         it "for a session that is not chief" $ \world -> do
             approvedAsIs world
             exported world "STATE_SESSION" "s2"
-            ran <- merge world []
-            merged' <- isMerged world
-            (ran.code, merged') `shouldBe` (2, False)
+            mergeOutcome world [] >>= (`shouldBe` (2, False))
 
         it "when the change cannot be read" $ \world -> do
             approvedAsIs world
             pushed world
-            ran <- merge world []
-            merged' <- isMerged world
-            (ran.code, merged') `shouldBe` (1, False)
+            mergeOutcome world [] >>= (`shouldBe` (1, False))
 
     describe "a head pushed since the approval" $ do
         it "merges at once when it only took main in" $ \world -> do
@@ -176,9 +168,8 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
         it "is refused when another head was judged" $ \world -> do
             pushedAs world (Clean (TreeId "a1"))
-            ran <- merge world ["--judged", shaText (Sha (Text.replicate 40 "e")), "fine"]
-            merged' <- isMerged world
-            (ran.code, merged') `shouldBe` (2, False)
+            mergeOutcome world ["--judged", shaText (Sha (Text.replicate 40 "e")), "fine"]
+                >>= (`shouldBe` (2, False))
 
     describe "a merge GitHub does not confirm" $ do
         for_
@@ -235,11 +226,11 @@ approvedAsIs world = handedOver world *> change world (onHead approvedSha)
 merge :: IORef World -> [Text] -> IO Ran
 merge world more = state world (["chief", "merge", prUrl] <> more)
 
-change :: IORef World -> (GitHub -> GitHub) -> IO ()
-change world f = modifyIORef' world $ \w -> w {github = f w.github}
-
-onHead :: Sha -> GitHub -> GitHub
-onHead sha hub = hub {pulls = Map.map (\pr -> PullFacts sha pr.stage) hub.pulls}
+-- | The exit code, and whether the PR is merged after.
+mergeOutcome :: IORef World -> [Text] -> IO (Int, Bool)
+mergeOutcome world more = do
+    ran <- merge world more
+    (ran.code,) <$> isMerged world
 
 isMerged :: IORef World -> IO Bool
 isMerged world =
@@ -305,11 +296,7 @@ obstacles =
   where
     hub f w = w {github = f w.github}
     facts' f = hub (\g -> g {facts = f g.facts})
-    open f =
-        hub (\g -> g {pulls = Map.map (\pr -> pr {stage = opened f pr.stage}) g.pulls})
-    opened f = \case
-        UpForMerge facts -> UpForMerge (f facts)
-        other -> other
+    open = hub . onOpen
     session is w = w {sessions = [(SessionId "s2", is)]}
 
 -- | The head since the approval: whether it needs a judgement, and the world that has it.

@@ -176,8 +176,8 @@ pullJson pull =
                 , "statusCheckRollup" .= rollup open.checks
                 , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
                 , -- As GitHub, each opinion is in the list of reviews too.
-                  "reviews" .= lastPage (map wordlessJson open.opinions)
-                , "comments" .= lastPage (map saidJson open.said)
+                  "reviews" .= page (map wordlessJson open.opinions)
+                , "comments" .= page (map saidJson open.said)
                 , "timelineItems"
                     .= object ["nodes" .= [object ["createdAt" .= at] | Just at <- [open.baseChanged]]]
                 , "commits"
@@ -254,12 +254,13 @@ rollup checks = object ["contexts" .= page (map checkJson checks)]
                     ]
             ]
 
+-- | A whole list, nothing cut from either end: 'saidSince' is not played.
 page :: [Value] -> Value
-page nodes = object ["pageInfo" .= object ["hasNextPage" .= False], "nodes" .= nodes]
-
--- | The newest of a list, with none before them: 'saidSince' is not played.
-lastPage :: [Value] -> Value
-lastPage nodes = object ["pageInfo" .= object ["hasPreviousPage" .= False], "nodes" .= nodes]
+page nodes =
+    object
+        [ "pageInfo" .= object ["hasNextPage" .= False, "hasPreviousPage" .= False]
+        , "nodes" .= nodes
+        ]
 
 loginJson :: Login -> Value
 loginJson (Login login) = object ["login" .= login]

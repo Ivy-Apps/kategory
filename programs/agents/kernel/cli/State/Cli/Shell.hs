@@ -2848,7 +2848,7 @@ execute steps = \case
     -- Its exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
     Chief (WatchChief seen) ->
         Right . either (Unwatched . watchError . failureText "chief") id
-            <$> outageAware (refusalAware (chiefWatch seen))
+            <$> outageAware (refusalAware (Right <$> chiefWatch seen))
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4300,9 +4300,9 @@ agentsNamed :: NonEmpty Relay.AtWork -> Text
 agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 
 {- | @state chief launched@: the launch logged to the run this session leads
-as chief, found in the store and not by the directory. Chief launches another session, never its own. A session
-is launched once: the same launch again logs nothing, other facts for its
-session are refused.
+as chief, found in the store and not by the directory. Chief launches another
+session, never its own. A session is launched once: the same launch again logs
+nothing, other facts for its session are refused.
 -}
 chiefLaunched ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -4317,14 +4317,13 @@ chiefLaunched launch =
                 Just known
                     | known == launch -> ([], Right (saidIn chief))
                     | otherwise -> ([], Left (launchedOtherwise chief launch.session))
-                Nothing -> saidIn chief <$$ loggedOnRun stamp run (Launched launch)
+                Nothing -> (saidIn chief <$) <$> loggedOnRun stamp run (Launched launch)
     saidIn chief =
         "launch of session "
             <> sessionText launch.session
             <> " is in run "
             <> runIdText chief
             <> "\n"
-    text <$$ (written, result) = (written, text <$ result)
 
 {- | On the log of the run this session leads as chief, found without the lock
 and decided again under it.
@@ -4389,23 +4388,22 @@ chiefMerge url judged = runErrorNoCallStack $ do
                         throwError (mergeFailed url ("it is not merged. gh said: " <> gh))
     readPull runs held =
         readPulls runs.members nothingKept [held]
-            >>= either
-                (throwError . mergeFailed url . ("GitHub did not tell where it stands: " <>))
-                pure
+            >>= orStop
+                . Bifunctor.first
+                    (mergeFailed url . ("GitHub did not tell where it stands: " <>))
     foundIn pulls = maybe NotFound (.found) (listToMaybe pulls.pulls)
     mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
     changeJudged runs mains mergeable =
         changeSince url runs.members mains mergeable
-            >>= either
-                (throwError . mergeFailed url . ("its change could not be read: " <>))
-                pure
+            >>= orStop
+                . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
             >>= traverse_
                 ( \change ->
                     orStop
                         =<< maybe (askJudged url mergeable change) (noteJudged url mergeable) judged
                 )
 
-orStop :: (Error Failure :> es) => Either Failure a -> Eff es a
+orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
 orStop = either throwError pure
 
 {- | The snapshot now, as a watch reads it. The merge is done, so whatever keeps
@@ -4461,14 +4459,14 @@ changeSince url members mains mergeable
             Change
                 <$> git (Git.treeDiff Git.Patch tree mergeable.head)
                 <*> git (Git.treeDiff Git.Stat tree mergeable.head)
-    git call = call >>= either throwError pure
+    git call = call >>= orStop
 
 -- | The change in a file of chief's notes dir, and the call that merges once it is judged.
 askJudged ::
     (Shell es) => Artifact.Url -> Mergeable -> Change -> Eff es (Either Failure ())
 askJudged url mergeable change =
     onChiefLog (\_ run _ -> ([], Right run.state.start.notes))
-        >>= traverseEither written
+        >>= either (pure . Left) written
   where
     written notes = do
         let file = notes </> foldMap (`ChiefMerge.changeFile` mergeable) (prAddress url)
@@ -4499,7 +4497,6 @@ askJudged url mergeable change =
                             `commented` "once you read the whole change"
                         )
                 }
-    traverseEither = either (pure . Left)
 
 -- | That chief judged the change, on its run's log: once, however often it is said.
 noteJudged ::
@@ -4565,14 +4562,14 @@ chiefWatch ::
     , RoFileSystem :> es
     , Sessions :> es
     ) =>
-    Maybe Digest -> Eff es (Either Failure Told)
+    Maybe Digest -> Eff es Told
 chiefWatch seen =
     Clock.now >>= reading Nothing nothingKept . (`Snapshot.watchFrom` seen)
   where
     reading before known watch =
         foldedRuns before >>= \case
             Left failure ->
-                pure (Right (Woken (failureText "chief" failure <> "watch: not chief\n")))
+                pure (Woken (failureText "chief" failure <> "watch: not chief\n"))
             Right runs ->
                 readSnapshot runs known >>= \case
                     Left why -> do
@@ -4586,9 +4583,9 @@ chiefWatch seen =
         case Snapshot.watchStep at watch attempt of
             Snapshot.ReadAgain gap watch' ->
                 Clock.sleep gap *> reading (Just runs) known watch'
-            Snapshot.PrintIt -> pure (Right told)
-            Snapshot.GiveUp -> pure (Right told)
-            Snapshot.TimeIsUp -> pure (Right (Said "watch: time\n"))
+            Snapshot.PrintIt -> pure told
+            Snapshot.GiveUp -> pure told
+            Snapshot.TimeIsUp -> pure (Said "watch: time\n")
     limitedOrFailed =
         Gh.rateLimit <&> \case
             Right limit | limit.remaining == 0 -> Snapshot.LimitedUntil limit.resetsAt
@@ -4639,51 +4636,31 @@ readSnapshot runs known =
                 pulls.redMains
                 pulls.pulls
             )
-        , pulls.known
+        , Reads.kept pulls
         )
-
--- | One read of some PRs handed over.
-data PullsNow = PullsNow
-    { approver :: Approver
-    , redMains :: [Repo]
-    , mainHeads :: [(Repo, Artifact.Sha)]
-    , pulls :: [PullRead]
-    -- ^ One for each PR, in order.
-    , known :: Kept
-    }
 
 {- | Where these PRs stand now, or which repository GitHub did not answer for
 and why. A PR's sessions are asked for only when nothing else holds it.
 -}
 readPulls ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    [Member] -> Kept -> [(Lineage, HeldPr)] -> Eff es (Either Text PullsNow)
+    [Member] ->
+    Kept ->
+    [(Lineage, HeldPr)] ->
+    Eff es (Either Text (Reads.Replied PullRead))
 readPulls members known prs = do
     named <- approverNamed
     replies <-
         runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked known prs))
-    traverse (settled . Reads.replied named known prs) replies
+    traverse (traverse pullRead . Reads.replied named known prs) replies
   where
     asked repo query =
         (repo,) <$> do
             answer <- try (Gh.graphql query.request)
-            either
-                (\why -> throwError (Artifact.repoText repo <> ": " <> Text.strip why))
-                pure
-                ( Bifunctor.first (\(Gh.GhOutage why) -> why) answer
+            orStop
+                . Bifunctor.first (\why -> Artifact.repoText repo <> ": " <> Text.strip why)
+                $ Bifunctor.first (\(Gh.GhOutage why) -> why) answer
                     >>= Bifunctor.first Text.pack . parsePulls query.numbers
-                )
-    settled :: (Sessions :> es) => Reads.Replied -> Eff es PullsNow
-    settled answer = do
-        pulls <- traverse pullRead answer.pulls
-        pure
-            PullsNow
-                { approver = answer.approver
-                , redMains = answer.redMains
-                , mainHeads = answer.mainHeads
-                , pulls
-                , known = Reads.kept answer pulls
-                }
     pullRead ::
         (Sessions :> es) =>
         ((Lineage, HeldPr), Maybe (Artifact.Sha, Gated)) -> Eff es PullRead
