@@ -287,6 +287,7 @@ in
       ++ [
         claude.factory.wrapper
         claude.factory.relay
+        claude.factory.chief
         claude.wake
         claude.listener
       ]

@@ -73,6 +73,7 @@ rules:
       - "programs/opencode/check.sh"
       - "programs/claude-code/hooks/contract/check.sh"
       - "programs/claude-code/relay/e2e.sh"
+      - "programs/claude-code/chief/archive-e2e.sh"
       - "programs/opencode/check-headless.sh"
       - "programs/opencode/check-headless-review.sh"
       - "programs/opencode/check-headless-resume.sh"

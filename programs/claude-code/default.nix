@@ -248,6 +248,15 @@ let
       claude = [ "${claude-code}/bin/claude" ] ++ flags;
     };
 
+  # chief for a flavor that starts its sessions with these flags.
+  mkChief =
+    flags:
+    import ./chief {
+      inherit pkgs lib;
+      claude = [ "${claude-code}/bin/claude" ] ++ flags;
+      inherit (claudeHookAdapter) sessions;
+    };
+
   # claude-relay end to end (relay/e2e.sh), its successor a fake Claude Code
   # that records how it started.
   relayE2e =
@@ -274,7 +283,22 @@ let
         ];
       }
       ''
-        bash ${./relay/e2e.sh} ${lib.getExe relay}
+        bash ${./relay/e2e.sh} ${lib.getExe relay} ${./relay/fakes/bind.sh}
+        touch "$out"
+      '';
+
+  # chief archive end to end (chief/archive-e2e.sh).
+  chiefArchiveE2e =
+    pkgs.runCommand "chief-archive-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          pkgs.git
+          pkgs.jq
+        ];
+      }
+      ''
+        bash ${./chief/archive-e2e.sh} ${lib.getExe (mkChief [ ])} ${./relay/fakes/bind.sh}
         touch "$out"
       '';
 
@@ -364,6 +388,7 @@ rec {
     # The factory's sessions start as its Remote Control servers start them:
     # the unwrapped binary, its files already in ~/.claude.
     relay = mkRelay [ ];
+    chief = mkChief [ ];
     agentFiles = toHomeFiles factoryAgentSources;
     # What the wrapper puts on PATH, for hosts whose sessions run `unwrapped`.
     inherit (factoryProfile) runtime;
@@ -381,7 +406,7 @@ rec {
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
     deny = import ./deny.nix;
-    inherit mkRelay telemetryEnv;
+    inherit mkRelay mkChief telemetryEnv;
     withListener = hookSettings.withListener (lib.getExe listener);
   };
 
@@ -443,6 +468,7 @@ rec {
     # linkFarm drops config's passthru: `just skill-budget` builds `.report`.
     (pkgs.linkFarm "claude-config" {
       relay = relayE2e;
+      chief-archive = chiefArchiveE2e;
       inherit config;
     }).overrideAttrs
       (old: {
