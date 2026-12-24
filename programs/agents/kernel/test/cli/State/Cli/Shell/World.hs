@@ -114,6 +114,8 @@ module State.Cli.Shell.World (
     takenOverFirst,
     sessionExported,
     exported,
+    launchOf,
+    replacing,
     drained,
     unreviewedHandover,
     reviewedHandover,
@@ -239,6 +241,8 @@ import Doubles.Git (
         mergeBases,
         numstats,
         onOrigin,
+        originBranches,
+        originTips,
         pullHeads,
         reaches
     ),
@@ -323,13 +327,17 @@ data World = World
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
     , checkouts :: Checkouts
-    -- ^ The locks of the other worktrees.
+    -- ^ What each worktree git placed is on, its lock, and the repo's other branches.
     , reaches :: Map FilePath Reach
     -- ^ Where each worktree's HEAD is besides here, by top, where it is not simply pushed.
     , gitOnPath :: Bool
     -- ^ Without it every git call throws, as a missing binary's spawn does.
     , origin :: Maybe Text
     -- ^ The URL of the remote @origin@, if the repo has one.
+    , originBranches :: [Branch]
+    -- ^ Origin's branches, its default first.
+    , originTips :: [(Branch, Sha)]
+    -- ^ Where those of them are that are not at HEAD.
     , branch :: Maybe Branch
     , commits :: Int
     , pr :: PrView
@@ -376,6 +384,8 @@ newWorld = do
             , reaches = Map.empty
             , gitOnPath = True
             , origin = Nothing
+            , originBranches = [Branch "main"]
+            , originTips = []
             , branch = Just (Branch "feat")
             , commits = 0
             , pr = PrViewFailed "no pull requests found for branch \"feat\"\n"
@@ -502,6 +512,8 @@ worktreeOf w =
         , pullHeads = w.originPulls
         , committed = w.committed
         , mergeBases = w.mergeBases
+        , originBranches = w.originBranches
+        , originTips = w.originTips
         , reaches = w.reaches
         }
 
@@ -1467,6 +1479,26 @@ sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SES
 -- | An environment variable the commands and hooks the test runs next see.
 exported :: IORef World -> String -> String -> IO ()
 exported world name value = modifyIORef' world (\w -> w {env = Map.insert name value w.env})
+
+-- | A launch logged by chief under this title, of session @s9@.
+launchOf :: Text -> [Text]
+launchOf title =
+    [ "chief"
+    , "launched"
+    , "--repo"
+    , "acme/widget"
+    , "--worktree"
+    , "/wt/a"
+    , "--branch"
+    , "feat-a"
+    ]
+        <> ["--title", title, "--session", "s9"]
+
+-- | These arguments with this option's value replaced.
+replacing :: Text -> Text -> [Text] -> [Text]
+replacing option value argv = case break (== option) argv of
+    (kept, _ : _ : rest) -> kept <> [option, value] <> rest
+    _ -> argv
 
 -- | The lead's context past its warn limit alone: the run drains.
 drained :: IORef World -> IO ()

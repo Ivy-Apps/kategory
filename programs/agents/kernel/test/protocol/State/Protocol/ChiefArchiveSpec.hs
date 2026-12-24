@@ -6,6 +6,7 @@ import Data.Aeson.Types (Pair)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -261,7 +262,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     PrUnknown why -> "its reply shows no PR: " `Text.isPrefixOf` why
                     _ -> False
 
-    describe "placesToCheck" $
+    describe "placesToCheck" $ do
         it "names each run's place, the launch and where the session began, each once" $
             placesToCheck
                 ( scopeIn
@@ -275,6 +276,29 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` [ Place (absolutePath "/main") IfLinked
                            , Place workDir IfThere
                            , Place (absolutePath "/work/b") IfThere
+                           ]
+
+        it "names the launch of every session that led the run, and of no other" $ do
+            let launchedAt session dir =
+                    (launchIn (SessionId session)) {AgentLaunch.worktree = absolutePath dir}
+                -- The start, then a bind of each session that took the run over.
+                relayed =
+                    ledBy
+                        (SessionId "starter" :| [SessionId "second", leadSession])
+                        (engineer "e1" ([bind, bind, fuelSet Balanced] <> finished))
+            placesToCheck
+                ( scopeIn
+                    (alone relayed)
+                        { launched =
+                            [ launchedAt "starter" "/starter"
+                            , launchedAt "second" "/second"
+                            , launchedAt "stranger" "/stranger"
+                            ]
+                        }
+                )
+                `shouldBe` [ Place (absolutePath "/second") IfThere
+                           , Place (absolutePath "/starter") IfThere
+                           , Place workDir IfThere
                            ]
 
     describe "endLogged" $
@@ -507,6 +531,14 @@ inSessionOf :: SessionId -> Member -> Member
 inSessionOf session member' = Read lineage {logged = inSession session <$> lineage.logged}
   where
     lineage = rootOf member'
+
+-- | The run, its first lines written one by each of these sessions, the rest by the last.
+ledBy :: NonEmpty SessionId -> Member -> Member
+ledBy sessions member' =
+    Read lineage {logged = NonEmpty.zipWith inSession writers lineage.logged}
+  where
+    lineage = rootOf member'
+    writers = NonEmpty.appendList sessions (repeat (NonEmpty.last sessions))
 
 chief, other :: SessionId
 chief = SessionId "chief"

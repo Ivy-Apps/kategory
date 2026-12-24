@@ -46,6 +46,7 @@ module State.Protocol.Waiting (
     report,
     recent,
     overRowsKept,
+    repoOf,
 ) where
 
 import Control.Applicative ((<|>))

@@ -20,6 +20,7 @@ module State.Run.Event (
     runIdText,
     SessionId (..),
     parseSessionId,
+    newSessionId,
     sessionText,
     Digest (..),
     Event (..),
@@ -137,6 +138,9 @@ module State.Run.Event (
     placeOf,
 ) where
 
+import Data.Bits ((.&.), (.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Char (isAlphaNum, isAscii, isDigit, isSpace)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
@@ -200,6 +204,7 @@ import State.Run.SelfResume (SelfResume)
 import State.Run.Stopgap (StopgapAt)
 import State.Run.Tier (Tier)
 import State.Run.Trigger (Trigger)
+import State.Show (hexText)
 import State.Step.Artifact (
     Base (..),
     Branch (..),
@@ -265,6 +270,26 @@ newtype SessionId = SessionId Text
 -- | A harness session's id; an empty one is no session at all.
 parseSessionId :: Text -> Maybe SessionId
 parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
+
+{- | The id of a session the kernel starts, from 16 random bytes: a UUID
+version 4, lowercase (RFC 9562 4), its version and variant bits set over
+theirs (5.4).
+-}
+newSessionId :: ByteString -> SessionId
+newSessionId random =
+    SessionId
+        ( Text.intercalate
+            "-"
+            [ hexText (ByteString.take size (ByteString.drop start marked))
+            | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
+            ]
+        )
+  where
+    marked = ByteString.pack (zipWith mark [0 :: Int ..] (ByteString.unpack random))
+    mark at byte = case at of
+        6 -> 0x40 .|. (byte .&. 0x0f)
+        8 -> 0x80 .|. (byte .&. 0x3f)
+        _ -> byte
 
 sessionText :: SessionId -> Text
 sessionText (SessionId raw) = raw
@@ -796,6 +821,7 @@ data AgentLaunch = AgentLaunch
     , worktree :: AbsPath
     , branch :: Branch
     , title :: NonBlank
+    -- ^ As logged: an older one may be no title a launcher can pass on.
     , session :: SessionId
     }
     deriving stock (Eq, Show)

@@ -39,6 +39,7 @@ module State.Run.Place (
     successorDir,
     relayWorktree,
     launchRelayWorktree,
+    claudeWorktreeIn,
 ) where
 
 import Data.List (isPrefixOf)
@@ -187,12 +188,13 @@ originAt dir top
     | otherwise = Gone dir
 
 {- An exception to the kernel's vendor-free rule (.claude/rules/agents-kernel.md):
-'isBridge', 'claudeWorktree' and 'relayWorktree' know Claude Code's worktree
-layout, @<repo>/.claude/worktrees/<name>@, and its remote control's
-@bridge-*@ names. A relayed successor must start in a worktree Claude Code
-loads the repo's rules and skills from, and the remote-control server owns
-and removes the @bridge-*@ directories, so no successor may start in one.
-These three are the one place to change if that layout changes.
+'isBridge', 'claudeWorktree' and 'claudeWorktreeIn' know Claude Code's
+worktree layout, @<repo>/.claude/worktrees/<name>@, and its remote control's
+@bridge-*@ names. A relayed successor ('relayWorktree') and an agent chief
+starts ('State.Protocol.ChiefStart.chiefWorktree') must start in a worktree
+Claude Code loads the repo's rules and skills from, and the remote-control
+server owns and removes the @bridge-*@ directories, so no successor may
+start in one. These three are the one place to change if that layout changes.
 -}
 
 -- | Whether the directory is a worktree Claude Code's remote control made for a session.
@@ -274,8 +276,12 @@ its id alone derives it, so every restart of the run finds the same one.
 -}
 relayWorktree :: AbsPath -> RunId -> Maybe AbsPath
 relayWorktree repo run =
-    absPath . ((absPathText repo </> ".claude" </> "worktrees") </>) . ("relay-" <>)
+    absPath . claudeWorktreeIn (absPathText repo) . ("relay-" <>)
         =<< pathComponent (runIdText run)
+
+-- | Where a worktree of this name goes in a repo, as 'claudeWorktree' reads it back.
+claudeWorktreeIn :: FilePath -> FilePath -> FilePath
+claudeWorktreeIn repo name = repo </> ".claude" </> "worktrees" </> name
 
 {- | The relay worktree a run launched at this directory may have
 ('successorDir'), by the path alone: the launch dir may be gone by the
