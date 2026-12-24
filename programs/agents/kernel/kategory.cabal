@@ -327,7 +327,7 @@ library cli
     State.Cli.Render.Inbox
     State.Cli.Render.Mermaid
     State.Cli.Render.Open
-    State.Cli.Render.Snapshot
+    State.Cli.Render.PullState
     State.Cli.Render.Waiting
     State.Cli.Rest
     State.Cli.Resume

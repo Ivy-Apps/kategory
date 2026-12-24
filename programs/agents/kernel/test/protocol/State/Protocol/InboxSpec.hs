@@ -130,7 +130,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 (days 1)
                 (alive Resting)
                 [root]
-                [(pull state) {read = PullRead (rootOf root) one (Found headSha state)}]
+                [pullOf root state]
             | let root = owner (ready one <> finished)
             , state <- [Merged (at 9), Closed, Held minBound]
             ]
@@ -239,10 +239,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 (hours 1)
                 sessions
                 [root]
-                [ (pull (Merged (at 20)))
-                    { read = PullRead (rootOf root) one (Found headSha (Merged (at 20)))
-                    }
-                ]
+                [pullOf root (Merged (at 20))]
             | (sessions, root) <-
                 [ (alive Resting, owner (ready one))
                 , (alive Resting, later 60 (owner (ready one)))
@@ -257,10 +254,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     (hours 1)
                     (alive Resting)
                     [root]
-                    [ (pull (Merged (at 20)))
-                        { read = PullRead (rootOf root) one (Found headSha (Merged (at 20)))
-                        }
-                    ]
+                    [pullOf root (Merged (at 20))]
               | root <- [by10x [], later 60 (by10x []), later 60 (by10x [stopped])]
               ]
                 `shouldBe` [ [AgentAtWork, PrMergedUntold]
@@ -616,10 +610,10 @@ silent =
         <> map Held [minBound ..]
 
 pull :: PullState -> PullNow
-pull state =
-    PullNow
-        (PullRead (rootOf (owner (ready one))) one (Found headSha state))
-        Nothing
+pull = pullOf (owner (ready one))
+
+pullOf :: Member -> PullState -> PullNow
+pullOf root state = PullNow (PullRead (rootOf root) one (Found headSha state)) Nothing
 
 owner :: [Event] -> Member
 owner = led (runId "r1") start . map (leadSession,)

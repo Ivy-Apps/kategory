@@ -230,10 +230,7 @@ import State.Cli.Render qualified as Render
 import State.Cli.Render.Inbox qualified as InboxText (handleText, wake)
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Open qualified as OpenText (fixes, row)
-import State.Cli.Render.Snapshot qualified as SnapshotText (
-    stateDetail,
-    stateName,
- )
+import State.Cli.Render.PullState (pullStateText)
 import State.Cli.Rest (
     ApiPath (..),
     ListResult (..),
@@ -4451,7 +4448,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
         maybe
             (throwError notHandedOver)
             pure
-            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs runs.members))
+            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs (membersOf runs)))
     case (snd held).claim of
         PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
         PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
@@ -4507,7 +4504,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
     foundIn pulls = maybe NotFound (.read.found) (listToMaybe pulls.pulls)
     mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
     changeOf runs mains commits =
-        changeSince pr.repo runs.members mains commits
+        changeSince pr.repo (membersOf runs) mains commits
             >>= orStop
                 . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
 
@@ -4621,15 +4618,11 @@ wordsText = foldMap $ \said ->
 mergeRefusedText :: ChiefMerge.Refused -> Text
 mergeRefusedText = \case
     ChiefMerge.NotShown -> "GitHub does not show it to this account"
-    ChiefMerge.NotApproved state -> "it reads as " <> stands state <> ", not as approved"
+    ChiefMerge.NotApproved state -> "it reads as " <> pullStateText state <> ", not as approved"
     ChiefMerge.OnlyLogged state ->
-        "a run logged it as merged, but on GitHub it is " <> stands state
+        "a run logged it as merged, but on GitHub it is " <> pullStateText state
     ChiefMerge.JudgedOther head' ->
         "its head is " <> Artifact.shaText head' <> " now, not the one judged"
-  where
-    stands state =
-        SnapshotText.stateName state
-            <> foldMap (": " <>) (SnapshotText.stateDetail state)
 
 -- | Nothing was merged, and the same call again would say the same.
 mergeRefused :: Artifact.Url -> Text -> Failure
@@ -4700,7 +4693,7 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
                 let blind' = case listing of
                         LiveSessions.Whole _ -> Nothing
                         LiveSessions.Partial _ _ -> blind <|> Just at
-                    prs = Waiting.readyPrs runs.members
+                    prs = Waiting.readyPrs (membersOf runs)
                 found <- openNow at runs (sessionsTold at blind' listing) prs pace
                 case nonEmpty found of
                     Nothing -> Right . (runs,blind',) <$> gitHubAsked at prs pace
@@ -4713,9 +4706,7 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
     logShown showings =
-        onChiefLog $ \stamp run _ ->
-            loggedOnRun stamp run . Event.Chief . ItemsShown $
-                sconcat (fmap (fmap fst . (.items)) showings)
+        onChiefInbox . ItemsShown $ sconcat (fmap (fmap fst . (.items)) showings)
 
 -- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
 openNow ::
@@ -4743,8 +4734,8 @@ openNow at runs listing prs pace = do
                 , launched =
                     Set.fromList
                         [run | agent <- runs.launched, Caller.OwnRun run <- [agent.own]]
-                , members = runs.members
-                , unreadRoots = runs.unreadRoots
+                , members = membersOf runs
+                , unreadRoots = unreadRootsOf runs
                 , listing
                 , github = gitHub latest
                 }
@@ -4785,11 +4776,19 @@ chiefOpen named = runErrorNoCallStack $ do
         maybe
             (pure Open.NoRepo)
             openPulls
-            (nonEmpty (Open.reposAsked named runs.members))
+            (nonEmpty (Open.reposAsked named (membersOf runs)))
     at <- Clock.now
     pure
         ( told
-            (Open.openRows at session named runs.members runs.unreadRoots listing pulls)
+            ( Open.openRows
+                at
+                session
+                named
+                (membersOf runs)
+                (unreadRootsOf runs)
+                listing
+                pulls
+            )
         )
   where
     told rows
@@ -4824,9 +4823,13 @@ data Runs = Runs
     , chiefLog :: NonEmpty Envelope
     , launched :: [ChiefStart.Launched]
     , roots :: [(RunId, (Member, Maybe Reads.UnreadRoot))]
-    , members :: [Member]
-    , unreadRoots :: [Reads.UnreadRoot]
     }
+
+membersOf :: Runs -> [Member]
+membersOf runs = map (fst . snd) runs.roots
+
+unreadRootsOf :: Runs -> [Reads.UnreadRoot]
+unreadRootsOf runs = mapMaybe (snd . snd) runs.roots
 
 {- | The runs, each root read again only when it moved since these: a store
 that stands still has the same chief too. The position is read first, so an
@@ -4859,8 +4862,6 @@ foldedRuns before = do
                                     , chiefLog
                                     , launched
                                     , roots
-                                    , members = map (fst . snd) roots
-                                    , unreadRoots = mapMaybe (snd . snd) roots
                                     }
   where
     unmovedSince = \case
@@ -4906,7 +4907,7 @@ settledBy atWork ((owner, pr), stands) = case stands of
         NeedsOwner approvable ->
             settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup pr.url atWork))
 
--- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else atWork it.
+-- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
 ownersAtWork ::
     (Sessions :> es) =>
     Runs ->
@@ -4918,7 +4919,7 @@ ownersAtWork runs pulls =
             <$> maybe
                 (ownerAtWork <$> sessionsNow approvable.branch pr.url)
                 (pure . OnHold)
-                (Reads.holdInLogs runs.members pr.url)
+                (Reads.holdInLogs (membersOf runs) pr.url)
         | ((_, pr), Just stands) <- pulls
         , NeedsOwner approvable <- [stands.gated]
         ]
@@ -4929,11 +4930,11 @@ ownersAtWork runs pulls =
     sessionsNow branch url =
         traverse
             (traverse sessionState)
-            ( map (fmap (.session)) (Reads.leadsOf runs.members url)
+            ( map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
                 <> map
                     Just
                     ( foldMap
-                        (Reads.unloggedOn runs.launched runs.unreadRoots branch)
+                        (Reads.unloggedOn runs.launched (unreadRootsOf runs) branch)
                         (prAddress url)
                     )
             )
@@ -5064,13 +5065,12 @@ chiefAnswer relayed = runErrorNoCallStack $ do
         let qid = relay.question.qid
             (asked, untold) = Inbox.answerKeys qid root
             run = runIdText relay.root
+        noteActed ChiefEvent.Answered asked
         case reach of
             Reach.ReachedAt address -> do
-                noteActed ChiefEvent.Answered asked
                 noteActed ChiefEvent.Told untold
                 pure (messageText address (answerMessage qid))
             Reach.Gone -> do
-                noteActed ChiefEvent.Answered asked
                 fix' <- reviveFixOf root
                 pure
                     ( "the session of run "
@@ -5079,8 +5079,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                         <> fix'
                         <> "\n"
                     )
-            Reach.Unreached why -> do
-                noteActed ChiefEvent.Answered asked
+            Reach.Unreached why ->
                 pure
                     ( "the answer is stored, but where run "
                         <> run
@@ -5196,13 +5195,14 @@ is told on stderr, and the item shows again if its cause still holds.
 -}
 noteActed :: (Shell es) => Act -> [ItemKey] -> Eff es ()
 noteActed act keys = for_ (nonEmpty keys) $ \some' ->
-    outageAware
-        ( refusalAware
-            ( onChiefLog
-                (\stamp run _ -> loggedOnRun stamp run (Event.Chief (Acted act some')))
-            )
-        )
+    outageAware (refusalAware (onChiefInbox (Acted act some')))
         >>= either (Console.err . failureText "chief") pure
+
+onChiefInbox ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    ChiefEvent -> Eff es (Either Failure ())
+onChiefInbox event =
+    onChiefLog $ \stamp run _ -> loggedOnRun stamp run (Event.Chief event)
 
 {- | The relayed answer, written into the child that asked the question of the
 run above, then on down to the run that asked it first. What goes down is the

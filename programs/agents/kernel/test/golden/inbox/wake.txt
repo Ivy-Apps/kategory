@@ -22,7 +22,7 @@ item da2a629d9dc09ce3
   run: r1 engineer
   answered: 2025-11-21T00:00:04.000Z
 
-the session of an agent you started is gone: revive it: chief start revive r1
+the session of an agent you started is gone: chief start revive r1
 item a33b4539160b16d1
   run: r1 engineer
 
@@ -30,7 +30,7 @@ the session of an agent you did not start is gone: show the user, then chief see
 item a33b4539160b16d1
   run: r1 engineer
 
-an agent is done: archive it: chief archive r1
+an agent is done: chief archive r1
 item 232d63ddcfea5f63
   run: r1 engineer
 
@@ -47,19 +47,18 @@ an agent rests at its plan's confirm and asked nothing: tell it to ask the user 
 item 7164f723ba523d15
   run: r1 engineer
   last progress: 2025-11-21T00:00:03.000Z
-  step: its plan waits for a confirm, and it asked no question
 
 an agent went quiet: find the cause, then send one message on how to go on: chief tell r1 --item 80982b15c19be2d2 "<text>"
 item 80982b15c19be2d2
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
 
-an agent is quiet for 6 hours: find the cause and send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 "<text>", or stop it: `chief archive` takes no run that goes on, so ask the user to end its session, then chief seen 4acb8ad5f1c801d8. Once it is quiet for 24 h, chief archive --dead closes its run
+an agent is quiet for 6 hours: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 "<text>", or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
 item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
 
-a PR is merged and its agent does not know: tell the agent: chief tell r1 --item 6528c191ee5c2059 "<text>"
+a PR is merged and its agent does not know: chief tell r1 --item 6528c191ee5c2059 "<text>"
 item 6528c191ee5c2059
   pr: https://github.com/acme/api/pull/1
   state: merged
@@ -67,7 +66,7 @@ item 6528c191ee5c2059
   run: r1 engineer
   session: a
 
-a PR has a conflict: tell the agent: chief tell r1 --item 2df3b439b611930d "<text>"
+a PR has a conflict: chief tell r1 --item 2df3b439b611930d "<text>"
 item 2df3b439b611930d
   pr: https://github.com/acme/api/pull/1
   state: conflicting
@@ -75,7 +74,7 @@ item 2df3b439b611930d
   run: r1 engineer
   session: a
 
-a check of a PR failed: tell the agent: chief tell r1 --item c13ba564ee96a94c "<text>"
+a check of a PR failed: chief tell r1 --item c13ba564ee96a94c "<text>"
 item c13ba564ee96a94c
   pr: https://github.com/acme/api/pull/1
   state: red: ci
@@ -83,7 +82,7 @@ item c13ba564ee96a94c
   run: r1 engineer
   session: a
 
-the user wrote on a PR: tell the agent: chief tell r1 --item 9d52d281705f1e38 "<text>"
+the user wrote on a PR: chief tell r1 --item 9d52d281705f1e38 "<text>"
 item 9d52d281705f1e38
   pr: https://github.com/acme/api/pull/1
   state: commented: 2025-11-21T00:00:03.000Z
@@ -107,7 +106,7 @@ item ee86adead4651acf
   run: r1 engineer
   session: a
 
-a PR is approved: merge it: chief merge https://github.com/acme/api/pull/1
+a PR is approved: chief merge https://github.com/acme/api/pull/1
 item 48c7d5aa1623820d
   pr: https://github.com/acme/api/pull/1
   state: approved: aaaaaaa
@@ -115,7 +114,7 @@ item 48c7d5aa1623820d
   run: r1 engineer
   session: a
 
-a check of a PR has no result after an hour: tell the agent: chief tell r1 --item 0dc9e3261c1819f3 "<text>"
+a check of a PR has no result after an hour: chief tell r1 --item 0dc9e3261c1819f3 "<text>"
 item 0dc9e3261c1819f3
   pr: https://github.com/acme/api/pull/1
   state: checks_running

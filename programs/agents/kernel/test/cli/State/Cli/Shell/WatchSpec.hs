@@ -113,7 +113,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         (watched, took) <- timed world (state world ["chief", "watch"])
 
         (watched.code, filter ("a PR" `Text.isPrefixOf`) watched.out)
-            `shouldBe` (0, ["a PR is approved: merge it: chief merge " <> prUrl])
+            `shouldBe` (0, ["a PR is approved: chief merge " <> prUrl])
         took `shouldSatisfy` (\t -> t >= 60 && t <= 130)
 
     it "asks GitHub at most once a minute, and keeps what it told while it fails" $ \world -> do

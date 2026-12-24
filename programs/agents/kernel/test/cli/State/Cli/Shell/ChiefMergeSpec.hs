@@ -315,7 +315,7 @@ mergesAsWatched approvedWorld = do
         world <- newIORef given
         merge world judgement' *> isMerged world
 
-    let approved = "a PR is approved: merge it: chief merge " <> prUrl `elem` watched.out
+    let approved = "a PR is approved: chief merge " <> prUrl `elem` watched.out
     cover 15 "merged" merged
     cover 5 "approved, not judged" (approved && not merged)
     cover 15 "not approved" (not approved)

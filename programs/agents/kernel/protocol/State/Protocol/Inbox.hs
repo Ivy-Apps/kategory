@@ -781,18 +781,23 @@ resolved logged handle = case filter starts (Set.toList shownKeys) of
     key : others -> Left (Ambiguous (key NonEmpty.:| others))
   where
     starts (ItemKey (Digest key)) = not (Text.null handle) && handle `Text.isPrefixOf` key
-    shownKeys =
-        Set.fromList
-            [ key
-            | line <- logged
-            , Chief (ItemsShown keys) <- [line.event]
-            , key <- NonEmpty.toList keys
-            ]
+    shownKeys = Map.keysSet (printsOf logged)
     settled =
         Set.fromList
             [ key
             | (key, (ForGood, _)) <- Map.toList (newestActs logged)
             ]
+
+-- | How many times a watch printed each item.
+printsOf :: [Envelope] -> Map ItemKey Int
+printsOf logged =
+    Map.fromListWith
+        (+)
+        [ (key, 1)
+        | line <- logged
+        , Chief (ItemsShown keys) <- [line.event]
+        , key <- NonEmpty.toList keys
+        ]
 
 {- | How long the newest act on each item hides it, and that act's line. It alone
 decides: a lost lead revived after it was seen shows again if no session binds.
@@ -833,15 +838,8 @@ openAt now session logged items =
         , let key = keyOf item
         , not (any (hides item) (Map.lookup key acts))
         ]
-    printed key = Map.findWithDefault (0 :: Int) key prints
-    prints =
-        Map.fromListWith
-            (+)
-            [ (key, 1)
-            | line <- logged
-            , Chief (ItemsShown keys) <- [line.event]
-            , key <- NonEmpty.toList keys
-            ]
+    printed key = Map.findWithDefault 0 key prints
+    prints = printsOf logged
     acts = newestActs logged
     hides item (settling, line) = case settling of
         ForGood -> True

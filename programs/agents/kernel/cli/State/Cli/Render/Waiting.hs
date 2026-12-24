@@ -1,6 +1,5 @@
 {- | The line of a question that waits on the user, and the columns that the
-lines of chief's lists share: 'State.Cli.Render.Open' and
-'State.Cli.Render.Snapshot'. A line's first cell is its kind and the rest that
+lines of 'State.Cli.Render.Open' share. A line's first cell is its kind and the rest that
 kind's own columns, as git's porcelain v2 status prints. It is no TSV table:
 rows of several kinds have no one header, so a help names the columns. A cell
 is plain text here, 'Nothing' for an absent value: 'Effects.Log.terminalLines'

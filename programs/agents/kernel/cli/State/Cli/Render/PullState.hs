@@ -1,5 +1,5 @@
 -- | Where a PR stands, in the words chief reads.
-module State.Cli.Render.Snapshot (stateName, stateDetail, whyText) where
+module State.Cli.Render.PullState (pullStateText, whyText) where
 
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty)
@@ -17,7 +17,10 @@ import State.Protocol.Pull (
 import State.Show (timeText)
 import State.Step.Artifact (shortSha)
 
--- | The state's name.
+-- | The state's name, and what it leaves out.
+pullStateText :: PullState -> Text
+pullStateText state = stateName state <> foldMap (": " <>) (stateDetail state)
+
 stateName :: PullState -> Text
 stateName = \case
     Merged _ -> "merged"
@@ -35,7 +38,6 @@ stateName = \case
     Held _ -> "held"
     Approved {} -> "approved"
 
--- | What the state's name leaves out.
 stateDetail :: PullState -> Maybe Text
 stateDetail = \case
     Red checks -> Just (listed checks)
@@ -44,7 +46,6 @@ stateDetail = \case
     Commented wrote -> Just (timeText wrote)
     Blocked block -> Just (blockText block)
     Held hold -> Just (holdText hold)
-    -- A new approval may let a changed head merge, and new words may object: each must change the line.
     Approved approval words' ->
         Just (shortSha approval.commit <> foldMap wordsNote (NonEmpty.nonEmpty words'))
     Merged _ -> Nothing
