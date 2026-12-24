@@ -53,6 +53,7 @@ import Effects.Log (
     Beside (..),
     Log (..),
     Logged (..),
+    Position (..),
     Unread,
     blobRead,
     decision,
@@ -139,6 +140,11 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
     Roots -> indexed (\index -> isNothing index.parentRunId) <$> get
+    -- Events are only ever appended, so their count is the last one's position.
+    LastPosition ->
+        get <&> \store -> case sum (map (length . snd) (rowsOf store)) of
+            0 -> Nothing
+            n -> Just (Position (fromIntegral n))
     InNotes notes -> indexed (\index -> index.notesDir == Text.pack notes) <$> get
     ActiveAt worktree -> activeIn worktree <$> get
     LastAt worktree ->

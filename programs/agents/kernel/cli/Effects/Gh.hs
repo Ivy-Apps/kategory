@@ -5,7 +5,8 @@ hands back what @gh@ did, unread, and
 reply, which a review cannot do without: a failure throws 'GhOutage', a
 partial reply comes back. And GitHub's REST API, a POST or a paginated
 list: a POST's HTTP response comes back whatever its status, a list's
-pages, or gh's error; a timeout is a result too.
+pages, or gh's error; a timeout is a result too. And the merge of a PR,
+and what the account's rate limit leaves.
 -}
 module Effects.Gh (
     Gh (..),
@@ -21,21 +22,28 @@ module Effects.Gh (
     graphql,
     restPost,
     restList,
+    prMerge,
+    RateLimit (..),
+    rateLimit,
     parseIncluded,
     runGhIO,
     runGhWith,
 ) where
 
 import Control.Exception (Exception)
-import Data.Aeson (Value (Object), eitherDecodeStrictText)
+import Data.Aeson (Value (Object), eitherDecodeStrictText, withObject, (.:))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Text (encodeToLazyText)
+import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.Char (isDigit)
+import Data.Functor ((<&>))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Text.Lazy qualified as LazyText
+import Data.Time (UTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -48,6 +56,7 @@ import Effectful (
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Effectful.Exception (throwIO)
 import Effects.FileSystem (RoFileSystem, procHere)
+import Numeric.Natural (Natural)
 import State.Cli.Rest (
     ApiPath (..),
     Headers,
@@ -60,7 +69,8 @@ import State.Cli.Rest (
 import State.Protocol.Advice (PrRef (..), PrView (..), prViewFields)
 import State.Review.Gather (GraphQl (..), Variable (..))
 import State.Run.Observation (HttpStatus, parseHttpStatus)
-import State.Step.Artifact (urlText)
+import State.Show (firstLine, tshow)
+import State.Step.Artifact (Sha, Url, shaText, urlText)
 import System.Exit (ExitCode (..))
 import System.Process (readCreateProcessWithExitCode)
 import System.Timeout (timeout)
@@ -71,6 +81,8 @@ data Gh :: Effect where
     GraphQlQuery :: GraphQl -> Gh m Value
     RestPost :: ApiPath -> Value -> Gh m RestResult
     RestList :: ApiPath -> Gh m ListResult
+    PrMerge :: Url -> Sha -> Gh m Text
+    ReadRateLimit :: Gh m (Either Text RateLimit)
 
 type instance DispatchOf Gh = Dynamic
 
@@ -107,6 +119,21 @@ a list as it retries a write.
 restList :: (Gh :> es) => ApiPath -> Eff es ListResult
 restList = send . RestList
 
+{- | Ask GitHub to squash the PR while its head is this commit: the first
+line gh said. It proves nothing: gh exits 0 on a PR merged before at another
+head, and a merge can land without a reply. Read the PR again.
+-}
+prMerge :: (Gh :> es) => Url -> Sha -> Eff es Text
+prMerge url = send . PrMerge url
+
+-- | GraphQL points left in this window, and when the next one starts.
+data RateLimit = RateLimit {remaining :: Natural, resetsAt :: UTCTime}
+    deriving stock (Eq, Show)
+
+-- | The account's GraphQL limit, or why it is not known. The read counts against no limit.
+rateLimit :: (Gh :> es) => Eff es (Either Text RateLimit)
+rateLimit = send ReadRateLimit
+
 -- | The @gh@ on PATH.
 runGhIO :: (IOE :> es, RoFileSystem :> es) => Eff (Gh : es) a -> Eff es a
 runGhIO = runGhWith "gh"
@@ -142,6 +169,21 @@ runGhWith gh = interpret $ \_ -> \case
             -- --slurp cannot take -i: exit 0 says every page answered, with no status to read.
             Just (ExitSuccess, out, _) -> pure (Listed (encodeUtf8 (Text.pack out)))
             Just (ExitFailure _, _, err) -> pure (ListFailed (restWhy path err))
+    PrMerge url headSha ->
+        timed gh restSeconds "" (mergeArgs url headSha) <&> \case
+            Nothing -> "gh pr merge: no reply in " <> tshow restSeconds <> " s"
+            -- The lines after the first advise --admin.
+            Just (code, _, err) -> case firstLine err of
+                "" -> "gh pr merge said nothing: " <> tshow code
+                said -> said
+    ReadRateLimit ->
+        timed gh seconds "" ["api", "-H", apiVersion, "rate_limit"] <&> \case
+            Nothing -> Left ("gh api rate_limit: no reply in " <> tshow seconds <> " s")
+            Just (ExitFailure _, _, err) -> Left ("gh api rate_limit: " <> firstLine err)
+            Just (ExitSuccess, out, _) ->
+                first
+                    (("gh api rate_limit: " <>) . Text.pack)
+                    (eitherDecodeStrictText (Text.pack out) >>= parseEither graphqlLimit)
     GraphQlQuery query ->
         timed gh seconds "" (graphqlArgs query) >>= \case
             Nothing ->
@@ -269,6 +311,18 @@ prViewArgs ref = ["pr", "view"] <> which <> ["--json", Text.unpack prViewFields]
     which = case ref of
         BranchPr -> []
         PrAt url -> [Text.unpack (urlText url)]
+
+mergeArgs :: Url -> Sha -> [String]
+mergeArgs url headSha =
+    ["pr", "merge", Text.unpack (urlText url), "--squash", "--match-head-commit"]
+        <> [Text.unpack (shaText headSha)]
+
+graphqlLimit :: Value -> Parser RateLimit
+graphqlLimit = withObject "rate_limit" $ \o -> do
+    limit <- o .: "resources" >>= (.: "graphql")
+    RateLimit
+        <$> limit .: "remaining"
+        <*> (posixSecondsToUTCTime . fromInteger <$> limit .: "reset")
 
 -- | Each variable with the flag 'Variable' names for its type.
 graphqlArgs :: GraphQl -> [String]

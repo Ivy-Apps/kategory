@@ -64,6 +64,7 @@ library flows
     State.Flow.Role.TenX
     State.Flow.Role.Upgrader
     State.LineCounts
+    State.MergedTree
     State.Requirement
     State.Requirement.Id
     State.Review.BodyKind
@@ -291,6 +292,7 @@ library cli
     Effects.Gh
     Effects.Git
     Effects.Listener
+    Effects.Sessions
     State.Cli.Command
     State.Cli.Listener
     State.Cli.Packet
@@ -723,6 +725,7 @@ library cli-testlib
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
     Doubles.Listener
+    Doubles.Sessions
     Effects.CtxFolderSpec
     Effects.GhRestSpec
     Effects.ListenerSpec
@@ -936,6 +939,8 @@ test-suite state-e2e
     Effects.CtxSpec
     Effects.GhSpec
     Effects.GitSpec
+    Effects.GitTreesSpec
+    Effects.SessionsSpec
     Effects.TempRepo
     SpecHook
     State.E2E.ChildRunsSpec
@@ -962,6 +967,7 @@ test-suite state-e2e
     , directory
     , effectful
     , filepath
+    , hedgehog
     , kategory:category
     , kategory:cli
     , kategory:cli-testlib

@@ -387,6 +387,19 @@ contract on = do
 
         found `shouldBe` [other, top]
 
+    it
+        "has no last position while empty, and one that each append to any run raises"
+        $ do
+            none <- backend [] Log.lastPosition
+            moved <- backend [started top, started other] $ do
+                before <- Log.lastPosition
+                still <- Log.lastPosition
+                locked top (const ([followed top 2], ()))
+                after <- Log.lastPosition
+                pure (before == still, before < after)
+
+            (none, moved) `shouldBe` (Nothing, (True, True))
+
     it "lists a run with no parent run whose log it cannot read" $ do
         found <- on shipped [started top, started other] [appended unknownRow] Log.roots
 
