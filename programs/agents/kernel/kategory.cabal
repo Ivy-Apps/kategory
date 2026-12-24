@@ -189,6 +189,7 @@ library protocol
     State.Protocol.Lineage
     State.Protocol.Pull
     State.Protocol.Pull.Query
+    State.Protocol.Pull.Reads
     State.Protocol.Ready
     State.Protocol.Record
     State.Protocol.Recorded
@@ -733,6 +734,7 @@ library cli-testlib
     Doubles.Gh
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
+    Doubles.GitHubPulls
     Doubles.Listener
     Doubles.Sessions
     Effects.CtxFolderSpec
@@ -774,6 +776,7 @@ library cli-testlib
     State.Cli.Shell.VerifySpec
     State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
+    State.Cli.Shell.WatchSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec
     State.Flow.InlineSpec

@@ -20,7 +20,14 @@ import Hedgehog.Range qualified as Range
 import State.GraphQl (GraphQl (..), Variable (..))
 import State.Protocol.Pull
 import State.Protocol.Pull.Query
-import State.Protocol.PullGen (agent, approvedSha, approver, at, headSha)
+import State.Protocol.PullGen (
+    agent,
+    approvedSha,
+    approver,
+    at,
+    headSha,
+    mainSha,
+ )
 import State.Protocol.PullGen qualified as PullGen
 import State.Step.Artifact (Branch (..), Repo (..), Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -49,6 +56,7 @@ spec = describe "State.Protocol.Pull.Query" $ do
                         { viewer = agent
                         , defaultBranch = Branch "main"
                         , required = [Required "ci-ok" (Just 15368), Required "legacy" Nothing]
+                        , mainHead = mainSha
                         , mainChecks = [ciRun Passed]
                         }
         it "reads an open PR" $
@@ -260,7 +268,11 @@ repository rules pulls =
             [ "name" .= t "main"
             , "refUpdateRule" .= object ["requiredStatusCheckContexts" .= [t "legacy"]]
             , "rules" .= rules
-            , "target" .= object ["statusCheckRollup" .= object ["contexts" .= page [ciNode]]]
+            , "target"
+                .= object
+                    [ "oid" .= shaOf mainSha
+                    , "statusCheckRollup" .= object ["contexts" .= page [ciNode]]
+                    ]
             ]
 
 someRules :: Value

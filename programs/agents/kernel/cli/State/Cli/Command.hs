@@ -158,6 +158,11 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Snapshot qualified as Snapshot (
+    Digest,
+    help,
+    parseDigest,
+ )
 import State.Cli.Render.Waiting qualified as WaitingReport (help)
 import State.FlowName (
     ReviewedFlow (..),
@@ -492,10 +497,14 @@ the lead spawned that ended since, then its check.
 data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
-{- | @state chief@: which run this session leads as chief, read only, or an
-agent it launched, logged to that run.
+{- | @state chief@: which run this session leads as chief, read only, an agent
+it launched, logged to that run, or the wait for a snapshot other than the one
+it has seen.
 -}
-data ChiefStep = CheckChief | LogLaunch AgentLaunch
+data ChiefStep
+    = CheckChief
+    | LogLaunch AgentLaunch
+    | WatchChief (Maybe Snapshot.Digest)
     deriving stock (Eq, Show)
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
@@ -1828,7 +1837,7 @@ commandInfo steps scope argv =
         sub
             "chief"
             "What the fleet run this session leads as chief is, and what it launched"
-            (Optparse.hsubparser (chiefCheck <> chiefLaunched))
+            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefWatch))
     chiefCheck =
         sub
             "check"
@@ -1863,6 +1872,23 @@ commandInfo steps scope argv =
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
             )
+    chiefWatch =
+        Optparse.command
+            "watch"
+            ( Optparse.info
+                ( fmap (Chief . WatchChief) . traverse seenDigest
+                    <$> optional (textArgument "<digest>")
+                )
+                ( Optparse.progDesc
+                    "Wait until what waits on the user or on chief is not the snapshot of this digest, then print it; with no digest, print it now"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
+                )
+            )
+    seenDigest raw =
+        parsedOr
+            ("digest " <> raw)
+            "a digest is the 16 hex digits of a snapshot's last line"
+            (Snapshot.parseDigest raw)
     relayEnded =
         sub
             "ended"
@@ -2000,6 +2026,14 @@ commandInfo steps scope argv =
             <> map ("- " <>) WaitingReport.help
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
+               ]
+    watchFooter =
+        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+        ]
+            <> map ("- " <>) Snapshot.help
+            <> [ "An absent value is \\N."
+               , "With no change it ends with `watch: time`, exit 0, after 110 minutes: watch again with the same digest."
+               , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                ]
     -- A bullet's lines after its first hang under its text.
     paragraph line =

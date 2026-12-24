@@ -117,6 +117,21 @@ spec = describe "State.Protocol.Pull" $ do
             independentOf agent (Approver (Login "ACME-agent"))
                 `shouldBe` NoApprover IsTheAgent
 
+    describe "the approver file" $ do
+        it "names one login, whatever white space is around it" $
+            map
+                (parseApprover . Just)
+                ["ana", " ana\n", "ana\r\n", "Ana-1_corp\n"]
+                `shouldBe` map (Approver . Login) ["ana", "ana", "ana", "Ana-1_corp"]
+        it "names nobody when it is missing or blank" $
+            map parseApprover [Nothing, Just "", Just " \n\t"]
+                `shouldBe` replicate 3 (NoApprover NotNamed)
+        it "names nobody when it holds anything but one login" $
+            map
+                (parseApprover . Just)
+                ["ana\nbob\n", "ana bob", "@ana", "acme/ana", "# ana", "ána"]
+                `shouldBe` replicate 6 (NoApprover NotOneLogin)
+
     describe "the approver's words" $ do
         let wanting = approvable {opinions = [approval {verdict = WantsChanges}]}
         it

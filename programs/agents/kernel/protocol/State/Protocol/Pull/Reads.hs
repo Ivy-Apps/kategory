@@ -1,0 +1,164 @@
+{- | The PRs handed over, as one read of GitHub tells of them: which to ask
+for, and where each stands by the replies. A watch and a merge both read
+through here, so a merge acts on what a watch prints.
+-}
+module State.Protocol.Pull.Reads (
+    -- * What a process keeps
+    Kept,
+    nothingKept,
+
+    -- * One read
+    pullsAsked,
+    Replied (..),
+    replied,
+    kept,
+
+    -- * Who may be at work
+    holdInLogs,
+    leadsOf,
+) where
+
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import State.FlowName (LedFlow (TenX))
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    Member (..),
+    PrKey,
+    atWorkOn,
+    heldPrs,
+    prKey,
+    unreadOn,
+ )
+import State.Protocol.Pull
+import State.Protocol.Pull.Query (
+    PullsQuery,
+    PullsReply (..),
+    pullsQueries,
+ )
+import State.Protocol.Snapshot (Found (..), PullRead (..))
+import State.Protocol.Waiting (Lead, leadOf)
+import State.Run.Event (Start (..))
+import State.Run.Fold (RunState (..))
+import State.Step.Artifact (
+    PrAddress (..),
+    Repo,
+    RunFlow (Leads),
+    Sha,
+    prAddress,
+    repoKey,
+ )
+
+{- | What no later read can change, so a process asks for it once: the PRs seen
+merged, and the account that asks.
+-}
+data Kept = Kept {viewer :: Maybe Login, merged :: Map PrKey (Sha, PullState)}
+
+nothingKept :: Kept
+nothingKept = Kept Nothing Map.empty
+
+-- | The queries that tell of these PRs what is not kept, each with its repository.
+pullsAsked :: Kept -> [(Lineage, HeldPr)] -> [(Repo, PullsQuery)]
+pullsAsked known prs =
+    [ (fst (NonEmpty.head group), query)
+    | group <- Map.elems byRepo
+    , query <-
+        NonEmpty.toList (pullsQueries (fst (NonEmpty.head group)) (snd <$> group))
+    ]
+  where
+    byRepo =
+        Map.fromListWith
+            (flip (<>))
+            [ (repoKey pr.repo, NonEmpty.singleton (pr.repo, pr.number))
+            | (_, held) <- prs
+            , all (`Map.notMember` known.merged) (prKey held.url)
+            , Just pr <- [prAddress held.url]
+            ]
+
+-- | Whole replies, one per query, read together.
+data Replied = Replied
+    { approver :: Approver
+    -- ^ None when it is the agents' own account.
+    , redMains :: [Repo]
+    {- ^ Of the repositories with a PR here not merged yet: once merged, one is
+    not asked for again, and its repository's row must not go with that.
+    -}
+    , mainHeads :: [(Repo, Sha)]
+    -- ^ The head of each default branch asked for.
+    , pulls :: [((Lineage, HeldPr), Maybe (Sha, Gated))]
+    -- ^ Each PR in order, with its head. Nothing: GitHub does not show it.
+    , account :: Maybe Login
+    -- ^ The one that asks.
+    }
+
+replied ::
+    Approver -> Kept -> [(Lineage, HeldPr)] -> [(Repo, PullsReply)] -> Replied
+replied named known prs replies =
+    Replied
+        { approver = maybe named (`independentOf` named) account
+        , redMains =
+            Map.elems
+                ( Map.fromList
+                    [ (repoKey repo, repo)
+                    | (repo, PullsRead facts pulls) <- replies
+                    , mainRed facts
+                    , any (any (unmerged . (.stage)) . snd) pulls
+                    ]
+                )
+        , mainHeads = [(repo, facts.mainHead) | (repo, PullsRead facts _) <- replies]
+        , pulls = [(held, (`Map.lookup` states) =<< prKey (snd held).url) | held <- prs]
+        , account
+        }
+  where
+    account =
+        listToMaybe
+            ( [facts.viewer | (_, PullsRead facts _) <- replies]
+                <> foldMap pure known.viewer
+            )
+    states =
+        Map.map (fmap Settled) known.merged
+            <> Map.fromList
+                [ ((repoKey repo, number), (pull.head, gates named facts pull))
+                | (repo, PullsRead facts pulls) <- replies
+                , (number, Just pull) <- pulls
+                ]
+    unmerged = \case
+        MergedAt _ -> False
+        ClosedUnmerged -> True
+        BasedOn _ -> True
+        InDraft -> True
+        UpForMerge _ -> True
+
+-- | What to keep of a read, for the reads after it.
+kept :: Replied -> [PullRead] -> Kept
+kept answer reads' =
+    Kept
+        answer.account
+        ( Map.fromList
+            [ (key, (head', state))
+            | pull <- reads'
+            , Found head' state@(Merged _ _) <- [pull.found]
+            , Just key <- [prKey pull.url]
+            ]
+        )
+
+-- | Why the logs alone hold this PR, if they do.
+holdInLogs :: (Lineage, HeldPr) -> Maybe Hold
+holdInLogs held
+    | not (null (atWorkOn held)) = Just SomeoneAtWork
+    | not (null (unreadOn held)) = Just RunUnreadable
+    | otherwise = Nothing
+
+{- | Who leads each root run that holds this PR, Nothing for one no session
+took over. A 10x's lead is left out: it serves the sibling tasks too.
+-}
+leadsOf :: [Member] -> HeldPr -> [Maybe Lead]
+leadsOf members pr =
+    [ leadOf root.logged
+    | Read root <- members
+    , root.state.start.flow /= Leads TenX
+    , prKey pr.url `elem` map (prKey . (.url)) (heldPrs root)
+    ]
