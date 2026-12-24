@@ -169,6 +169,7 @@ shellCheck.writeShellApplication {
       secret_files = target.secretFiles;
     })
     (shellCheck.fragment ./permission-mode.sh)
+    (shellCheck.fragment ../link/replace.sh)
     (shellCheck.fragment ./link.sh)
     (shellCheck.fragment ../load/load.sh)
   ];

@@ -8,6 +8,8 @@
   claude-code,
   agents,
   theme ? "auto",
+  # The folder `chief admin` opens its session in: see chief/.
+  adminFolder ? null,
   ...
 }:
 
@@ -233,7 +235,7 @@ let
   factoryAgentSources = renderAgents agents.roles factoryProfile.instructions;
 
   activation = import ./link/activation.nix {
-    inherit lib agentSources;
+    inherit pkgs lib agentSources;
     inherit (agents) foldTargets;
     settingsFile = pkgs.writeText "claude-base-settings.json" (builtins.toJSON settings.base);
     instructionsFile = codegen.mkLeadInstructions "agent" baseProfile.instructions;
@@ -252,7 +254,7 @@ let
   mkChief =
     flags:
     import ./chief {
-      inherit pkgs lib;
+      inherit pkgs lib adminFolder;
       claude = [ "${claude-code}/bin/claude" ] ++ flags;
       inherit (claudeHookAdapter) sessions;
     };
@@ -314,10 +316,13 @@ let
           ./chief/fakes/claude.sh
         ]
       );
+      # Any folder in no repository.
+      adminFolder = pkgs.emptyDirectory;
       chief = import ./chief {
         inherit pkgs lib;
         claude = [ "${fakeClaude}" ];
         inherit (claudeHookAdapter) sessions;
+        adminFolder = "${adminFolder}";
       };
     in
     pkgs.runCommand "chief-e2e"
@@ -332,7 +337,7 @@ let
         ];
       }
       ''
-        bash ${./chief/e2e.sh} ${lib.getExe chief} ${./test-support/bind.sh}
+        bash ${./chief/e2e.sh} ${lib.getExe chief} ${./test-support/bind.sh} ${adminFolder}
         touch "$out"
       '';
 

@@ -28,6 +28,8 @@ and waits for the user when chief is unsure.**
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
 | End a session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
+| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open | that the line asks for it |
+| Close the admin session | it is idle | that its work is done |
 
 - **Only chief acts.** Every command first checks that its session leads a
   live `fleet` run. A hook stops a subagent (ADR 0016).
@@ -85,6 +87,9 @@ setting and never dismisses a review.
   user's.
 - A session the user still wanted may end. Its transcript stays, so it can be
   resumed while Claude Code keeps it.
+- The admin session holds the account's login in a folder that is no
+  repository. The net is the user's logged line, one session at a time and one
+  folder, set at build.
 - Every act can be read later: in the log of the run that asked, in chief's
   run or on GitHub.
 

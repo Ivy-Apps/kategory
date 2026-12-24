@@ -2,7 +2,8 @@
 # A fake Claude Code for chief's e2e.sh: it records how it was started under
 # $STARTED/<session id>, registers its process as Claude Code does, then does
 # what an agent does first with its prompt: it runs the `state init` line, or
-# resumes the run, and its hook binds it. It runs on like a session.
+# resumes the run, and its hook binds it. The admin session starts no run. It
+# runs on like a session.
 # default.nix puts ../../test-support/bind.sh before it.
 set -euo pipefail
 prompt=${!#}
@@ -30,6 +31,7 @@ mv "$out/registered" "$CLAUDE_CONFIG_DIR/sessions/$$.json"
 
 export STATE_SESSION=$session
 case "$prompt" in
+  /deploy*) exec sleep 600 ;;
   "/engineer resume "*) init="state init --resume ${prompt##* }" ;;
   *) init=$(grep '^state init ' <<<"$prompt") ;;
 esac

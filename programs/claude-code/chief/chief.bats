@@ -4,7 +4,8 @@
 # `state` answers `chief start` with the file $PLANNED and close-issue with its
 # arguments, tmux keeps each session as a file in $TMUX_SESSIONS, and
 # claude-sessions reads a session's exit code from $ALIVE/<id>, 1 when there is
-# none. The first two record their calls. archive.bats covers chief archive.
+# none. The first two record their calls. archive.bats covers chief archive,
+# admin.bats chief admin.
 
 load ../../shell-check/test_helper
 
@@ -89,6 +90,7 @@ chief() {
     echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
     echo "source '$BATS_TEST_DIRNAME/archive.sh'"
+    echo "source '$BATS_TEST_DIRNAME/admin.sh'"
     echo "source '$BATS_TEST_DIRNAME/chief.sh'"
     echo 'main "$@"'
   } >"$WORK/chief"
@@ -464,5 +466,5 @@ stub_told() {
 
   run --separate-stderr chief stop
   [ "$status$output" = 2 ] || fail "$status $output"
-  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief watch "*"chief merge "*"chief sessions "* ]] || fail "$stderr"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief watch "*"chief merge "*"chief sessions "* ]] || fail "$stderr"
 }

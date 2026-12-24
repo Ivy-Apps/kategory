@@ -127,7 +127,7 @@ end_session() {
     pid=$(jq -rs 'first.pid' <<<"$rows")
     # shellcheck disable=SC2310 # it returns whether the process is gone
     said+=$(end_process "$pid") ||
-      failed "session $session did not end, so nothing was unlocked" \
+      failed "session $session did not end" \
         "look at process $pid, and run the same command again once it is gone"
   done
   case "$said" in
@@ -160,7 +160,7 @@ stop() {
   if [ -z "$2" ]; then
     refuse "$3" "$4"
   fi
-  failed "$3; a process of session $1 was already ended, and nothing was unlocked" "$4"
+  failed "$3; a process of session $1 was already ended" "$4"
 }
 
 # refuse_foreign <session> <transcript, or empty>: refuses a session of another
