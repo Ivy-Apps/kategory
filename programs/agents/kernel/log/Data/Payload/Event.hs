@@ -1634,9 +1634,10 @@ itemKeyOf :: Text -> Parser Chief.ItemKey
 itemKeyOf = fmap Chief.ItemKey . named "item key" (Field.decode Field.digest)
 
 shownData :: Chief.Shown -> Encoding
-shownData (Chief.Shown (Chief.ItemKey key) run) =
+shownData (Chief.Shown (Chief.ItemKey key) about run) =
     pairs $
         "key" .= Field.encode Field.digest key
+            <> "about" .= about
             <> foldMap (("run" .=) . Field.encode Field.runId) run
 
 shownAt :: Object -> Parser (NonEmpty Chief.Shown)
@@ -1645,6 +1646,7 @@ shownAt obj = obj .: "items" >>= traverse shown
     shown item =
         Chief.Shown
             <$> (item .: "key" >>= itemKeyOf)
+            <*> item .: "about"
             <*> (item .:? "run" >>= traverse (named "run id" (Field.decode Field.runId)))
 
 -- | A stop, and a child's hand-back that ended so: its reason, as spelled, and its detail.

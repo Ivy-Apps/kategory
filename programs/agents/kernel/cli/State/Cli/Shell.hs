@@ -4706,8 +4706,8 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
     logShown showings =
-        onChiefInbox . ItemsShown $ sconcat (fmap (fmap shown . (.items)) showings)
-    shown (key, item) = ChiefEvent.Shown key ((.run) <$> Inbox.rootIn item)
+        onChiefInbox . ItemsShown $
+            sconcat (fmap (fmap (Inbox.shownAs . snd) . (.items)) showings)
 
 -- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
 openNow ::

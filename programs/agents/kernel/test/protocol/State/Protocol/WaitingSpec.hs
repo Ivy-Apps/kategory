@@ -112,7 +112,7 @@ spec = describe "State.Protocol.Waiting" $ do
                                 , lead = Just leader
                                 , question = questionOf (QId run 2) "Which?"
                                 , due = DueNow
-                                , line = 2
+                                , line = 3
                                 , askedAt = at 2
                                 }
                            ]
@@ -456,6 +456,7 @@ spec = describe "State.Protocol.Waiting" $ do
             (questionOf qid "Which?")
             n
             (at n)
+            n
     about = Instructed (ruleAbout (QId run 2) (Chose "B") "K2 B") Nothing
     stillThere root = QId run 2 `elem` map (.question.qid) (unmoved (rootOf root))
     hook = Hook (Digest "d")
@@ -471,7 +472,9 @@ spec = describe "State.Protocol.Waiting" $ do
         , ("chief's revive", by' Cli (SelfResumed Revived))
         ,
             ( "a print of chief's watch"
-            , by' Cli (Chief (Chief.ItemsShown ((`Chief.Shown` Nothing) <$> inboxItems)))
+            , by'
+                Cli
+                (Chief (Chief.ItemsShown ((\key -> Chief.Shown key [] Nothing) <$> inboxItems)))
             )
         ,
             ( "chief's act on another agent"

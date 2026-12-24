@@ -58,8 +58,8 @@ item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
 
-a PR is merged and its agent does not know: chief tell r1 --item 6528c191ee5c2059 "<text>"
-item 6528c191ee5c2059
+a PR is merged and its agent does not know: chief tell r1 --item f03d89731e21c7b1 "<text>"
+item f03d89731e21c7b1
   pr: https://github.com/acme/api/pull/1
   state: merged
   head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

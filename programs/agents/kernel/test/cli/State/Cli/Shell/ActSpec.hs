@@ -64,7 +64,7 @@ spec = before newWorld . describe "chief's acts" $ do
                 ( const
                     [ Chief
                         ( ItemsShown
-                            ( (`Shown` Nothing) . ItemKey . Digest
+                            ( (\key -> Shown key [] Nothing) . ItemKey . Digest
                                 <$> "ab00000000000000" :| ["ab10000000000000"]
                             )
                         )
@@ -86,14 +86,22 @@ spec = before newWorld . describe "chief's acts" $ do
         (told.code, told.out) `shouldBe` (0, ["address: uds:/s2", "text:", "go", "on"])
         acts world >>= (`shouldBe` [Told])
 
-    it "logs the run each printed item is about" $ \world -> do
+    it "logs what each printed item was, and the run it is about" $ \world -> do
         handle <- printed world
         run' <- otherRun world
 
         shown <- map (.event) <$> logged world
 
-        [items | Chief (ItemsShown items) <- shown]
-            `shouldBe` [pure (Shown (ItemKey (Digest handle)) (Just run'))]
+        [ (one.item, take 2 one.about, one.run)
+          | Chief (ItemsShown items) <- shown
+          , one <- toList items
+          ]
+            `shouldBe` [
+                           ( ItemKey (Digest handle)
+                           , ["pr_approved", "https://github.com/o/r/pull/1"]
+                           , Just run'
+                           )
+                       ]
 
     it "refuses to tell a run about another run's item, and consumes none" $ \world -> do
         _ <- printed world
@@ -105,7 +113,7 @@ spec = before newWorld . describe "chief's acts" $ do
                 ( const
                     [ Chief
                         ( ItemsShown
-                            (pure (Shown (ItemKey (Digest "ab00000000000000")) (Just (runId "z9"))))
+                            (pure (Shown (ItemKey (Digest "ab00000000000000")) [] (Just (runId "z9"))))
                         )
                     ]
                 )

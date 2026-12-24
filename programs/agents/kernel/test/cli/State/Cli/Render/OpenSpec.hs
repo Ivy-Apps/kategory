@@ -99,7 +99,7 @@ spec = describe "State.Cli.Render.Open" $ do
     rows =
         [ QuestionRow asked
         , UnmovedRow
-            (Relayed asked.root (Just (Lead leadSession Nothing)) asked.question 4 (at 4))
+            (Relayed asked.root (Just (Lead leadSession Nothing)) asked.question 4 (at 4) 4)
         , AgentRow agent
         , AgentRow
             ( Agent

@@ -35,7 +35,7 @@ samples =
     , AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))
     , AgentItem r1 (agent (AtDialog "permission") (Just (at 3)))
     , UnmovedItem
-        (Relayed r1 Nothing (openQuestion (QId run 3) Nothing).question 4 (at 4))
+        (Relayed r1 Nothing (openQuestion (QId run 3) Nothing).question 4 (at 4) 4)
     , LostLead r1 3 True
     , LostLead r1 3 False
     , QuietLead r1 3
@@ -80,4 +80,5 @@ row state =
         , ending = Nothing
         , url = one
         , head = headSha
+        , going = 0
         }

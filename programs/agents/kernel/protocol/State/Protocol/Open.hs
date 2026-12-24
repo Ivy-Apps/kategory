@@ -150,12 +150,19 @@ openRows now chief named members unreadRoots listing pulls =
 -- | The agents of these sessions, but for the chief of this one.
 agentsNow :: SessionId -> [Member] -> [UnreadRoot] -> [LiveSession] -> [Agent]
 agentsNow chief members unreadRoots =
-    mapMaybe (agentOf members unreadRoots asking) . oncePerSession chief
+    mapMaybe (\live -> agentOf members unreadRoots (toldAlready live) live)
+        . oncePerSession chief
   where
+    roots = usersRoots members
+    toldAlready live = live.id `elem` asking || any (any (answers live) . unmoved) roots
+    -- What it asked in its text before the answer came is not asked any more.
+    answers live answer =
+        fmap (.session) answer.lead == Just live.id
+            && all (<= answer.decidedAt) live.since
     asking =
         [ lead.session
         | OpenQuestion {due = DueNow, lead = Just lead} <-
-            concatMap openQuestions (usersRoots members)
+            concatMap openQuestions roots
         ]
 
 deadRow :: DeadRuns -> [Row]
@@ -179,17 +186,17 @@ oncePerSession chief sessions =
         Working _ -> 2
         AtDialog _ -> 3
 
-{- | None for a session whose run does not read. A session of these waits on a
-question that has its own row, so its text is not told again.
+{- | None for a session whose run does not read. What it asks in its text may be
+told already, by the question or the answer that has its own row.
 -}
-agentOf :: [Member] -> [UnreadRoot] -> [SessionId] -> LiveSession -> Maybe Agent
-agentOf members unreadRoots asking live =
+agentOf :: [Member] -> [UnreadRoot] -> Bool -> LiveSession -> Maybe Agent
+agentOf members unreadRoots toldAlready live =
     runLedBy members unreadRoots live.id <&> \run ->
         Agent
             { run
             , activity = case live.activity of
                 Asking line
-                    | live.id `elem` asking -> Resting
+                    | toldAlready -> Resting
                     | otherwise -> Asking line
                 Resting -> Resting
                 AtDialog kind -> AtDialog kind

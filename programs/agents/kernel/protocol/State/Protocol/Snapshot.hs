@@ -7,6 +7,7 @@ module State.Protocol.Snapshot (
 ) where
 
 import Data.Time (UTCTime)
+import Numeric.Natural (Natural)
 import State.FlowName (LedFlow (..))
 import State.Protocol.Lineage (Lineage (..), lastMoved)
 import State.Protocol.Pull (PullState)
@@ -24,6 +25,8 @@ data PullRow = PullRow
     -- ^ How the root run got over, if it did.
     , url :: Url
     , head :: Sha
+    , going :: Natural
+    -- ^ The seq of the line since which the root run goes on.
     }
     deriving stock (Eq, Show)
 
