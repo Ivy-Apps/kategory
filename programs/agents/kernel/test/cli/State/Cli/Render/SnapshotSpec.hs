@@ -45,16 +45,19 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                        , "finished\tr1\tengineer\tacme/api\ta\t\\N\n"
                        , "main_red\tacme/api\n"
                        , "main_red\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
-                       , "not_found\t3\n"
+                       , "not_found\n"
                        , "ready\tr1\tengineer\tacme/api\ta\thttps://github.com/acme/api/pull/1\taaaaaaa\t\\N\n"
                        ]
 
-    -- `printf 'main_red\tacme/api\n' | sha256sum`, and the same of `not_found\t3`.
+    -- `printf 'main_red\tacme/api\n' | sha256sum`, and the same of `not_found`.
     it "names each line in the digest by 8 hex digits of its hash, in order" $
         digestLine
             terminalLines
             (digestOf (printed quiet {redMains = [Repo "acme" "api"], notFound = 3}))
-            `shouldBe` "snapshot\t7bb43d15e2513e2c\n"
+            `shouldBe` "snapshot\td1c90f94e2513e2c\n"
+
+    it "keeps the line of the PRs not shown when their count changes" $
+        printed quiet {notFound = 2} `shouldBe` printed quiet {notFound = 3}
 
     it "says none for the digest of no line" $
         digestLine terminalLines (digestOf (printed quiet))

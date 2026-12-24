@@ -4734,7 +4734,7 @@ foldedRuns before = do
                     members <- traverse memberOf =<< Log.roots
                     unreadRoots <-
                         traverse
-                            (fmap Reads.unreadRoot . Log.rows)
+                            (\run -> Reads.unreadRoot run <$> Log.rows run)
                             [run | Unread run <- members]
                     pure . Right $
                         Runs

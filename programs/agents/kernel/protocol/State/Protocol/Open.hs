@@ -1,0 +1,227 @@
+{- | What is open now, as one list of rows: what waits on the user, who works,
+and the PRs not merged. Joined from what was read, so a part that could not be
+read is a row that says so, and the other parts still show.
+-}
+module State.Protocol.Open (
+    reposAsked,
+    Pulls (..),
+    openRows,
+    Row (..),
+    Fault (..),
+    Agent (..),
+    AgentRun (..),
+    Step (..),
+) where
+
+import Data.Foldable (toList)
+import Data.List (genericLength, nubBy, partition, sortOn)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Ord (Down (..))
+import Data.Text (Text)
+import Data.Time (UTCTime)
+import Numeric.Natural (Natural)
+import State.Category.Step (StateName)
+import State.Protocol.DeadRuns (DeadRuns (..), deadRuns)
+import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..), prKey)
+import State.Protocol.LiveSessions (
+    Activity (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
+import State.Protocol.Pull.OpenPrs (
+    Author (..),
+    NoPrs,
+    OpenPr (..),
+    OpenPrs (..),
+ )
+import State.Protocol.Pull.Reads (UnreadRoot (run), ledNow)
+import State.Protocol.Waiting (
+    Ending (..),
+    Lead (..),
+    OpenQuestion (..),
+    Relayed (..),
+    Root,
+    leadOf,
+    openQuestions,
+    readyPrs,
+    rootOf,
+    unmoved,
+    usersPrs,
+    usersRoots,
+ )
+import State.Run.Event (SessionId)
+import State.Run.Fold (RunState (..), askedAt, standingOf)
+import State.Run.Id (RunId)
+import State.Run.Lifecycle (Standing (..))
+import State.Step.Artifact (PrAddress (..), Repo, prAddress, prUrl, sameRepo)
+
+-- | The repositories to ask GitHub about, once each: those named, then those of the PRs handed over.
+reposAsked :: [Repo] -> [Member] -> [Repo]
+reposAsked named members =
+    nubBy
+        sameRepo
+        (named <> map (.repo) (mapMaybe (prAddress . (.url) . snd) (readyPrs members)))
+
+-- | What GitHub told of the open PRs.
+data Pulls
+    = -- | There was no repository to ask about.
+      NoRepo
+    | -- | It gave no answer, and why.
+      NoAnswer Text
+    | Answered (NonEmpty (Repo, Either NoPrs OpenPrs))
+
+data Row
+    = QuestionRow OpenQuestion
+    | -- | An answer given through chief, whose agent did nothing since.
+      UnmovedRow Relayed
+    | AgentRow Agent
+    | -- | How many dead runs chief may close, and how many are too young for it.
+      DeadRow Natural Natural
+    | -- | An open PR, and the root run that holds it.
+      PrRow OpenPr (Maybe RunId)
+    | -- | The numbers of Dependabot's open PRs.
+      DependabotRow Repo (NonEmpty Natural)
+    | -- | How many PRs are open past those shown.
+      MoreRow Repo Natural
+    | NoRepoRow
+    | ErrorRow Fault
+    deriving stock (Eq, Show)
+
+-- | A part that could not be read, and why.
+data Fault
+    = SessionsFault Text
+    | GitHubFault Text
+    | RepoFault Repo NoPrs
+    deriving stock (Eq, Show)
+
+-- | A session that runs now.
+data Agent = Agent
+    { run :: AgentRun
+    , activity :: Activity
+    , session :: SessionId
+    , title :: Maybe Text
+    }
+    deriving stock (Eq, Show)
+
+-- | The run a session leads.
+data AgentRun
+    = NoRun
+    | -- | One that this kernel cannot read.
+      UnreadableRun RunId
+    | InRun Root Step
+    deriving stock (Eq, Show)
+
+data Step = AtStep StateName | Ended Ending
+    deriving stock (Eq, Show)
+
+{- | All rows, for the chief of this session. The root runs come oldest first,
+and those of them that do not read again as their rows. 'Left' says why the
+sessions are not known: with it no run can be called dead.
+-}
+openRows ::
+    UTCTime ->
+    SessionId ->
+    [Member] ->
+    [UnreadRoot] ->
+    Either Text LiveSessions ->
+    Pulls ->
+    [Row]
+openRows now chief members unreadRoots live pulls =
+    map QuestionRow questions
+        <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
+        <> either (pure . ErrorRow . SessionsFault) ofSessions live
+        <> pullRows members pulls
+  where
+    roots = usersRoots members
+    questions = sortOn (.askedAt) (concatMap openQuestions roots)
+    asking = [lead.session | open <- questions, Just lead <- [open.lead]]
+    ofSessions sessions =
+        map
+            (AgentRow . agentOf members unreadRoots asking)
+            (oncePerSession chief sessions.sessions)
+            <> deadRow (deadRuns now sessions members)
+
+deadRow :: DeadRuns -> [Row]
+deadRow dead =
+    [ DeadRow (genericLength dead.closable) (genericLength dead.young)
+    | not (null dead.closable && null dead.young)
+    ]
+
+-- | Each session but chief's, in order. Of two processes, the one that needs the user or works.
+oncePerSession :: SessionId -> [LiveSession] -> [LiveSession]
+oncePerSession chief sessions =
+    [ NonEmpty.head (NonEmpty.sortWith (Down . telling . (.activity)) processes)
+    | processes <- NonEmpty.groupAllWith (.id) sessions
+    , (NonEmpty.head processes).id /= chief
+    ]
+  where
+    telling :: Activity -> Int
+    telling = \case
+        Resting -> 0
+        Asking _ -> 1
+        Working _ -> 2
+        AtDialog _ -> 3
+
+-- | A session of these has a question open with its code, so its text is not told again.
+agentOf :: [Member] -> [UnreadRoot] -> [SessionId] -> LiveSession -> Agent
+agentOf members unreadRoots asking live =
+    Agent
+        { run = runLedBy members unreadRoots live.id
+        , activity = case live.activity of
+            Asking _ | live.id `elem` asking -> Resting
+            other -> other
+        , session = live.id
+        , title = live.title
+        }
+
+-- | Of several runs, the newest that goes on, else the newest.
+runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> AgentRun
+runLedBy members unreadRoots session =
+    maybe NoRun fst (listToMaybe (goingOn <> others))
+  where
+    (goingOn, others) = partition snd (mapMaybe ledRun (reverse members))
+    ledRun = \case
+        Read root
+            | fmap (.session) (leadOf root.logged) == Just session ->
+                let step = stepOf root.state
+                 in Just (InRun (rootOf root) step, goesOn step)
+        Unread run
+            | any (\unread -> unread.run == run && ledNow unread == Just session) unreadRoots ->
+                Just (UnreadableRun run, False)
+        _ -> Nothing
+    goesOn = \case
+        AtStep _ -> True
+        Ended _ -> False
+
+stepOf :: RunState -> Step
+stepOf state = case standingOf state of
+    RunActive -> AtStep (askedAt state)
+    RunFinished -> Ended EndFinished
+    RunStopped _ -> Ended EndStopped
+
+pullRows :: [Member] -> Pulls -> [Row]
+pullRows members = \case
+    NoRepo -> [NoRepoRow]
+    NoAnswer why -> [ErrorRow (GitHubFault why)]
+    Answered answers -> concatMap (uncurry ofRepo) (toList answers)
+  where
+    ofRepo repo = either (pure . ErrorRow . RepoFault repo) (openIn repo)
+    openIn repo open =
+        [PrRow pr (holder pr) | pr <- others]
+            <> [ DependabotRow repo numbers
+               | Just numbers <- [NonEmpty.nonEmpty (map (.address.number) dependabot)]
+               ]
+            <> [MoreRow repo (fromIntegral more) | more > 0]
+      where
+        (dependabot, others) = partition ((== Dependabot) . (.author)) open.prs
+        more = open.total - length open.prs
+    holder pr = (`Map.lookup` holders) =<< prKey (prUrl pr.address)
+    holders =
+        Map.fromList
+            [ (key, root.state.run)
+            | (root, held) <- usersPrs members
+            , Just key <- [prKey held.url]
+            ]
