@@ -53,14 +53,14 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "state chief merge over the doubles" $ before newWorld $ do
     it
-        "merges an approved PR whose head is the approved commit, and prints the snapshot"
+        "merges an approved PR whose head is the approved commit"
         $ \world -> do
             approvedAsIs world
 
             ran <- merge world []
 
             (ran.code, take 1 ran.out, kinds (drop 1 ran.out))
-                `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha], ["merged", "snapshot"])
+                `shouldBe` (0, ["merged " <> prUrl <> " " <> shaText approvedSha], [])
             isMerged world >>= (`shouldBe` True)
 
     it "merges an approved PR while a check runs that GitHub does not require" $ \world -> do
@@ -289,29 +289,6 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             noted <- notesOf world
             (code, noted) `shouldBe` (ExitFailure 1, [judgedText])
 
-    it "prints the snapshot after it once GitHub answers again" $ \world -> do
-        approvedAsIs world
-        -- The reads before and after the merge end at 1 s and 2 s.
-        plan
-            world
-            [ (1.5, \hub -> hub {down = Just "HTTP 502"})
-            , (4, \hub -> hub {down = Nothing})
-            ]
-
-        ran <- ranProgram world (slowReads (Shell.main ["chief", "merge", prUrl]))
-
-        (ran.code, kinds (drop 1 ran.out)) `shouldBe` (0, ["merged", "snapshot"])
-
-    it "is done though GitHub does not answer for the snapshot after it" $ \world -> do
-        approvedAsIs world
-        -- The reads before and after the merge end at 1 s and 2 s.
-        plan world [(1.5, \hub -> hub {down = Just "HTTP 502"})]
-
-        ran <- ranProgram world (slowReads (Shell.main ["chief", "merge", prUrl]))
-
-        (ran.code, drop 1 ran.out)
-            `shouldBe` (0, ["snapshot: none, it could not be read: run chief watch"])
-
 -- | 'approvedAsIs', in a worktree of the PR's repository.
 approvedHere :: IORef World -> IO (IORef World)
 approvedHere world =
@@ -333,12 +310,12 @@ mergesAsWatched approvedWorld = do
         head' = foldMap (shaText . (.head)) (Map.lookup 1 given.github.pulls)
         judgement' = if judged then ["--judged", head', "fine"] else []
 
-    watched <- evalIO (newIORef given >>= (`state` ["chief", "watch"]))
+    watched <- evalIO (newIORef given >>= watchedAWhile))
     merged <- evalIO $ do
         world <- newIORef given
         merge world judgement' *> isMerged world
 
-    let approved = "approved" `elem` kinds watched.out
+    let approved = "a PR is approved: merge it: chief merge " <> prUrl `elem` watched.out
     cover 15 "merged" merged
     cover 5 "approved, not judged" (approved && not merged)
     cover 15 "not approved" (not approved)

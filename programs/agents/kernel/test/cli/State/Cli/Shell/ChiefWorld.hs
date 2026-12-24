@@ -4,14 +4,19 @@ module State.Cli.Shell.ChiefWorld where
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef, modifyIORef')
+import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, addUTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Doubles.GitHubPulls (GitHub (..))
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (throwIO)
+import Effects.Clock (Clock, now)
+import Effects.Log (Log (LastPosition))
 import Effects.Sessions (SessionState (..))
+import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
@@ -59,17 +64,22 @@ launchedOnto world repo branch =
 approverFile :: FilePath
 approverFile = "/etc/approver"
 
--- | Each line's kind, but for the row that says the run of @s2@ is over.
-kinds :: [Text] -> [Text]
-kinds = filter (/= "finished") . map (Text.takeWhile (/= '\t'))
-
--- | The digest of what a watch prints now.
-digestNow :: IORef World -> IO Text
-digestNow world = digestIn <$> (succeeded =<< state world ["chief", "watch"])
-
--- | The digest in the last of these lines.
-digestIn :: [Text] -> Text
-digestIn = foldMap (Text.takeWhileEnd (/= '\t')) . take 1 . reverse
+{- | What a watch prints within some minutes, all that two reads of GitHub take:
+one with nothing to print would go on for ever, so the store fails it then.
+-}
+watchedAWhile :: IORef World -> IO Ran
+watchedAWhile world = do
+    ends <- addUTCTime 300 . (.clock) <$> readIORef world
+    ranProgram world (failsFrom ends (Shell.main ["chief", "watch"]))
+  where
+    failsFrom :: (Clock :> es, Log :> es) => UTCTime -> Eff es a -> Eff es a
+    failsFrom ends = interpose $ \env -> \case
+        LastPosition -> do
+            at <- now
+            if at >= ends
+                then throwIO (userError "disk I/O error")
+                else passthrough env LastPosition
+        other -> passthrough env other
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()
