@@ -1,9 +1,13 @@
 -- | The session port on a stub program, which answers as the contract says.
 module Effects.SessionsSpec (spec) where
 
+import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Traversable (for)
 import Doubles.Environment (runEnvironmentGiven)
 import Effectful (runEff)
 import Effects.FileSystem (runFileSystemIO)
@@ -25,14 +29,7 @@ import Test.Hspec (
 spec :: Spec
 spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sessions") $ do
     for_
-        [ ("idle when its one process is", process "idle", Idle)
-        , ("at work when any process is", process "idle" <> process "busy", AtWork "busy")
-        , ("dead on exit 1", "exit 1\n", Dead)
-        ,
-            ( "not known on any other exit"
-            , "echo why >&2\nexit 2\n"
-            , CannotTell "exit 2: why"
-            )
+        [ ("at work when any process is", process "idle" <> process "busy", AtWork "busy")
         ,
             ( "not known when no process is named"
             , "exit 0\n"
@@ -43,6 +40,23 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             it ("reads a session as " <> name) $ \dir -> do
                 program <- stub dir body
                 ask [("CHIEF_SESSIONS", program)] `shouldReturn` expected
+
+    -- The program's own suite holds what it prints to the same file.
+    it "reads each answer the harness's program gives" $ \dir -> do
+        answers <-
+            either fail pure
+                =<< Aeson.eitherDecodeFileStrict "test/golden/sessions-alive.json"
+        states <- for answers $ \answer -> do
+            program <- stub dir (answering answer)
+            ask [("CHIEF_SESSIONS", program)]
+        states
+            `shouldBe` Map.fromList
+                [ ("idle" :: Text, Idle)
+                , ("busy", AtWork "busy")
+                , ("at a dialog", AtWork "waiting")
+                , ("dead", Dead)
+                , ("cannot tell", CannotTell "exit 2: why")
+                ]
 
     it "asks for the session by its id" $ \dir -> do
         program <-
@@ -69,6 +83,19 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             . runSessionsIO
             $ sessionState (SessionId "s1")
     process kind = "echo '{\"pid\":7,\"activity\":{\"kind\":\"" <> kind <> "\"}}'\n"
+
+data Answer = Answer {exit :: Int, out :: [String]}
+
+instance FromJSON Answer where
+    parseJSON = withObject "answer" $ \o -> Answer <$> o .: "exit" <*> o .: "out"
+
+-- | The body of a program that gives this answer, a reason on stderr.
+answering :: Answer -> String
+answering answer =
+    unlines $
+        ["cat <<'END'"]
+            <> answer.out
+            <> ["END", "echo why >&2", "exit " <> show answer.exit]
 
 stub :: FilePath -> String -> IO FilePath
 stub dir body = do

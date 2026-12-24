@@ -42,6 +42,15 @@ NOON = "2026-12-04T12:00:00.000Z"
 LATER = "2026-12-04T12:01:00.000Z"
 # A start time as macOS writes it; Linux writes a number.
 MACOS_START = "Fri Dec  4 12:00:00 2026"
+# The answers of `alive` the kernel's SessionsSpec reads, their pid 7.
+KERNEL_READS = (
+    Path(__file__).parents[3]
+    / "agents"
+    / "kernel"
+    / "test"
+    / "golden"
+    / "sessions-alive.json"
+)
 
 
 def record(session: str = SESSION, start: str = "100", **more: str) -> JsonObject:
@@ -470,6 +479,29 @@ def test_the_built_program_answers_for_a_real_process(tmp_path: Path) -> None:
     assert (alive.returncode, json.loads(alive.stdout)["pid"]) == (0, pid)
     assert (text.returncode, text.stdout) == (0, b"half an emoji ?\n")
     assert built(tmp_path, "alive", OTHER).returncode == 1
+
+
+def test_the_built_program_answers_alive_as_the_kernel_reads_it(tmp_path: Path) -> None:
+    pid = os.getpid()
+    start = started(Pid(pid))
+    assert isinstance(start, str)
+    files: dict[str, JsonObject | str] = {
+        "idle": record(start=start, status="idle"),
+        "busy": record(start=start, status="busy"),
+        "at a dialog": record(start=start, status="waiting", waitingFor="input needed"),
+        "dead": record(OTHER, start=start, status="busy"),
+        "cannot tell": "",
+    }
+    answers: dict[str, object] = {}
+    for name, file in files.items():
+        config = tmp_path / name
+        config.mkdir()
+        register(config, {pid: file})
+        answer = built(config, "alive", SESSION)
+        out = answer.stdout.decode().replace(f'"pid": {pid}', '"pid": 7')
+        answers[name] = {"exit": answer.returncode, "out": out.splitlines()}
+
+    assert answers == json.loads(KERNEL_READS.read_text())
 
 
 def test_the_built_program_exits_2_with_the_reason_when_it_cannot_tell(
