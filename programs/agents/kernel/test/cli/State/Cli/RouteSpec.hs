@@ -279,6 +279,7 @@ chiefSpec steps = describe "a subagent's chief command" $ do
     forM_
         [ "chief"
         , "state chief merge 7"
+        , "state chief admin --order 3 '/deploy web'"
         , "git status; chief list | tail -3"
         , "X=1 chief list"
         , "X=1 Y_2='a b' state chief list"

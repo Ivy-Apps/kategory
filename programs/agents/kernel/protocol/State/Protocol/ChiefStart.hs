@@ -45,6 +45,8 @@ module State.Protocol.ChiefStart (
     promptText,
     PromptTooLong (..),
     maxPromptBytes,
+    bounded,
+    usersWords,
     newPrompt,
     roundPrompt,
     revivePrompt,
@@ -611,11 +613,8 @@ newPrompt session repo base branch (Lead role fuel) brief goal = case role of
         bounded $
             commandLine role base
                 :| fuelLine fuel
-                <> [ briefLine brief
-                   , "The user's words:"
-                   , verbatimText goal
-                   , "End of the user's words."
-                   ]
+                <> [briefLine brief]
+                <> usersWords "" goal
 
 -- | An engineer's prompt for a round on this PR, with the branches it is on.
 roundPrompt ::
@@ -676,6 +675,14 @@ briefLine :: EventRef -> Text
 briefLine brief =
     "Your brief, to read before you plan: state artifact show "
         <> eventRefText brief
+
+-- | The user's words between two lines of ours, the first saying which words they are.
+usersWords :: Text -> Verbatim -> [Text]
+usersWords which words' =
+    [ "The user's words" <> which <> ":"
+    , verbatimText words'
+    , "End of the user's words."
+    ]
 
 {- | The prompt of these lines. The last is never the user's words: tmux drops
 a last @;@.

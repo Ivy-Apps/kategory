@@ -325,6 +325,7 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
+import State.Protocol.ChiefAdmin qualified as ChiefAdmin
 import State.Protocol.ChiefArchive qualified as ChiefArchive
 import State.Protocol.ChiefMerge (Commits (..), Judged (..), Mergeable (..))
 import State.Protocol.ChiefMerge qualified as ChiefMerge
@@ -2899,6 +2900,7 @@ execute steps = \case
     Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Chief (StartRound asked) -> saying $ chiefStartsRound asked
     Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
+    Chief (StartAdmin asked) -> saying $ chiefStartsAdmin asked
     Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
     Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
     Help -> saying $ pure (Right (help steps))
@@ -5786,6 +5788,46 @@ roundRefused asking pr = \case
                     )
             }
 
+{- | @state chief admin@: the start of the one admin session, as the JSON
+object its launcher starts it from. It logs nothing. Chief's run is read under
+its lock, as 'chiefCloseIssue' reads it.
+-}
+chiefStartsAdmin ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es, Random :> es) =>
+    ChiefAdmin.Ask -> Eff es (Either Failure Text)
+chiefStartsAdmin ask = runErrorNoCallStack $ do
+    run <- orStop =<< chiefRunHere
+    session <- newSession
+    start <-
+        orStop =<< onLog (\stamp loaded -> ([], decided session stamp loaded)) run
+    pure (jsonText (ChiefAdmin.startJson start) <> "\n")
+  where
+    decided session stamp loaded = do
+        run <- stillChief stamp loaded
+        Bifunctor.first
+            adminRefused
+            (ChiefAdmin.admitted session run loaded.state.instructions ask)
+
+adminRefused :: ChiefAdmin.Refusal -> Failure
+adminRefused = \case
+    ChiefAdmin.NotInForce order ->
+        Failure
+            BadInput
+            ("--order " <> eventRefText order)
+            "no instruction in force has this seq: name the user's line that asks for the session"
+            ( pure
+                ( "state record instructed permission '<the user's words that ask for it>'"
+                    `commented` "only once the user said them: then --order its seq"
+                )
+            )
+    ChiefAdmin.TooLong tooLong ->
+        startRefused
+            "state chief admin --help"
+            "the prompt"
+            ( overLimit tooLong
+                <> ": shorten it, or log the user's line that asks for the session alone"
+            )
+
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
 launchText ::
     SessionId ->
@@ -5902,16 +5944,18 @@ newRefused asking dir branch path = \case
     onPath = startRefused asking ("worktree " <> pathText path)
 
 promptTooLong :: Text -> ChiefStart.PromptTooLong -> Failure
-promptTooLong asking (ChiefStart.PromptTooLong size) =
+promptTooLong asking tooLong =
     startRefused
         asking
         "--goal"
-        ( "the prompt would be "
-            <> tshow size
-            <> " bytes, over "
-            <> tshow ChiefStart.maxPromptBytes
-            <> ": shorten it and put the rest in the brief"
-        )
+        (overLimit tooLong <> ": shorten it and put the rest in the brief")
+
+overLimit :: ChiefStart.PromptTooLong -> Text
+overLimit (ChiefStart.PromptTooLong size) =
+    "the prompt would be "
+        <> tshow size
+        <> " bytes, over "
+        <> tshow ChiefStart.maxPromptBytes
 
 -- | A refusal whose fix is this command's help.
 startRefused :: Text -> Text -> Text -> Failure
