@@ -29,7 +29,7 @@ import State.Cli.Shell.World
 import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.LiveSessions (
     Activity (Resting, Working),
-    Listing (Whole),
+    Listing (Partial, Whole),
     LiveSession (since),
  )
 import State.Protocol.Pull hiding (PullState (..))
@@ -64,7 +64,7 @@ import State.Run.Event (
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
 import State.Run.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
 import State.Run.EventGen qualified as EventGen (start)
-import State.Run.Id (RunId, parseRunId, runIdText)
+import State.Run.Id (RunId, runIdText)
 import State.Run.Trigger (Trigger (ByInit))
 import System.Exit (ExitCode)
 import Test.Hspec (
@@ -117,15 +117,16 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         took `shouldSatisfy` (\t -> t >= 60 && t <= 130)
 
     it "asks GitHub at most once a minute, and keeps what it told while it fails" $ \world -> do
-        _ <- handedOver world
+        _ <- rested world
         plan
             world
             [(5, \hub -> hub {down = Just "HTTP 502"}), (300, \hub -> hub {down = Nothing})]
 
-        (watched, _) <- timed world (state world ["chief", "watch"])
+        (watched, took) <- timed world (state world ["chief", "watch"])
 
+        -- One read before the outage and one after it, at 480 seconds, tell of the PR.
         readAt <- readsOf world
-        watched.code `shouldBe` 0
+        (headings watched.out, took) `shouldBe` (["a PR is approved"], 490)
         zipWith (flip diffUTCTime) readAt (drop 1 readAt) `shouldSatisfy` all (>= 60)
 
     for_
@@ -230,7 +231,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
     describe "once another session took chief over" $ do
         it "ends as not chief at the next tick" $ \world -> do
-            chief <- maybe (fail "no run id") pure . parseRunId =<< workedOn world
+            chief <- parsedRunId =<< workedOn world
             start' <- (.clock) <$> readIORef world
 
             (watched, took) <-
@@ -249,7 +250,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         it
             "prints and logs nothing, though a question is open and it was chief a moment before"
             $ \world -> do
-                chief <- maybe (fail "no run id") pure . parseRunId =<< chiefOf world
+                chief <- parsedRunId =<< chiefOf world
                 _ <- inOtherRun world (askedHere world)
 
                 watched <-
@@ -268,6 +269,43 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         (headings watched.out, took)
             `shouldBe` (["the sessions cannot all be read"], 300)
+
+    it "wakes for no short failure to read the sessions, however long after another" $ \world -> do
+        _ <- workedOn world
+        start' <- (.clock) <$> readIORef world
+        let from `to` until' = (addUTCTime from start', addUTCTime until' start')
+
+        (watched, took) <-
+            timed world $
+                ranFor 600 world $
+                    unlistedIn [0 `to` 60, 400 `to` 460] (Shell.main ["chief", "watch"])
+
+        (watched.out, took) `shouldBe` ([], 600)
+
+    it "says GitHub gives no answer once that lasts 30 minutes" $ \world -> do
+        _ <- workedOn world
+        change world (\hub -> hub {down = Just "HTTP 502"})
+
+        (watched, took) <-
+            timed world (ranFor 2400 world (Shell.main ["chief", "watch"]))
+
+        (headings watched.out, took) `shouldBe` (["GitHub gives no answer"], 1800)
+
+    it "offers to revive an agent chief launched once its session is gone" $ \world -> do
+        _ <- chiefOf world
+        approverSet world
+        _ <-
+            succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser"))
+        addWorktree world "/other"
+        run' <- byOthersSession world "/other" $ do
+            started <- startedIn world ["--notes", Text.pack otherNotes]
+            started <$ takenOverBy world "s2" Null started
+        besideChief world []
+
+        watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+        watched.out
+            `startsWith` ("the session of an agent you started is gone: chief start revive " <> run')
 
     it "says a check has no result an hour after the push" $ \world -> do
         _ <- workedOn world
@@ -290,8 +328,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         takenOverBy world "s1" Null chief
         inOtherRun world $
             takenOverBy world "s2" Null . runIdText =<< otherRun world
-        exported world "STATE_APPROVER_FILE" approverFile
-        putFile world approverFile "ana\n"
+        approverSet world
         restsSince <- (.clock) <$> readIORef world
         besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
         let after wait = do
@@ -412,8 +449,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         (cached, full) <- evalIO $ do
             world <- newWorld
             _ <- chiefOf world
-            exported world "STATE_APPROVER_FILE" approverFile
-            putFile world approverFile "ana\n"
+            approverSet world
             modifyIORef' world $ \w ->
                 w {live = Whole (LineageGen.running "/t" [LineageGen.live "s1" Resting])}
             other <- newIORef =<< readIORef world
@@ -484,7 +520,7 @@ rested world =
 -- | Chief acted for good on all it was ever shown.
 sawAll :: IORef World -> IO ()
 sawAll world = do
-    chief <- maybe (fail "no run id") pure . parseRunId =<< runOf world
+    chief <- parsedRunId =<< runOf world
     shown <- map (.event) <$> logged world
     inWorld world $
         for_
@@ -507,6 +543,17 @@ isShown = \case
 asSessionsAreRead :: (Sessions :> es) => Eff es () -> Eff es a -> Eff es a
 asSessionsAreRead act = interpose $ \env -> \case
     Live -> act *> passthrough env Live
+    other -> passthrough env other
+
+-- | The sessions cannot all be read in these stretches, each up to its second time.
+unlistedIn ::
+    (Clock :> es, Sessions :> es) => [(UTCTime, UTCTime)] -> Eff es a -> Eff es a
+unlistedIn stretches = interpose $ \env -> \case
+    Live -> do
+        at' <- now
+        if any (\(from, until') -> from <= at' && at' < until') stretches
+            then pure (Partial "a session file does not read" [])
+            else passthrough env Live
     other -> passthrough env other
 
 -- | Killed as it prints: nobody reads what it says.

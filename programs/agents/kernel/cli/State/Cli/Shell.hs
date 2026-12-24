@@ -4696,13 +4696,11 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
             Right runs -> do
                 listing <- liveSessions
                 at <- Clock.now
-                let blind' = case listing of
-                        LiveSessions.Whole _ -> Nothing
-                        LiveSessions.Partial _ _ -> blind <|> Just at
+                let sessions = sessionsTold at blind listing
                     prs = Waiting.readyPrs (membersOf runs)
-                found <- openNow at runs (sessionsTold at blind' listing) prs pace
+                found <- openNow at runs sessions prs pace
                 case nonEmpty found of
-                    Nothing -> Right . (runs,blind',) <$> gitHubAsked at prs pace
+                    Nothing -> Right . (runs,blindSince sessions,) <$> gitHubAsked at prs pace
                     -- Logged first: it settles no item, so one killed before the print shows it again.
                     Just showings ->
                         logShown showings
@@ -4711,6 +4709,9 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
     sessionsTold at blind = \case
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
+    blindSince = \case
+        Inbox.AllTold _ -> Nothing
+        Inbox.NotAllTold since _ _ -> Just since
     logShown showings =
         onChiefInbox . ItemsShown $ sconcat (fmap (fmap shown . (.items)) showings)
     shown (key, item) = ChiefEvent.Shown key ((.run) <$> Inbox.rootIn item)
@@ -4829,14 +4830,21 @@ data Runs = Runs
     , chief :: SessionId
     , chiefLog :: NonEmpty Envelope
     , launched :: [ChiefStart.Launched]
-    , roots :: [(RunId, (Member, Maybe Reads.UnreadRoot))]
+    , roots :: [(RunId, Root)]
     }
 
+-- | A root run as its log reads, or its rows when it does not.
+data Root = ReadRoot Lineage | UnreadableRoot Reads.UnreadRoot
+
 membersOf :: Runs -> [Member]
-membersOf runs = map (fst . snd) runs.roots
+membersOf runs = map (member . snd) runs.roots
+  where
+    member = \case
+        ReadRoot root -> Read root
+        UnreadableRoot root -> Unread root.run
 
 unreadRootsOf :: Runs -> [Reads.UnreadRoot]
-unreadRootsOf runs = mapMaybe (snd . snd) runs.roots
+unreadRootsOf runs = [root | (_, UnreadableRoot root) <- runs.roots]
 
 {- | The runs, each root read again only when it moved since these: a store
 that stands still has the same chief too. The position is read first, so an
@@ -4877,9 +4885,9 @@ foldedRuns before = do
             pure (Map.withoutKeys (Map.fromList runs.roots) (Set.fromList moved))
         _ -> pure Map.empty
     rootRead run =
-        memberOf run >>= \case
-            member@(Unread _) -> (member,) . Just . Reads.unreadRoot run <$> Log.rows run
-            member@(Read _) -> pure (member, Nothing)
+        lineageOf run >>= \case
+            Left _ -> UnreadableRoot . Reads.unreadRoot run <$> Log.rows run
+            Right root -> pure (ReadRoot root)
 
 -- | Where these PRs stand now, or which repository GitHub did not answer for and why.
 readPulls ::

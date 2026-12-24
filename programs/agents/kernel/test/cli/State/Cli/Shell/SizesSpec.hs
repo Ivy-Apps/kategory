@@ -29,7 +29,7 @@ import State.Protocol.Pull (
  )
 import State.Protocol.PullGen (agent, approvable, blocked, check, pull)
 import State.Run.Event (SessionId (..))
-import State.Run.Id (RunId, parseRunId)
+import State.Run.Id (RunId)
 import State.Show (tshow)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -86,12 +86,11 @@ oneAgent world = do
         (\w -> w {entropy = [byte | n <- [1 ..], byte <- [160, 0, 0, n]]})
     withOrigin world "https://github.com/o/r.git"
     _ <- chiefOf world
-    exported world "STATE_APPROVER_FILE" approverFile
-    putFile world approverFile "ana\n"
+    approverSet world
     besideChief world [atWork 0 (Working "busy")]
     inRunAt world "/a0" "/a0-notes" $ \run -> do
         takenOverBy world "a0" Null run
-        maybe (fail "no run id") pure (parseRunId run)
+        parsedRunId run
 
 {- | 63 more agents, none with anything for chief: they work, rest, wait on a
 background command, or hold a PR that is a draft, has checks running, or is
