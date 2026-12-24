@@ -24,6 +24,9 @@ module State.Protocol.Lineage (
     endedFor,
     endClosedIn,
     everyRun,
+    leaderOf,
+    leadersOf,
+    runsGoingOn,
     keptLines,
     unread,
 ) where
@@ -44,6 +47,7 @@ import Numeric.Natural (Natural)
 import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
 import State.Protocol.Hook (Claim (..), latestClaim)
+import State.Protocol.Hook qualified as Hook (claims)
 import State.Role (graphOf)
 import State.Run.Ask (principalShape)
 import State.Run.Epic (Epic, epicPr)
@@ -106,6 +110,45 @@ data Member = Read Lineage | Unread RunId
 -- | The run and the runs below it that were read, at any depth.
 everyRun :: Lineage -> [Lineage]
 everyRun lineage = lineage : concat [everyRun child | Read child <- lineage.children]
+
+-- | The session that leads the run of this log, or the one that started it when none bound it.
+leaderOf :: NonEmpty Envelope -> Maybe SessionId
+leaderOf logged = case latestClaim logged of
+    Just bound -> Just bound.session
+    Nothing -> (NonEmpty.head logged).session
+
+-- | Every session that led the run: the one that started it and each that bound it.
+leadersOf :: Lineage -> Set SessionId
+leadersOf lineage =
+    Set.fromList
+        ( toList (NonEmpty.head lineage.logged).session
+            <> map (.session) (Hook.claims lineage.logged)
+        )
+
+{- | A run goes on when it is unfinished, unless a run above it is over and the
+same session led both.
+
+A run may be given twice, in the tree of the run above it and as a tree of its
+own: what the one says of it holds for both. The session is the one that leads
+the run now, and any that ever led the one above it.
+-}
+runsGoingOn :: [Lineage] -> [Lineage]
+runsGoingOn roots =
+    [ run
+    | run <- runs
+    , not (Fold.over run.state)
+    , run.state.run `Set.notMember` leftBehind
+    ]
+  where
+    runs = concatMap everyRun roots
+    leftBehind =
+        Set.fromList
+            [ run.state.run
+            | above <- runs
+            , Fold.over above.state
+            , run <- drop 1 (everyRun above)
+            , any (`Set.member` leadersOf above) (leaderOf run.logged)
+            ]
 
 -- | The run's lines a replay keeps: neither a void nor the line it names.
 keptLines :: Lineage -> [Envelope]

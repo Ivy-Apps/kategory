@@ -13,6 +13,7 @@ module State.Protocol.LineageGen (
     sessionBy,
     sessionEnd,
     closedByChief,
+    inSessionOf,
     logging,
     later,
     finished,
@@ -35,8 +36,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
-import State.Protocol.ChiefArchive (leaderOf)
-import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Protocol.Lineage (Lineage (..), Member (..), leaderOf)
 import State.Protocol.LiveSessions (
     Activity,
     LiveSession (..),
@@ -136,6 +136,12 @@ closedByChief root
   where
     ended = foldr (`logging` closing) root (leaderOf (rootOf root).logged)
     closing = Observed (SessionEnded EndedByChiefsClose Nothing)
+
+-- | The run, every line of it written in this session.
+inSessionOf :: SessionId -> Member -> Member
+inSessionOf session member' = Read lineage {logged = inSession session <$> lineage.logged}
+  where
+    lineage = rootOf member'
 
 -- | One more line, by this session, a second after the last.
 logging :: SessionId -> Event -> Member -> Member

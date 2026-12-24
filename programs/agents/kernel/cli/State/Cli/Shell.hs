@@ -5943,9 +5943,8 @@ prShown ::
     (Gh :> es) =>
     PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
 prShown pr =
-    try (Gh.graphql (ChiefStart.prQuery pr)) <&> \case
-        Left (Gh.GhOutage why) -> Left (outage (Text.strip why))
-        Right reply -> Bifunctor.first (outage . Text.pack) (ChiefStart.parsePullRequest reply)
+    Bifunctor.first outage
+        <$> gitHubTells (ChiefStart.prQuery pr) ChiefStart.parsePullRequest
   where
     outage why =
         Failure

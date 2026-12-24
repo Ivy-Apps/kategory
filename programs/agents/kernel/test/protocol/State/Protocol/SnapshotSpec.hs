@@ -277,7 +277,7 @@ spec = describe "State.Protocol.Snapshot" $ do
             "prints each new line once, whatever ends a watch before the next takes its digest"
             . hedgehog
             $ do
-                arrivals <- forAll (Gen.list (Range.linear 0 8) genLines)
+                arrivals <- forAll (Gen.list (Range.constant 0 8) genLines)
                 let grown = scanl Set.union (Set.fromList "a") arrivals
                     final = last grown
                 troubled <- forAll (traverse (\found -> (<> [Got found]) <$> genTrouble) grown)

@@ -19,7 +19,6 @@ module State.Protocol.ChiefArchive (
     endedTarget,
     leadingSession,
     Scope,
-    leaderOf,
     scopeOf,
     treeOf,
     sessionOf,
@@ -78,7 +77,7 @@ import Data.Text qualified as Text
 import State.Artifact (AbsPath, pathText)
 import State.Category.Flow (roleText)
 import State.FlowName (FlowName, LedFlow (..), flowText)
-import State.Protocol.Hook (Claim (..), claims, latestClaim)
+import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     AtWork (..),
     HeldPr (..),
@@ -89,6 +88,9 @@ import State.Protocol.Lineage (
     everyRun,
     heldAcross,
     keptLines,
+    leaderOf,
+    leadersOf,
+    runsGoingOn,
     unread,
  )
 import State.Protocol.Record (
@@ -185,20 +187,6 @@ endedTarget ended chief lineage = case leaderOf lineage.logged of
 -- | The session that leads the target.
 leadingSession :: Target -> SessionId
 leadingSession = (.session)
-
--- | The session that leads the run of this log, or the one that started it when none bound it.
-leaderOf :: NonEmpty Envelope -> Maybe SessionId
-leaderOf logged = case latestClaim logged of
-    Just bound -> Just bound.session
-    Nothing -> (NonEmpty.head logged).session
-
--- | Every session that led the run: the one that started it and each that bound it.
-leadersOf :: Lineage -> Set SessionId
-leadersOf lineage =
-    Set.fromList
-        ( toList (NonEmpty.head lineage.logged).session
-            <> map (.session) (claims lineage.logged)
-        )
 
 -- | The runs to settle for the session that leads one of them, and what chief launched.
 data Scope = Scope
@@ -700,8 +688,8 @@ locked, and work in it that is nowhere else, whoever locked it or nobody. The
 last argument holds the runs of each of the 'sharers', wherever they are placed,
 as a 10x run is in a directory of its own.
 
-Known gap: a child run left unfinished in the worktree keeps the lock when none
-of the 'sharers' started or bound the run above it.
+Known gap: a child run left unfinished in the worktree keeps the lock when the
+run above it is not of the 'Scope' and none of the 'sharers' started or bound it.
 -}
 unlocks ::
     Scope ->
@@ -745,19 +733,17 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
     userOf = \case
         Unread run -> Just (UsedBy run Nothing)
         Read lineage
-            | lineage.state.run `Set.member` settled -> Nothing
+            | lineage.state.run `Set.notMember` going -> Nothing
             | otherwise -> case leaderOf lineage.logged of
                 Just leader
                     | leader == sessionOf scope && lineage.state.run `Set.member` ours -> Nothing
                 leader -> Just (UsedBy lineage.state.run leader)
-    -- With the runs an over one left unfinished: their lead was its own subagent.
-    settled =
-        Set.fromList
-            [ run.state.run
-            | Read lineage <- concat (Map.elems theirs)
-            , isOver lineage
-            , run <- everyRun lineage
-            ]
+    going =
+        Set.fromList . map (.state.run) . runsGoingOn $
+            scope.roots
+                <> [ lineage
+                   | Read lineage <- concatMap (.goingOn) uses <> concat theirs
+                   ]
     ours = Set.fromList (map (.state.run) (runsOf scope))
 
 -- | How the session got to be gone.

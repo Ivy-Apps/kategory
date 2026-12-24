@@ -67,7 +67,6 @@ import State.Artifact (AbsPath, absPathText)
 import State.Category.Fuel (Fuel, fuelName)
 import State.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import State.Protocol.Caller (OwnRun (..))
-import State.Protocol.ChiefArchive (leaderOf)
 import State.Protocol.Hook (
     Claim (..),
     flowSkill,
@@ -75,7 +74,13 @@ import State.Protocol.Hook (
     leadSkillName,
     resumePrompt,
  )
-import State.Protocol.Lineage (HeldPr (..), Lineage (..), everyRun, heldAcross)
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    everyRun,
+    heldAcross,
+    leaderOf,
+ )
 import State.Protocol.Lineage qualified as Lineage (unread)
 import State.Protocol.Relay (Title, engineerDir, titleText)
 import State.Protocol.Waiting (repoOf)

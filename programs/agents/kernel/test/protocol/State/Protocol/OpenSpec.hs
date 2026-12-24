@@ -71,7 +71,7 @@ spec = describe "State.Protocol.Open" $ do
     describe "the agents" $ do
         it "are the sessions that run, each once, but chief's own" . hedgehog $ do
             ids <-
-                forAll (Gen.list (Range.linear 0 8) (Gen.element ["chief", "a", "b", "c"]))
+                forAll (Gen.list (Range.constant 0 8) (Gen.element ["chief", "a", "b", "c"]))
             cover 20 "one open in two processes" (length ids > length (distinct ids))
             map (.session) (agentsOf [] [] [live name Resting | name <- ids])
                 === map SessionId (filter (/= "chief") (distinct ids))

@@ -226,6 +226,7 @@ import Data.Entity.Event qualified as Row
 import Data.Foldable (for_)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -299,6 +300,7 @@ import State.Category.Flow (roleText)
 import State.Cli.Route (Segment (..), segments)
 import State.Cli.Shell qualified as Shell
 import State.Protocol.Advice (PrView (..), PullRequest (..), Readiness (..))
+import State.Protocol.Lineage (leaderOf)
 import State.Protocol.LineageGen qualified as LineageGen (live, running)
 import State.Protocol.LiveSessions (
     Activity (Resting),
@@ -340,6 +342,10 @@ import State.Run.Event (
  )
 import State.Run.Event qualified as Task (Task (flow))
 import State.Run.EventGen (absolutePath)
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (EndedByChiefsClose),
+ )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
@@ -1382,20 +1388,31 @@ appendSpan role =
 appendEvent :: Event -> [EventRow] -> [EventRow]
 appendEvent = appendEventAfter 0
 
--- | The run of these notes closed by chief, as a sweep of its dead runs logs it.
+{- | The run of these notes closed by chief, as a sweep of its dead runs logs it:
+the end of the session that leads it, then chief's stop.
+-}
 closedByChiefIn :: IORef World -> FilePath -> IO ()
-closedByChiefIn world dir =
-    editLogIn
-        world
-        dir
-        (appendEvent (Stopped (Stop ClosedByChief "its session is gone")))
+closedByChiefIn world dir = editLogIn world dir $ \rows ->
+    ( appendedIn
+        (Just (SessionId "s1"))
+        (Stopped (Stop ClosedByChief "its session is gone"))
+        . appendedIn (leaderIn rows) (Observed (SessionEnded EndedByChiefsClose Nothing))
+    )
+        rows
+  where
+    leaderIn rows =
+        leaderOf =<< nonEmpty [e | Known e <- map (decodeRow shipped) rows]
+    appendedIn session event = appendLine (\e -> e {session, event})
 
 -- | 'appendEvent', this long after the last row.
 appendEventAfter :: NominalDiffTime -> Event -> [EventRow] -> [EventRow]
-appendEventAfter after event rows =
+appendEventAfter after event = appendLine (\e -> e {ts = addUTCTime after e.ts, event})
+
+-- | The rows and one more after them: the last, changed so, as the CLI logs it.
+appendLine :: (Envelope -> Envelope) -> [EventRow] -> [EventRow]
+appendLine change rows =
     rows
-        <> [ eventRow
-                e {source = Cli, seq = e.seq + 1, ts = addUTCTime after e.ts, event = event}
+        <> [ eventRow (change e) {source = Cli, seq = e.seq + 1}
            | lastRow <- take 1 (reverse rows)
            , Known e <- [decodeRow shipped lastRow]
            ]
