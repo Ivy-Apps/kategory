@@ -10,22 +10,34 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Doubles.Log (Access (Writable), withAccess)
 import Numeric.Natural (Natural)
 import State.Cli.Shell.World
 import State.Review.Finding (lineFrom)
 import State.Review.Fixtures (path)
 import State.Review.Verification (Quote (..))
-import State.Run.Ask (Reply (Chose))
+import State.Run.Ask (
+    Above (ParentRun),
+    Kind (Pick),
+    QId (..),
+    Question (..),
+    Reply (Chose),
+    parseQId,
+ )
 import State.Run.Event (
+    Asker (ChildRun),
+    Asking (..),
     Branch (..),
     Decider (..),
     Envelope (..),
-    Event (Answered, Instructed, SpanEnded),
+    Event (Answered, Asked, Instructed, SpanEnded),
     Proof (..),
     ProofSource (..),
+    StateName (..),
     parseRunId,
  )
+import State.Run.EventGen (answeredHere, oneLine)
 import State.Step.Artifact (parseNonBlank, parseRepo)
 import Test.Hspec (
     Spec,
@@ -128,12 +140,47 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         qid <- inChild world $ do
             fact <- askedQId world ["--kind", "Fact", "which", "store?"]
             fact <$ (succeeded =<< state world ["forward", fact, "--raise", "security"])
-        byItsAgent world ["forward", qid]
+        _ <- byOthersAgent world ["forward", qid]
         agreedOn world qid
         refusesAll
             world
             "holds it as Security, a kind only the user answers"
             (byUsersWords qid)
+
+    it "refuses a question a run below raised to security and then closed" $ \world -> do
+        QId root _ <- asQId <$> launchedAsking world "Design"
+        qid <- inChild world (askedQId world ["--kind", "Pick", "which", "store?"])
+        editLogIn world otherNotes (heardAsPick (asQId qid))
+        _ <- byOthersAgent world ["forward", qid]
+        _ <-
+            byChildsAgent world $
+                succeeded =<< state world ["forward", qid, "--raise", "security"]
+        editLogIn
+            world
+            midNotes
+            (appendEvent (answeredHere (asQId qid) (Chose "B") (ParentRun root)))
+        agreedOn world qid
+        refusesAll
+            world
+            "holds it as Security, a kind only the user answers"
+            (byUsersWords qid)
+
+    it "refuses a user's kind without reading the file, as while origin is down" $ \world -> do
+        qid <- launchedAsking world "Security"
+        agreedOn world qid
+        modifyIORef' world (\w -> w {originBranches = []})
+        refusesAll
+            world
+            "holds it as Security, a kind only the user answers"
+            (byFile qid)
+
+    it "refuses a file for a run that names no repo" $ \world -> do
+        mainHolds world rulesOnMain
+        qid <- askingFromOther world "Design"
+        launched world
+        withOrigin world widgetUrl
+        agreedOn world qid
+        refusesAll world "its run names no repo, so no file can prove it" (byFile qid)
 
     it "refuses a Fact, which only a child run holds" $ \world -> do
         _ <- launchedAsking world "Design"
@@ -154,6 +201,44 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             qid <- launchedAsking world "Design"
             opine world qid
             refusesAll world why (byUsersWords qid)
+
+    it
+        "refuses while an opinion's closing message disagrees, though a later one agrees"
+        $ \world -> do
+            qid <- launchedAsking world "Design"
+            closedSaying world "o0" qid ("UNSURE " <> qid <> "\n")
+            agreedOn world qid
+            refusesAll world disagrees (byUsersWords qid)
+
+    it "goes by the hand-back that replaced an opinion's closing message" $ \world -> do
+        qid <- launchedAsking world "Design"
+        closedSaying world "o1" qid "Let me hand back.\n"
+        _ <-
+            succeeded
+                =<< hook
+                    world
+                    "handback"
+                    (handedBackBy "second-opinion" "o1" ("READY " <> qid <> " A\n"))
+
+        ran <- state world (onUsersWords qid)
+
+        (ran.code, ran.err) `shouldBe` (0, [])
+
+    it
+        "takes the user's own answer though chief piped in an opinion that asks the question"
+        $ \world -> do
+            qid <- launchedAsking world "Design"
+            _ <-
+                succeeded
+                    =<< stateIn
+                        world
+                        (encodeUtf8 ("NEEDS_DECISION Design " <> qid <> ": which store?\n"))
+                        ["handback", "second-opinion"]
+
+            ran <- state world ["answer", qid <> " B", "--said", "B"]
+
+            (ran.code, ran.err) `shouldBe` (0, [])
+            map fst <$> answersIn world otherNotes `shouldReturn` [Chose "B"]
 
     for_ quotes $ \(name, why, given, claim) ->
         it ("refuses " <> name) $ \world -> do
@@ -281,7 +366,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         [
             ( "its agent parked"
             , "it is parked: no answer yet, on purpose"
-            , \world qid -> byItsAgent world ["answer", qid, "--park", "after the release"]
+            , \world qid -> void (byOthersAgent world ["answer", qid, "--park", "after the release"])
             )
         ,
             ( "the user answered"
@@ -295,12 +380,12 @@ userRule = "sqlite for every store, always"
 
 onUsersWords, onFile :: Text -> [Text]
 onUsersWords qid = "answer" : byUsersWords qid
-onFile qid =
-    ["answer", qid <> " A", "--quote", "use sqlite", "--file", "docs/rules.md"]
+onFile qid = "answer" : byFile qid
 
--- | The words after @answer@ in 'onUsersWords', as 'refusesAll' takes them.
-byUsersWords :: Text -> [Text]
+-- | The words after @answer@ in 'onUsersWords' and 'onFile', as 'refusesAll' takes them.
+byUsersWords, byFile :: Text -> [Text]
 byUsersWords qid = [qid <> " A", "--quote", "sqlite"]
+byFile qid = [qid <> " A", "--quote", "use sqlite", "--file", "docs/rules.md"]
 
 {- | Chief leads @/work@ and logged the user's rule. The agent it launched, of
 session @s2@, asks the user a question of this kind from @/other@. Its qid.
@@ -313,14 +398,23 @@ launchedAsking world kind = do
 -- | 'launchedAsking', but chief logged no launch of the session.
 askingUnlaunched :: IORef World -> Text -> IO Text
 askingUnlaunched world kind = do
-    withOrigin world "https://github.com/acme/widget"
-    mainHolds world "# Rules\nWe use sqlite, always.\n"
+    withOrigin world widgetUrl
+    mainHolds world rulesOnMain
+    askingFromOther world kind
+
+-- | 'askingUnlaunched', in a repo of the origin the world has by now, if any.
+askingFromOther :: IORef World -> Text -> IO Text
+askingFromOther world kind = do
     chiefSaysRule world
     exported world "STATE_SESSION" "s2"
     qid <-
         inOtherRun world $
             askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
     qid <$ sessionExported world
+
+widgetUrl, rulesOnMain :: Text
+widgetUrl = "https://github.com/acme/widget"
+rulesOnMain = "# Rules\nWe use sqlite, always.\n"
 
 chiefSaysRule :: IORef World -> IO ()
 chiefSaysRule world = do
@@ -349,7 +443,18 @@ askedByChild :: IORef World -> IO Text
 askedByChild world = do
     _ <- launchedAsking world "Design"
     qid <- inChild world (askedQId world ["--kind", "Design", "which", "store?"])
-    qid <$ byItsAgent world ["forward", qid]
+    qid <$ byOthersAgent world ["forward", qid]
+
+-- | The launched run heard its child's question as a Pick, as a hand-back typed so logs it.
+heardAsPick :: QId -> [EventRow] -> [EventRow]
+heardAsPick qid@(QId child _) =
+    appendEvent
+        (Asked (Asking question (StateName "context") (ChildRun child)) mempty)
+  where
+    question = Question qid Pick (oneLine "which store?")
+
+asQId :: Text -> QId
+asQId = fromJust . parseQId
 
 -- | These calls in a run the launched run starts as its child; later calls are chief's again.
 inChild :: IORef World -> IO a -> IO a
@@ -357,22 +462,18 @@ inChild world calls = do
     root <-
         maybe (fail "no launched run") (pure . (.runId) . NonEmpty.head) . nonEmpty
             =<< logRowsIn world otherNotes
-    exported world "STATE_SESSION" "s2"
     addWorktree world midWorktree
+    byChildsAgent world $
+        startedIn world ["--notes", Text.pack midNotes, "--parent", root] >> calls
+
+-- | These calls in the child run 'inChild' started, by the launched run's session.
+byChildsAgent :: IORef World -> IO a -> IO a
+byChildsAgent world calls = do
     atWorktree world midWorktree
-    _ <- startedIn world ["--notes", Text.pack midNotes, "--parent", root]
+    exported world "STATE_SESSION" "s2"
     done <- calls
     sessionExported world
     done <$ atWorktree world "/work"
-
--- | The launched run's own agent runs this in its session.
-byItsAgent :: IORef World -> [Text] -> IO ()
-byItsAgent world argv = do
-    atWorktree world "/other"
-    exported world "STATE_SESSION" "s2"
-    _ <- succeeded =<< state world argv
-    sessionExported world
-    atWorktree world "/work"
 
 -- | A second opinion on the question agrees with the pick these tests give, A.
 agreedOn :: IORef World -> Text -> IO ()
@@ -380,17 +481,22 @@ agreedOn world qid = opined world qid ("READY " <> qid <> " A\n")
 
 -- | A second opinion chief asked on the question, as asked, hands back this.
 opined :: IORef World -> Text -> Text -> IO ()
-opined world qid =
-    opinedOn world ("Question " <> qid <> ": which store?\nJudge it alone.\n")
+opined world qid = opinedOn world (opinionPrompt qid)
+
+-- | This second-opinion agent, asked on the question, stops with this closing message and no hand-back.
+closedSaying :: IORef World -> Text -> Text -> Text -> IO ()
+closedSaying world agent qid message = do
+    spawnedAndBound world "second-opinion" agent (opinionPrompt qid)
+    _ <-
+        succeeded =<< hook world "stop" (agentStopSaying "second-opinion" agent message)
+    pure ()
+
+opinionPrompt :: Text -> Text
+opinionPrompt qid = "Question " <> qid <> ": which store?\nJudge it alone.\n"
 
 -- | A second opinion spawned with this prompt hands back this.
 opinedOn :: IORef World -> Text -> Text -> IO ()
-opinedOn world prompt report = do
-    _ <- succeeded =<< hook world "spawn" (spawnedWith "second-opinion" "o1" prompt)
-    _ <- succeeded =<< hook world "bind" (spawnResultOf "second-opinion" "o1")
-    _ <-
-        succeeded =<< hook world "handback" (handedBackBy "second-opinion" "o1" report)
-    pure ()
+opinedOn world = reportedBy world "second-opinion" "o1"
 
 -- | The proof of this quote from this source, by the opinion chief's run logged last.
 proofOf :: IORef World -> ProofSource -> Text -> IO Proof

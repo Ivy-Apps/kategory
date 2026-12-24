@@ -15,9 +15,11 @@ module State.Cli.RelayedAnswer (
     refusedBelow,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.Char (isAlphaNum)
+import Data.Either (isRight)
 import Data.Foldable (fold, for_, toList)
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -156,13 +158,16 @@ resolve members answers = do
         map (Text.dropAround (not . isAlphaNum))
             . Text.split (\c -> not (isAlphaNum c || c == ':'))
 
--- | The root whose log holds the question, a child's once it was handed up there.
+{- | The root the question goes to. The one its asker runs under comes first,
+when it takes the user's answer: another root may hold the question only
+because an agent it spawned named it in a hand-back. Else the root whose log
+holds the question, a child's once it was handed up there.
+-}
 byQId :: [Member] -> QId -> Reply -> Either Failure Relay
-byQId members qid reply = case (find holds roots, find (any ((== asker) . runOf) . everyRun) roots) of
-    (Just root, _) -> relayIn root
-    -- Refused there, as its log never held it.
-    (Nothing, Just root) -> relayIn root
-    (Nothing, Nothing) ->
+byQId members qid reply = case find (isRight . taken) askers <|> find holds roots <|> listToMaybe askers of
+    -- Refused by the asker's own root, its last choice, as its log never held it.
+    Just root -> Relay (runOf root) <$> taken root <*> pure reply
+    Nothing ->
         Left
             ( refused
                 (qidText qid)
@@ -173,8 +178,9 @@ byQId members qid reply = case (find holds roots, find (any ((== asker) . runOf)
     QId asker _ = qid
     roots = [root | Read root <- members]
     runOf lineage = lineage.state.run
+    askers = filter (any ((== asker) . runOf) . everyRun) roots
     holds root = isJust (askedIn root.logged qid)
-    relayIn root = Relay (runOf root) <$> takesUsers root.state root.logged qid <*> pure reply
+    taken root = takesUsers root.state root.logged qid
 
 {- | The question, when the user may answer it in this root run: the run's
 questions go to the user, its log holds this one, and its agent sent it up.

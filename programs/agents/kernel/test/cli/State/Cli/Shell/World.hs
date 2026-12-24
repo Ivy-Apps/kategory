@@ -50,6 +50,8 @@ module State.Cli.Shell.World (
     readyReview,
     spawnReviewer,
     spawnReviewerAs,
+    spawnedAndBound,
+    reportedBy,
     reviewerHandsBack,
     researched,
     researchedLoops,
@@ -65,6 +67,7 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    byOthersAgent,
     withOrigin,
     otherNotes,
     filedGap,
@@ -932,14 +935,21 @@ spawnReviewer world agent reviewer = spawnReviewerAs world (reviewerRole reviewe
 
 -- | 'spawnReviewer' of an agent of this role.
 spawnReviewerAs :: IORef World -> Text -> Text -> Text -> IO ()
-spawnReviewerAs world role agent reviewer = do
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "spawn"
-                (spawnedWith role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
+spawnReviewerAs world role agent reviewer =
+    spawnedAndBound world role agent ("Reviewer: " <> reviewer <> "\nReview it.\n")
+
+-- | The lead spawns an agent of this role and id with this prompt, its spawner's hook binding it.
+spawnedAndBound :: IORef World -> Text -> Text -> Text -> IO ()
+spawnedAndBound world role agent prompt = do
+    _ <- succeeded =<< harnessSpawn world (spawnedWith role agent prompt)
     _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
+    pure ()
+
+-- | 'spawnedAndBound', then the agent hands back this report, its hook recording it.
+reportedBy :: IORef World -> Text -> Text -> Text -> Text -> IO ()
+reportedBy world role agent prompt report = do
+    spawnedAndBound world role agent prompt
+    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
     pure ()
 
 -- | 'spawnReviewer', then the agent hands back this report, its hook recording it.
@@ -953,11 +963,7 @@ reviewerHandsBack world agent reviewer report = do
 
 -- | A researcher of this role and agent id spawned and handing back this report, each by its hook.
 researched :: IORef World -> Text -> Text -> Text -> IO ()
-researched world role agent report = do
-    _ <- succeeded =<< harnessSpawn world (spawnedAs role agent)
-    _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
-    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
-    pure ()
+researched world role agent = reportedBy world role agent (workPrompt role)
 
 {- | A review's risk loop walked as a strict run plans on: its research,
 its skeptic 'researched' with READY and facts, its enough and its
@@ -1042,6 +1048,15 @@ inOtherRun world calls = do
     _ <- startedIn world ["--notes", Text.pack otherNotes]
     done <- calls
     done <$ atWorktree world "/work"
+
+-- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
+byOthersAgent :: IORef World -> [Text] -> IO [Text]
+byOthersAgent world argv = do
+    atWorktree world "/other"
+    exported world "STATE_SESSION" "s2"
+    out <- succeeded =<< state world argv
+    sessionExported world
+    out <$ atWorktree world "/work"
 
 -- | Runs started from now on name this remote's repository.
 withOrigin :: IORef World -> Text -> IO ()
@@ -1604,7 +1619,11 @@ spawned role = spawnedAs role "a1"
 
 -- | The lead spawns a subagent of this role that will be this agent, by the call 'spawnCall' names.
 spawnedAs :: Text -> Text -> LBS.ByteString
-spawnedAs role agent = spawnedWith role agent ("Work as the " <> role <> ".")
+spawnedAs role agent = spawnedWith role agent (workPrompt role)
+
+-- | The prompt of a spawn whose words no test reads.
+workPrompt :: Text -> Text
+workPrompt role = "Work as the " <> role <> "."
 
 -- | The lead spawns implementer @a1@ with its brief for this slice at v1, as @state brief@ prints it.
 spawnedSlice :: Text -> LBS.ByteString

@@ -85,6 +85,17 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                     }
                 `shouldBe` Left (UsersKind (runId "c1") Security)
 
+        it
+            "is Security for good once a run of the lineage raised it, closed there or not"
+            $ map
+                ( \after -> judged proven {root = above ([asks Pick, RetaggedSecurity qid] <> after)}
+                )
+                [ []
+                , [Forwarded qid parent]
+                , [Forwarded qid parent, answeredHere qid (Chose "B") parent]
+                ]
+                `shouldBe` replicate 3 (Left (UsersKind (runId "c1") Security))
+
         it "is not known while a run below does not read" $
             judged proven {root = holding [Unread (runId "c1")] (asked Pick [])}
                 `shouldBe` Left (BelowUnread (runId "c1" :| []))
@@ -168,6 +179,48 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                     }
                 `shouldBe` Left (NotAgreed "UNSURE r1:2")
 
+        it "counts by its closing message where it ended with no hand-back" $
+            map
+                (\ends -> (.proof.opinion) <$> judged proven {chief = chiefFrom "a" ends})
+                [ [opinionOn briefed, opinionClosed 4 (Just "UNSURE r1:2\nwhy")]
+                    <> [opinionOn briefed, opinionEnded 6 "READY r1:2 A"]
+                , [opinionOn briefed, opinionClosed 4 (Just "READY r1:2 A")]
+                , [opinionOn briefed, opinionClosed 4 Nothing]
+                    <> [opinionOn briefed, opinionEnded 6 "READY r1:2 A"]
+                , [opinionOn briefed, opinionClosed 4 Nothing]
+                ]
+                `shouldBe` [Left (NotAgreed "UNSURE r1:2"), Right 5, Right 7, Left NoOpinion]
+
+        it "counts by the hand-back that replaced its closing message" $
+            map
+                ( \(closing, handback) ->
+                    (.proof.opinion)
+                        <$> judged
+                            proven
+                                { chief =
+                                    chiefFrom
+                                        "a"
+                                        [opinionOn briefed, opinionClosed 4 (Just closing), opinionEnded 4 handback]
+                                }
+                )
+                [("I will hand back.", "READY r1:2 A"), ("READY r1:2 A", "UNSURE r1:2")]
+                `shouldBe` [Right 6, Left (NotAgreed "UNSURE r1:2")]
+
+        it
+            "is its closing message again once chief voids the hand-back that replaced it"
+            $ judged
+                proven
+                    { chief =
+                        chiefFrom
+                            "a"
+                            [ opinionOn briefed
+                            , opinionClosed 4 (Just "UNSURE r1:2")
+                            , opinionEnded 4 "READY r1:2 A"
+                            , Voided 6 "a slip"
+                            ]
+                    }
+                `shouldBe` Left (NotAgreed "UNSURE r1:2")
+
         it "proves nothing once chief voids it" $
             judged
                 proven
@@ -186,6 +239,21 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
 
         it "is not found in a brief chief wrote, only in the user's lines" $
             prove proven qid pick (Quote (titled "Which?")) `shouldBe` Left QuoteNotFound
+
+        it "is refused once the user replaced the instruction it quotes" $
+            judged
+                proven
+                    { chief =
+                        chiefFrom
+                            "a"
+                            [ opinionOn briefed
+                            , opinionEnded 4 "READY r1:2 A"
+                            , Instructed
+                                (Instruction RuleInstruction (verbatim "Use spaces in code.") Nothing)
+                                (Just 2)
+                            ]
+                    }
+                `shouldBe` Left QuoteNotFound
 
 judged :: Evidence () -> Either Refusal Proven
 judged evidence = prove evidence qid pick cut
@@ -238,6 +306,10 @@ briefing role brief = case leadSpawn role of
 opinionEnded :: Natural -> Text -> Event
 opinionEnded n message =
     SpanEnded (SpanId n) (WithHandback (Told ReadyWord) message) unreported Nothing
+
+-- | The opinion asked at this seq stops with no hand-back, leaving this closing message, if any.
+opinionClosed :: Natural -> Maybe Text -> Event
+opinionClosed n closing = SpanEnded (SpanId n) (NoHandback closing) unreported Nothing
 
 briefed :: Text
 briefed = "Question r1:2, as asked:\nWhich?\nRead docs/a.md"
