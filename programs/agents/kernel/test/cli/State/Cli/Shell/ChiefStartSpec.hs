@@ -691,10 +691,12 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 run <- deadAtOther world
                 removeWorktree world "/other"
+                -- Not where the clone is.
+                modifyIORef' world (\w -> w {originTips = [(Branch "main", headOf 3)]})
 
                 (_, (tops, on, _)) <- revived world run
 
-                (tops, [() | Just (Detached _) <- [on]]) `shouldBe` (["/other"], [()])
+                (tops, on) `shouldBe` (["/other"], Just (Detached (headOf 3)))
 
             it "leaves the first session its own run, and the one that took it over none" $ \world -> do
                 brief <- briefed world

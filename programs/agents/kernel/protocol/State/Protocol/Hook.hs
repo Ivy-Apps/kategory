@@ -59,6 +59,7 @@ module State.Protocol.Hook (
     sessionOf,
     initSession,
     Claim (..),
+    claims,
     latestClaim,
     awaitsTakeOver,
     parseHookEvent,
@@ -483,15 +484,16 @@ data Claim = Claim
 
 -- | The run's latest bind: the session that leads the run now, if any did bind.
 latestClaim :: (Foldable t) => t Envelope -> Maybe Claim
-latestClaim logged =
-    listToMaybe
-        ( reverse
-            [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
-            | envelope <- Foldable.toList logged
-            , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
-            , Just session <- [envelope.session]
-            ]
-        )
+latestClaim = listToMaybe . reverse . claims
+
+-- | The run's binds, oldest first.
+claims :: (Foldable t) => t Envelope -> [Claim]
+claims logged =
+    [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
+    | envelope <- Foldable.toList logged
+    , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
+    , Just session <- [envelope.session]
+    ]
 
 {- | Whether the caller must take the run over before it drives it: the
 session that bound the run last handed it over since, so the run waits for

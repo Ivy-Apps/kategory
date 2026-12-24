@@ -727,6 +727,16 @@ placements = describe "worktreePlace" $ do
                 `shouldReturn` Right (Just (OnBranch (Branch "topic")))
             gitIn at ["config", "branch.topic.merge"] `shouldReturn` "refs/heads/topic\n"
 
+    it "places a detached worktree at the tip origin's branch has now, locked" $ \cloned -> do
+        let at = placeIn cloned "detached"
+
+        placed <- inRepo cloned.repo (worktreePlace chief at (AtOrigin (Branch "main")))
+
+        placed `shouldBe` Right ()
+        inRepo cloned.repo (worktreeRecord at)
+            `shouldReturn` Right (Just (Detached cloned.onBase))
+        lockOf at `shouldReturn` "chief"
+
     it "places origin's branch and base in a clone that fetches neither" $ \cloned -> do
         let topic = placeIn cloned "topic"
             new = placeIn cloned "new"

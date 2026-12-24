@@ -68,6 +68,7 @@ relay() {
   log=$(log_file "$tmux_name")
   command="$(printf '%q ' "$0" end "$run" "$CLAUDE_PID") >>$(printf '%q' "$log") 2>&1"
   command=$(tmux_literal "$command")
+  run_dir=$(tmux_word "$run_dir")
   tmux -L "$tmux_name" run-shell -b -c "$run_dir" "$command"
   echo "claude-relay: started \"$name\" (tmux -L $tmux_name attach); this session ends now"
 }

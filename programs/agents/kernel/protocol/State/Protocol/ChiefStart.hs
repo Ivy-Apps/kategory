@@ -97,6 +97,7 @@ import State.Run.Event (
     Start (..),
     Stop,
     Verbatim,
+    sessionText,
     verbatimText,
  )
 import State.Run.Fold (RunState (..), Standing (..), standingOf)
@@ -150,16 +151,15 @@ data Case
 startingJson :: Starting -> Value
 startingJson start =
     object
-        [ "session" .= sessionRaw start.session
+        [ "session" .= sessionText start.session
         , "title" .= nonBlankText (titleText start.title)
         , "worktree" .= absPathText start.worktree
         , "prompt" .= promptText start.prompt
-        , "dead" .= map sessionRaw start.dead
+        , "dead" .= map sessionText start.dead
         , "tmux_gone" .= tmuxGone
         , "case" .= caseJson
         ]
   where
-    sessionRaw (SessionId raw) = raw
     (tmuxGone, caseJson) = case start.kind of
         Launch repo branch ->
             ( []

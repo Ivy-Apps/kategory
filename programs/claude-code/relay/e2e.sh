@@ -23,13 +23,14 @@ fail() {
 
 # Given: a repository the user trusted once, and an engineer's run in a
 # worktree a Remote Control server made there, its notes dir named as the
-# engineer skill names it, started by a lead launched in the repository.
+# engineer skill names it, started by a lead launched in the repository. The
+# worktree's last ; ends a command of tmux's.
 git init -q repo
 git -C repo commit -q --allow-empty -m init
 git -C repo remote add origin https://github.com/some-org/some-app.git
-git -C repo worktree add -q --detach .claude/worktrees/bridge-cse_e
+git -C repo worktree add -q --detach '.claude/worktrees/bridge-cse_e;'
 main=$(cd repo && pwd -P)
-work=$main/.claude/worktrees/bridge-cse_e
+work="$main/.claude/worktrees/bridge-cse_e;"
 jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
 cd "$work"
 printed=$("$STATE" init --notes "$root/engineer-some-org-some-app-relay-title")

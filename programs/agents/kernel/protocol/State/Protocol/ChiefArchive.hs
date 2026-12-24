@@ -73,7 +73,7 @@ import Data.Text qualified as Text
 import State.Artifact (AbsPath, pathText)
 import State.Category.Flow (roleText)
 import State.FlowName (FlowName, LedFlow (..), flowText)
-import State.Protocol.Hook (Claim (..), latestClaim)
+import State.Protocol.Hook (Claim (..), claims, latestClaim)
 import State.Protocol.Lineage (
     AtWork (..),
     HeldPr (..),
@@ -181,6 +181,14 @@ leaderOf lineage = case latestClaim lineage.logged of
     Just bound -> Just bound.session
     Nothing -> (NonEmpty.head lineage.logged).session
 
+-- | Every session that led the run: the one that started it and each that bound it.
+leadersOf :: Lineage -> Set SessionId
+leadersOf lineage =
+    Set.fromList
+        ( toList (NonEmpty.head lineage.logged).session
+            <> map (.session) (claims lineage.logged)
+        )
+
 -- | All the session leads, as its runs' logs tell it, and what chief launched.
 data Scope = Scope
     { target :: Target
@@ -275,8 +283,9 @@ data Check
       IfLinked
     deriving stock (Bounded, Enum, Eq, Ord, Show)
 
-{- | Where each run works, where chief launched the session, and where the
-session was launched, each path once.
+{- | Where each run works, where chief launched a session that led one, and where
+the session to end was launched, each path once. A revived or relayed run is led
+by a later session than chief launched, in a worktree still locked for the first.
 -}
 placesToCheck :: Scope -> [Place]
 placesToCheck scope = map (uncurry Place) (Map.toList (Map.fromListWith min candidates))
@@ -285,7 +294,7 @@ placesToCheck scope = map (uncurry Place) (Map.toList (Map.fromListWith min cand
         [(workplace lineage, IfThere) | lineage <- runsOf scope]
             <> [ (launch.worktree, IfThere)
                | launch <- scope.launched
-               , launch.session == sessionOf scope
+               , launch.session `Set.member` leaders
                ]
             <> [ (dir, IfLinked)
                | lineage <- runsOf scope
@@ -294,6 +303,7 @@ placesToCheck scope = map (uncurry Place) (Map.toList (Map.fromListWith min cand
                , SessionStarted begun <- [line.event]
                , Just dir <- [begun.launchDir]
                ]
+    leaders = foldMap leadersOf (runsOf scope)
 
 workplace :: Lineage -> AbsPath
 workplace lineage = fst (placeOf lineage.state.start (keptLines lineage))

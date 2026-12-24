@@ -204,7 +204,8 @@ after=$(everything_made)
 
 # Given: the pull request's branch in a worktree chief did not make, its name a
 # command to tmux. A shell builtin, as tmux kills a slower one before it writes.
-pr_worktree="$main/.claude/worktrees/quotes#(echo >tmux-ran-it)"
+# Its last ; ends a command of tmux's too.
+pr_worktree="$main/.claude/worktrees/quotes#(echo >tmux-ran-it);"
 git -C "$main" worktree add -q -b "$pr_branch" "$pr_worktree"
 git -C "$pr_worktree" push -q origin "$pr_branch"
 

@@ -501,6 +501,34 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             (out, locks)
                 `shouldBe` (["archived " <> agent <> ": session s9 was already gone"], Map.empty)
 
+        it
+            "unlocks where chief launched the run's first session, once a later one led it"
+            $ \world -> do
+                agent <- relayedAgent world
+
+                out <- succeeded =<< state world (endedAs "s7" "gone" agent)
+
+                locks <- locksOf world
+                (out, locks)
+                    `shouldBe` (["archived " <> agent <> ": session s7 was already gone"], Map.empty)
+
+        it "names where chief launched the run's first session, when it stays locked" $ \world -> do
+            agent <- relayedAgent world
+            putFile world "/agent/new.txt" "x"
+            before' <- locksOf world
+
+            out <- succeeded =<< state world (endedAs "s7" "gone" agent)
+
+            locks <- locksOf world
+            (out, locks)
+                `shouldBe` (
+                               [ "archived "
+                                    <> agent
+                                    <> ": session s7 was already gone; worktree /agent stays locked: it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
+                               ]
+                           , before'
+                           )
+
 -- | The line that keeps the agent's worktree locked for this run of this session.
 keptFor :: Text -> Text -> Text -> Text
 keptFor agent user session =
@@ -524,7 +552,11 @@ ended = endedBy "gone"
 
 -- | Session s9 ended so.
 endedBy :: Text -> Text -> [Text]
-endedBy how agent = archive agent <> ["--ended", how, "--session", "s9"]
+endedBy = endedAs "s9"
+
+-- | This session ended so.
+endedAs :: Text -> Text -> Text -> [Text]
+endedAs session how agent = archive agent <> ["--ended", how, "--session", session]
 
 byHand :: Text
 byHand = "ask the user to end the session by hand"
@@ -588,11 +620,35 @@ session s9, which chief launched there and which leads it; its id.
 agentOf :: IORef World -> [Text] -> IO Text
 agentOf world argv = do
     addWorktree world agentWorktree
-    locked world (Just "chief")
-    void (succeeded =<< state world (launch "s9"))
+    launchedLocked world
     asAgent world $ do
         agent <- startedIn world (["--notes", Text.pack agentNotes] <> argv)
         agent <$ takenOverBy world "s9" Null agent
+
+-- | Session s9 launched by chief in 'agentWorktree', which chief locked for it.
+launchedLocked :: IORef World -> IO ()
+launchedLocked world = do
+    locked world (Just "chief")
+    void (succeeded =<< state world (launch "s9"))
+
+{- | A finished engineer's run placed in a worktree of its own: session s9, which
+chief launched in 'agentWorktree', began it, and session s7 took it over; its id.
+-}
+relayedAgent :: IORef World -> IO Text
+relayedAgent world = do
+    addWorktree world agentWorktree
+    launchedLocked world
+    addWorktree world "/run"
+    agent <-
+        asAgent world (atWorktree world "/run" *> boundHere world "s9" "/run-notes")
+    agent
+        <$ inSession
+            world
+            "s7"
+            ( atWorktree world "/run"
+                *> takenOverBy world "s7" Null agent
+                *> records world finishing
+            )
 
 -- | An architect's run at the spawn of the engineer it wrote a prompt for.
 atPromptSpawn :: IORef World -> IO ()

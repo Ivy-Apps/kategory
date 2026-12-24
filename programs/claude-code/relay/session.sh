@@ -104,7 +104,13 @@ start_session() {
 # not, and our tmux names are made of ids, with no # in them. Not covered: tmux
 # keeps a # before a [ as it is, so doubled there it stays two.
 tmux_literal() {
-  printf '%s\n' "${1//\#/\#\#}"
+  tmux_word "${1//\#/\#\#}"
+}
+
+# tmux_word <text>: <text> for any argument of a tmux command, which tmux ends
+# at an argument whose last character is a ;. It drops the \ this puts before it.
+tmux_word() {
+  printf '%s\n' "${1/%;/\\;}"
 }
 
 # tmux_runs <tmux name>: whether the session start_session gave that name is open.
