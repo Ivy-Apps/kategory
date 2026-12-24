@@ -5064,8 +5064,8 @@ stillChief stamp run =
         (Caller.chiefRun stamp.session [Caller.replayed run.state run.logged])
 
 {- | @state chief archive@: whether chief may end the session that leads the
-run, as the one JSON object the wrapper reads; or, the session ended, its end
-logged and the worktrees chief locked for it unlocked. After the end a run
+run, as the one JSON object the wrapper reads; or, the session ended, the
+worktrees chief locked for it unlocked and its end logged. After the end a run
 another session took over still refuses, but no open work does: a worktree that
 is not safe keeps its lock, and the line says so.
 -}
@@ -5083,8 +5083,10 @@ chiefArchive run ended = runErrorNoCallStack $ do
                     ((<> "\n") . ChiefArchive.passJson)
                     (ChiefArchive.gate scope prs work)
                 )
-        Just gone ->
-            (<> "\n") . ChiefArchive.outputLine scope gone.how <$> afterEnd scope work
+        Just gone -> do
+            kept <- unlockedOf scope work
+            endObserved scope
+            pure (ChiefArchive.outputLine scope gone.how kept <> "\n")
   where
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
     refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
@@ -5140,9 +5142,10 @@ chiefArchiveDead = runErrorNoCallStack $ do
         | or revivable = "fix: to bring one back: chief start revive <run>\n"
         | otherwise = ""
 
-{- | One dead run closed, as 'Outcome' says, and its line. Its stop is logged
-last, so the next sweep finishes one cut short. It is read again before each
-write, as its user may have resumed it since it was judged.
+{- | One dead run closed, as 'Outcome' says, and its line. Its worktrees are
+unlocked first and its stop is logged last, so the next sweep finishes one cut
+short: a run over whose session's end is logged is dead no more. It is read
+again before each write, as its user may have resumed it since it was judged.
 -}
 closeDead ::
     (Shell es) =>
@@ -5151,15 +5154,18 @@ closeDead ::
     Eff es (Either Failure (DeadRuns.Outcome, Text))
 closeDead launched aim = runErrorNoCallStack $ do
     (scope, prs, work) <- toEnd launched aim
-    found <- orStop =<< lineageOf run
+    found <- readAgain
     let said kept done = (done, DeadRuns.outcomeLine found prs kept done)
     if DeadRuns.asJudged aim found.logged
         then do
-            kept <- afterEnd scope work
+            kept <- unlockedOf scope work
+            unlocked <- readAgain
+            Monad.when (DeadRuns.asJudged aim unlocked.logged) (endObserved scope)
             said kept <$> (orStop =<< onLog closed run)
         else pure (said [] DeadRuns.WentOn)
   where
     run = aim.named.state.run
+    readAgain = orStop =<< lineageOf run
     closed stamp loaded
         | DeadRuns.asJudged aim loaded.logged =
             either
@@ -5232,30 +5238,34 @@ toEnd launched aim = do
         , Just pr <- [prAddress url]
         ]
 
-{- | The session's end logged, unless it is, and its worktrees unlocked: but for
-these, each with why it stays locked or the work it holds.
+-- | The session's end logged, unless it is.
+endObserved :: (Shell es) => ChiefArchive.Scope -> Eff es ()
+endObserved scope = Monad.unless (ChiefArchive.endLogged scope) $ do
+    at <- Clock.now
+    -- The time makes a session resumed and ended again a second end.
+    observedInSession
+        (encodeUtf8 (Text.unwords ["chief archive", sessionText session, tshow at]))
+        (Just session)
+        (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
+        >>= Console.err
+  where
+    session = ChiefArchive.sessionOf scope
+
+{- | The session's worktrees unlocked, but for these, each with why it stays
+locked or the work it holds.
 -}
-afterEnd ::
+unlockedOf ::
     (Shell es) =>
     ChiefArchive.Scope ->
     Map AbsPath ChiefArchive.LocalWork ->
     Eff es [(AbsPath, ChiefArchive.Kept)]
-afterEnd scope work = do
-    Monad.unless (ChiefArchive.endLogged scope) $ do
-        at <- Clock.now
-        -- The time makes a session resumed and ended again a second end.
-        observedInSession
-            (encodeUtf8 (Text.unwords ["chief archive", sessionText session, tshow at]))
-            (Just session)
-            (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
-            >>= Console.err
+unlockedOf scope work = do
     uses <- Map.fromList <$> traverse (\path -> (path,) <$> useOf path) standing
     theirs <- Map.fromList <$> traverse runsOf (ChiefArchive.sharers scope)
     let decided = ChiefArchive.unlocks scope work uses theirs
     failed <- catMaybes <$> traverse unlocked decided.unlock
     pure (decided.kept <> failed)
   where
-    session = ChiefArchive.sessionOf scope
     runsOf sharer =
         (sharer.session,) <$> (traverse memberOf =<< Log.ofSession sharer.session)
     standing = [path | (path, found) <- Map.toList work, found /= ChiefArchive.LeftOut]

@@ -607,6 +607,16 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                         && fix == "fix: run chief archive --dead again: it closes those left"
                 _ -> False
 
+        it "finishes a sweep killed before it unlocked a finished run's worktree" $ \world -> do
+            agent <- finishedAgent world
+            quietFor 25 world
+            _ <- ranProgram world (killedAtLockOf agentWorktree (Shell.main sweep))
+
+            done <- succeeded =<< state world sweep
+
+            done `shouldBe` ["closed " <> agent <> ": it was over"]
+            locksOf world >>= (`shouldBe` Map.empty)
+
         it "says what it closed before it goes on, so a sweep cut short has said it" $ \world -> do
             agent <- agentOf world []
             _ <- otherAgent world
@@ -639,7 +649,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             swept `shouldBe` ["left " <> agent <> ": it went on since this sweep began"]
             written `shouldSatisfy` \case
-                [Observed (SessionEnded EndedOtherwise Nothing), SessionStarted _] -> True
+                [SessionStarted _] -> True
                 _ -> False
 
         it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
