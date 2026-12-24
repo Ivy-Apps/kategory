@@ -7,6 +7,9 @@ the session of an agent you did not start is gone: show the user, then `chief se
 agents gone and quiet for a day: chief archive --dead
 an agent stopped before it was done: show the user, then `chief seen <handle>`
 an agent's last turn failed: solve it and tell the agent, or show the user
+an agent rests at its plan's confirm and asked nothing: tell it to ask the user with `state ask`
+an agent went quiet: find the cause, then send one message on how to go on
+an agent is quiet for 6 hours: find the cause and tell the agent, or stop and archive it as the item says
 an agent is done: archive it
 a check of a PR failed: tell the agent, or if its session is gone revive it or start a round
 a PR has a conflict: tell the agent, or if its session is gone revive it or start a round

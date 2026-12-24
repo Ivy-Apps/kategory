@@ -102,7 +102,7 @@ import State.Run.Event (
     Asking (..),
     Decider (..),
     Envelope (..),
-    Event (Asked, Chief, Observed, SessionStarted, Took),
+    Event (Asked, Chief, Observed, Overridden, SessionStarted, Took),
     Said (Awaits),
     Session (..),
     SessionId,
@@ -465,6 +465,7 @@ unaskedConfirm lineage =
     newestFirst = map (.event) (reverse (keptLines lineage))
     moved = \case
         Took _ _ -> True
+        Overridden _ _ -> True
         _ -> False
 
 usersRoots :: [Member] -> [Lineage]

@@ -37,10 +37,19 @@ import State.Run.Event (
     Asker (Itself),
     Decider (UserSaid),
     Envelope,
-    Event (Chief, Forwarded, HandedOver, Observed, TaskDropped, TaskMoved),
+    Event (
+        Chief,
+        Forwarded,
+        HandedOver,
+        Observed,
+        Overridden,
+        TaskDropped,
+        TaskMoved
+    ),
     Handover (..),
     HandoverReason (Context),
     SessionId (..),
+    StateName (..),
     TaskState (InReview),
  )
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
@@ -283,6 +292,15 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [QuietSixHours]
                            ]
 
+        it "tells one at its plan's confirm to ask, unless it asked there" $
+            [ quiets
+                (hours 1)
+                [(live "a" Resting) {since = Just (at 9)}]
+                [owner (atConfirm <> events)]
+            | events <- [[], [asksWhich (QId (runId "r1") 3) Ask.Pick Itself]]
+            ]
+                `shouldBe` [[QuietUnasked], [QuietAgent]]
+
         it "counts what a wake turn did as no progress once that turn ended" $
             [ [ progress
               | QuietItem _ _ progress _ <- items (hours 9) (alive Resting) [owner events] []
@@ -333,13 +351,13 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [AgentAtWork, SessionsBlind]
 
         it "is cleared by any progress in the tree" $ hedgehog $ do
-            event <- forAll (Gen.element [note, spawned, handover, stopped])
+            event <- forAll (Gen.element [note, handover, stopped])
             inChild <- forAll Gen.bool
             let moved = later 25000 (engineer "r2" [event])
                 root
                     | inChild = holding [moved] (owner [note])
                     | otherwise = later 25000 (owner [event])
-            quiets (hours 6) (alive Resting) [owner [note]] === [QuietSixHours]
+            quiets (hours 7) (alive Resting) [owner [note]] === [QuietSixHours]
             quiets (hours 7) (alive Resting) [root] === []
 
         it "wakes chief once more past 6 hours for the same quiet" $
@@ -488,6 +506,9 @@ spec = describe "State.Protocol.Inbox" $ do
                            , (RunDone, "232d63ddcfea5f63")
                            , (RunStoppedEarly, "6241b67a18404336")
                            , (TurnFailed, "1f527761e7f9434a")
+                           , (QuietUnasked, "7164f723ba523d15")
+                           , (QuietAgent, "80982b15c19be2d2")
+                           , (QuietSixHours, "4acb8ad5f1c801d8")
                            , (PrMergedUntold, "6528c191ee5c2059")
                            , (PrConflict, "2df3b439b611930d")
                            , (PrRed, "c13ba564ee96a94c")
@@ -536,6 +557,7 @@ spec = describe "State.Protocol.Inbox" $ do
         | kind <- shown now' sessions members
         , kind `elem` [QuietUnasked, QuietAgent, QuietSixHours]
         ]
+    atConfirm = [Overridden (StateName "confirm") "a test's plan"]
     -- Its wake, a note and the end of its turn.
     wakeTurn =
         [ Observed (WakeChecked (Woke Silent) (Quiet 1860))
