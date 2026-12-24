@@ -183,7 +183,6 @@ import State.Protocol.ChiefStart (
     Revive (Revive),
     Round (Round),
     leadOf,
-    parseRoundPr,
     roleName,
  )
 import State.Protocol.CloseIssue (
@@ -1931,7 +1930,7 @@ commandInfo steps scope argv =
                         ( Chief . StartRound
                             <$> ( Round
                                     <$> ask
-                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parseRoundPr pr)
+                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
                                     <*> fuelAt fuel
                                 )
                         )

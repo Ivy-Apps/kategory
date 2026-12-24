@@ -16,15 +16,25 @@ module State.Protocol.Pull.Reads (
     -- * Who may be at work
     holdInLogs,
     leadsOf,
+    UnreadRoot,
+    unreadRoot,
+    unloggedOn,
 ) where
 
+import Control.Monad ((<=<))
+import Data.Aeson (decodeStrictText, withObject, (.:))
+import Data.Aeson.Types (parseMaybe)
+import Data.Char (isDigit)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import State.FlowName (LedFlow (TenX))
+import State.Protocol.ChiefStart (Launched (..), launchedTo, maybeLive)
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
@@ -43,16 +53,19 @@ import State.Protocol.Pull.Query (
  )
 import State.Protocol.Snapshot (Found (..), PullRead (..))
 import State.Protocol.Waiting (Lead, leadOf)
-import State.Run.Event (Start (..))
+import State.Run.Event (SessionId (..), Start (..))
 import State.Run.Fold (RunState (..))
 import State.Step.Artifact (
+    Branch,
     PrAddress (..),
     Repo,
     RunFlow (Leads),
     Sha,
     Url,
     prAddress,
+    prUrl,
     repoKey,
+    urlText,
  )
 
 {- | What no later read can change, so a process asks for it once: the PRs seen
@@ -171,6 +184,40 @@ leadsOf members url =
     | (root, _) <- holdersOf members url
     , root.state.start.flow /= Leads TenX
     ]
+
+-- | A root run whose log does not read, by its rows as they are stored.
+data UnreadRoot = UnreadRoot
+    { leads :: [SessionId]
+    , rows :: [Text]
+    }
+
+{- | The run of these rows ('Effects.Log.rows'). A session that only wrote to it
+does not lead it: chief relays answers into the runs of others.
+-}
+unreadRoot :: [Text] -> UnreadRoot
+unreadRoot rows = UnreadRoot {leads = mapMaybe (ledBy <=< decodeStrictText) rows, rows}
+  where
+    ledBy = parseMaybe . withObject "row" $ \row ->
+        row .: "type" >>= \case
+            ("session_started" :: Text) -> SessionId <$> row .: "session_id"
+            _ -> fail "it binds no session"
+
+{- | The sessions that may be at work on this PR of this branch though no run
+that reads says so: each launched there that shows no run of its own yet, and
+each that led a root run that does not read and names the PR.
+-}
+unloggedOn :: [Launched] -> [UnreadRoot] -> Branch -> PrAddress -> [SessionId]
+unloggedOn launched unread branch pr =
+    maybeLive (filter (launchedTo pr.repo branch . (.launch)) launched)
+        <> concat [root.leads | root <- unread, any names root.rows]
+  where
+    -- Its number whole: pull/22 is not in pull/224.
+    names row =
+        or
+            [ not (any (isDigit . fst) (Text.uncons (Text.drop (Text.length url) found)))
+            | (_, found) <- Text.breakOnAll url (Text.toCaseFold row)
+            ]
+    url = Text.toCaseFold (urlText (prUrl pr))
 
 -- | Each root run that holds this PR, not only the one 'heldAcross' picks, and how it does.
 holdersOf :: [Member] -> Url -> [(Lineage, HeldPr)]

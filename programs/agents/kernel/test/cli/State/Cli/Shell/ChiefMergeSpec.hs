@@ -157,6 +157,13 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 Text.unlines ran.err
                     `shouldSatisfy` Text.isInfixOf "no run holds it handed over"
 
+        it "of an approved PR while an agent launched on its branch shows no run yet" $ \world -> do
+            approvedAsIs world
+            launchedOnto world "o/r" "fix/a"
+            modifyIORef' world $ \w ->
+                w {sessions = (SessionId "s9", AtWork "busy") : w.sessions}
+            mergeOutcome world [] >>= (`shouldBe` (2, False))
+
         it "for a session that is not chief" $ \world -> do
             approvedAsIs world
             exported world "STATE_SESSION" "s2"

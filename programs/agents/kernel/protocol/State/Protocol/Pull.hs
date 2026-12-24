@@ -34,7 +34,7 @@ module State.Protocol.Pull (
     PullState (..),
     Approval (..),
     Gated (..),
-    Approvable,
+    Approvable (branch),
     gates,
     OwnerAtWork (..),
     Hold (..),
@@ -88,7 +88,9 @@ data Stage
     deriving stock (Eq, Show)
 
 data OpenFacts = OpenFacts
-    { mergeability :: Mergeability
+    { branch :: Branch
+    -- ^ Its head branch.
+    , mergeability :: Mergeability
     , checks :: [Reported]
     , opinions :: [Opinion]
     -- ^ The newest of each account with write access.
@@ -252,7 +254,8 @@ is out of reach until 'settle' is told.
 data Gated = Settled PullState | NeedsOwner Approvable
     deriving stock (Eq, Show)
 
-data Approvable = Approvable {approval :: Approval, words :: [Said]}
+-- | An approved PR, with its head branch, which tells who may be at work on it.
+data Approvable = Approvable {branch :: Branch, approval :: Approval, words :: [Said]}
     deriving stock (Eq, Show)
 
 -- | Each gate in order: the first that does not hold is the state.
@@ -293,7 +296,11 @@ approvalGates repo approver open = case countedApproval approver open of
         | mainRed repo -> Settled MainRed
         | otherwise ->
             NeedsOwner
-                (Approvable approval (filter (since approval.at) (wordsOf approver open)))
+                ( Approvable
+                    open.branch
+                    approval
+                    (filter (since approval.at) (wordsOf approver open))
+                )
   where
     since at words' = lastTouched words' >= at
 

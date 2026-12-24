@@ -62,7 +62,8 @@ pull = PullFacts headSha
 approvable :: OpenFacts
 approvable =
     OpenFacts
-        { mergeability = Mergeable
+        { branch = Branch "fix/a"
+        , mergeability = Mergeable
         , checks = [check "ci-ok" Passed]
         , opinions = [approval]
         , said = []

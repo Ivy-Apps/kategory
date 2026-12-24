@@ -80,6 +80,77 @@ spec = describe "an approved PR" $ before newWorld $ do
 
         standing world >>= (`shouldBe` ("held", "a run cannot be read"))
 
+    describe "with an agent launched on its branch that shows no run yet" $ do
+        for_
+            [ (AtWork "busy", ("held", "someone is at work"))
+            , (CannotTell "no answer", ("held", "a session cannot be read"))
+            , (Idle, ("approved", "bbbbbbb"))
+            , (Dead, ("approved", "bbbbbbb"))
+            ]
+            $ \(is, stands) ->
+                it ("is " <> Text.unpack (fst stands) <> " while its session is " <> show is) $ \world -> do
+                    _ <- handedOver world
+                    launchedOnto world "o/r" "fix/a"
+                    sessionsAre world [("s2", Idle), ("s9", is)]
+
+                    standing world >>= (`shouldBe` stands)
+
+        it "is held no more once that agent's run shows, whatever its session does" $ \world -> do
+            _ <- handedOver world
+            launchedOnto world "o/r" "fix/a"
+            sessionsAre world [("s2", Idle), ("s9", AtWork "busy")]
+            standing world >>= (`shouldBe` ("held", "someone is at work"))
+
+            addWorktree world "/third"
+            atWorktree world "/third"
+            exported world "STATE_SESSION" "s9"
+            _ <- startedIn world ["--notes", "/third-notes"]
+            exported world "STATE_SESSION" "s1"
+            atWorktree world "/work"
+
+            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+
+    for_ [("branch", "o/r", "fix/b"), ("repository", "o/other", "fix/a")] $ \(what, repo, branch) ->
+        it ("is not held by an agent launched on another " <> what) $ \world -> do
+            _ <- handedOver world
+            launchedOnto world repo branch
+            sessionsAre world [("s2", Idle), ("s9", AtWork "busy")]
+
+            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+
+    describe "that a run which does not read names" $ do
+        for_
+            [ (AtWork "busy", ("held", "someone is at work"))
+            , (CannotTell "no answer", ("held", "a session cannot be read"))
+            , (Idle, ("approved", "bbbbbbb"))
+            , (Dead, ("approved", "bbbbbbb"))
+            ]
+            $ \(is, stands) ->
+                it ("is " <> Text.unpack (fst stands) <> " while its session is " <> show is) $ \world -> do
+                    _ <- handedOver world
+                    alsoUnread world prUrl
+                    sessionsAre world [("s2", Idle), ("s3", is)]
+
+                    standing world >>= (`shouldBe` stands)
+
+        it "is not held when the run names a PR whose number only starts with its own" $ \world -> do
+            _ <- handedOver world
+            alsoUnread world (prUrl <> "1")
+            sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
+
+            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+
+-- | One more run, of session @s3@, registers this PR, then logs what this kernel does not read.
+alsoUnread :: IORef World -> Text -> IO ()
+alsoUnread world url = do
+    addWorktree world "/third"
+    atWorktree world "/third"
+    takenOverBy world "s3" Null =<< startedIn world ["--notes", "/third-notes"]
+    _ <-
+        succeeded =<< state world ["artifact", url, "--kind", "pr", "--tier", "useful"]
+    editLogIn world "/third-notes" appendUnread
+    atWorktree world "/work"
+
 -- | One more run, in a worktree of its own, hands the same PR over and finishes, once bound so.
 alsoHandedOver :: IORef World -> (Text -> IO ()) -> IO ()
 alsoHandedOver world bound = do

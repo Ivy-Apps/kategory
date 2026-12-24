@@ -68,7 +68,8 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 `shouldBe` Right
                     ( UpForMerge
                         OpenFacts
-                            { mergeability = Mergeable
+                            { branch = Branch "fix/a"
+                            , mergeability = Mergeable
                             , checks =
                                 [ ciRun Passed
                                 , Reported "deploy" CommitStatus (Just (at 60)) Unfinished
@@ -370,6 +371,7 @@ with changed = object (fields <> changed)
         [ "state" .= t "OPEN"
         , "isDraft" .= False
         , "baseRefName" .= t "main"
+        , "headRefName" .= t "fix/a"
         , "headRefOid" .= shaText headSha
         , "mergeable" .= t "MERGEABLE"
         , "mergedAt" .= Null

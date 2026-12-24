@@ -94,7 +94,7 @@ pullsDocument numbers =
             <> [ "  }"
                , "}"
                , "fragment Pull on PullRequest {"
-               , "  state isDraft baseRefName headRefOid mergeable mergedAt"
+               , "  state isDraft baseRefName headRefName headRefOid mergeable mergedAt"
                , "  statusCheckRollup { ...Rollup }"
                , "  latestOpinionatedReviews(first: 50, writersOnly: true) { pageInfo { hasNextPage } nodes { author { login } state submittedAt commit { oid } } }"
                , "  reviews(last: 30, states: [COMMENTED, APPROVED, CHANGES_REQUESTED, DISMISSED]) { totalCount nodes {"
@@ -194,6 +194,7 @@ pullFacts main pull = do
 
 openFacts :: Object -> Parser OpenFacts
 openFacts pull = do
+    branch <- Branch <$> pull .: "headRefName"
     mergeability <- pull .: "mergeable" >>= mergeabilityOf
     checks <- rollup pull
     opinions <-
@@ -205,7 +206,8 @@ openFacts pull = do
     suites <- concat <$> traverse suitesOf commits
     pure
         OpenFacts
-            { mergeability
+            { branch
+            , mergeability
             , checks
             , opinions
             , said = filter (not . null . (.texts)) reviews <> comments

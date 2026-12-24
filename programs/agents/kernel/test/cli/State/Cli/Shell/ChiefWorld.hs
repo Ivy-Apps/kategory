@@ -1,6 +1,7 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
 module State.Cli.Shell.ChiefWorld where
 
+import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -45,6 +46,15 @@ otherRun :: IORef World -> IO RunId
 otherRun world =
     maybe (fail "no other run") (pure . (.run)) . listToMaybe
         =<< loggedIn world otherNotes
+
+-- | Chief launched session @s9@ on this branch of this repository.
+launchedOnto :: IORef World -> Text -> Text -> IO ()
+launchedOnto world repo branch =
+    void
+        . (succeeded <=< state world)
+        . replacing "--repo" repo
+        . replacing "--branch" branch
+        $ launchOf "a round"
 
 approverFile :: FilePath
 approverFile = "/etc/approver"

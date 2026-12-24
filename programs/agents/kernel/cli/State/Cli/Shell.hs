@@ -330,7 +330,6 @@ import State.Protocol.ChiefStart (
     NewAgent (..),
     Revive (..),
     Round (..),
-    RoundPr (address, url),
  )
 import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.CloseIssue qualified as CloseIssue
@@ -415,6 +414,7 @@ import State.Protocol.Lineage (
     prKey,
  )
 import State.Protocol.Pull (
+    Approvable (branch),
     Approver,
     Gated (..),
     Hold (..),
@@ -4465,7 +4465,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             ChiefMerge.NotLanded ->
                 throwError (mergeFailed url ("it is not merged. gh said: " <> gh))
     readPull runs held =
-        readPulls runs.members nothingKept [held]
+        readPulls runs nothingKept [held]
             >>= orStop
                 . Bifunctor.first
                     (mergeFailed url . ("GitHub did not tell where it stands: " <>))
@@ -4476,6 +4476,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             >>= orStop
                 . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
 
+-- | The value, or the failure ends the steps it is in.
 orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
 orStop = either throwError pure
 
@@ -4678,16 +4679,22 @@ chiefWatch seen =
 watchError :: Text -> Text
 watchError why = why <> "watch: error\n"
 
--- | Every root run of the store, as read at this position, and when chief's own started.
+{- | Every root run of the store, as read at this position, when chief's own
+started, and each agent a fleet run launched.
+-}
 data Runs = Runs
     { position :: Maybe Log.Position
     , chiefStarted :: UTCTime
+    , launched :: [ChiefStart.Launched]
     , members :: [Member]
+    , unreadRoots :: [Reads.UnreadRoot]
     }
 
 {- | The runs, read again only when the store moved on since these: a store
 that stands still has the same chief too. The position is read first, so an
-event logged while they are read is seen by the next read.
+event logged while they are read is seen by the next read. The launches come
+before the members, so an agent whose run starts in between is in both, never
+in neither.
 -}
 foldedRuns ::
     (Environment :> es, Log :> es) => Maybe Runs -> Eff es (Either Failure Runs)
@@ -4698,16 +4705,28 @@ foldedRuns before = do
         _ ->
             chiefRunHere >>= either (pure . Left) wholeLog >>= \case
                 Left failure -> pure (Left failure)
-                Right chief ->
-                    Right . Runs position (NonEmpty.head chief).ts
-                        <$> (traverse memberOf =<< Log.roots)
+                Right chief -> do
+                    launched <- traverse withOwnRun =<< fleetLaunches
+                    members <- traverse memberOf =<< Log.roots
+                    unreadRoots <-
+                        traverse
+                            (fmap Reads.unreadRoot . Log.rows)
+                            [run | Unread run <- members]
+                    pure . Right $
+                        Runs
+                            { position
+                            , chiefStarted = (NonEmpty.head chief).ts
+                            , launched
+                            , members
+                            , unreadRoots
+                            }
 
 -- | The snapshot of these runs and GitHub now, or why GitHub did not tell.
 readSnapshot ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
     Runs -> Kept -> Eff es (Either Text (Printed, Kept))
 readSnapshot runs known =
-    fmap told <$> readPulls runs.members known (Waiting.readyPrs runs.members)
+    fmap told <$> readPulls runs known (Waiting.readyPrs runs.members)
   where
     told pulls =
         ( SnapshotText.printed
@@ -4727,11 +4746,11 @@ and why. A PR's sessions are asked for only when nothing else holds it.
 -}
 readPulls ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    [Member] ->
+    Runs ->
     Kept ->
     [(Lineage, HeldPr)] ->
     Eff es (Either Text (Reads.Replied PullRead))
-readPulls members known prs = do
+readPulls runs known prs = do
     named <- approverNamed
     replies <-
         runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked known prs))
@@ -4754,15 +4773,26 @@ readPulls members known prs = do
             Just (headSha, NeedsOwner approvable) ->
                 Found headSha . settle approvable
                     <$> maybe
-                        (ownerAtWork <$> leadsNow pr.url)
+                        (ownerAtWork <$> sessionsNow approvable.branch pr.url)
                         (pure . OnHold)
-                        (Reads.holdInLogs members pr.url)
+                        (Reads.holdInLogs runs.members pr.url)
 
     -- Nothing for a run no session took over.
-    leadsNow :: (Sessions :> es) => Artifact.Url -> Eff es [Maybe SessionState]
-    leadsNow = traverse (traverse (sessionState . (.session))) . Reads.leadsOf members
+    sessionsNow ::
+        (Sessions :> es) => Branch -> Artifact.Url -> Eff es [Maybe SessionState]
+    sessionsNow branch url =
+        traverse
+            (traverse sessionState)
+            ( map (fmap (.session)) (Reads.leadsOf runs.members url)
+                <> map
+                    Just
+                    ( foldMap
+                        (Reads.unloggedOn runs.launched runs.unreadRoots branch)
+                        (prAddress url)
+                    )
+            )
 
-{- | Whether one of the sessions that lead the runs holding a PR is at work: only
+{- | Whether one of the sessions that may work on a PR is at work: only
 one idle or proven dead is not. A run no session took over tells nothing.
 -}
 ownerAtWork :: [Maybe SessionState] -> OwnerAtWork
@@ -5234,11 +5264,11 @@ at a time, as two at once could place one branch.
 -}
 chiefStartsNew :: (Shell es) => NewAgent -> Eff es (Either Failure Text)
 chiefStartsNew agent = runErrorNoCallStack $ do
-    _ <- orRefuse =<< chiefRunHere
-    _ <- orRefuse =<< storedArtifact ask.brief
+    _ <- orStop =<< chiefRunHere
+    _ <- orStop =<< storedArtifact ask.brief
     base <- branchTyped "--base" agent.base
     branch <- branchTyped "--branch" agent.branch
-    (mainCheckout, repo) <- orRefuse =<< repositoryAt asking ask.dir
+    (mainCheckout, repo) <- orStop =<< repositoryAt asking ask.dir
     path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
     found <- inRepo (branchFound mainCheckout branch)
     there <- inRepo (atPath path)
@@ -5256,7 +5286,7 @@ chiefStartsNew agent = runErrorNoCallStack $ do
             allowed branch path (ChiefStart.leftoverAt base tip at)
     session <- newSession
     prompt <-
-        orRefuse
+        orStop
             ( Bifunctor.first
                 (promptTooLong asking)
                 (ChiefStart.newPrompt session repo base branch agent.lead ask.brief ask.goal)
@@ -5273,11 +5303,11 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         (Error Failure :> es') =>
         Branch -> AbsPath -> Either ChiefStart.NewRefusal a -> Eff es' a
     allowed branch path =
-        orRefuse . Bifunctor.first (newRefused asking ask.dir branch path)
+        orStop . Bifunctor.first (newRefused asking ask.dir branch path)
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
     branchTyped option raw =
-        orRefuse
+        orStop
             . maybe
                 ( Left
                     (startRefused asking (option <> " " <> raw) "git takes no such branch name")
@@ -5297,17 +5327,17 @@ a round can start on a PR it has.
 -}
 chiefStartsRound :: (Shell es) => Round -> Eff es (Either Failure Text)
 chiefStartsRound asked = runErrorNoCallStack $ do
-    _ <- orRefuse =<< chiefRunHere
-    _ <- orRefuse =<< storedArtifact ask.brief
-    (mainCheckout, repo) <- orRefuse =<< repositoryAt asking ask.dir
-    allowed (ChiefStart.ofRepository repo asked.pr.address)
+    _ <- orStop =<< chiefRunHere
+    _ <- orStop =<< storedArtifact ask.brief
+    (mainCheckout, repo) <- orStop =<< repositoryAt asking ask.dir
+    allowed (ChiefStart.ofRepository repo asked.pr)
     branches <-
-        allowed . ChiefStart.takesRound repo =<< orRefuse =<< prShown asked.pr
+        allowed . ChiefStart.takesRound repo =<< orStop =<< prShown asked.pr
     -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
     members <- traverse memberOf =<< Log.activeRoots
     let branch = branches.head
     allowed
-        (ChiefStart.notHeld asked.pr.address branch [root | Read root <- members])
+        (ChiefStart.notHeld asked.pr branch [root | Read root <- members])
     path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
     found <- inRepo (branchFound mainCheckout branch)
     there <- inRepo (atPath path)
@@ -5322,14 +5352,14 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     earlier <- launchedOn repo branch
     session <- newSession
     prompt <-
-        orRefuse
+        orStop
             ( Bifunctor.first
                 (promptTooLong asking)
                 ( ChiefStart.roundPrompt
                     session
                     repo
                     branches
-                    asked.pr.url
+                    (Artifact.prUrl asked.pr)
                     asked.fuel
                     ask.brief
                     ask.goal
@@ -5344,7 +5374,7 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
     allowed ::
         (Error Failure :> es') => Either ChiefStart.RoundRefusal a -> Eff es' a
-    allowed = orRefuse . Bifunctor.first (roundRefused asking asked.pr.url)
+    allowed = orStop . Bifunctor.first (roundRefused asking (Artifact.prUrl asked.pr))
     place placing path branch = case placing of
         ChiefStart.Reuses at -> at <$ onWorktree at (Git.worktreeLock byChief)
         ChiefStart.Places -> made
@@ -5365,9 +5395,9 @@ is logged: the new session's own @state init --resume@ takes the run over.
 -}
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
-    own <- orRefuse =<< chiefRunHere
-    logged <- orRefuse =<< wholeLog asked.run
-    (_, state) <- orRefuse (replayed asked.run logged)
+    own <- orStop =<< chiefRunHere
+    logged <- orStop =<< wholeLog asked.run
+    (_, state) <- orStop (replayed asked.run logged)
     revival <- allowed (ChiefStart.revivable own state logged)
     launched <- launchOfSession (NonEmpty.head logged).session
     let kept = fst (Fold.unvoided (toList logged))
@@ -5383,7 +5413,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                     (Relay.restarts (map (.event) kept))
                 )
                 (Relay.parseTitle . nonBlankText . (.title) =<< launched)
-    named' <- traverse (orRefuse <=< repositoryAt asking) asked.dir
+    named' <- traverse (orStop <=< repositoryAt asking) asked.dir
     isWorktree worktree >>= \case
         True -> FileSystem.inDirectory (absPathText worktree) $ do
             -- It stands, so no repository has to be known: a 10x's run directory has none.
@@ -5442,7 +5472,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 Just (Git.Detached sha) -> commitUnnamed asked.run dir path sha
                 Just (Git.OnBranch on) -> branchUnnamed dir path on
                 Nothing -> worktreeFailed path
-        orRefuse (Bifunctor.first refused placed)
+        orStop (Bifunctor.first refused placed)
 
 {- | Why git placed no worktree at this commit, once its record of the gone one
 there was dropped: the fixes name the commit again, as a retry reads no record.
@@ -5562,16 +5592,17 @@ reviveRefused asking run = \case
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
-    (Gh :> es) => RoundPr -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
+    (Gh :> es) =>
+    PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
 prShown pr =
-    try (Gh.graphql (ChiefStart.prQuery pr.address)) <&> \case
+    try (Gh.graphql (ChiefStart.prQuery pr)) <&> \case
         Left (Gh.GhOutage why) -> Left (outage (Text.strip why))
         Right reply -> Bifunctor.first (outage . Text.pack) (ChiefStart.parsePullRequest reply)
   where
     outage why =
         Failure
             Outage
-            ("--pr " <> urlText pr.url)
+            ("--pr " <> urlText (Artifact.prUrl pr))
             why
             (pure "run the same command again once GitHub and gh work")
 
@@ -5651,10 +5682,6 @@ launchText session title repo worktree prompt earlier branch =
 startText :: ChiefStart.Starting -> Text
 startText start = jsonText (ChiefStart.startingJson start) <> "\n"
 
--- | The value, or the failure ends the steps it is in.
-orRefuse :: (Error Failure :> es) => Either Failure a -> Eff es a
-orRefuse = either throwError pure
-
 -- | The main checkout of the repository a directory is in, and its GitHub repo.
 repositoryAt ::
     (Git :> es, RoFileSystem :> es) =>
@@ -5679,13 +5706,15 @@ repositoryAt asking dir =
 session started: a leftover may be an earlier chief's.
 -}
 launchedOn :: (Log :> es) => Repo -> Branch -> Eff es [ChiefStart.Launched]
-launchedOn repo branch = traverse withOwn . filter onBranch =<< fleetLaunches
-  where
-    onBranch launch = Artifact.sameRepo repo launch.repo && launch.branch == branch
-    withOwn launch = do
-        firsts <- traverse Log.firstEvent =<< Log.ofSession launch.session
-        pure
-            (ChiefStart.Launched launch (Caller.ownRun launch.session (catMaybes firsts)))
+launchedOn repo branch =
+    traverse withOwnRun . filter (ChiefStart.launchedTo repo branch)
+        =<< fleetLaunches
+
+withOwnRun :: (Log :> es) => AgentLaunch -> Eff es ChiefStart.Launched
+withOwnRun launch = do
+    firsts <- traverse Log.firstEvent =<< Log.ofSession launch.session
+    pure
+        (ChiefStart.Launched launch (Caller.ownRun launch.session (catMaybes firsts)))
 
 {- | What each fleet run logged as launched. A fleet run whose log does not
 read is passed over, as one old broken log would else block every start.
@@ -5792,7 +5821,7 @@ onWorktree ::
     (Error Failure :> es) =>
     AbsPath -> (FilePath -> Eff es (Either Text a)) -> Eff es a
 onWorktree path run =
-    orRefuse . Bifunctor.first (worktreeFailed path) =<< run (absPathText path)
+    orStop . Bifunctor.first (worktreeFailed path) =<< run (absPathText path)
 
 -- | That git failed at the worktree at this path, and why.
 worktreeFailed :: AbsPath -> Text -> Failure
@@ -5800,7 +5829,7 @@ worktreeFailed path = gitFailed ("worktree " <> pathText path)
 
 -- | What git gave, or the refusal that it failed at this.
 orGitFailed :: (Error Failure :> es) => Text -> Either Text a -> Eff es a
-orGitFailed what = orRefuse . Bifunctor.first (gitFailed what)
+orGitFailed what = orStop . Bifunctor.first (gitFailed what)
 
 -- | That git failed at this, and why.
 gitFailed :: Text -> Text -> Failure

@@ -243,7 +243,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (_, took) <-
                 timed world (inWorld world (slowRoots (Shell.main ["chief", "watch", seen])))
 
-            took `shouldBe` 136
+            -- 135 for the change to settle, and one read of the runs, which lists the roots twice.
+            took `shouldBe` 137
 
     describe "a read that fails" $ do
         it "is tried again after 1, 2, 4 and 5 minutes, and the fifth in a row ends it" $ \world -> do

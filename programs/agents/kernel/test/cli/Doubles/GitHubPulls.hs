@@ -152,6 +152,7 @@ pullJson pull =
                 [ stateIs "OPEN"
                 , mainBase
                 , "isDraft" .= False
+                , "headRefName" .= branchText open.branch
                 , "mergeable" .= case open.mergeability of
                     Mergeable -> "MERGEABLE" :: Text
                     Conflicted -> "CONFLICTING"
