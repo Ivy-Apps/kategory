@@ -85,8 +85,8 @@ data Checkouts = Checkouts
     { heads :: Map FilePath HeadAt
     -- ^ By top, of a worktree in 'OtherTops'; one not here is on what every worktree shares.
     , locks :: Map FilePath LockReason
-    , branches :: [Branch]
-    -- ^ The local branches besides the shared one.
+    , branches :: [(Branch, Sha)]
+    -- ^ The local branches besides the shared one, each with its tip.
     }
     deriving stock (Eq, Show)
 
@@ -102,9 +102,10 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
     -- A main worktree's git dir is its top's @.git@.
     Toplevel -> fmap takeDirectory <$> gitDirHere worktree
     HeadSha ->
-        headHere worktree <&> \case
-            Just (Detached sha) -> Just sha
-            _ -> worktree.head
+        headHere worktree >>= \case
+            Just (Detached sha) -> pure (Just sha)
+            Just (OnBranch branch) -> gets @Checkouts (lookup branch . (.branches))
+            Nothing -> pure worktree.head
     HeadBranch ->
         headHere worktree <&> \case
             Just (OnBranch branch) -> Just branch
@@ -162,7 +163,7 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
         known <- gets (\(OtherTops tops) -> top `elem` tops)
         -- Every file on the disk is a change, an ignored one too: a worktree
         -- is added with none. No worktree has a commit of its own, as
-        -- every one shares HEAD, so none holds one a removal would lose.
+        -- no call makes one, so none holds one a removal would lose.
         changed <- gets @Disk (any (under top) . Map.keys . (.files))
         let removed = do
                 modify (\(OtherTops tops) -> OtherTops (filter (/= top) tops))
@@ -227,7 +228,7 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                                 }
                         )
                     pure (Right ())
-            create branch = modify @Checkouts (\c -> c {branches = branch : c.branches})
+            create branch tip = modify @Checkouts (\c -> c {branches = (branch, tip) : c.branches})
             fetched branch@(Branch name) use = case tipOnOrigin worktree branch of
                 Just tip -> use tip
                 Nothing ->
@@ -235,11 +236,11 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                         (Left ("git fetch origin: fatal: couldn't find remote ref refs/heads/" <> name))
         case (here, start) of
             (Left why, _) -> pure (Left why)
-            (Right _, NewBranch cut) -> fetched cut.base $ \_ ->
+            (Right _, NewBranch cut) -> fetched cut.base $ \tip ->
                 branchIn worktree cut.branch >>= \case
                     Just _ -> refused "a branch of that name already exists"
                     -- As in git, the branch stays when the path is then refused.
-                    Nothing -> create cut.branch >> place (OnBranch cut.branch)
+                    Nothing -> create cut.branch tip >> place (OnBranch cut.branch)
             (Right _, AtOrigin branch) -> fetched branch (place . Detached)
             (Right _, Existing (Detached sha)) ->
                 has worktree sha >>= \case
@@ -249,7 +250,7 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                 branchIn worktree branch >>= \case
                     Just (InWorktree _) -> refused "the branch is already used by worktree"
                     Just _ -> place (OnBranch branch)
-                    Nothing -> fetched branch $ \_ -> create branch >> place (OnBranch branch)
+                    Nothing -> fetched branch $ \tip -> create branch tip >> place (OnBranch branch)
     WorktreeLock reason path -> do
         top <- absolute path
         OtherTops tops <- get
@@ -425,7 +426,7 @@ branchIn worktree branch =
          in case main' <> placed of
                 top : _ -> Just (InWorktree top)
                 []
-                    | branch `elem` checkouts.branches -> Just NotCheckedOut
+                    | branch `elem` map fst checkouts.branches -> Just NotCheckedOut
                     | otherwise -> Nothing
 
 onOriginNow :: Worktree -> Branch -> Bool

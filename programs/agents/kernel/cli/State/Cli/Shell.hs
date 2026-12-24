@@ -4549,7 +4549,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         placed <- Git.worktreePlace byChief (absPathText path) start
         let refused = case headThere of
                 Just (Git.Detached sha) -> commitUnnamed asked.run dir path sha
-                Just (Git.OnBranch _) -> worktreeFailed path
+                Just (Git.OnBranch on) -> branchUnnamed dir path on
                 Nothing -> worktreeFailed path
         orRefuse (Bifunctor.first refused placed)
 
@@ -4563,9 +4563,7 @@ commitUnnamed run dir path sha why =
             ( git (Text.unwords ["branch", kept, Artifact.shaText sha])
                 `commented` "first, or git's garbage collection may take it"
             )
-                :| [ git (Text.unwords ["worktree add", shellWord (pathText path), kept])
-                        `commented` "once what git says is fixed: then run the same command again"
-                   ]
+                :| [placedByHand dir path kept]
         }
   where
     dropped =
@@ -4573,6 +4571,27 @@ commitUnnamed run dir path sha why =
             <> Artifact.shaText sha
     kept = "kept-" <> runIdText run
     git = gitIn dir
+
+{- | Why git placed no worktree on this branch, once its record of the gone one
+there was dropped: the fix names the branch again, as a retry reads no record
+and may start on another.
+-}
+branchUnnamed :: AbsPath -> AbsPath -> Branch -> Text -> Failure
+branchUnnamed dir path branch why =
+    (worktreeFailed path (why <> dropped))
+        { fixes = placedByHand dir path (shellWord name) :| []
+        }
+  where
+    dropped =
+        "; git's record of the gone one is dropped, and it may have been all that named its branch "
+            <> name
+    name = Artifact.branchText branch
+
+-- | The fix that places the worktree on this branch, a shell word, so that a retry finds it standing.
+placedByHand :: AbsPath -> AbsPath -> Text -> Text
+placedByHand dir path branch =
+    gitIn dir (Text.unwords ["worktree add", shellWord (pathText path), branch])
+        `commented` "once what git says is fixed: then run the same command again"
 
 -- | This git command as run in the directory from anywhere.
 gitIn :: AbsPath -> Text -> Text
