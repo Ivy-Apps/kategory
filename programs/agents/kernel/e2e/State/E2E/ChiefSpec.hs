@@ -15,6 +15,8 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Doubles.GitHubPulls (GitHub (..), answer, noPulls, openAnswer)
 import Effects.Gh (RateLimit (..))
 import State.E2E.Harness
+import State.Protocol.LineageGen (live, running)
+import State.Protocol.LiveSessions (Activity (Resting))
 import State.Protocol.Pull (
     OpenFacts (..),
     Opinion (..),
@@ -36,10 +38,7 @@ spec :: Spec
 spec = stateSpec $ \bin hookBin ->
     describe "chief" $ do
         it "lists what is open: the agents that run and the PRs, by repository" $ \repo -> do
-            git repo ["config", "remote.origin.url", "https://github.com/o/r.git"]
-            run <- startedIn bin repo ["--notes", repo.notes, "--flow", "fleet"]
-            _ <- resumedBy "s1" bin hookBin repo run
-            engineer <- worktree repo "w1"
+            (_, engineer) <- fleetAndEngineer bin hookBin repo
             handedOverBy "s2" bin hookBin engineer
             head' <- committed engineer
             chief <- approvedOnGitHub repo head' head'
@@ -58,10 +57,7 @@ spec = stateSpec $ \bin hookBin ->
         it
             "merges a PR handed over and approved once chief judged what changed since the approval"
             $ \repo -> do
-                git repo ["config", "remote.origin.url", "https://github.com/o/r.git"]
-                run <- startedIn bin repo ["--notes", repo.notes, "--flow", "fleet"]
-                _ <- resumedBy "s1" bin hookBin repo run
-                engineer <- worktree repo "w1"
+                (run, engineer) <- fleetAndEngineer bin hookBin repo
                 approved <- committed engineer
                 head' <- committed engineer
                 handedOverBy "s2" bin hookBin engineer
@@ -89,6 +85,15 @@ spec = stateSpec $ \bin hookBin ->
                     notes
                     `shouldBe` [True]
                 watchedKinds bin chief >>= (`shouldBe` ["merged"])
+
+-- | On GitHub's @o/r@: chief's fleet run, led by session @s1@, and a worktree for an engineer.
+fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)
+fleetAndEngineer bin hookBin repo = do
+    originNamed repo "r"
+    run <- startedIn bin repo ["--notes", repo.notes, "--flow", "fleet"]
+    _ <- resumedBy "s1" bin hookBin repo run
+    engineer <- worktree repo "w1"
+    pure (run, engineer)
 
 -- | One more commit of one line: its sha.
 committed :: Repo -> IO Text
@@ -162,15 +167,11 @@ approvedOnGitHub repo approved head' = do
         , "*) echo \"unknown: $*\" >&2; exit 1;;"
         , "esac"
         ]
-    Aeson.encodeFile (repo.root </> "live.json") $
-        object
-            [ "root" .= t "/config"
-            , "sessions"
-                .= [ object ["sessionId" .= t session, "cwd" .= t "/w", "activity" .= idle]
-                   | session <- ["s1", "s2"]
-                   ]
-            ]
-    Aeson.encodeFile (repo.root </> "idle.json") (object ["activity" .= idle])
+    Aeson.encodeFile (repo.root </> "live.json") . liveJson $
+        running "/config" [live session Resting | session <- ["s1", "s2"]]
+    Aeson.encodeFile
+        (repo.root </> "idle.json")
+        (object ["activity" .= object ["kind" .= ("idle" :: Text)]])
     writeExecutable (repo.root </> "sessions") . unlines $
         [ "#!/bin/sh"
         , "cd '" <> repo.root <> "' || exit 1"
@@ -182,6 +183,3 @@ approvedOnGitHub repo approved head' = do
         . exporting "CHIEF_SESSIONS" (repo.root </> "sessions")
         . exporting "STATE_APPROVER_FILE" (repo.root </> "approver")
         $ repo
-  where
-    idle = object ["kind" .= t "idle"]
-    t = id :: Text -> Text
