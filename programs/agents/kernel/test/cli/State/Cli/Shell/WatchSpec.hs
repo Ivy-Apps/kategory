@@ -50,8 +50,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 `shouldBe` ( 0
                            ,
                                [ "approved 04050607 engineer \\N s2 " <> prUrl <> " aaaaaaa bbbbbbb"
-                               , "finished 04050607 engineer \\N s2 \\N"
-                               , "snapshot 94669a5bc89cb9bd"
+                               , "finished 04050607 engineer \\N s2"
+                               , "snapshot 94669a5bf6b95d8b"
                                ]
                            )
 

@@ -188,7 +188,7 @@ spec = describe "State.Protocol.Snapshot" $ do
                 `shouldBe` [([15, 60], Nothing), ([15, 15], Nothing), ([15, 60, 15], Nothing)]
 
         it "prints a line that stands though others change, and leaves those unseen" $
-            run' [got "abc", got "abd"] `shouldBe` ([15], Just (prints "b" "ab"))
+            run' [got "abc", got "abx"] `shouldBe` ([15], Just (prints "b" "ab"))
 
         it "prints a line that left and came back" $
             run' [got "", got "a", got "a"] `shouldBe` ([60, 15], Just (prints "a" "a"))

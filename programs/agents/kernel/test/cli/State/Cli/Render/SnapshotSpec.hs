@@ -201,10 +201,13 @@ genPullRow = do
     number <- Gen.int (Range.linear 1 5)
     pure row {url = Url ("https://github.com/acme/api/pull/" <> tshow number)}
 
+-- | One in ten has no row: independent lists are seldom all empty at once.
 genSnapshot :: Gen Snapshot
-genSnapshot = do
-    pulls <- Gen.list (Range.linear 0 5) genPullRow
-    redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
-    questions <- Gen.subsequence (map question [2, 3])
-    over <- Gen.subsequence (map finishedRun ["r1", "r2", "r3"])
-    pure quiet {pulls, redMains, questions, over}
+genSnapshot = Gen.frequency [(1, pure quiet), (9, genRows)]
+  where
+    genRows = do
+        pulls <- Gen.list (Range.linear 0 5) genPullRow
+        redMains <- Gen.subsequence [Repo "acme" "api", Repo "acme" "web"]
+        questions <- Gen.subsequence (map question [2, 3])
+        over <- Gen.subsequence (map finishedRun ["r1", "r2", "r3"])
+        pure quiet {pulls, redMains, questions, over}
