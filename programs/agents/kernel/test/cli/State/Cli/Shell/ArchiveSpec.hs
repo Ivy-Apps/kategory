@@ -595,7 +595,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             done <- succeeded =<< state world sweep
             Text.concat done
                 `shouldSatisfy` Text.isPrefixOf ("closed " <> agent <> ": worktree /agent stays locked: ")
-            Map.keys <$> locksOf world >>= (`shouldBe` [agentWorktree])
+            locksOf world >>= (`shouldBe` [agentWorktree]) . Map.keys
 
         it "leaves a run quiet for less than a day, and one whose session runs" $ \world -> do
             _ <- agentOf world []
