@@ -34,6 +34,7 @@ import Effects.Git (
     Fetch (..),
     Git,
     LocalWork (..),
+    Lock (..),
     LockReason (..),
     Removal (..),
     Since (..),
@@ -46,6 +47,7 @@ import Effects.Git (
     headSha,
     listBlobs,
     localWork,
+    lockAt,
     mergeBase,
     runGitIO,
     toplevel,
@@ -527,6 +529,44 @@ unlocks = describe "worktreeUnlock" $ do
                            , Right WasNotLocked
                            ]
             real `shouldBe` double
+
+    it "reads each kind of lock as the double does, a deleted worktree's too" $ \repo -> do
+        let dir = repo.home </> "worktrees"
+            lock name options = gitIn repo.work (["worktree", "lock"] <> options <> [dir </> name])
+            asked :: (Git :> es) => FilePath -> Eff es [Either Text.Text Lock]
+            asked top = traverse (lockAt . (top </>)) (held <> ["free", "none"])
+            added :: (Git :> es) => FilePath -> Eff es ()
+            added top = traverse_ (\name -> worktreeAdd (top </> name) repo.head) (held <> ["free"])
+        inRepo repo (added dir)
+        _ <- lock "ours" ["--reason", "chief"]
+        _ <- lock "theirs" ["--reason", "chief of others"]
+        _ <- lock "silent" []
+        removeDirectoryRecursive (dir </> "ours")
+
+        real <- inRepo repo (asked dir)
+        main' <- inRepo repo (lockAt repo.work)
+
+        let locks =
+                Map.fromList
+                    [ ("/state/ours", Just chief)
+                    , ("/state/theirs", Just (LockReason "chief of others"))
+                    , ("/state/silent", Nothing)
+                    ]
+        real
+            `shouldBe` map
+                Right
+                [ LockedFor chief
+                , LockedFor (LockReason "chief of others")
+                , LockedNoReason
+                , NotLocked
+                , NotLocked
+                ]
+        main' `shouldBe` Right NotLocked
+        real
+            `shouldBe` inDoubleLocked
+                Checkouts {locks}
+                (bare (Just repo.head))
+                (added "/state" >> asked "/state")
 
     it "unlocks one whose directory is gone, and leaves another's lock in place" $ \repo -> do
         let gone = repo.home </> "gone"

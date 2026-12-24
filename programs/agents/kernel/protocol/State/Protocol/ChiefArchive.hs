@@ -59,6 +59,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -84,11 +85,12 @@ import State.Protocol.Record (
     slot,
  )
 import State.Review.Gather (GraphQl (..), Variable (..))
-import State.Run.Ask (Question (..), oneLineText, qidText)
+import State.Run.Ask (ChildTask (..), Question (..), oneLineText, qidText)
 import State.Run.Codec (stopText)
 import State.Run.Event (
     AgentLaunch (..),
     Asking (..),
+    Child (..),
     Envelope (..),
     Event (SelfResumed, SessionStarted),
     RunFlow (..),
@@ -110,6 +112,8 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId, runIdText)
 import State.Run.Lifecycle (Standing (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched))
+import State.Run.Work (ChildRun (..))
+import State.Run.Work qualified as Work
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -315,8 +319,8 @@ data Refusal
     | -- | A successor session was launched and has not taken the run over.
       HandingOver RunId
     | CannotRead RunId
-    | -- | A question the run still waits on, over or not.
-      Asks RunId SessionId Question Waits
+    | -- | A question the run still waits on, over or not, as its 'Standing' says.
+      Asks RunId SessionId Question Waits Standing
     | OpenPr HeldPr
     | -- | A PR whose state is not known, and why.
       UnknownPr HeldPr Text
@@ -328,6 +332,8 @@ data Pass = Pass
     { session :: SessionId
     , unfinished :: Bool
     , working :: [(RunId, AtWork)]
+    , releasable :: Set RunId
+    -- ^ The child runs at work that @state record gone@ takes: see 'releases'.
     }
     deriving stock (Eq, Show)
 
@@ -344,6 +350,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             { session = sessionOf scope
             , unfinished = not (all isOver scope.roots)
             , working = [(root.state.run, one) | root <- scope.roots, one <- atWork root]
+            , releasable = foldMap (releases . (.state)) (runsOf scope)
             }
     refusals =
         map CannotRead scope.unreadRuns
@@ -361,12 +368,17 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
     asked =
         nubBy
             sameQuestion
-            [ Asks lineage.state.run (sessionOf scope) pending.asking.question pending.waits
+            [ Asks
+                lineage.state.run
+                (sessionOf scope)
+                pending.asking.question
+                pending.waits
+                (Fold.standingOf lineage.state)
             | lineage <- runsOf scope
             , pending <- lineage.state.pending
             ]
     sameQuestion one other = case (one, other) of
-        (Asks _ _ q _, Asks _ _ q' _) -> q.qid == q'.qid
+        (Asks _ _ q _ _, Asks _ _ q' _ _) -> q.qid == q'.qid
         _ -> False
     unsettled pr = case lookup pr.url prs of
         Nothing -> Just (UnknownPr pr "it was not asked about")
@@ -374,6 +386,21 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
         Just (PrUnknown why) -> Just (UnknownPr pr why)
         Just (PrMerged _) -> Nothing
         Just PrClosed -> Nothing
+
+{- | The children whose agent this run's lead may record as gone: those on a task,
+while the run goes on. The hand-back alone ends a child on no task.
+-}
+releases :: RunState -> Set RunId
+releases state = case Fold.standingOf state of
+    RunActive ->
+        Set.fromList
+            [ child.child.run
+            | fan <- Map.elems state.fans
+            , child <- Work.running fan
+            , Tasked _ <- [child.child.task]
+            ]
+    RunFinished -> Set.empty
+    RunStopped _ -> Set.empty
 
 {- | A refusal in words: what is refused, why, and what to do next, a command
 or a sentence each.
@@ -417,11 +444,11 @@ worded = \case
             ( (("state dump " <> runIdText run) `commented` "to see what it holds")
                 :| [byHand]
             )
-    Asks run session question waits ->
+    Asks run session question waits standing ->
         Worded
             ("question " <> qidText question.qid)
             ("run " <> runIdText run <> " still asks it: " <> oneLineText question.text)
-            (settle session question waits)
+            (settle run session question waits standing)
     OpenPr pr ->
         ofPr
             pr
@@ -447,18 +474,29 @@ worded = \case
         Worded
             ("PR " <> urlText pr.url)
             (why <> ", held by run " <> runIdText pr.holder)
-    resume run = "state init --resume " <> runIdText run
-    byHand = "ask the user to end the session by hand"
     again = "archive again once it can be read"
 
--- | How the session's agent settles a question it still waits on.
-settle :: SessionId -> Question -> Waits -> NonEmpty Text
-settle session question = \case
-    ForTriage ->
-        (("state forward " <> qid) `commented` ("in " <> its <> ", then")) :| [answer]
-    ForAnswer -> pure answer
-    ForLater _ -> pure answer
+resume :: RunId -> Text
+resume run = "state init --resume " <> runIdText run
+
+byHand :: Text
+byHand = "ask the user to end the session by hand"
+
+{- | How the session's agent settles a question it still waits on. A run that is
+over takes the answer to a question it forwarded, but forwards none: a stopped
+one is reopened first, and a finished one never settles it.
+-}
+settle :: RunId -> SessionId -> Question -> Waits -> Standing -> NonEmpty Text
+settle run session question waits standing = case (waits, standing) of
+    (ForAnswer, _) -> pure answer
+    (ForLater _, _) -> pure answer
+    (ForTriage, RunActive) -> forward :| [answer]
+    (ForTriage, RunStopped _) -> reopen :| [forward, answer]
+    (ForTriage, RunFinished) -> pure byHand
   where
+    reopen =
+        (resume run <> " --reopen " <> slot WhySlot) `commented` ("in " <> its <> ", then")
+    forward = ("state forward " <> qid) `commented` ("in " <> its <> ", then")
     qid = qidText question.qid
     its = "session " <> sessionText session
     answer =
@@ -475,12 +513,12 @@ passJson pass =
         ( object
             [ "session" .= sessionText pass.session
             , "unfinished" .= pass.unfinished
-            , "refuse_if_live" .= (atWorkText <$> NonEmpty.nonEmpty pass.working)
+            , "refuse_if_live" .= (atWorkText pass.releasable <$> NonEmpty.nonEmpty pass.working)
             ]
         )
 
-atWorkText :: NonEmpty (RunId, AtWork) -> Text
-atWorkText working =
+atWorkText :: Set RunId -> NonEmpty (RunId, AtWork) -> Text
+atWorkText releasable working =
     "still at work: "
         <> Text.intercalate "; " (map (uncurry one) (toList working))
         <> ". Then archive again, or ask the user to end the session by hand"
@@ -495,8 +533,15 @@ atWorkText working =
                     <> roleText open.family
                     <> ") of run "
                     <> runIdText run
-                    <> " has not handed back: wait for it, or if its agent is gone run in the session: "
-                    <> goneCommand (runIdText child)
+                    <> " has not handed back: wait for it"
+                    <> ( if child `Set.member` releasable
+                            then
+                                ", or if its agent is gone, in run "
+                                    <> runIdText run
+                                    <> ": "
+                                    <> goneCommand (runIdText child)
+                            else ""
+                       )
             SpanChild (SpanId n) ->
                 "agent "
                     <> roleText open.family

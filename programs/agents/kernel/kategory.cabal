@@ -747,6 +747,7 @@ library cli-testlib
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.CloseIssueSpec

@@ -1,7 +1,8 @@
 -- | When chief may end an agent's session, and which worktrees it then unlocks.
 module State.Protocol.ChiefArchiveSpec (spec) where
 
-import Data.Aeson (Value (..), decodeStrictText)
+import Data.Aeson (Value (..), decodeStrictText, object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -44,6 +45,7 @@ import State.Run.EventGen (
     titled,
  )
 import State.Run.Fold (Waits (..))
+import State.Run.Lifecycle (Standing (..))
 import State.Run.Observation (Observation (WakeArmed), Quiet (..))
 import State.Run.RunGen (childLead, childSpawned, leadSpawn, sha, spawnPrompt)
 import State.Run.SelfResume (
@@ -167,9 +169,44 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
         it "has a question in triage forwarded before it is answered" $
             map
-                (length . (.fixes) . worded . Asks run leadSession (questionOf (QId run 2)))
+                (length . (.fixes) . worded . asksIn RunActive)
                 [ForTriage, ForAnswer, ForLater (oneLine "later")]
                 `shouldBe` [2, 1, 1]
+
+        it "has a stopped run reopened before it forwards, and a finished one ended by hand" $
+            map
+                (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
+                [RunStopped (Stop Blocked "enough"), RunFinished]
+                `shouldBe` [ "state init --resume r --reopen \"<why>\"  # in session a, then"
+                                :| [ "state forward r:2  # in session a, then"
+                                   , "state answer r:2 \"<answer>\"  # in session a, with the user's answer"
+                                   ]
+                           , "ask the user to end the session by hand" :| []
+                           ]
+
+    describe "parsePrState" $ do
+        it "reads each state, a merged PR with its head" $
+            map
+                (parsePrState . pullRequest)
+                [ ["state" .= String "OPEN", "headRefOid" .= commit]
+                , ["state" .= String "CLOSED", "headRefOid" .= commit]
+                , ["state" .= String "MERGED", "headRefOid" .= commit]
+                ]
+                `shouldBe` [PrOpen, PrClosed, PrMerged sha]
+
+        it "knows no state from a reply that shows none" $
+            for_
+                [ Null
+                , object ["data" .= object ["repository" .= Null]]
+                , object ["data" .= object ["repository" .= object ["pullRequest" .= Null]]]
+                , pullRequest ["state" .= String "QUEUED", "headRefOid" .= commit]
+                , pullRequest ["state" .= String "MERGED"]
+                , pullRequest ["state" .= String "MERGED", "headRefOid" .= String "main"]
+                ]
+                $ \reply ->
+                    parsePrState reply `shouldSatisfy` \case
+                        PrUnknown why -> "its reply shows no PR: " `Text.isPrefixOf` why
+                        _ -> False
 
     describe "placesToCheck" $
         it "names each run's place, the launch and where the session began, each once" $
@@ -348,7 +385,7 @@ worldOf settled bads =
 -- | What of 'worldOf' this refusal is about.
 badOf :: Refusal -> Maybe Bad
 badOf = \case
-    Asks asker _ _ _
+    Asks asker _ _ _ _
         | asker == runId "e1" -> Just AsksInOverRoot
         | asker == runId "c1" -> Just AsksInChild
     OpenPr _ -> Just HasOpenPr
@@ -429,6 +466,18 @@ asks asker n = Asked (Asking (questionOf (QId asker n)) (StateName "context") It
 
 questionOf :: QId -> Question
 questionOf qid = Question qid Pick (oneLine "Which?")
+
+-- | 'sha' as GitHub writes it.
+commit :: Text
+commit = let Sha text = sha in text
+
+-- | A question of the run @r@, waiting so.
+asksIn :: Standing -> Waits -> Refusal
+asksIn standing waits = Asks run leadSession (questionOf (QId run 2)) waits standing
+
+-- | GitHub's reply to 'prStateQuery' with these fields of the PR.
+pullRequest :: [Pair] -> Value
+pullRequest fields = object ["data" .= object ["repository" .= object ["pullRequest" .= object fields]]]
 
 genLocalWork :: Gen LocalWork
 genLocalWork =
