@@ -667,7 +667,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 swept <- succeeded =<< state world sweep
 
                 swept
-                    `shouldBe` [ "closed " <> agent <> staysFor agentWorktree younger "s9"
+                    `shouldBe` [ "closed " <> agent <> ": " <> staysFor agentWorktree younger "s9"
                                , reviveFix
                                ]
                 loggedIn world otherNotes >>= (`shouldBe` before')
@@ -694,7 +694,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                     `shouldBe` [ "closed "
                                     <> agent
                                     <> ": it was over; "
-                                    <> Text.drop 2 (staysFor agentWorktree younger "s9")
+                                    <> staysFor agentWorktree younger "s9"
                                ]
                 again <- succeeded =<< state world sweep
                 again `shouldBe` ["no run to close, 1 dead for less than 24 h"]
@@ -710,8 +710,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 lockedAlso world childWorktree
                 _ <- succeeded =<< state world (launchAt childWorktree "u")
                 child <- inSession world "u" $ do
-                    atWorktree world childWorktree
-                    child <- startedIn world ["--notes", "/child", "--parent", parent]
+                    child <- untaskedChild world parent
                     child <$ takenOverBy world "u" Null child
                 quietFor 24 world
                 addWorktree world "/three"
@@ -724,12 +723,13 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 swept <- succeeded =<< state world sweep
 
                 swept
-                    `shouldBe` [ "closed " <> root <> staysFor childWorktree child "u"
+                    `shouldBe` [ "closed " <> root <> ": " <> staysFor childWorktree child "u"
                                , "closed "
                                     <> parent
+                                    <> ": "
                                     <> staysFor agentWorktree younger "s9"
                                     <> "; "
-                                    <> Text.drop 2 (staysFor childWorktree child "u")
+                                    <> staysFor childWorktree child "u"
                                , reviveFix
                                ]
                 traverse (loggedIn world) ["/child", "/r2"] >>= (`shouldBe` before')
@@ -739,8 +739,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             agent <- agentOf world []
             addWorktree world childWorktree
             child <- asAgent world $ do
-                atWorktree world childWorktree
-                child <- startedIn world ["--notes", "/child", "--parent", agent]
+                child <- untaskedChild world agent
                 child <$ takenOverBy world "s9" Null child
             quietFor 25 world
             locks <- locksOf world
@@ -759,7 +758,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             swept <- succeeded =<< state world sweep
 
             swept
-                `shouldBe` [ "closed " <> agent <> staysFor agentWorktree other "s9"
+                `shouldBe` [ "closed " <> agent <> ": " <> staysFor agentWorktree other "s9"
                            , "closed " <> other
                            , reviveFix
                            ]
@@ -922,15 +921,13 @@ keptFor :: Text -> Text -> Text -> Text
 keptFor agent user session =
     "archived "
         <> agent
-        <> ": session s9 was already gone; worktree /agent stays locked: run "
-        <> user
-        <> " goes on, led by session "
-        <> session
+        <> ": session s9 was already gone; "
+        <> staysFor agentWorktree user session
 
--- | What a sweep says after a closed run: this worktree stays locked for a run of this session.
+-- | This worktree stays locked for a run of this session.
 staysFor :: FilePath -> Text -> Text -> Text
 staysFor place user session =
-    ": worktree "
+    "worktree "
         <> Text.pack place
         <> " stays locked: run "
         <> user
