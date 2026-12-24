@@ -28,9 +28,9 @@
 # chief open [<owner/name>...]: what is open now, a row each: the questions that
 # wait, the agents that run and the PRs not merged. Exit 1: an error row says
 # what could not be read.
-# chief watch [<digest>]: waits for a new line of what waits on the user or on
-# chief, one that digest does not hold, and prints the new ones and a digest. It
-# ends the older watch of this chief's run, so one runs at a time.
+# chief watch: waits until something is open for chief to act on, and prints it
+# with what to do. It ends the older watch of this chief's run, so one runs at a
+# time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
 #
@@ -78,7 +78,7 @@ usage() {
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief admin --order <seq> <prompt> | --close"
   echo "       chief open [<owner/name>...]"
-  echo "       chief watch [<digest>]"
+  echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
   echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
@@ -98,6 +98,10 @@ watch() {
     *" --help "* | *" -h "*) in_kernel "$@" ;;
     *) ;;
   esac
+  # Before the older watch is ended: a refusal must leave chief with one.
+  if [ "$#" -gt 1 ]; then
+    refuse "chief watch takes no digest any more" "chief watch"
+  fi
   run=$(state chief check) || no_watch "$?"
   take_watch "$run"
   in_kernel "$@"

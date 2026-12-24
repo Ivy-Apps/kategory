@@ -404,13 +404,10 @@ printf "<%s>\n" "$CHIEF_SESSIONS" "$@"'
   [ "$output" = $'</store/claude-sessions>\n<chief>\n<open>\n<o/r>\n<acme/api>' ] || fail "$output $stderr"
 }
 
-@test "watch asks the kernel, with the digest when there is one" {
+@test "watch asks the kernel" {
   stub_told
   run --separate-stderr chief watch
   [ "$output" = $'</store/claude-sessions>\n<chief>\n<watch>' ] || fail "$output $stderr"
-
-  run --separate-stderr chief watch 0123456789abcdef
-  [ "$output" = $'</store/claude-sessions>\n<chief>\n<watch>\n<0123456789abcdef>' ] || fail "$output $stderr"
 }
 
 # A kernel whose watch runs until it is ended, and tells so in
@@ -506,6 +503,19 @@ esac'
 
   CHECK_EXIT=1 run --separate-stderr chief watch
   [ "$status $output $stderr" = "1 watch: error why" ] || fail "$status $output $stderr"
+}
+
+@test "a watch with an old digest is refused, and leaves the running watch alone" {
+  stub_watching
+  start_watch abc123
+  local running=$!
+  wait_for "$WORK/watching/$running"
+
+  RUN=abc123 run --separate-stderr chief watch 0123456789abcdef
+
+  refused "chief watch takes no digest any more"
+  [[ "$stderr" == *"fix: chief watch"* ]] || fail "$stderr"
+  alive "$running" || fail "the running watch was ended"
 }
 
 @test "watch --help prints the kernel's, and leaves the running watch alone" {
