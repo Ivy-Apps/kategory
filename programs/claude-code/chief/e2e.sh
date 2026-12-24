@@ -2,10 +2,12 @@
 # chief end to end, with the real kernel, git, tmux and claude-sessions: a
 # launch, a revive, a round and three refusals, with a fake Claude Code as the
 # agent and a fake gh that knows one pull request. Called with the chief to
-# test; `state`, `state-hook`, claude-sessions, bind-payload, run-id, git, tmux
-# and jq on PATH.
+# test and ../test-support/bind.sh; `state`, `state-hook`, claude-sessions,
+# run-id, git, tmux and jq on PATH.
 set -euo pipefail
 chief=$1
+# shellcheck disable=SC1090 # an argument
+source "$2"
 
 root=$PWD
 export HOME=$root/home XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/xdg-config XDG_CACHE_HOME=$root/xdg-cache
@@ -108,7 +110,7 @@ printed=$(state init --flow fleet --notes "$root/chief-notes")
 CHIEF_RUN=$(run-id <<<"$printed")
 [ -n "$CHIEF_RUN" ] || fail "state init named no run"
 export CHIEF_RUN
-bind-payload "$STATE_SESSION" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
+bind_payload "$STATE_SESSION" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
 # registered <text> <kind>: the <run>:<seq> of a file that held <text>.
 registered() {
   local said

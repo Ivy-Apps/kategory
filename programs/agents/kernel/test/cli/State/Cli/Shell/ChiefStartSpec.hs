@@ -3,7 +3,7 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module State.Cli.Shell.ChiefStartSpec (spec) where
 
-import Control.Monad (replicateM_, void)
+import Control.Monad (join, replicateM_, void)
 import Data.Aeson (
     FromJSON,
     Key,
@@ -106,7 +106,7 @@ spec = describe "state chief start over the doubles" $ do
                         `shouldBe` ( [Text.unpack leftover]
                                    , Checkouts
                                         { heads = Map.singleton (Text.unpack leftover) (OnBranch (Branch "fix/a"))
-                                        , locks = Map.singleton (Text.unpack leftover) (LockReason "chief")
+                                        , locks = Map.singleton (Text.unpack leftover) (Just (LockReason "chief"))
                                         , branches = [(Branch "fix/a", headOf 0)]
                                         }
                                    )
@@ -619,7 +619,7 @@ spec = describe "state chief start over the doubles" $ do
                 (_, checkouts) <- made world
                 (checkouts.heads, checkouts.locks)
                     `shouldBe` ( Map.singleton "/other" (OnBranch (Branch "else"))
-                               , Map.singleton "/other" (LockReason "chief")
+                               , Map.singleton "/other" (Just (LockReason "chief"))
                                )
                 logRowsIn world "/theirs" `shouldReturn` rows
                 logRows world `shouldReturn` chiefRows
@@ -1160,7 +1160,11 @@ revived world run = do
     (tops, checkouts) <- made world
     pure
         ( ran
-        , (tops, Map.lookup "/other" checkouts.heads, Map.lookup "/other" checkouts.locks)
+        ,
+            ( tops
+            , Map.lookup "/other" checkouts.heads
+            , join (Map.lookup "/other" checkouts.locks)
+            )
         )
 
 -- | A revive refused with these words about this run, that git made nothing for.
@@ -1195,7 +1199,7 @@ onHead tops top =
     ( tops
     , Checkouts
         { heads = Map.singleton top (OnBranch (Branch "fix/a"))
-        , locks = Map.singleton top (LockReason "chief")
+        , locks = Map.singleton top (Just (LockReason "chief"))
         , branches = [(Branch "fix/a", headOf 0)]
         }
     )

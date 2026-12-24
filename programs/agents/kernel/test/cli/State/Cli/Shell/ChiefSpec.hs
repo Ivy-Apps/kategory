@@ -5,26 +5,12 @@ module State.Cli.Shell.ChiefSpec (spec) where
 
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
-import Effects.Clock (Clock (..))
-import Effects.Log (Log)
-import Effects.Log qualified as Log
 import State.Cli.Route (stateCalls)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
-import State.Run.Event (
-    Envelope (..),
-    Event (SessionStarted),
-    RunId,
-    SessionId (..),
-    Source (Cli),
-    parseRunId,
- )
+import State.Run.Event (parseRunId)
 import State.Run.RunGen (loadSteps)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
@@ -256,6 +242,17 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             events <- loggedEvents world
             (code, "launched" `elem` events) `shouldBe` (ExitFailure 2, False)
 
+    describe "state chief close-issue" $
+        it "refuses once another session takes the run over before the lock" $ \world -> do
+            run <- maybe (fail "no run id") pure . parseRunId =<< chiefOf world
+            _ <-
+                succeeded =<< state world ["record", "instructed", "permission", "acme/widget"]
+
+            code <- inWorld world (takenOverFirst run (Shell.main closeCall))
+
+            -- Past the lock GitHub's outage would exit 1.
+            code `shouldBe` ExitFailure 2
+
     describe "the state chief grammar" $ do
         for_
             [ ("--repo", "acme", "--repo acme - a repo is <owner>/<name>, as gh names it")
@@ -310,29 +307,17 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 ["state chief check", Text.unwords ("state" : launchOf "t")]
                 `shouldBe` []
 
--- | A fleet run started here, bound to no session.
-startedFleet :: IORef World -> IO Text
-startedFleet world = startedIn world ["--flow", "fleet"]
+closeCall :: [Text]
+closeCall =
+    [ "chief"
+    , "close-issue"
+    , "acme/widget#1"
+    , "--reason"
+    , "completed"
+    , "--why"
+    , "done"
+    ]
 
 -- | A launch naming chief's own session, its title one the shell must quote.
 ownLaunch :: [Text]
 ownLaunch = replacing "--session" "s1" (launchOf "chief's work")
-
-{- | Session @s2@ takes the run over as the program reads the clock: after its
-unlocked read of the run, before its lock.
--}
-takenOverFirst ::
-    (Clock :> es, Log :> es) => RunId -> Eff es a -> Eff es a
-takenOverFirst run = interpose $ \env -> \case
-    Now -> Log.locked run ((,()) . foldMap bindOf) >> passthrough env Now
-    other -> passthrough env other
-  where
-    bindOf before' =
-        [ bound
-            { session = Just (SessionId "s2")
-            , seq = (NonEmpty.last events).seq + 1
-            , source = Cli
-            }
-        | Just events <- [NonEmpty.nonEmpty before'.events]
-        , bound@Envelope {event = SessionStarted _} <- take 1 (reverse before'.events)
-        ]

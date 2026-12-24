@@ -2,7 +2,7 @@
 # chief start new|round|revive <flags>: starts an agent's session for the chief
 # session that calls it, in a tmux server of its own under Remote Control.
 #
-#   lock     one start at a time, held until the session is seen running
+#   lock     one chief command at a time, held until the session is seen running
 #   decide   `state chief start`: the kernel checks the caller, places and
 #            locks the worktree, and prints the start as one JSON object
 #   guard    no session that may still hold the run or the branch is running
@@ -14,14 +14,26 @@
 #
 # On macOS nothing starts: the last two steps are a command to paste.
 #
-# stdout holds one line, the session started or that command. Exit 0 started,
-# 2 refused with nothing started, 1 a start that failed.
+# chief archive <run>: ends the session of an agent that finished, and unlocks
+# its worktree (archive.sh).
+# chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
+#
+# stdout holds one line, what was done or that command. Exit 0 done, 2 refused
+# with nothing done, 1 failed.
 
 main() {
   case "${1-}" in
     start)
       shift
       start "$@"
+      ;;
+    archive)
+      shift
+      archive "$@"
+      ;;
+    close-issue)
+      shift
+      close_issue "$@"
       ;;
     -h | --help) usage ;;
     *)
@@ -33,6 +45,8 @@ main() {
 
 usage() {
   echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
+  echo "       chief archive <run>"
+  echo "       chief close-issue ... (chief close-issue --help lists its flags)"
 }
 
 start() {
@@ -93,6 +107,19 @@ start() {
   fi
 }
 
+close_issue() {
+  # The kernel parses the flags, so its help is the only list of them.
+  case "${1-}" in
+    -h | --help)
+      state chief close-issue --help
+      return
+      ;;
+    *) ;;
+  esac
+  take_lock
+  state chief close-issue "$@" 9>&-
+}
+
 # Holds fd 9 on the lock file until this script ends. A child that outlives it
 # would keep the lock, so each one that may is started with 9>&-. Not {fd}: a
 # redirection of a named one outlives its command and would drop the lock here.
@@ -101,7 +128,7 @@ take_lock() {
   mkdir -p "$dir"
   exec 9>"$dir/start.lock"
   flock -w "$lock_seconds" 9 ||
-    refuse "another chief start still runs after $lock_seconds s" "run this one again once it is done"
+    refuse "another chief command still runs after $lock_seconds s" "run this one again once it is done"
 }
 
 # check_planned <json>: the kernel's start, every field this script reads. The

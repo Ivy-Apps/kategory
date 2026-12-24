@@ -775,7 +775,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                     modifyIORef' world $ \w ->
                         w
                             { checkouts =
-                                w.checkouts {locks = Map.singleton relayTop (LockReason reason)}
+                                w.checkouts {locks = Map.singleton relayTop (Just (LockReason reason))}
                             }
 
                     _ <- succeeded =<< state world ["stop", "failed", "no access"]

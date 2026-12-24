@@ -182,7 +182,9 @@ library protocol
     State.Protocol.Attempt
     State.Protocol.Binding
     State.Protocol.Caller
+    State.Protocol.ChiefArchive
     State.Protocol.ChiefStart
+    State.Protocol.CloseIssue
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
@@ -594,7 +596,9 @@ library protocol-testlib
     State.Protocol.AttemptSpec
     State.Protocol.BindingSpec
     State.Protocol.CallerSpec
+    State.Protocol.ChiefArchiveSpec
     State.Protocol.ChiefStartSpec
+    State.Protocol.CloseIssueSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
@@ -745,9 +749,11 @@ library cli-testlib
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChiefStartSpec
     State.Cli.Shell.ChildReviewSpec
+    State.Cli.Shell.CloseIssueSpec
     State.Cli.Shell.ContextSpec
     State.Cli.Shell.FeedbackSpec
     State.Cli.Shell.FixSpec

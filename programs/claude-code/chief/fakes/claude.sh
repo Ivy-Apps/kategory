@@ -3,6 +3,7 @@
 # $STARTED/<session id>, registers its process as Claude Code does, then does
 # what an agent does first with its prompt: it runs the `state init` line, or
 # resumes the run, and its hook binds it. It runs on like a session.
+# default.nix puts ../../test-support/bind.sh before it.
 set -euo pipefail
 prompt=${!#}
 session=
@@ -33,7 +34,7 @@ case "$prompt" in
   *) init=$(grep '^state init ' <<<"$prompt") ;;
 esac
 printed=$(bash -c "$init")
-bind-payload "$session" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
+bind_payload "$session" "$PWD" "$PWD" "$printed" | state-hook bind >/dev/null
 # Last, and whole at once: e2e.sh waits for it.
 printf '%s\n' "$printed" >"$out/printed"
 mv "$out/printed" "$out/bound"

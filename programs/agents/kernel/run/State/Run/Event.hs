@@ -21,6 +21,7 @@ module State.Run.Event (
     SessionId (..),
     parseSessionId,
     newSessionId,
+    sessionText,
     Digest (..),
     Event (..),
     Start (..),
@@ -285,6 +286,9 @@ newSessionId random =
         6 -> 0x40 .|. (byte .&. 0x0f)
         8 -> 0x80 .|. (byte .&. 0x3f)
         _ -> byte
+
+sessionText :: SessionId -> Text
+sessionText (SessionId raw) = raw
 
 data Event
     = Started Start

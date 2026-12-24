@@ -30,16 +30,18 @@ shellCheck.writeShellApplication {
   text = lib.concatLines [
     (lib.toShellVars {
       inherit claude;
-      # How long a start waits for the one before it.
+      # How long a command waits for the one before it.
       lock_seconds = 60;
       # How long a started session gets to show as running: 0.3 to 0.8 s
       # measured on an idle machine.
       confirm_seconds = 15;
-      # session.sh's, for ending a process.
-      end_seconds = 60;
+      # session.sh's, for ending a process. An archive may wait it twice, once
+      # a signal, inside the 120 s an agent's Bash call gets by default.
+      end_seconds = 25;
     })
     (shellCheck.fragment ../relay/trust.sh)
     (shellCheck.fragment ../relay/session.sh)
+    (shellCheck.fragment ./archive.sh)
     (shellCheck.fragment ./chief.sh)
     ''main "$@"''
   ];

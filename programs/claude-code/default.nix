@@ -277,7 +277,6 @@ let
       {
         nativeBuildInputs = [
           agents.state
-          bindPayload
           runId
           pkgs.git
           pkgs.jq
@@ -285,7 +284,23 @@ let
         ];
       }
       ''
-        bash ${./relay/e2e.sh} ${lib.getExe relay}
+        bash ${./relay/e2e.sh} ${lib.getExe relay} ${./test-support/bind.sh}
+        touch "$out"
+      '';
+
+  # chief archive end to end (chief/archive-e2e.sh), which reads /proc.
+  chiefArchiveE2e =
+    pkgs.runCommand "chief-archive-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          runId
+          pkgs.git
+          pkgs.jq
+        ];
+      }
+      ''
+        bash ${./chief/archive-e2e.sh} ${lib.getExe (mkChief [ ])} ${./test-support/bind.sh}
         touch "$out"
       '';
 
@@ -293,9 +308,15 @@ let
   # what an agent does first.
   chiefE2e =
     let
+      fakeClaude = pkgs.writeShellScript "fake-claude" (
+        lib.concatMapStrings builtins.readFile [
+          ./test-support/bind.sh
+          ./chief/fakes/claude.sh
+        ]
+      );
       chief = import ./chief {
         inherit pkgs lib;
-        claude = [ "${pkgs.writeShellScript "fake-claude" (builtins.readFile ./chief/fakes/claude.sh)}" ];
+        claude = [ "${fakeClaude}" ];
         inherit (claudeHookAdapter) sessions;
       };
     in
@@ -303,7 +324,6 @@ let
       {
         nativeBuildInputs = [
           agents.state
-          bindPayload
           runId
           claudeHookAdapter.sessions
           pkgs.git
@@ -312,16 +332,12 @@ let
         ];
       }
       ''
-        bash ${./chief/e2e.sh} ${lib.getExe chief}
+        bash ${./chief/e2e.sh} ${lib.getExe chief} ${./test-support/bind.sh}
         touch "$out"
       '';
 
-  # The hook payload both e2e.sh bind a session with.
-  bindPayload = pkgs.writeShellScriptBin "bind-payload" (
-    builtins.readFile ./relay/fakes/bind-payload.sh
-  );
-  # The run both e2e.sh read from what `state init` printed.
-  runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./relay/fakes/run-id.sh);
+  # The run each end-to-end script reads from what `state init` printed.
+  runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./test-support/run-id.sh);
 
 in
 rec {
@@ -493,8 +509,11 @@ rec {
         relay = relayE2e;
         inherit config;
       }
-      # Linux only: chief starts nothing on Darwin, and its fake agent reads /proc.
-      // lib.optionalAttrs pkgs.stdenv.isLinux { chief = chiefE2e; }
+      # Linux only: chief starts nothing on Darwin, and both read /proc.
+      // lib.optionalAttrs pkgs.stdenv.isLinux {
+        chief = chiefE2e;
+        chief-archive = chiefArchiveE2e;
+      }
     )).overrideAttrs
       (old: {
         passthru = old.passthru // {

@@ -166,6 +166,7 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefArchive (Ended (..), Ending (..))
 import State.Protocol.ChiefStart (
     Ask (Ask),
     NewAgent (NewAgent),
@@ -174,6 +175,13 @@ import State.Protocol.ChiefStart (
     leadOf,
     parseRoundPr,
     roleName,
+ )
+import State.Protocol.CloseIssue (
+    Closing,
+    Reason (DuplicateOf, Targetless),
+    closing,
+    parseIssueRef,
+    targetlessName,
  )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
 import State.Protocol.Record (
@@ -184,6 +192,7 @@ import State.Protocol.Record (
     Recordable (..),
     Recording (..),
     Slot (..),
+    answerCommand,
     capFixes,
     causeOwnerCommand,
     causeSettledCommand,
@@ -195,11 +204,14 @@ import State.Protocol.Record (
     extendOption,
     failedHandback,
     failedPipe,
+    forwardCommand,
     gapSourceUsage,
     recordCommand,
     recordFix,
     recordGone,
     recordables,
+    reopenInit,
+    resumeInit,
     reviewPlanDone,
     shardDeferCommand,
     shardDropCommand,
@@ -371,7 +383,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, sqlLoad, sqlText, tshow)
+import State.Show (counted, parsePositive, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -507,8 +519,9 @@ the lead spawned that ended since, then its check.
 data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
-{- | @state chief@: which run this session leads as chief, read only, or an
-agent it launched, logged to that run, or an agent's session to start.
+{- | @state chief@: which run this session leads as chief, read only; an
+agent it launched, logged to that run; an agent's session to start; an issue to
+close on GitHub; or a run whose session may end, or which one did and how.
 -}
 data ChiefStep
     = CheckChief
@@ -516,7 +529,16 @@ data ChiefStep
     | StartNew NewAgent
     | StartRound Round
     | StartRevive Revive
+    | CloseIssue Closing
+    | ArchiveRun RunId (Maybe Ended)
     deriving stock (Eq, Show)
+
+-- | How the wrapper that ended a session names it.
+endingName :: Ending -> Text
+endingName = \case
+    WasGone -> "gone"
+    EndedByInterrupt -> "interrupted"
+    EndedByTerm -> "terminated"
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
 data Retrying = Afresh | Reopen
@@ -699,19 +721,6 @@ notesInit role =
     "state init --notes \"/tmp/"
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
-
-{- | The init that takes the run over from any worktree and binds the session
-that runs it: only init's output binds (the @bind@ hook). The run goes on in
-its own worktree while that stands, and init prints the @cd@ there; one
-whose worktree is gone moves to the caller's (#719), save a child's own
-worktree under the state home: init refuses it and says how to add it back.
--}
-resumeInit :: RunId -> Text
-resumeInit run = "state init --resume " <> runIdText run
-
--- | 'resumeInit' of a stopped run, which it reopens saying why: the why a shell word.
-reopenInit :: RunId -> Text -> Text
-reopenInit run why = resumeInit run <> " --reopen " <> why
 
 -- | A path as a shell line reads it back: bare when it can be, else single-quoted.
 pathWord :: FilePath -> Text
@@ -1847,8 +1856,15 @@ commandInfo steps scope argv =
     chief =
         sub
             "chief"
-            "What the fleet run this session leads as chief is, and what it launched"
-            (Optparse.hsubparser (chiefCheck <> chiefStart <> chiefLaunched))
+            "What the fleet run this session leads as chief is, what it launched, the issues it closes and the sessions it ends"
+            ( Optparse.hsubparser
+                ( chiefCheck
+                    <> chiefStart
+                    <> chiefLaunched
+                    <> chiefCloseIssue
+                    <> chiefArchive
+                )
+            )
     chiefCheck =
         sub
             "check"
@@ -1983,10 +1999,7 @@ commandInfo steps scope argv =
                                         "one line, not blank"
                                         (Branch branch <$ parseNonBlank branch)
                                     <*> (titleText <$> sessionTitleOf title)
-                                    <*> parsedOr
-                                        "--session"
-                                        "a session's id is not empty"
-                                        (parseSessionId session)
+                                    <*> sessionIdOf session
                                 )
                         )
               )
@@ -1995,6 +2008,76 @@ commandInfo steps scope argv =
                 <*> textOption "branch" "<b>" "its branch"
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
+            )
+    sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
+    chiefCloseIssue =
+        sub
+            "close-issue"
+            "Close one GitHub issue and say why in one public line, only in a repository the user named to chief: a closed one is left as it is"
+            ( ( \issue reason why ->
+                    first
+                        (\failure -> failure {fixes = pure "state chief close-issue --help"})
+                        ( do
+                            ref <-
+                                parsedOr
+                                    ("issue " <> issue)
+                                    "an issue is <owner>/<name>#<number>"
+                                    (parseIssueRef issue)
+                            because <- reason
+                            words' <- parsedOr ("--why " <> why) "one line, not blank" (parseNonBlank why)
+                            Chief . CloseIssue
+                                <$> parsedOr
+                                    ("--duplicate-of the issue itself, " <> issue)
+                                    "a duplicate names another issue"
+                                    (closing ref because words')
+                        )
+              )
+                <$> textArgument "<owner/name>#<number>"
+                <*> ( ( \raw ->
+                            Targetless
+                                <$> parsedOr
+                                    ("--reason " <> raw)
+                                    ("one of " <> choices targetlessName)
+                                    (parseByName targetlessName raw)
+                      )
+                        <$> textOption "reason" (choices targetlessName) "why GitHub records it closed"
+                        <|> ( \raw ->
+                                DuplicateOf
+                                    <$> parsedOr
+                                        ("--duplicate-of " <> raw)
+                                        "an issue's number, from 1"
+                                        (parsePositive raw)
+                            )
+                            <$> textOption
+                                "duplicate-of"
+                                "<number>"
+                                "the issue of the same repository it repeats"
+                    )
+                <*> textOption "why" "<one line>" "the public line's words, after its AI disclosure"
+            )
+    chiefArchive =
+        sub
+            "archive"
+            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees"
+            ( ( \run ended ->
+                    fmap Chief $
+                        ArchiveRun
+                            <$> runId run
+                            <*> sequenceA ended
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    ( ( \how session ->
+                            Ended
+                                <$> named "--ended" (parseByName endingName) how
+                                <*> sessionIdOf session
+                      )
+                        <$> textOption
+                            "ended"
+                            (choices endingName)
+                            "how the session ended: gone before, interrupted or terminated"
+                        <*> textOption "session" "<id>" "the session that ended"
+                    )
             )
     relayEnded =
         sub
@@ -3618,7 +3701,7 @@ explain g strict fuel at = \case
         refused
             (qidText qid)
             "it was forwarded: only its answer is left"
-            (answer qid)
+            (answerCommand qid)
     NotForwarded qid ->
         choose
             (qidText qid)
@@ -3628,7 +3711,7 @@ explain g strict fuel at = \case
         refused
             (qidText qid)
             "it is parked: only its answer is left"
-            (answer qid)
+            (answerCommand qid)
     AnsweredOtherwise qid earlier ->
         refused
             ("another answer to " <> qidText qid)
@@ -3639,8 +3722,7 @@ explain g strict fuel at = \case
             refused
                 ("a ruling on " <> kindName kind)
                 ("this run forwards a " <> kindName kind <> " question")
-                ( "state forward "
-                    <> qidText qid
+                ( forwardCommand qid
                     -- A refused ruling logs no raise, so the forward raises again; one asked as Security stays so.
                     <> (if kind == Ask.Security then " --raise security" else "")
                 )
@@ -3665,7 +3747,7 @@ explain g strict fuel at = \case
         refused
             "the answer"
             "only whoever started the run answers it"
-            (answer qid `commented` "with no --by: whoever started the run answers")
+            (answerCommand qid `commented` "with no --by: whoever started the run answers")
     UnknownBasis qid event ->
         refused
             "unknown_basis"
@@ -4247,7 +4329,6 @@ explain g strict fuel at = \case
                             `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
                    ]
             )
-    answer qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
     rule qid =
         Text.unwords
             [ "state rule"
@@ -4261,7 +4342,7 @@ explain g strict fuel at = \case
             ]
     triage qid =
         (rule qid `commented` "to rule on it here")
-            :| ["state forward " <> qidText qid `commented` "to send it up"]
+            :| [forwardCommand qid `commented` "to send it up"]
     basedRule qid =
         rule qid
             <> " --basis \"obvious:"

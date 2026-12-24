@@ -4,11 +4,13 @@ has and origin can send, the files at its commits and their merge bases. Or no g
 @PATH@ at all. A directory in one of the other worktrees ('OtherTops') is
 in that one; a worktree added or removed joins or leaves them, its
 directories on the disk with it. Every worktree shares HEAD and branch, but
-one placed on a branch or a commit has its own ('Checkouts').
+one placed on a branch or a commit has its own; each has its own lock
+('Checkouts' both) and its own 'Reach'.
 -}
 module Doubles.Git (
     Worktree (..),
     OtherTops (..),
+    Reach (..),
     Checkouts (..),
     noCheckouts,
     runGitScripted,
@@ -37,10 +39,13 @@ import Effects.Git (
     Fetch (..),
     Git (..),
     HeadAt (..),
+    LocalWork (..),
+    Lock (..),
     LockReason,
     Removal (..),
     Since,
     StartPoint (..),
+    Unlock (..),
     fetchRef,
     numstatRange,
  )
@@ -75,7 +80,20 @@ data Worktree = Worktree
     -- ^ Origin's branches, its default first, as the calls that ask origin see them.
     , originTips :: [(Branch, Sha)]
     -- ^ Where those of them are that are not at HEAD.
+    , reaches :: Map FilePath Reach
+    -- ^ By top. One not here is 'Pushed', or 'Remoteless' while there is no 'origin'.
     }
+
+-- | Where a worktree's HEAD is besides here, as 'LocalWork' finds it.
+data Reach
+    = Pushed
+    | -- | On no branch of origin: safe only as a merged head.
+      Unpushed
+    | -- | In a repo of its own with no remote.
+      Remoteless
+    | -- | Origin does not answer: git's why.
+      OriginDown Text
+    deriving stock (Eq, Show)
 
 -- | The other worktrees' tops, each with its git dir at its top's @.git@.
 newtype OtherTops = OtherTops [FilePath]
@@ -84,7 +102,8 @@ newtype OtherTops = OtherTops [FilePath]
 data Checkouts = Checkouts
     { heads :: Map FilePath HeadAt
     -- ^ By top, of a worktree in 'OtherTops'; one not here is on what every worktree shares.
-    , locks :: Map FilePath LockReason
+    , locks :: Map FilePath (Maybe LockReason)
+    -- ^ By top, each with its reason if it has one.
     , branches :: [(Branch, Sha)]
     -- ^ The local branches besides the shared one, each with its tip.
     }
@@ -224,7 +243,7 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                         ( \c ->
                             c
                                 { heads = Map.insert top at c.heads
-                                , locks = Map.insert top reason c.locks
+                                , locks = Map.insert top (Just reason) c.locks
                                 }
                         )
                     pure (Right ())
@@ -258,23 +277,13 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
             then
                 Right ()
                     <$ modify @Checkouts
-                        (\c -> c {locks = Map.insertWith (\_ held -> held) top reason c.locks})
+                        (\c -> c {locks = Map.insertWith (\_ held -> held) top (Just reason) c.locks})
             else
                 pure $
                     if Right top == (takeDirectory <$> worktree.gitDir)
                         then Right ()
                         else
                             Left ("git worktree lock " <> Text.pack path <> ": fatal: not a working tree")
-    WorktreeUnlock reason path -> do
-        top <- absolute path
-        Right ()
-            <$ modify @Checkouts
-                ( \c ->
-                    c
-                        { locks =
-                            Map.update (\held -> if held == reason then Nothing else Just held) top c.locks
-                        }
-                )
     WorktreeRecord path -> do
         top <- absolute path
         OtherTops tops <- get
@@ -367,6 +376,43 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                     ( userError
                         ("git merge-base: fatal: Not a valid commit name " <> Text.unpack text)
                     )
+    LocalWork merged ->
+        gitDirHere worktree >>= \case
+            Left why -> pure (Unreadable why)
+            Right at -> do
+                let top = takeDirectory at
+                    unset = maybe Remoteless (const Pushed) worktree.origin
+                -- Every file on the disk is a change, as for a removal.
+                changed <-
+                    gets @Disk
+                        (filter (\file -> under top file && not (under at file)) . Map.keys . (.files))
+                known <- and <$> traverse (has worktree) merged
+                pure $ case (Map.findWithDefault unset top worktree.reaches, changed) of
+                    (Remoteless, _) -> NoRemote
+                    (OriginDown why, _) -> Unreadable why
+                    (_, file : _) -> Holds ("it holds files: ?? " <> Text.pack file)
+                    (_, []) | not known -> Unreadable "git rev-list: fatal: bad object"
+                    (Pushed, []) -> NoLocalWork
+                    (Unpushed, [])
+                        | any (`elem` merged) worktree.head -> NoLocalWork
+                        | otherwise -> Holds "its HEAD holds commits no branch of origin reaches"
+    LockAt path -> do
+        top <- absolute path
+        lock <- gets @Checkouts (Map.lookup top . (.locks))
+        fmap (const (maybe NotLocked (maybe LockedNoReason LockedFor) lock))
+            <$> gitDirHere worktree
+    WorktreeUnlock reason path -> do
+        top <- absolute path
+        lock <- gets @Checkouts (Map.lookup top . (.locks))
+        gitDirHere worktree >>= \case
+            Left why -> pure (Left why)
+            Right _ -> case lock of
+                Nothing -> pure (Right WasNotLocked)
+                Just held
+                    | held == Just reason ->
+                        Right Unlocked
+                            <$ modify @Checkouts (\c -> c {locks = Map.delete top c.locks})
+                    | otherwise -> pure (Right (KeptLocked held))
 
 {- | Whether the path is one git adds no worktree at: a file, a directory
 with entries or a worktree it still records, its directory gone or not. It
