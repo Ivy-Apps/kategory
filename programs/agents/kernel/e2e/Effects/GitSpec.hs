@@ -6,6 +6,7 @@ module Effects.GitSpec (spec) where
 import Control.Exception (IOException)
 import Data.Bifunctor (bimap)
 import Data.Either (isLeft)
+import Data.Foldable (traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -515,7 +516,7 @@ unlocks = describe "worktreeUnlock" $ do
                         , ("/state/silent", Nothing)
                         ]
                 double = inDoubleLocked Checkouts {locks} (bare (Just repo.head)) $ do
-                    _ <- traverse (\name -> worktreeAdd ("/state" </> name) repo.head) held
+                    traverse_ (\name -> worktreeAdd ("/state" </> name) repo.head) held
                     unlockSteps "/state"
             real
                 `shouldBe` [ Right Unlocked
