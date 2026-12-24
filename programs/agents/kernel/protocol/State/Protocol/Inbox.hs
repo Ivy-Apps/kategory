@@ -291,17 +291,13 @@ itemsOf now facts =
                 StillOpen -> False
     isSlow pushed state = phaseOf state == ChecksOpen && any (past slowAfter) pushed
 
-lostAfter
-    , untoldAfter
-    , unmovedAfter
-    , blindAfter
-    , slowAfter
-    , stoppedFor ::
-        NominalDiffTime
+lostAfter, untoldAfter, unmovedAfter, blindAfter :: NominalDiffTime
 lostAfter = 5 * 60
 untoldAfter = 5 * 60
 unmovedAfter = 15 * 60
 blindAfter = 30 * 60
+
+slowAfter, stoppedFor :: NominalDiffTime
 slowAfter = 60 * 60
 stoppedFor = 24 * 60 * 60
 
