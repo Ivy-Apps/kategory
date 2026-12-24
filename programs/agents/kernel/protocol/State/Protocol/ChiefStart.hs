@@ -40,6 +40,8 @@ module State.Protocol.ChiefStart (
     RevivedFrom (..),
     ReviveRefusal (..),
     revivable,
+    revivedFlow,
+    unchangedSince,
     reviveRepo,
     dropsHolder,
     Prompt,
@@ -98,6 +100,7 @@ import State.Run.Event (
     Stop (..),
     StopCause (..),
     Verbatim,
+    placeOf,
     sessionText,
     verbatimText,
  )
@@ -504,6 +507,8 @@ data Revival = Revival
     , successors :: [NonBlank]
     -- ^ The tmux sessions of the successors launched since that one bound it: one may be about to.
     , from :: RevivedFrom
+    , place :: (AbsPath, Maybe Repo)
+    -- ^ The worktree the run is placed at, and its repo if the log names one.
     }
     deriving stock (Eq, Show)
 
@@ -519,6 +524,8 @@ data ReviveRefusal
     | -- | It stopped for a reason given, so not by chief's close, which chief may undo.
       HasStopped (Stop StopCause)
     | HasFinished
+    | -- | It is not as it was read before git did its part, so its session may live.
+      ChangedMeanwhile
     | -- | It is a review, which no lead skill resumes.
       HasNoLead
     | -- | Its log names no session, so none can be checked to be over.
@@ -549,13 +556,11 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
         ClosedByChief -> led FromClosed flow
         Gave _ -> Left (HasStopped stop)
   where
-    led from = \case
-        Reviews _ _ -> Left HasNoLead
-        Leads flow ->
-            maybe
-                (Left LedByNone)
-                (\leader -> Right Revival {flow, leader, successors, from})
-                (((.session) <$> claim) <|> started)
+    led from ran = do
+        flow <- revivedFlow ran
+        leader <- maybe (Left LedByNone) Right (((.session) <$> claim) <|> started)
+        Right Revival {flow, leader, successors, from, place}
+    place = placeOf state.start (fst (Fold.unvoided (toList logged)))
     claim = latestClaim logged
     started = listToMaybe (toList logged) >>= (.session)
     successors =
@@ -564,6 +569,22 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
         , maybe True ((line.seq >) . (.seq)) claim
         , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
         ]
+
+-- | The flow a new session leads on in a run of this one, if a lead resumes it.
+revivedFlow :: RunFlow -> Either ReviveRefusal LedFlow
+revivedFlow = \case
+    Reviews _ _ -> Left HasNoLead
+    Leads flow -> Right flow
+
+{- | Whether the run, by its state and log read again, may still be revived as
+this says: another leader or place means a session took it over since.
+-}
+unchangedSince ::
+    (Foldable t) =>
+    RunId -> Revival -> RunState -> t Envelope -> Either ReviveRefusal ()
+unchangedSince own before state logged = do
+    again <- revivable own state logged
+    if again == before then Right () else Left ChangedMeanwhile
 
 -- | Whether the named directory is of the run's repository, as its log or its launch tells it.
 reviveRepo :: Maybe Repo -> Repo -> Either ReviveRefusal ()

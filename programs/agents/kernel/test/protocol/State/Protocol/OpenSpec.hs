@@ -33,6 +33,7 @@ import State.Protocol.Pull.OpenPrs (
  )
 import State.Protocol.Pull.OpenPrs qualified as OpenPrs (NoPrs (Unread))
 import State.Protocol.Pull.Reads (UnreadRoot, unreadRoot)
+import State.Protocol.PullGen (api, web)
 import State.Protocol.Waiting (
     Ending (..),
     OpenQuestion (..),
@@ -312,10 +313,6 @@ answer = Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A")
 
 distinct :: [Text] -> [Text]
 distinct ids = filter (`elem` ids) ["a", "b", "c", "chief"]
-
-api, web :: Repo
-api = Repo "acme" "api"
-web = Repo "acme" "web"
 
 pr, bot :: Int -> OpenPr
 pr number = OpenPr (PrAddress api (fromIntegral number)) "Fix" False SomeoneElse Nothing

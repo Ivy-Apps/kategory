@@ -5,7 +5,7 @@ session is gone.
 module State.Cli.Shell.ArchiveSpec (spec) where
 
 import Control.Exception (AsyncException (ThreadKilled))
-import Control.Monad (void, when, (<=<))
+import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null, String), decodeStrictText, object, (.=))
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
@@ -13,24 +13,20 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (NominalDiffTime, UTCTime)
+import Data.Time (NominalDiffTime)
 import Doubles.Git (Checkouts (..), Reach (..))
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
-import Effects.Log (Log)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
-import State.Protocol.LiveSessions (
-    Activity (Resting),
-    LiveSession (..),
- )
+import State.Protocol.LineageGen qualified as LineageGen (live)
+import State.Protocol.LiveSessions (Activity (Resting))
 import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Stopped),
-    RunId,
     SessionId (..),
     Sha (..),
     Stop (..),
@@ -609,6 +605,16 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                         && fix == "fix: run chief archive --dead again: it closes those left"
                 _ -> False
 
+        it "finishes a sweep killed before it unlocked a finished run's worktree" $ \world -> do
+            agent <- finishedAgent world
+            quietFor 25 world
+            _ <- ranProgram world (killedAtLockOf agentWorktree (Shell.main sweep))
+
+            done <- succeeded =<< state world sweep
+
+            done `shouldBe` ["closed " <> agent <> ": it was over"]
+            locksOf world >>= (`shouldBe` Map.empty)
+
         it "says what it closed before it goes on, so a sweep cut short has said it" $ \world -> do
             agent <- agentOf world []
             _ <- otherAgent world
@@ -641,7 +647,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             swept `shouldBe` ["left " <> agent <> ": it went on since this sweep began"]
             written `shouldSatisfy` \case
-                [Observed (SessionEnded EndedOtherwise Nothing), SessionStarted _] -> True
+                [SessionStarted _] -> True
                 _ -> False
 
         it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
@@ -741,7 +747,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             quietFor 25 world
             besideChief
                 world
-                [LiveSession (SessionId "s9") Resting Nothing]
+                [LineageGen.live "s9" Resting]
 
             swept <- succeeded =<< state world sweep
 
@@ -804,15 +810,10 @@ sweptAsResumed world agent asked = do
     before' <- loggedIn world agentNotes
     now <- (.clock) <$> readIORef world
     swept <-
-        succeeded =<< ranProgram world (resumedAs asked now run (Shell.main sweep))
+        succeeded
+            =<< ranProgram world (asGitIsAsked asked (resumedAt now run) (Shell.main sweep))
     written <- drop (length before') <$> loggedIn world agentNotes
     pure (swept, map (.event) written)
-
-resumedAs ::
-    (Git :> es, Log :> es) =>
-    (forall m b. Git m b -> Bool) -> UTCTime -> RunId -> Eff es a -> Eff es a
-resumedAs asked now run = interpose $ \env call ->
-    when (asked call) (resumedAt now run) *> passthrough env call
 
 -- | The process killed as git is asked for the lock of this worktree.
 killedAtLockOf :: (Git :> es) => FilePath -> Eff es ExitCode -> Eff es ExitCode

@@ -382,12 +382,42 @@ spec = describe "State.Protocol.ChiefStart" $ do
             let root = rootOf (engineer "r1" [])
                 started = (\line -> line {Envelope.session = Just (SessionId "s7")}) <$> root.logged
             revivable (runId "chief") root.state started
-                `shouldBe` Right (Revival Engineer (SessionId "s7") [] FromActive)
+                `shouldBe` Right
+                    (Revival Engineer (SessionId "s7") [] FromActive (start.worktree, start.repo))
 
         it "names the successors launched since the latest bind alone" $ do
             let bind = sessionBy (ByInit Nothing)
-            revives (inSession "b" start [successor 1, bind, successor 2])
-                `shouldBe` Right (Revival Engineer (SessionId "b") [tmuxOf 2] FromActive)
+                bound = inSession "b" start [successor 1, bind, successor 2]
+            revives bound
+                `shouldBe` Right
+                    ( Revival
+                        Engineer
+                        (SessionId "b")
+                        [tmuxOf 2]
+                        FromActive
+                        (start.worktree, start.repo)
+                    )
+
+        it
+            "still holds for a run left alone, not for one led, placed or closed anew since"
+            $ do
+                let after = rootOf . led r1 start
+                    since line =
+                        revives (after []) >>= \revival ->
+                            let root = after [line]
+                             in unchangedSince (runId "chief") revival root.state root.logged
+                map
+                    since
+                    [ (SessionId "chief", SelfResumed SelfResume.Revived)
+                    , (SessionId "b", sessionBy (ByInit Nothing))
+                    , (leadSession, WorktreeMoved (absolutePath "/w") Nothing)
+                    , (SessionId "chief", closedByChief "gone")
+                    ]
+                    `shouldBe` [ Right ()
+                               , Left ChangedMeanwhile
+                               , Left ChangedMeanwhile
+                               , Left ChangedMeanwhile
+                               ]
 
         it "close_then_reopen_gives_back_the_same_pending_questions" . hedgehog $ do
             answers <- forAll (Gen.list (Range.linear 0 6) Gen.bool)

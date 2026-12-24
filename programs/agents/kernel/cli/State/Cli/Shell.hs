@@ -448,6 +448,7 @@ import State.Protocol.Record (
     recordGapCommand,
     recordGone,
     reviewPlanDone,
+    reviveForm,
  )
 import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
@@ -5063,8 +5064,8 @@ stillChief stamp run =
         (Caller.chiefRun stamp.session [Caller.replayed run.state run.logged])
 
 {- | @state chief archive@: whether chief may end the session that leads the
-run, as the one JSON object the wrapper reads; or, the session ended, its end
-logged and the worktrees chief locked for it unlocked. After the end a run
+run, as the one JSON object the wrapper reads; or, the session ended, the
+worktrees chief locked for it unlocked and its end logged. After the end a run
 another session took over still refuses, but no open work does: a worktree that
 is not safe keeps its lock, and the line says so.
 -}
@@ -5082,8 +5083,10 @@ chiefArchive run ended = runErrorNoCallStack $ do
                     ((<> "\n") . ChiefArchive.passJson)
                     (ChiefArchive.gate scope prs work)
                 )
-        Just gone ->
-            (<> "\n") . ChiefArchive.outputLine scope gone.how <$> afterEnd scope work
+        Just gone -> do
+            kept <- unlockedOf scope work
+            endObserved scope
+            pure (ChiefArchive.outputLine scope gone.how kept <> "\n")
   where
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
     refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
@@ -5136,12 +5139,14 @@ chiefArchiveDead = runErrorNoCallStack $ do
                     <> "fix: run chief archive --dead again: it closes those left\n"
                 )
     reviveFix revivable
-        | or revivable = "fix: to bring one back: chief start revive <run>\n"
+        | or revivable =
+            "fix: to bring one back: " <> reviveForm "<run>" <> "\n"
         | otherwise = ""
 
-{- | One dead run closed, as 'Outcome' says, and its line. Its stop is logged
-last, so the next sweep finishes one cut short. It is read again before each
-write, as its user may have resumed it since it was judged.
+{- | One dead run closed, as 'Outcome' says, and its line. Its worktrees are
+unlocked first and its stop is logged last, so the next sweep finishes one cut
+short: a run over whose session's end is logged is dead no more. It is read
+again before each write, as its user may have resumed it since it was judged.
 -}
 closeDead ::
     (Shell es) =>
@@ -5150,15 +5155,18 @@ closeDead ::
     Eff es (Either Failure (DeadRuns.Outcome, Text))
 closeDead launched aim = runErrorNoCallStack $ do
     (scope, prs, work) <- toEnd launched aim
-    found <- orStop =<< lineageOf run
+    found <- readAgain
     let said kept done = (done, DeadRuns.outcomeLine found prs kept done)
     if DeadRuns.asJudged aim found.logged
         then do
-            kept <- afterEnd scope work
+            kept <- unlockedOf scope work
+            unlocked <- readAgain
+            Monad.when (DeadRuns.asJudged aim unlocked.logged) (endObserved scope)
             said kept <$> (orStop =<< onLog closed run)
         else pure (said [] DeadRuns.WentOn)
   where
     run = aim.named.state.run
+    readAgain = orStop =<< lineageOf run
     closed stamp loaded
         | DeadRuns.asJudged aim loaded.logged =
             either
@@ -5231,30 +5239,34 @@ toEnd launched aim = do
         , Just pr <- [prAddress url]
         ]
 
-{- | The session's end logged, unless it is, and its worktrees unlocked: but for
-these, each with why it stays locked or the work it holds.
+-- | The session's end logged, unless it is.
+endObserved :: (Shell es) => ChiefArchive.Scope -> Eff es ()
+endObserved scope = Monad.unless (ChiefArchive.endLogged scope) $ do
+    at <- Clock.now
+    -- The time makes a session resumed and ended again a second end.
+    observedInSession
+        (encodeUtf8 (Text.unwords ["chief archive", sessionText session, tshow at]))
+        (Just session)
+        (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
+        >>= Console.err
+  where
+    session = ChiefArchive.sessionOf scope
+
+{- | The session's worktrees unlocked, but for these, each with why it stays
+locked or the work it holds.
 -}
-afterEnd ::
+unlockedOf ::
     (Shell es) =>
     ChiefArchive.Scope ->
     Map AbsPath ChiefArchive.LocalWork ->
     Eff es [(AbsPath, ChiefArchive.Kept)]
-afterEnd scope work = do
-    Monad.unless (ChiefArchive.endLogged scope) $ do
-        at <- Clock.now
-        -- The time makes a session resumed and ended again a second end.
-        observedInSession
-            (encodeUtf8 (Text.unwords ["chief archive", sessionText session, tshow at]))
-            (Just session)
-            (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
-            >>= Console.err
+unlockedOf scope work = do
     uses <- Map.fromList <$> traverse (\path -> (path,) <$> useOf path) standing
     theirs <- Map.fromList <$> traverse runsOf (ChiefArchive.sharers scope)
     let decided = ChiefArchive.unlocks scope work uses theirs
     failed <- catMaybes <$> traverse unlocked decided.unlock
     pure (decided.kept <> failed)
   where
-    session = ChiefArchive.sessionOf scope
     runsOf sharer =
         (sharer.session,) <$> (traverse memberOf =<< Log.ofSession sharer.session)
     standing = [path | (path, found) <- Map.toList work, found /= ChiefArchive.LeftOut]
@@ -5669,9 +5681,12 @@ chiefStartsRound asked = runErrorNoCallStack $ do
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. A run
 chief closed is reopened first, unless another live run is at its worktree by
-now. One that goes on is logged as placed where it is: that act keeps
-@chief archive --dead@ off it until the new session's own @state init --resume@
-takes the run over. Nothing else is logged.
+now. One that goes on is logged as revived, unless it changed by now: that act
+keeps @chief archive --dead@ off it until the new session's own
+@state init --resume@ takes the run over. Nothing else is logged.
+
+Known gap: a run that changed meanwhile is refused after git's part, so its
+worktree stays locked, or made anew, until an archive unlocks it.
 -}
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
@@ -5681,7 +5696,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     revival <- allowed (ChiefStart.revivable own state logged)
     launched <- launchOfSession (NonEmpty.head logged).session
     let kept = fst (Fold.unvoided (toList logged))
-        (worktree, placedRepo) = placeOf state.start kept
+        (worktree, placedRepo) = revival.place
         known = placedRepo <|> (.repo) <$> launched
         title =
             fromMaybe
@@ -5725,10 +5740,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     -- that fails after it leaves a run that merely goes on, which a revive again takes.
     case revival.from of
         ChiefStart.FromActive ->
-            orStop
-                =<< onLog
-                    (\stamp run -> loggedOnRun stamp run (WorktreeMoved worktree placedRepo))
-                    asked.run
+            allowed =<< orStop =<< onLog (stillReviving own revival) asked.run
         ChiefStart.FromClosed ->
             Monad.void
                 (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
@@ -5751,6 +5763,10 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         (Error Failure :> es', Log :> es') =>
         Either ChiefStart.ReviveRefusal a -> Eff es' a
     allowed = either (throwError <=< reviveRefused asking asked.run) pure
+    stillReviving own revival stamp run =
+        case ChiefStart.unchangedSince own revival run.state run.logged of
+            Left refusal -> ([], Right (Left refusal))
+            Right () -> fmap Right <$> loggedOnRun stamp run (SelfResumed Revived)
     -- The gone worktree made anew, on what git records it was on, else on the branch the log
     -- names. The record comes first: it is where the worktree truly was, and commits a
     -- detached HEAD alone held would else be left to git's garbage collection.
@@ -5838,7 +5854,7 @@ reviveRefused asking run = \case
                     <> runIdText root
                     <> ", whose lead resumes it: revive that"
                 )
-                ("chief start revive " <> runIdText root)
+                (reviveForm (runIdText root))
             )
     ChiefStart.HasStopped stop ->
         pure
@@ -5849,6 +5865,12 @@ reviveRefused asking run = \case
                 )
             )
     ChiefStart.HasFinished -> pure (ofRun "it finished: start a new agent")
+    ChiefStart.ChangedMeanwhile ->
+        pure
+            ( fixedBy
+                "it changed while this revived it, so its agent may be alive"
+                (reviveOnceDead run)
+            )
     ChiefStart.HasNoLead -> pure (ofRun "it is a review, which no lead resumes: start a new one")
     ChiefStart.LedByNone ->
         pure (ofRun "its log names no session, so none can be checked to be over")
@@ -5889,6 +5911,10 @@ reviveRefused asking run = \case
   where
     ofRun = startRefused asking ("run " <> runIdText run)
     fixedBy why fix = (ofRun why) {fixes = pure fix}
+
+-- | The fix for a run whose session may live.
+reviveOnceDead :: RunId -> Text
+reviveOnceDead run = reviveForm (runIdText run) `commented` "when its session is dead"
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
@@ -5951,10 +5977,7 @@ roundRefused asking pr = \case
     heldBy run why =
         (onPr why)
             { fixes =
-                pure
-                    ( ("chief start revive " <> runIdText run)
-                        `commented` "when its session is dead"
-                    )
+                pure (reviveOnceDead run)
             }
 
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.

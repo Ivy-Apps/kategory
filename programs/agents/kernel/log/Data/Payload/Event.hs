@@ -1338,6 +1338,7 @@ eventDecoders =
                 <$> (obj .: "reason" >>= named "relay refusal" (parseByName relayRefusalText))
         )
     , ("predecessor_ended", \_ -> pure (SelfResumed PredecessorEnded))
+    , ("revived", \_ -> pure (SelfResumed Revived))
     ]
 
 gapSeq :: Object -> Parser Natural
@@ -1583,6 +1584,7 @@ selfResumeData = \case
             <> "restart" .= launch.restart
     RelayRefused why -> "reason" .= relayRefusalText why
     PredecessorEnded -> mempty
+    Revived -> mempty
 
 -- | A stop, and a child's hand-back that ended so: its reason, as spelled, and its detail.
 stopData :: (reason -> Text) -> Stop reason -> Series

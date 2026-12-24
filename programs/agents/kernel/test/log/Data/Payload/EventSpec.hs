@@ -2438,6 +2438,7 @@ eventGoldens =
     , SelfResumed (RelayRefused StoppedRun)
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
+    , SelfResumed Revived :| []
     , ReviewGathered
         Log.Gathered
         ( Log.DiffIndex

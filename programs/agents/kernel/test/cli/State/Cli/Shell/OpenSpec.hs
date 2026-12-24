@@ -9,14 +9,15 @@ import Data.Text qualified as Text
 import Doubles.GitHubPulls (GitHub (..))
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
+import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (
     Activity (..),
-    LiveSession (..),
+    LiveSession (title),
  )
 import State.Protocol.Pull (Stage (..))
 import State.Protocol.Pull qualified as Pull (OpenFacts (branch))
 import State.Protocol.PullGen (approvable, at, pull)
-import State.Run.Event (Branch (..), SessionId (..), runIdText)
+import State.Run.Event (Branch (..), runIdText)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -197,14 +198,8 @@ working world = do
         pure (run, asked)
     besideChief
         world
-        [ LiveSession
-            (SessionId "s2")
-            (Working "busy")
-            (Just "Fix it")
-        , LiveSession
-            (SessionId "s7")
-            (AtDialog "permission")
-            Nothing
+        [ (LineageGen.live "s2" (Working "busy")) {title = Just "Fix it"}
+        , LineageGen.live "s7" (AtDialog "permission")
         ]
     change world $ \hub ->
         hub

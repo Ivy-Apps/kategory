@@ -1,7 +1,8 @@
 {- | The steps of a self-resume, as the run's log records them: a lead past
 its context limit drains, hands over, and a successor session takes the run
 on (#649). Each is logged so a reader of @state show@ or @state sql@ sees
-where a reset spent its time.
+where a reset spent its time. A session chief starts for a run whose own died is
+the same step taken from outside: 'Revived'.
 
 The fold takes each as a no-op ("State.Run.Fold"), in any run state. Only
 "State.Protocol.Relay" reads them back from the log: a drain started and no
@@ -47,6 +48,10 @@ data SelfResume
       RelayRefused RelayRefusal
     | -- | The predecessor session ended, after its successor started.
       PredecessorEnded
+    | {- | Chief is about to start a new session to take the run over, as its
+      own died: an act, so the run is not quiet while that one starts.
+      -}
+      Revived
     deriving stock (Eq, Show)
 
 {- | Tokens of context: what a model call sent, or an estimate of what a
@@ -101,6 +106,7 @@ selfResumeType = \case
     SuccessorLaunched _ -> "successor_launched"
     RelayRefused _ -> "relay_refused"
     PredecessorEnded -> "predecessor_ended"
+    Revived -> "revived"
 
 -- | A step as @state show@ lists it: one line.
 selfResumeLine :: SelfResume -> Text
@@ -124,5 +130,6 @@ selfResumeLine = \case
             <> nonBlankText launch.successor.platform
     RelayRefused why -> "relay refused: " <> relayRefusalText why
     PredecessorEnded -> "predecessor ended"
+    Revived -> "chief revived it"
   where
     tokensText tokens = tshow tokens.tokenCount <> " tokens"
