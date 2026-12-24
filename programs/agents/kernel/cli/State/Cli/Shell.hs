@@ -89,12 +89,15 @@ import Effects.Log (Appending (..), Log, eventsOnly, runLogIO, shipped)
 import Effects.Log qualified as Log
 import Effects.Random (Random, randomBytes, runRandomIO)
 import Effects.Sessions (
+    Address (..),
     SessionState (..),
     Sessions,
     liveSessions,
     runSessionsIO,
+    sessionReach,
     sessionState,
  )
+import Effects.Sessions qualified as Reach (Reach (..))
 import Effects.Store.Connection (
     Durability (..),
     Foreign (..),
@@ -224,7 +227,7 @@ import State.Cli.ProvenAnswer qualified as Proven
 import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
-import State.Cli.Render.Inbox qualified as InboxText (wake)
+import State.Cli.Render.Inbox qualified as InboxText (handleText, wake)
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Open qualified as OpenText (fixes, row)
 import State.Cli.Render.Snapshot qualified as SnapshotText (
@@ -508,7 +511,8 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask
-import State.Run.ChiefEvent (ChiefEvent (ItemsShown))
+import State.Run.ChiefEvent (Act, ChiefEvent (Acted, ItemsShown), ItemKey)
+import State.Run.ChiefEvent qualified as ChiefEvent
 import State.Run.Codec (
     eventType,
     stopText,
@@ -2903,6 +2907,10 @@ execute steps = \case
     Command.Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Command.Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
     Command.Chief WatchChief -> Right <$> chiefWatch
+    Command.Chief (SeeItems handles) -> saying $ chiefActs ChiefEvent.Seen handles
+    Command.Chief (TakeItem handle) -> saying $ chiefActs ChiefEvent.Taken (pure handle)
+    Command.Chief (TellRun run handle text) -> saying $ chiefTell run handle text
+    Command.Chief (AnswerChief relayed) -> chiefAnswer relayed
     Command.Chief (OpenChief named) -> chiefOpen named
     Command.Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Command.Chief (StartRound asked) -> saying $ chiefStartsRound asked
@@ -4955,16 +4963,31 @@ relayAnswers ::
     , RoFileSystem :> es
     ) =>
     Relayed -> Eff es (Either Failure Told)
-relayAnswers relayed =
+relayAnswers = fmap (fmap (answersTold "" . map snd)) . answersRelayed
+
+-- | Each answer, and what was recorded of it or why it was not.
+answersRelayed ::
+    ( Clock :> es
+    , Environment :> es
+    , Error OpenRefusal :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    ) =>
+    Relayed -> Eff es (Either Failure [(RelayedAnswer.Relay, Either Failure Text)])
+answersRelayed relayed =
     chiefRunHere >>= \case
         Left failure -> pure (Left failure)
         Right chief -> do
             members <- traverse memberOf =<< Log.roots
             let resolved = RelayedAnswer.resolve members
+                with relay = fmap (relay,)
             case relayed of
                 InTheirWords said answers -> case resolved answers of
                     Left failure -> pure (Left failure)
-                    Right relays -> Right . told . toList <$> traverse (written (UserSaid said) "") relays
+                    Right relays ->
+                        Right . toList
+                            <$> traverse (\relay -> with relay (written (UserSaid said) "" relay)) relays
                 OnProof claim to picked ->
                     case resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked))) of
                         Left failure -> pure (Left failure)
@@ -4972,8 +4995,8 @@ relayAnswers relayed =
                             outageAware (provenFor chief claim picked relay) >>= \case
                                 Left failure -> pure (Left failure)
                                 Right (proof, line) ->
-                                    Right . told . pure
-                                        <$> written (ByProof proof) (Proven.evidenceLine proof line) relay
+                                    Right . pure
+                                        <$> with relay (written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
     written decider note relay =
         outageAware (refusalAware (onLog (write decider relay) relay.root)) >>= \case
@@ -5000,13 +5023,174 @@ relayAnswers relayed =
                             )
                         )
                     )
-    told results = case partitionEithers results of
-        ([], landed) -> Said (Text.concat landed)
-        (failures, landed) ->
-            Partly
-                (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
-                (Text.concat landed)
-                (foldMap (failureText "answer") failures)
+
+-- | What was recorded, then this, and why each other answer was not.
+answersTold :: Text -> [Either Failure Text] -> Told
+answersTold after results = case partitionEithers results of
+    ([], landed) -> Said (Text.concat landed <> after)
+    (failures, landed) ->
+        Partly
+            (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
+            (Text.concat landed <> after)
+            (foldMap (failureText "answer") failures)
+
+{- | @state chief answer@: 'relayAnswers', then for each answer recorded where
+its agent takes messages and what to send it. The answer is stored whatever the
+session does, so one that is gone fails nothing.
+-}
+chiefAnswer :: (Shell es) => Relayed -> Eff es (Either Failure Told)
+chiefAnswer relayed = runErrorNoCallStack $ do
+    each <- orStop =<< answersRelayed relayed
+    after <- traverse toSend [relay | (relay, Right _) <- each]
+    pure (answersTold (Text.concat after) (map snd each))
+  where
+    toSend relay = do
+        root <- orStop =<< lineageOf relay.root
+        reach <- leadReach root
+        let qid = relay.question.qid
+            (asked, untold) = Inbox.answerKeys qid root
+            run = runIdText relay.root
+        case reach of
+            Reach.ReachedAt address -> do
+                noteActed
+                    ( [(ChiefEvent.Answered, key) | key <- asked]
+                        <> [(ChiefEvent.Told, key) | key <- untold]
+                    )
+                pure (messageText address (answerMessage qid))
+            Reach.Gone -> do
+                noteActed [(ChiefEvent.Answered, key) | key <- asked]
+                fix' <- reviveFixOf root
+                pure
+                    ( "the session of run "
+                        <> run
+                        <> " is gone: the answer waits in its run\nfix: "
+                        <> fix'
+                        <> "\n"
+                    )
+            Reach.Unreached why -> do
+                noteActed [(ChiefEvent.Answered, key) | key <- asked]
+                pure
+                    ( "the answer is stored, but where run "
+                        <> run
+                        <> " takes messages is not known: "
+                        <> onOneLine why
+                        <> "\nfix: chief tell "
+                        <> run
+                        <> " \"<text>\"\n"
+                    )
+    answerMessage qid =
+        "Your question "
+            <> Ask.qidText qid
+            <> " is answered through chief, the session the user runs agents with. The answer is recorded in your run. Run state show, act on it, then state next."
+
+{- | @state chief tell@: the address and the message for the session that leads
+the run, read just now, its item logged as told first. Without an item there is
+none to log.
+-}
+chiefTell ::
+    (Shell es) => RunId -> Maybe Text -> Verbatim -> Eff es (Either Failure Text)
+chiefTell run handle text = runErrorNoCallStack $ do
+    _ <- orStop =<< chiefHere
+    root <- orStop =<< lineageOf run
+    Monad.when (null (Waiting.usersRoots [Lineage.Read root])) $
+        throwError
+            (Failure BadInput what "no session of the user's leads it" (pure "chief open"))
+    leadReach root >>= \case
+        Reach.ReachedAt address -> do
+            for_ handle $ \one -> orStop =<< actedOn ChiefEvent.Told (pure one)
+            pure (messageText address (verbatimText text))
+        Reach.Gone -> do
+            fix' <- reviveFixOf root
+            throwError
+                ( Failure
+                    BadInput
+                    what
+                    "its session is gone, so there is nobody to tell"
+                    (pure fix')
+                )
+        Reach.Unreached why ->
+            throwError
+                ( Failure
+                    Outage
+                    what
+                    ("where it takes messages is not known: " <> why)
+                    (pure "run the same command again")
+                )
+  where
+    what = "run " <> runIdText run
+
+-- | How to bring the run's session back: on chief's own word only if chief started it.
+reviveFixOf :: (Log :> es) => Lineage -> Eff es Text
+reviveFixOf root =
+    maybe
+        ( command
+            `commented` "chief did not start it: show the user first, and run this on their word"
+        )
+        (const command)
+        <$> launchOfSession (NonEmpty.head root.logged).session
+  where
+    command = reviveForm (runIdText root.state.run)
+
+-- | Where the session that leads the run takes messages just now.
+leadReach :: (Sessions :> es) => Lineage -> Eff es Reach.Reach
+leadReach root =
+    maybe
+        (pure (Reach.Unreached "no session took it over yet"))
+        (sessionReach . (.session))
+        (Waiting.leadOf root.logged)
+
+messageText :: Address -> Text -> Text
+messageText address text = "address: " <> address.addressText <> "\ntext:\n" <> text <> "\n"
+
+{- | @state chief seen@ and @take@: the items these handles name, logged as acted
+on so, all or none.
+-}
+chiefActs :: (Shell es) => Act -> NonEmpty Text -> Eff es (Either Failure Text)
+chiefActs act handles =
+    fmap (Text.unlines . map line . toList) <$> actedOn act handles
+  where
+    line key =
+        ChiefEvent.actCaseText (ChiefEvent.actCase act)
+            <> " "
+            <> InboxText.handleText key
+
+actedOn ::
+    (Shell es) => Act -> NonEmpty Text -> Eff es (Either Failure (NonEmpty ItemKey))
+actedOn act handles = onChiefLog $ \stamp run _ ->
+    case traverse
+        ( \one -> Bifunctor.first (unresolved one) (Inbox.resolved (toList run.logged) one)
+        )
+        handles of
+        Left failure -> ([], Left failure)
+        Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted act keys))
+  where
+    unresolved one = \case
+        Inbox.Unknown known -> refused one "chief watch printed no such item" known
+        Inbox.Ambiguous meant -> refused one "it is the start of several items" (toList meant)
+    refused one why known =
+        Failure
+            BadInput
+            ("item " <> onOneLine one)
+            (why <> ", so nothing was logged")
+            ( pure
+                ( if null known
+                    then "chief watch"
+                    else "one of " <> Text.intercalate ", " (map InboxText.handleText known)
+                )
+            )
+
+{- | Acts that are done, logged in chief's run. One not logged undoes nothing: it
+is told on stderr, and the item shows again if its cause still holds.
+-}
+noteActed :: (Shell es) => [(Act, ItemKey)] -> Eff es ()
+noteActed acts = for_ acts $ \(act, key) ->
+    outageAware
+        ( refusalAware
+            ( onChiefLog
+                (\stamp run _ -> loggedOnRun stamp run (Event.Chief (Acted act (pure key))))
+            )
+        )
+        >>= either (Console.err . failureText "chief") pure
 
 {- | The relayed answer, written into the child that asked the question of the
 run above, then on down to the run that asked it first. What goes down is the

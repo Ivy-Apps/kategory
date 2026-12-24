@@ -25,6 +25,11 @@ module State.Protocol.Inbox (
     keyOf,
     Showing (..),
     openAt,
+
+    -- * What an act names
+    answerKeys,
+    Unresolved (..),
+    resolved,
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
@@ -47,6 +52,7 @@ import State.Protocol.Lineage (
     PrClaim (..),
     endClosedIn,
     heldPrs,
+    keptLines,
     lastMove,
     prKey,
  )
@@ -88,6 +94,7 @@ import State.Protocol.Waiting (
     usersPrs,
     usersRoots,
  )
+import State.Run.Ask (QId, Question (qid))
 import State.Run.ChiefEvent (
     ChiefEvent (..),
     ItemKey (..),
@@ -95,8 +102,9 @@ import State.Run.ChiefEvent (
     settles,
  )
 import State.Run.Event (
+    Asking (question),
     Envelope (..),
-    Event (Chief, HandedOver, Observed),
+    Event (Asked, Chief, HandedOver, Observed),
     SessionId (..),
     Start (..),
     Stop (..),
@@ -104,7 +112,7 @@ import State.Run.Event (
  )
 import State.Run.Fold (RunState (..), Standing (..))
 import State.Run.Fold qualified as Fold
-import State.Run.Id (Key (Main), RunId, digestOf, runIdText)
+import State.Run.Id (Digest (..), Key (Main), RunId, digestOf, runIdText)
 import State.Run.Observation (ErrorKind, Observation (AgentErrored))
 import State.Run.Stall (lastActivity)
 import State.Show (timeText, tshow)
@@ -531,7 +539,7 @@ described = \case
 todoText :: Todo -> Text
 todoText = \case
     AnswerOrShow -> "answer it if it is small and you have proof, else show the user"
-    ShowUser -> "show the user"
+    ShowUser -> "show the user, then `chief seen <handle>`"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
     ArchiveDead -> "chief archive --dead"
@@ -549,7 +557,7 @@ their digest: a change to one opens every item of its kind again.
 -}
 keyOf :: Item -> ItemKey
 keyOf item = ItemKey . digestOf $ case item of
-    QuestionItem open -> ["question", ofRun open.root, tshow open.line]
+    QuestionItem open -> questionTexts open.root.run open.line
     AgentItem root agent -> case agent.activity of
         Asking line -> "asked_in_text" : ofAgent root agent line
         AtDialog dialog -> "dialog" : ofAgent root agent dialog
@@ -599,6 +607,54 @@ keyOf item = ItemKey . digestOf $ case item of
     -- With no time recorded, the words tell one wait from the next.
     ofAgent root agent words' = [ofRun root, sessionText agent.session, maybe words' timeText agent.since]
     sessionText (SessionId session) = session
+
+questionTexts :: RunId -> Natural -> [Text]
+questionTexts run line = ["question", runIdText run, tshow line]
+
+-- | The items of an answer just logged in this root run: its question, and the answer its agent did not use yet.
+answerKeys :: QId -> Lineage -> ([ItemKey], [ItemKey])
+answerKeys qid root =
+    ( [ ItemKey (digestOf (questionTexts root.state.run line.seq))
+      | line <- keptLines root
+      , Asked asking _ <- [line.event]
+      , asking.question.qid == qid
+      ]
+    , [ keyOf (UnmovedItem answer) | answer <- unmoved root, answer.question.qid == qid
+      ]
+    )
+
+-- | Why a handle names no one item: the items it may mean.
+data Unresolved
+    = -- | None it starts: those shown that no act settled for good.
+      Unknown [ItemKey]
+    | Ambiguous (NonEmpty ItemKey)
+    deriving stock (Eq, Show)
+
+{- | The item a handle names, the start of its key being enough, among those
+chief's run was shown.
+-}
+resolved :: [Envelope] -> Text -> Either Unresolved ItemKey
+resolved logged handle = case filter starts (Set.toList shownKeys) of
+    [key] -> Right key
+    [] -> Left (Unknown (Set.toList (shownKeys `Set.difference` settled)))
+    key : others -> Left (Ambiguous (key NonEmpty.:| others))
+  where
+    starts (ItemKey (Digest key)) = not (Text.null handle) && handle `Text.isPrefixOf` key
+    shownKeys =
+        Set.fromList
+            [ key
+            | line <- logged
+            , Chief (ItemsShown keys) <- [line.event]
+            , key <- NonEmpty.toList keys
+            ]
+    settled =
+        Set.fromList
+            [ key
+            | line <- logged
+            , Chief (Acted act keys) <- [line.event]
+            , settles act == ForGood
+            , key <- NonEmpty.toList keys
+            ]
 
 -- | Items chief handles with one act: one item, but for the dead runs one command closes.
 data Showing = Showing {kind :: Kind, todo :: Todo, items :: NonEmpty (ItemKey, Item)}

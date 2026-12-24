@@ -559,6 +559,11 @@ data ChiefStep
     | LogLaunch AgentLaunch
     | OpenChief [Repo]
     | WatchChief
+    | -- | By the handles a watch printed, as typed: chief's log tells which items they name.
+      SeeItems (NonEmpty Text)
+    | TakeItem Text
+    | TellRun RunId (Maybe Text) Verbatim
+    | AnswerChief Relayed
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
@@ -1098,41 +1103,7 @@ commandInfo steps scope argv =
                     <$> textArgument "<qid>"
                     <*> optional raiseOption
             , freeText "answer" "Record the answer to a question, or park it" $
-                answerOf
-                    <$> textArgument "<qid>"
-                    <*> ( Optparse.flag'
-                            AsOther
-                            ( Optparse.long "other"
-                                <> Optparse.help "a reply none of the options covers, or a new request"
-                            )
-                            <|> Optparse.flag'
-                                AsPark
-                                ( Optparse.long "park"
-                                    <> Optparse.help "leave the question open for a later answer: the words say why"
-                                )
-                            <|> pure AsChosen
-                        )
-                    <*> (if relays argv then many else some) (textArgument "<answer>")
-                    <*> optional
-                        (textOption "by" "user|<run>" "who answered, when not whoever started the run")
-                    <*> optional
-                        ( textOption
-                            "said"
-                            "<words>"
-                            "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
-                        )
-                    <*> optional
-                        ( textOption
-                            "quote"
-                            "<line>"
-                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. An engineer's confirm of its plan takes only a line of a permission of the user's"
-                        )
-                    <*> optional
-                        ( textOption
-                            "file"
-                            "<path>"
-                            "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
-                        )
+                answerArgs ((if relays argv then many else some) (textArgument "<answer>"))
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
                     (\r -> OnRun (StopRun (Stop r why)))
@@ -1907,6 +1878,10 @@ commandInfo steps scope argv =
                     <> chiefLaunched
                     <> chiefOpen
                     <> chiefWatch
+                    <> chiefSeen
+                    <> chiefTake
+                    <> chiefTell
+                    <> chiefAnswer
                     <> chiefMerge
                     <> chiefCloseIssue
                     <> chiefArchive
@@ -2104,6 +2079,53 @@ commandInfo steps scope argv =
                     <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
                 )
             )
+    chiefSeen =
+        sub
+            "seen"
+            "Items `chief watch` printed that need no other act, such as those the user was shown: none wakes chief again"
+            ( maybe (Left noHandle) (Right . Chief . SeeItems) . nonEmpty
+                <$> many (textArgument "<handle>...")
+            )
+    chiefTake =
+        sub
+            "take"
+            "An item this session works on now: it does not wake it for 30 minutes, and taking it again starts them anew"
+            (Right . Chief . TakeItem <$> textArgument "<handle>")
+    chiefTell =
+        sub
+            "tell"
+            "Where a run's session takes messages just now, and the message for it, to send. Exit 2: the session is gone"
+            ( ( \run handle words' ->
+                    fmap Chief $
+                        TellRun
+                            <$> runId run
+                            <*> pure handle
+                            <*> parsedOr "the text" "a message is not blank" (parseVerbatim words')
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    (textOption "item" "<handle>" "the item of `chief watch` this message is about")
+                <*> textArgument "<text>"
+            )
+    chiefAnswer =
+        freeText
+            "answer"
+            "Record an answer as `state answer` does with --said or --quote, then print where the agent takes messages and what to send it"
+            ((onlyRelayed =<<) <$> answerArgs (many (textArgument "<answer>")))
+    onlyRelayed = \case
+        RelayAnswers relayed -> Right (Chief (AnswerChief relayed))
+        _ ->
+            Left
+                ( relayUsage
+                    "an answer of its own run"
+                    "chief answers the questions of other runs, by their code"
+                )
+    noHandle =
+        Failure
+            BadInput
+            "no handle"
+            "it names the items to consume"
+            (pure "chief seen <handle>...")
     chiefMerge =
         Optparse.command
             "merge"
@@ -2424,6 +2446,42 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
+    answerArgs given =
+        answerOf
+            <$> textArgument "<qid>"
+            <*> ( Optparse.flag'
+                    AsOther
+                    ( Optparse.long "other"
+                        <> Optparse.help "a reply none of the options covers, or a new request"
+                    )
+                    <|> Optparse.flag'
+                        AsPark
+                        ( Optparse.long "park"
+                            <> Optparse.help "leave the question open for a later answer: the words say why"
+                        )
+                    <|> pure AsChosen
+                )
+            <*> given
+            <*> optional
+                (textOption "by" "user|<run>" "who answered, when not whoever started the run")
+            <*> optional
+                ( textOption
+                    "said"
+                    "<words>"
+                    "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
+                )
+            <*> optional
+                ( textOption
+                    "quote"
+                    "<line>"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. An engineer's confirm of its plan takes only a line of a permission of the user's"
+                )
+            <*> optional
+                ( textOption
+                    "file"
+                    "<path>"
+                    "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
+                )
     answerOf qid mode given by userWords quoted file = case (quoted, file) of
         (Just line, _) -> provenAnswer whole mode by userWords line file
         (Nothing, Just _) ->

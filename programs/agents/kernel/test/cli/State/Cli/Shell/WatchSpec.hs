@@ -1,5 +1,5 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
-module State.Cli.Shell.WatchSpec (spec) where
+module State.Cli.Shell.WatchSpec (spec, asksIn) where
 
 import Control.Monad (replicateM, (<=<))
 import Control.Monad qualified as Monad (when)

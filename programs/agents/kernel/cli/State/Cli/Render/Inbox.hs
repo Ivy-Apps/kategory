@@ -1,7 +1,7 @@
 {- | What a wake of @state chief watch@ prints: all chief needs to act on each
 item, one block per item, in the order they come.
 -}
-module State.Cli.Render.Inbox (wake, help) where
+module State.Cli.Render.Inbox (wake, help, handleText) where
 
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -52,8 +52,8 @@ block showing =
     Text.unlines $
         (kindText showing.kind <> ": " <> actText showing)
             : concat
-                [ ("item " <> key) : map (("  " <>) . oneLine) (factsOf item)
-                | (ItemKey (Digest key), item) <- NonEmpty.toList showing.items
+                [ ("item " <> handleText key) : map (("  " <>) . oneLine) (factsOf item)
+                | (key, item) <- NonEmpty.toList showing.items
                 ]
   where
     -- A text an agent or GitHub wrote must not read as a line of its own.
@@ -63,15 +63,65 @@ block showing =
 that names commands: each must exist.
 -}
 actText :: Showing -> Text
-actText showing = case (showing.todo, NonEmpty.head showing.items) of
-    (Merge, (_, PullItem row _)) -> withCommand ("chief merge " <> urlText row.url)
-    (Archive, (_, OverItem over _ _)) -> withCommand ("chief archive " <> runIdText over.root.run)
-    (ArchiveDead, _) -> withCommand "chief archive --dead"
-    (todo, _) -> todoText todo
+actText showing = case showing.todo of
+    AnswerOrShow -> "if it is small and you have proof: " <> answer <> ", else " <> show'
+    ShowUser -> show'
+    TellAgain -> todoText TellAgain <> ": " <> tell
+    Revive -> todoText Revive <> ": " <> revive
+    ArchiveDead -> todoText ArchiveDead
+    SolveOrAsk ->
+        "solve it and revive the agent: "
+            <> revive
+            <> ", or close it: "
+            <> archive
+            <> ", or "
+            <> show'
+    Archive -> todoText Archive <> ": " <> archive
+    TellAgent -> todoText TellAgent <> ": " <> tell
+    StartFix ->
+        "tell the agent that broke it: " <> tell <> ", or start a fix, then " <> seen
+    Merge -> case item of
+        PullItem row _ -> todoText Merge <> ": chief merge " <> urlText row.url
+        _ -> todoText Merge
+    LeaveAlone -> todoText LeaveAlone
   where
-    withCommand command = case showing.todo of
-        ArchiveDead -> command
-        todo -> todoText todo <> ": " <> command
+    (key, item) = NonEmpty.head showing.items
+    run = maybe "<run>" (runIdText . (.run)) (rootIn item)
+    seen =
+        Text.unwords
+            ("chief seen" : map (handleText . fst) (NonEmpty.toList showing.items))
+    show' = "show the user, then " <> seen
+    tell = "chief tell " <> run <> " --item " <> handleText key <> " \"<text>\""
+    revive = "chief start revive " <> run
+    archive = "chief archive " <> run
+    answer = case item of
+        QuestionItem open ->
+            "chief answer \""
+                <> codeText (questionCode open.root open.question.qid)
+                <> " <option>\" --quote \"<line>\""
+        _ -> tell
+
+-- | What chief types to name an item.
+handleText :: ItemKey -> Text
+handleText (ItemKey (Digest key)) = key
+
+-- | The run an item is about, if it is about one.
+rootIn :: Item -> Maybe Root
+rootIn = \case
+    QuestionItem open -> Just open.root
+    AgentItem root _ -> Just root
+    UnmovedItem answer -> Just answer.root
+    LostLead root _ _ -> Just root
+    QuietLead root _ -> Just root
+    OverItem over _ _ -> Just over.root
+    ErroredItem root _ _ _ -> Just root
+    PullItem row _ -> Just row.root
+    SlowCheck row _ -> Just row.root
+    MainRed _ _ -> Nothing
+    PrNotFound _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
 
 factsOf :: Item -> [Text]
 factsOf = \case

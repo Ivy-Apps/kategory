@@ -793,6 +793,7 @@ library cli-testlib
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ActSpec
     State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefAdminSpec
     State.Cli.Shell.ChiefMergeSpec
