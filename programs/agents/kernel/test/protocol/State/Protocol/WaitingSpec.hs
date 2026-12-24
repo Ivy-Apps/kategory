@@ -17,6 +17,7 @@ import State.Protocol.LineageGen (
     engineer,
     engineerFrom,
     finished,
+    holding,
     inSessionOf,
     later,
     leadSession,
@@ -504,9 +505,6 @@ leader = Lead leadSession (Just leadTranscript)
 -- | 'LineageGen.led', every line by the session that leads the run.
 led :: Text -> Start -> [Event] -> Member
 led name from = LineageGen.led (runId name) from . map (leader.session,)
-
-holding :: [Member] -> Member -> Member
-holding children = Read . (\lineage -> lineage {children}) . rootOf
 
 questionOf :: QId -> Text -> Question
 questionOf qid = Question qid Pick . oneLine

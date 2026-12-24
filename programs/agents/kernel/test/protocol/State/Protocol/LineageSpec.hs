@@ -17,6 +17,7 @@ import State.Protocol.Lineage
 import State.Protocol.LineageGen (
     engineer,
     finished,
+    holding,
     inSessionOf,
     later,
     leadSession,
@@ -428,7 +429,7 @@ spec = describe "State.Protocol.Lineage" $ do
             $ workingOn
                 ( tenX
                     [spawned, sibling]
-                    [ below [engineer "c3" (ready one)] (engineer "c1" [fixer])
+                    [ holding [engineer "c3" (ready one)] (engineer "c1" [fixer])
                     , engineer "c2" [fixer]
                     ]
                 )
@@ -443,8 +444,8 @@ spec = describe "State.Protocol.Lineage" $ do
                 onEach
                 [ tenX
                     [spawned, sibling]
-                    [below [Unread (runId "c3")] (holder []), Unread (runId "c2")]
-                , below [Unread (runId "c1")] (engineer "r1" (ready one))
+                    [holding [Unread (runId "c3")] (holder []), Unread (runId "c2")]
+                , holding [Unread (runId "c1")] (engineer "r1" (ready one))
                 ]
                 `shouldBe` [[[runId "c3"]], [[runId "c1"]]]
 
@@ -489,7 +490,7 @@ spec = describe "State.Protocol.Lineage" $ do
 
         it "leaves a child behind whose session led the over run before another took it" $
             goingOn
-                [ below
+                [ holding
                     [ran "c" leadSession Unfinished []]
                     (led (runId "r") start [b bound, b stopped])
                 ]
@@ -552,9 +553,6 @@ spec = describe "State.Protocol.Lineage" $ do
 otherSession :: SessionId
 otherSession = SessionId "b"
 
-below :: [Member] -> Member -> Member
-below children root = Read (rootOf root) {children}
-
 nameOf :: Lineage -> Text
 nameOf lineage = runIdText lineage.state.run
 
@@ -564,7 +562,7 @@ data End = Unfinished | Over
 -- | A run that this session alone led, above these.
 ran :: Text -> SessionId -> End -> [Member] -> Member
 ran name leader end children =
-    below children . inSessionOf leader . led (runId name) start $ case end of
+    holding children . inSessionOf leader . led (runId name) start $ case end of
         Unfinished -> []
         Over -> [(leader, stopped)]
 

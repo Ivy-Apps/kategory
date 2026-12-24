@@ -3,6 +3,7 @@ module State.Protocol.LineageGen (
     rootOf,
     member,
     readFrom,
+    holding,
     engineer,
     engineerFrom,
     onRound,
@@ -83,6 +84,10 @@ readFrom :: FlowName -> NonEmpty Envelope -> [Member] -> Member
 readFrom flow logged =
     Read
         . Lineage logged (either (error . show) id (replay (flowGraph flow) logged))
+
+-- | The run with these children in place of its own.
+holding :: [Member] -> Member -> Member
+holding children root = Read (rootOf root) {children}
 
 engineer :: Text -> [Event] -> Member
 engineer = engineerFrom start
