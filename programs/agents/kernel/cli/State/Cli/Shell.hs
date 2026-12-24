@@ -109,6 +109,7 @@ import State.Artifact (
     keepsContent,
     newest,
     originRepo,
+    pathText,
     register,
     resnapshot,
     snapshotted,
@@ -492,6 +493,7 @@ import State.Run.Event (
     roleText,
     runFlowName,
     runIdText,
+    sessionText,
     spansOf,
     verbatimText,
  )
@@ -3705,9 +3707,6 @@ readable (path, contents) = case contents of
     Readable bytes -> Right (path, bytes)
     Unreadable -> Left (Refusing (FileUnreadable path))
 
-pathText :: AbsPath -> Text
-pathText = Text.pack . absPathText
-
 {- | @state artifact <path|url> --kind <k> [--from <seq>] [--span <seq>]
 [--label <l>]... --tier <tier>@: the worktree's run registers a file or a URL. A file is read once, before
 the lock, and its digest and blob come from those bytes, in the append that
@@ -4321,10 +4320,8 @@ chiefArchive run ended = runErrorNoCallStack $ do
     (session, launched) <-
         orThrow =<< onLog (\stamp loaded -> ([], known stamp loaded)) chief
     aim <- orThrow . refusedOn targetOf session =<< orThrow =<< lineageOf run
-    let ofTarget = ChiefArchive.scopeOf aim
-        its = ChiefArchive.sessionOf (ofTarget [] [])
-    bound <- traverse memberOf =<< Log.ofSession its
-    let scope = ofTarget bound launched
+    bound <- traverse memberOf =<< Log.ofSession aim.session
+    let scope = ChiefArchive.scopeOf aim bound launched
     prs <- traverse (\url -> (url,) <$> prStateOf url) (ChiefArchive.prsToAsk scope)
     work <-
         Map.fromList
@@ -4489,49 +4486,46 @@ chiefCloseIssue ::
 chiefCloseIssue closing = runErrorNoCallStack $ do
     run <- orThrow =<< chiefRunHere
     orThrow
-        =<< onLog (\stamp loaded -> ([], mayClose =<< onlyChief stamp loaded)) run
+        =<< onLog (\stamp loaded -> ([], stillChief stamp loaded *> mayClose loaded)) run
     issue <- issueAt closing.issue
     case issue.standing of
         CloseIssue.IsClosed -> pure (shown <> " is already closed: nothing posted\n")
         CloseIssue.InArchivedRepo ->
-            throwError
-                ( Failure
-                    BadInput
-                    shown
-                    "its repository is archived, so GitHub takes no change"
-                    (pure "tell the user")
-                )
+            refused
+                "its repository is archived, so GitHub takes no change"
+                "tell the user"
         CloseIssue.NoRightToClose ->
-            throwError
-                ( Failure
-                    BadInput
-                    shown
-                    "this GitHub account may not close it"
-                    (pure "ask the user to close it, or to give this account the triage role")
-                )
+            refused
+                "this GitHub account may not close it"
+                "ask the user to close it, or to give this account the triage role"
         CloseIssue.CanClose -> do
-            reason <-
-                traverse (fmap (.id) . issueAt . CloseIssue.IssueRef repo) closing.reason
-            try (Gh.graphql (CloseIssue.closeMutation issue.id reason)) >>= \case
-                Left (Gh.GhOutage why) ->
-                    throwError
-                        . unfinished ("it may be closed, no comment posted: " <> Text.strip why)
-                        $ "only if it is closed: else run the close again"
-                Right reply -> case CloseIssue.parseCloseReply reply of
-                    CloseIssue.NotClosed why ->
-                        throwError
-                            ( Failure
-                                Outage
-                                shown
-                                ("not closed: " <> why)
-                                (pure "run it again once GitHub allows it")
-                            )
-                    CloseIssue.Closed -> postLine $> (shown <> " is closed, its reason posted\n")
+            close issue.id
+            postLine $> (shown <> " is closed, its reason posted\n")
   where
     orThrow = either throwError pure
     repo = closing.issue.repo
     shown = CloseIssue.issueRefText closing.issue
-    onlyChief stamp loaded = loaded <$ stillChief stamp loaded
+    refused why fix = throwError (Failure BadInput shown why (pure fix))
+    close issue = do
+        reason <-
+            traverse (fmap (.id) . issueAt . CloseIssue.IssueRef repo) closing.reason
+        try (Gh.graphql (CloseIssue.closeMutation issue reason)) >>= \case
+            Left (Gh.GhOutage why) ->
+                throwError
+                    ( unfinished
+                        ("it may be closed, no comment posted: " <> Text.strip why)
+                        "only if it is closed: else run the close again"
+                    )
+            Right reply -> case CloseIssue.parseCloseReply reply of
+                CloseIssue.Closed -> pure ()
+                CloseIssue.NotClosed why ->
+                    throwError
+                        ( Failure
+                            Outage
+                            shown
+                            ("not closed: " <> why)
+                            (pure "run it again once GitHub allows it")
+                        )
     mayClose loaded
         | any
             ((`CloseIssue.namedIn` repo) . verbatimText . (.text))
@@ -4752,9 +4746,6 @@ notChief = \case
             <> Codec.flowText (runFlowName (Leads Fleet))
             <> "' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC\""
     startOne = ("/" <> leadSkillName (flowSkill Fleet)) `commented` "starts a fleet run"
-
-sessionText :: SessionId -> Text
-sessionText (SessionId raw) = raw
 
 {- | @state relay successor@: whether a successor session may take the
 worktree's run on ("State.Protocol.Relay"), and the launch or refusal

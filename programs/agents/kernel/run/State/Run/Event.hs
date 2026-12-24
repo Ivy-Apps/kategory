@@ -20,6 +20,7 @@ module State.Run.Event (
     runIdText,
     SessionId (..),
     parseSessionId,
+    sessionText,
     Digest (..),
     Event (..),
     Start (..),
@@ -260,6 +261,9 @@ newtype SessionId = SessionId Text
 -- | A harness session's id; an empty one is no session at all.
 parseSessionId :: Text -> Maybe SessionId
 parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
+
+sessionText :: SessionId -> Text
+sessionText (SessionId raw) = raw
 
 data Event
     = Started Start

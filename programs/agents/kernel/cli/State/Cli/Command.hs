@@ -199,6 +199,8 @@ import State.Protocol.Record (
     recordFix,
     recordGone,
     recordables,
+    reopenInit,
+    resumeInit,
     reviewPlanDone,
     shardDeferCommand,
     shardDropCommand,
@@ -699,19 +701,6 @@ notesInit role =
     "state init --notes \"/tmp/"
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
-
-{- | The init that takes the run over from any worktree and binds the session
-that runs it: only init's output binds (the @bind@ hook). The run goes on in
-its own worktree while that stands, and init prints the @cd@ there; one
-whose worktree is gone moves to the caller's (#719), save a child's own
-worktree under the state home: init refuses it and says how to add it back.
--}
-resumeInit :: RunId -> Text
-resumeInit run = "state init --resume " <> runIdText run
-
--- | 'resumeInit' of a stopped run, which it reopens saying why: the why a shell word.
-reopenInit :: RunId -> Text -> Text
-reopenInit run why = resumeInit run <> " --reopen " <> why
 
 -- | A path as a shell line reads it back: bare when it can be, else single-quoted.
 pathWord :: FilePath -> Text

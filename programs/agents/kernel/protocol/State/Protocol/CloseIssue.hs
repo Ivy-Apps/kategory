@@ -45,11 +45,11 @@ import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import State.Review.Gather (GraphQl (..), Variable (..))
+import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Show (parsePositive, tshow)
 import State.Step.Artifact (
     NonBlank,
-    Repo (..),
+    Repo,
     named,
     nonBlankText,
     parseRepo,
@@ -110,18 +110,14 @@ repoOfToken token = case Text.splitOn "/" bare of
     "github.com" : owner : name : _ -> parseRepo (owner <> "/" <> name)
     _ -> parseRepo bare
   where
-    bare =
-        without
-            Text.stripSuffix
-            ".git"
-            (Text.dropWhileEnd (`elem` (".:" :: String)) address)
+    bare = fromMaybe unpunctuated (Text.stripSuffix ".git" unpunctuated)
+    unpunctuated = Text.dropWhileEnd (`elem` (".:" :: String)) address
     -- Only github.com's: another host, stripped of its scheme, could read as an owner.
     address = fromMaybe folded (githubUrl "https://" <|> githubUrl "http://")
     folded = Text.toCaseFold token
     githubUrl scheme = do
         rest <- Text.stripPrefix scheme folded
         rest <$ guard ("github.com/" `Text.isPrefixOf` rest)
-    without strip affix whole = fromMaybe whole (strip affix whole)
 
 {- | The issue, its repository's old names not followed: a renamed one is a
 repository the user never named.
@@ -141,11 +137,7 @@ issueQuery ref =
                 , "  }"
                 , "}"
                 ]
-        , variables =
-            [ ("owner", StringVariable ref.repo.owner)
-            , ("name", StringVariable ref.repo.name)
-            , ("number", IntVariable ref.number)
-            ]
+        , variables = repoVariables ref.repo <> [("number", IntVariable ref.number)]
         }
 
 data Issue = Issue {id :: IssueId, standing :: Standing}

@@ -49,11 +49,9 @@ check_decided() {
       and (.unfinished | type == "boolean")
       and has("refuse_if_live")
       and (.refuse_if_live | . == null or (type == "string" and length > 0))
-  ' <<<"$1" >/dev/null || {
-    echo "chief: state chief archive printed no answer this chief can read, so nothing was ended" >&2
-    echo "fix: update chief and state to the same version" >&2
-    exit 1
-  }
+  ' <<<"$1" >/dev/null ||
+    failed "state chief archive printed no answer this chief can read, so nothing was ended" \
+      "update chief and state to the same version"
 }
 
 # refuse_asking <session>: refuses while the session waits on a person, a
@@ -108,19 +106,15 @@ end_session() {
       esac
     fi
     # shellcheck disable=SC2310 # it returns whether the process is gone
-    said+=$(end_process "$pid") || {
-      echo "chief: session $session did not end, so nothing was unlocked" >&2
-      echo "fix: look at process $pid, and run the same command again once it is gone" >&2
-      exit 1
-    }
+    said+=$(end_process "$pid") ||
+      failed "session $session did not end, so nothing was unlocked" \
+        "look at process $pid, and run the same command again once it is gone"
   done
   status=0
   claude-sessions alive "$session" >/dev/null || status=$?
-  if [ "$status" -ne 1 ]; then
-    echo "chief: session $session was ended, but is not known to be gone, so nothing was unlocked" >&2
-    echo "fix: run the same command again" >&2
-    exit 1
-  fi
+  [ "$status" -eq 1 ] ||
+    failed "session $session was ended, but is not known to be gone, so nothing was unlocked" \
+      "run the same command again"
   case "$said" in
     *"SIGTERM to "*) how=terminated ;;
     *"SIGINT to "*) how=interrupted ;;
@@ -145,4 +139,11 @@ not_idle() {
     map(.activity | select(.kind != "idle") | .kind + (if .for then " for: " + .for else "" end))
     | first // empty
   ' <<<"$1"
+}
+
+# failed <what> <fix>
+failed() {
+  echo "chief: $1" >&2
+  echo "fix: $2" >&2
+  exit 1
 }

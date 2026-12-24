@@ -13,7 +13,7 @@ A fact the caller did not gather refuses, or keeps the lock: it never passes.
 -}
 module State.Protocol.ChiefArchive (
     -- * What to end
-    Target,
+    Target (session),
     target,
     endedTarget,
     Scope,
@@ -52,10 +52,12 @@ module State.Protocol.ChiefArchive (
     outputLine,
 ) where
 
+import Control.Monad (when)
 import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseEither)
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.Either (partitionEithers)
 import Data.Foldable (toList)
-import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -65,7 +67,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Artifact (AbsPath, absPathText)
+import State.Artifact (AbsPath, pathText)
 import State.Category.Flow (roleText)
 import State.FlowName (FlowName, LedFlow (..), flowText)
 import State.Protocol.Hook (Claim (..), latestClaim)
@@ -78,15 +80,18 @@ import State.Protocol.Lineage (
     endedSessions,
     everyRun,
     heldAcross,
+    keptLines,
     unread,
  )
 import State.Protocol.Record (
     Slot (AnswerSlot, WhySlot),
     commented,
     goneCommand,
+    reopenInit,
+    resumeInit,
     slot,
  )
-import State.Review.Gather (GraphQl (..), Variable (..))
+import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Run.Ask (ChildTask (..), Question (..), oneLineText, qidText)
 import State.Run.Codec (stopText)
 import State.Run.Event (
@@ -97,11 +102,12 @@ import State.Run.Event (
     Event (SelfResumed, SessionStarted),
     RunFlow (..),
     Session (..),
-    SessionId (..),
+    SessionId,
     SpanId (..),
     Start (..),
     Stop,
     placeOf,
+    sessionText,
  )
 import State.Run.Fold (
     ChildId (..),
@@ -119,7 +125,6 @@ import State.Run.Work qualified as Work
 import State.Show (jsonText, tshow)
 import State.Step.Artifact (
     PrAddress (..),
-    Repo (..),
     Sha,
     Url,
     parseSha,
@@ -143,8 +148,8 @@ target chief lineage = do
         (False, RunActive) -> Left (GoesOn run (flowOf lineage))
         (False, RunStopped stop) -> Left (StoppedShort run stop)
     session <- maybe (Left (NoSession run)) Right leader
-    if session == chief then Left (ChiefsOwn run) else Right ()
-    if handingOver then Left (HandingOver run) else Right ()
+    when (session == chief) (Left (ChiefsOwn run))
+    when handingOver (Left (HandingOver run))
     Right (Target lineage session)
   where
     run = lineage.state.run
@@ -187,13 +192,13 @@ scopeOf :: Target -> [Member] -> [AgentLaunch] -> Scope
 scopeOf aim bound launched = Scope {target = aim, roots, unreadRuns, launched}
   where
     led =
-        nubBy
-            (\one other -> one.state.run == other.state.run)
+        nubOrdOn
+            (.state.run)
             (aim.named : [lineage | Read lineage <- bound, isLed lineage])
     isLed lineage = ((.session) <$> latestClaim lineage.logged) == Just aim.session
     roots = filter ((`Set.notMember` below) . (.state.run)) led
     below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
-    unreadRuns = nub ([run | Unread run <- bound] <> concatMap unread roots)
+    unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
 
 -- | The session to end.
 sessionOf :: Scope -> SessionId
@@ -231,11 +236,7 @@ prStateQuery pr =
                 , "  }"
                 , "}"
                 ]
-        , variables =
-            [ ("owner", StringVariable pr.repo.owner)
-            , ("name", StringVariable pr.repo.name)
-            , ("number", IntVariable pr.number)
-            ]
+        , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
         }
 
 -- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
@@ -383,20 +384,20 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
                ]
     -- A child's question waits in the run above too, whose word on it counts.
     asked =
-        nubBy
-            sameQuestion
-            [ Asks
-                lineage.state.run
-                (sessionOf scope)
-                pending.asking.question
-                pending.waits
-                (Fold.standingOf lineage.state)
-            | lineage <- runsOf scope
-            , pending <- lineage.state.pending
-            ]
-    sameQuestion one other = case (one, other) of
-        (Asks _ _ q _ _, Asks _ _ q' _ _) -> q.qid == q'.qid
-        _ -> False
+        [ Asks
+            state.run
+            (sessionOf scope)
+            pending.asking.question
+            pending.waits
+            (Fold.standingOf state)
+        | (state, pending) <-
+            nubOrdOn
+                (\(_, pending) -> pending.asking.question.qid)
+                [ (lineage.state, pending)
+                | lineage <- runsOf scope
+                , pending <- lineage.state.pending
+                ]
+        ]
     unsettled pr = case lookup pr.url prs of
         Nothing -> Just (UnknownPr pr "it was not asked about")
         Just PrOpen -> Just (OpenPr pr)
@@ -436,7 +437,7 @@ worded = \case
         ofRun
             run
             ("it stopped before its end: " <> stopText stop)
-            ( ( (resume run <> " --reopen " <> slot WhySlot)
+            ( ( reopenInit run (slot WhySlot)
                     `commented` "in its session, then let it finish and archive again"
               )
                 :| [byHand]
@@ -452,7 +453,7 @@ worded = \case
             run
             "a successor session was launched and has not taken it over yet"
             ( "wait until the successor takes it over, then archive again"
-                :| [resume run `commented` "in a new session, if the successor never came up"]
+                :| [resumeInit run `commented` "in a new session, if the successor never came up"]
             )
     TakenOver run ended now ->
         ofRun
@@ -503,9 +504,6 @@ worded = \case
             (why <> ", held by run " <> runIdText pr.holder)
     again = "archive again once it can be read"
 
-resume :: RunId -> Text
-resume run = "state init --resume " <> runIdText run
-
 byHand :: Text
 byHand = "ask the user to end the session by hand"
 
@@ -522,7 +520,7 @@ settle run session question waits standing = case (waits, standing) of
     (ForTriage, RunFinished) -> pure byHand
   where
     reopen =
-        (resume run <> " --reopen " <> slot WhySlot)
+        reopenInit run (slot WhySlot)
             `commented` ("in " <> its <> ", then")
     forward = ("state forward " <> qid) `commented` ("in " <> its <> ", then")
     qid = qidText question.qid
@@ -632,37 +630,33 @@ unlocks ::
     Map AbsPath Lock ->
     Map SessionId OwnRunLife ->
     Unlocks
-unlocks scope work locks lives =
-    Unlocks
-        { unlock = [path | (path, Nothing) <- decided]
-        , kept = [(path, why) | (path, Just why) <- decided]
-        }
+unlocks scope work locks lives = Unlocks {unlock, kept}
   where
-    decided =
-        [ (place.path, why)
-        | place <- placesToCheck scope
-        , Map.lookup place.path work /= Just LeftOut
-        , Just why <- [keptBy place.path]
-        ]
-    -- Nothing when it is not locked, else why it stays so, if it does.
-    keptBy path = case fromMaybe (LockUnreadable "it was not read") (Map.lookup path locks) of
+    (unlock, kept) =
+        partitionEithers
+            [ decided
+            | place <- placesToCheck scope
+            , Map.lookup place.path work /= Just LeftOut
+            , Just decided <- [decide place.path]
+            ]
+    decide path = case fromMaybe (LockUnreadable "it was not read") (Map.lookup path locks) of
         NotLocked -> Nothing
-        LockedOtherwise reason -> Just (Just (NotChiefs reason))
-        LockUnreadable why -> Just (Just (LockUnknown why))
-        LockedByChief -> Just $ case (unsafe scope work path, usersOf path) of
-            (Just why, _) -> Just (KeptUnsafe why)
-            (Nothing, user : _) -> Just user
-            (Nothing, []) -> Nothing
+        LockedOtherwise reason -> stays (NotChiefs reason)
+        LockUnreadable why -> stays (LockUnknown why)
+        LockedByChief -> case (unsafe scope work path, usersOf path) of
+            (Just why, _) -> stays (KeptUnsafe why)
+            (Nothing, user : _) -> stays user
+            (Nothing, []) -> Just (Left path)
+      where
+        stays why = Just (Right (path, why))
     usersOf path =
-        [ UsedBy launch.session run
-        | launch <- sharers scope
-        , launch.worktree == path
-        , Just run <- [stillUses launch.session]
-        ]
-    stillUses session = case fromMaybe OwnRunUnknown (Map.lookup session lives) of
+        mapMaybe
+            (userOf . (.session))
+            (filter ((== path) . (.worktree)) (sharers scope))
+    userOf session = case fromMaybe OwnRunUnknown (Map.lookup session lives) of
         OwnRunOver -> Nothing
-        OwnRunGoesOn run -> Just (Just run)
-        OwnRunUnknown -> Just Nothing
+        OwnRunGoesOn run -> Just (UsedBy session (Just run))
+        OwnRunUnknown -> Just (UsedBy session Nothing)
 
 -- | How the session got to be gone.
 data Ending
@@ -720,13 +714,3 @@ isArchitect lineage = lineage.state.start.flow == Leads Architect
 
 flowOf :: Lineage -> FlowName
 flowOf lineage = runFlowName lineage.state.start.flow
-
--- | The lines a replay keeps: neither a void nor the line it names.
-keptLines :: Lineage -> [Envelope]
-keptLines = fst . Fold.unvoided . toList . (.logged)
-
-pathText :: AbsPath -> Text
-pathText = Text.pack . absPathText
-
-sessionText :: SessionId -> Text
-sessionText (SessionId raw) = raw
