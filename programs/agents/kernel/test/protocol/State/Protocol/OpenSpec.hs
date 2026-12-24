@@ -21,8 +21,8 @@ import State.Protocol.LineageGen (
  )
 import State.Protocol.LiveSessions (
     Activity (..),
+    Listing (..),
     LiveSession,
-    LiveSessions,
  )
 import State.Protocol.Open
 import State.Protocol.Pull.OpenPrs (
@@ -149,7 +149,7 @@ spec = describe "State.Protocol.Open" $ do
                 , ledRun "r3" (note : asked <> [answer])
                 , ledRun "r4" (asked <> [answer])
                 ]
-                (Right (running "/t" []))
+                (Whole (running "/t" []))
                 NoRepo
         , Just shown <- [asking row]
         ]
@@ -161,11 +161,11 @@ spec = describe "State.Protocol.Open" $ do
 
     it "shows a question and counts the run when its session is gone" $
         kinds
-            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Right (running "/t" [])) NoRepo)
+            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Whole (running "/t" [])) NoRepo)
             `shouldBe` ["question", "dead 1 0", "no_repo"]
 
     it "counts a dead run that was at work today as too young" $
-        kinds (rowsAt 60 [ledRun "r1" [note]] (Right (running "/t" [])) NoRepo)
+        kinds (rowsAt 60 [ledRun "r1" [note]] (Whole (running "/t" [])) NoRepo)
             `shouldBe` ["dead 0 1", "no_repo"]
 
     it "counts every dead run, the young ones and those chief may close" $
@@ -173,7 +173,7 @@ spec = describe "State.Protocol.Open" $ do
             ( rowsAt
                 since
                 [ledRun "r1" [note], ledRun "r2" [note]]
-                (Right (running "/t" []))
+                (Whole (running "/t" []))
                 NoRepo
             )
         | since <- [60, 24 * 60 * 60 + 60]
@@ -187,19 +187,23 @@ spec = describe "State.Protocol.Open" $ do
             []
             [Unread (runId "u1")]
             [unreadBy ["a", "b"]]
-            (Right (running "/t" sessions))
+            (Whole (running "/t" sessions))
             NoRepo
         | sessions <- [[], [live "b" Resting]]
         ]
             `shouldBe` [[NoRepoRow], [NoRepoRow]]
 
     it "shows a session with no run, as the admin one, as a plain row and no more" $
-        rowsAt (48 * 60 * 60) [] (Right (running "/t" [live "admin" Resting])) NoRepo
+        rowsAt (48 * 60 * 60) [] (Whole (running "/t" [live "admin" Resting])) NoRepo
             `shouldBe` [AgentRow (Agent NoRun Resting (SessionId "admin") Nothing), NoRepoRow]
 
-    it "counts no run as dead when the sessions are not known, and shows the rest" $
-        kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Left "why") NoRepo)
-            `shouldBe` ["question", "error", "no_repo"]
+    it "counts no run as dead when not every session is told, and shows the rest" $
+        [ kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Partial "why" told') NoRepo)
+        | told' <- [[], [live "b" Resting]]
+        ]
+            `shouldBe` [ ["question", "error", "no_repo"]
+                       , ["question", "agent", "error", "no_repo"]
+                       ]
 
     describe "the PRs" $ do
         it
@@ -208,7 +212,7 @@ spec = describe "State.Protocol.Open" $ do
                 [web]
                 0
                 [engineer "r1" (ready one)]
-                (Right (running "/t" []))
+                (Whole (running "/t" []))
                 ( Answered
                     ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
                         :| [(web, Left RepoNotShown)]
@@ -227,7 +231,7 @@ spec = describe "State.Protocol.Open" $ do
                     named
                     0
                     [engineer "r1" (ready one)]
-                    (Right (running "/t" []))
+                    (Whole (running "/t" []))
                     (Answered (pure (api, Left why)))
               | named <- [[], [Repo "Acme" "API"]]
               , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
@@ -245,7 +249,7 @@ spec = describe "State.Protocol.Open" $ do
                     rowsAt
                         0
                         []
-                        (Right (running "/t" []))
+                        (Whole (running "/t" []))
                         (Answered (pure (api, Right (OpenPrs (length prs + past) prs))))
             sum (map told rows) === length prs + past
 
@@ -289,12 +293,12 @@ agentsOf members unread sessions =
             []
             members
             unread
-            (Right (running "/t" sessions))
+            (Whole (running "/t" sessions))
             NoRepo
     ]
 
 rowsAt ::
-    NominalDiffTime -> [Member] -> Either Text LiveSessions -> Pulls -> [Row]
+    NominalDiffTime -> [Member] -> Listing -> Pulls -> [Row]
 rowsAt = rowsNaming []
 
 -- | With these repositories named.
@@ -302,7 +306,7 @@ rowsNaming ::
     [Repo] ->
     NominalDiffTime ->
     [Member] ->
-    Either Text LiveSessions ->
+    Listing ->
     Pulls ->
     [Row]
 rowsNaming named since members =

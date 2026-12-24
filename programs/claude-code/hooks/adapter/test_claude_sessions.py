@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 from collections.abc import Iterator, Mapping
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -40,6 +41,10 @@ OTHER = "00000000-0000-4000-8000-000000000002"
 QUESTION = "**Q: Ship it now, or wait for the review?**"
 NOON = "2026-12-04T12:00:00.000Z"
 LATER = "2026-12-04T12:01:00.000Z"
+# One moment, as Claude records it and as `live` prints it.
+STATUS_SINCE: JsonObject = {"statusUpdatedAt": 1796385600250}
+SINCE = "2026-12-04T12:00:00.250+00:00"
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 # A start time as macOS writes it; Linux writes a number.
 MACOS_START = "Fri Dec  4 12:00:00 2026"
 # The answers the kernel's SessionsSpec reads: sessions-alive.json, their pid 7,
@@ -388,6 +393,31 @@ def test_a_name_that_is_no_text_leaves_a_live_session_without_title(
     assert ["title" in one for one in live(answer)] == [False]
 
 
+@pytest.mark.parametrize(
+    "status", [{"status": "idle"}, {"status": "waiting", "waitingFor": "dialog open"}]
+)
+def test_a_session_is_live_with_the_time_its_status_began(
+    tmp_path: Path, status: dict[str, str]
+) -> None:
+    register(tmp_path, {7: {**record(**status), **STATUS_SINCE}})
+
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert [one["since"] for one in live(answer)] == [SINCE]
+
+
+@pytest.mark.parametrize("recorded", [None, "noon", 10**30, [1796385600250]])
+def test_a_status_time_of_an_unknown_shape_leaves_a_live_session_without_since(
+    tmp_path: Path, recorded: Json
+) -> None:
+    register(tmp_path, {7: {**record(status="idle"), "statusUpdatedAt": recorded}})
+
+    answer = ask(tmp_path, "live", running={7: "100"})
+
+    assert isinstance(answer, Told)
+    assert ["since" in one for one in live(answer)] == [False]
+
+
 def test_live_lists_what_it_can_beside_what_it_cannot_tell(tmp_path: Path) -> None:
     dialog = record(OTHER, status="waiting", waitingFor="dialog open")
     register(tmp_path, {7: "", 8: record(status="idle"), 9: dialog})
@@ -550,6 +580,21 @@ def test_live_prints_any_title_and_question_as_strict_json_on_one_line(
     assert str(session["question"]).encode()
 
 
+@given(milliseconds=st.integers(0, 4_102_444_800_000))
+def test_live_prints_since_as_the_very_moment_claude_recorded(
+    milliseconds: int,
+) -> None:
+    with TemporaryDirectory() as config:
+        told = {**record(status="idle"), "statusUpdatedAt": milliseconds}
+        register(Path(config), {7: told})
+
+        answer = ask(Path(config), "live", running={7: "100"})
+
+    [session] = live(answer)
+    since = datetime.fromisoformat(str(session["since"]))
+    assert (since - EPOCH) / timedelta(milliseconds=1) == milliseconds
+
+
 def built(config: Path, *argv: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         [os.environ["CLAUDE_SESSIONS"], *argv],
@@ -589,6 +634,9 @@ def test_the_built_program_answers_alive_as_the_kernel_reads_it(tmp_path: Path) 
         "cannot tell": {pid: ""},
         # The parent is a process that surely runs too.
         "idle, and in a process it cannot read": {pid: idle, os.getppid(): ""},
+        "idle, and has an address": {
+            pid: {**idle, "messagingSocketPath": "/run/s.sock"}
+        },
     }
     answers: dict[str, object] = {}
     for name, registry in files.items():
@@ -614,7 +662,7 @@ def test_the_built_program_answers_live_as_the_kernel_reads_it(tmp_path: Path) -
     files: dict[str, dict[int, JsonObject | str]] = {
         "none runs": {},
         "busy": {pid: busy},
-        "idle": {pid: record(start=start, status="idle")},
+        "idle": {pid: {**record(start=start, status="idle"), **STATUS_SINCE}},
         "at a dialog": {
             pid: record(start=start, status="waiting", waitingFor="input needed")
         },

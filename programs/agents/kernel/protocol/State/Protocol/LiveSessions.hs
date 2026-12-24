@@ -1,13 +1,22 @@
--- | Every session a harness runs right now, as its session program told.
+-- | The sessions a harness runs right now, as its session program told.
 module State.Protocol.LiveSessions (
+    Listing (..),
     LiveSessions (..),
     LiveSession (..),
     Activity (..),
 ) where
 
 import Data.Text (Text)
+import Data.Time (UTCTime)
 import State.Artifact (AbsPath)
 import State.Run.Event (SessionId)
+
+-- | What the program could tell. Only a 'Whole' one proves that a session does not run.
+data Listing
+    = Whole LiveSessions
+    | -- | Why not all are told, and those that are: none when it gave no answer.
+      Partial Text [LiveSession]
+    deriving stock (Eq, Show)
 
 {- | All of them: a session of this harness that is not here does not run. One
 open in two processes is here twice.
@@ -25,6 +34,8 @@ data LiveSession = LiveSession
     { id :: SessionId
     , activity :: Activity
     , title :: Maybe Text
+    , since :: Maybe UTCTime
+    -- ^ When it began to do this, if the harness recorded it.
     }
     deriving stock (Eq, Show)
 

@@ -14,12 +14,11 @@
 3. Before you close an issue, look for a run that names it and is not over:
 
    ```bash
-   state sql "SELECT root.id AS root, coalesce(s.status, 'unreadable') AS root_status, r.id AS run_id, substr(e.data, 1, 300) AS words FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN runs p ON p.id = r.parent_run_id LEFT JOIN runs g ON g.id = p.parent_run_id JOIN runs root ON root.id = coalesce(g.parent_run_id, p.parent_run_id, r.parent_run_id, r.id) LEFT JOIN run_states s ON s.run_id = root.id WHERE root.flow <> 'fleet' AND coalesce(s.status, 'unreadable') IN ('active', 'unreadable') AND e.type IN ('instructed', 'ticket.written', 'task_added') AND (e.data GLOB '*#<n>[^0-9]*' OR e.data GLOB '*issues/<n>[^0-9]*')"
+   state sql "SELECT root.id AS root, r.id AS run_id, substr(e.data, 1, 300) AS words FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN runs p ON p.id = r.parent_run_id LEFT JOIN runs g ON g.id = p.parent_run_id JOIN runs root ON root.id = coalesce(g.parent_run_id, p.parent_run_id, r.parent_run_id, r.id) JOIN run_states s ON s.run_id = root.id WHERE root.flow <> 'fleet' AND s.status = 'active' AND e.type IN ('instructed', 'ticket.written', 'task_added') AND (e.data GLOB '*#<n>[^0-9]*' OR e.data GLOB '*issues/<n>[^0-9]*')"
    ```
 
-   A row counts only when its words mean this repo. An `active` root counts even
-   when its agent is gone: chief can still revive it. An `unreadable` root counts
-   too: it may still be at work, and `chief open` does not show it.
+   A row counts only when its words mean this repo. It counts even when
+   the root's agent is gone: chief can still revive it.
 4. Settle each issue. An `ask` row wins over a `close` row:
 
 | Issue | Do |

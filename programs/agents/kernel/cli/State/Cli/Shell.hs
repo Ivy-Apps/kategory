@@ -422,6 +422,7 @@ import State.Protocol.Lineage (
     prKey,
  )
 import State.Protocol.Lineage qualified as Lineage
+import State.Protocol.LiveSessions qualified as LiveSessions (Listing (..))
 import State.Protocol.Open qualified as Open
 import State.Protocol.ProvenAnswer (Evidence (..))
 import State.Protocol.ProvenAnswer qualified as ProvenAnswer
@@ -4717,7 +4718,7 @@ chiefOpen :: (Shell es) => [Repo] -> Eff es (Either Failure Told)
 chiefOpen named = runErrorNoCallStack $ do
     (session, _) <- orStop =<< chiefHere
     runs <- orStop =<< foldedRuns Nothing
-    live <- liveSessions
+    listing <- liveSessions
     pulls <-
         maybe
             (pure Open.NoRepo)
@@ -4725,7 +4726,9 @@ chiefOpen named = runErrorNoCallStack $ do
             (nonEmpty (Open.reposAsked named runs.members))
     at <- Clock.now
     pure
-        (told (Open.openRows at session named runs.members runs.unreadRoots live pulls))
+        ( told
+            (Open.openRows at session named runs.members runs.unreadRoots listing pulls)
+        )
   where
     told rows
         | null [() | Open.ErrorRow _ <- rows] = Said (shown rows)
@@ -5121,7 +5124,10 @@ go on.
 chiefArchiveDead :: (Shell es) => Eff es (Either Failure Told)
 chiefArchiveDead = runErrorNoCallStack $ do
     (_, launched) <- orStop =<< chiefHere
-    live <- orStop . Bifunctor.first cannotJudge =<< liveSessions
+    live <-
+        liveSessions >>= \case
+            LiveSessions.Whole live -> pure live
+            LiveSessions.Partial why _ -> orStop (Left (cannotJudge why))
     members <- traverse memberOf =<< Log.roots
     at <- Clock.now
     let dead = DeadRuns.deadRuns at live members

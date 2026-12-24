@@ -304,8 +304,8 @@ import State.Protocol.Lineage (leaderOf)
 import State.Protocol.LineageGen qualified as LineageGen (live, running)
 import State.Protocol.LiveSessions (
     Activity (Resting),
+    Listing (..),
     LiveSession,
-    LiveSessions,
  )
 import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
@@ -399,8 +399,8 @@ data World = World
     -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
     , sessions :: [(SessionId, SessionState)]
     -- ^ Each session's state; nobody can tell of any other.
-    , live :: Either Text LiveSessions
-    -- ^ Every session that runs, or why nobody can tell.
+    , live :: Listing
+    -- ^ The sessions that run, as far as anybody can tell.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -449,7 +449,7 @@ newWorld = do
                     PullGen.repo
                     (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
             , sessions = []
-            , live = Left "no live sessions are scripted"
+            , live = Partial "no live sessions are scripted" []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -748,7 +748,7 @@ besideChief :: IORef World -> [LiveSession] -> IO ()
 besideChief world beside = modifyIORef' world $ \w ->
     w
         { live =
-            Right . LineageGen.running "/home/u/.claude" $
+            Whole . LineageGen.running "/home/u/.claude" $
                 LineageGen.live "s1" Resting : beside
         }
 
