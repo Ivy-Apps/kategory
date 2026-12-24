@@ -1041,7 +1041,7 @@ spec = describe "State.Run.Fold" $ do
         it
             "refuses a ruling on a Stuck question once its task spent its one retry, but forwards it"
             $ do
-                let stopped c = HandedBack (runId c) Nothing (Ended (Stop (Gave Blocked) "no access"))
+                let stopped c = HandedBack (runId c) Nothing (Ended (Stop Blocked "no access"))
                     stuckOn n = Question (QId (runId "r") n) Ask.Stuck (oneLine "retry?")
                     askedBy c question = Asked (Asking question (StateName "engineers") (ChildRun (runId c))) mempty
                     retry =
@@ -3501,7 +3501,7 @@ tenXRounds = describe "the 10x's rounds" $ do
     it
         "rules on a child's Stuck question once the round's plan is confirmed, its retry spent, and refuses its forward to the user"
         $ do
-            let stopped c = HandedBack (runId c) Nothing (Ended (Stop (Gave Blocked) "no access"))
+            let stopped c = HandedBack (runId c) Nothing (Ended (Stop Blocked "no access"))
                 -- Past the interview's questions 1 to 60.
                 stuckOn n = Question (QId run n) Ask.Stuck (oneLine "retry?")
                 askedBy c question = Asked (Asking question (StateName "engineers") (ChildRun (runId c))) mempty
@@ -4006,7 +4006,7 @@ questions = describe "questions" $ do
             g
             (logOf (started :| fuelSet Balanced : toSlice <> [ask 1 Design] <> closing))
 
-halt :: Stop
+halt :: Stop StopCause
 halt = Stop (Gave Blocked) "no way on"
 
 -- | The user's instructions in force and the needs owed to the user.

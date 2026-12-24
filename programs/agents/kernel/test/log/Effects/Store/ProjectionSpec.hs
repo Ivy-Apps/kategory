@@ -1849,7 +1849,7 @@ tenXRun =
                 , HandedBack
                     c1
                     (Just (TaskRef (TaskId "t1") 5))
-                    (Ended (Stop (Gave Replan) "re-plan"))
+                    (Ended (Stop Replan "re-plan"))
                 , ActedOn (TaskRef (TaskId "t1") 5) (Url "u1")
                 , asked 11 Pick Itself
                 , RuledOn (q 11) (ruling (Just (AnsweredBy (Hashed (Digest spawnDigest)))))

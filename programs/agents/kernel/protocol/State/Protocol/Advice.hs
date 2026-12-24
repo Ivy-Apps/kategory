@@ -237,8 +237,8 @@ import State.Run.Ask (
  )
 import State.Run.Ask qualified as Ask
 import State.Run.Codec (
-    causeText,
     handoverReasonText,
+    reasonText,
     stopText,
     stopToken,
     taskIdText,
@@ -268,6 +268,8 @@ import State.Run.Event (
     SliceId,
     Start (..),
     Stop (..),
+    StopCause (..),
+    StopReason,
     Task (..),
     TaskId,
     TaskState (..),
@@ -596,7 +598,7 @@ data Action
       -}
       ResumeReviewer AgentId Slot.Slot (Set Path)
     | -- | A stopped child's stop, for @state ask --from@ before any retry; its task while a retry is left, for @state retry@.
-      TriageStop RunId (Maybe TaskId) Stop
+      TriageStop RunId (Maybe TaskId) (Stop StopReason)
     | -- | A worker's hand-back line 1, for @state ask --from@ before the run goes on.
       TriageHandback AgentRole OneLine
     | -- | A worker still at work, before the run hands back: its hand-back wakes the run.
@@ -609,7 +611,7 @@ data Action
       AwaitMerge (NonEmpty (TaskId, Maybe Url))
     | -- | One option to take, or several to choose from.
       Run (NonEmpty Option)
-    | Stopped Stop
+    | Stopped (Stop StopCause)
     | -- | What the run names at its end.
       Done End
     deriving stock (Eq, Show)
@@ -2047,7 +2049,7 @@ taskLine fan open task =
             | otherwise -> "waits to resume"
         Awaits Ci ref -> "awaits CI on " <> oneLineText ref
         Awaits Merge refs -> "awaits the merge of " <> oneLineText refs
-        Ended stop -> "stopped " <> causeText stop.reason <> ": " <> stop.why
+        Ended stop -> "stopped " <> reasonText stop.reason <> ": " <> stop.why
     movedText moved =
         "PR " <> taskStateName moved <> case moved of
             InCi url -> " " <> urlText url
@@ -2432,7 +2434,7 @@ deliver tools start = \case
                         <> " | "
                 )
                 task
-            <> askFrom (runIdText child) (stopLine stop)
+            <> askFrom (runIdText child) (stopLine (Gave <$> stop))
     TriageHandback (AgentRole role) line -> "RUN " <> askFrom role (oneLineText line)
     AwaitWorker worker ->
         await

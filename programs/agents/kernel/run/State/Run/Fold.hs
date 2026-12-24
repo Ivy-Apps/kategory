@@ -286,7 +286,7 @@ import State.Run.Event (
     Start (..),
     StateName (..),
     Stop,
-    StopCause (Gave),
+    StopCause,
     StopReason (Failed),
     Task,
     TaskId,
@@ -365,7 +365,7 @@ data RunState = RunState
     , rounds :: Map Name (NonEmpty Round)
     -- ^ The rounds so far of each loop the run is inside, oldest first.
     , seen :: Set EventId
-    , stopped :: Maybe Stop
+    , stopped :: Maybe (Stop StopCause)
     -- ^ The stop the run stands at, until a reopen: 'applyEvent' alone writes it.
     , refused :: Maybe Note
     -- ^ The refusal logged last, until the next event.
@@ -1587,7 +1587,7 @@ agentEndedIn state child agent =
         Nothing
         ( Ended
             ( Event.Stop
-                (Gave Failed)
+                Failed
                 ("agent " <> agent.agentIdText <> " ended with no hand-back")
             )
         )

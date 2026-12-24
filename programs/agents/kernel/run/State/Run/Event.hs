@@ -313,7 +313,7 @@ data Event
       -}
       Took ScopePath AnyOutcome
     | -- | The run stops: frozen, it keeps every question and task as they stand.
-      Stopped Stop
+      Stopped (Stop StopCause)
     | -- | A stopped run goes on where it stopped, and why (@state init --resume --reopen@).
       Reopened Text
     | {- | A question for this run to rule on or forward: its own, or one handed
@@ -795,8 +795,11 @@ data Asking = Asking {question :: Question, step :: StateName, from :: Asker}
 data Asker = Itself | Subagent AgentRole | ChildRun RunId
     deriving stock (Eq, Show)
 
-data Stop = Stop {reason :: StopCause, why :: Text}
-    deriving stock (Eq, Show)
+{- | A stop and why. A run's own is over 'StopCause'; one handed to a parent
+is over 'StopReason', what an agent may give.
+-}
+data Stop reason = Stop {reason :: reason, why :: Text}
+    deriving stock (Eq, Show, Functor)
 
 {- | What ended a run: a reason an agent gave, or chief's close of a run whose
 session was gone. No command and no hand-back says the second, so chief can
@@ -862,7 +865,8 @@ data Said
       AsksUp QId
     | -- | What it cannot wait on itself, on these refs: this run waits, then resumes the child.
       Awaits Waiting OneLine
-    | Ended Stop
+    | -- | It stopped, for a reason its agent gave: chief's close is no hand-back.
+      Ended (Stop StopReason)
     deriving stock (Eq, Show)
 
 -- | Where a task's PR stands; the child's own hand-back settles it otherwise.

@@ -843,7 +843,7 @@ genSaid =
         , AsksUp <$> genQId
         , Awaits <$> Gen.enumBounded <*> genOneLine
         , -- No agent hands back chief's close.
-          Ended <$> (Stop . Gave <$> Gen.enumBounded <*> genText)
+          Ended <$> genStop
         ]
 
 genTaskState :: Gen TaskState
@@ -1494,7 +1494,7 @@ genDigest = Digest <$> genHex 16
 genAgentGone :: Gen AgentGone
 genAgentGone = Gen.choice [HandoverBy <$> Gen.enumBounded, Released <$> genOneLine]
 
-genStop :: Gen Stop
+genStop :: (Bounded reason, Enum reason) => Gen (Stop reason)
 genStop = Stop <$> Gen.enumBounded <*> genText
 
 genStanding :: Gen Standing

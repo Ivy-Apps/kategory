@@ -54,6 +54,7 @@ import State.Run.Event (
     Label (..),
     RunId,
     Stop (..),
+    StopCause,
     placeOf,
     verbatimText,
  )
@@ -106,7 +107,7 @@ data RunStateRow = RunStateRow
     deriving stock (Eq, Show)
 
 -- | Whether the flow goes on, a stop ended it, and which, or it reached its end.
-data RunStatus = Active | Stopped Stop | Finished
+data RunStatus = Active | Stopped (Stop StopCause) | Finished
     deriving stock (Eq, Show)
 
 -- | A run's status as its row spells it: 'RunStatus' with the stop dropped.

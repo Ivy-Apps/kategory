@@ -113,6 +113,7 @@ import State.Run.Event (
     SpanId (..),
     Start (..),
     Stop,
+    StopCause,
     placeOf,
     sessionText,
  )
@@ -350,7 +351,7 @@ data Refusal
     = -- | The named run, or another the session leads, is not over.
       GoesOn RunId FlowName
     | -- | The named run stopped before its end.
-      StoppedShort RunId Stop
+      StoppedShort RunId (Stop StopCause)
     | NoSession RunId
     | ChiefsOwn RunId
     | -- | A successor session was launched and has not taken the run over.

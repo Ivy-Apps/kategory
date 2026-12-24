@@ -159,6 +159,7 @@ import State.Run.Codec (
     instructionKindText,
     modelData,
     modelOf,
+    reasonText,
     responseData,
     responseOf,
     sliceEndingText,
@@ -476,7 +477,7 @@ eventData = \case
             <> "reporter" .= roleText gap.reporter
             <> pair "evidence" (list evidenceEncoding gap.evidence)
     Took _ outcome -> outcomeData outcome
-    Stopped stop -> stopData stop
+    Stopped stop -> stopData causeText stop
     Reopened why -> "reason" .= why
     Overridden (StateName to) why -> "to" .= to <> "reason" .= why
     Refused note ->
@@ -732,7 +733,7 @@ eventDecoders =
     [ ("started", fmap Started . startOf)
     , ("extend", \obj -> Extended <$> obj .: "reason")
     , ("gap", fmap Gapped . gapOf)
-    , ("stop", fmap Stopped . stopOf)
+    , ("stop", fmap Stopped . stopOf causeText)
     , ("reopened", \obj -> Reopened <$> obj .: "reason")
     ,
         ( "overridden"
@@ -1583,14 +1584,16 @@ selfResumeData = \case
     RelayRefused why -> "reason" .= relayRefusalText why
     PredecessorEnded -> mempty
 
--- | A stop, and a child's hand-back that ended so: its reason and its detail.
-stopData :: Stop -> Series
-stopData stop = "reason" .= causeText stop.reason <> "detail" .= stop.why
+-- | A stop, and a child's hand-back that ended so: its reason, as spelled, and its detail.
+stopData :: (reason -> Text) -> Stop reason -> Series
+stopData spell stop = "reason" .= spell stop.reason <> "detail" .= stop.why
 
-stopOf :: Object -> Parser Stop
-stopOf obj =
+stopOf ::
+    (Bounded reason, Enum reason) =>
+    (reason -> Text) -> Object -> Parser (Stop reason)
+stopOf spell obj =
     Stop
-        <$> (obj .: "reason" >>= named "stop reason" (parseByName causeText))
+        <$> (obj .: "reason" >>= named "stop reason" (parseByName spell))
         <*> obj .: "detail"
 
 childOf :: Object -> Parser RunId
@@ -2218,7 +2221,7 @@ saidData = \case
     Finished summary weight -> tag "finished" <> "summary" .= oneLineText summary <> weightData weight
     AsksUp qid -> tag "asks_up" <> "qid" .= qidText qid
     Awaits on summary -> tag "awaits" <> "on" .= waitingText on <> "summary" .= oneLineText summary
-    Ended stop -> tag "ended" <> stopData stop
+    Ended stop -> tag "ended" <> stopData reasonText stop
 
 {- | Only an 'Important' weight writes its key: a payload without one, as
 every one before weights came, is 'Routine'.
@@ -2260,7 +2263,7 @@ saidOf obj =
             Awaits
                 <$> (obj .: "on" >>= named "awaited" (parseByName waitingText))
                 <*> oneLineAt "summary" obj
-        "ended" -> Ended <$> stopOf obj
+        "ended" -> Ended <$> stopOf reasonText obj
         other -> unknownCase "hand-back kind" other
 
 taskStateEncoding :: TaskState -> Encoding

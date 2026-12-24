@@ -7565,7 +7565,7 @@ retryPlan state next task retrying why = case (retrying, retryOf retrying state 
                             <> "? child "
                             <> runIdText child.run
                             <> ": "
-                            <> Handback.stopLine stop
+                            <> Handback.stopLine (Event.Gave <$> stop)
                         )
                     )
          in Plan

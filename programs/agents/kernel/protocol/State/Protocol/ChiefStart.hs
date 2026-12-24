@@ -517,7 +517,7 @@ data ReviveRefusal
     | -- | This run started it, so its root is the one to revive.
       IsChildOf RunId
     | -- | It stopped for a reason given, so not by chief's close, which chief may undo.
-      HasStopped Stop
+      HasStopped (Stop StopCause)
     | HasFinished
     | -- | It is a review, which no lead skill resumes.
       HasNoLead

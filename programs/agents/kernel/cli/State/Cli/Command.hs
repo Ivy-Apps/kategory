@@ -348,6 +348,7 @@ import State.Run.Event (
     StateName (..),
     Stop (..),
     StopCause (Gave),
+    StopReason,
     Task (..),
     TaskId (..),
     TaskState (Kept),
@@ -602,7 +603,7 @@ data RunCommand
       Answer Text Reply (Maybe Above)
     | -- | A pending question left open for a later answer, and why.
       Park Text OneLine
-    | StopRun Stop
+    | StopRun (Stop StopCause)
     | Pending
     | -- | The run's live requirements (a review child: its parent's).
       ListRequirements
@@ -5257,7 +5258,8 @@ left ('Work.retryLeft'): what @state retry@ triages and retries. A reopen
 also takes it once the lead triaged its stop (@state ask --from@), as the
 fold's 'Work.resumed' does: @state record resumed@ on it names the reopen.
 -}
-retryOf :: Retrying -> RunState -> TaskId -> Either Failure (Task, Child, Stop)
+retryOf ::
+    Retrying -> RunState -> TaskId -> Either Failure (Task, Child, Stop StopReason)
 retryOf retrying state task = case ( Task.lookupTask fan task
                                    , lookup
                                         (Tasked task)

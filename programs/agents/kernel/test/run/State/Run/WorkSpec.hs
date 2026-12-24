@@ -26,7 +26,6 @@ import State.Run.Event (
     RunId,
     Said (..),
     Stop (..),
-    StopCause (Gave),
     StopReason (Blocked),
  )
 import State.Run.EventGen (genAbsPath, oneLine, runId)
@@ -200,7 +199,7 @@ spec = describe "State.Run.Work" $ do
             second = (childOf 1) {run = runId "c1b"}
             stops run now =
                 triaged run
-                    <$> handedBack twice run (Ended (Stop (Gave Blocked) "no access")) now
+                    <$> handedBack twice run (Ended (Stop Blocked "no access")) now
             both =
                 applied [added 1 []]
                     >>= spawned twice (Stamp 2) [] (childOf 1)
@@ -626,7 +625,7 @@ genScene =
                 , Back
                     <$> Gen.element
                         [ Finished (oneLine "done") Routine
-                        , Ended (Stop (Gave Blocked) "no access")
+                        , Ended (Stop Blocked "no access")
                         , AsksUp (QId (runId "c0") 1)
                         , Awaits Ci (oneLine "PR #1")
                         ]

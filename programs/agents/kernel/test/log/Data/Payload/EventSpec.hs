@@ -481,6 +481,16 @@ spec = describe "Data.Payload.Event" $ do
                  in (.event) <$> known (decodeRow shipped row)
                         `shouldBe` Right (Stopped (Stop (Gave reason) "why"))
 
+    it
+        "reads a child's hand-back that chief's close ended as unknown: nothing writes one"
+        $ let row =
+                (eventRow refused)
+                    { Row.eventType = "handed_back"
+                    , Row.payload =
+                        "{\"child\":\"c1\",\"kind\":\"ended\",\"reason\":\"closed\",\"detail\":\"why\"}"
+                    }
+           in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+
     it "reads an instruction about a question as unknown unless it is a rule" $
         for_ [kind | kind <- [minBound ..], kind /= RuleInstruction] $ \kind ->
             let row =
@@ -2102,7 +2112,7 @@ eventGoldens =
            , HandedBack
                 child
                 (Just t1)
-                (Ended (Stop (Gave OutOfRounds) "three rounds, still red"))
+                (Ended (Stop OutOfRounds "three rounds, still red"))
            , HandedBack
                 child
                 Nothing
