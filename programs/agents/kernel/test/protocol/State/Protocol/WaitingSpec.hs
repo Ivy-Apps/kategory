@@ -13,6 +13,7 @@ import Numeric.Natural (Natural)
 import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     at,
+    closedByChief,
     engineer,
     engineerFrom,
     finished,
@@ -224,6 +225,12 @@ spec = describe "State.Protocol.Waiting" $ do
                 ]
             ]
                 `shouldBe` [[], [runId "r1", runId "r2"]]
+
+        it "still lists one once chief closed another run of its session" $
+            map
+                (.root.run)
+                (overRuns [closedByChief (led "r1" start [stopped]), led "r2" start [stopped]])
+                `shouldBe` [runId "r2"]
 
     describe "readyPrs" $ do
         it "lists a PR handed over, also once its run is over and its session ended" $

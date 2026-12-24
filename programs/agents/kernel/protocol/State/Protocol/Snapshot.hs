@@ -31,7 +31,7 @@ import State.FlowName (LedFlow (..))
 import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
-    endedIn,
+    endedFor,
     lastMoved,
  )
 import State.Protocol.Pull (Approver, PullState (..))
@@ -104,13 +104,13 @@ snapshot chiefStarted approver members redMains reads' =
                 }
             | pull <- reads'
             , Found head' state <- [pull.found]
-            , hasRow (isNews chiefStarted ended pull.owner) state
+            , hasRow (isNews chiefStarted (ended pull.owner) pull.owner) state
             ]
         , redMains
         , notFound = nub [pull.url | pull <- reads', NotFound <- [pull.found]]
         }
   where
-    ended = endedIn [root | Read root <- members]
+    ended = endedFor [root | Read root <- members]
 
 -- | Whether a PR in this state asks for anyone, a merged one if its merge is news.
 hasRow :: (UTCTime -> Bool) -> PullState -> Bool
@@ -131,20 +131,20 @@ hasRow news = \case
     Approved {} -> True
 
 {- | Whether a merge at this time came since the chief started and its owner's
-log does not show yet that it was told: one over has its session, of these
-ended ones, archived, and one that goes on moves after it. But a 10x moves for
+log does not show yet that it was told: one over has its session, which this
+says ended or not, archived, and one that goes on moves after it. But a 10x moves for
 its sibling tasks too, so while it goes on only its own word tells: once it logs
 the merge it holds no ready PR any more, and never gets here.
 
 Known gap: any other owner that goes on, as an architect, counts as told once it
 moves for another reason.
 -}
-isNews :: UTCTime -> Set SessionId -> Lineage -> UTCTime -> Bool
+isNews :: UTCTime -> (SessionId -> Bool) -> Lineage -> UTCTime -> Bool
 isNews chiefStarted ended owner mergedAt = mergedAt >= chiefStarted && not told
   where
     told
         | Fold.over owner.state =
-            any ((`Set.member` ended) . (.session)) (leadOf owner.logged)
+            any (ended . (.session)) (leadOf owner.logged)
         | otherwise = case owner.state.start.flow of
             Leads TenX -> False
             Leads Engineer -> movedSince

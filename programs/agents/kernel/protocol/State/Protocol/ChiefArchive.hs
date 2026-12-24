@@ -4,6 +4,7 @@ unlocks. Pure: the caller gathers the facts in this order.
 @
 target    the named run and its session, or why it is not to be ended
 scopeOf   all the session leads: 'prsToAsk' and 'placesToCheck' say what to read
+          ('treeOf' a run whose session is gone, for "State.Protocol.DeadRuns")
 gate      every reason to refuse, or a 'Pass', whose 'passJson' the wrapper reads
           (the wrapper ends the session)
 endLogged, unlocks, outputLine
@@ -13,12 +14,14 @@ A fact the caller did not gather refuses, or keeps the lock: it never passes.
 -}
 module State.Protocol.ChiefArchive (
     -- * What to end
-    Target (..),
+    Target,
     target,
     endedTarget,
+    leadingSession,
     Scope,
     leaderOf,
     scopeOf,
+    treeOf,
     sessionOf,
 
     -- * What to read
@@ -82,7 +85,7 @@ import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
     atWork,
-    endedIn,
+    endedFor,
     everyRun,
     heldAcross,
     keptLines,
@@ -142,7 +145,7 @@ import State.Step.Artifact (
     urlText,
  )
 
--- | A run whose own standing lets its session end, and that session.
+-- | A run whose own standing lets its session end, and that session: 'target' alone makes one.
 data Target = Target {named :: Lineage, session :: SessionId}
 
 {- | The session that leads this run, or the one that started it when none bound
@@ -179,6 +182,10 @@ endedTarget ended chief lineage = case leaderOf lineage.logged of
     Just now | now /= ended -> Left (TakenOver lineage.state.run ended now)
     _ -> target chief lineage
 
+-- | The session that leads the target.
+leadingSession :: Target -> SessionId
+leadingSession = (.session)
+
 -- | The session that leads the run of this log, or the one that started it when none bound it.
 leaderOf :: NonEmpty Envelope -> Maybe SessionId
 leaderOf logged = case latestClaim logged of
@@ -193,11 +200,12 @@ leadersOf lineage =
             <> map (.session) (claims lineage.logged)
         )
 
--- | All the session leads, as its runs' logs tell it, and what chief launched.
+-- | The runs to settle for the session that leads one of them, and what chief launched.
 data Scope = Scope
-    { target :: Target
+    { named :: RunId
+    , session :: SessionId
     , roots :: [Lineage]
-    -- ^ The runs it leads that are below no other of them.
+    -- ^ Below no other of them.
     , unreadRuns :: [RunId]
     , launched :: [AgentLaunch]
     }
@@ -207,7 +215,14 @@ chief's run keeps. A run another session leads since is left out. One that
 does not read stays in: the session may lead it.
 -}
 scopeOf :: Target -> [Member] -> [AgentLaunch] -> Scope
-scopeOf aim bound launched = Scope {target = aim, roots, unreadRuns, launched}
+scopeOf aim bound launched =
+    Scope
+        { named = aim.named.state.run
+        , session = aim.session
+        , roots
+        , unreadRuns
+        , launched
+        }
   where
     led =
         nubOrdOn
@@ -218,9 +233,20 @@ scopeOf aim bound launched = Scope {target = aim, roots, unreadRuns, launched}
     below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
     unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
 
+-- | This root run that this session leads and the runs below it, whatever else the session leads.
+treeOf :: Lineage -> SessionId -> [AgentLaunch] -> Scope
+treeOf root session launched =
+    Scope
+        { named = root.state.run
+        , session
+        , roots = [root]
+        , unreadRuns = unread root
+        , launched
+        }
+
 -- | The session to end.
 sessionOf :: Scope -> SessionId
-sessionOf scope = scope.target.session
+sessionOf = (.session)
 
 runsOf :: Scope -> [Lineage]
 runsOf = concatMap everyRun . (.roots)
@@ -625,7 +651,7 @@ atWorkText releasable working =
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool
-endLogged scope = sessionOf scope `Set.member` endedIn scope.roots
+endLogged scope = all (\root -> endedFor scope.roots root (sessionOf scope)) scope.roots
 
 -- | A worktree's git lock.
 data Lock
@@ -640,12 +666,11 @@ data Lock
 -- | A worktree's lock, and the runs that go on there, whoever leads them.
 data Use = Use {lock :: Lock, goingOn :: [Member]}
 
--- | The launches of other sessions into these worktrees: read the runs each started or bound.
+-- | The launches into these worktrees: read the runs each session started or bound.
 sharers :: Scope -> [AgentLaunch]
 sharers scope =
     [ launch
     | launch <- scope.launched
-    , launch.session /= sessionOf scope
     , launch.worktree `elem` map (.path) (placesToCheck scope)
     ]
 
@@ -658,8 +683,8 @@ data Kept
       KeptUnsafe Unsafe
     | -- | Under another's lock or none: the archive has no lock of its own to keep.
       Unsaved Unsafe
-    | {- | A run goes on that the session does not lead, there or of a session
-      launched there, and who leads it if it is known.
+    | {- | A run goes on that is not of the 'Scope' or that another session
+      leads, there or of a session launched there, and who leads it if it is known.
       -}
       UsedBy RunId (Maybe SessionId)
     | -- | Chief launched another session there, which has no run yet.
@@ -720,8 +745,10 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
     userOf = \case
         Unread run -> Just (UsedBy run Nothing)
         Read lineage -> case leaderOf lineage.logged of
-            Just leader | leader == sessionOf scope -> Nothing
+            Just leader
+                | leader == sessionOf scope && lineage.state.run `Set.member` ours -> Nothing
             leader -> Just (UsedBy lineage.state.run leader)
+    ours = Set.fromList (map (.state.run) (runsOf scope))
 
 -- | How the session got to be gone.
 data Ending
@@ -741,7 +768,7 @@ outputLine scope ending kept =
   where
     said how =
         "archived "
-            <> runIdText scope.target.named.state.run
+            <> runIdText scope.named
             <> ": session "
             <> sessionText (sessionOf scope)
             <> how

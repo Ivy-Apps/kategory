@@ -12,7 +12,6 @@ module Effects.Store.Events (
     lockedWith,
     placedRows,
     holdingRows,
-    sessionRows,
     runRows,
     placedAt,
     placeOf,
@@ -105,10 +104,6 @@ holdingRows eventType conn =
             "SELECT r.id FROM runs r WHERE EXISTS \
             \(SELECT 1 FROM events e WHERE e.run_id = r.id AND e.type = ?) ORDER BY r.rowid"
             eventType
-
--- | The rows of each run 'ofSession' lists for this session, read on this connection.
-sessionRows :: Text -> Connection -> IO [(Text, [EventRow])]
-sessionRows session conn = runRows conn =<< startedOrBound conn session
 
 -- | Each of these runs with its rows, read on this connection.
 runRows :: Connection -> [Text] -> IO [(Text, [EventRow])]
@@ -280,10 +275,7 @@ latestReviewOf (Store conn _) =
 them.
 -}
 ofSession :: Store -> Text -> IO [Text]
-ofSession (Store conn _) = startedOrBound conn
-
-startedOrBound :: Connection -> Text -> IO [Text]
-startedOrBound conn =
+ofSession (Store conn _) =
     ids
         conn
         "SELECT id FROM runs WHERE id IN \

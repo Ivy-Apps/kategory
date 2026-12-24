@@ -21,7 +21,8 @@ module State.Protocol.Lineage (
     atWorkOn,
     unreadOn,
     endedSessions,
-    endedIn,
+    endedFor,
+    endClosedIn,
     everyRun,
     keptLines,
     unread,
@@ -29,10 +30,11 @@ module State.Protocol.Lineage (
 
 import Data.Foldable (find, toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
@@ -453,11 +455,30 @@ endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest
             , Just session <- [line.session]
             ]
 
-{- | The 'endedSessions' of these roots and every run below them: a session's one
-end may be in the log of another run it led.
+{- | Whether the session ended, for this one of the roots: a session's one end
+may be in the log of another run it led. But the end chief logs as it closes a
+dead run is that run's alone, so it never hides another run of the session.
+Partly applied to the roots, it reads their logs once.
 -}
-endedIn :: [Lineage] -> Set SessionId
-endedIn = endedSessions . map (.logged) . concatMap everyRun
+endedFor :: [Lineage] -> Lineage -> SessionId -> Bool
+endedFor roots = \root session ->
+    session `Set.member` ended || endClosedIn root.logged session
+  where
+    ended =
+        endedSessions
+            (mapMaybe (nonEmpty . NonEmpty.filter (not . isClosing)) logs)
+    logs = map (.logged) (concatMap everyRun roots)
+
+-- | Whether this session's last line in the log is the end chief gave it, closing the run.
+endClosedIn :: NonEmpty Envelope -> SessionId -> Bool
+endClosedIn logged session =
+    any isClosing (find ((== Just session) . (.session)) (NonEmpty.reverse logged))
+
+-- | The end of a session as chief closes its dead run. A harness's, and an archive's, has a hook's source.
+isClosing :: Envelope -> Bool
+isClosing line = case (line.source, line.event) of
+    (Cli, Observed (SessionEnded _ _)) -> True
+    _ -> False
 
 -- | Each end of a session this log holds, and its seq.
 sessionEnds :: NonEmpty Envelope -> [(SessionId, Natural)]

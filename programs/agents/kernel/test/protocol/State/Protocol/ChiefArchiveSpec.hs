@@ -354,6 +354,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` [(workDir, UsedBy (runId "u1") Nothing)]
             keptBy (chiefsWith LaunchedOnly) [] `shouldBe` [(workDir, LaunchedThere other)]
             keptBy (chiefsWith ItsOwn) [over] `shouldBe` []
+            keptBy (chiefsWith BesideTheScope) [over]
+                `shouldBe` [(workDir, UsedBy (runId "e5") (Just leadSession))]
             keptBy
                 (chiefsWith LaunchedElsewhere)
                 [(other, runsOfOther (Set.singleton LaunchedElsewhere))]
@@ -385,7 +387,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
     shared =
         scopeIn
             (alone (finishedEngineer []))
-                { launched = [(launchIn other) {AgentLaunch.worktree = workDir}]
+                { bound = finishedEngineer [] : goingOnOf ItsOwn
+                , launched = [(launchIn other) {AgentLaunch.worktree = workDir}]
                 }
 
 -- | The facts of an archive of the named run.
@@ -638,8 +641,10 @@ genLock =
 
 -- | Who else a worktree may have.
 data User
-    = -- | A run of the archived session's own.
+    = -- | A run of the scope.
       ItsOwn
+    | -- | A run the archived session leads outside the scope, as one that is closed leaves it.
+      BesideTheScope
     | Another
     | UnreadRun
     | -- | Another session, launched there and with no run.
@@ -652,6 +657,7 @@ data User
 goingOnOf :: User -> [Member]
 goingOnOf = \case
     ItsOwn -> [inLead (engineer "e3" [])]
+    BesideTheScope -> [inLead (engineer "e5" [])]
     Another -> [inSessionOf other (engineer "e2" [bind])]
     UnreadRun -> [Unread (runId "u1")]
     LaunchedOnly -> []

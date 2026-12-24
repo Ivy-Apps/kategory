@@ -12,6 +12,7 @@ module State.Protocol.LineageGen (
     leadTranscript,
     sessionBy,
     sessionEnd,
+    closedByChief,
     later,
     finished,
     stopped,
@@ -61,6 +62,7 @@ import State.Run.Observation (
 import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (..))
+import State.Show (tshow)
 import State.Step.Artifact (urlText)
 import State.Step.Ship (Outcome (GapsDone, ReadyDone))
 
@@ -102,7 +104,11 @@ led of' from events =
     logged =
         (leadSession, Started from) :| (leadSession, sessionBy (ByInit Nothing))
             : events
-    by n (session, event) = inSession session (lineOf of' n event)
+    by n (session, event) = inSession session (lineOf of' n event) {source = sourceOf n event}
+    -- A hook sees what is observed, a session's end too.
+    sourceOf n = \case
+        Observed _ -> Hook (Digest (tshow n))
+        _ -> Cli
 
 -- | The session that leads a run of 'led'.
 leadSession :: SessionId
@@ -119,6 +125,17 @@ sessionBy trigger =
 
 sessionEnd :: Event
 sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
+
+-- | The run once chief closed it, dead: the end of 'leadSession' is its last line.
+closedByChief :: Member -> Member
+closedByChief root = Read lineage {logged = lineage.logged <> pure end}
+  where
+    lineage = rootOf root
+    newest = NonEmpty.last lineage.logged
+    end =
+        (inSession leadSession (lineOf newest.run (newest.seq + 1) sessionEnd))
+            { ts = addUTCTime 1 newest.ts
+            }
 
 -- | The run, each of its own lines logged this much later.
 later :: NominalDiffTime -> Member -> Member

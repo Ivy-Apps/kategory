@@ -1,6 +1,5 @@
 module State.Protocol.DeadRunsSpec (spec) where
 
-import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (traverse_)
 import Data.List (intersect)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -11,9 +10,9 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.FlowName (LedFlow (..))
-import State.Protocol.ChiefArchive (Target (..), leaderOf)
+import State.Protocol.ChiefArchive (leaderOf)
 import State.Protocol.DeadRuns
-import State.Protocol.Lineage (Lineage (..), Member (..), everyRun)
+import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (
     at,
     later,
@@ -30,7 +29,6 @@ import State.Protocol.LiveSessions (
     Activity (Resting),
     LiveSessions,
  )
-import State.Protocol.Waiting (treeActivity)
 import State.Run.Event (
     Envelope (..),
     Event (SelfResumed, SessionStarted, Stopped),
@@ -43,7 +41,6 @@ import State.Run.Event (
 import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (absolutePath, inSession, lineOf, runId, start)
 import State.Run.Fold (RunState (..))
-import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId, runIdText)
 import State.Run.RunGen (childLead)
 import State.Run.SelfResume (SelfResume (Revived))
@@ -101,11 +98,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
 
     it
         "takes a run for changed once it is resumed, revived or worked in, not once its session ended"
-        $ [ asJudged
-                now
-                judged
-                (rootOf (logging session event (Read judged.named))).logged
-                []
+        $ [ asJudged judged (rootOf (logging session event (Read judged.named)))
           | judged <- (sweep [quietDay] (membersOf [quietDay])).closable
           , (session, event) <-
                 [ (judged.session, sessionEnd)
@@ -117,43 +110,52 @@ spec = describe "State.Protocol.DeadRuns" $ do
           ]
             `shouldBe` [True, False, False, False, False]
 
-    it "keeps a quiet run open while its session leads a run that stays open" $
+    it "takes a run for changed once the run below it went on" $
+        [ asJudged judged (rootOf (memberOf (runId "r0") quietDay {child = Just hours}))
+        | judged <- (sweep [below] (membersOf [below])).closable
+        , hours <- [Hours 25, Hours 0]
+        ]
+            `shouldBe` [True, False]
+
+    it "closes a quiet run whatever else its session leads" $
         [ named
             (deadRuns now (resting [SessionId "live"]) [ledBy "s" "r0" quietDay, other])
         | other <-
             [ ledBy "s" "r1" quietDay
             , ledBy "s" "r1" quietDay {quiet = Hours 2}
             , ledBy "s" "r1" quietDay {quiet = Hours 2, ending = OnlyStopped}
-            , ledBy "s" "r1" quietDay {quiet = Hours 2, ending = StoppedAndEnded}
             , ledBy "s" "r1" quietDay {flow = Fleet}
-            , ledBy "live" "r1" quietDay {child = Just (Hours 25)}
-            , ledBy "other" "r1" quietDay {ending = StoppedAndEnded, child = Just (Hours 2)}
-            , ledBy "other" "r1" quietDay {ending = StoppedAndEnded, child = Just (Hours 25)}
+            , ledBy "live" "r1" quietDay {child = Just (Hours 2)}
             ]
         ]
             `shouldBe` [ ([runId "r0", runId "r1"], [])
-                       , ([], [runId "r0", runId "r1"])
-                       , ([], [runId "r0", runId "r1"])
+                       , ([runId "r0"], [runId "r1"])
+                       , ([runId "r0"], [runId "r1"])
                        , ([runId "r0"], [])
-                       , ([], [runId "r0"])
-                       , ([], [runId "r0"])
-                       , ([], [runId "r0"])
                        , ([runId "r0"], [])
                        ]
 
-    it "takes a run for changed once another run its session leads goes on" $
-        [ asJudged now judged judged.named.logged [(beside.state, beside.logged)]
-        | judged <- (deadRuns now (resting []) [ledBy "s" "r0" quietDay]).closable
-        , beside <-
-            map
-                rootOf
-                [ ledBy "s" "r1" quietDay
-                , ledBy "s" "r1" quietDay {quiet = Hours 0}
-                , ledBy "s" "r1" quietDay {quiet = Hours 0, ending = OnlyStopped}
-                , ledBy "other" "r1" quietDay {quiet = Hours 0}
-                ]
+    it "still counts a run over once chief closed another run of its session" $
+        [ named (deadRuns now (resting []) (closedIn [runId "r0"] [closed, over]))
+        | closed <-
+            [ledBy "s" "r0" quietDay, ledBy "s" "r0" quietDay {ending = OnlyStopped}]
+        , over <-
+            [ ledBy "s" "r1" quietDay {quiet, ending = OnlyStopped}
+            | quiet <- [Hours 2, Hours 25]
+            ]
         ]
-            `shouldBe` [True, False, True, True]
+            `shouldBe` concat (replicate 2 [([], [runId "r1"]), ([runId "r1"], [])])
+
+    it "never closes a run again, though its session led another since" $
+        let day = 24 * 60 * 60
+            since = later (2 * day) (ledBy "s" "r1" quietDay)
+         in named
+                ( deadRuns
+                    (addUTCTime day now)
+                    (resting [])
+                    (closedIn [runId "r0"] [ledBy "s" "r0" quietDay] <> [since])
+                )
+                `shouldBe` ([], [runId "r1"])
 
     it "says since when a run it closes was quiet, in RFC 3339" $
         map closeWhy (sweep [quietDay] (membersOf [quietDay])).closable
@@ -173,55 +175,39 @@ spec = describe "State.Protocol.DeadRuns" $ do
                 (\(of', shape) -> (of' `elem` closable', of' `elem` young') === expected shape)
                 (numbered shapes)
 
-    it "is done once each run is closed, and finishes a sweep cut short" . hedgehog $ do
-        shapes <- forAll (Gen.list (Range.linear 0 6) genShape)
-        cut <- forAll (Gen.int (Range.linear 0 6))
-        let members = membersOf shapes
-            (toClose, tooYoung) = named (sweep shapes members)
-            (before, after) = splitAt cut toClose
-            halfway =
-                closedIn before (map (onlyIf (take 1 after) endedMember) members)
-        named (sweep shapes (closedIn toClose members)) === ([], tooYoung)
-        named (sweep shapes halfway) === (after, tooYoung)
-        named (sweep shapes (closedIn after halfway)) === ([], tooYoung)
-
-    it "closes all the runs that go on of one session, or none" . hedgehog $ do
-        shapes <- forAll genShared
+    it "judges each run by itself, whatever else its session leads" . hedgehog $ do
+        shapes <- forAll (map unseen <$> genShared)
         let members = sharedMembers shapes
-            dead = sweepShared shapes members
-            closing = map (.session) dead.closable
-            (closable', _) = named dead
-        cover 5 "two of one session" (length closing > length (nubOrd closing))
-        cover
-            5
-            "a quiet one kept open"
-            (any ((<= dayAgo) . treeActivity . (.named)) dead.young)
-        closing `intersect` map (.session) dead.young === []
-        [ root.state.run
-          | root <- map rootOf members
-          , not (Fold.over root.state)
-          , root.state.run `notElem` closable'
-          , run <- everyRun root
-          , not (Fold.over run.state)
-          , maybe False (`elem` closing) (leaderOf run.logged)
-          ]
-            === []
+            (closable', young') = named (sweepShared shapes members)
+            runs session = or [shape.runs | (leader, _, shape) <- shapes, leader == session]
+        cover 5 "one closed beside one of its session left open" $
+            or
+                [ of' `elem` closable' && other `elem` young'
+                | (of', (leader, _, _)) <- numbered shapes
+                , (other, (leader', _, _)) <- numbered shapes
+                , leader == leader'
+                ]
+        traverse_
+            ( \(of', (leader, _, shape)) ->
+                (of' `elem` closable', of' `elem` young')
+                    === expected shape {runs = runs leader}
+            )
+            (numbered shapes)
 
-    it "finishes a sweep cut short among runs that share a session" . hedgehog $ do
-        shapes <- forAll genShared
-        cut <- forAll (Gen.int (Range.linear 0 6))
-        let members = sharedMembers shapes
-            (toClose, tooYoung) = named (sweepShared shapes members)
-            (before, after) = splitAt cut toClose
-            (rest, stillYoung) = named (sweepShared shapes (closedIn before members))
-            -- One over needs no more once its session's end is in any log.
-            goingOn =
-                filter
-                    (`notElem` [of'.state.run | of' <- map rootOf members, Fold.over of'.state])
-        goingOn rest === goingOn after
-        stillYoung === tooYoung
-        named (sweepShared shapes (closedIn toClose members)) === ([], tooYoung)
+    it
+        "changes no other run's verdict as it closes some, and never closes one again"
+        . hedgehog
+        $ do
+            shapes <- forAll genShared
+            let members = sharedMembers shapes
+                (toClose, tooYoung) = named (sweepShared shapes members)
+            cut <- forAll (Gen.int (Range.constant 0 (length toClose)))
+            let (before, after) = splitAt cut toClose
+            cover 2 "a sweep cut short" (not (null before || null after))
+            named (sweepShared shapes (closedIn before members)) === (after, tooYoung)
+            named (sweepShared shapes (closedIn toClose members)) === ([], tooYoung)
   where
+    below = quietDay {child = Just (Hours 25)}
     closes shapes =
         [ (of' `elem` closable', of' `elem` young')
         | let (closable', young') = named (sweep shapes (membersOf shapes))
@@ -307,11 +293,23 @@ expected shape = (dead && all aDay quiets, dead && not (all aDay quiets))
 
 -- | Runs of few sessions: who leads each, who leads the run below it, and its shape.
 genShared :: Gen [(SessionId, SessionId, Shape)]
-genShared = Gen.list (Range.linear 0 6) ((,,) <$> session <*> session <*> shape)
+genShared = Gen.list (Range.constant 0 6) ((,,) <$> session <*> session <*> shape)
   where
     session = Gen.element [SessionId "s", SessionId "t", SessionId "u"]
-    -- Mostly to be closed, as one run that stays open keeps its session's others.
-    shape = Gen.frequency [(3, pure quietDay), (1, genShape)]
+    -- Mostly dead, so that many a sweep has some to close and some to leave.
+    shape =
+        Gen.frequency
+            [(2, pure quietDay), (1, pure quietDay {quiet = Hours 2}), (2, genShape)]
+
+-- | No hook saw its session end, which would hold for each run of that session.
+unseen :: (SessionId, SessionId, Shape) -> (SessionId, SessionId, Shape)
+unseen (leader, below, shape) = (leader, below, shape {ending})
+  where
+    ending = case shape.ending of
+        GoesOn -> GoesOn
+        OnlyEnded -> GoesOn
+        OnlyStopped -> OnlyStopped
+        StoppedAndEnded -> OnlyStopped
 
 sharedMembers :: [(SessionId, SessionId, Shape)] -> [Member]
 sharedMembers shapes =
@@ -322,9 +320,6 @@ sharedMembers shapes =
 sweepShared :: [(SessionId, SessionId, Shape)] -> [Member] -> DeadRuns
 sweepShared shapes =
     deadRuns now (resting [leader | (leader, _, shape) <- shapes, shape.runs])
-
-dayAgo :: UTCTime
-dayAgo = addUTCTime (-(24 * 60 * 60)) now
 
 now :: UTCTime
 now = addUTCTime (72 * 60 * 60) (at 0)
