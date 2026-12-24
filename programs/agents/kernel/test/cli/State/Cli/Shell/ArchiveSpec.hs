@@ -542,6 +542,30 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            , before'
                            )
 
+    describe "a child another session leads, below a run that is over"
+        $ for_
+            [
+                ( "--ended"
+                , ended
+                , \agent -> "archived " <> agent <> ": session s9 was already gone; "
+                )
+            , ("--dead", const sweep, \agent -> "closed " <> agent <> ": it was over; ")
+            ]
+        $ \(name, settling, said) -> it ("keeps its worktree locked and is named: " <> name) $ \world -> do
+            agent <- agentOf world []
+            addWorktree world childWorktree
+            lockedAlso world childWorktree
+            child <- inSession world "u" $ do
+                child <- untaskedChild world agent
+                child <$ takenOverBy world "u" Null child
+            agentRecords world finishing
+            quietFor 25 world
+
+            out <- succeeded =<< state world (settling agent)
+
+            out `shouldBe` [said agent <> staysFor childWorktree child "u"]
+            locksOf world >>= (`shouldBe` [childWorktree]) . Map.keys
+
     describe "--dead" $ do
         it "closes an open run by chief's own word, and says what it leaves" $ \world -> do
             agent <- agentOf world []

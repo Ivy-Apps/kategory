@@ -35,8 +35,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
-import State.Protocol.ChiefArchive (leaderOf)
-import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Protocol.Lineage (Lineage (..), Member (..), leaderOf)
 import State.Protocol.LiveSessions (
     Activity,
     LiveSession (..),

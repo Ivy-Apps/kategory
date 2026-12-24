@@ -52,7 +52,7 @@ import State.Run.EventGen (
     start,
  )
 import State.Run.Fold (ChildId (..), Open (..))
-import State.Run.Fold qualified as Fold (RunState (run))
+import State.Run.Fold qualified as Fold (RunState (run), over)
 import State.Run.Observation (
     Observation (..),
     Quiet (..),
@@ -447,6 +447,68 @@ spec = describe "State.Protocol.Lineage" $ do
                 ]
                 `shouldBe` [[[runId "c3"]], [[runId "c1"]]]
 
+    describe "runsGoingOn" $ do
+        it "takes each unfinished run, but a child its own session's over root left" $
+            [ goingOn [ran "r" leadSession rootEnd [ran "c" leader childEnd []]]
+            | rootEnd <- [Unfinished, Over]
+            , leader <- [leadSession, otherSession]
+            , childEnd <- [Unfinished, Over]
+            ]
+                `shouldBe` [ ["r", "c"]
+                           , ["r"]
+                           , ["r", "c"]
+                           , ["r"]
+                           , []
+                           , []
+                           , ["c"]
+                           , []
+                           ]
+
+        it "leaves a grandchild behind once any run over above it had its session" $
+            [ goingOn
+                [ ran
+                    "r"
+                    leadSession
+                    rootEnd
+                    [ran "c" childLeader Over [ran "g" leader Unfinished []]]
+                ]
+            | rootEnd <- [Unfinished, Over]
+            , childLeader <- [leadSession, otherSession]
+            , leader <- [leadSession, otherSession]
+            ]
+                `shouldBe` [ ["r"]
+                           , ["r", "g"]
+                           , ["r", "g"]
+                           , ["r"]
+                           , []
+                           , ["g"]
+                           , []
+                           , []
+                           ]
+
+        it "leaves a child behind whose session led the over run before another took it" $
+            goingOn
+                [ below
+                    [ran "c" leadSession Unfinished []]
+                    (led (runId "r") start [b bound, b stopped])
+                ]
+                `shouldBe` []
+
+        it "says the same of a run given again as a tree of its own" . hedgehog $ do
+            root <- rootOf <$> forAll genTree
+            again <- forAll (Gen.subsequence (everyRun root))
+            let alone = Set.fromList (goingOn [Read root])
+                unfinished = [run' | run' <- everyRun root, not (Fold.over run'.state)]
+            cover 10 "a run left behind" (length unfinished > Set.size alone)
+            cover 10 "a run going on below one over" $
+                or
+                    [ nameOf run' `Set.member` alone
+                    | above <- everyRun root
+                    , Fold.over above.state
+                    , run' <- drop 1 (everyRun above)
+                    ]
+            Set.fromList (goingOn (map Read (again <> [root]))) === alone
+
     describe "unread" $
         it "names each run it cannot read, at any depth, and still counts it at work" $ do
             let root =
@@ -459,6 +521,7 @@ spec = describe "State.Protocol.Lineage" $ do
             working root
                 `shouldBe` [OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
   where
+    goingOn roots = map nameOf (runsGoingOn (map rootOf roots))
     claims root = [(pr.url, pr.claim) | pr <- heldPrs (rootOf root)]
     across roots = [(root.state.run, pr.claim) | (root, pr) <- heldAcross (map rootOf roots)]
     working = atWork . rootOf
@@ -466,7 +529,6 @@ spec = describe "State.Protocol.Lineage" $ do
     onEach root = map (unreadOn . (rootOf root,)) (heldPrs (rootOf root))
     holder = engineer "c1" . (ready one <>)
     sibling = Spawned (childOf "c2" "t2")
-    below children root = Read (rootOf root) {children}
     workingBy = working . led run start
     -- The event only joins the log: most kinds need a state of their own to fold.
     armedThen event =
@@ -478,13 +540,50 @@ spec = describe "State.Protocol.Lineage" $ do
     registered = finishedNaming one
     left = later 10 (onRound "r2" one [stopped])
     a = (leadSession,)
-    b = (SessionId "b",)
+    b = (otherSession,)
     armed = Observed (WakeArmed (Quiet 1800))
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
     bound = sessionBy (ByInit Nothing)
     restarted = sessionBy (ByHarness Resumed)
     launched = Launched (launchIn (SessionId "b"))
     fixer = leadSpawn (AgentRole "fixer")
+
+otherSession :: SessionId
+otherSession = SessionId "b"
+
+below :: [Member] -> Member -> Member
+below children root = Read (rootOf root) {children}
+
+nameOf :: Lineage -> Text
+nameOf lineage = runIdText lineage.state.run
+
+data End = Unfinished | Over
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | A run that this session alone led, above these.
+ran :: Text -> SessionId -> End -> [Member] -> Member
+ran name leader end children = Read root {logged = inSession leader <$> root.logged, children}
+  where
+    root =
+        rootOf . led (runId name) start $ case end of
+            Unfinished -> []
+            Over -> [(leader, stopped)]
+
+-- | A run and up to two levels of runs below it, each led by either session.
+genTree :: Gen Member
+genTree = go (2 :: Int) "r"
+  where
+    go depth name = do
+        children <-
+            if depth == 0
+                then pure []
+                else
+                    Gen.int (Range.constant 0 2)
+                        >>= \n -> traverse (go (depth - 1) . (name <>)) (take n ["1", "2"])
+        ran name
+            <$> Gen.element [leadSession, otherSession]
+            <*> Gen.enumBounded
+            <*> pure children
 
 -- | One of a few PRs, in either case.
 genPr :: Gen Event.Url
