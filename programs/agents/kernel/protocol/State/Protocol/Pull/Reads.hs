@@ -47,6 +47,7 @@ import State.Step.Artifact (
     PrAddress (..),
     Repo,
     RunFlow (Leads),
+    Sha,
     prAddress,
     repoKey,
  )
@@ -54,7 +55,7 @@ import State.Step.Artifact (
 {- | What no later read can change, so a process asks for it once: the PRs seen
 merged, and the account that asks.
 -}
-data Kept = Kept {viewer :: Maybe Login, merged :: Map PrKey PullState}
+data Kept = Kept {viewer :: Maybe Login, merged :: Map PrKey (Sha, PullState)}
 
 nothingKept :: Kept
 nothingKept = Kept Nothing Map.empty
@@ -64,7 +65,8 @@ pullsAsked :: Kept -> [(Lineage, HeldPr)] -> [(Repo, PullsQuery)]
 pullsAsked known prs =
     [ (fst (NonEmpty.head group), query)
     | group <- Map.elems byRepo
-    , query <- NonEmpty.toList (pullsQueries (fst (NonEmpty.head group)) (snd <$> group))
+    , query <-
+        NonEmpty.toList (pullsQueries (fst (NonEmpty.head group)) (snd <$> group))
     ]
   where
     byRepo =
@@ -84,8 +86,10 @@ data Replied = Replied
     {- ^ Of the repositories with a PR here not merged yet: once merged, one is
     not asked for again, and its repository's row must not go with that.
     -}
-    , pulls :: [((Lineage, HeldPr), Maybe Gated)]
-    -- ^ Each PR in order. Nothing: GitHub does not show it.
+    , mainHeads :: [(Repo, Sha)]
+    -- ^ The head of each default branch asked for.
+    , pulls :: [((Lineage, HeldPr), Maybe (Sha, Gated))]
+    -- ^ Each PR in order, with its head. Nothing: GitHub does not show it.
     , account :: Maybe Login
     -- ^ The one that asks.
     }
@@ -104,6 +108,7 @@ replied named known prs replies =
                     , any (any (unmerged . (.stage)) . snd) pulls
                     ]
                 )
+        , mainHeads = [(repo, facts.mainHead) | (repo, PullsRead facts _) <- replies]
         , pulls = [(held, (`Map.lookup` states) =<< prKey (snd held).url) | held <- prs]
         , account
         }
@@ -114,9 +119,9 @@ replied named known prs replies =
                 <> foldMap pure known.viewer
             )
     states =
-        Map.map Settled known.merged
+        Map.map (fmap Settled) known.merged
             <> Map.fromList
-                [ ((repoKey repo, number), gates named facts pull)
+                [ ((repoKey repo, number), (pull.head, gates named facts pull))
                 | (repo, PullsRead facts pulls) <- replies
                 , (number, Just pull) <- pulls
                 ]
@@ -133,9 +138,9 @@ kept answer reads' =
     Kept
         answer.account
         ( Map.fromList
-            [ (key, state)
+            [ (key, (head', state))
             | pull <- reads'
-            , Found _ state@(Merged _ _) <- [pull.found]
+            , Found head' state@(Merged _ _) <- [pull.found]
             , Just key <- [prKey pull.url]
             ]
         )

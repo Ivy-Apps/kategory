@@ -71,7 +71,7 @@ pullsDocument numbers =
         , "      refUpdateRule { requiredStatusCheckContexts }"
         , "      rules(first: 100) { pageInfo { hasNextPage } nodes { type parameters {"
         , "        ... on RequiredStatusChecksParameters { requiredStatusChecks { context integrationId } } } } }"
-        , "      target { ... on Commit { statusCheckRollup { ...Rollup } } }"
+        , "      target { ... on Commit { oid statusCheckRollup { ...Rollup } } }"
         , "    }"
         ]
             <> [ "    "
@@ -149,8 +149,10 @@ repoFacts viewer repo = do
         <$> main .: "name"
         <*> pure
             (concat rules <> [Required name Nothing | name <- maybe [] catMaybes classic])
-        <*> (objectAt ["target"] main >>= rollup)
+        <*> (target main >>= (.: "oid") >>= named "commit sha" parseSha)
+        <*> (target main >>= rollup)
   where
+    target = objectAt ["target"]
     requiredBy rule =
         rule .: "type" >>= \case
             "REQUIRED_STATUS_CHECKS" ->

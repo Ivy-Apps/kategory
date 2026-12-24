@@ -26,6 +26,7 @@ module State.Protocol.Pull (
     -- * The approver
     Approver (..),
     WhyNoApprover (..),
+    parseApprover,
     independentOf,
 
     -- * The state
@@ -40,6 +41,7 @@ module State.Protocol.Pull (
 ) where
 
 import Control.Applicative (asum)
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Function (on)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty)
@@ -67,6 +69,7 @@ data RepoFacts = RepoFacts
     , defaultBranch :: Branch
     , required :: [Required]
     -- ^ The checks the default branch requires.
+    , mainHead :: Sha
     , mainChecks :: [Reported]
     -- ^ The checks of the default branch's head.
     }
@@ -197,6 +200,18 @@ data WhyNoApprover
     | -- | The agents' own account: they would approve themselves.
       IsTheAgent
     deriving stock (Bounded, Enum, Eq, Show)
+
+{- | The approver a file names, from its text: 'Nothing' for no file. GitHub's
+logins are letters, digits and hyphens, and an underscore in a managed one.
+-}
+parseApprover :: Maybe Text -> Approver
+parseApprover text = case Text.words <$> text of
+    Nothing -> NoApprover NotNamed
+    Just [] -> NoApprover NotNamed
+    Just [login] | Text.all inLogin login -> Approver (Login login)
+    Just _ -> NoApprover NotOneLogin
+  where
+    inLogin c = isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ['-', '_']
 
 -- | The approver, unless it is this account, the agents'.
 independentOf :: Login -> Approver -> Approver

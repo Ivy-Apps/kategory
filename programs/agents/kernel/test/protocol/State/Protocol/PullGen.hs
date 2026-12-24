@@ -6,6 +6,7 @@ module State.Protocol.PullGen (
     at,
     headSha,
     approvedSha,
+    mainSha,
     ciOk,
     repo,
     pull,
@@ -34,9 +35,10 @@ someone = Login "bob"
 at :: Integer -> UTCTime
 at seconds = addUTCTime (fromInteger seconds) (UTCTime (fromGregorian 2026 1 2) 0)
 
-headSha, approvedSha :: Sha
+headSha, approvedSha, mainSha :: Sha
 headSha = Sha (Text.replicate 40 "a")
 approvedSha = Sha (Text.replicate 40 "b")
+mainSha = Sha (Text.replicate 40 "c")
 
 -- | GitHub Actions' check @ci-ok@, required from that app.
 ciOk :: Required
@@ -48,6 +50,7 @@ repo =
         { viewer = agent
         , defaultBranch = Branch "main"
         , required = [ciOk]
+        , mainHead = mainSha
         , mainChecks = [check "ci-ok" Passed]
         }
 

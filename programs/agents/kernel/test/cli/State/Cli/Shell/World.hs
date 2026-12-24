@@ -241,11 +241,13 @@ import Doubles.Log (
     withAccess,
  )
 import Doubles.Random (runRandomFixed)
+import Doubles.Sessions (runSessionsScripted)
 import Effectful (Eff, runPureEff)
 import Effectful.Error.Static (runErrorNoCallStack)
 import Effectful.State.Static.Local (runState)
 import Effects.Ctx (CtxDiff (..))
 import Effects.Git (Since (..))
+import Effects.Sessions (SessionState)
 import Effects.Store.Connection (OpenRefusal)
 import Numeric.Natural (Natural)
 import State.Category.Flow (roleText)
@@ -271,6 +273,7 @@ import State.Run.Event (
     Event (..),
     Harness (..),
     RunId,
+    SessionId,
     Sha (..),
     Source (..),
     SpanOrigin (..),
@@ -319,6 +322,8 @@ data World = World
     , trees :: Trees
     , ctxDiffs :: [((Branch, Sha), CtxDiff)]
     -- ^ What @ctx diff <base> <head>@ writes for each pair; any other fails.
+    , sessions :: [(SessionId, SessionState)]
+    -- ^ Each session's state; nobody can tell of any other.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -356,6 +361,7 @@ newWorld = do
             , mergeBases = []
             , trees = noTrees
             , ctxDiffs = []
+            , sessions = []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -438,6 +444,7 @@ withDoubles input program w =
                 . runState (OtherTops w.others)
                 . runFileSystemInMemory
                 . runCtxScripted w.ctxDiffs
+                . runSessionsScripted w.sessions
                 . runGhScripted w.branch w.pr w.graphql
                 . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
                 . runListenerIdle

@@ -78,6 +78,12 @@ import Effects.Listener qualified as Listener
 import Effects.Log (Appending (..), Log, eventsOnly, runLogIO, shipped)
 import Effects.Log qualified as Log
 import Effects.Random (Random, randomBytes, runRandomIO)
+import Effects.Sessions (
+    SessionState (..),
+    Sessions,
+    runSessionsIO,
+    sessionState,
+ )
 import Effects.Store.Connection (
     Durability (..),
     Foreign (..),
@@ -202,6 +208,8 @@ import State.Cli.Poster.Step qualified as Step
 import State.Cli.Query (boundsAt)
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
+import State.Cli.Render.Snapshot (Digest, Printed (..))
+import State.Cli.Render.Snapshot qualified as SnapshotText (printed)
 import State.Cli.Render.Waiting qualified as WaitingReport (rows)
 import State.Cli.Rest (ApiPath (..), ListResult (..))
 import State.Cli.Resume (Missing (..), missingFix, missingOf)
@@ -365,7 +373,18 @@ import State.Protocol.Hook (
     wants,
  )
 import State.Protocol.Hook qualified as Hook
-import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..))
+import State.Protocol.Pull (
+    Approver,
+    Gated (..),
+    Hold (..),
+    OwnerAtWork (..),
+    parseApprover,
+    settle,
+ )
+import State.Protocol.Pull.Query (PullsQuery (..), parsePulls)
+import State.Protocol.Pull.Reads (Kept, nothingKept)
+import State.Protocol.Pull.Reads qualified as Reads
 import State.Protocol.Ready qualified as Ready
 import State.Protocol.Record (
     Option (..),
@@ -383,6 +402,8 @@ import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
+import State.Protocol.Snapshot (Found (..), PullRead (..))
+import State.Protocol.Snapshot qualified as Snapshot
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.Waiting qualified as Waiting
@@ -581,6 +602,7 @@ type Shell es =
     , Log :> es
     , Random :> es
     , RoFileSystem :> es
+    , Sessions :> es
     , WrFileSystem :> es
     )
 
@@ -609,6 +631,7 @@ runShellIO ::
          , Listener
          , Git
          , Gh
+         , Sessions
          , Ctx
          , WrFileSystem
          , RoFileSystem
@@ -627,6 +650,7 @@ runShellIO durability =
             . runEnvironmentIO
             . runFileSystemIO
             . runCtxIO
+            . runSessionsIO
             . runGhIO
             . runGitIO
             . runListenerIO durability Listener.idleAfter
@@ -2806,6 +2830,10 @@ execute steps = \case
     AwaitResumes -> awaitResumes steps
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    -- Its exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
+    Chief (WatchChief seen) ->
+        Right . either (Unwatched . watchError . failureText "chief") id
+            <$> outageAware (refusalAware (chiefWatch seen))
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4290,6 +4318,172 @@ chiefLaunched launch =
             <> " is in run "
             <> runIdText chief
             <> "\n"
+
+{- | @state chief watch@: read the logs and GitHub until they give another
+snapshot than the one of this digest, and print it ('Snapshot.watchStep').
+-}
+chiefWatch ::
+    ( Clock :> es
+    , Environment :> es
+    , Gh :> es
+    , Log :> es
+    , RoFileSystem :> es
+    , Sessions :> es
+    ) =>
+    Maybe Digest -> Eff es (Either Failure Told)
+chiefWatch seen =
+    Clock.now >>= reading Nothing nothingKept . (`Snapshot.watchFrom` seen)
+  where
+    reading before known watch =
+        foldedRuns before >>= \case
+            Left failure ->
+                pure (Right (Woken (failureText "chief" failure <> "watch: not chief\n")))
+            Right runs ->
+                readSnapshot runs known >>= \case
+                    Left why -> do
+                        attempt <- limitedOrFailed
+                        next runs known watch attempt (Unwatched (watchError (why <> "\n")))
+                    Right (got, known') ->
+                        next runs known' watch (Snapshot.Got got.digest) (Said got.text)
+    -- The last one is what to end with when this read ends the watch.
+    next runs known watch attempt told = do
+        at <- Clock.now
+        case Snapshot.watchStep at watch attempt of
+            Snapshot.ReadAgain gap watch' ->
+                Clock.sleep gap *> reading (Just runs) known watch'
+            Snapshot.PrintIt -> pure (Right told)
+            Snapshot.GiveUp -> pure (Right told)
+            Snapshot.TimeIsUp -> pure (Right (Said "watch: time\n"))
+    limitedOrFailed =
+        Gh.rateLimit <&> \case
+            Right limit | limit.remaining == 0 -> Snapshot.LimitedUntil limit.resetsAt
+            _ -> Snapshot.ReadFailed
+
+-- | Why a watch could not go on, its own last line after it.
+watchError :: Text -> Text
+watchError why = why <> "watch: error\n"
+
+-- | Every root run of the store, as read at this position, and when chief's own started.
+data Runs = Runs
+    { position :: Maybe Log.Position
+    , chiefStarted :: UTCTime
+    , members :: [Member]
+    }
+
+{- | The runs, read again only when the store moved on since these: a store
+that stands still has the same chief too. The position is read first, so an
+event logged while they are read is seen by the next read.
+-}
+foldedRuns ::
+    (Environment :> es, Log :> es) => Maybe Runs -> Eff es (Either Failure Runs)
+foldedRuns before = do
+    position <- Log.lastPosition
+    case before of
+        Just runs | runs.position == position -> pure (Right runs)
+        _ ->
+            chiefRunHere >>= either (pure . Left) wholeLog >>= \case
+                Left failure -> pure (Left failure)
+                Right chief ->
+                    Right . Runs position (NonEmpty.head chief).ts
+                        <$> (traverse memberOf =<< Log.roots)
+
+-- | The snapshot of these runs and GitHub now, or why GitHub did not tell.
+readSnapshot ::
+    (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
+    Runs -> Kept -> Eff es (Either Text (Printed, Kept))
+readSnapshot runs known =
+    fmap told <$> readPulls runs.members known (Waiting.readyPrs runs.members)
+  where
+    told pulls =
+        ( SnapshotText.printed
+            Log.terminalLines
+            ( Snapshot.snapshot
+                runs.chiefStarted
+                pulls.approver
+                runs.members
+                pulls.redMains
+                pulls.pulls
+            )
+        , pulls.known
+        )
+
+-- | One read of some PRs handed over.
+data PullsNow = PullsNow
+    { approver :: Approver
+    , redMains :: [Repo]
+    , mainHeads :: [(Repo, Artifact.Sha)]
+    , pulls :: [PullRead]
+    -- ^ One for each PR, in order.
+    , known :: Kept
+    }
+
+{- | Where these PRs stand now, or which repository GitHub did not answer for
+and why. A PR's sessions are asked for only when nothing else holds it.
+-}
+readPulls ::
+    (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
+    [Member] -> Kept -> [(Lineage, HeldPr)] -> Eff es (Either Text PullsNow)
+readPulls members known prs = do
+    named <- approverNamed
+    replies <-
+        runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked known prs))
+    traverse (settled . Reads.replied named known prs) replies
+  where
+    asked repo query =
+        (repo,) <$> do
+            answer <- try (Gh.graphql query.request)
+            either
+                (\why -> throwError (Artifact.repoText repo <> ": " <> Text.strip why))
+                pure
+                ( Bifunctor.first (\(Gh.GhOutage why) -> why) answer
+                    >>= Bifunctor.first Text.pack . parsePulls query.numbers
+                )
+    settled :: (Sessions :> es) => Reads.Replied -> Eff es PullsNow
+    settled answer = do
+        pulls <- traverse pullRead answer.pulls
+        pure
+            PullsNow
+                { approver = answer.approver
+                , redMains = answer.redMains
+                , mainHeads = answer.mainHeads
+                , pulls
+                , known = Reads.kept answer pulls
+                }
+    pullRead ::
+        (Sessions :> es) =>
+        ((Lineage, HeldPr), Maybe (Artifact.Sha, Gated)) -> Eff es PullRead
+    pullRead (held@(owner, pr), gated) =
+        PullRead owner pr.url <$> case gated of
+            Nothing -> pure NotFound
+            Just (headSha, Settled state) -> pure (Found headSha state)
+            Just (headSha, NeedsOwner approvable) ->
+                Found headSha . settle approvable
+                    <$> maybe (ownerAtWork members pr) (pure . OnHold) (Reads.holdInLogs held)
+
+{- | Whether a session that leads a run holding this PR is at work: only one
+idle or proven dead is not. A run no session took over tells nothing.
+-}
+ownerAtWork :: (Sessions :> es) => [Member] -> HeldPr -> Eff es OwnerAtWork
+ownerAtWork members pr =
+    maybe NobodyAtWork OnHold . listToMaybe . catMaybes
+        <$> traverse
+            (maybe (pure (Just SessionUnreadable)) holdOf)
+            (Reads.leadsOf members pr)
+  where
+    holdOf lead =
+        sessionState lead.session <&> \case
+            Idle -> Nothing
+            Dead -> Nothing
+            AtWork _ -> Just SomeoneAtWork
+            CannotTell _ -> Just SessionUnreadable
+
+{- | The approver in the file @STATE_APPROVER_FILE@ names, which the installed
+@state@'s wrapper sets: an agent's own value never counts.
+-}
+approverNamed :: (Environment :> es, RoFileSystem :> es) => Eff es Approver
+approverNamed =
+    lookupEnv "STATE_APPROVER_FILE"
+        >>= fmap parseApprover . maybe (pure Nothing) FileSystem.readText
 
 -- | A launch that names chief's own session as the launched agent's.
 launchedItself :: AgentLaunch -> Failure
