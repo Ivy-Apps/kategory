@@ -16,6 +16,7 @@ import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open
 import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs (Author (..), NoPrs (..), OpenPr (..))
+import State.Protocol.PullGen (api)
 import State.Protocol.Waiting (
     Lead (..),
     OpenQuestion (..),
@@ -25,7 +26,7 @@ import State.Protocol.Waiting (
 import State.Run.Ask (QId (..))
 import State.Run.Event (SessionId (..))
 import State.Run.EventGen (runId)
-import State.Step.Artifact (PrAddress (..), Repo (..))
+import State.Step.Artifact (PrAddress (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -129,9 +130,6 @@ spec = describe "State.Cli.Render.Open" $ do
 
 printed :: [Row] -> Text
 printed = terminalLines . map row
-
-api :: Repo
-api = Repo "acme" "api"
 
 pr :: OpenPr
 pr = OpenPr (PrAddress api 7) "Fix it" False SomeoneElse Nothing

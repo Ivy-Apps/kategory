@@ -17,6 +17,7 @@ import State.GraphQl (GraphQl (..), Variable (..))
 import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs
 import State.Protocol.Pull.OpenPrsReply
+import State.Protocol.PullGen (api, web)
 import State.Run.EventGen (genJson, genRepo, genText)
 import State.Step.Artifact (PrAddress (..), Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -172,10 +173,6 @@ prNode fields = case (object fields, nodeOf pr) of
     (_, own) -> own
 
 -- * Samples
-
-api, web :: Repo
-api = Repo "acme" "api"
-web = Repo "acme" "web"
 
 pr :: OpenPr
 pr =
