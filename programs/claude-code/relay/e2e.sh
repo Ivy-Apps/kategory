@@ -2,8 +2,8 @@
 # claude-relay end to end, with the real kernel and tmux: a run handed over in
 # a bridge worktree, a predecessor that exits 0 on SIGINT as Claude Code does,
 # and a fake Claude Code as the successor. Called with the relay to test and
-# ../test-support/bind.sh; `state` ($STATE overrides it), `state-hook`, git,
-# tmux and jq on PATH.
+# ../test-support/bind.sh; `state` ($STATE overrides it), `state-hook`, run-id,
+# git, tmux and jq on PATH.
 set -euo pipefail
 relay=$1
 # shellcheck disable=SC1090 # an argument
@@ -11,7 +11,9 @@ source "$2"
 STATE=${STATE:-state}
 
 root=$PWD
-export HOME=$PWD/home XDG_STATE_HOME=$PWD/state CLAUDE_CONFIG_DIR=$PWD/config TMUX_TMPDIR=$PWD/tmux
+# #S is a tmux format, and one printf %q leaves whole: a log path tmux expands
+# is another path.
+export HOME=$PWD/home XDG_STATE_HOME="$PWD/state#S" CLAUDE_CONFIG_DIR=$PWD/config TMUX_TMPDIR=$PWD/tmux
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir -p "$HOME" "$XDG_STATE_HOME" "$CLAUDE_CONFIG_DIR" "$TMUX_TMPDIR"
 fail() {
@@ -21,17 +23,18 @@ fail() {
 
 # Given: a repository the user trusted once, and an engineer's run in a
 # worktree a Remote Control server made there, its notes dir named as the
-# engineer skill names it, started by a lead launched in the repository.
+# engineer skill names it, started by a lead launched in the repository. The
+# worktree's last ; ends a command of tmux's.
 git init -q repo
 git -C repo commit -q --allow-empty -m init
 git -C repo remote add origin https://github.com/some-org/some-app.git
-git -C repo worktree add -q --detach .claude/worktrees/bridge-cse_e
+git -C repo worktree add -q --detach '.claude/worktrees/bridge-cse_e;'
 main=$(cd repo && pwd -P)
-work=$main/.claude/worktrees/bridge-cse_e
+work="$main/.claude/worktrees/bridge-cse_e;"
 jq -n --arg main "$main" '{projects: {($main): {hasTrustDialogAccepted: true}}}' >"$CLAUDE_CONFIG_DIR/.claude.json"
 cd "$work"
 printed=$("$STATE" init --notes "$root/engineer-some-org-some-app-relay-title")
-run=$(run_of "$printed")
+run=$(run-id <<<"$printed")
 [ -n "$run" ] || fail "state init named no run"
 bind_payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
 # The successor, the fake Claude Code, binds with this.
@@ -123,14 +126,15 @@ tmux -L "claude-relay-$run-1" kill-server
 # Given: the phone's path. A 10x run whose run dir is its own
 # repository, under ~/.10x, started by a lead that a Remote Control server
 # launched in its own bridge-* worktree of a trusted repository, with an
-# origin to fetch main from.
+# origin to fetch main from. The repository's name holds a tmux format.
 unset STATE_SESSION
 git init -q --bare origin.git
-git init -q -b main phone
-git -C phone commit -q --allow-empty -m init
-git -C phone remote add origin "$root/origin.git"
-git -C phone push -q origin main
-phone=$(cd phone && pwd -P)
+phone="$root/phone#{pid}"
+git init -q -b main "$phone"
+git -C "$phone" commit -q --allow-empty -m init
+git -C "$phone" remote add origin "$root/origin.git"
+git -C "$phone" push -q origin main
+phone=$(cd "$phone" && pwd -P)
 git -C "$phone" worktree add -q --detach .claude/worktrees/bridge-cse_x
 bridge=$phone/.claude/worktrees/bridge-cse_x
 jq --arg phone "$phone" '.projects[$phone].hasTrustDialogAccepted = true' "$CLAUDE_CONFIG_DIR/.claude.json" >trusted.json
@@ -141,7 +145,7 @@ git -C "$run_dir" commit -q --allow-empty -m init
 run_dir=$(cd "$run_dir" && pwd -P)
 cd "$run_dir"
 initialized=$("$STATE" init --notes "$run_dir" --flow 10x)
-run=$(run_of "$initialized")
+run=$(run-id <<<"$initialized")
 [ -n "$run" ] || fail "state init named no run"
 bind_payload p0 "$bridge" "$run_dir" "$initialized" | (cd "$bridge" && state-hook bind) >/dev/null
 # Each successor starts in the relay's own worktree of the repository, and

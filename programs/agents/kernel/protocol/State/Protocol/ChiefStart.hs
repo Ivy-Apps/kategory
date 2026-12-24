@@ -1,0 +1,696 @@
+{- | The start of an agent's session for chief (@state chief start@), decided
+from plain facts: whether it may start and where, the prompt it starts with,
+and the one JSON object the launcher acts on. The shell reads the facts and
+places the worktree; the launcher starts the session.
+-}
+module State.Protocol.ChiefStart (
+    Starting (..),
+    Case (..),
+    startingJson,
+    Ask (..),
+    NewAgent (..),
+    Round (..),
+    RoundPr (url, address),
+    parseRoundPr,
+    Role (..),
+    roleName,
+    Lead,
+    leadOf,
+    chiefWorktree,
+    BranchFound (..),
+    Launched (..),
+    Placing (..),
+    NewRefusal (..),
+    placeNew,
+    leftoverAt,
+    maybeLive,
+    PullRequest (..),
+    PrState (..),
+    prQuery,
+    parsePullRequest,
+    RoundRefusal (..),
+    ofRepository,
+    RoundBranches (..),
+    takesRound,
+    notHeld,
+    AtPath (..),
+    RoundPlacing (..),
+    placeRound,
+    Revive (..),
+    Revival (..),
+    ReviveRefusal (..),
+    revivable,
+    reviveRepo,
+    dropsHolder,
+    Prompt,
+    promptText,
+    PromptTooLong (..),
+    maxPromptBytes,
+    newPrompt,
+    roundPrompt,
+    revivePrompt,
+) where
+
+import Control.Applicative ((<|>))
+import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
+import Data.Aeson.Types (Parser, parseEither)
+import Data.ByteString qualified as ByteString
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe, maybeToList)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
+import State.Artifact (AbsPath, absPathText)
+import State.Category.Fuel (Fuel, fuelName)
+import State.FlowName (LedFlow (..), fixedFuel, ledFlow)
+import State.Protocol.Caller (OwnRun (..))
+import State.Protocol.Hook (
+    Claim (..),
+    flowSkill,
+    latestClaim,
+    leadSkillName,
+    resumePrompt,
+ )
+import State.Protocol.Lineage (HeldPr (..), Lineage (..), everyRun, heldAcross)
+import State.Protocol.Lineage qualified as Lineage (unread)
+import State.Protocol.Relay (Title, engineerDir, titleText)
+import State.Protocol.Waiting (repoOf)
+import State.Review.Gather (
+    GraphQl (..),
+    Variable (..),
+    repoNamed,
+    repoVariables,
+ )
+import State.Run.Ask (Parent (..), Principal (..))
+import State.Run.Epic (OpenEpic (..))
+import State.Run.Epic qualified as Epic (Epic (..))
+import State.Run.Event (
+    AgentLaunch (..),
+    Envelope (..),
+    Event (SelfResumed),
+    NonBlank,
+    RunId,
+    SessionId (..),
+    Sha,
+    Start (..),
+    Stop,
+    Verbatim,
+    sessionText,
+    verbatimText,
+ )
+import State.Run.Fold (RunState (..), Standing (..), standingOf)
+import State.Run.Fold qualified as Fold
+import State.Run.Id (EventRef, eventRefText, runIdText)
+import State.Run.Place (claudeWorktreeIn)
+import State.Run.SelfResume qualified as SelfResume
+import State.Step.Artifact (
+    Branch (..),
+    PrAddress (..),
+    Repo,
+    RunFlow (..),
+    Url,
+    branchSlug,
+    branchText,
+    named,
+    nonBlankText,
+    parsePrUrl,
+    prAddress,
+    repoText,
+    sameRepo,
+    shellWord,
+    urlText,
+ )
+
+-- | A session the launcher may start, its worktree placed and locked.
+data Starting = Starting
+    { session :: SessionId
+    -- ^ The id the session gets.
+    , title :: Title
+    , worktree :: AbsPath
+    , prompt :: Prompt
+    , dead :: [SessionId]
+    -- ^ The sessions that may still hold the work: the launcher starts nothing unless each is over.
+    , kind :: Case
+    }
+    deriving stock (Eq, Show)
+
+-- | What the launcher does for the start beside starting it.
+data Case
+    = -- | A new session on this branch of the repository, which the launcher records as launched.
+      Launch Repo Branch
+    | {- | A new session that takes this run over. The run logs it itself, and
+      the launcher waits until each of these tmux sessions, the run's
+      successors that never took it over, is gone.
+      -}
+      TakesOver RunId [NonBlank]
+    deriving stock (Eq, Show)
+
+-- | The start as the launcher reads it (@programs/claude-code/chief/chief.sh@), every key always there.
+startingJson :: Starting -> Value
+startingJson start =
+    object
+        [ "session" .= sessionText start.session
+        , "title" .= nonBlankText (titleText start.title)
+        , "worktree" .= absPathText start.worktree
+        , "prompt" .= promptText start.prompt
+        , "dead" .= map sessionText start.dead
+        , "tmux_gone" .= tmuxGone
+        , "case" .= caseJson
+        ]
+  where
+    (tmuxGone, caseJson) = case start.kind of
+        Launch repo branch ->
+            ( []
+            , object
+                [ "kind" .= ("launch" :: Text)
+                , "repo" .= repoText repo
+                , "branch" .= branchText branch
+                ]
+            )
+        TakesOver run successors ->
+            ( map nonBlankText successors
+            , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
+            )
+
+-- | What chief says of every agent it starts for work.
+data Ask = Ask
+    { dir :: AbsPath
+    -- ^ A directory of the repository it works in.
+    , title :: Title
+    , brief :: EventRef
+    , goal :: Verbatim
+    }
+    deriving stock (Eq, Show)
+
+-- | A new agent, as typed and parsed, its branch names not yet checked by git.
+data NewAgent = NewAgent {ask :: Ask, base :: Text, branch :: Text, lead :: Lead}
+    deriving stock (Eq, Show)
+
+-- | An engineer's round on a PR, and the Fuel its run is given, if any. No other lead takes a round.
+data Round = Round {ask :: Ask, pr :: RoundPr, fuel :: Maybe Fuel}
+    deriving stock (Eq, Show)
+
+-- | A GitHub PR's URL and the address it names. Built by 'parseRoundPr' alone.
+data RoundPr = RoundPr {url :: Url, address :: PrAddress}
+    deriving stock (Eq, Show)
+
+parseRoundPr :: Text -> Maybe RoundPr
+parseRoundPr raw = do
+    url <- parsePrUrl raw
+    RoundPr url <$> prAddress url
+
+-- | A lead chief starts for the user.
+data Role = EngineerRole | TenXRole | ArchitectRole
+    deriving stock (Eq, Show, Enum, Bounded)
+
+roleFlow :: Role -> LedFlow
+roleFlow = \case
+    EngineerRole -> Engineer
+    TenXRole -> TenX
+    ArchitectRole -> Architect
+
+-- | The role by its lead skill's name.
+roleName :: Role -> Text
+roleName = leadSkillName . flowSkill . roleFlow
+
+-- | A role and the Fuel its run is given, if any. Built by 'leadOf' alone.
+data Lead = Lead Role (Maybe Fuel)
+    deriving stock (Eq, Show)
+
+-- | The role at this Fuel; or the Fuel its flow is fixed at, which takes no other.
+leadOf :: Role -> Maybe Fuel -> Either Fuel Lead
+leadOf role fuel = case (fuel, fixedFuel (ledFlow (roleFlow role))) of
+    (Just _, Just fixed) -> Left fixed
+    _ -> Right (Lead role fuel)
+
+-- | Where a branch's worktree goes, under the repository's main checkout.
+chiefWorktree :: FilePath -> Branch -> FilePath
+chiefWorktree mainCheckout branch =
+    claudeWorktreeIn mainCheckout (Text.unpack ("chief-" <> branchSlug branch))
+
+-- | Where git finds a branch.
+data BranchFound
+    = InMainCheckout AbsPath
+    | -- | Checked out in the worktree at this path, whose directory is there.
+      StandingAt AbsPath
+    | -- | The same, but the directory is gone and only git's record is left.
+      GoneAt AbsPath
+    | -- | Here or on origin, in no worktree.
+      InNoWorktree
+    | -- | Neither here nor on origin.
+      NoBranch
+    deriving stock (Eq, Show)
+
+-- | An agent chief launched before, and the run it started for itself.
+data Launched = Launched {launch :: AgentLaunch, own :: OwnRun}
+    deriving stock (Eq, Show)
+
+-- | How a new agent's worktree comes to be.
+data Placing
+    = CutsBranch
+    | -- | An earlier start left it and no run started there, so a retry goes on with it.
+      ReusesLeftover
+    deriving stock (Eq, Show)
+
+data NewRefusal
+    = -- | The branch exists, here or on origin, in no worktree.
+      BranchTaken
+    | -- | The branch is checked out in the worktree at this path.
+      BranchHeld AbsPath
+    | -- | Something is at the path, or git records a worktree there.
+      PathTaken
+    | -- | The worktree is an earlier start's, and this run started there.
+      RunStartedThere RunId
+    | -- | The same, but the run of this session does not read, so one may have started.
+      MaybeStartedThere SessionId
+    | -- | The worktree is an earlier start's, but not at the tip of this base.
+      NotAtBase Branch
+    deriving stock (Eq, Show)
+
+{- | How a new agent's branch gets its worktree at this path, by where the
+branch is, what is at the path, the run last placed there and the earlier
+launches on the branch. An architect's or a 10x's run may be
+placed elsewhere, so only its launch tells of it.
+-}
+placeNew ::
+    AbsPath ->
+    BranchFound ->
+    AtPath ->
+    Maybe RunId ->
+    [Launched] ->
+    Either NewRefusal Placing
+placeNew path found there placed earlier = case found of
+    NoBranch -> case there of
+        Free -> Right CutsBranch
+        -- git refuses it only after it made the branch, which would refuse every retry.
+        Recorded -> Left PathTaken
+        Occupied -> Left PathTaken
+    InNoWorktree -> Left BranchTaken
+    StandingAt at
+        | at == path -> leftover
+        | otherwise -> Left (BranchHeld at)
+    GoneAt at -> Left (BranchHeld at)
+    InMainCheckout at -> Left (BranchHeld at)
+  where
+    leftover = case (maybeToList placed <> started, unread) of
+        (run : _, _) -> Left (RunStartedThere run)
+        ([], session : _) -> Left (MaybeStartedThere session)
+        ([], []) -> Right ReusesLeftover
+    started = [run | Launched {own = OwnRun run} <- earlier]
+    unread = [launch.session | Launched {launch, own = OwnRunUnread} <- earlier]
+
+{- | Whether a leftover whose HEAD is at this commit is what a new start would
+cut from the base, whose tip on origin comes first. One that is not may be
+from another base, or hold work.
+-}
+leftoverAt :: Branch -> Sha -> Maybe Sha -> Either NewRefusal ()
+leftoverAt base tip at
+    | at == Just tip = Right ()
+    | otherwise = Left (NotAtBase base)
+
+{- | The sessions that may still go on with the work they were launched for:
+each that shows no run of its own yet, or whose runs do not read.
+-}
+maybeLive :: [Launched] -> [SessionId]
+maybeLive earlier = [launch.session | Launched {launch, own} <- earlier, open own]
+  where
+    open = \case
+        OwnRun _ -> False
+        NoOwnRun -> True
+        OwnRunUnread -> True
+
+-- | What a round needs to know of its PR, as GitHub tells it.
+data PullRequest = PullRequest
+    { state :: PrState
+    , head :: Branch
+    , base :: Branch
+    , headRepo :: Maybe Repo
+    -- ^ None once the fork it came from is deleted.
+    }
+    deriving stock (Eq, Show)
+
+data PrState = OpenPr | ClosedPr | MergedPr
+    deriving stock (Eq, Show)
+
+-- | 'PullRequest' of this PR. @gh pr view@ names no head repository on a PR of its own.
+prQuery :: PrAddress -> GraphQl
+prQuery pr =
+    GraphQl
+        { document =
+            Text.unlines
+                [ "query RoundPr($owner: String!, $name: String!, $number: Int!) {"
+                , "  repository(owner: $owner, name: $name) {"
+                , "    pullRequest(number: $number) {"
+                , "      state headRefName baseRefName headRepository { nameWithOwner }"
+                , "    }"
+                , "  }"
+                , "}"
+                ]
+        , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
+        }
+
+{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
+show, which it says by a null beside its errors. Another shape is 'Left'.
+-}
+parsePullRequest :: Value -> Either String (Maybe PullRequest)
+parsePullRequest = parseEither . withObject "reply" $ \reply -> do
+    repository <- reply .: "data" >>= (.:? "repository")
+    shown <- maybe (pure Nothing) (.:? "pullRequest") repository
+    traverse pullRequest shown
+  where
+    pullRequest :: Value -> Parser PullRequest
+    pullRequest = withObject "pull request" $ \pr ->
+        PullRequest
+            <$> (pr .: "state" >>= named "pull request state" prState)
+            <*> (Branch <$> pr .: "headRefName")
+            <*> (Branch <$> pr .: "baseRefName")
+            <*> ( pr .:? "headRepository"
+                    >>= traverse (withObject "repository" repoNamed)
+                )
+    prState = \case
+        "OPEN" -> Just OpenPr
+        "CLOSED" -> Just ClosedPr
+        "MERGED" -> Just MergedPr
+        _ -> Nothing
+
+data RoundRefusal
+    = -- | The PR is of another repository than this one.
+      PrElsewhere Repo
+    | NoSuchPr
+    | PrIsClosed
+    | PrIsMerged
+    | -- | Its head is in this other repository, or in one that is gone.
+      HeadElsewhere (Maybe Repo)
+    | {- | This root run is not over and has the PR, itself or by a child run:
+      it logged it, has its head open as an epic, or works in its head's worktree.
+      -}
+      HeldByRun RunId
+    | -- | This root run is not over, and this child run of it does not read, so it may have the PR.
+      MaybeHeldBy RunId RunId
+    | -- | The head is checked out in the main checkout, at this path.
+      InMain AbsPath
+    | -- | Neither this clone nor its origin has the head.
+      HeadMissing
+    | PlaceTaken
+    deriving stock (Eq, Show)
+
+-- | Whether the PR is of this repository, which its URL alone tells.
+ofRepository :: Repo -> PrAddress -> Either RoundRefusal ()
+ofRepository repo pr
+    | sameRepo repo pr.repo = Right ()
+    | otherwise = Left (PrElsewhere repo)
+
+-- | The PR's head, which the round works on, and the base it merges into.
+data RoundBranches = RoundBranches {head :: Branch, base :: Branch}
+    deriving stock (Eq, Show)
+
+-- | The branches of a PR that takes a round: open, its head in this repository.
+takesRound :: Repo -> Maybe PullRequest -> Either RoundRefusal RoundBranches
+takesRound repo = \case
+    Nothing -> Left NoSuchPr
+    Just pr -> case (pr.state, pr.headRepo) of
+        (ClosedPr, _) -> Left PrIsClosed
+        (MergedPr, _) -> Left PrIsMerged
+        (OpenPr, Just at) | sameRepo repo at -> Right (RoundBranches pr.head pr.base)
+        (OpenPr, at) -> Left (HeadElsewhere at)
+
+{- | Whether none of these root runs still has the PR of this head. One that holds it is
+named before one that only may: an unreadable child could be on any PR of its
+root's repository, or on any at all where that is unknown. A fleet run is
+passed over: chief registers PRs and works on none, and the agents it launched
+are roots of their own.
+
+An open epic's draft PR is in no log ('State.Protocol.Lineage.heldPrs'), so its branch tells.
+-}
+notHeld :: PrAddress -> Branch -> [Lineage] -> Either RoundRefusal ()
+notHeld pr head' roots =
+    maybe (Right ()) Left (listToMaybe (holding <> building <> mayHold))
+  where
+    holding =
+        [ HeldByRun root.state.run
+        | (root, held) <- heldAcross atWork
+        , Just at <- [prAddress held.url]
+        , sameRepo pr.repo at.repo
+        , pr.number == at.number
+        ]
+    building =
+        [ HeldByRun root.state.run
+        | root <- atWork
+        , run <- everyRun root
+        , Epic.Open epic <- toList run.state.epics
+        , sameRepo pr.repo epic.repo
+        , epic.branch == head'
+        ]
+    mayHold =
+        [ MaybeHeldBy root.state.run child
+        | root <- atWork
+        , maybe True (sameRepo pr.repo) (repoOf root)
+        , child <- Lineage.unread root
+        ]
+    atWork =
+        [ root
+        | root <- roots
+        , not (Fold.over root.state)
+        , root.state.start.flow /= Leads Fleet
+        ]
+
+-- | What is at the path a new worktree would go to.
+data AtPath
+    = Free
+    | -- | Nothing, but git still records a worktree there.
+      Recorded
+    | Occupied
+    deriving stock (Eq, Show)
+
+-- | How a round gets the worktree of its PR's head.
+data RoundPlacing
+    = Reuses AbsPath
+    | -- | A new one at the path.
+      Places
+    | -- | A new one at the path, once the record of the gone one here is dropped.
+      Replaces AbsPath
+    deriving stock (Eq, Show)
+
+{- | The placing, by the path a new worktree would go to, what is there, where
+the head is, and the root of the active run placed in the head's standing
+worktree, if one is.
+-}
+placeRound ::
+    AbsPath ->
+    AtPath ->
+    BranchFound ->
+    Maybe RunId ->
+    Either RoundRefusal RoundPlacing
+placeRound path there found working = case found of
+    InMainCheckout at -> Left (InMain at)
+    StandingAt at -> maybe (Right (Reuses at)) (Left . HeldByRun) working
+    NoBranch -> Left HeadMissing
+    InNoWorktree -> case there of
+        Free -> Right Places
+        Recorded -> Left PlaceTaken
+        Occupied -> Left PlaceTaken
+    GoneAt at -> case there of
+        Free -> Right (Replaces at)
+        Recorded | at == path -> Right (Replaces at)
+        Recorded -> Left PlaceTaken
+        Occupied -> Left PlaceTaken
+
+-- | A revive as typed and parsed: the run, and a directory of its repository, which only a gone worktree needs.
+data Revive = Revive {run :: RunId, dir :: Maybe AbsPath}
+    deriving stock (Eq, Show)
+
+-- | What a run that may be revived says of its next session.
+data Revival = Revival
+    { flow :: LedFlow
+    , leader :: SessionId
+    -- ^ The session that leads it, which must be over first.
+    , successors :: [NonBlank]
+    -- ^ The tmux sessions of the successors launched since that one bound it: one may be about to.
+    }
+    deriving stock (Eq, Show)
+
+data ReviveRefusal
+    = -- | It is the caller's own run.
+      IsCallers
+    | -- | This run started it, so its root is the one to revive.
+      IsChildOf RunId
+    | HasStopped Stop
+    | HasFinished
+    | -- | It is a review, which no lead skill resumes.
+      HasNoLead
+    | -- | Its log names no session, so none can be checked to be over.
+      LedByNone
+    | -- | Its worktree is gone, and no directory of its repository was named.
+      NeedsRepo
+    | -- | Its worktree is gone, and neither its log nor its launch names its repository, so none can be told to be it.
+      RepoUnknown
+    | -- | It is of this repository, not the named directory's.
+      RunElsewhere Repo
+    | -- | Something that is no worktree is at its worktree's path.
+      NoWorktreeThere
+    | -- | This branch of it is neither here nor on origin: starting elsewhere could hide lost work.
+      BranchLost Branch
+    | -- | This branch of it is checked out in the worktree at this path.
+      BranchHeldAt Branch AbsPath
+    deriving stock (Eq, Show)
+
+-- | Whether chief, leading the first run, may revive the run of this state and log, whatever its worktree is.
+revivable ::
+    (Foldable t) => RunId -> RunState -> t Envelope -> Either ReviveRefusal Revival
+revivable own state logged = case (state.start.principal, standingOf state, state.start.flow) of
+    _ | state.run == own -> Left IsCallers
+    (ByRole parent _ _, _, _) -> Left (IsChildOf parent.run)
+    (_, RunStopped stop, _) -> Left (HasStopped stop)
+    (_, RunFinished, _) -> Left HasFinished
+    (_, RunActive, Reviews _ _) -> Left HasNoLead
+    (_, RunActive, Leads flow) ->
+        maybe
+            (Left LedByNone)
+            (\leader -> Right Revival {flow, leader, successors})
+            (((.session) <$> claim) <|> started)
+  where
+    claim = latestClaim logged
+    started = listToMaybe (toList logged) >>= (.session)
+    successors =
+        [ launch.successor.tmux
+        | line <- toList logged
+        , maybe True ((line.seq >) . (.seq)) claim
+        , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
+        ]
+
+-- | Whether the named directory is of the run's repository, as its log or its launch tells it.
+reviveRepo :: Maybe Repo -> Repo -> Either ReviveRefusal ()
+reviveRepo known named' = case known of
+    Nothing -> Left RepoUnknown
+    Just repo
+        | sameRepo repo named' -> Right ()
+        | otherwise -> Left (RunElsewhere repo)
+
+{- | The gone worktree whose record must go before the run's branch can be
+checked out again, by where git finds the branch.
+-}
+dropsHolder :: Branch -> BranchFound -> Either ReviveRefusal (Maybe AbsPath)
+dropsHolder branch = \case
+    InMainCheckout at -> Left (BranchHeldAt branch at)
+    StandingAt at -> Left (BranchHeldAt branch at)
+    GoneAt at -> Right (Just at)
+    InNoWorktree -> Right Nothing
+    NoBranch -> Left (BranchLost branch)
+
+-- | The first message of a started session, of at most 'maxPromptBytes'.
+newtype Prompt = Prompt Text
+    deriving stock (Eq, Show)
+
+promptText :: Prompt -> Text
+promptText (Prompt text) = text
+
+-- | A prompt over 'maxPromptBytes', and its size in bytes.
+newtype PromptTooLong = PromptTooLong Int
+    deriving stock (Eq, Show)
+
+-- | tmux refuses a command of about 16 KB, and the rest of it needs room too.
+maxPromptBytes :: Int
+maxPromptBytes = 12000
+
+{- | A new agent's prompt. An engineer takes its @state init@ line from its
+brief, so it gets the whole one: a notes dir no other run has, as it ends in
+the session's first characters, and the user's words as the goal. The other
+leads' skills fix that line and read the goal from the typed words. Chief's
+lines come before the user's there: a first word @resume@ would take a run over.
+-}
+newPrompt ::
+    SessionId ->
+    Repo ->
+    Branch ->
+    Branch ->
+    Lead ->
+    EventRef ->
+    Verbatim ->
+    Either PromptTooLong Prompt
+newPrompt session repo base branch (Lead role fuel) brief goal = case role of
+    EngineerRole -> engineerPrompt Nothing session repo base branch fuel brief goal
+    TenXRole -> typed
+    ArchitectRole -> typed
+  where
+    typed =
+        bounded $
+            commandLine role base
+                :| fuelLine fuel
+                <> [ briefLine brief
+                   , "The user's words:"
+                   , verbatimText goal
+                   , "End of the user's words."
+                   ]
+
+-- | An engineer's prompt for a round on this PR, with the branches it is on.
+roundPrompt ::
+    SessionId ->
+    Repo ->
+    RoundBranches ->
+    Url ->
+    Maybe Fuel ->
+    EventRef ->
+    Verbatim ->
+    Either PromptTooLong Prompt
+roundPrompt session repo branches pr =
+    engineerPrompt (Just pr) session repo branches.base branches.head
+
+{- | The prompt that has a new session take the run over, as a relay's
+successor gets it. A run's id is short, so it is never too long.
+-}
+revivePrompt :: LedFlow -> RunId -> Prompt
+revivePrompt flow run = Prompt (resumePrompt flow run)
+
+engineerPrompt ::
+    Maybe Url ->
+    SessionId ->
+    Repo ->
+    Branch ->
+    Branch ->
+    Maybe Fuel ->
+    EventRef ->
+    Verbatim ->
+    Either PromptTooLong Prompt
+engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
+    bounded $
+        commandLine EngineerRole base
+            :| fuelLine fuel
+            <> ["Round on PR: " <> urlText url | url <- toList pr]
+            <> [initLine]
+            <> [ "The branch here may be behind origin: pull it before you work."
+               | Just _ <- [pr]
+               ]
+            <> [briefLine brief]
+  where
+    initLine =
+        Text.unwords $
+            ["state init --notes", engineerDir ("-" <> Text.take 8 session) branch repo]
+                <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
+                <> ["--goal", shellWord (verbatimText goal)]
+
+{- | The skill's command and the base, joined by a space: Claude Code may end a
+command's name at a space only, not at a line break.
+-}
+commandLine :: Role -> Branch -> Text
+commandLine role base = "/" <> roleName role <> " Base: " <> branchText base
+
+fuelLine :: Maybe Fuel -> [Text]
+fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
+
+briefLine :: EventRef -> Text
+briefLine brief =
+    "Your brief, to read before you plan: state artifact show "
+        <> eventRefText brief
+
+{- | The prompt of these lines. The last is never the user's words: tmux drops
+a last @;@.
+-}
+bounded :: NonEmpty Text -> Either PromptTooLong Prompt
+bounded body
+    | size > maxPromptBytes = Left (PromptTooLong size)
+    | otherwise = Right (Prompt text)
+  where
+    size = ByteString.length (encodeUtf8 text)
+    text = Text.intercalate "\n" (NonEmpty.toList body)

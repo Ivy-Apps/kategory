@@ -184,6 +184,7 @@ library protocol
     State.Protocol.Binding
     State.Protocol.Caller
     State.Protocol.ChiefArchive
+    State.Protocol.ChiefStart
     State.Protocol.CloseIssue
     State.Protocol.Handback
     State.Protocol.Hook
@@ -304,6 +305,7 @@ library cli
     State.Cli.Poster.Ledger
     State.Cli.Poster.Step
     State.Cli.Poster.Wait
+    State.Cli.ProvenAnswer
     State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
@@ -600,6 +602,7 @@ library protocol-testlib
     State.Protocol.BindingSpec
     State.Protocol.CallerSpec
     State.Protocol.ChiefArchiveSpec
+    State.Protocol.ChiefStartSpec
     State.Protocol.CloseIssueSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
@@ -756,6 +759,7 @@ library cli-testlib
     State.Cli.RouteSpec
     State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefSpec
+    State.Cli.Shell.ChiefStartSpec
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.CloseIssueSpec
     State.Cli.Shell.ContextSpec
@@ -765,6 +769,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.ProvenAnswerSpec
     State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RelayedAnswerSpec
     State.Cli.Shell.RequirementSpec

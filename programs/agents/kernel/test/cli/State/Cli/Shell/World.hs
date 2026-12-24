@@ -23,6 +23,8 @@ module State.Cli.Shell.World (
     fixesOf,
     fixLines,
     refusal,
+    refusesAll,
+    rowsOfBoth,
     ranAsWritten,
     ranFilled,
     startedRun,
@@ -114,6 +116,8 @@ module State.Cli.Shell.World (
     takenOverFirst,
     sessionExported,
     exported,
+    launchOf,
+    replacing,
     drained,
     unreviewedHandover,
     reviewedHandover,
@@ -239,6 +243,8 @@ import Doubles.Git (
         mergeBases,
         numstats,
         onOrigin,
+        originBranches,
+        originTips,
         pullHeads,
         reaches
     ),
@@ -309,7 +315,7 @@ import State.Step.Artifact (PrAddress (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
-import Test.Hspec (expectationFailure)
+import Test.Hspec (expectationFailure, shouldBe, shouldSatisfy)
 
 {- | Everything outside the process. The worktree's commits on @feat@ are
 counted: each changes one line, as the e2e's do.
@@ -323,13 +329,17 @@ data World = World
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
     , checkouts :: Checkouts
-    -- ^ The locks of the other worktrees.
+    -- ^ What each worktree git placed is on, its lock, and the repo's other branches.
     , reaches :: Map FilePath Reach
     -- ^ Where each worktree's HEAD is besides here, by top, where it is not simply pushed.
     , gitOnPath :: Bool
     -- ^ Without it every git call throws, as a missing binary's spawn does.
     , origin :: Maybe Text
     -- ^ The URL of the remote @origin@, if the repo has one.
+    , originBranches :: [Branch]
+    -- ^ Origin's branches, its default first.
+    , originTips :: [(Branch, Sha)]
+    -- ^ Where those of them are that are not at HEAD.
     , branch :: Maybe Branch
     , commits :: Int
     , pr :: PrView
@@ -376,6 +386,8 @@ newWorld = do
             , reaches = Map.empty
             , gitOnPath = True
             , origin = Nothing
+            , originBranches = [Branch "main"]
+            , originTips = []
             , branch = Just (Branch "feat")
             , commits = 0
             , pr = PrViewFailed "no pull requests found for branch \"feat\"\n"
@@ -502,6 +514,8 @@ worktreeOf w =
         , pullHeads = w.originPulls
         , committed = w.committed
         , mergeBases = w.mergeBases
+        , originBranches = w.originBranches
+        , originTips = w.originTips
         , reaches = w.reaches
         }
 
@@ -568,6 +582,18 @@ refusal world input argv = do
             ("", [])
                 <$ expectationFailure
                     ("not refused with a fix: " <> show (argv, ran.code, ran.err))
+
+-- | The answer is refused for this reason, and neither run logs a line: the one here and 'inOtherRun'.
+refusesAll :: IORef World -> Text -> [Text] -> IO ()
+refusesAll world why argv = do
+    before' <- rowsOfBoth world
+    ran <- state world ("answer" : argv)
+    after' <- rowsOfBoth world
+    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
+
+rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
+rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 
 -- | The fix lines among a refusal's lines, each as written.
 fixLines :: [Text] -> [Text]
@@ -1467,6 +1493,26 @@ sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SES
 -- | An environment variable the commands and hooks the test runs next see.
 exported :: IORef World -> String -> String -> IO ()
 exported world name value = modifyIORef' world (\w -> w {env = Map.insert name value w.env})
+
+-- | A launch logged by chief under this title, of session @s9@.
+launchOf :: Text -> [Text]
+launchOf title =
+    [ "chief"
+    , "launched"
+    , "--repo"
+    , "acme/widget"
+    , "--worktree"
+    , "/wt/a"
+    , "--branch"
+    , "feat-a"
+    ]
+        <> ["--title", title, "--session", "s9"]
+
+-- | These arguments with this option's value replaced.
+replacing :: Text -> Text -> [Text] -> [Text]
+replacing option value argv = case break (== option) argv of
+    (kept, _ : _ : rest) -> kept <> [option, value] <> rest
+    _ -> argv
 
 -- | The lead's context past its warn limit alone: the run drains.
 drained :: IORef World -> IO ()

@@ -2,8 +2,8 @@
 # chief archive end to end, with the real kernel, git and claude-sessions, and
 # a process that stands for the agent's session. close-issue is only refused
 # here: what it does is on GitHub, and no test talks to it. Called with the
-# chief to test and ../test-support/bind.sh; `state`, `state-hook`, git and jq
-# on PATH. Linux only: it reads /proc.
+# chief to test and ../test-support/bind.sh; `state`, `state-hook`, run-id, git
+# and jq on PATH. Linux only: it reads /proc.
 set -euo pipefail
 chief=$1
 # shellcheck disable=SC1090 # an argument
@@ -38,7 +38,7 @@ led_by() {
   local printed
   cd "$2"
   printed=$(STATE_SESSION=$1 state init --flow "$3" --notes "$root/$3")
-  run=$(run_of "$printed")
+  run=$(run-id <<<"$printed")
   [ -n "$run" ] || fail "state init named no run: $printed"
   bind_payload "$1" "$2" "$2" "$printed" | state-hook bind >/dev/null
   cd "$root"

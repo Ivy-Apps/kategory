@@ -45,6 +45,19 @@ trust_worktree() {
   return 1
 }
 
+# trust_or_refuse <dir> <what to do once the user trusted it>: trusts <dir>, or
+# ends the script with exit 2 and how the user trusts it.
+trust_or_refuse() {
+  local dir=$1 next=$2 main
+  main=$(main_checkout "$dir")
+  # shellcheck disable=SC2310 # a predicate
+  if ! trust_worktree "$dir" "$main"; then
+    echo "${0##*/}: $dir is not trusted, so a session there would wait on Claude Code's trust dialog" >&2
+    echo "fix: start Claude Code once in ${main:-$dir} and trust it, then $next" >&2
+    exit 2
+  fi
+}
+
 # linux-systemd, linux or darwin: where a session starts, as a run's log records it.
 platform_of() {
   local os
@@ -61,25 +74,60 @@ platform_of() {
 # a session, detached, in <dir>, which must exist: tmux -c on a missing dir
 # starts it in $HOME instead, silently. Under systemd its tmux server leaves
 # the caller's cgroup, which a Remote Control server's stop would otherwise
-# kill. It starts in CLAUDE_RELAY_PERMISSION_MODE, the mode its flavor's
-# wrapper saw the first session start in, and inherits the variable for the
-# relay after it.
+# kill. systemd names that scope: under a name of ours, a process the last
+# session of the same tmux name left behind would keep the unit loaded and the
+# next start refused. It starts in CLAUDE_RELAY_PERMISSION_MODE, the mode its
+# flavor's wrapper saw the first session start in, and inherits the variable
+# for the relay after it.
 start_session() {
-  local dir=$1 tmux_name=$2 platform=$3 name=$4 prompt=$5
-  shift 5
-  local -a scope=() cleared=() mode=()
+  local dir=$1 tmux_name=$2 platform=$3
+  shift 3
+  local -a scope=() cleared=() command=()
+  dir=$(tmux_literal "$dir")
   if [ "$platform" = linux-systemd ]; then
-    scope=(systemd-run --user --scope --collect --quiet --unit="$tmux_name" --)
-  fi
-  if [ -n "${CLAUDE_RELAY_PERMISSION_MODE-}" ]; then
-    mode=(--permission-mode "$CLAUDE_RELAY_PERMISSION_MODE")
+    # Its own expansion would put a variable's value in a prompt that names it.
+    scope=(systemd-run --user --scope --collect --quiet --expand-environment=no
+      --description="$tmux_name" --)
   fi
   session_env
+  session_command "$@"
   # Nobody sits at the tmux terminal: without this a question's push is held
   # for the 60 s after any input.
   env "${cleared[@]}" CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 \
     "${scope[@]}" tmux -L "$tmux_name" new-session -d -s "$tmux_name" -c "$dir" -x 200 -y 50 \
-    "${claude[@]}" "${mode[@]}" "$@" --remote-control "$name" "$prompt"
+    "${command[@]}"
+}
+
+# tmux_literal <text>: <text> for an argument tmux expands as a format, where a
+# folder named d#(cmd) would run cmd and be another folder. Such are the -c and
+# -s of new-session and the command of run-shell; -L, -t and run-shell's -c are
+# not, and our tmux names are made of ids, with no # in them. Not covered: tmux
+# keeps a # before a [ as it is, so doubled there it stays two.
+tmux_literal() {
+  tmux_word "${1//\#/\#\#}"
+}
+
+# tmux_word <text>: <text> for any argument of a tmux command, which tmux ends
+# at an argument whose last character is a ;. It drops the \ this puts before it.
+tmux_word() {
+  printf '%s\n' "${1/%;/\\;}"
+}
+
+# tmux_runs <tmux name>: whether the session start_session gave that name is open.
+tmux_runs() {
+  tmux -L "$1" has-session -t "$1" 2>/dev/null
+}
+
+# session_command <session name> <prompt> [claude flag...]: sets the caller's
+# `command` to the Claude Code command line that starts the session.
+session_command() {
+  local name=$1 prompt=$2
+  shift 2
+  local -a mode=()
+  if [ -n "${CLAUDE_RELAY_PERMISSION_MODE-}" ]; then
+    mode=(--permission-mode "$CLAUDE_RELAY_PERMISSION_MODE")
+  fi
+  command=("${claude[@]}" "${mode[@]}" "$@" --remote-control "$name" "$prompt")
 }
 
 # Sets the caller's `cleared` to the `env -u` arguments for what names the

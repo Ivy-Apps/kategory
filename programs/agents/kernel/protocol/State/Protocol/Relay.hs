@@ -30,7 +30,12 @@ module State.Protocol.Relay (
     launchLine,
     endingCommand,
     relayLogged,
+    Title,
+    parseTitle,
+    titleRule,
+    titleText,
     sessionTitle,
+    engineerDir,
     predecessorEnded,
     EndWait (..),
     endWaitName,
@@ -69,6 +74,7 @@ module State.Protocol.Relay (
 ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Aeson.Types (Parser)
 import Data.List (find, genericLength)
@@ -122,7 +128,14 @@ import State.Run.Tier (tierChoice)
 import State.Run.Trigger (Trigger (..))
 import State.Run.Work (Work (..))
 import State.Show (tshow)
-import State.Step.Artifact (NonBlank, knownNonBlank)
+import State.Step.Artifact (
+    Branch,
+    NonBlank,
+    Repo (..),
+    branchSlug,
+    knownNonBlank,
+    parseNonBlank,
+ )
 import System.FilePath (takeFileName)
 
 -- | What @state relay@ decides: a successor of this restart may start, it may not and why, or nothing waits to be relayed.
@@ -209,22 +222,40 @@ relayLogged successorAt decided events = case decided of
     lastRefusal =
         listToMaybe [refused | RefusedRelay refused <- sinceHandover (marksOf events)]
 
+{- | A session's title: one line a launcher can pass on. A leading @-@ would
+read as an option, and tmux drops a last @;@. Built by 'parseTitle' and
+'sessionTitle' alone.
+-}
+newtype Title = Title NonBlank
+    deriving stock (Eq, Show)
+
+parseTitle :: Text -> Maybe Title
+parseTitle raw = do
+    guard (not ("-" `Text.isPrefixOf` raw || ";" `Text.isSuffixOf` raw))
+    Title <$> parseNonBlank raw
+
+-- | What 'parseTitle' accepts, as a refusal names it.
+titleRule :: Text
+titleRule = "a title is one line, not blank, with no - at its start and no ; at its end"
+
+titleText :: Title -> NonBlank
+titleText (Title text) = text
+
 {- | The title of the session that takes a run on: @<slug> · restart N@, and
 a 10x's date last. The slug is read from the notes dir's name, as the skills
 name it: @<slug>-<yyyy-mm-dd>@ for a 10x (once @<yyyy-mm-dd>-<slug>@),
 @<flow>-<owner>-<repo>-<slug>@ for every other flow. The owner there is often
 not the repo's, so it is never matched, and a part that is absent is not
 dropped. With no slug left, the run's id stands in. A slug's leading @-@
-goes, so no launcher reads the title as an option.
+goes, and the restart or the date ends it, so it is a 'Title'.
 -}
 sessionTitle ::
-    FlowName -> FilePath -> Maybe Text -> RunId -> Natural -> NonBlank
+    FlowName -> FilePath -> Maybe Text -> RunId -> Natural -> Title
 sessionTitle flow notes repo run restart =
-    knownNonBlank
-        ( Text.intercalate
+    Title . knownNonBlank $
+        Text.intercalate
             " · "
             ([named, "restart " <> tshow restart] <> map tshow (maybeToList date))
-        )
   where
     (slug, date) = case flow of
         TenXFlow -> datedSlug folder
@@ -242,6 +273,19 @@ sessionTitle flow notes repo run restart =
     named = case Text.dropWhile (== '-') slug of
         "" -> runIdText run
         kept -> kept
+
+{- | The notes dir of an engineer's run on this branch,
+@/tmp/engineer-<owner>-<repo>-<slug><suffix>/@: the shape 'sessionTitle' reads
+the slug back from. The suffix, such as @-r2@, tells one branch's runs apart.
+-}
+engineerDir :: Text -> Branch -> Repo -> Text
+engineerDir suffix branch repo =
+    "/tmp/"
+        <> Text.intercalate
+            "-"
+            [flowText EngineerFlow, repo.owner, repo.name, branchSlug branch]
+        <> suffix
+        <> "/"
 
 -- | The text after the first @-<repo>-@, or all of it where there is none.
 afterRepo :: Text -> Text -> Text

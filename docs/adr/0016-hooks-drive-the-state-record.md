@@ -39,7 +39,7 @@ flowchart LR
   - `route`: a `state` call aimed at another run than the agent's; one of a
     session whose run another session took over since; a subagent's
     `state init` that would start a user's run; a subagent's `chief`,
-    `state chief` or relayed `state answer` (a code or `--said`), its lead's
+    `state chief` or relayed `state answer` (a code, `--said` or `--quote`), its lead's
     alone; a lead's write before its
     `state init` (an edit, a commit, a push, a PR opened or merged, a
     spawn); a spawn its run holds back while it drains for a handover

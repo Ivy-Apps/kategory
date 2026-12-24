@@ -244,7 +244,8 @@ Seven state hooks, each `state-hook <name>`
 
 - a subagent's `state init` with no `--parent`;
 - a subagent's `chief` or `state chief`, or its `state answer` by a code or
-  with `--said`, which relays the user's words. Behind `timeout 30` and the
+  with `--said`, which relays the user's words, or `--quote`, which gives
+  chief's own answer on proof. Behind `timeout 30` and the
   like too. It stops mistakes only: `sh -c`, `env chief`, `then chief`, a
   substitution, a script file and a crashed hook let it pass;
 - a `state` call aimed at another run than the agent's own or its child's;

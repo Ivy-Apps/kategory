@@ -7,6 +7,7 @@ and every failure in the shape the session analyzer (@programs/agents/analyze/an
 -}
 module State.Cli.Command (
     Command (..),
+    Relayed (..),
     noReviewedHead,
     NextFormat (..),
     WakeStep (..),
@@ -71,6 +72,7 @@ module State.Cli.Command (
 ) where
 
 import Control.Applicative (many, optional, some, (<**>), (<|>))
+import Control.Monad (mfilter)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
@@ -171,6 +173,15 @@ import State.FlowName (
     reviewedFlow,
  )
 import State.Protocol.ChiefArchive (Ended (..), Ending (..))
+import State.Protocol.ChiefStart (
+    Ask (Ask),
+    NewAgent (NewAgent),
+    Revive (Revive),
+    Round (Round),
+    leadOf,
+    parseRoundPr,
+    roleName,
+ )
 import State.Protocol.CloseIssue (
     Closing,
     Reason (DuplicateOf, Targetless),
@@ -179,6 +190,12 @@ import State.Protocol.CloseIssue (
     targetlessName,
  )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
+import State.Protocol.ProvenAnswer (
+    Claim (..),
+    ClaimedSource (..),
+    Picked,
+    parsePicked,
+ )
 import State.Protocol.Record (
     Args (..),
     Arity (..),
@@ -217,7 +234,13 @@ import State.Protocol.Record (
     triageDone,
     usageOf,
  )
-import State.Protocol.Relay (EndWait, endWaitName)
+import State.Protocol.Relay (
+    EndWait,
+    endWaitName,
+    parseTitle,
+    titleRule,
+    titleText,
+ )
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -230,6 +253,7 @@ import State.Review.Finding (
     lineText,
     locationText,
     parseConcernId,
+    parsePath,
     pathText,
     undecidedText,
  )
@@ -245,7 +269,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (parseSlot, slotText)
 import State.Review.Slot qualified as Review
-import State.Review.Verification (VerifierGroup)
+import State.Review.Verification (Quote (..), VerifierGroup)
 import State.Role (RoleDef (..), defaultFlow, fuelTakes)
 import State.Role qualified as Role
 import State.Run.Ask (
@@ -465,10 +489,8 @@ data Command
       -}
       ChangeGap EventRef GapChange
     | OnRun RunCommand
-    | {- | The user's answers, relayed by chief: the user's words, and the reply
-      to each question named, whichever root run asked it.
-      -}
-      RelayAnswers Verbatim (NonEmpty (Waiting.Typed, Reply))
+    | -- | Answers chief writes into the root runs that asked.
+      RelayAnswers Relayed
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
       ConcernRaise ConcernId
     | {- | The slice's branch merged into the PR branch at this commit, its
@@ -507,6 +529,14 @@ counts from 1, as the log's first line is its @started@.
 newtype Until = Until {seq :: Natural}
     deriving stock (Eq, Show)
 
+-- | The answers chief writes into the runs that asked.
+data Relayed
+    = -- | The user's: their words, and the reply to each question named, whichever root run asked it.
+      InTheirWords Verbatim (NonEmpty (Waiting.Typed, Reply))
+    | -- | Chief's own, on proof: one question, and the option it picks.
+      OnProof Claim Waiting.Typed Picked
+    deriving stock (Eq, Show)
+
 {- | A sleeper's moves: armed as the lead's turn ends, its polls for a child
 the lead spawned that ended since, then its check.
 -}
@@ -514,12 +544,15 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an issue to close on GitHub; or a run
-whose session may end, or which one did and how.
+agent it launched, logged to that run; an agent's session to start; an issue to
+close on GitHub; or a run whose session may end, or which one did and how.
 -}
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
+    | StartNew NewAgent
+    | StartRound Round
+    | StartRevive Revive
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     deriving stock (Eq, Show)
@@ -1075,6 +1108,18 @@ commandInfo steps scope argv =
                             "said"
                             "<words>"
                             "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
+                        )
+                    <*> optional
+                        ( textOption
+                            "quote"
+                            "<line>"
+                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed"
+                        )
+                    <*> optional
+                        ( textOption
+                            "file"
+                            "<path>"
+                            "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                         )
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
@@ -1855,13 +1900,131 @@ commandInfo steps scope argv =
             "chief"
             "What the fleet run this session leads as chief is, what it launched, the issues it closes and the sessions it ends"
             ( Optparse.hsubparser
-                (chiefCheck <> chiefLaunched <> chiefCloseIssue <> chiefArchive)
+                ( chiefCheck
+                    <> chiefStart
+                    <> chiefLaunched
+                    <> chiefCloseIssue
+                    <> chiefArchive
+                )
             )
     chiefCheck =
         sub
             "check"
             "Whether this session is chief, read only: exit 0 prints its run's id alone; any other exit says why it is not"
             (pure (Right (Chief CheckChief)))
+    chiefStart =
+        sub
+            "start"
+            "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
+            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
+    chiefStartNew =
+        sub
+            "new"
+            "A new agent, on a new branch in a worktree of its own"
+            ( ( \ask base branch role fuel ->
+                    helpedBy
+                        "chief start new --help"
+                        ( Chief . StartNew
+                            <$> (NewAgent <$> ask <*> pure base <*> pure branch <*> leadAt role fuel)
+                        )
+              )
+                <$> askOptions
+                <*> textOption "base" "<branch>" "origin's branch its own is cut from"
+                <*> textOption "branch" "<b>" "its new branch"
+                <*> textOption "role" (choices roleName) "the lead it runs as"
+                <*> runFuel
+            )
+    chiefStartRound =
+        sub
+            "round"
+            "An engineer's round on an open PR, in the worktree of its head branch"
+            ( ( \ask pr fuel ->
+                    helpedBy
+                        "chief start round --help"
+                        ( Chief . StartRound
+                            <$> ( Round
+                                    <$> ask
+                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parseRoundPr pr)
+                                    <*> fuelAt fuel
+                                )
+                        )
+              )
+                <$> askOptions
+                <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
+                <*> runFuel
+            )
+    chiefStartRevive =
+        sub
+            "revive"
+            "A new session for a run whose own is dead, in the run's worktree"
+            ( ( \run dir ->
+                    helpedBy
+                        "chief start revive --help"
+                        (Chief . StartRevive <$> (Revive <$> runId run <*> traverse repoDir dir))
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    ( textOption
+                        "repo"
+                        "<dir>"
+                        "a directory of the run's repository, absolute: needed when its worktree is gone"
+                    )
+            )
+    repoDir dir =
+        parsedOr
+            ("--repo " <> dir)
+            "it is the absolute path of a directory in the repository"
+            (absPath (Text.unpack dir))
+    helpedBy asking = first (\failure -> failure {fixes = pure asking})
+    -- What every start of an agent for work names.
+    askOptions =
+        ( \dir title brief goal ->
+            Ask
+                <$> repoDir dir
+                <*> sessionTitleOf title
+                <*> parsedOr
+                    ("--brief " <> brief)
+                    "a brief is an artifact, <run>:<seq>, as state artifact printed it"
+                    (parseEventRef brief)
+                <*> parsedOr
+                    "--goal"
+                    "the goal is the user's words: one character at least that is no space"
+                    (parseVerbatim goal)
+        )
+            <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+            <*> textOption "title" "<t>" "its session's title, one line"
+            <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
+            <*> textOption "goal" "<goal>" "the user's words, word for word"
+    runFuel =
+        optional
+            ( textOption
+                "fuel"
+                (choices fuelName)
+                "its run's Fuel: without it the agent asks the user"
+            )
+    fuelAt =
+        traverse
+            ( \raw ->
+                parsedOr
+                    ("--fuel " <> raw)
+                    ("Fuel is one of " <> choices fuelName)
+                    (parseFuel raw)
+            )
+    leadAt roleRaw fuelRaw = do
+        role <-
+            parsedOr
+                ("--role " <> roleRaw)
+                ("a role is one of " <> choices roleName)
+                (parseByName roleName roleRaw)
+        fuel <- fuelAt fuelRaw
+        first
+            ( \fixed ->
+                usage
+                    ("--fuel with --role " <> roleRaw)
+                    ("its Fuel is always " <> fuelName fixed <> ": leave --fuel out")
+            )
+            (leadOf role fuel)
+    sessionTitleOf raw = parsedOr ("--title " <> raw) titleRule (parseTitle raw)
     chiefLaunched =
         sub
             "launched"
@@ -1877,7 +2040,7 @@ commandInfo steps scope argv =
                                         ("--branch " <> branch)
                                         "one line, not blank"
                                         (Branch branch <$ parseNonBlank branch)
-                                    <*> titleOf title
+                                    <*> (titleText <$> sessionTitleOf title)
                                     <*> sessionIdOf session
                                 )
                         )
@@ -2146,10 +2309,15 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode given by userWords
-        | isJust userWords || namesCode qid =
-            relayedAnswers (Text.unwords (qid : given)) mode by userWords
-        | otherwise = plainAnswer qid mode (Text.unwords given) by
+    answerOf qid mode given by userWords quoted file = case (quoted, file) of
+        (Just line, _) -> provenAnswer whole mode by userWords line file
+        (Nothing, Just _) ->
+            Left (provenUsage "--file" "it says where a --quote stands, and there is none")
+        (Nothing, Nothing)
+            | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
+            | otherwise -> plainAnswer qid mode (Text.unwords given) by
+      where
+        whole = Text.unwords (qid : given)
     plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
         (AsOther, _) -> OnRun . Answer qid (Other words') <$> traverse above by
@@ -2177,7 +2345,43 @@ commandInfo steps scope argv =
                 )
                 Right
                 (parseVerbatim =<< userWords)
-        Right (RelayAnswers verbatim answers)
+        Right (RelayAnswers (InTheirWords verbatim answers))
+    provenAnswer whole mode by userWords line file = do
+        case (mode, by, userWords) of
+            (AsChosen, Nothing, Nothing) -> Right ()
+            (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
+            (AsPark, _, _) -> no "--park" "only the run that asked parks its question"
+            (AsChosen, Just _, _) -> no "--by" "an answer on proof is chief's own"
+            (AsChosen, Nothing, Just _) -> no "--said" "an answer is the user's words or chief's proof, never both"
+        first unsplit (Waiting.splitAnswers whole) >>= \case
+            answer :| [] ->
+                fmap RelayAnswers $
+                    OnProof
+                        <$> (Claim <$> quote <*> maybe (Right UsersOwnLine) fromFile file)
+                        <*> pure answer.to
+                        <*> parsedOr
+                            ("answer " <> verbatimText answer.words)
+                            "an answer on proof is an option's label, on one line"
+                            (parsePicked (verbatimText answer.words))
+            _ :| _ : _ -> no "several answers" "a proof answers one question"
+      where
+        no :: Text -> Text -> Either Failure a
+        no what why = Left (provenUsage what why)
+        quote =
+            maybe
+                (no "--quote" "it is one line of text, not blank")
+                (Right . Quote)
+                (parseNonBlank line)
+        fromFile raw =
+            maybe
+                ( no
+                    ("--file " <> raw)
+                    "it is a path from the repo's top, neither absolute nor with .. in it"
+                )
+                (Right . FileOnMain)
+                (mfilter (fromTop . pathText) (parsePath raw))
+        fromTop = all (`notElem` ["", ".", ".."]) . Text.splitOn "/"
+    provenUsage what why = Failure BadInput what why (pure provenForm)
     replying reply answer = (answer.to, reply (verbatimText answer.words))
     unsplit = \case
         Waiting.NoQuestion word ->
@@ -2608,7 +2812,13 @@ sentence value = Text.unwords <$> some (textArgument value)
 then hold the answers too. A plain one lacking its words is optparse's to refuse.
 -}
 relays :: [Text] -> Bool
-relays argv = any ("--said" `Text.isPrefixOf`) argv || any namesCode (take 1 (drop 1 argv))
+relays argv =
+    or
+        [ flag `Text.isPrefixOf` word
+        | flag <- ["--said", "--quote", "--file"]
+        , word <- argv
+        ]
+        || any namesCode (take 1 (drop 1 argv))
 
 -- | Whether the text starts with a question's code, which only a relayed answer takes.
 namesCode :: Text -> Bool
@@ -5137,6 +5347,12 @@ relayOtherForm :: Text -> Text
 relayOtherForm question =
     ("state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords)
         `commented` "when the name is part of the answer"
+
+-- | Chief's own answer, on proof, as a fix line shows it.
+provenForm :: Text
+provenForm =
+    "state answer \"<qid> <option>\" --quote \"<line>\""
+        `commented` "with --file <path> when the line is in a file of the asking run's repo"
 
 saidWords :: Text
 saidWords = " --said \"<the user's words>\""
