@@ -1,10 +1,13 @@
 # shellcheck shell=bash
 # claude-relay end to end, with the real kernel and tmux: a run handed over in
 # a bridge worktree, a predecessor that exits 0 on SIGINT as Claude Code does,
-# and a fake Claude Code as the successor. Called with the relay to test;
-# `state` ($STATE overrides it), `state-hook`, git, tmux and jq on PATH.
+# and a fake Claude Code as the successor. Called with the relay to test and
+# fakes/bind.sh; `state` ($STATE overrides it), `state-hook`, git, tmux and jq
+# on PATH.
 set -euo pipefail
 relay=$1
+# shellcheck disable=SC1090 # an argument
+source "$2"
 STATE=${STATE:-state}
 
 root=$PWD
@@ -30,16 +33,6 @@ cd "$work"
 printed=$("$STATE" init --notes "$root/engineer-some-org-some-app-relay-title")
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
 [ -n "$run" ] || fail "state init named no run"
-# bind_payload <session> <launch dir> <run dir> <printed>: the hook payload of
-# <session>'s `state init` in <run dir>, which printed <printed>, run by a
-# session launched in <launch dir>: it binds the session to the run.
-bind_payload() {
-  jq -n --arg session "$1" --arg launched "$2" --arg work "$3" --arg printed "$4" --arg transcript "$root/$1.jsonl" \
-    '{session: $session, cwd: $launched, agent: null, lead_role: null, harness: "claude-code", transcript_path: $transcript,
-      launch_dir: $launched, event: "afterTool", tool: "shell", call: null,
-      input: {command: "cd \($work) && state init", description: "start the run"},
-      output: {stdout: "\($printed)\n", stderr: "", interrupted: false}, context: null}'
-}
 bind_payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
 # The successor, the fake Claude Code, binds with this.
 started=$root/successor

@@ -283,7 +283,22 @@ let
         ];
       }
       ''
-        bash ${./relay/e2e.sh} ${lib.getExe relay}
+        bash ${./relay/e2e.sh} ${lib.getExe relay} ${./relay/fakes/bind.sh}
+        touch "$out"
+      '';
+
+  # chief archive end to end (chief/archive-e2e.sh).
+  chiefArchiveE2e =
+    pkgs.runCommand "chief-archive-e2e"
+      {
+        nativeBuildInputs = [
+          agents.state
+          pkgs.git
+          pkgs.jq
+        ];
+      }
+      ''
+        bash ${./chief/archive-e2e.sh} ${lib.getExe (mkChief [ ])} ${./relay/fakes/bind.sh}
         touch "$out"
       '';
 
@@ -453,6 +468,7 @@ rec {
     # linkFarm drops config's passthru: `just skill-budget` builds `.report`.
     (pkgs.linkFarm "claude-config" {
       relay = relayE2e;
+      chief-archive = chiefArchiveE2e;
       inherit config;
     }).overrideAttrs
       (old: {

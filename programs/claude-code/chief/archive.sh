@@ -99,6 +99,7 @@ end_session() {
   fi
   pids=$(jq -r .pid <<<"$rows")
   for pid in $pids; do
+    # shellcheck disable=SC2310 # it returns whether the process is gone
     said+=$(end_process "$pid") || {
       echo "chief: session $session did not end, so nothing was unlocked" >&2
       echo "fix: look at process $pid, and run the same command again once it is gone" >&2
