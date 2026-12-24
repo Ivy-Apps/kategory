@@ -24,10 +24,14 @@ fail() {
   exit 1
 }
 
-# chief_starts <args>: runs `chief start`, setting `out` and `code`.
-chief_starts() {
+# chief_starts <args> and admin <args>: `chief start` and `chief admin`, as
+# chief_runs runs them.
+chief_starts() { chief_runs start "$@"; }
+admin() { chief_runs admin "$@"; }
+# chief_runs <args>: runs chief, setting `out` and `code`.
+chief_runs() {
   code=0
-  out=$("$chief" start "$@" 2>"$root/stderr") || code=$?
+  out=$("$chief" "$@" 2>"$root/stderr") || code=$?
 }
 # eventually <what> <command...>: waits up to 30 s for the command to succeed.
 eventually() {
@@ -272,11 +276,6 @@ after=$(everything_made)
 tmux -L "chief-${third:0:8}" kill-server
 tmux -L "chief-$run" kill-server
 
-# admin <args>: runs `chief admin`, setting `out` and `code`.
-admin() {
-  code=0
-  out=$("$chief" admin "$@" 2>"$root/stderr") || code=$?
-}
 # admin_notes: how many notes on the admin session chief's log holds.
 admin_notes() {
   state dump "$CHIEF_RUN" | grep -c '"admin-session"' || true

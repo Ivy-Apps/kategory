@@ -56,11 +56,23 @@ opens() {
     '{session: $session, order: "abc123:7", prompt: "/deploy x \n\nthe words;\nEnd."} | '"$1" >"$OPENING"
 }
 
-# is_open: an admin session runs, its process in the background.
+# is_open: an admin session runs.
 is_open() {
   echo "CHIEF_ADMIN_SESSION=$session" >"$TMUX_SESSION"
+  has_process
+}
+
+# has_process: the open session has a process, in the background.
+has_process() {
   in_background sleep 600
   echo "$!" >"$PID"
+}
+
+# lock_is_held: another chief command keeps the lock, on fd 8.
+lock_is_held() {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  exec 8>"$XDG_STATE_HOME/chief/start.lock"
+  flock 8
 }
 
 # The assembled script, its settings as default.nix's toShellVars writes them.
@@ -166,16 +178,14 @@ END
 
 @test "the session an open started is the one a close ends, and the close is logged" {
   chief admin --order 7 "/deploy x"
-  in_background sleep 600
-  local process=$!
-  echo "$process" >"$PID"
+  has_process
   : >"$CALLS"
 
   run --separate-stderr chief admin --close
 
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
   [ "$output" = "chief: closed the admin session $session" ] || fail "$output"
-  ! kill -0 "$process" 2>/dev/null || fail "the process still runs"
+  ! kill -0 "$(cat "$PID")" 2>/dev/null || fail "the process still runs"
   # A background process ignores SIGINT.
   diff - "$CALLS" <<END || fail "not these calls in this order"
 state chief check
@@ -234,15 +244,20 @@ END
   [[ "$stderr" == *"$session was closed, but that was not logged"*"fix: "* ]] || fail "$stderr"
 }
 
-@test "an open and a close are refused while another chief command keeps the lock" {
-  mkdir -p "$XDG_STATE_HOME/chief"
-  exec 8>"$XDG_STATE_HOME/chief/start.lock"
-  flock 8
+@test "an open is refused while another chief command keeps the lock" {
+  lock_is_held
 
   lock_seconds=0 run --separate-stderr chief admin --order 7 "/deploy x" 8>&-
+
   stopped 2 "another chief command still runs"
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
+}
+
+@test "a close is refused while another chief command keeps the lock" {
+  lock_is_held
 
   lock_seconds=0 run --separate-stderr chief admin --close 8>&-
+
   stopped 2 "another chief command still runs"
   [ ! -s "$CALLS" ] || fail_showing "$CALLS" "the kernel was asked"
 }

@@ -11,7 +11,7 @@
   # claude-sessions, which tells whether a session runs.
   sessions,
   # The folder `chief admin` opens its session in, or null: then it opens none.
-  adminFolder ? null,
+  adminFolder,
 }:
 
 let
