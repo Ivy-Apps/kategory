@@ -4497,10 +4497,6 @@ headFound mainAt = \case
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. Nothing
 is logged: the new session's own @state init --resume@ takes the run over.
-
-Known gap: a gone worktree whose HEAD was detached is made anew on the branch
-the log names, if it names one, so commits that HEAD alone held are left to
-git's garbage collection.
 -}
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
@@ -4568,11 +4564,13 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         Either ChiefStart.ReviveRefusal a -> Eff es' a
     allowed = either (throwError <=< reviveRefused asking asked.run) pure
     orAt at = orGitFailed ("worktree " <> pathText at)
-    -- The gone worktree made anew, on the branch the log names, else on what git records it was on.
+    -- The gone worktree made anew, on what git records it was on, else on the branch the log
+    -- names. The record comes first: it is where the worktree truly was, and commits a
+    -- detached HEAD alone held would else be left to git's garbage collection.
     remade dir mainCheckout worktree branch = FileSystem.inDirectory (absPathText dir) $ do
         path <- FileSystem.resolved (absPathText worktree)
         headThere <- orAt path =<< Git.worktreeRecord (absPathText path)
-        (holder, start) <- case (Git.OnBranch <$> branch) <|> headThere of
+        (holder, start) <- case headThere <|> (Git.OnBranch <$> branch) of
             Just (Git.OnBranch on) -> do
                 mainAt <- FileSystem.resolved mainCheckout
                 found <-

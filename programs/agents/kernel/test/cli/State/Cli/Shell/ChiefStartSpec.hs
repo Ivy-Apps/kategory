@@ -348,7 +348,7 @@ spec = describe "state chief start over the doubles" $ do
             it "reuses the standing worktree of the head, naming the session launched there" $ \world -> do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
-                headAt world "/other"
+                onBranchAt world "/other" "fix/a"
                 addWorktree world "/other"
                 _ <- succeeded =<< state world (launchOf "s7")
 
@@ -361,7 +361,7 @@ spec = describe "state chief start over the doubles" $ do
             it "makes a gone worktree of the head anew, its record dropped" $ \world -> do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
-                headAt world "/other"
+                onBranchAt world "/other" "fix/a"
                 addWorktree world "/other"
                 modifyIORef' world $ \w ->
                     let disk = w.disk
@@ -532,27 +532,44 @@ spec = describe "state chief start over the doubles" $ do
                 logRowsIn world "/theirs" `shouldReturn` rows
                 logRowsIn world "/n" `shouldReturn` chiefRows
 
-            it "makes a gone one anew on its launch's branch, by the launch's title" $ \world -> do
+            it
+                "makes one git no longer records anew on its launch's branch, by the launch's title"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- deadAtOther world
+                    onOrigin world ["fix/a"]
+                    removeWorktree world "/other"
+
+                    (ran, on) <- revived world run
+
+                    (printed "title" ran, printed "worktree" ran, on)
+                        `shouldBe` ( Just ("fix it" :: Text)
+                                   , Just ("/other" :: Text)
+                                   , (["/other"], Just (OnBranch (Branch "fix/a")), Just (LockReason "chief"))
+                                   )
+
+            it
+                "makes one git no longer records anew on its drafted PR's branch, not its launch's"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- drivenAtOther world (Record ["fuel.set", "balanced"] : toSliceStep)
+                    onOrigin world ["fix/a", "feat"]
+                    -- The main checkout leaves the PR's branch free.
+                    modifyIORef' world (\w -> w {branch = Just (Branch "main")})
+                    removeWorktree world "/other"
+
+                    (_, on) <- revived world run
+
+                    on
+                        `shouldBe` (["/other"], Just (OnBranch (Branch "feat")), Just (LockReason "chief"))
+
+            it "makes a gone one anew on the branch git records there, not its launch's" $ \world -> do
                 _ <- briefed world
                 _ <- succeeded =<< state world (launchOf "s7")
                 run <- deadAtOther world
-                onBranchAt world "/other" "else"
-                modifyIORef'
-                    world
-                    (\w -> w {originBranches = w.originBranches <> [Branch "fix/a"]})
-                deleteWorktreeDir world "/other"
-
-                (ran, on) <- revived world run
-
-                (printed "title" ran, printed "worktree" ran, on)
-                    `shouldBe` ( Just ("fix it" :: Text)
-                               , Just ("/other" :: Text)
-                               , (["/other"], Just (OnBranch (Branch "fix/a")), Just (LockReason "chief"))
-                               )
-
-            it "makes a gone one anew on the branch git records there" $ \world -> do
-                _ <- briefed world
-                run <- deadAtOther world
+                onOrigin world ["fix/a"]
                 onBranchAt world "/other" "else"
                 deleteWorktreeDir world "/other"
 
@@ -560,6 +577,23 @@ spec = describe "state chief start over the doubles" $ do
 
                 on
                     `shouldBe` (["/other"], Just (OnBranch (Branch "else")), Just (LockReason "chief"))
+
+            it
+                "makes a gone one anew at the detached HEAD git records there, not on its launch's branch"
+                $ \world -> do
+                    _ <- briefed world
+                    _ <- succeeded =<< state world (launchOf "s7")
+                    run <- deadAtOther world
+                    onOrigin world ["fix/a"]
+                    -- Behind the tip, so not where origin's branches are.
+                    modifyIORef' world (\w -> w {commits = 1})
+                    headAt world "/other" (Detached (headOf 0))
+                    deleteWorktreeDir world "/other"
+
+                    (_, on) <- revived world run
+
+                    on
+                        `shouldBe` (["/other"], Just (Detached (headOf 0)), Just (LockReason "chief"))
 
             it "makes one git no longer records anew at origin's default branch" $ \world -> do
                 _ <- briefed world
@@ -606,7 +640,7 @@ spec = describe "state chief start over the doubles" $ do
                     _ <- briefed world
                     _ <- succeeded =<< state world (launchOf "s7")
                     run <- deadAtOther world
-                    deleteWorktreeDir world "/other"
+                    removeWorktree world "/other"
                     refusesRevive world [run, "--repo", "/work"] run $
                         "its worktree is gone, and its branch fix/a is neither here nor on origin: restore it, as its work may be lost"
                     addWorktree world "/third"
@@ -640,6 +674,28 @@ spec = describe "state chief start over the doubles" $ do
                                         <> " --reopen \"<why>\"  # only the user reopens it: ask first"
                                    ]
                                )
+
+            it "refuses a finished run" $ \world -> do
+                _ <- briefed world
+                run <- drivenAtOther world [Override "gaps", Record ["gaps.done"]]
+
+                refusesRevive world [run] run "it finished: start a new agent"
+
+            it "refuses a run whose log does not read, making nothing" $ \world -> do
+                _ <- briefed world
+                run <- deadAtOther world
+                editLogIn world "/theirs" newerStart
+                before' <- made world
+
+                refused <- refusal world "" ["chief", "start", "revive", run]
+
+                refused
+                    `shouldBe` ( "state chief: run "
+                                    <> run
+                                    <> " has an event this state cannot read - seq 1, type started (schema_version 2)"
+                               , ["upgrade state"]
+                               )
+                made world `shouldReturn` before'
 
             it "refuses a child run, naming its root" $ \world -> do
                 _ <- briefed world
@@ -817,23 +873,37 @@ deadAtOther world = do
     cdInto world "/work"
     run <$ modifyIORef' world (\w -> w {entropy = cycle [0 .. 255]})
 
+-- | 'deadAtOther', its run driven through these acts before its session died.
+drivenAtOther :: IORef World -> [Act] -> IO Text
+drivenAtOther world acts = do
+    run <- deadAtOther world
+    cdInto world "/other"
+    _ <- driveOn world acts
+    run <$ cdInto world "/work"
+
 -- | The worktree at this top is on this branch, which this repository has.
 onBranchAt :: IORef World -> FilePath -> Text -> IO ()
-onBranchAt world top name = modifyIORef' world $ \w ->
-    let checkouts = w.checkouts
-     in w
-            { checkouts =
-                checkouts
-                    { heads = Map.insert top (OnBranch (Branch name)) checkouts.heads
-                    , branches = Branch name : checkouts.branches
-                    }
-            }
+onBranchAt world top name = do
+    headAt world top (OnBranch (Branch name))
+    modifyIORef' world $ \w ->
+        w {checkouts = w.checkouts {branches = Branch name : w.checkouts.branches}}
+
+-- | The worktree at this top is on this.
+headAt :: IORef World -> FilePath -> HeadAt -> IO ()
+headAt world top at = modifyIORef' world $ \w ->
+    w {checkouts = w.checkouts {heads = Map.insert top at w.checkouts.heads}}
+
+-- | Origin has these branches too.
+onOrigin :: IORef World -> [Text] -> IO ()
+onOrigin world names = modifyIORef' world $ \w ->
+    w {originBranches = w.originBranches <> map Branch names}
 
 -- | The run revived from @/work@: what it printed, git's worktrees, and what @/other@ is on and locked by.
 revived ::
     IORef World -> Text -> IO (Ran, ([FilePath], Maybe HeadAt, Maybe LockReason))
 revived world run = do
     ran <- state world ["chief", "start", "revive", run, "--repo", "/work"]
+    _ <- succeeded ran
     (tops, checkouts) <- made world
     pure
         ( ran
@@ -866,17 +936,6 @@ showsRoundPr world standing from = modifyIORef' world $ \w ->
             , "baseRefName" .= ("main" :: Text)
             , "headRepository" .= object ["nameWithOwner" .= from]
             ]
-
--- | The worktree at this top is on @fix/a@.
-headAt :: IORef World -> FilePath -> IO ()
-headAt world top = modifyIORef' world $ \w ->
-    w
-        { checkouts =
-            w.checkouts
-                { heads = Map.singleton top (OnBranch (Branch "fix/a"))
-                , branches = [Branch "fix/a"]
-                }
-        }
 
 -- | What 'made' reads once these worktrees are git's and this one is on @fix/a@, locked by chief.
 onHead :: [FilePath] -> FilePath -> ([FilePath], Checkouts)
