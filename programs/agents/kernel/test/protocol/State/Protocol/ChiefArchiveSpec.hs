@@ -362,6 +362,20 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` [(workDir, UsedBy (runId "e4") (Just other))]
             keptBy Map.empty [over] `shouldBe` [(workDir, LockUnknown "it was not read")]
 
+        it "counts an unfinished run no more once the run above it is over" $ do
+            let child = inSessionOf other (engineerFrom childLead "c1" [bind])
+                unlockedOf events =
+                    (.unlock) $
+                        unlocks
+                            shared
+                            (Map.singleton workDir NoLocalWork)
+                            (Map.singleton workDir (Use LockedByChief [child]))
+                            ( Map.singleton
+                                other
+                                [inSessionOf other (tenX (bind : spawned : events) [child]), child]
+                            )
+            map unlockedOf [[], [stopped]] `shouldBe` [[], [workDir]]
+
     describe "outputLine" $ do
         it "says how the session went, and each worktree that stays locked" $ do
             said EndedByInterrupt [] `shouldBe` "archived e1: session a ended"

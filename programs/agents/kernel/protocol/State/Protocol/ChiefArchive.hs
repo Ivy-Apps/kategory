@@ -699,6 +699,9 @@ data Kept
 locked, and work in it that is nowhere else, whoever locked it or nobody. The
 last argument holds the runs of each of the 'sharers', wherever they are placed,
 as a 10x run is in a directory of its own.
+
+Known gap: a child run left unfinished in the worktree keeps the lock when none
+of the 'sharers' started or bound the run above it.
 -}
 unlocks ::
     Scope ->
@@ -738,16 +741,23 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
                 ]
     usersBy sharer = case Map.findWithDefault [] sharer theirs of
         [] -> [LaunchedThere sharer]
-        runs -> mapMaybe userOf (filter goesOn runs)
-    goesOn = \case
-        Unread _ -> True
-        Read lineage -> not (isOver lineage)
+        runs -> mapMaybe userOf runs
     userOf = \case
         Unread run -> Just (UsedBy run Nothing)
-        Read lineage -> case leaderOf lineage.logged of
-            Just leader
-                | leader == sessionOf scope && lineage.state.run `Set.member` ours -> Nothing
-            leader -> Just (UsedBy lineage.state.run leader)
+        Read lineage
+            | lineage.state.run `Set.member` settled -> Nothing
+            | otherwise -> case leaderOf lineage.logged of
+                Just leader
+                    | leader == sessionOf scope && lineage.state.run `Set.member` ours -> Nothing
+                leader -> Just (UsedBy lineage.state.run leader)
+    -- With the runs an over one left unfinished: their lead was its own subagent.
+    settled =
+        Set.fromList
+            [ run.state.run
+            | Read lineage <- concat (Map.elems theirs)
+            , isOver lineage
+            , run <- everyRun lineage
+            ]
     ours = Set.fromList (map (.state.run) (runsOf scope))
 
 -- | How the session got to be gone.

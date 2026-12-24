@@ -772,6 +772,17 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             again <- succeeded =<< state world sweep
             again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
 
+        it "unlocks what a session's runs shared, though a closed one left a child unfinished" $ \world -> do
+            agent <- agentOf world []
+            _ <- asAgent world (untaskedChild world agent)
+            other <- otherAgentOf world "s9"
+            quietFor 25 world
+
+            swept <- succeeded =<< state world sweep
+
+            drop 1 swept `shouldBe` ["closed " <> other, reviveFix]
+            locksOf world >>= (`shouldBe` Map.empty)
+
         it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
             agent <- agentOf world []
             asked <- asAgent world (readied world *> askedToUser world)
