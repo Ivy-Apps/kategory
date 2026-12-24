@@ -109,6 +109,11 @@ spec = describe "State.Protocol.DeadRuns" $ do
           ]
             `shouldBe` [True, False, False, False, False]
 
+    it "says since when a run it closes was quiet, in RFC 3339" $
+        map closeWhy (sweep [quietDay] (membersOf [quietDay])).closable
+            `shouldBe` [ "chief closed it: its session was gone, and it was quiet since 2025-11-22T23:00:02.000Z"
+                       ]
+
     it "names each run at most once, and exactly those with no reason to stay"
         . hedgehog
         $ do

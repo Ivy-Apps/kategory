@@ -5228,7 +5228,9 @@ toEnd launched aim = do
         , Just pr <- [prAddress url]
         ]
 
--- | The session's end logged, unless it is, and its worktrees unlocked but these, which stay locked.
+{- | The session's end logged, unless it is, and its worktrees unlocked: but for
+these, each with why it stays locked or the work it holds.
+-}
 afterEnd ::
     (Shell es) =>
     ChiefArchive.Scope ->

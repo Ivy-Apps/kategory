@@ -3,6 +3,7 @@ module State.Protocol.ChiefArchiveSpec (spec) where
 
 import Data.Aeson (Value (..), decodeStrictText, object, (.=))
 import Data.Aeson.Types (Pair)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -322,11 +323,25 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 free =
                     (held, lock) == (NoLocalWork, LockedByChief)
                         && users `Set.isSubsetOf` Set.singleton ItsOwn
-                silent = lock == NotLocked || held == LeftOut
+                silent = held == LeftOut || (held, lock) == (NoLocalWork, NotLocked)
             cover 3 "unlocked" free
             cover 10 "kept" (not (free || silent))
             done.unlock === [workDir | free]
-            map fst done.kept === [workDir | not (free || silent)]
+            nubOrd (map fst done.kept) === [workDir | not (free || silent)]
+
+        it "names work that is nowhere else once, whoever locked it" $
+            [ (unlocks shared (Map.singleton workDir (Holds "1 file")) uses Map.empty).kept
+            | lock <-
+                [NotLocked, LockedOtherwise (Just "mine"), LockUnreadable "why", LockedByChief]
+            , let uses = Map.singleton workDir (Use lock [])
+            ]
+                `shouldBe` map
+                    (map (workDir,))
+                    [ [Unsaved (HoldsWork "1 file")]
+                    , [NotChiefs (Just "mine"), Unsaved (HoldsWork "1 file")]
+                    , [LockUnknown "why", Unsaved (HoldsWork "1 file")]
+                    , [KeptUnsafe (HoldsWork "1 file")]
+                    ]
 
         it "names who still uses it, and keeps a lock it was told nothing of" $ do
             let keptBy uses =
@@ -351,6 +366,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             said WasGone [] `shouldBe` "archived e1: session a was already gone"
             said EndedByTerm [(workDir, KeptUnsafe (HoldsWork "1 file"))]
                 `shouldBe` "archived e1: session a ended; worktree /work stays locked: it holds work that is nowhere else: 1 file"
+            said WasGone [(workDir, Unsaved (HoldsWork "1 file"))]
+                `shouldBe` "archived e1: session a was already gone; worktree /work: it holds work that is nowhere else: 1 file"
 
         it "is one line, whatever git said" . hedgehog $ do
             text <- forAll genText

@@ -48,7 +48,7 @@ import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
 import State.Run.Stall (lastActivity)
-import State.Show (onOneLine, tshow)
+import State.Show (onOneLine, timeText, tshow)
 import State.Step.Artifact (RunFlow (Leads), Url, urlText)
 import System.FilePath (splitDirectories)
 
@@ -126,7 +126,7 @@ asJudged judged logged =
 closeWhy :: Target -> Text
 closeWhy judged =
     "chief closed it: its session was gone, and it was quiet since "
-        <> tshow (treeActivity judged.named)
+        <> timeText (treeActivity judged.named)
 
 -- | What the sweep did with a run it judged dead.
 data Outcome

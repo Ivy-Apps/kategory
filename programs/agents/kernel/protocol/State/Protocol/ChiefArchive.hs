@@ -649,9 +649,12 @@ sharers scope =
 data Unlocks = Unlocks {unlock :: [AbsPath], kept :: [(AbsPath, Kept)]}
     deriving stock (Eq, Show)
 
--- | Why a worktree stays locked.
+-- | Why a worktree stays locked, or what else the archive leaves there.
 data Kept
-    = KeptUnsafe Unsafe
+    = -- | Chief's own lock.
+      KeptUnsafe Unsafe
+    | -- | Under another's lock or none: the archive has no lock of its own to keep.
+      Unsaved Unsafe
     | {- | A run goes on that the session does not lead, there or of a session
       launched there, and who leads it if it is known.
       -}
@@ -664,9 +667,10 @@ data Kept
       UnlockFailed Text
     deriving stock (Eq, Show)
 
-{- | The worktrees to unlock and those that stay locked. One not locked is in
-neither. The last argument holds the runs of each of the 'sharers', wherever they
-are placed, as a 10x run is in a directory of its own.
+{- | The worktrees to unlock, and what to say of the others: why one stays
+locked, and work in it that is nowhere else, whoever locked it or nobody. The
+last argument holds the runs of each of the 'sharers', wherever they are placed,
+as a 10x run is in a directory of its own.
 -}
 unlocks ::
     Scope ->
@@ -681,20 +685,22 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
             [ decided
             | place <- placesToCheck scope
             , Map.lookup place.path work /= Just LeftOut
-            , Just decided <- [decide place.path]
+            , decided <- decide place.path
             ]
     decide path = case use.lock of
-        NotLocked -> Nothing
-        LockedOtherwise reason -> stays (NotChiefs reason)
-        LockUnreadable why -> stays (LockUnknown why)
-        LockedByChief -> case (unsafe scope work path, usersOf path use.goingOn) of
-            (Just why, _) -> stays (KeptUnsafe why)
-            (Nothing, user : _) -> stays user
-            (Nothing, []) -> Just (Left path)
+        NotLocked -> unsaved
+        LockedOtherwise reason -> says (NotChiefs reason) : unsaved
+        LockUnreadable why -> says (LockUnknown why) : unsaved
+        LockedByChief -> case (holds, usersOf path use.goingOn) of
+            (Just why, _) -> [says (KeptUnsafe why)]
+            (Nothing, user : _) -> [says user]
+            (Nothing, []) -> [Left path]
       where
+        holds = unsafe scope work path
+        unsaved = [says (Unsaved why) | Just why <- [holds]]
         use =
             fromMaybe (Use (LockUnreadable "it was not read") []) (Map.lookup path uses)
-        stays why = Just (Right (path, why))
+        says why = Right (path, why)
     usersOf path goingOn =
         mapMaybe userOf goingOn
             <> concat
@@ -741,26 +747,31 @@ outputLine scope ending kept =
         EndedByInterrupt -> [said " ended"]
         EndedByTerm -> [said " ended"]
 
--- | A worktree that stays locked, and why.
+-- | A worktree, and why it stays locked or what it holds.
 keptLine :: (AbsPath, Kept) -> Text
-keptLine (path, why) = "worktree " <> pathText path <> " stays locked: " <> keptText why
+keptLine (path, kept) = "worktree " <> pathText path <> keptText kept
 
 keptText :: Kept -> Text
 keptText = \case
-    KeptUnsafe why -> unsafeText why
+    Unsaved why -> ": " <> unsafeText why
+    KeptUnsafe why -> locked (unsafeText why)
     UsedBy run leader ->
-        "run "
-            <> runIdText run
-            <> " goes on"
-            <> maybe "" ((", led by session " <>) . sessionText) leader
+        locked $
+            "run "
+                <> runIdText run
+                <> " goes on"
+                <> maybe "" ((", led by session " <>) . sessionText) leader
     LaunchedThere session ->
-        "session "
-            <> sessionText session
-            <> " was launched there and has started no run"
-    NotChiefs Nothing -> "chief did not lock it, and its lock gives no reason"
-    NotChiefs (Just reason) -> "chief did not lock it, its lock says: " <> reason
-    LockUnknown why -> "its lock could not be read: " <> why
-    UnlockFailed why -> "git did not unlock it: " <> why
+        locked $
+            "session "
+                <> sessionText session
+                <> " was launched there and has started no run"
+    NotChiefs Nothing -> locked "chief did not lock it, and its lock gives no reason"
+    NotChiefs (Just reason) -> locked ("chief did not lock it, its lock says: " <> reason)
+    LockUnknown why -> locked ("its lock could not be read: " <> why)
+    UnlockFailed why -> locked ("git did not unlock it: " <> why)
+  where
+    locked = (" stays locked: " <>)
 
 unsafeText :: Unsafe -> Text
 unsafeText = \case

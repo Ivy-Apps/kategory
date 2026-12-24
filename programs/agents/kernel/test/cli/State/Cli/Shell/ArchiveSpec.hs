@@ -647,6 +647,35 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 `shouldSatisfy` Text.isPrefixOf ("closed " <> agent <> ": worktree /agent stays locked: ")
             locksOf world >>= (`shouldBe` [agentWorktree]) . Map.keys
 
+        for_
+            [ ("nobody", unlocked, [])
+            ,
+                ( "another"
+                , (`locked` Just "mine")
+                , ["worktree /agent stays locked: chief did not lock it, its lock says: mine"]
+                )
+            ]
+            $ \(holder, relock, lockSaid) -> it ("names the work in a worktree locked by " <> holder) $ \world -> do
+                agent <- agentOf world []
+                () <- relock world
+                putFile world "/agent/new.txt" "x"
+                before' <- locksOf world
+                quietFor 25 world
+                done <- succeeded =<< state world sweep
+                done
+                    `shouldBe` [ "closed "
+                                    <> agent
+                                    <> ": "
+                                    <> Text.intercalate
+                                        "; "
+                                        ( lockSaid
+                                            <> [ "worktree /agent: it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
+                                               ]
+                                        )
+                               , reviveFix
+                               ]
+                locksOf world >>= (`shouldBe` before')
+
         it "leaves a run quiet for less than a day, and one whose session runs" $ \world -> do
             _ <- agentOf world []
             before' <- loggedIn world agentNotes
@@ -896,6 +925,9 @@ locked world reason = modifyIORef' world $ \w ->
         { checkouts =
             w.checkouts {locks = Map.singleton agentWorktree (LockReason <$> reason)}
         }
+
+unlocked :: IORef World -> IO ()
+unlocked world = modifyIORef' world $ \w -> w {checkouts = w.checkouts {locks = Map.empty}}
 
 locksOf :: IORef World -> IO (Map FilePath (Maybe LockReason))
 locksOf world = (.locks) . (.checkouts) <$> readIORef world
