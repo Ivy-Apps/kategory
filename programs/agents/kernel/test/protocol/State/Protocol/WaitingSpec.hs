@@ -184,7 +184,8 @@ spec = describe "State.Protocol.Waiting" $ do
                         (asking (ParentRun (runId "p1")) 10 childAsks)
             cover 30 "a child that asks" (childAsks > 0)
             [ open.question.qid
-              | root <- usersRoots [holding [child] (led "r1" start (asking TheUser 0 own)), child]
+              | root <-
+                    usersRoots [holding [child] (led "r1" start (asking TheUser 0 own)), child]
               , open <- openQuestions root
               ]
                 === [QId run (fromIntegral n) | n <- [1 .. own]]
@@ -226,7 +227,11 @@ spec = describe "State.Protocol.Waiting" $ do
         it "lists a PR handed over, also once its run is over and its session ended" $
             map
                 (readyIn . pure . led "r1" start)
-                [ready one, ready one <> finished, ready one <> finished <> [sessionEnd], [stopped]]
+                [ ready one
+                , ready one <> finished
+                , ready one <> finished <> [sessionEnd]
+                , [stopped]
+                ]
                 `shouldBe` [ [(runId "r1", one)]
                            , [(runId "r1", one)]
                            , [(runId "r1", one)]
@@ -293,8 +298,9 @@ spec = describe "State.Protocol.Waiting" $ do
         unreadRuns members `shouldBe` []
 
     describe "an answer through chief" $ do
-        it "is the root run's, a child's question too, but not one its agent took itself" $
-            map
+        it
+            "is the root run's, a child's question too, but not one its agent took itself"
+            $ map
                 (unmoved . rootOf)
                 [ answered (QId run 2) byUser
                 , answered (QId run 2) byChief

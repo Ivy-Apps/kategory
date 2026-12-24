@@ -303,7 +303,10 @@ fleetRun :: FilePath -> FilePath -> Repo -> IO Text
 fleetRun bin hookBin repo =
     initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
 
--- | The rows of this kind that @state chief open@ prints for the session @s1@, which leads the fleet run.
+{- | The rows of this kind that @state chief open@ prints for the session @s1@,
+which leads the fleet run. It exits 1 here, as no @CHIEF_SESSIONS@ tells the
+live sessions, and its other rows hold.
+-}
 openRows :: FilePath -> Repo -> Text -> IO [[Text]]
 openRows bin repo kind =
     filter ((== [kind]) . take 1) . map (Text.splitOn "\t") . (.out)

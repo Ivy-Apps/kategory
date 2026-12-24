@@ -64,7 +64,9 @@ data Column from = Column {name :: Text, cell :: from -> Maybe Text}
 
 questionColumns :: [Column OpenQuestion]
 questionColumns =
-    [ Column "code" (\open -> Just (codeText (questionCode open.root open.question.qid)))
+    [ Column
+        "code"
+        (\open -> Just (codeText (questionCode open.root open.question.qid)))
     , Column "question id" (Just . qidText . (.question.qid))
     , Column "question kind" (Just . kindName . (.question.kind))
     ]
