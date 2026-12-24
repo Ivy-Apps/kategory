@@ -22,6 +22,7 @@ import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
 import State.Run.Event (Envelope (run), RunId, SessionId (..), runIdText)
 import State.Step.Artifact (Sha)
+import System.Exit (ExitCode)
 
 -- | A fleet run session @s1@ leads, and a finished run of session @s2@, idle, that handed over an approved PR.
 handedOver :: IORef World -> IO Text
@@ -68,9 +69,17 @@ approverFile = "/etc/approver"
 one with nothing to print would go on for ever, so the store fails it then.
 -}
 watchedAWhile :: IORef World -> IO Ran
-watchedAWhile world = do
-    ends <- addUTCTime 300 . (.clock) <$> readIORef world
-    ranProgram world (failsFrom ends (Shell.main ["chief", "watch"]))
+watchedAWhile world = ranFor 300 world (Shell.main ["chief", "watch"])
+
+-- | A watch, its store failing from this long on.
+ranFor ::
+    NominalDiffTime ->
+    IORef World ->
+    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    IO Ran
+ranFor wait world watch = do
+    ends <- addUTCTime wait . (.clock) <$> readIORef world
+    ranProgram world (failsFrom ends watch)
   where
     failsFrom :: (Clock :> es, Log :> es) => UTCTime -> Eff es a -> Eff es a
     failsFrom ends = interpose $ \env -> \case
