@@ -613,6 +613,7 @@ library protocol-testlib
     ProtocolSpecs
     State.Protocol.ActionGen
     State.Protocol.AdviceLint
+    State.Protocol.InboxGen
     State.Protocol.LineageGen
     State.Protocol.Printed
     State.Protocol.Pull.OpenPrsReply
@@ -788,6 +789,7 @@ library cli-testlib
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.HelpColumns
+    State.Cli.Render.InboxSpec
     State.Cli.Render.MermaidSpec
     State.Cli.Render.OpenSpec
     State.Cli.Render.WaitingSpec

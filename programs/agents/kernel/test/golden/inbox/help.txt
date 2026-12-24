@@ -1,0 +1,23 @@
+an agent asks a question: answer it if it is small and you have proof, else show the user
+an agent asks in its last text: answer it if it is small and you have proof, else show the user
+an agent waits at a dialog: show the user, then `chief seen <handle>`
+an agent did not use its answer: tell the agent again
+the session of an agent you started is gone: revive it
+the session of an agent you did not start is gone: show the user, then `chief seen <handle>`
+agents gone and quiet for a day: chief archive --dead
+an agent stopped before it was done: show the user, then `chief seen <handle>`
+an agent's last turn failed: solve it and tell the agent, or show the user
+an agent is done: archive it
+a check of a PR failed: tell the agent, or if its session is gone revive it or start a round
+a PR has a conflict: tell the agent, or if its session is gone revive it or start a round
+a check of a PR has no result after an hour: tell the agent, or if its session is gone revive it or start a round
+the user wrote on a PR: tell the agent, or if its session is gone revive it or start a round
+a PR is ready for review: show the user, then `chief seen <handle>`
+GitHub blocks the merge of an approved PR: show the user, then `chief seen <handle>`
+GitHub does not show a PR: show the user, then `chief seen <handle>`
+a PR is approved: merge it
+a PR is merged and its agent does not know: tell the agent, or if its session is gone revive it or start a round
+the main branch is red: tell the agent that broke it, or start a fix
+nobody is set to approve PRs: show the user, then `chief seen <handle>`
+the sessions cannot all be read: show the user, then `chief seen <handle>`
+GitHub gives no answer: show the user, then `chief seen <handle>`

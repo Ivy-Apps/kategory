@@ -23,6 +23,7 @@ module State.Protocol.ProvenAnswer (
     Refusal (..),
     NotOpen (..),
     prove,
+    provable,
 ) where
 
 import Data.Bifunctor (first)

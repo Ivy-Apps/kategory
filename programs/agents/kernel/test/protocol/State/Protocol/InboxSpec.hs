@@ -7,32 +7,24 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (FlowName (EngineerFlow), LedFlow (TenX))
+import State.FlowName (LedFlow (TenX))
 import State.Login (Login (..))
 import State.Protocol.Inbox
+import State.Protocol.InboxGen
 import State.Protocol.Lineage (Member (..))
 import State.Protocol.LineageGen
 import State.Protocol.LiveSessions (
     Activity (..),
     LiveSession (..),
  )
-import State.Protocol.Open (Agent (Agent), AgentRun (..), Step (..))
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
     Block (..),
     PullState (..),
-    WhyNoApprover (..),
  )
 import State.Protocol.PullGen (headSha)
 import State.Protocol.Snapshot (Found (..), PullRead (..), PullRow (..))
-import State.Protocol.Waiting (
-    Ending (..),
-    OpenQuestion (..),
-    OverRun (..),
-    Relayed (..),
-    Root (..),
- )
 import State.Run.Ask (Above (TheUser), QId (..), Reply (Chose))
 import State.Run.Ask qualified as Ask (Kind (Pick))
 import State.Run.ChiefEvent (
@@ -49,7 +41,6 @@ import State.Run.Event (
     Handover (..),
     HandoverReason (Context),
     SessionId (..),
-    StateName (..),
     TaskState (InReview),
  )
 import State.Run.Event qualified as Event (Event (Answered), Start (..))
@@ -69,7 +60,7 @@ import State.Run.Observation (
  )
 import State.Run.RunGen (refTo)
 import State.Run.Trigger (Trigger (ByInit))
-import State.Step.Artifact (Repo (..), RunFlow (Leads))
+import State.Step.Artifact (RunFlow (Leads))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -451,40 +442,6 @@ spec = describe "State.Protocol.Inbox" $ do
             start
             [(leadSession, handover), (successor, sessionBy (ByInit Nothing))]
 
--- | One item of each kind that wakes chief.
-samples :: [Item]
-samples =
-    [ QuestionItem (openQuestion (QId run 3) Nothing)
-    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))
-    , AgentItem r1 (agent (AtDialog "permission") (Just (at 3)))
-    , UnmovedItem
-        (Relayed r1 Nothing (openQuestion (QId run 3) Nothing).question 4 (at 4))
-    , LostLead r1 3 True
-    , LostLead r1 3 False
-    , QuietLead r1 3
-    , OverItem (OverRun r1 Nothing EndFinished) 3 NotSeen
-    , OverItem (OverRun r1 Nothing EndStopped) 3 NotSeen
-    , ErroredItem r1 3 RateLimited "limit"
-    ]
-        <> [ PullItem (row state) NotSeen
-           | state <-
-                [ Merged (at 3)
-                , Conflicting
-                , Red (pure "ci")
-                , Commented (at 3)
-                , Ready
-                , Blocked ByRule
-                , Approved (Approval headSha (at 3)) []
-                ]
-           ]
-        <> [ SlowCheck (row ChecksRunning) NotSeen
-           , MainRed (Repo "acme" "api") headSha
-           , PrNotFound one
-           , ApproverMissing NotNamed
-           , SessionsUnread (at 3) "why"
-           , GitHubUnread (at 3) "why"
-           ]
-
 -- | Each state of a PR that wakes chief, and as what.
 wakes :: [(PullState, Kind)]
 wakes =
@@ -504,22 +461,6 @@ silent :: [PullState]
 silent =
     [Closed, OtherBase, Draft, ChecksRunning, CheckMissing ("ci-ok" :| [])]
         <> map Held [minBound ..]
-
-r1 :: Root
-r1 = Root (runId "r1") EngineerFlow Nothing
-
-agent :: Activity -> Maybe UTCTime -> Agent
-agent activity = Agent (InRun r1 (AtStep (StateName "context"))) activity leadSession Nothing
-
-row :: PullState -> PullRow
-row state =
-    PullRow
-        { state
-        , root = r1
-        , session = Just leadSession
-        , url = one
-        , head = headSha
-        }
 
 pull :: PullState -> PullNow
 pull state =

@@ -1,0 +1,133 @@
+an agent asks a question: if it is small and you have proof: chief answer "X3 <option>" --quote "<line>", else show the user, then chief seen dd23091c5a0d83e9
+item dd23091c5a0d83e9
+  question X3 (r7f2:3, Pick): Which?
+  run: r7f2 engineer
+  asked: 2025-11-21T00:00:03.000Z
+
+an agent asks in its last text: if it is small and you have proof: chief tell r1 --item 8ea00f63347da34c "<text>", else show the user, then chief seen 8ea00f63347da34c
+item 8ea00f63347da34c
+  run: r1 engineer
+  session: a
+  asks: Ok?
+
+an agent waits at a dialog: show the user, then chief seen 6f3f4b1cc77dfe56
+item 6f3f4b1cc77dfe56
+  run: r1 engineer
+  session: a
+  dialog: permission
+
+an agent did not use its answer: tell the agent again: chief tell r1 --item da2a629d9dc09ce3 "<text>"
+item da2a629d9dc09ce3
+  question X3 (r7f2:3, Pick): Which?
+  run: r1 engineer
+  answered: 2025-11-21T00:00:04.000Z
+
+the session of an agent you started is gone: revive it: chief start revive r1
+item a33b4539160b16d1
+  run: r1 engineer
+
+the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1
+item a33b4539160b16d1
+  run: r1 engineer
+
+an agent is done: archive it: chief archive r1
+item 232d63ddcfea5f63
+  run: r1 engineer
+
+an agent stopped before it was done: show the user, then chief seen 6241b67a18404336
+item 6241b67a18404336
+  run: r1 engineer
+
+an agent's last turn failed: solve it, then tell the agent: chief tell r1 --item 1f527761e7f9434a "<text>", or show the user, then chief seen 1f527761e7f9434a
+item 1f527761e7f9434a
+  run: r1 engineer
+  error: limit
+
+a PR is merged and its agent does not know: tell the agent: chief tell r1 --item 6528c191ee5c2059 "<text>"
+item 6528c191ee5c2059
+  pr: https://github.com/acme/api/pull/1
+  state: merged
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a PR has a conflict: tell the agent: chief tell r1 --item 2df3b439b611930d "<text>"
+item 2df3b439b611930d
+  pr: https://github.com/acme/api/pull/1
+  state: conflicting
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a check of a PR failed: tell the agent: chief tell r1 --item c13ba564ee96a94c "<text>"
+item c13ba564ee96a94c
+  pr: https://github.com/acme/api/pull/1
+  state: red: ci
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+the user wrote on a PR: tell the agent: chief tell r1 --item 9d52d281705f1e38 "<text>"
+item 9d52d281705f1e38
+  pr: https://github.com/acme/api/pull/1
+  state: commented: 2025-11-21T00:00:03.000Z
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a PR is ready for review: show the user, then chief seen 50513641d9f9433c
+item 50513641d9f9433c
+  pr: https://github.com/acme/api/pull/1
+  state: ready
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+GitHub blocks the merge of an approved PR: show the user, then chief seen ee86adead4651acf
+item ee86adead4651acf
+  pr: https://github.com/acme/api/pull/1
+  state: blocked: a rule of the repository
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a PR is approved: merge it: chief merge https://github.com/acme/api/pull/1
+item 48c7d5aa1623820d
+  pr: https://github.com/acme/api/pull/1
+  state: approved: aaaaaaa
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a check of a PR has no result after an hour: tell the agent: chief tell r1 --item 0dc9e3261c1819f3 "<text>"
+item 0dc9e3261c1819f3
+  pr: https://github.com/acme/api/pull/1
+  state: checks_running
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+the main branch is red: tell the agent that broke it: chief tell <run> --item 97100f76036ead27 "<text>", or start a fix, then chief seen 97100f76036ead27
+item 97100f76036ead27
+  repo: acme/api
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+GitHub does not show a PR: show the user, then chief seen e74748e564e94931
+item e74748e564e94931
+  pr: https://github.com/acme/api/pull/1
+
+nobody is set to approve PRs: show the user, then chief seen def8a7e8ceb9e601
+item def8a7e8ceb9e601
+  why: not named
+
+the sessions cannot all be read: show the user, then chief seen 3d664eddbbe3612e
+item 3d664eddbbe3612e
+  why: why
+
+GitHub gives no answer: show the user, then chief seen 207def02c3c0e0b8
+item 207def02c3c0e0b8
+  why: why
+
+agents gone and quiet for a day: chief archive --dead
+item a33b4539160b16d1
+  run: r1 engineer

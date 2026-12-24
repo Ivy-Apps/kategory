@@ -10,7 +10,7 @@ import Data.Time (UTCTime)
 import State.FlowName (LedFlow (..))
 import State.Protocol.Lineage (Lineage (..), lastMoved)
 import State.Protocol.Pull (PullState)
-import State.Protocol.Waiting (Root)
+import State.Protocol.Waiting (Ending, Root)
 import State.Run.Event (SessionId, Start (..))
 import State.Run.Fold (RunState (..))
 import State.Step.Artifact (RunFlow (..), Sha, Url)
@@ -20,6 +20,8 @@ data PullRow = PullRow
     , root :: Root
     , session :: Maybe SessionId
     -- ^ The one that leads the root run.
+    , ending :: Maybe Ending
+    -- ^ How the root run got over, if it did.
     , url :: Url
     , head :: Sha
     }

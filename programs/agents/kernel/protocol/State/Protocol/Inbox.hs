@@ -336,6 +336,7 @@ rowOf pull head' state =
         { state
         , root = rootOf pull.owner
         , session = (.session) <$> leadOf pull.owner.logged
+        , ending = endingOf pull.owner.state
         , url = pull.url
         , head = head'
         }
@@ -503,7 +504,7 @@ data Todo
     | TellAgain
     | Revive
     | ArchiveDead
-    | SolveOrAsk
+    | SolveAndTell
     | Archive
     | TellAgent
     | StartFix
@@ -525,8 +526,8 @@ described = \case
     LostLaunched -> ("the session of an agent you started is gone", Revive)
     LostOther -> ("the session of an agent you did not start is gone", ShowUser)
     LostQuiet -> ("agents gone and quiet for a day", ArchiveDead)
-    RunStoppedEarly -> ("an agent stopped before it was done", SolveOrAsk)
-    TurnFailed -> ("an agent's last turn failed", SolveOrAsk)
+    RunStoppedEarly -> ("an agent stopped before it was done", ShowUser)
+    TurnFailed -> ("an agent's last turn failed", SolveAndTell)
     RunDone -> ("an agent is done", Archive)
     PrRed -> ("a check of a PR failed", TellAgent)
     PrConflict -> ("a PR has a conflict", TellAgent)
@@ -551,9 +552,9 @@ todoText = \case
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
     ArchiveDead -> "chief archive --dead"
-    SolveOrAsk -> "solve it and revive the agent, close it, or ask the user"
+    SolveAndTell -> "solve it and tell the agent, or show the user"
     Archive -> "archive it"
-    TellAgent -> "tell the agent, revive it if its session is gone"
+    TellAgent -> "tell the agent, or if its session is gone revive it or start a round"
     StartFix -> "tell the agent that broke it, or start a fix"
     Merge -> "merge it"
     LeaveAlone -> "nothing"
