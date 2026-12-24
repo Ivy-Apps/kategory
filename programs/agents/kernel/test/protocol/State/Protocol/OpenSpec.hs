@@ -41,21 +41,25 @@ import State.Run.Ask (
     Above (TheUser),
     Kind (Pick),
     QId (..),
-    Question (..),
     Reply (Chose),
  )
 import State.Run.Event (
-    Decider (UserSaid),
-    Event (Asked, Forwarded),
-    SessionId (..),
-    StateName (..),
- )
-import State.Run.Event qualified as Event (
     Asker (Itself),
-    Asking (..),
-    Event (Answered),
+    Decider (UserSaid),
+    Event (Forwarded, QuestionParked),
+    SessionId (..),
  )
-import State.Run.EventGen (absolutePath, oneLine, run, runId, start, verbatim)
+import State.Run.Event qualified as Event (Event (Answered))
+import State.Run.EventGen (
+    absolutePath,
+    asksWhich,
+    oneLine,
+    run,
+    runId,
+    start,
+    verbatim,
+ )
+import State.Show (tshow)
 import State.Step.Artifact (PrAddress (..), Repo (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -109,6 +113,16 @@ spec = describe "State.Protocol.Open" $ do
             ]
                 `shouldBe` [Resting, Asking "Which?"]
 
+        it "tell of a new question while an older one is parked" $
+            [ agent.activity
+            | agent <-
+                agentsOf
+                    [ledRun "r1" (asked <> [QuestionParked (QId run 2) (oneLine "later")])]
+                    []
+                    [live "a" (Asking "Where?")]
+            ]
+                `shouldBe` [Asking "Where?"]
+
     it "shows the questions of every root oldest first, then the unmoved answers so" $
         [ shown
         | row <-
@@ -137,6 +151,18 @@ spec = describe "State.Protocol.Open" $ do
     it "counts a dead run that was at work today as too young" $
         kinds (rowsAt 60 [ledRun "r1" [note]] (Right (running [])) NoRepo)
             `shouldBe` ["dead 0 1", "no_repo"]
+
+    it "counts every dead run, the young ones and those chief may close" $
+        [ kinds
+            ( rowsAt
+                since
+                [ledRun "r1" [note], ledRun "r2" [note]]
+                (Right (running []))
+                NoRepo
+            )
+        | since <- [60, 24 * 60 * 60 + 60]
+        ]
+            `shouldBe` [["dead 0 2", "no_repo"], ["dead 2 0", "no_repo"]]
 
     it "counts no run as dead when the sessions are not known, and shows the rest" $
         kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Left "why") NoRepo)
@@ -199,12 +225,23 @@ spec = describe "State.Protocol.Open" $ do
     asking = \case
         QuestionRow open -> Just ("question" :: Text, open.root.run)
         UnmovedRow relayed -> Just ("unmoved", relayed.root.run)
-        _ -> Nothing
+        AgentRow _ -> Nothing
+        DeadRow _ _ -> Nothing
+        PrRow _ _ -> Nothing
+        DependabotRow _ _ -> Nothing
+        MoreRow _ _ -> Nothing
+        NoRepoRow -> Nothing
+        ErrorRow _ -> Nothing
     told = \case
         PrRow _ _ -> 1
         DependabotRow _ numbers -> length numbers
         MoreRow _ count -> fromIntegral count
-        _ -> 0
+        QuestionRow _ -> 0
+        UnmovedRow _ -> 0
+        AgentRow _ -> 0
+        DeadRow _ _ -> 0
+        NoRepoRow -> 0
+        ErrorRow _ -> 0
     runName agent = case agent.run of
         InRun root _ -> lookup root.run [(runId name, name) | name <- ["r1", "r2"]]
         _ -> Nothing
@@ -249,12 +286,14 @@ rowsNaming named since members =
 kinds :: [Row] -> [Text]
 kinds = map $ \case
     QuestionRow _ -> "question"
-    DeadRow closable young -> "dead " <> number closable <> " " <> number young
+    UnmovedRow _ -> "unmoved"
+    AgentRow _ -> "agent"
+    DeadRow closable young -> "dead " <> tshow closable <> " " <> tshow young
+    PrRow _ _ -> "pr"
+    DependabotRow _ _ -> "dependabot"
+    MoreRow _ _ -> "more"
     NoRepoRow -> "no_repo"
     ErrorRow _ -> "error"
-    _ -> "other"
-  where
-    number count = if count == 0 then "0" else "1"
 
 running :: [LiveSession] -> LiveSessions
 running = LiveSessions (absolutePath "/t")
@@ -273,16 +312,7 @@ ledRun :: Text -> [Event] -> Member
 ledRun name events = led (runId name) start [(SessionId "a", event) | event <- events]
 
 asked :: [Event]
-asked =
-    [ Asked
-        ( Event.Asking
-            (Question qid Pick (oneLine "Which?"))
-            (StateName "context")
-            Event.Itself
-        )
-        mempty
-    , Forwarded qid TheUser
-    ]
+asked = [asksWhich qid Pick Itself, Forwarded qid TheUser]
   where
     qid = QId run 2
 

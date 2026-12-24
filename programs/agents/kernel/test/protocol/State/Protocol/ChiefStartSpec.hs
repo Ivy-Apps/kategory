@@ -38,16 +38,13 @@ import State.Run.Ask (
     Parent (..),
     Principal (..),
     QId (..),
-    Question (..),
     Reply (Chose),
  )
 import State.Run.Epic (EpicMove (Opens))
 import State.Run.Event (
     AgentLaunch (..),
     Asker (Itself),
-    Asking (..),
     Event (
-        Asked,
         EpicMoved,
         Forwarded,
         Reopened,
@@ -58,7 +55,6 @@ import State.Run.Event (
     RunId,
     SessionId (..),
     Sha (..),
-    StateName (..),
     Stop (..),
     StopCause (ClosedByChief),
     verbatimText,
@@ -68,7 +64,7 @@ import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
     absolutePath,
     answeredHere,
-    oneLine,
+    asksWhich,
     runId,
     start,
     titled,
@@ -398,12 +394,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
             why <- forAll (Gen.text (Range.linear 0 20) Gen.unicode)
             -- The start and the bind come first, so question n is logged as seq n.
             let qids = [QId r1 n | (n, _) <- zip [2 ..] answers]
-                asks =
-                    [ Asked
-                        (Asking (Question qid Scope (oneLine "which?")) (StateName "fuel") Itself)
-                        mempty
-                    | qid <- qids
-                    ]
+                asks = [asksWhich qid Scope Itself | qid <- qids]
                 answered = [answeredHere qid (Chose "A") TheUser | (qid, True) <- zip qids answers]
                 live = asks <> [Forwarded qid TheUser | qid <- qids] <> answered
                 closed = live <> [closedByChief why]
