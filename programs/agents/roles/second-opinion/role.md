@@ -56,8 +56,10 @@ Dropping a table is data loss: the user decides.
 
 ## Steps
 
-1. Check the question against the `UNSURE` list. On a hit, hand back.
-2. Read the files. Look for lines that rule each option in or out.
+1. Check the question against the `UNSURE` list. On a hit, hand back. For a plan
+   confirm, check here only that your prompt names those files.
+2. Read the files. Look for lines that rule each option in or out. Judge now if
+   a plan fits.
 3. Pick the one option they settle, else `UNSURE`.
 
 ## Output
