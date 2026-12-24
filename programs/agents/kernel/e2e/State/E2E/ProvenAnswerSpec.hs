@@ -34,9 +34,7 @@ onMain = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origi
 
         _ <- succeeded =<< onSqlite bin asked
 
-        opinions <-
-            (\rows -> [n | (n, _, "span_ended", _, _, _, _, _) <- rows])
-                <$> storedRows asked.chief asked.chiefRun
+        opinion <- newestOfChief asked "span_ended"
         eventsOf ["answered"] asked.at asked.run
             `shouldReturn` [
                                ( "answered"
@@ -58,7 +56,7 @@ onMain = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origi
                                                     , "line" .= (2 :: Int)
                                                     ]
                                             , "quote" .= ("use sqlite" :: Text)
-                                            , "opinion" .= maximum opinions
+                                            , "opinion" .= opinion
                                             ]
                                     ]
                                )
@@ -286,7 +284,12 @@ instructed bin asked argv = do
     _ <-
         succeeded
             =<< state bin asked.chief (["record", "instructed", "permission"] <> argv)
-    maximum . (\rows -> [n | (n, _, "instructed", _, _, _, _, _) <- rows])
+    newestOfChief asked "instructed"
+
+-- | The seq of the newest event of this type in chief's run, which has one.
+newestOfChief :: Asked -> Text -> IO Int
+newestOfChief asked kind =
+    maximum . (\rows -> [n | (n, _, of', _, _, _, _, _) <- rows, of' == kind])
         <$> storedRows asked.chief asked.chiefRun
 
 -- | 'onSqlite' is refused for its quote.
