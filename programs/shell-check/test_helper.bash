@@ -4,6 +4,11 @@
 
 bats_require_minimum_version 1.5.0
 
+# `git commit` starts maintenance in the background. Its repack removes empty
+# object directories, so it can remove the one the next commit just made, and
+# that commit fails.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
+
 # A program named $1 on PATH, with $2 as its body. It finds bash through the
 # suite's own: the build sandbox has no /usr/bin/env.
 stub() {
