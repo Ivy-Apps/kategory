@@ -57,6 +57,7 @@ import State.Run.Observation (
     WakeReason (Silent),
  )
 import State.Run.RunGen (
+    childOf,
     childSpawned,
     leadSpawn,
     plainTask,
@@ -381,6 +382,42 @@ spec = describe "State.Protocol.Lineage" $ do
             workingBy [a stopped, a fixer]
                 `shouldBe` [span' run 3 "fixer"]
 
+    describe "atWorkOn" $ do
+        it
+            "counts the engineer that holds the PR and its agents, not a sibling's nor the 10x's turn"
+            $ workingOn
+                ( tenX
+                    [spawned, sibling]
+                    [holder [leadSpawn (AgentRole "ci-fixer")], engineer "c2" []]
+                )
+                `shouldBe` [
+                               [ OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))
+                               , span' (runId "c1") 4 "ci-fixer"
+                               ]
+                           ]
+
+        it "counts any fixer of the root, once the holder handed back" $
+            map
+                ( workingOn
+                    . (\role -> tenX [spawned, saidReady one, leadSpawn (AgentRole role)] [holder []])
+                )
+                ["ci-fixer", "fixer", "researcher"]
+                `shouldBe` [[[span' run 6 "ci-fixer"]], [[span' run 6 "fixer"]], [[]]]
+
+        it "counts the turn of a root that holds the PR itself" $
+            workingOn (led run start (map a (ready one))) `shouldBe` [[Turn]]
+
+    describe "unreadOn" $
+        it "names the runs it cannot read below the PR's holder, not beside it" $
+            map
+                onEach
+                [ tenX
+                    [spawned, sibling]
+                    [below [Unread (runId "c3")] (holder []), Unread (runId "c2")]
+                , below [Unread (runId "c1")] (engineer "r1" (ready one))
+                ]
+                `shouldBe` [[[runId "c3"]], [[runId "c1"]]]
+
     describe "unread" $
         it "names each run it cannot read, at any depth, and still counts it at work" $ do
             let root =
@@ -396,6 +433,11 @@ spec = describe "State.Protocol.Lineage" $ do
     claims root = [(pr.url, pr.claim) | pr <- heldPrs (rootOf root)]
     across roots = [(root.state.run, pr.claim) | (root, pr) <- heldAcross (map rootOf roots)]
     working = atWork . rootOf
+    workingOn root = map (atWorkOn . (rootOf root,)) (heldPrs (rootOf root))
+    onEach root = map (unreadOn . (rootOf root,)) (heldPrs (rootOf root))
+    holder = engineer "c1" . (ready one <>)
+    sibling = Spawned (childOf "c2" "t2")
+    below children root = Read (rootOf root) {children}
     workingBy = working . led run start
     span' of' n role = OpenChild of' (Open (SpanChild (SpanId n)) (AgentRole role))
     opens = Opens (Repo "acme" "api") (Branch "epic/chief")

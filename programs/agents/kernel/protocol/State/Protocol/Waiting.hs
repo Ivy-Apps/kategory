@@ -26,8 +26,12 @@ module State.Protocol.Waiting (
     Row (..),
     Report (..),
     report,
+    timeless,
     recent,
     overRowsKept,
+    readyPrs,
+    rootOf,
+    leadOf,
 ) where
 
 import Data.Char (isAsciiLower, isAsciiUpper, toUpper)
@@ -198,25 +202,31 @@ data Report = Report
     }
     deriving stock (Eq, Show)
 
-{- | The report on these root runs, oldest first. Only its silent count reads
-the time, so a reader that compares two reports sees no row leave by time
-alone.
--}
+-- | The report on these root runs, oldest first.
 report :: UTCTime -> [Member] -> Report
 report now members =
+    (timeless members)
+        { silent = genericLength (filter (isSilent now) (usersRoots members))
+        }
+
+{- | The report but for its silent count, which alone reads the time: zero here.
+So a reader that compares two sees no row come or leave by time alone.
+-}
+timeless :: [Member] -> Report
+timeless members =
     Report
         { rows =
             map QuestionRow (sortOn (.askedAt) (concatMap openQuestions roots))
-                <> prRows roots
+                <> prRows members
                 <> mapMaybe (overRow (sessionsKept lineages)) roots
-        , silent = genericLength (filter (isSilent now) roots)
+        , silent = 0
         , older = 0
         , unreadable =
             genericLength ([run | Unread run <- members] <> concatMap unread roots)
         }
   where
     lineages = [lineage | Read lineage <- members]
-    roots = filter usersOwn lineages
+    roots = usersRoots members
 
 {- | The report without the rows of the runs over for longer than
 'overRowsKept', each such run counted as older.
@@ -243,13 +253,15 @@ overSince = \case
     PrRow root (Over _ since) _ -> Just (root.run, since)
     OverRow root _ _ since -> Just (root.run, since)
 
--- | One row per PR, for the root 'heldAcross' gives it to: a merge any root logged holds.
-prRows :: [Lineage] -> [Row]
-prRows roots =
-    [ PrRow (rootOf root) (lifeOf root) pr.url
-    | (root, pr) <- heldAcross roots
-    , pr.claim == PrReady
-    ]
+prRows :: [Member] -> [Row]
+prRows members =
+    [PrRow (rootOf root) (lifeOf root) pr.url | (root, pr) <- readyPrs members]
+
+{- | The PRs the user's root runs handed over ready, one each, for the root
+'heldAcross' gives it to: a merge any root logged holds.
+-}
+readyPrs :: [Member] -> [(Lineage, HeldPr)]
+readyPrs = filter ((== PrReady) . (.claim) . snd) . heldAcross . usersRoots
 
 -- | None for an active run, nor for one led by a session of these, 'sessionsKept'.
 overRow :: Set SessionId -> Lineage -> Maybe Row
@@ -290,6 +302,9 @@ isSilent now lineage =
 -- | The newest 'lastActivity' of the run and the runs below it that were read.
 treeActivity :: Lineage -> UTCTime
 treeActivity lineage = maximum (map (lastActivity . (.logged)) (everyRun lineage))
+
+usersRoots :: [Member] -> [Lineage]
+usersRoots members = [root | Read root <- members, usersOwn root]
 
 -- | A run the user started, so its questions go to the user.
 usersOwn :: Lineage -> Bool
