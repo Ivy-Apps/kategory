@@ -25,7 +25,6 @@ import State.Category.Meter (someMeterName)
 import State.Category.Path (unrecorded)
 import State.Category.Step (SomeStep (..), eventText)
 import State.Cli.Command (
-    Relayed (..),
     BriefPart (..),
     Command (..),
     Exit (..),
@@ -33,6 +32,7 @@ import State.Cli.Command (
     InitArgs (..),
     Location (..),
     Origin (..),
+    Relayed (..),
     Review (..),
     RunCommand (..),
     Until (..),

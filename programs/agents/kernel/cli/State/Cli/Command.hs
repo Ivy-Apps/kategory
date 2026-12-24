@@ -253,9 +253,9 @@ import State.Review.Finding (
     lineText,
     locationText,
     parseConcernId,
+    parsePath,
     pathText,
     undecidedText,
-    parsePath,
  )
 import State.Review.Log qualified as Log
 import State.Review.Report qualified as Review
@@ -2311,7 +2311,8 @@ commandInfo steps scope argv =
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
     answerOf qid mode given by userWords quoted file = case (quoted, file) of
         (Just line, _) -> provenAnswer whole mode by userWords line file
-        (Nothing, Just _) -> Left (provenUsage "--file" "it says where a --quote stands, and there is none")
+        (Nothing, Just _) ->
+            Left (provenUsage "--file" "it says where a --quote stands, and there is none")
         (Nothing, Nothing)
             | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
             | otherwise -> plainAnswer qid mode (Text.unwords given) by
@@ -2373,7 +2374,10 @@ commandInfo steps scope argv =
                 (parseNonBlank line)
         fromFile raw =
             maybe
-                (no ("--file " <> raw) "it is a path from the repo's top, neither absolute nor with .. in it")
+                ( no
+                    ("--file " <> raw)
+                    "it is a path from the repo's top, neither absolute nor with .. in it"
+                )
                 (Right . FileOnMain)
                 (mfilter (fromTop . pathText) (parsePath raw))
         fromTop = all (`notElem` ["", ".", ".."]) . Text.splitOn "/"
@@ -2809,7 +2813,11 @@ then hold the answers too. A plain one lacking its words is optparse's to refuse
 -}
 relays :: [Text] -> Bool
 relays argv =
-    or [flag `Text.isPrefixOf` word | flag <- ["--said", "--quote", "--file"], word <- argv]
+    or
+        [ flag `Text.isPrefixOf` word
+        | flag <- ["--said", "--quote", "--file"]
+        , word <- argv
+        ]
         || any namesCode (take 1 (drop 1 argv))
 
 -- | Whether the text starts with a question's code, which only a relayed answer takes.

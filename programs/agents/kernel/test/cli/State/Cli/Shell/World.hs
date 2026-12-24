@@ -23,6 +23,8 @@ module State.Cli.Shell.World (
     fixesOf,
     fixLines,
     refusal,
+    refusesAll,
+    rowsOfBoth,
     ranAsWritten,
     ranFilled,
     startedRun,
@@ -313,7 +315,7 @@ import State.Step.Artifact (PrAddress (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
-import Test.Hspec (expectationFailure)
+import Test.Hspec (expectationFailure, shouldBe, shouldSatisfy)
 
 {- | Everything outside the process. The worktree's commits on @feat@ are
 counted: each changes one line, as the e2e's do.
@@ -580,6 +582,18 @@ refusal world input argv = do
             ("", [])
                 <$ expectationFailure
                     ("not refused with a fix: " <> show (argv, ran.code, ran.err))
+
+-- | The answer is refused for this reason, and neither run logs a line: the one here and 'inOtherRun'.
+refusesAll :: IORef World -> Text -> [Text] -> IO ()
+refusesAll world why argv = do
+    before' <- rowsOfBoth world
+    ran <- state world ("answer" : argv)
+    after' <- rowsOfBoth world
+    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
+
+rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
+rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 
 -- | The fix lines among a refusal's lines, each as written.
 fixLines :: [Text] -> [Text]

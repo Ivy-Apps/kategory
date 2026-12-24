@@ -586,18 +586,6 @@ codeOf = codeFor "X"
 everyLog :: IORef World -> IO ([Text], [Text])
 everyLog world = (,) <$> loggedEvents world <*> loggedEventsIn world otherNotes
 
--- | The answer is refused for this reason, and no run logs a line.
-refusesAll :: IORef World -> Text -> [Text] -> IO ()
-refusesAll world why argv = do
-    before' <- rowsOfBoth world
-    ran <- state world ("answer" : argv)
-    after' <- rowsOfBoth world
-    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
-    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
-
-rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
-rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
-
 -- | Chief's own answer A with its proof, from above the run of these notes: no command writes one yet.
 chiefsOwn :: IORef World -> FilePath -> Above -> Text -> IO ()
 chiefsOwn world dir above qid =

@@ -769,8 +769,8 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
-    State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.ProvenAnswerSpec
+    State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RelayedAnswerSpec
     State.Cli.Shell.RequirementSpec
     State.Cli.Shell.ReviewerSpec

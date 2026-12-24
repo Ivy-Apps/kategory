@@ -127,7 +127,6 @@ import State.Category.Step (
     stepName,
  )
 import State.Cli.Command (
-    Relayed (..),
     Block (..),
     BriefPart (..),
     ChiefStep (..),
@@ -141,6 +140,7 @@ import State.Cli.Command (
     NextFormat (..),
     Origin (..),
     Raise (..),
+    Relayed (..),
     Retrying (..),
     Review (..),
     RunCommand (..),
@@ -203,8 +203,8 @@ import State.Cli.Poster.GitHub (
 import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
-import State.Cli.Query (boundsAt)
 import State.Cli.ProvenAnswer qualified as Proven
+import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
 import State.Cli.Render.Mermaid (mermaid)
@@ -389,6 +389,8 @@ import State.Protocol.Hook (
 import State.Protocol.Hook qualified as Hook
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.Lineage qualified as Lineage
+import State.Protocol.ProvenAnswer (Evidence (..))
+import State.Protocol.ProvenAnswer qualified as ProvenAnswer
 import State.Protocol.Ready qualified as Ready
 import State.Protocol.Record (
     Option (..),
@@ -406,9 +408,13 @@ import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
-import State.Protocol.ProvenAnswer (Evidence (..))
-import State.Protocol.ProvenAnswer qualified as ProvenAnswer
-import State.Protocol.RelayedAnswer (Decided (..), askerBelow, logWith, newestDecided, toLog)
+import State.Protocol.RelayedAnswer (
+    Decided (..),
+    askerBelow,
+    logWith,
+    newestDecided,
+    toLog,
+ )
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.Waiting qualified as Waiting
@@ -4393,14 +4399,16 @@ relayAnswers relayed =
                             outageAware (provenFor chief claim picked relay) >>= \case
                                 Left failure -> pure (Left failure)
                                 Right (proof, line) ->
-                                    Right . told . pure <$> written (ByProof proof) (Proven.evidenceLine proof line) relay
+                                    Right . told . pure
+                                        <$> written (ByProof proof) (Proven.evidenceLine proof line) relay
   where
     written decider note relay =
         outageAware (refusalAware (onLog (write decider relay) relay.root)) >>= \case
             Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
             Right (Left failure) -> pure (Left failure)
             Right (Right (line, asker)) ->
-                Right . ((line <> note) <>) <$> maybe (pure "") (relayedDown decider relay) asker
+                Right . ((line <> note) <>)
+                    <$> maybe (pure "") (relayedDown decider relay) asker
     -- A proof was judged before this lock. The fold refuses a question closed
     -- since; only one parked since still takes the answer.
     write decider relay stamp run =
@@ -4466,7 +4474,8 @@ provenFor ::
     RelayedAnswer.Relay ->
     Eff es (Either Failure (Event.Proof, Maybe Text))
 provenFor chief claim picked relay = do
-    lineages <- (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
+    lineages <-
+        (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
     case lineages of
         Left failure -> pure (Left failure)
         Right (own, root)

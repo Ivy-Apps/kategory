@@ -43,34 +43,35 @@ evidenceLine proof line =
 
 -- | Why the proof does not answer the question, given the answer its run holds.
 refused :: QId -> Maybe Reply -> Claim -> Refusal -> Failure
-refused qid held claim = no qid . \case
-    NotLaunchedByChief -> "its run was not started by an agent chief launched"
-    LaunchUnread ->
-        "this kernel cannot read a run of its agent's session, so it cannot tell that chief launched it"
-    BelowUnread runs ->
-        "this kernel cannot read "
-            <> Text.intercalate ", " (map runIdText (NonEmpty.toList runs))
-            <> " below its run, which may hold it as another kind"
-    NotWaiting InTriage -> "its agent has yet to rule on it or forward it to the user"
-    NotWaiting Parked -> "it is parked: no answer yet, on purpose"
-    NotWaiting Closed ->
-        "it waits for no answer"
-            <> foldMap ((": its run holds " <>) . quoted . replyWords) held
-    UsersKind run kind ->
-        "run "
-            <> runIdText run
-            <> " holds it as "
-            <> kindName kind
-            <> ", a kind only the user answers"
-    NoOpinion ->
-        "no second-opinion agent has handed back on it, from a prompt with its full qid and its text word for word"
-    NotAgreed _ line -> "a second opinion does not agree, its line 1: " <> quoted line
-    QuoteNotFound ->
-        "no line holds the quote "
-            <> quoted (quoteText claim.quote)
-            <> case claim.from of
-                UsersOwnLine -> " among the user's own words in chief's run"
-                FileOnMain path -> " in " <> pathText path <> " on origin's main"
+refused qid held claim =
+    no qid . \case
+        NotLaunchedByChief -> "its run was not started by an agent chief launched"
+        LaunchUnread ->
+            "this kernel cannot read a run of its agent's session, so it cannot tell that chief launched it"
+        BelowUnread runs ->
+            "this kernel cannot read "
+                <> Text.intercalate ", " (map runIdText (NonEmpty.toList runs))
+                <> " below its run, which may hold it as another kind"
+        NotWaiting InTriage -> "its agent has yet to rule on it or forward it to the user"
+        NotWaiting Parked -> "it is parked: no answer yet, on purpose"
+        NotWaiting Closed ->
+            "it waits for no answer"
+                <> foldMap ((": its run holds " <>) . quoted . replyWords) held
+        UsersKind run kind ->
+            "run "
+                <> runIdText run
+                <> " holds it as "
+                <> kindName kind
+                <> ", a kind only the user answers"
+        NoOpinion ->
+            "no second-opinion agent has handed back on it, from a prompt with its full qid and its text word for word"
+        NotAgreed _ line -> "a second opinion does not agree, its line 1: " <> quoted line
+        QuoteNotFound ->
+            "no line holds the quote "
+                <> quoted (quoteText claim.quote)
+                <> case claim.from of
+                    UsersOwnLine -> " among the user's own words in chief's run"
+                    FileOnMain path -> " in " <> pathText path <> " on origin's main"
 
 noRepo :: QId -> Failure
 noRepo qid = no qid "its run names no repo, so no file can prove it"
@@ -80,7 +81,9 @@ worktreeGone qid top = no qid ("its run's worktree is gone: " <> topText top)
 
 otherRepo :: QId -> AbsPath -> Repo -> Failure
 otherRepo qid top repo =
-    no qid ("the origin of " <> topText top <> " is not its run's repo, " <> repoText repo)
+    no
+        qid
+        ("the origin of " <> topText top <> " is not its run's repo, " <> repoText repo)
 
 -- | An outage: the same command may pass once git reaches origin.
 notFetched :: QId -> Text -> Failure
@@ -100,4 +103,6 @@ no qid why =
         BadInput
         ("question " <> qidText qid)
         why
-        (pure (relayForm (qidText qid) `commented` "ask the user, then relay their answer"))
+        ( pure
+            (relayForm (qidText qid) `commented` "ask the user, then relay their answer")
+        )
