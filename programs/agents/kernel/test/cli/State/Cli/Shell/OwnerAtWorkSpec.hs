@@ -40,13 +40,36 @@ spec = describe "an approved PR" $ before newWorld $ do
         atWorktree world "/work"
         sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
 
-        standing world >>= (`shouldBe` ("approved", "\\N"))
+        standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
 
     it "is held by a run that no session took over" $ \world -> do
         _ <- handedOver world
         alsoHandedOver world (const (pure ()))
 
         standing world >>= (`shouldBe` ("held", "a session cannot be read"))
+
+    for_ [("the newer", "/third-notes"), ("the older", otherNotes)] $ \(which, itsNotes) ->
+        it ("is held by an open fixer of " <> which <> " of two idle runs that hold it") $ \world -> do
+            _ <- handedOver world
+            alsoHandedOver world (takenOverBy world "s3" Null)
+            sessionsAre world [("s2", Idle), ("s3", Idle)]
+            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+
+            editLogIn world itsNotes (appendSpan "ci-fixer")
+
+            standing world >>= (`shouldBe` ("held", "someone is at work"))
+
+    it "is held by an unreadable run below the older of two runs that hold it" $ \world -> do
+        _ <- handedOver world
+        parent <- otherRun world
+        _ <- untaskedChild world (runIdText parent)
+        handsOver world
+        editLogIn world "/child" appendUnread
+        later world 10
+        alsoHandedOver world (takenOverBy world "s3" Null)
+        sessionsAre world [("s2", Idle), ("s3", Idle)]
+
+        standing world >>= (`shouldBe` ("held", "a run cannot be read"))
 
     it "is held by an unreadable run below the one that holds it" $ \world -> do
         _ <- handedOver world

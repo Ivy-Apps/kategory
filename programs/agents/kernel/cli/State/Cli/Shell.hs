@@ -4731,13 +4731,16 @@ readPulls members known prs = do
     pullRead ::
         (Sessions :> es) =>
         ((Lineage, HeldPr), Maybe (Artifact.Sha, Gated)) -> Eff es PullRead
-    pullRead (held@(owner, pr), gated) =
+    pullRead ((owner, pr), gated) =
         PullRead owner pr.url <$> case gated of
             Nothing -> pure NotFound
             Just (headSha, Settled state) -> pure (Found headSha state)
             Just (headSha, NeedsOwner approvable) ->
                 Found headSha . settle approvable
-                    <$> maybe (ownerAtWork <$> leadsNow pr.url) (pure . OnHold) (Reads.holdInLogs held)
+                    <$> maybe
+                        (ownerAtWork <$> leadsNow pr.url)
+                        (pure . OnHold)
+                        (Reads.holdInLogs members pr.url)
 
     -- Nothing for a run no session took over.
     leadsNow :: (Sessions :> es) => Artifact.Url -> Eff es [Maybe SessionState]

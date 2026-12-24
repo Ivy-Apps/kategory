@@ -65,7 +65,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         (printed quiet).text `shouldBe` "snapshot\te3b0c44298fc1c14\n"
 
     it
-        "names each state, and in its detail the checks, the hold, the time or that there are words"
+        "names each state, and in its detail the checks, the hold, the time or the commit approved and that there are words"
         $ [ (stateName state, stateDetail state)
           | state <- shownStates <> [Closed, OtherBase, Draft, ChecksRunning]
           ]
@@ -81,8 +81,8 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                        , ("held", Just "someone is at work")
                        , ("held", Just "a run cannot be read")
                        , ("held", Just "a session cannot be read")
-                       , ("approved", Nothing)
-                       , ("approved", Just "with words")
+                       , ("approved", Just "bbbbbbb")
+                       , ("approved", Just "bbbbbbb, with words")
                        , ("closed", Nothing)
                        , ("other_base", Nothing)
                        , ("draft", Nothing)

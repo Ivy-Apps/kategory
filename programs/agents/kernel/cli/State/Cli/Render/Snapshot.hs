@@ -30,6 +30,7 @@ import State.Cli.Render.Waiting (
  )
 import State.Cli.Render.Waiting qualified as Waiting (rows)
 import State.Protocol.Pull (
+    Approval (..),
     Approver (..),
     Hold (..),
     PullState (..),
@@ -106,7 +107,7 @@ help =
         , approvedKind
         ]
         pullColumns
-        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and that an approval came with words. Only an approved one can be merged."
+        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and which commit was approved and that words came with it. Only an approved one can be merged."
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
     , "not_found: how many PRs handed over GitHub does not show this account."
@@ -165,8 +166,9 @@ stateDetail = \case
     ChangesRequested wrote -> Just (timeText wrote)
     Commented wrote -> Just (timeText wrote)
     Held hold -> Just (holdText hold)
-    Approved _ (_ : _) -> Just "with words"
-    Approved _ [] -> Nothing
+    -- A new approval may let a changed head merge, so it must change the digest.
+    Approved approval words' ->
+        Just (shortSha approval.commit <> if null words' then "" else ", with words")
     Merged _ -> Nothing
     Closed -> Nothing
     OtherBase -> Nothing
