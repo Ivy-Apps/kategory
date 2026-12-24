@@ -2,7 +2,8 @@
 # claude-relay end to end, with the real kernel and tmux: a run handed over in
 # a bridge worktree, a predecessor that exits 0 on SIGINT as Claude Code does,
 # and a fake Claude Code as the successor. Called with the relay to test;
-# `state` ($STATE overrides it), `state-hook`, git, tmux and jq on PATH.
+# `state` ($STATE overrides it), `state-hook`, bind-payload, git, tmux and jq on
+# PATH.
 set -euo pipefail
 relay=$1
 STATE=${STATE:-state}
@@ -30,21 +31,11 @@ cd "$work"
 printed=$("$STATE" init --notes "$root/engineer-some-org-some-app-relay-title")
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$printed" | head -1)
 [ -n "$run" ] || fail "state init named no run"
-# bind_payload <session> <launch dir> <run dir> <printed>: the hook payload of
-# <session>'s `state init` in <run dir>, which printed <printed>, run by a
-# session launched in <launch dir>: it binds the session to the run.
-bind_payload() {
-  jq -n --arg session "$1" --arg launched "$2" --arg work "$3" --arg printed "$4" --arg transcript "$root/$1.jsonl" \
-    '{session: $session, cwd: $launched, agent: null, lead_role: null, harness: "claude-code", transcript_path: $transcript,
-      launch_dir: $launched, event: "afterTool", tool: "shell", call: null,
-      input: {command: "cd \($work) && state init", description: "start the run"},
-      output: {stdout: "\($printed)\n", stderr: "", interrupted: false}, context: null}'
-}
-bind_payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
+bind-payload s1 "$main" "$work" "$printed" | (cd "$main" && state-hook bind) >/dev/null
 # The successor, the fake Claude Code, binds with this.
 started=$root/successor
 mkdir -p "$started"
-bind_payload s2 "$main" "$work" "$printed" >"$started/bind.json"
+bind-payload s2 "$main" "$work" "$printed" >"$started/bind.json"
 "$STATE" record instructed goal "build it" >/dev/null
 "$STATE" handover --reason user --summary "where it stands" --next "go on" >/dev/null
 
@@ -150,13 +141,13 @@ cd "$run_dir"
 initialized=$("$STATE" init --notes "$run_dir" --flow 10x)
 run=$(sed -n 's/^run \([^ ]*\).*/\1/p' <<<"$initialized" | head -1)
 [ -n "$run" ] || fail "state init named no run"
-bind_payload p0 "$bridge" "$run_dir" "$initialized" | (cd "$bridge" && state-hook bind) >/dev/null
+bind-payload p0 "$bridge" "$run_dir" "$initialized" | (cd "$bridge" && state-hook bind) >/dev/null
 # Each successor starts in the relay's own worktree of the repository, and
 # the fake Claude Code records and binds beside it.
 relay_dir=$phone/.claude/worktrees/relay-$run
 started=$phone/.claude/worktrees/successor
 mkdir -p "$started"
-bind_payload p1 "$relay_dir" "$run_dir" "$initialized" >"$started/bind.json"
+bind-payload p1 "$relay_dir" "$run_dir" "$initialized" >"$started/bind.json"
 "$STATE" record instructed goal "build it" >/dev/null
 export AGENT_RELAY=$relay
 # relayed <session> <pid> <cwd>: <session>, which runs as <pid> in <cwd>,
@@ -185,7 +176,7 @@ ended_on_time "claude-relay-$run-1"
 # When: gen0's bridge worktree is gone, and gen1, its pid the tmux pane's,
 # relays from its own dir.
 [ ! -e "$bridge" ] || fail "gen0's worktree still stands"
-bind_payload p2 "$relay_dir" "$run_dir" "$initialized" >"$started/bind.json"
+bind-payload p2 "$relay_dir" "$run_dir" "$initialized" >"$started/bind.json"
 rm "$started/cwd"
 gen1=$(tmux -L "claude-relay-$run-1" display-message -p -t "claude-relay-$run-1" '#{pane_pid}')
 relayed p1 "$gen1" "$relay_dir"
