@@ -90,6 +90,7 @@
               root = self;
             })
             state
+            skills
             ;
           # A homeModule's generated systemd user unit (lib/unit-check.nix).
           unitCheck =
@@ -170,6 +171,29 @@
             missing=$(comm -23 <(echo "$ladder") <(echo "$ours"))
             [ -z "$missing" ] || { echo "ERROR: VISION.md's paths: lack the logic ladder's: $missing" >&2; exit 1; }
             [ "$(wc -c < "$vision")" -lt 40000 ] || { echo "ERROR: VISION.md is over the 40,000-character rule cap" >&2; exit 1; }
+            touch "$out"
+          '';
+
+          # That chief's vision loads for work on chief, and never for chief at
+          # work: its rule is a symlink to it, each of its `paths:` matches a
+          # file, and the installed skill neither holds nor names it.
+          chief-vision = pkgs.runCommand "chief-vision" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+            cd ${self}
+            rule=.claude/rules/chief-vision.md vision=../../programs/agents/skills/custom/chief/VISION.md
+            [ "$(readlink "$rule")" = "$vision" ] || { echo "ERROR: $rule is not a symlink to $vision" >&2; exit 1; }
+            paths=$(yq --front-matter=extract '.paths[]' "$rule")
+            [ -n "$paths" ] || { echo "ERROR: $rule has no paths:" >&2; exit 1; }
+            # Not `compgen -G`: it ignores globstar.
+            shopt -s globstar nullglob
+            while read -r path; do
+              files=($path)
+              # -e, not a count: nullglob keeps a dead path without a wildcard.
+              [ -e "''${files[0]:-}" ] || { echo "ERROR: $rule: no file matches $path" >&2; exit 1; }
+            done <<< "$paths"
+            skill=${skills.all.chief}
+            [ -f "$skill/SKILL.md" ] || { echo "ERROR: no installed chief skill at $skill" >&2; exit 1; }
+            [ ! -e "$skill/VISION.md" ] || { echo "ERROR: the installed chief skill holds VISION.md" >&2; exit 1; }
+            ! grep -rn 'VISION\.md\|chief-vision' "$skill" || { echo "ERROR: the installed chief skill names its vision" >&2; exit 1; }
             touch "$out"
           '';
 

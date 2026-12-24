@@ -23,6 +23,7 @@ Read before any agent design.
 A fresh agent should predict the author's answer to a harness question from this page alone.
 Paths are under `programs/agents/`, a `State/...` path under a feature dir of `kernel/` (`kernel/run/` for `State/Run/Fold.hs`), ADRs under `docs/adr/`.
 How it all works today: [`docs/harness/`](../../docs/harness/README.md).
+How the chief role should work: [chief's vision](skills/custom/chief/VISION.md).
 
 This page walks the ladder the `/architect` skill uses, top-down (`skills/custom/architect/references/levels.md`): Idea, Principles, Design, Architecture, then Direction.
 Design holds the Information flow level and the laws it obeys; it keeps its name for the links to it.
