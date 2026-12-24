@@ -15,7 +15,15 @@ import State.Cli.Render.Snapshot qualified as Snapshot
 import State.FlowName (FlowName (EngineerFlow))
 import State.Protocol.LineageGen (openQuestion)
 import State.Protocol.Pull
-import State.Protocol.PullGen (api, approvedSha, approver, at, headSha, says, web)
+import State.Protocol.PullGen (
+    api,
+    approvedSha,
+    approver,
+    at,
+    headSha,
+    says,
+    web,
+ )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Protocol.Waiting (
     Ending (..),
