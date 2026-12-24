@@ -429,7 +429,7 @@ editRows :: RunId -> ([EventRow] -> [EventRow]) -> Runs -> Runs
 editRows run edit (Runs _ kept blobs requests) =
     Runs
         Writable
-        [ (found, if found == run then k {rows = edit k.rows} else k)
+        [ (found, if found == run then Kept k.index (edit k.rows) k.placed k.lastPosition else k)
         | (found, k) <- kept
         ]
         blobs

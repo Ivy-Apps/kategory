@@ -151,6 +151,7 @@ import State.Run.Ask (
     parseQId,
     qidText,
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Codec (
     causeText,
     eventType,
@@ -169,7 +170,6 @@ import State.Run.Codec (
     watchdogWaitData,
     watchdogWaitOf,
  )
-import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event (
     About (..),
     AgentGone (..),

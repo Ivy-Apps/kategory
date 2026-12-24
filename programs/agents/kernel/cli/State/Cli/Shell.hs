@@ -201,6 +201,7 @@ import State.Cli.Command (
     unknownEvent,
     untargetedReview,
  )
+import State.Cli.Command qualified as Command (Command (Chief))
 import State.Cli.Listener (Port, portText)
 import State.Cli.Packet qualified as Packet
 import State.Cli.Poster.Command (
@@ -2899,18 +2900,18 @@ execute steps = \case
         Right . either (Unwatched . failureText "wake") id
             <$> outageAware (refusalAware (wake step))
     AwaitResumes -> awaitResumes steps
-    Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
-    Chief (LogLaunch launch) -> saying $ chiefLaunched launch
-    Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
-    Chief (WatchChief seen) -> Right <$> chiefWatch seen
-    Chief (OpenChief named) -> chiefOpen named
-    Chief (StartNew agent) -> saying $ chiefStartsNew agent
-    Chief (StartRound asked) -> saying $ chiefStartsRound asked
-    Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
-    Chief (StartAdmin asked) -> saying $ chiefStartsAdmin asked
-    Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
-    Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
-    Chief ArchiveDead -> chiefArchiveDead
+    Command.Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
+    Command.Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    Command.Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
+    Command.Chief (WatchChief seen) -> Right <$> chiefWatch seen
+    Command.Chief (OpenChief named) -> chiefOpen named
+    Command.Chief (StartNew agent) -> saying $ chiefStartsNew agent
+    Command.Chief (StartRound asked) -> saying $ chiefStartsRound asked
+    Command.Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
+    Command.Chief (StartAdmin asked) -> saying $ chiefStartsAdmin asked
+    Command.Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
+    Command.Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
+    Command.Chief ArchiveDead -> chiefArchiveDead
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))

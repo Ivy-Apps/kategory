@@ -113,6 +113,7 @@ import State.Run.Ask (
     Question (..),
     Weight (..),
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Codec (
     causeText,
     eventType,
@@ -121,7 +122,6 @@ import State.Run.Codec (
     topicText,
     waitingText,
  )
-import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event (
     About (..),
     AgentGone (..),
@@ -1450,6 +1450,19 @@ spec = describe "Data.Payload.Event" $ do
                     }
            in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
+    it
+        "reads a line of chief's inbox that names no item, a key of another shape or an unknown act as unknown"
+        $ let row (kind, payload) =
+                (eventRow refused) {Row.eventType = kind, Row.payload = payload}
+              misfits =
+                map
+                    row
+                    [ ("items_shown", "{\"items\":[]}")
+                    , ("items_shown", "{\"items\":[\"K52\"]}")
+                    , ("chief_acted", "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}")
+                    ]
+           in map (decodeRow shipped) misfits `shouldBe` map (Unknown . unknownOf) misfits
+
     it "reads a ruling and a READY logged before weights came as routine" $
         [ e.event
         | (kind, payload) <-
@@ -1663,15 +1676,6 @@ spec = describe "Data.Payload.Event" $ do
             )
             `shouldSatisfy` malformed
 
-    it "reads a line of chief's inbox that names no item, a key of another shape or an unknown act as unknown" $
-        map
-            (isUnknown . uncurry (rowOfType started))
-            [ ("items_shown", "{\"items\":[]}")
-            , ("items_shown", "{\"items\":[\"K52\"]}")
-            , ("chief_acted", "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}")
-            ]
-            `shouldBe` [True, True, True]
-
     it "reads a voided seq of 2^53 - 1, I-JSON's largest integer" $
         (.event) <$> decodeLine (voidingSeq "9007199254740991")
             `shouldBe` Right (Voided 9007199254740991 "r")
@@ -1879,13 +1883,13 @@ payloadValue raw =
 jsonText :: Value -> Text
 jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 
+inboxItem :: Text -> Chief.ItemKey
+inboxItem = Chief.ItemKey . Digest
+
 {- | Every case of each nullary enum a payload holds, as the log spells it.
 A flow's name is not one: like a role's (@review-lead@), it is the name
 @state init --flow@ takes, so it is kebab-case ('kebabCase').
 -}
-inboxItem :: Text -> Chief.ItemKey
-inboxItem = Chief.ItemKey . Digest
-
 enumSpellings :: [Text]
 enumSpellings =
     concat

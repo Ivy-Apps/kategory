@@ -409,7 +409,7 @@ contract on = do
             let grandchild = runId "dddd0000"
                 movedBy moves = do
                     at <- Log.lastPosition
-                    moves
+                    _ <- moves
                     maybe (pure []) Log.rootsMovedSince at
                 line ofRun = locked ofRun (const ([followed ofRun 2], ()))
             found <-

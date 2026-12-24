@@ -522,7 +522,7 @@ genWakeDecision = Gen.choice [Woke <$> Gen.enumBounded, Slept <$> Gen.enumBounde
 genQuiet :: Gen Quiet
 genQuiet = Quiet <$> Gen.integral (Range.linear 0 (24 * 3600))
 
--- | Any self-resume step, of every case.
+-- | Any act of chief's, of every case.
 genAct :: Gen Chief.Act
 genAct =
     Gen.enumBounded >>= \case
@@ -540,6 +540,7 @@ genItemKeys = Gen.nonEmpty (Range.linear 1 3) genItemKey
 genItemKey :: Gen Chief.ItemKey
 genItemKey = Chief.ItemKey <$> genDigest
 
+-- | Any self-resume step, of every case.
 genSelfResume :: Gen SelfResume
 genSelfResume =
     Gen.choice

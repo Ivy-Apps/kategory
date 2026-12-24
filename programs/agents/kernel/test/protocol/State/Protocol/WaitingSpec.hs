@@ -3,6 +3,7 @@ module State.Protocol.WaitingSpec (spec) where
 
 import Data.Char (isAscii)
 import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
