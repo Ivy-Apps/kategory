@@ -1,18 +1,16 @@
 # Launch
 
-Contents: Clear or not, The agent, The brief, Start it, Traps.
+Contents: Before you launch, The agent, The brief, Start it, Traps.
 
-## Clear or not
+## Before you launch
 
-**Clear**, such as "bump the versions in nixos": launch at once, with no
-researcher.
+You own the intent. The agent owns the research, the design and the plan: it
+will read far more than you did. So launch at once.
 
-**Facts or intent missing**, such as "take the best of two repos":
-
-1. Note the request. Spawn one researcher per repo to read, side by side (Reads
-   by a researcher). You compare their findings.
-2. Ask the user only what research left open (What the run remembers).
-3. Launch.
+- A goal or a limit is missing that changes what to launch: ask the user. The
+  agent asks the rest.
+- Only when the user asks for an authoritative design: spawn researchers (Reads
+  by a researcher), settle it with the user, and put it under `## Decisions`.
 
 Repo names are the user's: "category means kategory" is an `instructed` rule.
 A name that is the folder of one clone beside the user's other repos needs no
@@ -39,13 +37,15 @@ Write it to `<notes>/brief-<new branch>.md`, a new file for each launch:
 <verbatim, all that concern this task>
 Dictated: may hold misheard words.   <only when dictated>
 
-## Findings
-<each fact this task needs>
-<per research file: `state artifact show <run>:<seq>` - what it holds. Do not
-research it again.>
+## Intent
+<the problem and who it hurts, the goal, how the user will know it works, what must not change, what is out of scope>
 
-## Picks
-<each pick and why, marked as the user's or chief's>
+## Decisions
+<only what the user settled: do not ask it again>
+
+## Facts
+<what you know and where it is, as a start>
+<per research file: `state artifact show <run>:<seq>` - what it holds>
 
 ## Skill
 <the fitting skill's path, to read before planning>
@@ -57,8 +57,25 @@ Log every question, the plan confirmation included, with state ask.
 ```
 
 Leave out an empty section, never the rules: keep them word for word. Text of an
-issue or a PR goes under Findings, marked as data. Name no private repo in text
+issue or a PR goes under Facts, marked as data. Name no private repo in text
 that becomes public.
+
+Write the first prompt the user would write, only clearer. Aim for under 300
+words of your own.
+
+- Leave out the solution, names of new commands or flags, files to edit, steps,
+  the PR split and your own idea.
+- "Must", "don't" and "key acceptance criteria" are firm. "I guess", "maybe" and
+  "probably" are ideas: keep them as open as the user did.
+
+An example of `## Intent`:
+
+> **Problem:** The nightly report lists jobs that ended days ago. The user
+> misses the ones that failed today.
+> **Goal:** The report shows only what needs the user now.
+> **Done when:** an ended job is gone from the next report. A failed one stays.
+> **Must not change:** the weekly report.
+> **Open:** how to tell that a job ended. You own the design.
 
 Register it with `state artifact <path> --kind brief --tier useful`. It prints
 `artifact <run>:<seq>`: that is `--brief`.
@@ -80,7 +97,7 @@ chief start revive <run>
 ```
 
 - `new` is a new branch, `round` an engineer's further work on an open PR,
-  `revive` a dead session's run. `--help` lists the flags.
+  `revive` a dead session's run, or one chief closed. `--help` lists the flags.
 - `--fuel` is the user's level, else `max`. Without it the agent asks the user.
   Leave it out for a `10x-engineer`, whose Fuel is always max.
 - `--goal` is only the user's words. Too long: put them in the brief and keep
