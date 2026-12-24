@@ -189,6 +189,7 @@ library protocol
     State.Protocol.Lineage
     State.Protocol.Pull
     State.Protocol.Pull.Query
+    State.Protocol.Pull.Reads
     State.Protocol.Ready
     State.Protocol.Record
     State.Protocol.Recorded
