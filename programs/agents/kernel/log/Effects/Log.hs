@@ -295,6 +295,10 @@ data Beside
       named ('linkedRoots'). So two links never both find no cycle.
       -}
       GapLinked RunId
+    | {- | Each run 'ofSession' lists: what is decided of all a session leads
+      sees each as it is.
+      -}
+      SessionRuns SessionId
     deriving stock (Eq, Show)
 
 {- | The runs a 'GapLinked' read adds to these, the logs of every run
@@ -532,6 +536,7 @@ onStore upcasts path op store = case op of
     active = statusName ActiveCase
     besideOf = \case
         PlacedAt worktree -> logsOf <=< Store.placedRows active (Text.pack worktree)
+        SessionRuns (SessionId session) -> logsOf <=< Store.sessionRows session
         GapLinked root -> \conn -> do
             holding <- logsOf =<< Store.holdingRows linkingType conn
             (holding <>)
