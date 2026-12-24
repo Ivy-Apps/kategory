@@ -1226,6 +1226,11 @@ spec = describe "State.Cli.Command" $ do
                 Right (OnRun (StopRun stop)) -> stop `shouldBe` Stop (Gave Blocked) "no access"
                 _ -> expectationFailure "not a stop"
 
+        it "refuses chief's close as a stop's reason, which no agent gives" $
+            case parse ["stop", "closed", "no", "session"] of
+                Left refused -> refused `shouldBe` "stop reason closed"
+                Right _ -> expectationFailure "a stop took closed"
+
         it "takes a void's seq and the rest as why" $
             case (parse ["void", "4", "spawned", "-in", "error"], parse ["void", "four", "why"]) of
                 (Right (OnRun (Void n why)), Left refused) -> (n, why, refused) `shouldBe` (4, "spawned -in error", "seq four")

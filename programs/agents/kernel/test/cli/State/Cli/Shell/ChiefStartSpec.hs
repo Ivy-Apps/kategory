@@ -897,6 +897,48 @@ spec = describe "state chief start over the doubles" $ do
                                    ]
                                )
 
+            it "reopens a run chief closed, its questions open again, and logs nothing else" $ \world -> do
+                _ <- briefed world
+                (run, pending) <- closedAtOther world
+                before' <- loggedEventsIn world "/theirs"
+
+                (ran, on) <- revived world run
+
+                after' <- loggedEventsIn world "/theirs"
+                again <- pendingAtOther world
+                (drop (length before') after', again, printed "prompt" ran)
+                    `shouldBe` (["reopened"], pending, Just ("/engineer resume " <> run))
+                on `shouldBe` (["/other"], Nothing, Just (LockReason "chief"))
+
+            it "leaves a closed run closed when its worktree is gone and no --repo names it" $ \world -> do
+                _ <- briefed world
+                (run, _) <- closedAtOther world
+                deleteWorktreeDir world "/other"
+                rows <- logRowsIn world "/theirs"
+
+                refusesRevive
+                    world
+                    [run]
+                    run
+                    "its worktree is gone: name a directory of its repository with --repo"
+
+                logRowsIn world "/theirs" `shouldReturn` rows
+
+            it "leaves a closed run closed when another live run works in its worktree" $ \world -> do
+                _ <- briefed world
+                (run, _) <- closedAtOther world
+                cdInto world "/other"
+                -- Past the bytes that made the closed run's id.
+                modifyIORef' world (\w -> w {entropy = drop 32 w.entropy})
+                holder <- startedIn world ["--notes", "/holder"]
+                cdInto world "/work"
+                rows <- logRowsIn world "/theirs"
+
+                (said, _) <- refusal world "" ["chief", "start", "revive", run]
+
+                said `shouldSatisfy` Text.isInfixOf holder
+                logRowsIn world "/theirs" `shouldReturn` rows
+
             it "refuses a finished run" $ \world -> do
                 _ <- briefed world
                 run <- drivenAtOther world [Override "gaps", Record ["gaps.done"]]
@@ -1130,6 +1172,24 @@ drivenAtOther world acts = do
     cdInto world "/other"
     _ <- driveOn world acts
     run <$ cdInto world "/work"
+
+-- | 'deadAtOther', its run closed by chief with a question open: its id, and what was pending.
+closedAtOther :: IORef World -> IO (Text, [Text])
+closedAtOther world = do
+    run <- deadAtOther world
+    cdInto world "/other"
+    _ <- askedToUser world
+    cdInto world "/work"
+    pending <- pendingAtOther world
+    pending `shouldSatisfy` any (Text.isInfixOf "which store?")
+    (run, pending) <$ closedByChiefIn world "/theirs"
+
+-- | What the run at @/other@ awaits an answer to, as @state pending@ lists it.
+pendingAtOther :: IORef World -> IO [Text]
+pendingAtOther world = do
+    cdInto world "/other"
+    pending <- succeeded =<< state world ["pending"]
+    pending <$ cdInto world "/work"
 
 -- | The worktree at this top is on this branch, which this repository has at the main checkout's HEAD.
 onBranchAt :: IORef World -> FilePath -> Text -> IO ()

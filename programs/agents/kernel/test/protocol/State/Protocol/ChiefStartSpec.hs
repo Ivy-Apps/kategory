@@ -7,7 +7,7 @@ import Data.Foldable (for_)
 import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (annotateShow, assert, failure, forAll, (===))
+import Hedgehog (annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -32,22 +32,40 @@ import State.Protocol.LineageGen (
  )
 import State.Protocol.Relay (parseTitle)
 import State.Run.Ask (
+    Above (TheUser),
+    Kind (Scope),
     Link (Direct),
     Parent (..),
     Principal (..),
+    QId (..),
+    Question (..),
+    Reply (Chose),
  )
 import State.Run.Epic (EpicMove (Opens))
 import State.Run.Event (
     AgentLaunch (..),
-    Event (EpicMoved, SelfResumed, WorktreeMoved),
+    Asker (Itself),
+    Asking (..),
+    Event (Asked, EpicMoved, Reopened, SelfResumed, Stopped, WorktreeMoved),
     RunId,
     SessionId (..),
     Sha (..),
+    StateName (..),
+    Stop (..),
+    StopCause (ClosedByChief),
     verbatimText,
  )
 import State.Run.Event qualified as Envelope (Envelope (..))
 import State.Run.Event qualified as Event (Start (..))
-import State.Run.EventGen (absolutePath, runId, start, titled, verbatim)
+import State.Run.EventGen (
+    absolutePath,
+    answeredHere,
+    oneLine,
+    runId,
+    start,
+    titled,
+    verbatim,
+ )
 import State.Run.Fold (RunState (..))
 import State.Run.Id (EventRef (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched), Successor (..))
@@ -367,6 +385,35 @@ spec = describe "State.Protocol.ChiefStart" $ do
             revives (inSession "b" start [successor 1, bind, successor 2])
                 `shouldBe` Right (Revival Engineer (SessionId "b") [tmuxOf 2] FromActive)
 
+        it "close_then_reopen_gives_back_the_same_pending_questions" . hedgehog $ do
+            answers <- forAll (Gen.list (Range.linear 0 6) Gen.bool)
+            why <- forAll (Gen.text (Range.linear 0 20) Gen.unicode)
+            -- The start and the bind come first, so question n is logged as seq n.
+            let qids = [QId r1 n | (n, _) <- zip [2 ..] answers]
+                asks =
+                    [ Asked
+                        (Asking (Question qid Scope (oneLine "which?")) (StateName "fuel") Itself)
+                        mempty
+                    | qid <- qids
+                    ]
+                answered = [answeredHere qid (Chose "A") TheUser | (qid, True) <- zip qids answers]
+                live = asks <> answered
+                closed = live <> [closedByChief why]
+                ledBy = inSession "a" start
+                pendingOf root = root.state.pending
+            cover 20 "some still pending" (or (not <$> answers))
+            length (pendingOf (ledBy live)) === length (filter not answers)
+            fmap (.from) (revives (ledBy live)) === Right FromActive
+            fmap (.from) (revives (ledBy closed)) === Right FromClosed
+            let reopened = ledBy (closed <> [Reopened "chief revived it"])
+            pendingOf reopened === pendingOf (ledBy live)
+            revives reopened === revives (ledBy live)
+
+        it "refuses a child chief closed, naming its root" $
+            revives
+                (rootOf (led r1 start {Event.principal = byParent} [(leadSession, closedByChief "gone")]))
+                `shouldBe` Left (IsChildOf (runId "p1"))
+
         it "refuses_every_run_that_is_over_or_a_child_and_else_names_its_latest_bind"
             . hedgehog
             $ do
@@ -410,6 +457,9 @@ spec = describe "State.Protocol.ChiefStart" $ do
 
 run :: RunId
 run = runId "0a1b2c3d"
+
+closedByChief :: Text -> Event
+closedByChief = Stopped . Stop ClosedByChief
 
 -- | The launch of a run's successor, as its relay logs it.
 successor :: Natural -> Event
