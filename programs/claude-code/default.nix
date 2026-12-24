@@ -233,7 +233,7 @@ let
   factoryAgentSources = renderAgents agents.roles factoryProfile.instructions;
 
   activation = import ./link/activation.nix {
-    inherit lib agentSources;
+    inherit pkgs lib agentSources;
     inherit (agents) foldTargets;
     settingsFile = pkgs.writeText "claude-base-settings.json" (builtins.toJSON settings.base);
     instructionsFile = codegen.mkLeadInstructions "agent" baseProfile.instructions;

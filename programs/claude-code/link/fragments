@@ -1,3 +1,4 @@
 ../load/secrets.sh
+replace.sh
 link.sh
 ../load/load.sh

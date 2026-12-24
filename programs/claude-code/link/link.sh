@@ -10,12 +10,8 @@ apply_skills
 # file is replaced wholesale, so anything written into it by hand or by the `#`
 # memory shortcut is discarded on the next launch. Machine-local rules belong
 # in a project's own CLAUDE.md, which still stacks on top of this one.
-#
-# `install -m 600`, not `cp`: store paths are mode 444 and Claude Code never
-# rewrites CLAUDE.md, so a plain `cp` would succeed once and then fail with
-# EACCES on every later launch - fatal under `set -o errexit`.
-install -m 600 "$instructions_file" "$HOME/.claude/CLAUDE.md"
-install -m 600 "$settings_file" "$HOME/.claude/settings.json"
+replace_file "$instructions_file" "$HOME/.claude/CLAUDE.md"
+replace_file "$settings_file" "$HOME/.claude/settings.json"
 
 # Atomically update ~/.claude.json with this flavor's MCP servers.
 # mcp_static_file is a Nix store path with the static JSON (env var references only).

@@ -34,6 +34,7 @@ launch() {
   {
     declare -p secret_files
     echo "source '$BATS_TEST_DIRNAME/permission-mode.sh'"
+    echo "source '$BATS_TEST_DIRNAME/../link/replace.sh'"
     echo "source '$BATS_TEST_DIRNAME/link.sh'"
     echo "source '$BATS_TEST_DIRNAME/../load/load.sh'"
   } >"$WORK/wrapper"

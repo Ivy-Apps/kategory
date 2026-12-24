@@ -21,9 +21,12 @@ setup() {
   script_on_path keyed-json-update "$BATS_TEST_DIRNAME/../../keyed-json/update.sh"
 }
 
+teardown() { stop_background; }
+
 link() {
   {
     echo 'apply_skills() { touch "$WORK/skills-applied"; }'
+    echo "source '$BATS_TEST_DIRNAME/replace.sh'"
     echo "source '$BATS_TEST_DIRNAME/link.sh'"
   } >"$WORK/flavor"
   bash -euo pipefail "$WORK/flavor"
@@ -44,6 +47,34 @@ link() {
 
   [ "$(cat "$HOME/.claude/CLAUDE.md")" = instructions ]
   [ "$(cat "$HOME/.claude/settings.json")" = '{"model":"opus"}' ]
+}
+
+@test "a reader never sees half of the settings" {
+  mkdir "$HOME/.claude"
+  echo old >"$HOME/.claude/settings.json"
+  settings_file="$WORK/settings-fifo"
+  mkfifo "$settings_file"
+  in_background link
+
+  write_half "$settings_file" '{"model":' "$HOME/.claude"
+  [ "$(cat "$HOME/.claude/settings.json")" = old ]
+
+  finish_write '"sonnet"}'
+  [ "$(cat "$HOME/.claude/settings.json")" = '{"model":"sonnet"}' ]
+}
+
+@test "a reader never sees half of the instructions" {
+  mkdir "$HOME/.claude"
+  echo old >"$HOME/.claude/CLAUDE.md"
+  instructions_file="$WORK/instructions-fifo"
+  mkfifo "$instructions_file"
+  in_background link
+
+  write_half "$instructions_file" 'first half, ' "$HOME/.claude"
+  [ "$(cat "$HOME/.claude/CLAUDE.md")" = old ]
+
+  finish_write 'second half'
+  [ "$(cat "$HOME/.claude/CLAUDE.md")" = 'first half, second half' ]
 }
 
 @test "the instructions and settings are private to the user" {
