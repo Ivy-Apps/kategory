@@ -61,6 +61,10 @@ exit "$code"'
   plan .
 }
 
+teardown() {
+  stop_background
+}
+
 # plan <jq filter>: what the kernel answers: a launch, changed by the filter.
 plan() {
   jq -n --arg session "$new_id" --arg worktree "$WORK/worktree" --arg prompt "$prompt" '{
@@ -239,7 +243,29 @@ END
   [[ "$stderr" == *"its tmux session chief-11111111 still runs"*"tmux -L chief-11111111 attach"* ]] || fail "$stderr"
 }
 
-@test "a start waits for the lock, and is refused when another start keeps it" {
+# A process waits for the lock, as the kernel lists it. In a pid namespace it
+# lists none whose holder has exited, so the test's holder is a live flock.
+lock_awaited() {
+  grep -q -- "-> FLOCK .*:$(stat -c %i "$XDG_STATE_HOME/chief/start.lock") " /proc/locks
+}
+
+@test "a start waits for the one before it, then starts" {
+  mkdir -p "$XDG_STATE_HOME/chief"
+  in_background flock "$XDG_STATE_HOME/chief/start.lock" \
+    bash -c ': >"$WORK/held"; wait_for "$WORK/released"'
+  wait_for "$WORK/held"
+
+  lock_seconds=30 in_background chief start new
+  local starting=$!
+  wait_until lock_awaited
+  [ ! -s "$CALLS" ] || fail_showing "$CALLS" "it did not wait"
+  : >"$WORK/released"
+
+  wait "$starting" || fail_showing "$CALLS" "exit $?"
+  grep -q '^tmux .* new-session ' "$CALLS" || fail_showing "$CALLS" "no session started"
+}
+
+@test "a start is refused when another start keeps the lock" {
   mkdir -p "$XDG_STATE_HOME/chief"
   exec 8>"$XDG_STATE_HOME/chief/start.lock"
   flock 8
@@ -286,6 +312,17 @@ $HOME/its config
 <$prompt>
 END
   ) || fail "the command starts another session: $output"
+  [[ "$stderr" != *"newest command"* ]] || fail "a launch warned as a revive: $stderr"
+}
+
+@test "on macOS a revive warns to paste only the newest command" {
+  plan "$revive"
+
+  OS_NAME=Darwin run --separate-stderr chief start revive abc123
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$(wc -l <<<"$output")" -eq 1 ] || fail "not one line: $output"
+  [[ "$stderr" == *"paste only the newest command"* ]] || fail "no warning: $stderr"
 }
 
 @test "chief start --help prints the kernel's list of flags, and starts nothing" {

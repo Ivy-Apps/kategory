@@ -45,6 +45,19 @@ trust_worktree() {
   return 1
 }
 
+# trust_or_refuse <dir> <what to do once the user trusted it>: trusts <dir>, or
+# ends the script with exit 2 and how the user trusts it.
+trust_or_refuse() {
+  local dir=$1 next=$2 main
+  main=$(main_checkout "$dir")
+  # shellcheck disable=SC2310 # a predicate
+  if ! trust_worktree "$dir" "$main"; then
+    echo "${0##*/}: $dir is not trusted, so a session there would wait on Claude Code's trust dialog" >&2
+    echo "fix: start Claude Code once in ${main:-$dir} and trust it, then $next" >&2
+    exit 2
+  fi
+}
+
 # linux-systemd, linux or darwin: where a session starts, as a run's log records it.
 platform_of() {
   local os
@@ -61,15 +74,19 @@ platform_of() {
 # a session, detached, in <dir>, which must exist: tmux -c on a missing dir
 # starts it in $HOME instead, silently. Under systemd its tmux server leaves
 # the caller's cgroup, which a Remote Control server's stop would otherwise
-# kill. It starts in CLAUDE_RELAY_PERMISSION_MODE, the mode its flavor's
-# wrapper saw the first session start in, and inherits the variable for the
-# relay after it.
+# kill. systemd names that scope: under a name of ours, a process the last
+# session of the same tmux name left behind would keep the unit loaded and the
+# next start refused. It starts in CLAUDE_RELAY_PERMISSION_MODE, the mode its
+# flavor's wrapper saw the first session start in, and inherits the variable
+# for the relay after it.
 start_session() {
   local dir=$1 tmux_name=$2 platform=$3
   shift 3
   local -a scope=() cleared=() command=()
   if [ "$platform" = linux-systemd ]; then
-    scope=(systemd-run --user --scope --collect --quiet --unit="$tmux_name" --)
+    # Its own expansion would put a variable's value in a prompt that names it.
+    scope=(systemd-run --user --scope --collect --quiet --expand-environment=no
+      --description="$tmux_name" --)
   fi
   session_env
   session_command "$@"
@@ -78,6 +95,11 @@ start_session() {
   env "${cleared[@]}" CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 \
     "${scope[@]}" tmux -L "$tmux_name" new-session -d -s "$tmux_name" -c "$dir" -x 200 -y 50 \
     "${command[@]}"
+}
+
+# tmux_runs <tmux name>: whether the session start_session gave that name is open.
+tmux_runs() {
+  tmux -L "$1" has-session -t "$1" 2>/dev/null
 }
 
 # session_command <session name> <prompt> [claude flag...]: sets the caller's

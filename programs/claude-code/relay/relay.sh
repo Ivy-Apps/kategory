@@ -39,7 +39,7 @@ relay() {
     echo "usage: claude-relay <run> <restart> <prompt>" >&2
     exit 2
   fi
-  local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked main name tmux_name platform log
+  local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked name tmux_name platform log
   : "${CLAUDE_PID:?claude-relay: run it from the Claude Code session that hands over, which sets CLAUDE_PID}"
   run_dir=$(pwd -P)
   tmux_name="claude-relay-$run-$restart"
@@ -52,19 +52,14 @@ relay() {
   : "${name:?claude-relay: state relay successor named no session}"
   successor_dir=$(sed -n 's/^successor dir: //p' <<<"$asked")
   : "${successor_dir:?claude-relay: state relay successor named no successor dir}"
-  main=$(main_checkout "$successor_dir")
 
-  # shellcheck disable=SC2310 # a predicate
-  if ! trust_worktree "$successor_dir" "$main"; then
-    echo "claude-relay: $successor_dir is not trusted, so a successor would wait on Claude Code's trust dialog" >&2
-    echo "fix: start Claude Code once in ${main:-$successor_dir} and trust it, then end this session and resume in a fresh one with: $prompt" >&2
-    exit 2
-  fi
+  trust_or_refuse "$successor_dir" "end this session and resume in a fresh one with: $prompt"
 
   # Only ever the dir the kernel names.
   start_session "$successor_dir" "$tmux_name" "$platform" "$name" "$prompt"
   sleep "$settle_seconds"
-  if ! tmux -L "$tmux_name" has-session -t "$tmux_name" 2>/dev/null; then
+  # shellcheck disable=SC2310 # a predicate
+  if ! tmux_runs "$tmux_name"; then
     echo "claude-relay: the successor session $tmux_name exited at once" >&2
     echo "fix: end this session and resume in a fresh one with: $prompt" >&2
     exit 1

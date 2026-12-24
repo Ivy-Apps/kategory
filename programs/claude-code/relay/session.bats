@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016,SC2312 # a stub's body expands when the stub runs, and a masked failure fails the assertion around it
 # session.sh, spliced after trust.sh into a script named `launcher`, with tmux
-# and systemd-run as stubs that record their calls. relay.bats covers what
-# claude-relay uses of it, e2e.sh with the real tmux.
+# as a stub that records its calls and a fake systemd-run. relay.bats covers
+# what claude-relay uses of it, e2e.sh with the real tmux.
 
 load ../../shell-check/test_helper
 
@@ -49,13 +49,62 @@ repo_with_worktree() {
     fail_showing "$CALLS" "the session did not start with its id"
 }
 
+# systemd-run as systemd 260 runs a scope: it refuses a unit name still
+# loaded, names the unit itself when given none, and expands $TOKEN and $$ in
+# the command unless told not to. Every scope here keeps a process, so its
+# unit stays loaded.
+fake_systemd_run() {
+  export UNITS="$WORK/units"
+  mkdir "$UNITS"
+  stub systemd-run 'echo "systemd-run $*" >>"$CALLS"
+unit=run-$$ expand=yes
+while [ "$1" != -- ]; do
+  case "$1" in
+    --unit=*) unit=${1#--unit=} ;;
+    --expand-environment=no) expand=no ;;
+  esac
+  shift
+done
+shift
+mkdir "$UNITS/$unit" 2>/dev/null || {
+  echo "Unit $unit.scope was already loaded" >&2
+  exit 1
+}
+command=("$@")
+if [ "$expand" = yes ]; then
+  command=("${command[@]//"\${TOKEN}"/"${TOKEN-}"}")
+  command=("${command[@]//"\$\$"/"\$"}")
+fi
+exec "${command[@]}"'
+}
+
 @test "start_session under systemd starts its tmux server in a scope of its own" {
-  stub systemd-run 'echo "systemd-run $*" >>"$CALLS"'
+  fake_systemd_run
 
   launcher start_session "$WORK" chief-t1 linux-systemd "chief t1" "/engineer build t1"
 
-  grep -qF "systemd-run --user --scope --collect --quiet --unit=chief-t1 -- tmux -L chief-t1 new-session " "$CALLS" ||
+  grep -qE "^systemd-run --user --scope .* -- tmux -L chief-t1 new-session " "$CALLS" ||
     fail_showing "$CALLS" "tmux did not start in the scope"
+}
+
+@test "start_session under systemd passes a prompt that names variables as it is" {
+  fake_systemd_run
+  local prompt='/engineer mask ${TOKEN}, it costs $$5'
+
+  TOKEN=dummy-value launcher start_session "$WORK" chief-t1 linux-systemd "chief t1" "$prompt"
+
+  grep -qxF "tmux -L chief-t1 new-session -d -s chief-t1 -c $WORK -x 200 -y 50 claude --flavor-flag --remote-control chief t1 $prompt" "$CALLS" ||
+    fail_showing "$CALLS" "the prompt changed on the way"
+}
+
+@test "start_session under systemd starts again under a tmux name whose last scope still holds a process" {
+  fake_systemd_run
+  launcher start_session "$WORK" chief-run1 linux-systemd "chief run1" "/engineer resume run1"
+
+  run launcher start_session "$WORK" chief-run1 linux-systemd "chief run1" "/engineer resume run1"
+
+  [ "$status" -eq 0 ] || fail "exit $status: $output"
+  [ "$(grep -c '^tmux -L chief-run1 new-session ' "$CALLS")" -eq 2 ] || fail_showing "$CALLS" "no second session"
 }
 
 @test "trust_worktree trusts a worktree whose main checkout is trusted" {
