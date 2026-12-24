@@ -284,7 +284,9 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             seen <- digestNow world
 
             (watched, took) <-
-                timed world (ranProgram world (brokenStore (Shell.main ["chief", "watch", seen])))
+                timed
+                    world
+                    (ranProgram world (brokenStore (Shell.main ["chief", "watch", seen])))
 
             (watched.code, drop 1 (dropWhile (/= "snapshot\t" <> seen) watched.err), took)
                 `shouldBe` (1, ["watch: error"], 0)
