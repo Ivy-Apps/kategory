@@ -8,19 +8,18 @@
    Its question: which of these are fixed, outdated, duplicate or against the
    repo's vision, checked against `origin/main`? Ask for one short row back per
    issue: number, priority, verdict, proof. The full report goes in its notes
-   file.
-3. Register each report as an artifact.
-4. Settle each issue:
+   file, which you register at its hand-back.
+3. Settle each issue. An `ask` row wins over a `close` row:
 
 | Issue | Do |
 |---|---|
-| fixed on main | close, `--reason completed` |
-| outdated, or against the vision | close, `--reason not_planned` |
-| repeats another | close, `--duplicate-of <n>` |
-| P0 or P1 | close only when fixed on main, else ask |
 | about security or data loss | ask |
 | an open PR or an active run names it | ask |
 | you are unsure | ask |
+| P0 or P1 | close only when fixed on main, else ask |
+| fixed on main | close, `--reason completed` |
+| outdated, or against the vision | close, `--reason not_planned` |
+| repeats another | close, `--duplicate-of <n>` |
 | worth doing | propose it. Launching an agent on it needs the user's yes |
 
 ```bash

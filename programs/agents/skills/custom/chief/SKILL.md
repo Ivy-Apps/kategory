@@ -19,6 +19,8 @@ The slug is a short name for the run, each character but `[A-Za-z0-9._-]` a
 fix holds the query that lists the live ones, newest first. Ask the user which
 when there are several.
 
+After `/clear` your session leads no run: resume it the same way.
+
 The user runs many root agents, each in a session of its own. You are the one
 session where the user sees and steers them all:
 
@@ -119,7 +121,7 @@ You have news for the agent that owns a question or a PR. Run
 | live, exit 0 | send one message to its `address` |
 | dead | `chief start revive <run>`, `alive` on the session it prints, then the same message. An answer needs no message: the run holds it |
 | live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
-| its run finished | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news (`launch.md`) |
+| its run finished | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
 
 - Exit 1 once is not dead: a session just launched or handing over looks the
   same. Run `state report waiting` again, then `alive` on the session it names
@@ -164,7 +166,7 @@ no helper at the spawn cap or near a handover: one at work blocks it.
   This is the one exception to the lead rule "never `context` before the
   guard's warning": the user set this limit, and `--reason user` starts no
   successor.
-- From there spawn nothing. Let the helpers at work hand back first.
+- Let the helpers at work hand back first.
 - Just before it, write one note of what you told whom, as
   `<kind> <url> <head>` per line. A message repeated after a crash is harmless.
 - When it is refused for a missing goal, run its fix line with the user's words
@@ -178,9 +180,6 @@ no helper at the spawn cap or near a handover: one at work blocks it.
   with `/chief resume <run>`. Do nothing more.
 - Relays stop at 50 handovers. Tell the user before: `/chief resume <run>`
   goes on.
-
-**After `/clear`** your session leads no run. Run `state init --resume <run>`
-first. The refusal of `state chief check` holds the query that finds `<run>`.
 
 ## The hub stays open
 

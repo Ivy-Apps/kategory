@@ -26,7 +26,6 @@ and session.
   row. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
   agent works on it. Send the news once per head.
-- For a finished owner the round's brief holds the news and the PR link.
 
 ## Merge
 
@@ -40,7 +39,8 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
 
 1. Never merge a PR you just started a round on. Wait until that run is over.
 2. The detail says `with words`: read the approver's words before you merge,
-   with `gh pr view <url> --json reviews,comments`. They may ask for a change first. Then it is news for the owner.
+   with `gh pr view <url> --json reviews,comments`. They may ask for a change
+   first. Then it is news for the owner.
 3. Run `chief merge <url>`. Exit 0 merged it. Exit 1 is an outage: run it again.
 4. Exit 2 with a `.patch` file: the head changed since the approval. Read the
    patch, or spawn a researcher when it is large. Judge it against the user's

@@ -11,8 +11,7 @@ researcher.
 
 1. Note the request. Spawn one researcher per repo to read, side by side (Reads
    by a researcher). You compare their findings.
-2. Ask the user only what research left open, one question at a time. Log each
-   reply as `instructed`.
+2. Ask the user only what research left open (What the run remembers).
 3. Launch.
 
 Repo names are the user's: "category means kategory" is an `instructed` rule.
@@ -99,10 +98,10 @@ comes next and what you told them before.
   failed. If it says a tmux session still runs, start no second one: the user
   looks at it, often a dialog.
 - "is not trusted": ask the user to trust the repo once, in the folder the
-  `fix:` line names. Then rerun the same command. It reuses the branch and
-  worktree the refused start made.
+  `fix:` line names. Then rerun the same command.
+- `new` run again with the same flags after a refused or failed start works. It
+  reuses the branch and worktree that start made.
 - A round is refused while an unfinished run holds the PR. Reach that owner.
-- `new` run again after a failed start works with the same flags.
 - A title may not end in `;`.
 - `revive` needs `--repo` only when the run's worktree is gone.
 - `chief start` logs the launch itself. Never run `state chief launched`.
