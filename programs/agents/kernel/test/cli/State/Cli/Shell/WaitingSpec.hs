@@ -156,13 +156,6 @@ askedInOther world name = ofRepo world name >> inOtherRun world (askedToUser wor
 ofRepo :: IORef World -> Text -> IO ()
 ofRepo world name = withOrigin world ("https://github.com/o/" <> name)
 
-askedToUser :: IORef World -> IO Text
-askedToUser world = askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
-
--- | The code of the question with this id, in a repo whose name starts with this letter.
-codeFor :: Text -> Text -> Text
-codeFor letter qid = letter <> Text.takeWhileEnd (/= ':') qid
-
 -- | The run a question's id names.
 runPart :: Text -> Text
 runPart = Text.takeWhile (/= ':')

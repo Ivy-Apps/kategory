@@ -25,7 +25,6 @@ module State.Cli.Resume (
     plannedScope,
 ) where
 
-import Data.Aeson (Value (String))
 import Data.Foldable (toList)
 import Data.List (find, nubBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -73,7 +72,6 @@ import State.Cli.Packet (
     costTokens,
     digestLabel,
     itemSeq,
-    lastMaybe,
     overBudget,
     tokensText,
  )
@@ -81,20 +79,27 @@ import State.Cli.Packet qualified as Packet
 import State.Cli.Render (fuelBlock)
 import State.Cli.Route qualified as Route
 import State.Cli.View (
+    LaterWords (..),
     answerLine,
     epicRow,
     gapHeadline,
     labelled,
+    laterWords,
     pendingLines,
+    quoted,
+    replacedNote,
     section,
  )
+import State.List (lastMaybe)
 import State.Protocol.Hook (Called (..), Claim (..), latestClaim)
 import State.Run.Ask (
     Principal (..),
+    QId,
     Question (..),
     kindName,
     oneLineText,
     qidText,
+    replyWords,
     rulingLine,
  )
 import State.Run.Codec (
@@ -111,6 +116,7 @@ import State.Run.Codec (
  )
 import State.Run.Epic (Epic (..), ReadyEpic (..), stageName)
 import State.Run.Event (
+    About (..),
     Asking (..),
     Child (..),
     ChildTask (..),
@@ -350,14 +356,15 @@ missingOf state logged =
 
 {- | What a run asked for, as a child review holds the diff to it: its
 latest plan's path, its goal and its decisions. None for a run with no
-plan: an engineer run's review always follows its plan step.
+plan: an engineer run's review always follows its plan step. An answer that
+was replaced is left out: the diff is held to what stands.
 -}
-plannedScope :: (Foldable t) => RunState -> t Envelope -> [Text]
+plannedScope :: RunState -> NonEmpty Envelope -> [Text]
 plannedScope state logged = case latestPlan lines' of
     Just path ->
         ("plan: " <> Text.pack path)
             : foldMap (block "goal:" . verbatimText . snd) (goalOf state)
-                <> decisions state lines'
+                <> decisions (const []) state logged
     Nothing -> []
   where
     lines' = fst (unvoided (toList logged))
@@ -461,7 +468,8 @@ kernelFacts =
     , tasks
     , heldWakes
     , openQuestions
-    , \input -> decisions input.state (kept input)
+    , \input ->
+        decisions (replacedNote input.state.run input.logged) input.state input.logged
     , openWorkers
     , openGaps
     , stopgaps
@@ -680,9 +688,6 @@ costText = \case
     Sized tokens -> tokensText tokens
     Unsized -> "-"
 
-quoted :: Text -> Text
-quoted = jsonText . String
-
 {- | The run, its role (the flow it leads), where it stands and its Fuel,
 then its lead's Fuel rows at that level once the run recorded one.
 -}
@@ -725,17 +730,27 @@ goal input = case goalOf input.state of
 
 {- | The user's instructions in force, newest first, each in the user's own
 words, by the bare seq @--replaces@ takes. The goal the goal line shows is
-left out; an older goal still in force keeps its line and seq.
+left out; an older goal still in force keeps its line and seq. Words chief
+relayed on a question name it and its reply, as other parts of them may answer
+other runs.
 -}
 instructions :: Input -> [Text]
 instructions input =
     section
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
-            [ tshow n
-            , instructionKindText instruction.kind
-            , jsonText (String (verbatimText instruction.text))
-            ]
+            ( [ tshow n
+              , instructionKindText instruction.kind
+              , quoted (verbatimText instruction.text)
+              ]
+                <> [ "(the reply to "
+                        <> qidText about.question
+                        <> ": "
+                        <> quoted (replyWords about.reply)
+                        <> ")"
+                   | Just about <- [instruction.about]
+                   ]
+            )
         | (n, instruction) <- active
         ]
   where
@@ -878,7 +893,7 @@ owed input =
     principal = input.state.start.principal
     needLine n need =
         Text.unwords
-            ( ["- do", here input n, jsonText (String (nonBlankText need.text))]
+            ( ["- do", here input n, quoted (nonBlankText need.text)]
                 <> [ "blocks "
                         <> Text.intercalate "," (map (taskIdText . (.task)) (toList need.blocks))
                    | not (null need.blocks)
@@ -967,28 +982,39 @@ openQuestions input =
 
 {- | Every ruling of the run and every answer that came down, in full,
 oldest first, so the decisions the later ones build on lead: each at the
-latest line that decided it.
+latest line that decided it, with this note on its answer and the user's
+later words under it.
 -}
-decisions :: RunState -> [Envelope] -> [Text]
-decisions state kept' =
+decisions :: (QId -> [Text]) -> RunState -> NonEmpty Envelope -> [Text]
+decisions noteOn state logged =
     section
         ("decisions (" <> tshow (length decided) <> ", oldest first):")
-        decided
+        (concat decided)
   where
     decided =
         reverse
             ( mapMaybe
                 (`Map.lookup` lines')
-                (dedupe (reverse (concatMap decidedBy kept')))
+                (dedupe (reverse (concatMap decidedBy (fst (unvoided (toList logged))))))
             )
+    later = laterWords state logged
     lines' =
         Map.fromList
-            ( [(ruling.qid, rulingLine ruling) | ruling <- state.rulings]
-                <> [(answer.about.qid, answerLine answer) | answer <- state.answers]
+            ( [(qid, [words']) | (qid, words') <- later.alone]
+                <> [ (ruling.qid, rulingLine ruling : later.under ruling.qid)
+                   | ruling <- state.rulings
+                   ]
+                <> [ (qid, answerLine answer : noteOn qid <> later.under qid)
+                   | answer <- state.answers
+                   , let qid = answer.about.qid
+                   ]
             )
     decidedBy line =
         [qid | RuledOn qid _ <- [line.event]]
-            <> [qid | Answered qid _ _ <- [line.event]]
+            <> [qid | Answered qid _ _ _ <- [line.event]]
+            <> [ about.question
+               | Instructed Instruction {about = Just about} _ <- [line.event]
+               ]
     -- The same answer logged again is no news: the newest line names it.
     dedupe = foldr (\qid rest -> qid : filter (/= qid) rest) []
 

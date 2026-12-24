@@ -91,9 +91,10 @@ the order they were stored.
 data Runs = Runs Access [(RunId, Kept)] (Map Text BlobRow) [Stored.UsageRow]
 
 {- | Whether the store takes writes: read-only, every lock throws, as a full
-disk or a lock held past the wait fails the real store's.
+disk or a lock held past the wait fails the real store's. 'ReadOnlyFor' fails
+the locks of one run alone, as a wait that runs out during that run's turn.
 -}
-data Access = Writable | ReadOnly
+data Access = Writable | ReadOnly | ReadOnlyFor RunId
 
 {- | A run's @runs@ row as its start wrote it, its rows in seq order, and
 where its @run_states@ row places it, as the store's own last append
@@ -133,8 +134,8 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     AppendUsage new ->
         get >>= \case
             Runs ReadOnly _ _ _ -> throwIO (userError "the run store is read-only")
-            Runs Writable kept blobs requests ->
-                put (Runs Writable kept blobs (foldl' storedOnce requests (fmap usageRow new)))
+            Runs access kept blobs requests ->
+                put (Runs access kept blobs (foldl' storedOnce requests (fmap usageRow new)))
     -- The double opens no file: nothing to migrate.
     Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
@@ -203,7 +204,9 @@ lockedIn ::
 lockedIn upcasts run decide =
     get >>= \case
         Runs ReadOnly _ _ _ -> throwIO (userError "the run store is read-only")
-        store@(Runs Writable _ _ _) -> do
+        Runs (ReadOnlyFor failing) _ _ _
+            | failing == run -> throwIO (userError "the run store is read-only")
+        store -> do
             let (write, result) = decision upcasts (decide store) (rowsIn run store)
             for_ write $ \new ->
                 either
@@ -403,17 +406,21 @@ editRows run edit (Runs _ kept blobs requests) =
         requests
 
 {- | The store with this batch to the run, as the store's own append writes
-it under the lock, the store writable again; or why the store refuses it,
+it under the lock, its access as it was; or why the store refuses it,
 as its constraints do. A blob whose key is stored already is left as it is.
 -}
 written :: RunId -> Batch -> Runs -> Either String Runs
-written run Batch {write, blobs = new} (Runs _ kept blobs requests) = case (lookup run kept, write) of
+written run Batch {write, blobs = new} (Runs access kept blobs requests) = case (lookup run kept, write) of
     (Nothing, Start index rows) ->
-        ( \logged -> Runs Writable (kept <> [(run, Kept index logged Nothing)]) stored requests
+        ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing)]) stored requests
         )
             <$> appended [] rows
     (Just k, Append rows) ->
-        (\logged -> editRows run (const logged) (Runs Writable kept stored requests))
+        ( \logged ->
+            withAccess
+                access
+                (editRows run (const logged) (Runs access kept stored requests))
+        )
             <$> appended k.rows rows
     (Nothing, Append _) -> Left "events for a run never started"
     (Just _, Start _ _) -> Left "the run was started already"

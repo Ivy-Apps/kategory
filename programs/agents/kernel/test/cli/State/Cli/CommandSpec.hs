@@ -57,7 +57,7 @@ import State.Protocol.Record (
     recordables,
     usageOf,
  )
-import State.Protocol.Waiting (codeText)
+import State.Protocol.Waiting (codeText, typedText)
 import State.Review.Finding qualified as Review
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
@@ -615,11 +615,14 @@ spec = describe "State.Cli.Command" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Instructed
-                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small."))
+                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
                                     Nothing
                                 )
                            , Right
-                                (Instructed (Instruction RuleInstruction (verbatim "no new verb")) (Just 4))
+                                ( Instructed
+                                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                    (Just 4)
+                                )
                            ]
 
         it
@@ -1079,6 +1082,82 @@ spec = describe "State.Cli.Command" $ do
                         (chosen, other, qid, oneLineText why)
                             `shouldBe` (Chose "use Y", Other "add a CLI", "r1:1", "after the release")
                 _ -> expectationFailure "not an answer, an other reply and a park"
+
+        it
+            "takes answers by code or qid, with the user's words, as chief's relayed ones"
+            $ [ case parse argv of
+                    Right (RelayAnswers said answers) ->
+                        Just
+                            (verbatimText said, [(typedText to, reply) | (to, reply) <- toList answers])
+                    _ -> Nothing
+              | argv <-
+                    [ ["answer", "K52 A, N7 3", "--said", "K52 A, N7 3"]
+                    , ["answer", "k52", "A", "--said", "A"]
+                    , ["answer", "0e0e0e0e:4 A, but later", "--said", "A"]
+                    , ["answer", "K52", "--other", "both, N7 too", "--said", "both"]
+                    ]
+              ]
+                `shouldBe` [ Just ("K52 A, N7 3", [("K52", Chose "A"), ("N7", Chose "3")])
+                           , Just ("A", [("K52", Chose "A")])
+                           , Just ("A", [("0e0e0e0e:4", Chose "A, but later")])
+                           , Just ("both", [("K52", Other "both, N7 too")])
+                           ]
+
+        it "refuses a relayed answer it cannot take, showing the form" $
+            [ (failure.what, toList failure.fixes)
+            | argv <-
+                [ ["answer", "K52 A"]
+                , ["answer", "K52 A", "--said", " "]
+                , ["answer", "K52", "--said", "A"]
+                , ["answer", "A", "--said", "A"]
+                , ["answer", "K52 A", "--by", "user", "--said", "A"]
+                , ["answer", "K52", "--park", "later", "--said", "later"]
+                ]
+            , Right (_, Left failure) <- [parseCommand steps argv]
+            ]
+                `shouldBe` [ (what, ["state answer \"<qid> <answer>\" --said \"<the user's words>\""])
+                           | what <-
+                                [ "no --said"
+                                , "no --said"
+                                , "question K52"
+                                , "answer A"
+                                , "--by"
+                                , "--park"
+                                ]
+                           ]
+
+        it
+            "offers --other when a bare code after a comma may be part of the answer before it"
+            $ [ (failure.what, toList failure.fixes)
+              | argv <-
+                    [ ["answer", "K52 use S3, R2", "--said", "S3, R2"]
+                    , ["answer", "K52 A, N7 use S3, R2", "--said", "S3, R2"]
+                    ]
+              , Right (_, Left failure) <- [parseCommand steps argv]
+              ]
+                `shouldBe` [ ( "question R2"
+                             ,
+                                 [ "state answer \"<qid> <answer>\" --said \"<the user's words>\""
+                                 , "state answer "
+                                    <> before'
+                                    <> " --other \"<answer>\" --said \"<the user's words>\"  # when the name is part of the answer"
+                                 ]
+                             )
+                           | before' <- ["K52", "N7"]
+                           ]
+
+        it "still tells a plain answer with no words what is missing" $
+            map
+                (failureWhat . parse)
+                [["answer", "0e0e0e0e:1"], ["answer", "0e0e0e0e:1", "--park"], ["answer"]]
+                `shouldBe` [ Just "Missing: <answer>"
+                           , Just "Missing: <answer>"
+                           , Just "Missing: <qid> <answer>"
+                           ]
+
+        it "shows the relayed form in the answer's help" $
+            helpOf ["answer", "--help"]
+                `shouldSatisfy` Text.isInfixOf "state answer \"K52 A, N7 3\" --said" . Text.unwords . Text.words
 
         it "takes a stop's reason and the rest as why" $
             case parse ["stop", "blocked", "no", "access"] of

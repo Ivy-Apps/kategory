@@ -174,7 +174,7 @@ questionRows trace =
             , p <- state.pending
             ]
     ruled = Set.fromList [qid | (e, _) <- toList trace, RuledOn qid _ <- [e.event]]
-    answered = Set.fromList [qid | (e, _) <- toList trace, Answered qid _ _ <- [e.event]]
+    answered = Set.fromList [qid | (e, _) <- toList trace, Answered qid _ _ _ <- [e.event]]
     standing qid waits
         | Set.member qid ruled = Ruled
         | Set.member qid answered = Answered'
@@ -271,7 +271,7 @@ answerRows :: Map QId Natural -> NonEmpty (Envelope, RunState) -> [AnswerRow]
 answerRows asked trace =
     [ AnswerRow e.run question reply by
     | (e, _) <- toList trace
-    , Answered qid reply by <- [e.event]
+    , Answered qid reply by _ <- [e.event]
     , Just question <- [Map.lookup qid asked]
     ]
 

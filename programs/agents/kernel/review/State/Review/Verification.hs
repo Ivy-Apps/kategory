@@ -15,6 +15,7 @@ module State.Review.Verification (
     Evidence (..),
     evidenceLocation,
     Quote (..),
+    quoteText,
     Reason (..),
     Reach (..),
     VerifierGroup (..),

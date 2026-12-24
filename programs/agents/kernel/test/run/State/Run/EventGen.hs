@@ -9,6 +9,12 @@ module State.Run.EventGen (
     genTier,
     genFacts,
     genInstruction,
+    genDecider,
+    answeredHere,
+    provenBy,
+    ruleAbout,
+    asksWhich,
+    yesOn,
     genStopgapEvent,
     genStopgapAt,
     genStopgapKeyText,
@@ -182,17 +188,19 @@ import State.Review.Seed (
     noFacts,
  )
 import State.Review.Slot (Placed (..), Slot (..))
-import State.Review.Verification (VerifierGroup (..))
+import State.Review.Verification (Quote (..), VerifierGroup (..))
 import State.Role (drawnOutcomes)
 import State.Run.Ask (
     Above (..),
     Basis (..),
     Decision (..),
+    Kind,
     OneLine,
     Proposal (..),
     QId (..),
     Question (..),
     Reading (..),
+    Weight (Routine),
     parseOneLine,
  )
 import State.Run.Event
@@ -289,7 +297,7 @@ genEvent =
         , RetaggedSecurity <$> genQId
         , RuledOn <$> genQId <*> genProposal
         , Forwarded <$> genQId <*> genAbove
-        , Answered <$> genQId <*> genReply <*> genAbove
+        , Answered <$> genQId <*> genReply <*> genAbove <*> genDecider
         , QuestionParked <$> genQId <*> genOneLine
         , Spawning <$> genTaskRef
         , Spawned
@@ -546,10 +554,56 @@ genWatchdogWait = do
     Gen.just
         (pure (watchdogWait from (addUTCTime (fromInteger lasted / 1000) from) tries got))
 
--- | An instruction of any kind, its words not blank.
+-- | An instruction of any kind, its words not blank, or a rule about a question.
 genInstruction :: Gen Instruction
 genInstruction =
-    Instruction <$> Gen.enumBounded <*> genVerbatim
+    Gen.choice
+        [ Instruction <$> Gen.enumBounded <*> genVerbatim <*> pure Nothing
+        , Instruction RuleInstruction
+            <$> genVerbatim
+            <*> (Just <$> (About <$> genQId <*> genReply))
+        ]
+
+-- | An answer given in the run's own session.
+answeredHere :: QId -> Reply -> Above -> Event
+answeredHere qid reply by = Answered qid reply by InAgentSession
+
+-- | Chief on its own, on this quote of the user's, found there.
+provenBy :: Text -> ProofSource -> Decider
+provenBy quote foundIn = ByProof (Proof (runId "f1") foundIn (Quote (titled quote)) 17)
+
+-- | The user's words about a question, as this reply to it.
+ruleAbout :: QId -> Reply -> Text -> Instruction
+ruleAbout qid reply said =
+    Instruction RuleInstruction (verbatim said) (Just (About qid reply))
+
+-- | The question "Which?" of this kind, asked by this asker.
+asksWhich :: QId -> Kind -> Asker -> Event
+asksWhich qid kind from =
+    Asked
+        (Asking (Question qid kind (oneLine "Which?")) (StateName "implement") from)
+        mempty
+
+-- | A routine ruling "yes", resting on this basis.
+yesOn :: Maybe Basis -> Proposal
+yesOn basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
+
+-- | Who decided an answer: every case, a proof of either source.
+genDecider :: Gen Decider
+genDecider =
+    Gen.choice
+        [ pure InAgentSession
+        , UserSaid <$> genVerbatim
+        , ByProof
+            <$> (Proof <$> genRunId <*> genProofSource <*> Review.genQuote <*> genSeq)
+        ]
+
+genProofSource :: Gen ProofSource
+genProofSource =
+    Gen.choice
+        [ InstructedLine <$> genSeq
+        , RepoFile <$> genRepo <*> genSha <*> Review.genPath <*> Review.genLine
+        ]
 
 -- | A user's words, not blank.
 genVerbatim :: Gen Verbatim

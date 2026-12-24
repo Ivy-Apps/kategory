@@ -258,6 +258,7 @@ import State.Run.Event (
     BreakdownTasks (..),
     Child (..),
     ChildTask (..),
+    Decider,
     DraftPr,
     Envelope (..),
     EpicName,
@@ -581,8 +582,15 @@ ledger g state =
         Tasked ref -> not (Work.settledAt Task.kind fan ref.task)
         Untasked -> True
 
--- | A forwarded question, the answer that came down for it, and the state the question was asked at.
-data Answer = Answer {about :: Question, given :: Reply, step :: StateName}
+{- | A forwarded question, the answer that came down for it, the state the
+question was asked at, and who decided the answer.
+-}
+data Answer = Answer
+    { about :: Question
+    , given :: Reply
+    , step :: StateName
+    , decider :: Decider
+    }
     deriving stock (Eq, Show)
 
 -- | A question asked and not yet ruled on, answered or ended by a stop.
@@ -832,8 +840,9 @@ append :: OpenGraph -> RunState -> Envelope -> Either Refusal Append
 append g state envelope
     | Set.member (eventId envelope) state.seen = Right AlreadyLogged
     | envelope.run /= state.run = Left (OtherRun envelope.run)
-    -- Written down from above, then given again by the run's own agent, or retried: still from above.
-    | Answered qid answer by <- envelope.event
+    -- Written down from above, then given again by the run's own agent, or retried: still from above,
+    -- and still decided by whom the first line names.
+    | Answered qid answer by _ <- envelope.event
     , Just answer == heldAnswer state qid =
         AlreadyLogged <$ fromAbove state.start.principal qid by
     -- The PR proposed already, proposed again, or the link made already made again: a retry, logged once.
@@ -1083,8 +1092,8 @@ data Answering (eff :: Eff) where
     Retags :: QId -> Answering AskE
     RulesOn :: QId -> Proposal -> Answering AskE
     Forwards :: QId -> Above -> Answering AskE
-    -- | The answer that came down, and who gave it.
-    Answers :: QId -> Reply -> Above -> Answering AskE
+    -- | The answer that came down, who gave it, and who decided it.
+    Answers :: QId -> Reply -> Above -> Decider -> Answering AskE
     -- | The question waits for a later answer, and why.
     Parks :: QId -> OneLine -> Answering AskE
     -- | The outcome of the step that waits, in its scopes, logged at this seq: what it waited on settled.
@@ -1102,7 +1111,7 @@ handle handler g state = case handler of
         Retags qid -> retagged state qid
         RulesOn qid proposal -> ruledOn state qid proposal
         Forwards qid to -> forwarded state qid to
-        Answers qid reply by -> answered state qid reply by
+        Answers qid reply by decider -> answered state qid reply by decider
         Parks qid why -> parked state qid why
     AwaitHandler -> \(Settles n scope outcome) -> took g state n scope outcome
 
@@ -1186,7 +1195,8 @@ applyArm g state n = \case
     RetaggedSecurity qid -> going (handle AskHandler g state (Retags qid))
     RuledOn qid proposal -> going (handle AskHandler g state (RulesOn qid proposal))
     Forwarded qid to -> going (handle AskHandler g state (Forwards qid to))
-    Answered qid reply by -> going (handle AskHandler g state (Answers qid reply by))
+    Answered qid reply by decider ->
+        going (handle AskHandler g state (Answers qid reply by decider))
     QuestionParked qid why -> going (handle AskHandler g state (Parks qid why))
     -- A task sent an agent at its fan-out's merge reopens the fan-out, where its child's init joins.
     Spawning ref ->
@@ -3490,20 +3500,22 @@ forwarded state qid to = do
             }
 
 -- | 'append' takes the answer the run holds again as no news; another is refused.
-answered :: RunState -> QId -> Reply -> Above -> Either Refusal RunState
-answered state qid reply by = case heldAnswer state qid of
+answered ::
+    RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
+answered state qid reply by decider = case heldAnswer state qid of
     Just earlier -> Left (AnsweredOtherwise qid earlier)
-    Nothing -> firstAnswer state qid reply by
+    Nothing -> firstAnswer state qid reply by decider
 
 -- | Only a forwarded question is answered from above: a parked one was forwarded before it was parked ('parked').
-firstAnswer :: RunState -> QId -> Reply -> Above -> Either Refusal RunState
-firstAnswer state qid reply by = do
+firstAnswer ::
+    RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
+firstAnswer state qid reply by decider = do
     asking <- forwardedAsking qid state.pending
     fromAbove state.start.principal qid by
     Right
         state
             { pending = close qid state.pending
-            , answers = state.answers <> [Answer asking.question reply asking.step]
+            , answers = state.answers <> [Answer asking.question reply asking.step decider]
             }
 
 {- | A forwarded question parked, or parked again with another reason: it
@@ -3905,7 +3917,7 @@ goalOf :: RunState -> Maybe (Natural, Verbatim)
 goalOf state =
     listToMaybe
         [ (n, text)
-        | (n, Instruction GoalInstruction text) <- Map.toDescList state.instructions
+        | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
         ]
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
