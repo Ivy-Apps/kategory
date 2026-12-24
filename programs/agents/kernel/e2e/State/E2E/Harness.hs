@@ -83,6 +83,7 @@ module State.E2E.Harness (
     Repo (..),
     exporting,
     writeExecutable,
+    liveJson,
     commitLine,
     git,
     gitOut,
@@ -102,7 +103,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Database.SQLite.Simple qualified as SQLite
+import State.Artifact (absPathText)
 import State.Cli.Shell.World (ready)
+import State.Protocol.LiveSessions (
+    Activity (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
+import State.Run.Event (SessionId (..))
 import System.Directory (
     createDirectory,
     createDirectoryIfMissing,
@@ -746,6 +754,28 @@ pullRequest isDraft prState =
         <> ",\"state\":\""
         <> prState
         <> "\"}"
+
+-- | The object a session program's @live@ prints for them.
+liveJson :: LiveSessions -> Value
+liveJson live =
+    object
+        ["root" .= absPathText live.root, "sessions" .= map session live.sessions]
+  where
+    session one =
+        object $
+            ["sessionId" .= sid]
+                <> activity one.activity
+                <> ["title" .= title | Just title <- [one.title]]
+      where
+        SessionId sid = one.id
+    activity = \case
+        Resting -> [kind "idle"]
+        Asking line -> [kind "idle", "question" .= line]
+        AtDialog reason ->
+            ["activity" .= object ["kind" .= ("waiting" :: Text), "for" .= reason]]
+        Working doing -> [kind doing]
+    kind :: Text -> Pair
+    kind name = "activity" .= object ["kind" .= name]
 
 -- | A temp worktree, its notes, the file the scripted @gh@ reads, and the environment of every call.
 data Repo = Repo

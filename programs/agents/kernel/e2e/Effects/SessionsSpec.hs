@@ -1,9 +1,8 @@
 -- | The session port on a stub program, which answers as the contract says.
 module Effects.SessionsSpec (spec) where
 
-import Data.Aeson (FromJSON (..), Value, object, withObject, (.:), (.=))
+import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Aeson qualified as Aeson
-import Data.Aeson.Types (Pair)
 import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
@@ -23,8 +22,8 @@ import Effects.Sessions (
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Artifact (absPathText)
-import State.E2E.Harness (writeExecutable)
+import State.E2E.Harness (liveJson, writeExecutable)
+import State.Protocol.LineageGen (live, running)
 import State.Protocol.LiveSessions (
     Activity (..),
     LiveSession (..),
@@ -92,14 +91,14 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             askLive [("CHIEF_SESSIONS", program)]
         told
             `shouldBe` Map.fromList
-                [ ("none runs" :: Text, Right (under "/config" []))
-                , ("busy", Right (under "/config" [doing (Working "busy")]))
-                , ("idle", Right (under "/config" [doing Resting]))
-                , ("at a dialog", Right (under "/config" [doing (AtDialog "input needed")]))
+                [ ("none runs" :: Text, Right (running "/config" []))
+                , ("busy", Right (running "/config" [doing (Working "busy")]))
+                , ("idle", Right (running "/config" [doing Resting]))
+                , ("at a dialog", Right (running "/config" [doing (AtDialog "input needed")]))
                 ,
                     ( "asks, and has a title"
                     , Right
-                        ( under
+                        ( running
                             "/config"
                             [ (doing (Asking "**Q: Ship it now, or wait for the review?**"))
                                 { title = Just "\1046\twatch"
@@ -126,6 +125,20 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             askLive [("CHIEF_SESSIONS", program)]
 
         told === Right sessions
+
+    it "reads a live session whose working directory is no absolute path" $ \dir -> do
+        program <-
+            stub dir . answering $
+                Answer
+                    0
+                    [ "{\"root\":\"/c\",\"sessions\":["
+                        <> "{\"sessionId\":\"s1\",\"cwd\":\"\",\"activity\":{\"kind\":\"idle\"}}]}"
+                    ]
+                    False
+
+        told <- askLive [("CHIEF_SESSIONS", program)]
+
+        map (.id) . (.sessions) <$> told `shouldBe` Right [SessionId "s1"]
 
     for_
         [ ("no JSON", "oops")
@@ -176,14 +189,7 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
             . runFileSystemIO
             . runEnvironmentGiven (Map.fromList env)
             . runSessionsIO
-    under dir = LiveSessions (absolutePath dir)
-    doing activity =
-        LiveSession
-            { id = SessionId "00000000-0000-4000-8000-000000000001"
-            , cwd = absolutePath "/work"
-            , activity
-            , title = Nothing
-            }
+    doing = live "00000000-0000-4000-8000-000000000001"
     process kind = "echo '{\"pid\":7,\"activity\":{\"kind\":\"" <> kind <> "\"}}'\n"
 
 -- | ASCII, as the program escapes the rest.
@@ -193,7 +199,6 @@ genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.linear 0 4) sessi
     session =
         LiveSession . SessionId
             <$> Gen.text (Range.linear 1 8) Gen.alphaNum
-            <*> genPath
             <*> activity
             <*> Gen.maybe line
     activity =
@@ -205,28 +210,6 @@ genLiveSessions = LiveSessions <$> genPath <*> Gen.list (Range.linear 0 4) sessi
             ]
     line = Gen.text (Range.linear 0 12) Gen.ascii
     genPath = absolutePath . ("/work/" <>) <$> Gen.string (Range.linear 1 8) Gen.alphaNum
-
--- | The object the program prints for them.
-liveJson :: LiveSessions -> Value
-liveJson live =
-    object
-        ["root" .= absPathText live.root, "sessions" .= map session live.sessions]
-  where
-    session one =
-        object $
-            ["sessionId" .= sid, "cwd" .= absPathText one.cwd]
-                <> activity one.activity
-                <> ["title" .= title | Just title <- [one.title]]
-      where
-        SessionId sid = one.id
-    activity = \case
-        Resting -> [kind "idle"]
-        Asking line -> [kind "idle", "question" .= line]
-        AtDialog reason ->
-            ["activity" .= object ["kind" .= ("waiting" :: Text), "for" .= reason]]
-        Working doing -> [kind doing]
-    kind :: Text -> Pair
-    kind name = "activity" .= object ["kind" .= name]
 
 data Answer = Answer {exit :: Int, out :: [String], doubt :: Bool}
 

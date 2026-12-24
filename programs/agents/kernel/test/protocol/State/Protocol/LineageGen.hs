@@ -21,6 +21,8 @@ module State.Protocol.LineageGen (
     saidReady,
     one,
     openQuestion,
+    running,
+    live,
     at,
 ) where
 
@@ -32,6 +34,11 @@ import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Lineage (Lineage (..), Member (..))
+import State.Protocol.LiveSessions (
+    Activity,
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import State.Protocol.Waiting (Due (DueNow), OpenQuestion (..), Root (..))
 import State.Run.Ask (Kind (Pick), QId (..), Question (..), Weight (Important))
 import State.Run.Event hiding (Url)
@@ -163,6 +170,14 @@ openQuestion qid@(QId asker number) place =
         , due = DueNow
         , askedAt = at number
         }
+
+-- | Only these sessions run, their transcripts below this directory.
+running :: FilePath -> [LiveSession] -> LiveSessions
+running dir = LiveSessions (absolutePath dir)
+
+-- | The session of this id, untitled.
+live :: Text -> Activity -> LiveSession
+live name activity = LiveSession {id = SessionId name, activity, title = Nothing}
 
 -- | When a run's line at this seq was logged: this many seconds from the first.
 at :: Natural -> UTCTime

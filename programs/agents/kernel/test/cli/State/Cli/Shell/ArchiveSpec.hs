@@ -38,7 +38,7 @@ import State.Run.Event (
     parseRunId,
     runIdText,
  )
-import State.Run.EventGen (absolutePath, titled)
+import State.Run.EventGen (titled)
 import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedOtherwise),
@@ -741,7 +741,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             quietFor 25 world
             besideChief
                 world
-                [LiveSession (SessionId "s9") (absolutePath agentWorktree) Resting Nothing]
+                [LiveSession (SessionId "s9") Resting Nothing]
 
             swept <- succeeded =<< state world sweep
 

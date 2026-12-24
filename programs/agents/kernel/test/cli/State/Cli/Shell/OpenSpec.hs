@@ -17,7 +17,6 @@ import State.Protocol.Pull (Stage (..))
 import State.Protocol.Pull qualified as Pull (OpenFacts (branch))
 import State.Protocol.PullGen (approvable, at, pull)
 import State.Run.Event (Branch (..), SessionId (..), runIdText)
-import State.Run.EventGen (absolutePath)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -200,12 +199,10 @@ working world = do
         world
         [ LiveSession
             (SessionId "s2")
-            (absolutePath "/other")
             (Working "busy")
             (Just "Fix it")
         , LiveSession
             (SessionId "s7")
-            (absolutePath "/work")
             (AtDialog "permission")
             Nothing
         ]
