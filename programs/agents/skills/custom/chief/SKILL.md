@@ -72,8 +72,8 @@ The watch prints only new rows, then the digest of all: the last cell of the
 | `watch: not chief` | run `state chief check`: exit 0 = start one with no digest, else stop |
 | no end line seen, as at a start, after a crash or a handover | start one with no digest: it prints every row |
 
-Read no transcript and no full report, and never poll. An `unreadable` agent, a
-`not_found` PR or an `approver none` row: tell the user once. `approver none`
+Read no transcript and no full report, and never poll. A `not_found` PR or an
+`approver none` row: tell the user once. `approver none`
 means `/etc/kategory/approver`, the file with the approver's GitHub login, is
 missing here, and nothing can merge. Only the user sets it: look no further.
 
@@ -95,8 +95,7 @@ it.
   answers there.
 - Then the agents at work and the open PRs, one short line each.
 - Exit 1: say what the `error` row could not read. The other rows hold.
-- Run it once after a resume or a handover too: only it shows `unmoved` rows and
-  `unreadable` agents.
+- Run it once after a resume or a handover too: only it shows `unmoved` rows.
 
 This list may hold many questions in one turn. Your own questions stay one per
 turn, in plain text. Never use `state ask` for them: an open question in your

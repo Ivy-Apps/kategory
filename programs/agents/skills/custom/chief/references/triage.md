@@ -18,9 +18,8 @@
    ```
 
    A row counts only when its words mean this repo. An `active` root counts even
-   when its agent is gone: chief can still revive it. An `unreadable` root may
-   have ended long ago. It counts only while `chief open` has an `agent` row
-   for it.
+   when its agent is gone: chief can still revive it. An `unreadable` root counts
+   too: it may still be at work, and `chief open` does not show it.
 4. Settle each issue. An `ask` row wins over a `close` row:
 
 | Issue | Do |

@@ -13,6 +13,7 @@ module State.Protocol.Open (
     Step (..),
 ) where
 
+import Data.Functor ((<&>))
 import Data.List (genericLength, nubBy, partition, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -109,8 +110,6 @@ data Agent = Agent
 -- | The run a session leads.
 data AgentRun
     = NoRun
-    | -- | One that this kernel cannot read.
-      UnreadableRun RunId
     | InRun Root Step
     deriving stock (Eq, Show)
 
@@ -142,8 +141,11 @@ openRows now chief named members unreadRoots live pulls =
     asking = [lead.session | OpenQuestion {due = DueNow, lead = Just lead} <- questions]
     ofSessions sessions =
         map
-            (AgentRow . agentOf members unreadRoots asking)
-            (oncePerSession chief sessions.sessions)
+            AgentRow
+            ( mapMaybe
+                (agentOf members unreadRoots asking)
+                (oncePerSession chief sessions.sessions)
+            )
             <> deadRow (deadRuns now sessions members)
 
 deadRow :: DeadRuns -> [Row]
@@ -167,39 +169,42 @@ oncePerSession chief sessions =
         Working _ -> 2
         AtDialog _ -> 3
 
-{- | A session of these waits on a question that has its own row, so its text is
-not told again.
+{- | None for a session whose run does not read. A session of these waits on a
+question that has its own row, so its text is not told again.
 -}
-agentOf :: [Member] -> [UnreadRoot] -> [SessionId] -> LiveSession -> Agent
+agentOf :: [Member] -> [UnreadRoot] -> [SessionId] -> LiveSession -> Maybe Agent
 agentOf members unreadRoots asking live =
-    Agent
-        { run = runLedBy members unreadRoots live.id
-        , activity = case live.activity of
-            Asking line
-                | live.id `elem` asking -> Resting
-                | otherwise -> Asking line
-            Resting -> Resting
-            AtDialog kind -> AtDialog kind
-            Working kind -> Working kind
-        , session = live.id
-        , title = live.title
-        }
+    runLedBy members unreadRoots live.id <&> \run ->
+        Agent
+            { run
+            , activity = case live.activity of
+                Asking line
+                    | live.id `elem` asking -> Resting
+                    | otherwise -> Asking line
+                Resting -> Resting
+                AtDialog kind -> AtDialog kind
+                Working kind -> Working kind
+            , session = live.id
+            , title = live.title
+            }
 
--- | Of several runs, the newest that goes on, else the newest.
-runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> AgentRun
+{- | Of several runs, the newest that goes on, else the newest: 'Nothing' when
+that one does not read, which is not the same as 'NoRun'.
+-}
+runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> Maybe AgentRun
 runLedBy members unreadRoots session =
-    maybe NoRun fst (listToMaybe (goingOn <> others))
+    maybe (Just NoRun) fst (listToMaybe (goingOn <> others))
   where
     (goingOn, others) = partition snd (reverse (mapMaybe ledRun members))
     ledRun = \case
         Read root
             | fmap (.session) (leadOf root.logged) == Just session ->
                 let step = stepOf root.state
-                 in Just (InRun (rootOf root) step, goesOn step)
+                 in Just (Just (InRun (rootOf root) step), goesOn step)
             | otherwise -> Nothing
         Unread run
             | any (\unread -> unread.run == run && ledNow unread == Just session) unreadRoots ->
-                Just (UnreadableRun run, False)
+                Just (Nothing, False)
             | otherwise -> Nothing
     goesOn = \case
         AtStep _ -> True

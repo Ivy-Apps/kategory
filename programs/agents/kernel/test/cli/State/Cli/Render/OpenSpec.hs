@@ -18,6 +18,7 @@ import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs (Author (..), NoPrs (..), OpenPr (..))
 import State.Protocol.PullGen (api)
 import State.Protocol.Waiting (
+    Ending (..),
     Lead (..),
     OpenQuestion (..),
     Relayed (..),
@@ -37,7 +38,7 @@ spec = describe "State.Cli.Render.Open" $ do
             `shouldBe` [ "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?"
                        , "unmoved\tr1:2\tr1\ta"
                        , "agent\tr1\tengineer\tacme/api\tcode\tasks: Which?\ts1\tFix it"
-                       , "agent\tr2\t\\N\t\\N\tunreadable\twaits: permission\ts2\t\\N"
+                       , "agent\tr2\tengineer\t\\N\tfinished\twaits: permission\ts2\t\\N"
                        , "agent\t\\N\t\\N\t\\N\t\\N\tbusy\ts3\t\\N"
                        , "dead\t2\t1"
                        , "pr\thttps://github.com/acme/api/pull/7\tready\tnone\t\\N\tFix it"
@@ -102,7 +103,7 @@ spec = describe "State.Cli.Render.Open" $ do
         , AgentRow agent
         , AgentRow
             ( Agent
-                (UnreadableRun (runId "r2"))
+                (InRun (Root (runId "r2") EngineerFlow Nothing) (Ended EndFinished))
                 (AtDialog "permission")
                 (SessionId "s2")
                 Nothing
