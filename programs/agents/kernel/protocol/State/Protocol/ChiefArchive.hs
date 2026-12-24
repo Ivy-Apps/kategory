@@ -13,7 +13,7 @@ A fact the caller did not gather refuses, or keeps the lock: it never passes.
 -}
 module State.Protocol.ChiefArchive (
     -- * What to end
-    Target (session),
+    Target (..),
     target,
     endedTarget,
     Scope,

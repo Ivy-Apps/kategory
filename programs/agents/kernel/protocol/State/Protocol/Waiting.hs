@@ -49,6 +49,8 @@ module State.Protocol.Waiting (
     overRowsKept,
     usersPrs,
     readyPrs,
+    usersRoots,
+    treeActivity,
     rootOf,
     leadOf,
     repoOf,
