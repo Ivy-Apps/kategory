@@ -73,7 +73,7 @@ import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
     PrClaim (..),
-    endedIn,
+    endedFor,
     everyRun,
     heldAcross,
     keptLines,
@@ -338,8 +338,13 @@ data OverRun = OverRun {root :: Root, session :: Maybe SessionId, ending :: Endi
 overRuns :: [Member] -> [OverRun]
 overRuns members =
     mapMaybe
-        (overRun (sessionsKept [lineage | Read lineage <- members]))
+        ( \root -> overRun (\session -> session `Set.member` going || ended root session) root
+        )
         (usersRoots members)
+  where
+    going = sessionsGoingOn roots
+    ended = endedFor roots
+    roots = [root | Read root <- members]
 
 -- | The roots, and the runs below a user's root, that this kernel cannot read.
 unreadRuns :: [Member] -> [RunId]
@@ -357,22 +362,21 @@ usersPrs = heldAcross . usersRoots
 readyPrs :: [Member] -> [(Lineage, HeldPr)]
 readyPrs = filter ((== PrReady) . (.claim) . snd) . usersPrs
 
--- | None for an active run, nor for one led by a session of these, 'sessionsKept'.
-overRun :: Set SessionId -> Lineage -> Maybe OverRun
-overRun keep lineage
-    | any (`Set.member` keep) session = Nothing
+-- | None for an active run, nor for one led by a session not to archive, as this says.
+overRun :: (SessionId -> Bool) -> Lineage -> Maybe OverRun
+overRun isKept lineage
+    | any isKept session = Nothing
     | otherwise = OverRun (rootOf lineage) session <$> endingOf lineage.state
   where
     session = (.session) <$> leadOf lineage.logged
 
-{- | The sessions not to archive: those that lead a run that goes on, whoever
-started it, and those that ended already. A child run its root left unfinished
-goes on no more once that root is over: its lead is the root's own subagent.
+{- | The sessions that lead a run that goes on, whoever started it. A child run
+its root left unfinished goes on no more once that root is over: its lead is the
+root's own subagent.
 -}
-sessionsKept :: [Lineage] -> Set SessionId
-sessionsKept roots =
+sessionsGoingOn :: [Lineage] -> Set SessionId
+sessionsGoingOn roots =
     Set.fromList (map (.session) (mapMaybe (leadOf . (.logged)) live))
-        <> endedIn roots
   where
     live = goingOn (concatMap everyRun (goingOn roots))
     goingOn = filter (not . Fold.over . (.state))

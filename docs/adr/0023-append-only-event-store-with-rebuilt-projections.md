@@ -147,7 +147,7 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `ArchitectureSpec` holds the rule, as it holds the kernel's other
   layers. Every mapping is pure, so round trips are property tests with
   no database.
-- **Reading out never decodes a payload, but for two reports.**
+- **Reading out never decodes a payload, but for one report.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
     `events` row, every column but `position` a key and `data` as stored.
     `position` is SQLite's rowid alias, store-internal append order the

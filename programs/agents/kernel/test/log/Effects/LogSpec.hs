@@ -489,24 +489,6 @@ contract on = do
 
             beside `shouldBe` [top, child, other]
 
-    it "gives a decision over a session's runs each it started or bound, no other" $ do
-        let mine = SessionId "s1"
-            theirs = SessionId "s2"
-        beside <-
-            backend
-                [ inSession theirs (started other)
-                , inSession mine (started top)
-                , inSession theirs (started child)
-                , inSession mine (envelope child 2 (sessionBegun (ByInit Nothing)))
-                ]
-                ( Log.appendingBeside
-                    (Log.SessionRuns mine)
-                    top
-                    (\others _ -> (Appending [] [], map (fmap (fmap (length . (.events)))) others))
-                )
-
-        beside `shouldBe` [(top, Right 1), (child, Right 2)]
-
     it "throws on a second row of a hook digest the run holds already" $ do
         failed <- backend [started top] $ do
             locked top (const ([hooked {seq = 2}], ()))

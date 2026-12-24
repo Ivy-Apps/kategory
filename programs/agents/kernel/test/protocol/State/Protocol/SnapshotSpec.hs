@@ -14,6 +14,7 @@ import State.FlowName (FlowName (EngineerFlow), LedFlow (TenX))
 import State.Protocol.Lineage (Member (..))
 import State.Protocol.LineageGen (
     at,
+    closedByChief,
     finished,
     later,
     leadSession,
@@ -161,6 +162,17 @@ spec = describe "State.Protocol.Snapshot" $ do
                     (at 0)
                     [ owner (ready one <> finished <> [sessionEnd])
                     , later 60 (led (runId "r2") start [])
+                    ]
+                ).pulls
+                `shouldBe` 1
+
+        it "still shows once chief closed another run of its owner's session" $
+            length
+                ( mergedAt
+                    (at 20)
+                    (at 0)
+                    [ owner (ready one <> finished)
+                    , closedByChief (later 60 (led (runId "r2") start [(leadSession, stopped)]))
                     ]
                 ).pulls
                 `shouldBe` 1

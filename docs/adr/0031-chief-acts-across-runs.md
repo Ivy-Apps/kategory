@@ -50,7 +50,7 @@ and waits for the user when chief is unsure.**
   run's questions are then open again. Any other stopped run is the user's to
   reopen.
 - **Chief never closes alone** an issue about security or data loss, or one
-  that an open PR or an agent at work names. A P0 or P1 closes only when it is
+  that an open PR or an unfinished run names. A P0 or P1 closes only when it is
   fixed on main.
 - **A red main** goes to a 10x already at work in that repository. With none, a
   new engineer starts without asking. It holds no merge.

@@ -5075,7 +5075,9 @@ chiefArchive ::
 chiefArchive run ended = runErrorNoCallStack $ do
     (session, launched) <- orStop =<< chiefHere
     aim <- orStop . refusedOn targetOf session =<< orStop =<< lineageOf run
-    (scope, prs, work) <- toEnd launched aim
+    bound <- traverse memberOf =<< Log.ofSession (ChiefArchive.leadingSession aim)
+    let scope = ChiefArchive.scopeOf aim bound launched
+    (prs, work) <- toEnd scope
     case ended of
         Nothing ->
             orStop
@@ -5104,10 +5106,10 @@ chiefArchiveDead = runErrorNoCallStack $ do
     members <- traverse memberOf =<< Log.roots
     at <- Clock.now
     let dead = DeadRuns.deadRuns at live members
-    told dead . partitionEithers <$> traverse (closing launched at) dead.closable
+    told dead . partitionEithers <$> traverse (closing launched) dead.closable
   where
-    closing launched at aim =
-        outageAware (refusalAware (closeDead launched at aim)) >>= \case
+    closing launched aim =
+        outageAware (refusalAware (closeDead launched aim)) >>= \case
             Left failure -> pure (Left (notClosed aim.named.state.run failure))
             Right (done, line) ->
                 Right (DeadRuns.canRevive aim.named.state.start.flow done)
@@ -5144,42 +5146,38 @@ chiefArchiveDead = runErrorNoCallStack $ do
             "fix: to bring one back: " <> reviveForm "<run>" <> "\n"
         | otherwise = ""
 
-{- | One run judged dead at this time closed, as 'Outcome' says, and its line.
-Its worktrees are unlocked first, then its session's end and its stop are logged
-in one append, so the next sweep finishes one cut short: a run over whose
-session's end is logged is dead no more. All its session leads is read again
-before the unlock, and once more under the lock of the append, as its user may
-have resumed it since it was judged. No other run is written to: each that is
-dead is closed by itself.
+{- | One dead run closed, as 'Outcome' says, and its line. Its worktrees, and
+those of the runs below it, are unlocked first, then its session's end and its
+stop are logged in one append, so the next sweep finishes one cut short: a run
+over whose session's end is logged is dead no more. It is read again before the
+unlock, and once more under the lock of the append, as its user may have resumed
+it since it was judged. No run beside it is written to or loses its worktree's
+lock, though the same session leads it.
 
 Known gap: git's unlock is outside the store's lock, so a run resumed during it
-is left alone with its worktree unlocked.
+is left alone with its worktree unlocked. A run below it that goes on during the
+unlock while the closed one logs nothing is not seen: a session resumed logs its
+start there first.
 -}
 closeDead ::
     (Shell es) =>
     [AgentLaunch] ->
-    UTCTime ->
-    ChiefArchive.Target ->
+    DeadRuns.DeadRun ->
     Eff es (Either Failure (DeadRuns.Outcome, Text))
-closeDead launched at aim = runErrorNoCallStack $ do
-    (scope, prs, work) <- toEnd launched aim
+closeDead launched aim = runErrorNoCallStack $ do
+    let scope = ChiefArchive.treeOf aim.named aim.session launched
+    (prs, work) <- toEnd scope
     found <- orStop =<< lineageOf run
-    ofSession <- logsOf =<< Log.ofSession aim.session
     let said kept done = (done, DeadRuns.outcomeLine found prs kept done)
-    if asJudged found.logged ofSession
+    if DeadRuns.asJudged aim found
         then do
             kept <- unlockedOf scope work
-            said kept
-                <$> ( orStop
-                        . orNoRun
-                        =<< onLogBeside (Log.SessionRuns aim.session) closed run
-                    )
+            said kept <$> (orStop =<< onLog (closed found) run)
         else pure (said [] DeadRuns.WentOn)
   where
     run = aim.named.state.run
-    asJudged logged = DeadRuns.asJudged at aim logged . replayedLogs
-    closed ofSession stamp loaded
-        | asJudged loaded.logged ofSession =
+    closed found stamp loaded
+        | DeadRuns.asJudged aim (Lineage loaded.logged loaded.state found.children) =
             either
                 (([],) . Left . explainIn loaded.g loaded.state)
                 (Bifunctor.bimap (map (.envelope)) Right)
@@ -5200,7 +5198,7 @@ closeDead launched at aim = runErrorNoCallStack $ do
                 Right (ended <> stop, DeadRuns.StoppedNow)
     endOf loaded =
         [ (Cli, Observed (Observation.SessionEnded Observation.EndedOtherwise Nothing))
-        | aim.session `Set.notMember` Lineage.endedSessions [loaded.logged]
+        | not (Lineage.endClosedIn loaded.logged aim.session)
         ]
 
 -- | Chief's own session, which must be the caller's, and what chief launched.
@@ -5221,27 +5219,23 @@ chiefHere =
         session <- maybe (Left (notChief Caller.NoSession)) Right stamp.session
         (session, launches (keptEvents loaded)) <$ stillChief stamp loaded
 
--- | All the target's session leads, with its PRs and its worktrees as they are now.
+-- | The PRs and the worktrees of the scope as they are now.
 toEnd ::
     (Shell es) =>
-    [AgentLaunch] ->
-    ChiefArchive.Target ->
+    ChiefArchive.Scope ->
     Eff
         es
-        ( ChiefArchive.Scope
-        , [(Event.Url, ChiefArchive.PrState)]
+        ( [(Event.Url, ChiefArchive.PrState)]
         , Map AbsPath ChiefArchive.LocalWork
         )
-toEnd launched aim = do
-    bound <- traverse memberOf =<< Log.ofSession aim.session
-    let scope = ChiefArchive.scopeOf aim bound launched
+toEnd scope = do
     prs <- traverse (\url -> (url,) <$> prStateOf url) (ChiefArchive.prsToAsk scope)
     work <-
         Map.fromList
             <$> traverse
                 (\place -> (place.path,) <$> localWorkAt (mergedHeads prs) place)
                 (ChiefArchive.placesToCheck scope)
-    pure (scope, prs, work)
+    pure (prs, work)
   where
     mergedHeads prs =
         [ (sha, pr.number)
@@ -5877,7 +5871,7 @@ reviveRefused asking run = \case
     ChiefStart.HasStopped stop ->
         pure
             ( fixedBy
-                ("it stopped: " <> stopText stop)
+                ("it stopped: " <> stopText (Event.Gave <$> stop))
                 ( reopenInit run (Record.slot Record.WhySlot)
                     `commented` "only the user reopens it: ask first"
                 )
@@ -8936,7 +8930,7 @@ appendingLog act run = do
     Log.appending run (loadedThen run (act stamp))
 
 {- | 'onRunLog', the command also given the live runs the store places at
-this worktree ('onLogBeside').
+this worktree, read under the same lock ('Log.appendingBeside').
 -}
 onLogAt ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -8944,23 +8938,10 @@ onLogAt ::
     ([Place.Held] -> Stamp -> Loaded -> ([Envelope], Either Failure a)) ->
     RunId ->
     Eff es (Ran a)
-onLogAt top act = onLogBeside (Log.PlacedAt (absPathText top)) (act . heldIn)
-
--- | 'onRunLog', the command also given the logs 'Log.Beside' names, read under the same lock.
-onLogBeside ::
-    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
-    Log.Beside ->
-    ( [(RunId, Either Log.Unread Log.Logged)] ->
-      Stamp ->
-      Loaded ->
-      ([Envelope], Either Failure a)
-    ) ->
-    RunId ->
-    Eff es (Ran a)
-onLogBeside beside act run = do
+onLogAt top act run = do
     stamp <- now
-    Log.appendingBeside beside run $ \others ->
-        loadedThen run (Bifunctor.first eventsOnly . act others stamp)
+    Log.appendingBeside (Log.PlacedAt (absPathText top)) run $ \others ->
+        loadedThen run (Bifunctor.first eventsOnly . act (heldIn others) stamp)
 
 -- | A decision over the run's log, loaded and replayed; a log that does not read or replay decides nothing.
 loadedThen ::
@@ -9387,15 +9368,7 @@ initRefused principal what held = case principal of
 placedStates ::
     [(RunId, Either Log.Unread Log.Logged)] -> [(RunState, Fold.Standing, AbsPath)]
 placedStates logs =
-    [ (state, Fold.standingOf state, worktreeOf state.start logged)
-    | (state, logged) <- replayedLogs logs
-    ]
-
--- | Each run's state and its log; one that does not read or replay is none.
-replayedLogs ::
-    [(RunId, Either Log.Unread Log.Logged)] -> [(RunState, NonEmpty Envelope)]
-replayedLogs logs =
-    [ (state, first :| rest)
+    [ (state, Fold.standingOf state, worktreeOf state.start (first :| rest))
     | (run, Right Log.Logged {events = first : rest}) <- logs
     , Right (_, state) <- [replayed run (first :| rest)]
     ]
