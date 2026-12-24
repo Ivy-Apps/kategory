@@ -9324,7 +9324,7 @@ worktreeRemoved run at removal =
     isWorktree at >>= \case
         False -> pure ""
         True -> do
-            live <- heldIn <$> (logsOf =<< Log.activeAt (absPathText at))
+            live <- heldAt (absPathText at)
             case Place.heldBy run live of
                 Just other -> pure (stays (holds other))
                 Nothing ->
