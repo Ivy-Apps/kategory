@@ -77,6 +77,33 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                 [UserSays a, InSession a]
                 `shouldBe` replicate 2 (Right [beside b Nothing])
 
+        it "are logged beside the user's same answer when they are other words" $
+            map
+                (newEvents (UserSays a) . after . pure)
+                [InSession a, UserRewords a]
+                `shouldBe` replicate 2 (Right [beside a Nothing])
+
+        it
+            "retire the older words on the question they answer, and those these had replaced"
+            $ newEvents
+                (UserSays a)
+                (reopened (after [InSession a, UserSays b, UserRewords b]))
+                `shouldBe` Right
+                    [ Voided 7 retiredReason
+                    , Voided 6 retiredReason
+                    , Answered asked a TheUser (userSaid a)
+                    ]
+
+        it "retire the older words when they replace chief's own answer" $
+            newEvents
+                (UserSays a)
+                (after [ChiefProves a, RuleOnAnswer, UserSays b, VoidRuling])
+                `shouldBe` Right
+                    [ Voided 7 retiredReason
+                    , Voided 5 voidReason
+                    , Answered asked a TheUser (userSaid a)
+                    ]
+
         it "log the user's first answer again once the user came back to it" $
             newEvents (UserSays a) (after [UserSays a, UserSays b])
                 `shouldBe` Right [beside a (Just 6)]
@@ -133,7 +160,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
             cover 5 "beside chief's answer" (isJust (heldProof final) && not (null said))
             [ (now.reply, byChief now.decider)
               | not (null said)
-              , now <- toList (Map.lookup asked (newestDecided final.logged))
+              , now <- toList (Map.lookup asked (newestDecided final.state final.logged))
               ]
                 === [(word, False) | word <- take 1 (reverse said)]
 
@@ -146,6 +173,30 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                     cover 5 "logged beside" (not (answeredWith reply once))
                     cover 30 "answered" (answeredWith reply once)
                     newEvents (UserSays reply) once === Right []
+
+        it "an_accepted_relay_is_the_newest_word_and_no_older_one_stays_in_force"
+            . hedgehog
+            $ do
+                history <- (.ran) <$> forAll genHistory
+                before <- forAll (Gen.element [history, reopened history])
+                reply <- forAll genReply
+                (act, decider, words') <-
+                    forAll . Gen.element $
+                        [ (UserSays reply, userSaid reply, wordsFor reply)
+                        , (UserRewords reply, reworded reply, otherWordsFor reply)
+                        ]
+                case taking act before of
+                    Left _ -> pure ()
+                    Right once -> do
+                        cover 3 "answered over older words" $
+                            isJust (Fold.pendingAt before.state asked)
+                                && not (null (wordsInForce before))
+                        cover 10 "logged beside" (not (null (wordsInForce once)))
+                        ( (\one -> (one.reply, one.decider))
+                                <$> Map.lookup asked (newestDecided once.state once.logged)
+                            )
+                            === Just (reply, decider)
+                        filter (/= ruleAbout asked reply words') (wordsInForce once) === []
 
         it "chiefs_answer_after_the_users_changes_nothing" . hedgehog $ do
             before <- (.ran) <$> forAll genHistory
@@ -169,16 +220,13 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                     case voids of
                         [] -> assert (length events <= 1)
                         _ -> do
-                            Just voids === (pure <$> heldProof before)
-                            drop 1 events === [Answered asked reply TheUser (userSaid reply)]
+                            assert (all (`elem` voids) (heldProof before))
+                            drop (length voids) events
+                                === [Answered asked reply TheUser (userSaid reply)]
 
         it "at_most_one_line_of_the_users_words_is_in_force" . hedgehog $ do
             final <- (.ran) <$> forAll genHistory
-            let inForce =
-                    [ about.question
-                    | instruction <- Map.elems final.state.instructions
-                    , Just about <- [instruction.about]
-                    ]
+            let inForce = wordsInForce final
             cover 10 "one" (length inForce == 1)
             assert (length inForce <= 1)
 
@@ -221,6 +269,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
     b = Chose "B"
     parent = ParentRun (runId "p1")
     voidReason = "the user answered it, through chief"
+    retiredReason = "the user answered the question since, through chief"
 
 -- | A run's log and where it stands.
 data Ran = Ran {state :: RunState, logged :: NonEmpty Envelope}
@@ -229,6 +278,8 @@ data Ran = Ran {state :: RunState, logged :: NonEmpty Envelope}
 -- | What may happen to the asked question, by whoever may do it.
 data Act
     = UserSays Reply
+    | -- | The same reply as 'UserSays', in other words.
+      UserRewords Reply
     | ChiefProves Reply
     | InSession Reply
     | Park
@@ -248,6 +299,7 @@ newEvents act before =
 taking :: Act -> Ran -> Either Refusal Ran
 taking act ran' = case act of
     UserSays reply -> relayed reply (userSaid reply)
+    UserRewords reply -> relayed reply (reworded reply)
     ChiefProves reply -> relayed reply (chiefProof reply)
     InSession reply -> commit ran' [answeredHere asked reply TheUser]
     Park -> commit ran' [QuestionParked asked (oneLine "later")]
@@ -283,6 +335,21 @@ heldProof ran' =
         , Answered _ _ _ decider <- [e.event]
         , byChief decider
         ]
+
+-- | The user's words on a question that the run holds as instructions.
+wordsInForce :: Ran -> [Instruction]
+wordsInForce ran' = [one | one <- Map.elems ran'.state.instructions, isJust one.about]
+
+-- | The question open again, its answer undone by hand, unless work rests on that answer.
+reopened :: Ran -> Ran
+reopened ran' =
+    fromRight ran' $
+        commit
+            ran'
+            [ Voided e.seq "undone"
+            | e <- fst (Fold.unvoided (toList ran'.logged))
+            , Answered {} <- [e.event]
+            ]
 
 byChief :: Decider -> Bool
 byChief = \case
@@ -326,6 +393,7 @@ genHistory = do
         Right now -> History (history.said <> heard act history.ran now) now
     heard act before now = case act of
         UserSays reply -> [reply]
+        UserRewords reply -> [reply]
         -- One that changed nothing repeats the answer held, chief's too: no word of the user's.
         InSession reply -> [reply | length now.logged > length before.logged]
         ChiefProves _ -> []
@@ -338,7 +406,8 @@ genHistory = do
 genAct :: Gen Act
 genAct =
     Gen.frequency
-        [ (6, UserSays <$> genReply)
+        [ (4, UserSays <$> genReply)
+        , (2, UserRewords <$> genReply)
         , (6, ChiefProves <$> genReply)
         , (1, InSession <$> genReply)
         , (1, pure Park)
@@ -371,8 +440,12 @@ proposal basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis
 wordsFor :: Reply -> Text
 wordsFor reply = "K2 " <> replyWords reply
 
-userSaid :: Reply -> Decider
+otherWordsFor :: Reply -> Text
+otherWordsFor reply = "again, " <> wordsFor reply
+
+userSaid, reworded :: Reply -> Decider
 userSaid = UserSaid . verbatim . wordsFor
+reworded = UserSaid . verbatim . otherWordsFor
 
 -- | The user's words logged beside the answer, replacing this line.
 beside :: Reply -> Maybe Natural -> Event

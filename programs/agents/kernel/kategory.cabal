@@ -42,6 +42,7 @@ library category
     State.Category.Step
     State.Category.Ty
     State.FlowName
+    State.List
     State.Show
 
   build-depends:

@@ -72,7 +72,6 @@ import State.Cli.Packet (
     costTokens,
     digestLabel,
     itemSeq,
-    lastMaybe,
     overBudget,
     tokensText,
  )
@@ -91,6 +90,7 @@ import State.Cli.View (
     replacedNote,
     section,
  )
+import State.List (lastMaybe)
 import State.Protocol.Hook (Called (..), Claim (..), latestClaim)
 import State.Run.Ask (
     Principal (..),
@@ -99,6 +99,7 @@ import State.Run.Ask (
     kindName,
     oneLineText,
     qidText,
+    replyWords,
     rulingLine,
  )
 import State.Run.Codec (
@@ -467,7 +468,8 @@ kernelFacts =
     , tasks
     , heldWakes
     , openQuestions
-    , \input -> decisions (replacedNote input.logged) input.state input.logged
+    , \input ->
+        decisions (replacedNote input.state.run input.logged) input.state input.logged
     , openWorkers
     , openGaps
     , stopgaps
@@ -728,17 +730,27 @@ goal input = case goalOf input.state of
 
 {- | The user's instructions in force, newest first, each in the user's own
 words, by the bare seq @--replaces@ takes. The goal the goal line shows is
-left out; an older goal still in force keeps its line and seq.
+left out; an older goal still in force keeps its line and seq. Words chief
+relayed on a question name it and its reply, as other parts of them may answer
+other runs.
 -}
 instructions :: Input -> [Text]
 instructions input =
     section
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
-            [ tshow n
-            , instructionKindText instruction.kind
-            , quoted (verbatimText instruction.text)
-            ]
+            ( [ tshow n
+              , instructionKindText instruction.kind
+              , quoted (verbatimText instruction.text)
+              ]
+                <> [ "(the reply to "
+                        <> qidText about.question
+                        <> ": "
+                        <> quoted (replyWords about.reply)
+                        <> ")"
+                   | Just about <- [instruction.about]
+                   ]
+            )
         | (n, instruction) <- active
         ]
   where

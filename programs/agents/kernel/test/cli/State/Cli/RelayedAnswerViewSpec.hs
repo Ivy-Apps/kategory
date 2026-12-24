@@ -12,6 +12,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (Balanced))
 import State.Cli.Resume qualified as Resume
+import State.Cli.Shell.World (sectionOf)
 import State.Cli.View (showRun)
 import State.Review.Fixtures qualified as Review
 import State.Run.Ask (
@@ -100,9 +101,19 @@ spec = describe "an answer chief relayed" $ do
                            , []
                            ]
 
-        it "names the child run that put the question, to tell it" $
-            drop 1 (answered (userRun (replacedBy b (ChildRun (runId "c1")))))
-                `shouldBe` [ "  replaced: chief had answered \"A\". Check what you did with it and tell run c1"
+        it "names the child run that asked the question, to tell it, and no other asker" $
+            map
+                (drop 1 . answered . userRun)
+                [ replacedOn childs 4 b (ChildRun child)
+                , -- The run's own, about the child's stop: the child never asked it.
+                  replacedBy b (ChildRun child)
+                , replacedBy b (Subagent (AgentRole "implementer"))
+                ]
+                `shouldBe` [
+                               [ "  replaced: chief had answered \"A\". Check what you did with it and tell run c1"
+                               ]
+                           , ["  replaced: chief had answered \"A\". Check what you did with it"]
+                           , ["  replaced: chief had answered \"A\". Check what you did with it"]
                            ]
 
     describe "the user's words logged beside" $ do
@@ -135,10 +146,30 @@ spec = describe "an answer chief relayed" $ do
             answered (userRun unanswered)
                 `shouldBe` ["r7f2:1 Design: Which? - the user said, through chief: \"B\" (\"K52 B\")"]
 
+    it
+        "names, in resume's instructions, the question the user's words are about, and the reply"
+        $ itemsUnder
+            "instructions (2, newest first):"
+            ( resumed
+                ( userRun
+                    ( forwarded Itself
+                        <> [ answeredHere asked a TheUser
+                           , besideWith b "K52 B, N7 3"
+                           , Instructed
+                                (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                Nothing
+                           ]
+                    )
+                )
+            )
+            `shouldBe` [ "6 rule \"no new verb\""
+                       , "5 rule \"K52 B, N7 3\" (the reply to r7f2:1: \"B\")"
+                       ]
+
     it "reads the same in resume as in show"
         $ for_
             [ forwarded Itself <> [Answered asked b TheUser (said "K52 B")]
-            , replacedBy b (ChildRun (runId "c1"))
+            , replacedOn childs 4 b (ChildRun child)
             , forwarded Itself <> [answeredHere asked a TheUser, beside]
             , ruledThenSaid
             , unanswered
@@ -193,13 +224,17 @@ spec = describe "an answer chief relayed" $ do
     a = Chose "A"
     b = Chose "B"
     parent = ParentRun (runId "p1")
+    child = runId "c1"
+    childs = QId child 7
     replacedBy = replacedAt 4
-    replacedAt n reply from =
-        forwarded from
-            <> [ Answered asked a TheUser (proven (InstructedLine 3))
-               , Voided n "the user answered it"
-               , Answered asked reply TheUser (said ("K52 " <> replyWords reply))
-               ]
+    replacedAt = replacedOn asked
+    replacedOn qid n reply from =
+        [ asksOn qid Design from
+        , Forwarded qid TheUser
+        , Answered qid a TheUser (proven (InstructedLine 3))
+        , Voided n "the user answered it"
+        , Answered qid reply TheUser (said ("K52 " <> replyWords reply))
+        ]
     beside = besideWith b "K52 B"
     ruledThenSaid =
         [ asksOf Pick Itself
@@ -252,11 +287,7 @@ scope logged@(Logged from _) =
 -- | The items a view lists under this title, their indent dropped.
 itemsUnder :: Text -> Text -> [Text]
 itemsUnder title =
-    map (Text.drop 2)
-        . takeWhile ("  " `Text.isPrefixOf`)
-        . drop 1
-        . dropWhile (/= title)
-        . Text.lines
+    map (Text.drop 2) . drop 1 . sectionOf title . Text.lines
 
 asked :: QId
 asked = QId run 1
@@ -265,9 +296,12 @@ asks :: Asker -> Event
 asks = asksOf Design
 
 asksOf :: Kind -> Asker -> Event
-asksOf kind from =
+asksOf = asksOn asked
+
+asksOn :: QId -> Kind -> Asker -> Event
+asksOn qid kind from =
     Asked
-        (Asking (Question asked kind (oneLine "Which?")) (StateName "implement") from)
+        (Asking (Question qid kind (oneLine "Which?")) (StateName "implement") from)
         mempty
 
 -- | The question asked and sent up to the user: the next line is at seq 4.

@@ -8,6 +8,7 @@ module State.Protocol.RelayedAnswer (
     newestDecided,
     replacedBefore,
     askingOf,
+    askerBelow,
 
     -- * What to log
     ToLog,
@@ -16,22 +17,24 @@ module State.Protocol.RelayedAnswer (
 ) where
 
 import Data.Foldable (toList)
-import Data.List (find)
+import Data.List (find, sortOn, unfoldr)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
-import Data.Set qualified as Set
 import Numeric.Natural (Natural)
-import State.Run.Ask (QId, Question (..), Reply, deliver)
+import State.List (lastMaybe)
+import State.Run.Ask (QId (..), Question (..), Reply, deliver)
 import State.Run.Event (
     About (..),
+    Asker (..),
     Asking (..),
     Decider (..),
     Envelope (..),
     Event (Answered, Asked, Instructed, Voided),
     Instruction (..),
     InstructionKind (RuleInstruction),
+    RunId,
     Start (..),
  )
 import State.Run.Fold (Refusal (AnsweredOtherwise), RunState (..), pendingAt)
@@ -47,25 +50,25 @@ data Decided = Decided
     deriving stock (Eq, Show)
 
 -- | The decision to go by on each question the log keeps one for: its newest.
-newestDecided :: NonEmpty Envelope -> Map QId Decided
-newestDecided logged = Map.fromList [(one.qid, one) | one <- decided logged]
+newestDecided :: RunState -> NonEmpty Envelope -> Map QId Decided
+newestDecided state logged =
+    Map.fromList [(one.qid, one) | one <- decided state logged]
 
 {- | Every decision the log keeps, oldest first: its answers, and the user's
 words about a question logged beside its answer. Words an instruction retired
-since are none, so a relay of them is news again.
+since are none, so a relay of them is news again. The state is the one the log
+replays to.
 -}
-decided :: NonEmpty Envelope -> [Decided]
-decided logged = concatMap decisions kept
-  where
-    kept = fst (Fold.unvoided (toList logged))
-    retired =
-        Set.fromList [n | envelope <- kept, Instructed _ (Just n) <- [envelope.event]]
-    decisions envelope =
-        answerIn envelope
-            <> [ Decided about.question about.reply (UserSaid text) envelope.seq
-               | Set.notMember envelope.seq retired
-               , Instructed (Instruction _ text (Just about)) _ <- [envelope.event]
+decided :: RunState -> NonEmpty Envelope -> [Decided]
+decided state logged =
+    sortOn
+        (.line)
+        ( concatMap answerIn (fst (Fold.unvoided (toList logged)))
+            <> [ Decided about.question about.reply (UserSaid instruction.text) n
+               | (n, instruction) <- Map.toList state.instructions
+               , Just about <- [instruction.about]
                ]
+        )
 
 {- | Chief's own answer that the one in force replaced: the last voided one
 with another reply. None while the question holds no answer.
@@ -73,7 +76,7 @@ with another reply. None while the question holds no answer.
 replacedBefore :: NonEmpty Envelope -> QId -> Maybe Decided
 replacedBefore logged qid = do
     inForce <- find ((== qid) . (.qid)) (concatMap answerIn kept)
-    lastOf
+    lastMaybe
         [ old
         | old <- concatMap answerIn dropped
         , old.qid == qid
@@ -91,6 +94,19 @@ askingOf logged qid =
         | Asked asking _ <- map (.event) (toList logged)
         , asking.question.qid == qid
         ]
+
+{- | The child of this run that asked the question, by the lines the run keeps:
+a closed question is pending no more. None for a question of the run's own, as
+one about a child's stop: that child never asked it.
+-}
+askerBelow :: RunId -> NonEmpty Envelope -> QId -> Maybe RunId
+askerBelow run logged qid@(QId asker _) = do
+    asking <- askingOf (fst (Fold.unvoided (toList logged))) qid
+    case asking.from of
+        ChildRun child | asker /= run -> Just child
+        ChildRun _ -> Nothing
+        Itself -> Nothing
+        Subagent _ -> Nothing
 
 answerIn :: Envelope -> [Decided]
 answerIn envelope =
@@ -121,11 +137,19 @@ logWith commit = \case
 {- | What to log for this reply to a question the run asked, by who decided
 it. The state is the one the log replays to.
 
-The user's words answer an open question, and replace chief's own answer even
-where it gave the same reply, so the answer is the user's. Where they cannot,
-as work built on the old answer or the answer in force is the user's own, they
-are logged beside it. Any other answer is the fold's to judge, but chief's
-never closes a question the user has words on.
+The first that fits the user's words:
+
+* The question is open: they answer it.
+* The newest decision is the user's through chief, this reply in these words:
+  nothing to log, the same relay came twice.
+* The answer is chief's own: they replace it even where it gave the same reply,
+  so the answer is the user's. Where work built on it, they are logged beside.
+* Anything else, as the user's own answer or no answer at all: they are logged
+  beside, the same reply in other words too, so no words are lost.
+
+Where they are the answer, the user's older words on the question go out of
+force with it, or both would stand. Any other answer is the fold's to judge,
+but chief's never closes a question the user has words on.
 -}
 toLog :: RunState -> NonEmpty Envelope -> QId -> Reply -> Decider -> ToLog
 toLog state logged qid reply decider = case decider of
@@ -134,20 +158,22 @@ toLog state logged qid reply decider = case decider of
         | open, Just word <- usersWord -> Refuses (AnsweredOtherwise qid word.reply)
         | otherwise -> Logs [answer]
     UserSaid verbatim
-        | open -> Logs [answer]
-        | Just newest <- lastOf decisions
-        , not (isChiefs newest)
-        , newest.reply == reply ->
+        | open -> Logs (wordsRetired <> [answer])
+        | Just newest <- lastMaybe decisions
+        , newest.reply == reply
+        , newest.decider == decider ->
             Logs []
         | Just chiefs <- find isChiefs decisions ->
             LogsElse
-                [Voided chiefs.line "the user answered it, through chief", answer]
+                ( wordsRetired
+                    <> [Voided chiefs.line "the user answered it, through chief", answer]
+                )
                 (said verbatim)
         | otherwise -> Logs [said verbatim]
   where
     open = isJust (pendingAt state qid)
-    decisions = filter ((== qid) . (.qid)) (decided logged)
-    usersWord = lastOf (filter (not . isChiefs) decisions)
+    decisions = filter ((== qid) . (.qid)) (decided state logged)
+    usersWord = lastMaybe (filter (not . isChiefs) decisions)
     answer = Answered qid reply (deliver state.start.principal) decider
     said verbatim =
         Instructed
@@ -161,6 +187,18 @@ toLog state logged qid reply decider = case decider of
             , Just about <- [instruction.about]
             , about.question == qid
             ]
+    -- Newest first, back through those each had replaced: a void of one alone puts the one before back in force.
+    wordsRetired =
+        [ Voided n "the user answered the question since, through chief"
+        | n <- unfoldr (fmap (\n -> (n, replacedBy n))) saidBefore
+        ]
+    replacedBy n =
+        listToMaybe
+            [ old
+            | envelope <- toList logged
+            , envelope.seq == n
+            , Instructed _ (Just old) <- [envelope.event]
+            ]
 
 -- | Whether chief decided it on its own. Every other decision is the user's word.
 isChiefs :: Decided -> Bool
@@ -168,6 +206,3 @@ isChiefs one = case one.decider of
     ByProof _ -> True
     UserSaid _ -> False
     InAgentSession -> False
-
-lastOf :: [a] -> Maybe a
-lastOf = listToMaybe . reverse

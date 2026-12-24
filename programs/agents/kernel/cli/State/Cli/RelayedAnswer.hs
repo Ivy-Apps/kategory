@@ -10,7 +10,6 @@ module State.Cli.RelayedAnswer (
     notRecorded,
 
     -- * On the way down
-    askerBelow,
     heldBelow,
     unwrittenBelow,
     refusedBelow,
@@ -56,10 +55,9 @@ import State.Run.Ask (
     replyWords,
  )
 import State.Run.Event (
-    Asker (..),
     Asking (..),
     Envelope (..),
-    Event (Answered, Voided),
+    Event (Answered),
     RunId,
     Start (..),
     runIdText,
@@ -203,15 +201,20 @@ takesUsers state logged qid = do
 askedIn :: NonEmpty Envelope -> QId -> Maybe Asking
 askedIn = askingOf . fst . Fold.unvoided . toList
 
--- | What chief is told of an answer, by the events it added to the run.
-recordedLine :: Relay -> RunState -> [Event] -> Text
-recordedLine relay after events = did <> toQuestion <> aside <> "\n"
+{- | What chief is told of an answer, by the events it added to the run and the
+state before and after them.
+-}
+recordedLine :: Relay -> RunState -> RunState -> [Event] -> Text
+recordedLine relay before after events = did <> toQuestion <> aside <> "\n"
   where
     (did, aside)
         | null events = ("recorded already: ", "")
         | not (null [() | Answered {} <- events]) =
             ( "answered: "
-            , if null [() | Voided {} <- events] then "" else ", replacing chief's own answer"
+            , -- Only chief's own answer gives way: any other keeps the words beside it.
+              case Fold.heldAnswer before relay.question.qid of
+                Just _ -> ", replacing chief's own answer"
+                Nothing -> ""
             )
         | otherwise =
             ( "told the agent: "
@@ -246,19 +249,6 @@ notRecorded relay run failure =
             Just RunFinished -> failure.fixes
             Nothing -> failure.fixes
         }
-
-{- | The child of this run that asked the question, by the lines the run keeps:
-a closed question is pending no more. None for a question of the run's own, as
-one about a child's stop: that child never asked it.
--}
-askerBelow :: RunId -> NonEmpty Envelope -> QId -> Maybe RunId
-askerBelow run logged qid@(QId asker _) = do
-    asking <- askedIn logged qid
-    case asking.from of
-        ChildRun child | asker /= run -> Just child
-        ChildRun _ -> Nothing
-        Itself -> Nothing
-        Subagent _ -> Nothing
 
 -- | A child whose log never held the question takes no words on it.
 heldBelow :: NonEmpty Envelope -> QId -> Either Text ()

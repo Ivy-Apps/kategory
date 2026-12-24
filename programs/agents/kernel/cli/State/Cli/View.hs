@@ -94,6 +94,7 @@ import State.Protocol.Hook (
  )
 import State.Protocol.RelayedAnswer (
     Decided (..),
+    askerBelow,
     askingOf,
     newestDecided,
     replacedBefore,
@@ -310,7 +311,7 @@ showRun steps g state logged =
     ruled ruling = rulingLine ruling : later.under ruling.qid
     answered answer =
         answerLine answer
-            : replacedNote logged answer.about.qid
+            : replacedNote state.run logged answer.about.qid
                 <> later.under answer.about.qid
     linkLine = \case
         InFan (Tasked task) -> ["task: " <> taskIdText task]
@@ -422,17 +423,16 @@ proofSourceText proof = case proof.foundIn of
 may stand on the old one. A question a child run asked had its answer handed
 down, so that child is told too. None when nothing was replaced.
 -}
-replacedNote :: NonEmpty Envelope -> QId -> [Text]
-replacedNote logged qid =
+replacedNote :: RunId -> NonEmpty Envelope -> QId -> [Text]
+replacedNote run logged qid =
     [ "  replaced: chief had answered "
         <> quoted (replyWords old.reply)
         <> ". Check what you did with it"
-        <> foldMap (\child -> " and tell run " <> runIdText child) askingChild
+        <> foldMap
+            (\child -> " and tell run " <> runIdText child)
+            (askerBelow run logged qid)
     | old <- maybeToList (replacedBefore logged qid)
     ]
-  where
-    askingChild =
-        listToMaybe [run | Just Asking {from = ChildRun run} <- [askingOf logged qid]]
 
 {- | The user's words chief logged beside a question, as they came after its
 answer or ruling and could not replace it.
@@ -460,7 +460,7 @@ laterWords state logged =
     later =
         Map.mapMaybe
             (\one -> (one.reply,) <$> Map.lookup one.line state.instructions)
-            (newestDecided logged)
+            (newestDecided state logged)
     closed =
         Set.fromList (map (.qid) state.rulings <> map (.about.qid) state.answers)
     said (reply, instruction) =
