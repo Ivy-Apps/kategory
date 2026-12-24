@@ -13,6 +13,7 @@ module State.Protocol.Lineage (
     heldPrs,
     heldAcross,
     lastMoved,
+    movedSince,
     AtWork (..),
     atWork,
     endedSessions,
@@ -42,10 +43,12 @@ import State.Run.Epic qualified as Epic (Epic (..))
 import State.Run.Event (
     Child (..),
     ChildTask (..),
+    Decider (..),
     Envelope (..),
     Event (..),
     Session (..),
     SessionId,
+    Source (Cli),
     SpanId (..),
     Start (..),
     Task (..),
@@ -433,90 +436,124 @@ began.
 inTurn :: [Envelope] -> Bool
 inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
 
-{- | Whether a line of the lead's session shows it in its turn. One row per
-event, no @_@: a new event gets its row before it builds.
--}
+-- | Whether a line of the lead's session shows it in its turn.
 acts :: Event -> Bool
-acts = \case
-    Observed _ -> False
+acts event = case showsOf event of
+    Observes -> False
+    Elsewhere -> True
+    Moves -> True
+
+{- | Whether the run's own agent went on with its work after the line of this
+seq. Over the raw log, as a voided act was still an act. A hook's line may tell
+of a worker sent before it, but for a spawn, which only the hook logs.
+
+Known gap: an agent that only edits code logs nothing.
+-}
+movedSince :: Natural -> NonEmpty Envelope -> Bool
+movedSince seq' = any (\line -> line.seq > seq' && moves line)
+  where
+    moves line = case line.event of
+        SpanStarted _ -> True
+        event -> line.source == Cli && showsOf event == Moves
+
+-- | What an event shows of the agent that leads its run.
+data Shows
+    = -- | Nothing: the harness saw something.
+      Observes
+    | {- | An act, but none that takes the run's work on: a session or a run begun
+      again, a worker sent earlier that ended, words brought in from outside, or
+      a line another run may write.
+      -}
+      Elsewhere
+    | -- | The agent went on with the run's work.
+      Moves
+    deriving stock (Eq)
+
+-- | One row per event, no @_@: a new event gets its row before it builds.
+showsOf :: Event -> Shows
+showsOf = \case
+    Observed _ -> Observes
     SessionStarted session -> case session.trigger of
-        ByInit _ -> True
-        ByHarness _ -> False
-    Refused _ -> True
-    FedBack _ _ -> True
-    SelfResumed _ -> True
-    Gapped _ -> True
-    GapMoved _ _ -> True
-    GapSourced _ _ -> True
-    GapSame _ _ -> True
-    UserNeededDone _ _ -> True
-    Voided _ _ -> True
-    Answered {} -> True
-    Noted {} -> True
-    ArtifactLogged {} -> True
-    Retiered _ _ -> True
-    Restarted -> True
-    SpanStarted _ -> True
-    SpanEnded {} -> True
-    SpanBound {} -> True
-    AgentEnded _ -> True
-    Stopped _ -> True
-    Reopened _ -> True
-    Started _ -> True
-    Extended _ -> True
-    Took _ _ -> True
-    Overridden _ _ -> True
-    Asked _ _ -> True
-    RetaggedSecurity _ -> True
-    RuledOn _ _ -> True
-    Forwarded _ _ -> True
-    QuestionParked _ _ -> True
-    Spawning _ -> True
-    Spawned _ -> True
-    Resumed _ _ -> True
-    Gone _ _ -> True
-    HandedBack {} -> True
-    TaskMoved _ _ -> True
-    Held _ _ -> True
-    ActedOn _ _ -> True
-    TaskAdded _ _ -> True
-    TaskChanged _ _ -> True
-    TaskDropped _ -> True
-    WorkerHandedBack _ _ -> True
-    WorktreeMoved _ _ -> True
-    HandedOver _ -> True
-    EpicMoved _ _ -> True
-    TaskHead _ _ -> True
-    TaskBaseChanged {} -> True
-    Instructed _ _ -> True
-    Launched _ -> True
-    UserNeeded _ -> True
-    StopgapSet {} -> True
-    StopgapUnset _ _ -> True
-    SliceAdded _ -> True
-    SliceChanged _ -> True
-    SliceDropped _ -> True
-    SliceMoved _ _ -> True
-    RequirementAdded _ _ -> True
-    RequirementChanged _ _ -> True
-    RequirementDropped _ -> True
-    ReviewerPlanted _ -> True
-    ReviewerDropped _ -> True
-    ReviewerMoved _ _ -> True
-    ReviewGathered _ _ -> True
-    CausesListed _ -> True
-    CauseOwned _ _ -> True
-    ShardPlanned _ -> True
-    ShardDropped _ -> True
-    FileDeferred _ _ -> True
-    FileReviewed {} -> True
-    FindingRaised {} -> True
-    FindingTriaged _ _ -> True
-    FindingVerified _ _ -> True
-    VerifierPlanted _ _ -> True
-    VerifiersPastCap _ -> True
-    ConcernDropped _ _ -> True
-    RequirementJudged {} -> True
+        ByInit _ -> Elsewhere
+        ByHarness _ -> Observes
+    Refused _ -> Elsewhere
+    FedBack _ _ -> Moves
+    SelfResumed _ -> Elsewhere
+    Gapped _ -> Moves
+    GapMoved _ _ -> Elsewhere
+    GapSourced _ _ -> Elsewhere
+    GapSame _ _ -> Elsewhere
+    UserNeededDone _ _ -> Elsewhere
+    Voided _ _ -> Elsewhere
+    Answered _ _ _ decider -> case decider of
+        InAgentSession -> Moves
+        UserSaid _ -> Elsewhere
+        ByProof _ -> Elsewhere
+    Noted {} -> Moves
+    ArtifactLogged {} -> Moves
+    Retiered _ _ -> Moves
+    Restarted -> Elsewhere
+    SpanStarted _ -> Moves
+    SpanEnded {} -> Elsewhere
+    SpanBound {} -> Elsewhere
+    AgentEnded _ -> Elsewhere
+    Stopped _ -> Moves
+    Reopened _ -> Elsewhere
+    Started _ -> Elsewhere
+    Extended _ -> Moves
+    Took _ _ -> Moves
+    Overridden _ _ -> Moves
+    Asked _ _ -> Moves
+    RetaggedSecurity _ -> Moves
+    RuledOn _ _ -> Moves
+    Forwarded _ _ -> Moves
+    QuestionParked _ _ -> Moves
+    Spawning _ -> Moves
+    Spawned _ -> Moves
+    Resumed _ _ -> Moves
+    Gone _ _ -> Moves
+    HandedBack {} -> Moves
+    TaskMoved _ _ -> Moves
+    Held _ _ -> Moves
+    ActedOn _ _ -> Moves
+    TaskAdded _ _ -> Moves
+    TaskChanged _ _ -> Moves
+    TaskDropped _ -> Moves
+    WorkerHandedBack _ _ -> Moves
+    WorktreeMoved _ _ -> Elsewhere
+    HandedOver _ -> Moves
+    EpicMoved _ _ -> Moves
+    TaskHead _ _ -> Moves
+    TaskBaseChanged {} -> Moves
+    Instructed _ _ -> Elsewhere
+    Launched _ -> Moves
+    UserNeeded _ -> Moves
+    StopgapSet {} -> Moves
+    StopgapUnset _ _ -> Moves
+    SliceAdded _ -> Moves
+    SliceChanged _ -> Moves
+    SliceDropped _ -> Moves
+    SliceMoved _ _ -> Moves
+    RequirementAdded _ _ -> Moves
+    RequirementChanged _ _ -> Moves
+    RequirementDropped _ -> Moves
+    ReviewerPlanted _ -> Moves
+    ReviewerDropped _ -> Moves
+    ReviewerMoved _ _ -> Moves
+    ReviewGathered _ _ -> Moves
+    CausesListed _ -> Moves
+    CauseOwned _ _ -> Moves
+    ShardPlanned _ -> Moves
+    ShardDropped _ -> Moves
+    FileDeferred _ _ -> Moves
+    FileReviewed {} -> Moves
+    FindingRaised {} -> Moves
+    FindingTriaged _ _ -> Moves
+    FindingVerified _ _ -> Moves
+    VerifierPlanted _ _ -> Moves
+    VerifiersPastCap _ -> Moves
+    ConcernDropped _ _ -> Moves
+    RequirementJudged {} -> Moves
 
 -- | The run's open children, in any standing, as an over run may still have a worker, then theirs.
 openIn :: Lineage -> [AtWork]
