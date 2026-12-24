@@ -151,7 +151,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
         for_
             [ ("changed", Clean (TreeId "a1"))
-            , ("in conflict with main", Tree.Conflicted (TreeId "a1"))
+            , ("in conflict with main", Tree.Conflicted (TreeId "a1") "f\n")
             ]
             $ \(name, tree) -> it ("is asked about when " <> name <> ", then merges once judged") $ \world -> do
                 pushedAs world tree
@@ -165,6 +165,13 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
                 (judged.code, again.code) `shouldBe` (0, 0)
                 notesOf world >>= (`shouldBe` [judgedText])
+
+        it
+            "is asked about with each conflict git reports, though the diff may show none"
+            $ \world -> do
+                pushedAs world (Tree.Conflicted (TreeId "a1") "gone.txt\n")
+                asked <- merge world []
+                Text.unlines asked.err `shouldSatisfy` Text.isInfixOf "gone.txt"
 
         it "is refused when another head was judged" $ \world -> do
             pushedAs world (Clean (TreeId "a1"))
@@ -305,7 +312,7 @@ heads =
     [ ("as approved", False, id)
     , ("took main in", False, pushedOnto (Clean headTree))
     , ("changed", True, pushedOnto (Clean (TreeId "a1")))
-    , ("in conflict", True, pushedOnto (Tree.Conflicted (TreeId "a1")))
+    , ("in conflict", True, pushedOnto (Tree.Conflicted (TreeId "a1") "f\n"))
     ]
 
 newHead :: Sha

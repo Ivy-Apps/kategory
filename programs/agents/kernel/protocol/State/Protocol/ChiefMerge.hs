@@ -12,6 +12,7 @@ module State.Protocol.ChiefMerge (
 
     -- * What changed since the approval
     changedFrom,
+    underConflicts,
     worktreesOf,
     changeFile,
     judgedNote,
@@ -87,7 +88,17 @@ changedFrom merged headTree = case merged of
     Clean tree
         | tree == headTree -> Nothing
         | otherwise -> Just tree
-    Conflicted tree -> Just tree
+    Conflicted tree _ -> Just tree
+
+{- | What chief reads of the change, a diff from the merge's tree: under every
+conflict git reported, since the diff misses one the head settled as that tree
+holds it.
+-}
+underConflicts :: Merged -> Text -> Text
+underConflicts merged diff = case merged of
+    Clean _ -> diff
+    Conflicted _ report ->
+        "in conflict with main, settled by the head:\n" <> report <> "\n" <> diff
 
 -- | Where the runs and the agents they launched worked on this repository, still there or not.
 worktreesOf :: Repo -> [Member] -> [AbsPath]

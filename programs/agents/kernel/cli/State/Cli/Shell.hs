@@ -4456,9 +4456,10 @@ changeSince url members mains mergeable
             git (Git.mergeTree (Git.Reapply mergeable.approved mergeable.head main'))
         headTree <- git (Git.treeOf mergeable.head)
         for (ChiefMerge.changedFrom merged headTree) $ \tree ->
-            Change
-                <$> git (Git.treeDiff Git.Patch tree mergeable.head)
-                <*> git (Git.treeDiff Git.Stat tree mergeable.head)
+            let diff shape =
+                    ChiefMerge.underConflicts merged
+                        <$> git (Git.treeDiff shape tree mergeable.head)
+             in Change <$> diff Git.Patch <*> diff Git.Stat
     git call = call >>= orStop
 
 -- | The change in a file of chief's notes dir, and the call that merges once it is judged.

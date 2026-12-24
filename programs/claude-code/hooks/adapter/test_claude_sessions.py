@@ -485,21 +485,30 @@ def test_the_built_program_answers_alive_as_the_kernel_reads_it(tmp_path: Path) 
     pid = os.getpid()
     start = started(Pid(pid))
     assert isinstance(start, str)
-    files: dict[str, JsonObject | str] = {
-        "idle": record(start=start, status="idle"),
-        "busy": record(start=start, status="busy"),
-        "at a dialog": record(start=start, status="waiting", waitingFor="input needed"),
-        "dead": record(OTHER, start=start, status="busy"),
-        "cannot tell": "",
+    idle = record(start=start, status="idle")
+    files: dict[str, dict[int, JsonObject | str]] = {
+        "idle": {pid: idle},
+        "busy": {pid: record(start=start, status="busy")},
+        "at a dialog": {
+            pid: record(start=start, status="waiting", waitingFor="input needed")
+        },
+        "dead": {pid: record(OTHER, start=start, status="busy")},
+        "cannot tell": {pid: ""},
+        # The parent is a process that surely runs too.
+        "idle, and in a process it cannot read": {pid: idle, os.getppid(): ""},
     }
     answers: dict[str, object] = {}
-    for name, file in files.items():
+    for name, registry in files.items():
         config = tmp_path / name
         config.mkdir()
-        register(config, {pid: file})
+        register(config, registry)
         answer = built(config, "alive", SESSION)
         out = answer.stdout.decode().replace(f'"pid": {pid}', '"pid": 7')
-        answers[name] = {"exit": answer.returncode, "out": out.splitlines()}
+        answers[name] = {
+            "exit": answer.returncode,
+            "out": out.splitlines(),
+            "doubt": answer.stderr != b"",
+        }
 
     assert answers == json.loads(KERNEL_READS.read_text())
 
