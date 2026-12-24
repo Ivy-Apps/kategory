@@ -2166,24 +2166,24 @@ commandInfo steps scope argv =
                 (Right (Chief ArchiveDead))
                 (Optparse.long "dead" <> Optparse.help "close every dead run")
                 <|> ( \run ended ->
-                    fmap Chief $
-                        ArchiveRun
-                            <$> runId run
-                            <*> sequenceA ended
-              )
-                <$> textArgument "<run>"
-                <*> optional
-                    ( ( \how session ->
-                            Ended
-                                <$> named "--ended" (parseByName endingName) how
-                                <*> sessionIdOf session
-                      )
-                        <$> textOption
-                            "ended"
-                            (choices endingName)
-                            "how the session ended: gone before, interrupted or terminated"
-                        <*> textOption "session" "<id>" "the session that ended"
+                        fmap Chief $
+                            ArchiveRun
+                                <$> runId run
+                                <*> sequenceA ended
                     )
+                    <$> textArgument "<run>"
+                    <*> optional
+                        ( ( \how session ->
+                                Ended
+                                    <$> named "--ended" (parseByName endingName) how
+                                    <*> sessionIdOf session
+                          )
+                            <$> textOption
+                                "ended"
+                                (choices endingName)
+                                "how the session ended: gone before, interrupted or terminated"
+                            <*> textOption "session" "<id>" "the session that ended"
+                        )
             )
     relayEnded =
         sub

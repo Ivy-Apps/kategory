@@ -89,6 +89,19 @@ spec = describe "State.Protocol.DeadRuns" $ do
         closes [quietDay {transcript} | transcript <- outside]
             `shouldBe` ((False, False) <$ outside)
 
+    it
+        "takes a run for changed once it is resumed or worked in, not once its session ended"
+        $ [ asJudged judged (rootOf (logging session event (Read judged.named))).logged
+          | judged <- (sweep [quietDay] (membersOf [quietDay])).closable
+          , (session, event) <-
+                [ (judged.session, sessionEnd)
+                , (judged.session, bindAt (Just inside))
+                , (SessionId "other", bindAt (Just inside))
+                , (judged.session, note)
+                ]
+          ]
+            `shouldBe` [True, False, False, False]
+
     it "names each run at most once, and exactly those with no reason to stay"
         . hedgehog
         $ do

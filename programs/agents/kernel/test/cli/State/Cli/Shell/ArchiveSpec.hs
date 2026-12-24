@@ -12,19 +12,32 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
 import Doubles.Git (Checkouts (..), Reach (..))
 import Effects.Git (LockReason (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
+import State.Protocol.LiveSessions (
+    Activity (Resting),
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import State.Run.Event (
     Envelope (..),
-    Event (SelfResumed),
+    Event (Observed, SelfResumed, Stopped),
+    SessionId (..),
     Sha (..),
+    Stop (..),
+    StopCause (ClosedByChief),
     parseRunId,
     runIdText,
  )
-import State.Run.EventGen (titled)
+import State.Run.EventGen (absolutePath, titled)
+import State.Run.Observation (
+    Observation (SessionEnded),
+    SessionEndReason (EndedOtherwise),
+ )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.SelfResume (
     Launch (..),
@@ -529,6 +542,86 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            , before'
                            )
 
+    describe "--dead" $ do
+        it "closes an open run by chief's own word, and says what it leaves" $ \world -> do
+            agent <- agentOf world []
+            agentRecords world []
+            void . asAgent world $ succeeded =<< state world ("ask" : picking)
+            void . asAgent world $ succeeded =<< state world ["forward", agent <> ":4"]
+            quietFor 25 world
+            closing <- state world sweep
+            (closing.code, closing.out, closing.err)
+                `shouldBe` (0, ["closed " <> agent <> ": question R4 unanswered", reviveFix], [])
+            locksOf world >>= (`shouldBe` Map.empty)
+            -- Stamped with the dead session, the stop would undo that session's end.
+            written <- loggedIn world agentNotes
+            [ (line.session, line.event)
+              | line <- drop (length written - 2) written
+              ]
+                `shouldSatisfy` \case
+                    [ (Just (SessionId "s9"), Observed (SessionEnded EndedOtherwise Nothing))
+                        , (Just (SessionId "s1"), Stopped stop)
+                        ] ->
+                            stop.reason == ClosedByChief
+                    _ -> False
+
+        it "closes nothing the second time" $ \world -> do
+            _ <- agentOf world []
+            quietFor 25 world
+            _ <- succeeded =<< state world sweep
+            before' <- loggedIn world agentNotes
+            quietFor 25 world
+            again <- succeeded =<< state world sweep
+            again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
+        it "closes a finished run by its session's end alone" $ \world -> do
+            agent <- finishedAgent world
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            done `shouldBe` ["closed " <> agent <> ": it was over"]
+
+        it "closes a run whose worktree is gone" $ \world -> do
+            agent <- agentOf world []
+            removeWorktree world agentWorktree
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            done `shouldBe` ["closed " <> agent, reviveFix]
+
+        it "keeps the lock of a worktree that holds work, and deletes nothing" $ \world -> do
+            agent <- agentOf world []
+            reaching Unpushed world
+            quietFor 25 world
+            done <- succeeded =<< state world sweep
+            Text.concat done
+                `shouldSatisfy` Text.isPrefixOf ("closed " <> agent <> ": worktree /agent stays locked: ")
+            Map.keys <$> locksOf world >>= (`shouldBe` [agentWorktree])
+
+        it "leaves a run quiet for less than a day, and one whose session runs" $ \world -> do
+            _ <- agentOf world []
+            before' <- loggedIn world agentNotes
+            quietFor 23 world
+            young <- succeeded =<< state world sweep
+            young `shouldBe` ["no run to close, 1 dead for less than 24 h"]
+            quietFor 2 world
+            running ["s9"] world
+            alive <- succeeded =<< state world sweep
+            alive `shouldBe` ["no run to close, 0 dead for less than 24 h"]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
+        it "closes nothing when a session cannot be judged, or a run is named beside it" $ \world -> do
+            agent <- agentOf world []
+            before' <- loggedIn world agentNotes
+            quietFor 25 world
+            beside <- state world (sweep <> [agent])
+            beside.code `shouldBe` 2
+            modifyIORef' world (\w -> w {live = Left "session s4: its file is no JSON"})
+            unjudged <- state world sweep
+            (unjudged.code, unjudged.out) `shouldBe` (2, [])
+            Text.concat unjudged.err
+                `shouldSatisfy` \err -> all (`Text.isInfixOf` err) ["session s4", "fix: "]
+            loggedIn world agentNotes >>= (`shouldBe` before')
+
 -- | The line that keeps the agent's worktree locked for this run of this session.
 keptFor :: Text -> Text -> Text -> Text
 keptFor agent user session =
@@ -538,6 +631,27 @@ keptFor agent user session =
         <> user
         <> " goes on, led by session "
         <> session
+
+sweep :: [Text]
+sweep = ["chief", "archive", "--dead"]
+
+reviveFix :: Text
+reviveFix = "fix: to bring one back: chief start revive <run>"
+
+-- | So many hours later, only chief's session runs.
+quietFor :: NominalDiffTime -> IORef World -> IO ()
+quietFor hours world = later world (hours * 60 * 60) *> running [] world
+
+-- | These sessions run beside chief's.
+running :: [Text] -> IORef World -> IO ()
+running ids world = modifyIORef' world $ \w ->
+    w
+        { live =
+            Right . LiveSessions (absolutePath "/home/u/.claude") $
+                [ LiveSession (SessionId one) (absolutePath "/work") Resting Nothing
+                | one <- "s1" : ids
+                ]
+        }
 
 -- | Session s1 leads as chief at @/work@, of a repository with an origin.
 fleetWorld :: IO (IORef World)

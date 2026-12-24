@@ -122,7 +122,8 @@ data Outcome
     deriving stock (Bounded, Enum, Eq, Show)
 
 -- | On one line, whatever the reasons in it hold: what was done, and what the run leaves behind.
-outcomeLine :: Lineage -> [(Url, PrState)] -> [(AbsPath, Kept)] -> Outcome -> Text
+outcomeLine ::
+    Lineage -> [(Url, PrState)] -> [(AbsPath, Kept)] -> Outcome -> Text
 outcomeLine lineage prs kept = \case
     StoppedNow -> line "closed" leaves
     WasOver -> line "closed" ("it was over" : leaves)
@@ -135,7 +136,9 @@ outcomeLine lineage prs kept = \case
                 <> runIdText lineage.state.run
                 <> (if null notes then "" else ": " <> Text.intercalate "; " notes)
     leaves =
-        ["question " <> code open.root open.question <> " unanswered" | open <- openQuestions lineage]
+        [ "question " <> code open.root open.question <> " unanswered"
+        | open <- openQuestions lineage
+        ]
             <> [ "answer to " <> code answer.root answer.question <> " not used yet"
                | answer <- unmoved lineage
                ]

@@ -338,6 +338,7 @@ import State.Protocol.ChiefStart (
  )
 import State.Protocol.ChiefStart qualified as ChiefStart
 import State.Protocol.CloseIssue qualified as CloseIssue
+import State.Protocol.DeadRuns qualified as DeadRuns
 import State.Protocol.Handback (
     Handback (..),
     Refusal (..),
@@ -411,7 +412,6 @@ import State.Protocol.Hook (
     wants,
  )
 import State.Protocol.Hook qualified as Hook
-import State.Protocol.DeadRuns qualified as DeadRuns
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
@@ -5076,16 +5076,23 @@ chiefArchiveDead = runErrorNoCallStack $ do
             why
             (pure "end the session it names, then run chief archive --dead again")
     notClosed run failure =
-        Text.unwords (Text.words ("failed " <> runIdText run <> ": " <> failure.what <> " - " <> failure.why))
+        Text.unwords
+            ( Text.words
+                ("failed " <> runIdText run <> ": " <> failure.what <> " - " <> failure.why)
+            )
             <> "\n"
     told dead = \case
-        ([], []) -> Said ("no run to close, " <> tshow (length dead.young) <> " dead for less than 24 h\n")
+        ([], []) ->
+            Said
+                ("no run to close, " <> tshow (length dead.young) <> " dead for less than 24 h\n")
         ([], done) -> Said (lines' done)
         (failures, done) ->
             Partly
                 Outage
                 (lines' done)
-                (Text.concat failures <> "fix: run chief archive --dead again: it closes those left\n")
+                ( Text.concat failures
+                    <> "fix: run chief archive --dead again: it closes those left\n"
+                )
     lines' done =
         foldMap ((<> "\n") . snd) done
             <> if any ((== DeadRuns.StoppedNow) . fst) done
@@ -5120,12 +5127,17 @@ closeDead launched aim = runErrorNoCallStack $ do
                 (closedBy stamp loaded)
         | otherwise = ([], Right DeadRuns.WentOn)
     closedBy stamp loaded = do
-        (ended, after) <- commit (Stamp stamp.ts stamp.head (Just aim.session)) loaded (endOf loaded)
+        (ended, after) <-
+            commit (Stamp stamp.ts stamp.head (Just aim.session)) loaded (endOf loaded)
         if Fold.over after.state
             then Right (ended, DeadRuns.WasOver)
             else do
                 -- By chief's session: a later line of the dead one would undo its end.
-                (stop, _) <- commit stamp after [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
+                (stop, _) <-
+                    commit
+                        stamp
+                        after
+                        [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
                 Right (ended <> stop, DeadRuns.StoppedNow)
     -- A session bound to a later run has its end logged there alone.
     endOf loaded =
@@ -5135,9 +5147,17 @@ closeDead launched aim = runErrorNoCallStack $ do
 
 -- | Chief's own session, which must be the caller's, and what chief launched.
 chiefHere ::
-    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
+    ( Clock :> es
+    , Environment :> es
+    , Error OpenRefusal :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    ) =>
     Eff es (Either Failure (SessionId, [AgentLaunch]))
-chiefHere = chiefRunHere >>= either (pure . Left) (onLog (\stamp loaded -> ([], known stamp loaded)))
+chiefHere =
+    chiefRunHere
+        >>= either (pure . Left) (onLog (\stamp loaded -> ([], known stamp loaded)))
   where
     known stamp loaded = do
         session <- maybe (Left (notChief Caller.NoSession)) Right stamp.session
