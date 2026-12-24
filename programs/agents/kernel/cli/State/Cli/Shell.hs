@@ -5871,7 +5871,7 @@ reviveRefused asking run = \case
     ChiefStart.HasStopped stop ->
         pure
             ( fixedBy
-                ("it stopped: " <> stopText stop)
+                ("it stopped: " <> stopText (Event.Gave <$> stop))
                 ( reopenInit run (Record.slot Record.WhySlot)
                     `commented` "only the user reopens it: ask first"
                 )

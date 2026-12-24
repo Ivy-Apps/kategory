@@ -53,7 +53,6 @@ module State.Protocol.ChiefStart (
     revivePrompt,
 ) where
 
-import Control.Applicative ((<|>))
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
@@ -68,6 +67,7 @@ import State.Artifact (AbsPath, absPathText)
 import State.Category.Fuel (Fuel, fuelName)
 import State.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import State.Protocol.Caller (OwnRun (..))
+import State.Protocol.ChiefArchive (leaderOf)
 import State.Protocol.Hook (
     Claim (..),
     flowSkill,
@@ -99,6 +99,7 @@ import State.Run.Event (
     Start (..),
     Stop (..),
     StopCause (..),
+    StopReason,
     Verbatim,
     placeOf,
     sessionText,
@@ -522,7 +523,7 @@ data ReviveRefusal
     | -- | This run started it, so its root is the one to revive.
       IsChildOf RunId
     | -- | It stopped for a reason given, so not by chief's close, which chief may undo.
-      HasStopped (Stop StopCause)
+      HasStopped (Stop StopReason)
     | HasFinished
     | -- | It is not as it was read before git did its part, so its session may live.
       ChangedMeanwhile
@@ -546,7 +547,7 @@ data ReviveRefusal
 
 -- | Whether chief, leading the first run, may revive the run of this state and log, whatever its worktree is.
 revivable ::
-    (Foldable t) => RunId -> RunState -> t Envelope -> Either ReviveRefusal Revival
+    RunId -> RunState -> NonEmpty Envelope -> Either ReviveRefusal Revival
 revivable own state logged = case (state.start.principal, standingOf state, state.start.flow) of
     _ | state.run == own -> Left IsCallers
     (ByRole parent _ _, _, _) -> Left (IsChildOf parent.run)
@@ -554,15 +555,14 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
     (_, RunActive, flow) -> led FromActive flow
     (_, RunStopped stop, flow) -> case stop.reason of
         ClosedByChief -> led FromClosed flow
-        Gave _ -> Left (HasStopped stop)
+        Gave reason -> Left (HasStopped (reason <$ stop))
   where
     led from ran = do
         flow <- revivedFlow ran
-        leader <- maybe (Left LedByNone) Right (((.session) <$> claim) <|> started)
+        leader <- maybe (Left LedByNone) Right (leaderOf logged)
         Right Revival {flow, leader, successors, from, place}
     place = placeOf state.start (fst (Fold.unvoided (toList logged)))
     claim = latestClaim logged
-    started = listToMaybe (toList logged) >>= (.session)
     successors =
         [ launch.successor.tmux
         | line <- toList logged
@@ -580,8 +580,7 @@ revivedFlow = \case
 this says: another leader or place means a session took it over since.
 -}
 unchangedSince ::
-    (Foldable t) =>
-    RunId -> Revival -> RunState -> t Envelope -> Either ReviveRefusal ()
+    RunId -> Revival -> RunState -> NonEmpty Envelope -> Either ReviveRefusal ()
 unchangedSince own before state logged = do
     again <- revivable own state logged
     if again == before then Right () else Left ChangedMeanwhile
