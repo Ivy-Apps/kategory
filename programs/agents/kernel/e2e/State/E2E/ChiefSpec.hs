@@ -1,6 +1,7 @@
 -- | @state chief@ on the built @state@ binary, real git and a scripted @gh@.
 module State.E2E.ChiefSpec (spec) where
 
+import Control.Monad ((<=<))
 import Data.Aeson qualified as Aeson
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -76,7 +77,7 @@ handedOverBy :: Text -> FilePath -> FilePath -> Repo -> IO ()
 handedOverBy session bin hookBin repo = do
     run <- startedIn bin repo ["--notes", repo.root </> "n1"]
     mapM_
-        (\argv -> succeeded =<< state bin repo argv)
+        (succeeded <=< state bin repo)
         [ ["record", "fuel.set", "max"]
         , ["override", "ready", "to", "hand", "over"]
         , ["record", "ready.done", prUrlString]
