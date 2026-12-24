@@ -7,8 +7,8 @@ disable-model-invocation: true
 
 # Chief
 
-Run `command -v chief`. It prints nothing: this session has no `chief` program.
-Tell the user and stop.
+Run `command -v chief`. If it prints nothing, this session has no `chief`
+program: tell the user and stop.
 
 Then begin with `state`: your first `state` command is
 `state init --notes "/tmp/fleet-<owner>-<repo>-<slug>/" --flow fleet`.

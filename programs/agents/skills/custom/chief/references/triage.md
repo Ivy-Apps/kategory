@@ -14,7 +14,7 @@
 3. Before you close an issue, look for a run that names it:
 
    ```bash
-   state sql "SELECT run_id, substr(data, 1, 300) AS words FROM events WHERE type IN ('instructed', 'breakdown.done', 'task_added') AND (data GLOB '*#<n>[^0-9]*' OR data GLOB '*issues/<n>[^0-9]*')"
+   state sql "SELECT run_id, substr(data, 1, 300) AS words FROM events WHERE type IN ('instructed', 'ticket.written', 'task_added') AND (data GLOB '*#<n>[^0-9]*' OR data GLOB '*issues/<n>[^0-9]*')"
    ```
 
    Only a run that `state report runs` shows as `active` counts, not your own,
