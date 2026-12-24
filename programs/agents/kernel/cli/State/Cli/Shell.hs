@@ -30,7 +30,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Containers.ListUtils (nubOrd)
-import Data.Either (fromRight, partitionEithers, rights)
+import Data.Either (fromRight, isRight, partitionEithers, rights)
 import Data.Foldable (for_, toList, traverse_)
 import Data.Functor (($>), (<&>))
 import Data.List (find, genericLength)
@@ -39,6 +39,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe, maybeToList)
+import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -298,6 +299,7 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
+import State.Protocol.ChiefArchive qualified as ChiefArchive
 import State.Protocol.CloseIssue qualified as CloseIssue
 import State.Protocol.Handback (
     Handback (..),
@@ -2813,6 +2815,7 @@ execute steps = \case
     Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Chief (LogLaunch launch) -> saying $ chiefLaunched launch
     Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
+    Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -3432,11 +3435,15 @@ reportWaiting code = do
 'Unread', never left out, and the runs below it are not looked for.
 -}
 memberOf :: (Log :> es) => RunId -> Eff es Member
-memberOf run = do
+memberOf run = either (const (Unread run)) Read <$> lineageOf run
+
+-- | The run and every run below it, or why its own log does not read or replay.
+lineageOf :: (Log :> es) => RunId -> Eff es (Either Failure Lineage)
+lineageOf run = do
     whole <- wholeLog run
-    case whole >>= \logged -> Lineage logged . snd <$> replayed run logged of
-        Left _ -> pure (Unread run)
-        Right holding -> Read . holding <$> (traverse memberOf =<< Log.children run)
+    traverse
+        (\holding -> holding <$> (traverse memberOf =<< Log.children run))
+        (whole >>= \logged -> Lineage logged . snd <$> replayed run logged)
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)
@@ -4300,6 +4307,171 @@ stillChief stamp run =
     Bifunctor.first
         notChief
         (Caller.chiefRun stamp.session [Caller.replayed run.state run.logged])
+
+{- | @state chief archive@: whether chief may end the session that leads the
+run, as the one JSON object the wrapper reads; or, the session ended, its end
+logged and the worktrees chief locked for it unlocked. After the end no fact
+refuses: a worktree that is not safe keeps its lock, and the line says so.
+-}
+chiefArchive ::
+    (Shell es) => RunId -> Maybe ChiefArchive.Ending -> Eff es (Either Failure Text)
+chiefArchive run ended = runErrorNoCallStack $ do
+    chief <- orThrow =<< chiefRunHere
+    (session, launched) <-
+        orThrow =<< onLog (\stamp loaded -> ([], known stamp loaded)) chief
+    aim <- orThrow . refusedOn ChiefArchive.target session =<< orThrow =<< lineageOf run
+    let ofTarget = ChiefArchive.scopeOf aim
+        its = ChiefArchive.sessionOf (ofTarget [] [])
+    bound <- traverse memberOf =<< Log.ofSession its
+    let scope = ofTarget bound launched
+    prs <- traverse (\url -> (url,) <$> prStateOf url) (ChiefArchive.prsToAsk scope)
+    work <-
+        Map.fromList
+            <$> traverse
+                (\place -> (place.path,) <$> localWorkAt (mergedHeads prs) place)
+                (ChiefArchive.placesToCheck scope)
+    case ended of
+        Nothing ->
+            orThrow
+                ( Bifunctor.bimap
+                    archiveRefused
+                    ((<> "\n") . ChiefArchive.passJson)
+                    (ChiefArchive.gate scope prs work)
+                )
+        Just how -> (<> "\n") <$> afterEnd scope work how
+  where
+    orThrow = either throwError pure
+    refusedOn check session = Bifunctor.first (archiveRefused . pure) . check session
+    known stamp loaded = do
+        session <- maybe (Left (notChief Caller.NoSession)) Right stamp.session
+        (session, launches (keptEvents loaded)) <$ stillChief stamp loaded
+    mergedHeads prs =
+        [ (sha, pr.number)
+        | (url, ChiefArchive.PrMerged sha) <- prs
+        , Just pr <- [prAddress url]
+        ]
+
+-- | The session's end logged, unless it is, and its worktrees unlocked: what was done, in one line.
+afterEnd ::
+    (Shell es) =>
+    ChiefArchive.Scope ->
+    Map AbsPath ChiefArchive.LocalWork ->
+    ChiefArchive.Ending ->
+    Eff es Text
+afterEnd scope work how = do
+    Monad.unless (ChiefArchive.endLogged scope) $ do
+        at <- Clock.now
+        -- The time makes a session resumed and ended again a second end.
+        observedInSession
+            (encodeUtf8 (Text.unwords ["chief archive", sessionText session, tshow at]))
+            (Just session)
+            (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
+            >>= Console.err
+    locks <- Map.fromList <$> traverse (\path -> (path,) <$> lockOn path) standing
+    lives <-
+        Map.fromList
+            <$> traverse
+                (\launch -> (launch.session,) <$> ownRunLife launch.session)
+                (ChiefArchive.sharers scope)
+    let decided = ChiefArchive.unlocks scope work locks lives
+    failed <- catMaybes <$> traverse unlocked decided.unlock
+    pure (ChiefArchive.outputLine scope how (decided.kept <> failed))
+  where
+    session = ChiefArchive.sessionOf scope
+    standing = [path | (path, found) <- Map.toList work, found /= ChiefArchive.LeftOut]
+    lockOn path =
+        gitIn path (Git.lockAt (absPathText path)) <&> \case
+            Left why -> ChiefArchive.LockUnreadable why
+            Right Git.NotLocked -> ChiefArchive.NotLocked
+            Right Git.LockedNoReason -> ChiefArchive.LockedOtherwise Nothing
+            Right (Git.LockedFor reason)
+                | reason == byChief -> ChiefArchive.LockedByChief
+                | otherwise -> ChiefArchive.LockedOtherwise (Just (reasonText reason))
+    unlocked path =
+        gitIn path (Git.worktreeUnlock byChief (absPathText path)) <&> \case
+            Left why -> Just (path, ChiefArchive.UnlockFailed why)
+            Right Git.Unlocked -> Nothing
+            Right Git.WasNotLocked -> Nothing
+            Right (Git.KeptLocked reason) ->
+                Just (path, ChiefArchive.NotChiefs (reasonText <$> reason))
+    reasonText (Git.LockReason reason) = reason
+
+-- | Why a worktree chief starts a session in is locked, and the one lock chief takes off.
+byChief :: Git.LockReason
+byChief = Git.LockReason "chief"
+
+-- | Where GitHub says the PR stands now; unknown when it does not answer.
+prStateOf :: (Gh :> es) => Event.Url -> Eff es ChiefArchive.PrState
+prStateOf url = case prAddress url of
+    Nothing -> pure (ChiefArchive.PrUnknown "its URL names no pull request")
+    Just pr ->
+        try (Gh.graphql (ChiefArchive.prStateQuery pr)) <&> \case
+            Left (Gh.GhOutage why) -> ChiefArchive.PrUnknown (Text.strip why)
+            Right reply -> ChiefArchive.parsePrState reply
+
+{- | What only this worktree holds, given the heads of merged PRs. A head this
+repository cannot get is no head of its own PRs, so it is left out.
+-}
+localWorkAt ::
+    (Git :> es, RoFileSystem :> es) =>
+    [(Sha, Natural)] -> ChiefArchive.Place -> Eff es ChiefArchive.LocalWork
+localWorkAt merged place =
+    FileSystem.exists (absPathText place.path) >>= \case
+        False -> pure ChiefArchive.LeftOut
+        True -> either ChiefArchive.Unreadable id <$> gitIn place.path (Right <$> looked)
+  where
+    looked = case place.check of
+        ChiefArchive.IfThere -> held
+        ChiefArchive.IfLinked ->
+            isLinked >>= \case
+                True -> held
+                False -> pure ChiefArchive.LeftOut
+    -- A main checkout's own git dir is the repo's common one.
+    isLinked =
+        (\top common -> maybe False (/= (either (const "") id top </> ".git")) common)
+            <$> Git.toplevel
+            <*> Git.commonDir
+    held = do
+        here <- Monad.filterM (fmap isRight . fetched) merged
+        Git.localWork (map fst here) <&> \case
+            Git.NoLocalWork -> ChiefArchive.NoLocalWork
+            Git.Holds what -> ChiefArchive.Holds what
+            Git.NoRemote -> ChiefArchive.NoRemote
+            Git.Unreadable why -> ChiefArchive.Unreadable why
+    fetched (sha, number) = Git.fetchCommit sha (Git.PullHead number)
+
+-- | What git answers in this worktree, or why it could not be entered or git not run.
+gitIn :: (RoFileSystem :> es) => AbsPath -> Eff es (Either Text a) -> Eff es (Either Text a)
+gitIn path ask =
+    try (FileSystem.inDirectory (absPathText path) ask)
+        <&> either (\(e :: IOException) -> Left (tshow e)) id
+
+-- | How the run a launched session started for itself goes.
+ownRunLife :: (Log :> es) => SessionId -> Eff es ChiefArchive.OwnRunLife
+ownRunLife session = do
+    firsts <- traverse Log.firstEvent =<< Log.ofSession session
+    case Caller.ownRun session (catMaybes firsts) of
+        Caller.NoOwnRun -> pure ChiefArchive.OwnRunUnknown
+        Caller.OwnRunUnread -> pure ChiefArchive.OwnRunUnknown
+        Caller.OwnRun run ->
+            replayedRun run <&> \case
+                Left _ -> ChiefArchive.OwnRunUnknown
+                Right state
+                    | Fold.over state -> ChiefArchive.OwnRunOver
+                    | otherwise -> ChiefArchive.OwnRunGoesOn run
+
+-- | Every reason chief may not end the session, the first one's as the failure's own.
+archiveRefused :: NonEmpty ChiefArchive.Refusal -> Failure
+archiveRefused refusals =
+    Showing
+        { exit = BadInput
+        , what = first'.what
+        , why = first'.why
+        , shown = foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
+        , fixes = NonEmpty.nub (sconcat ((.fixes) <$> said))
+        }
+  where
+    said@(first' :| others) = ChiefArchive.worded <$> refusals
 
 {- | @state chief close-issue@: the issue closed on GitHub, then its one public
 line posted, in a repository an instruction in force names in chief's run. The

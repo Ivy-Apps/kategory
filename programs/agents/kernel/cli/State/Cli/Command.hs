@@ -166,6 +166,7 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefArchive (Ending (..))
 import State.Protocol.CloseIssue (
     Closing,
     Reason (DuplicateOf),
@@ -500,10 +501,22 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; or an issue to close on GitHub.
+agent it launched, logged to that run; an issue to close on GitHub; or a run
+whose session may end, or did and how.
 -}
-data ChiefStep = CheckChief | LogLaunch AgentLaunch | CloseIssue Closing
+data ChiefStep
+    = CheckChief
+    | LogLaunch AgentLaunch
+    | CloseIssue Closing
+    | ArchiveRun RunId (Maybe Ending)
     deriving stock (Eq, Show)
+
+-- | How the wrapper that ended a session names it.
+endingName :: Ending -> Text
+endingName = \case
+    WasGone -> "gone"
+    EndedByInterrupt -> "interrupted"
+    EndedByTerm -> "terminated"
 
 -- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
 data Retrying = Afresh | Reopen
@@ -1834,8 +1847,8 @@ commandInfo steps scope argv =
     chief =
         sub
             "chief"
-            "What the fleet run this session leads as chief is, what it launched, and the issues it closes"
-            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefCloseIssue))
+            "What the fleet run this session leads as chief is, what it launched, the issues it closes and the sessions it ends"
+            (Optparse.hsubparser (chiefCheck <> chiefLaunched <> chiefCloseIssue <> chiefArchive))
     chiefCheck =
         sub
             "check"
@@ -1910,6 +1923,24 @@ commandInfo steps scope argv =
                                 "the issue of the same repository it repeats"
                     )
                 <*> textOption "why" "<one line>" "the public line's words, after its AI disclosure"
+            )
+    chiefArchive =
+        sub
+            "archive"
+            "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended, once it is gone: log its end and unlock its worktrees"
+            ( ( \run ended ->
+                    fmap Chief $
+                        ArchiveRun
+                            <$> runId run
+                            <*> traverse (named "--ended" (parseByName endingName)) ended
+              )
+                <$> textArgument "<run>"
+                <*> optional
+                    ( textOption
+                        "ended"
+                        (choices endingName)
+                        "how the session ended: gone before, interrupted or terminated"
+                    )
             )
     relayEnded =
         sub

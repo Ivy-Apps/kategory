@@ -33,6 +33,7 @@ import Effects.Git (
     Fetch (..),
     Git (..),
     LocalWork (..),
+    Lock (..),
     LockReason,
     Removal (..),
     Since,
@@ -278,6 +279,11 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
                     (Unpushed, [])
                         | any (`elem` merged) worktree.head -> NoLocalWork
                         | otherwise -> Holds "its HEAD holds commits no branch of origin reaches"
+    LockAt path -> do
+        top <- absolute path
+        lock <- gets @Checkouts (Map.lookup top . (.locks))
+        fmap (const (maybe NotLocked (maybe LockedNoReason LockedFor) lock))
+            <$> gitDirHere worktree
     WorktreeUnlock reason path -> do
         top <- absolute path
         lock <- gets @Checkouts (Map.lookup top . (.locks))

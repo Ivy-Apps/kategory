@@ -22,6 +22,8 @@ module State.Protocol.ChiefArchive (
     -- * What to read
     prsToAsk,
     PrState (..),
+    prStateQuery,
+    parsePrState,
     Place (..),
     Check (..),
     placesToCheck,
@@ -48,7 +50,8 @@ module State.Protocol.ChiefArchive (
     outputLine,
 ) where
 
-import Data.Aeson (object, (.=))
+import Data.Aeson (Value, object, withObject, (.:), (.=))
+import Data.Aeson.Types (parseEither)
 import Data.Foldable (toList)
 import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -80,6 +83,7 @@ import State.Protocol.Record (
     goneCommand,
     slot,
  )
+import State.Review.Gather (GraphQl (..), Variable (..))
 import State.Run.Ask (Question (..), oneLineText, qidText)
 import State.Run.Codec (stopText)
 import State.Run.Event (
@@ -107,7 +111,16 @@ import State.Run.Id (RunId, runIdText)
 import State.Run.Lifecycle (Standing (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched))
 import State.Show (jsonText, tshow)
-import State.Step.Artifact (Sha, Url, runFlowName, shellWord, urlText)
+import State.Step.Artifact (
+    PrAddress (..),
+    Repo (..),
+    Sha,
+    Url,
+    parseSha,
+    runFlowName,
+    shellWord,
+    urlText,
+ )
 
 -- | A run whose own standing lets its session end, and that session.
 data Target = Target {named :: Lineage, session :: SessionId}
@@ -188,6 +201,39 @@ data PrState
     | -- | GitHub did not say, and why.
       PrUnknown Text
     deriving stock (Eq, Show)
+
+-- | A PR's state and head, and nothing else of it.
+prStateQuery :: PrAddress -> GraphQl
+prStateQuery pr =
+    GraphQl
+        { document =
+            Text.unlines
+                [ "query PrState($owner: String!, $name: String!, $number: Int!) {"
+                , "  repository(owner: $owner, name: $name) {"
+                , "    pullRequest(number: $number) { state headRefOid }"
+                , "  }"
+                , "}"
+                ]
+        , variables =
+            [ ("owner", StringVariable pr.repo.owner)
+            , ("name", StringVariable pr.repo.name)
+            , ("number", IntVariable pr.number)
+            ]
+        }
+
+-- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
+parsePrState :: Value -> PrState
+parsePrState = either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id . parseEither shown
+  where
+    shown = withObject "reply" $ \o -> do
+        pr <- o .: "data" >>= (.: "repository") >>= (.: "pullRequest")
+        (pr .: "state") >>= \case
+            "OPEN" -> pure PrOpen
+            "CLOSED" -> pure PrClosed
+            "MERGED" ->
+                pr .: "headRefOid"
+                    >>= maybe (fail "its head is no sha") (pure . PrMerged) . parseSha
+            other -> fail ("no PR state: " <> Text.unpack other)
 
 -- | A worktree to read the 'LocalWork' of.
 data Place = Place {path :: AbsPath, check :: Check}

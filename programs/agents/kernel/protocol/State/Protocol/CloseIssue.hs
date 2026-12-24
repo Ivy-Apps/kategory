@@ -35,6 +35,7 @@ module State.Protocol.CloseIssue (
     commentText,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Aeson (Object, Value (Null), withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
@@ -114,11 +115,12 @@ repoOfToken token = case Text.splitOn "/" bare of
             Text.stripSuffix
             ".git"
             (Text.dropWhileEnd (`elem` (".:" :: String)) address)
-    address =
-        without
-            Text.stripPrefix
-            "http://"
-            (without Text.stripPrefix "https://" (Text.toCaseFold token))
+    -- Only github.com's: another host, stripped of its scheme, could read as an owner.
+    address = fromMaybe folded (githubUrl "https://" <|> githubUrl "http://")
+    folded = Text.toCaseFold token
+    githubUrl scheme = do
+        rest <- Text.stripPrefix scheme folded
+        rest <$ guard ("github.com/" `Text.isPrefixOf` rest)
     without strip affix whole = fromMaybe whole (strip affix whole)
 
 {- | The issue, its repository's old names not followed: a renamed one is a

@@ -46,6 +46,8 @@ spec = describe "closing an issue" $ do
             , "evilgithub.com/a/b"
             , "github.com.evil/a/b"
             , "https://gitlab.com/a/b"
+            , "https://a/b"
+            , "http://a/b"
             , "git@github.com:a/b.git"
             , "https://github.com/x/a/b"
             ]

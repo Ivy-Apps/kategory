@@ -29,6 +29,8 @@ module Effects.Git (
     LocalWork (..),
     localWork,
     LockReason (..),
+    Lock (..),
+    lockAt,
     Unlock (..),
     worktreeUnlock,
     runGitIO,
@@ -100,6 +102,7 @@ data Git :: Effect where
     BlobText :: BlobId -> Git m Text
     MergeBase :: Sha -> Branch -> Git m (Maybe Sha)
     LocalWork :: [Sha] -> Git m LocalWork
+    LockAt :: FilePath -> Git m (Either Text Lock)
     WorktreeUnlock :: LockReason -> FilePath -> Git m (Either Text Unlock)
 
 type instance DispatchOf Git = Dynamic
@@ -269,6 +272,18 @@ localWork = send . LocalWork
 newtype LockReason = LockReason Text
     deriving stock (Eq, Show)
 
+-- | A worktree's lock.
+data Lock
+    = -- | Nor is a main checkout ever, or a path that is no worktree.
+      NotLocked
+    | LockedNoReason
+    | LockedFor LockReason
+    deriving stock (Eq, Show)
+
+-- | The lock of the worktree at the path, its directory there or gone; or why git failed.
+lockAt :: (Git :> es) => FilePath -> Eff es (Either Text Lock)
+lockAt = send . LockAt
+
 -- | What became of a worktree's lock.
 data Unlock
     = Unlocked
@@ -371,18 +386,24 @@ runGitIO = interpret $ \_ -> \case
                 , "origin"
                 , "+refs/heads/*:refs/remotes/origin/*"
                 ]
+    LockAt path -> lockRecorded path
     -- git fails alike for no lock, a main checkout and no worktree, so the record decides.
-    WorktreeUnlock reason path -> do
-        named <- resolved path
-        worktreeRecords >>= \case
+    WorktreeUnlock reason path ->
+        lockRecorded path >>= \case
             Left why -> pure (Left why)
-            Right records -> case maybe NotLocked (.locked) (find ((== Just named) . (.top)) records) of
-                NotLocked -> pure (Right WasNotLocked)
-                LockedNoReason -> pure (Right (KeptLocked Nothing))
-                LockedFor held
-                    | held == reason ->
-                        (Unlocked <$) <$> git ["worktree", "unlock", Text.pack path]
-                    | otherwise -> pure (Right (KeptLocked (Just held)))
+            Right NotLocked -> pure (Right WasNotLocked)
+            Right LockedNoReason -> pure (Right (KeptLocked Nothing))
+            Right (LockedFor held)
+                | held == reason ->
+                    (Unlocked <$) <$> git ["worktree", "unlock", Text.pack path]
+                | otherwise -> pure (Right (KeptLocked (Just held)))
+
+lockRecorded ::
+    (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Either Text Lock)
+lockRecorded path = do
+    named <- resolved path
+    fmap (maybe NotLocked (.locked) . find ((== Just named) . (.top)))
+        <$> worktreeRecords
 
 -- | A worktree as git records it, its directory there or gone.
 data Record = Record
@@ -390,8 +411,6 @@ data Record = Record
     -- ^ Resolved, as 'resolved' gives a path.
     , locked :: Lock
     }
-
-data Lock = NotLocked | LockedNoReason | LockedFor LockReason
 
 -- | Every worktree git records, the main checkout first.
 worktreeRecords ::
