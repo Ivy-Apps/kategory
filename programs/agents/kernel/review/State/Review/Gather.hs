@@ -48,14 +48,14 @@ module State.Review.Gather (
 
 import Control.Applicative ((<|>))
 import Control.Monad (join, when, zipWithM)
-import Data.Aeson (Object, Value (String))
+import Data.Aeson (Object, Value)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.ByteString qualified as ByteString
 import Data.Char (isOctDigit, ord)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (fromRight, partitionEithers)
-import Data.List (isPrefixOf, sortOn)
+import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -69,6 +69,15 @@ import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Traversable (for)
 import Numeric (readOct)
 import Numeric.Natural (Natural)
+import State.GraphQl (
+    ErrorType (..),
+    GraphQl (..),
+    OptionalError (..),
+    Variable (..),
+    objectAt,
+    optionalErrors,
+    repoVariables,
+ )
 import State.Review.BodyKind (BodyKind (..))
 import State.Review.Conversation (
     Anchor (..),
@@ -138,17 +147,6 @@ import State.Step.Artifact (
  )
 
 -- * Queries
-
--- | A GraphQL request: its document and its variables, by name.
-data GraphQl = GraphQl {document :: Text, variables :: [(Text, Variable)]}
-    deriving stock (Eq, Show)
-
-{- | A variable's JSON type. @gh api graphql@ sends a string with @-f@, as
-written, and an integer with @-F@, which also expands @{owner}@ and @\@file@
-in a string: so @-F@ carries integers alone.
--}
-data Variable = StringVariable Text | IntVariable Natural
-    deriving stock (Eq, Show)
 
 {- | The PR's title, body, comments, linked issues with theirs, both refs,
 reviews and review threads, in one call of cost 1.
@@ -240,9 +238,6 @@ similarPrsQuery repo shas =
 commitAliases :: [Text]
 commitAliases = ["c" <> tshow i | i <- [0 :: Int ..]]
 
-repoVariables :: Repo -> [(Text, Variable)]
-repoVariables repo = [("owner", StringVariable repo.owner), ("name", StringVariable repo.name)]
-
 -- * The pull request
 
 {- | What 'gatherQuery' reads of the PR. Every body has its CRLF line ends
@@ -270,39 +265,13 @@ reply read, with the error's type when it names one.
 data Readable a = Readable a | Unreadable (Maybe ErrorType)
     deriving stock (Eq, Show, Functor, Foldable, Traversable)
 
--- | An execution error's kind as GitHub names it, such as @FORBIDDEN@.
-newtype ErrorType = ErrorType Text
-    deriving stock (Eq, Show)
-
-{- | Which optional source, if any, an execution error leaves unread. Every
-error must sit at or under one of these paths, else the reply is 'Left':
-an outage. An error's @path@ names the field that failed, aliases by their
-alias and list items by index (GraphQL spec, September 2026, 7.1.4 and
-7.1.6). One under them makes the source 'Unreadable', named by the first
-error's type. Its null may have bubbled higher, past the source: the
-caller's parse of @data@ still refuses that.
+{- | Whether these optional sources read: 'Unreadable' by the first error under
+one of them, 'Left' for an error anywhere else.
 -}
-optionalErrors :: [[Text]] -> Value -> Either String (Readable ())
-optionalErrors prefixes = parseEither $ withObject "reply" $ \reply -> do
-    errors <- fromMaybe [] <$> reply .:? "errors"
-    types <- traverse optionalError errors
-    pure
-        (maybe (Readable ()) (Unreadable . NonEmpty.head) (NonEmpty.nonEmpty types))
-  where
-    optionalError = withObject "error" $ \e -> do
-        path <- e .:? "path"
-        case path of
-            Just segments
-                | any (\prefix -> map String prefix `isPrefixOf` segments) prefixes ->
-                    errorType e
-            _ -> do
-                message <- e .:? "message"
-                fail ("an error outside the optional sources: " <> maybe "" Text.unpack message)
-    -- GitHub names the type at the top level, the spec's way is extensions.code.
-    errorType e = do
-        type' <- e .:? "type"
-        code <- e .:? "extensions" >>= maybe (pure Nothing) (.:? "code")
-        pure (ErrorType <$> (type' <|> code))
+readableAt :: [[Text]] -> Value -> Either String (Readable ())
+readableAt prefixes reply =
+    maybe (Readable ()) (Unreadable . (.kind)) . listToMaybe
+        <$> optionalErrors prefixes reply
 
 -- | A source's text, or for one GitHub would not show, an empty body with a note.
 readableBody :: (a -> Text) -> Readable a -> Text
@@ -358,7 +327,7 @@ which GitHub may refuse to show while the PR reads.
 parseGather :: Value -> Either String GatherReply
 parseGather value = do
     linked <-
-        optionalErrors [["repository", "pullRequest", "closingIssuesReferences"]] value
+        readableAt [["repository", "pullRequest", "closingIssuesReferences"]] value
     flip parseEither value $ withObject "reply" $ \reply -> do
         repo <- objectAt ["data", "repository"] reply
         pr <- objectAt ["pullRequest"] repo
@@ -469,11 +438,6 @@ anchorOf _ _ _ = OnFile
 page :: (Value -> Parser a) -> Value -> Parser (Page a)
 page node = withObject "connection" $ \o ->
     Page <$> o .: "totalCount" <*> (o .: "nodes" >>= traverse node)
-
-objectAt :: [Text] -> Object -> Parser Object
-objectAt keys start = foldl step (pure start) keys
-  where
-    step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
 
 {- | A body with LF line ends: bodies edited on github.com end theirs in
 CRLF, and 'lfBreaks' maps every other break too.
@@ -808,7 +772,7 @@ parseSimilarPrs ::
     Readable [(SimilarCommit, Maybe SimilarPr)]
 parseSimilarPrs commits value =
     fromRight (Unreadable Nothing) $
-        optionalErrors [["repository", alias] | (alias, _) <- aliased] value >>= \case
+        readableAt [["repository", alias] | (alias, _) <- aliased] value >>= \case
             Unreadable kind -> Right (Unreadable kind)
             Readable () -> flip parseEither value $ withObject "reply" $ \reply -> do
                 repo <- objectAt ["data", "repository"] reply

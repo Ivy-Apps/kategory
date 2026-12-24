@@ -163,6 +163,11 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Snapshot qualified as Snapshot (
+    Digest,
+    help,
+    parseDigest,
+ )
 import State.Cli.Render.Waiting qualified as WaitingReport (help)
 import State.FlowName (
     ReviewedFlow (..),
@@ -172,13 +177,13 @@ import State.FlowName (
     reviewedFlow,
  )
 import State.Protocol.ChiefArchive (Ended (..), Ending (..))
+import State.Protocol.ChiefMerge (Judged (..))
 import State.Protocol.ChiefStart (
     Ask (Ask),
     NewAgent (NewAgent),
     Revive (Revive),
     Round (Round),
     leadOf,
-    parseRoundPr,
     roleName,
  )
 import State.Protocol.CloseIssue (
@@ -403,6 +408,7 @@ import State.Step.Artifact (
     EpicName,
     NonBlank,
     PlanCall (..),
+    PrAddress,
     ReviewTarget (..),
     Shape (..),
     ShellPath,
@@ -412,6 +418,7 @@ import State.Step.Artifact (
     parseEpicName,
     parseNamesOrNone,
     parseNonBlank,
+    parsePrAddress,
     parsePrUrl,
     parseRepo,
     parseSha,
@@ -543,12 +550,16 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an agent's session to start; an issue to
+agent it launched, logged to that run; an agent's session to start; the wait
+for a snapshot other than the one it has seen; the merge of a PR the snapshot
+shows as approved; an issue to
 close on GitHub; or a run whose session may end, or which one did and how.
 -}
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
+    | WatchChief (Maybe Snapshot.Digest)
+    | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
     | StartRevive Revive
@@ -1897,11 +1908,13 @@ commandInfo steps scope argv =
     chief =
         sub
             "chief"
-            "What the fleet run this session leads as chief is, what it launched, the issues it closes and the sessions it ends"
+            "What the fleet run this session leads as chief is, what it launched, the PRs it merges, the issues it closes and the sessions it ends"
             ( Optparse.hsubparser
                 ( chiefCheck
                     <> chiefStart
                     <> chiefLaunched
+                    <> chiefWatch
+                    <> chiefMerge
                     <> chiefCloseIssue
                     <> chiefArchive
                 )
@@ -1943,7 +1956,7 @@ commandInfo steps scope argv =
                         ( Chief . StartRound
                             <$> ( Round
                                     <$> ask
-                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parseRoundPr pr)
+                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
                                     <*> fuelAt fuel
                                 )
                         )
@@ -2051,6 +2064,53 @@ commandInfo steps scope argv =
                 <*> textOption "session" "<id>" "its session's id"
             )
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
+    chiefWatch =
+        Optparse.command
+            "watch"
+            ( Optparse.info
+                ( fmap (Chief . WatchChief) . traverse seenDigest
+                    <$> optional (textArgument "<digest>")
+                )
+                ( Optparse.progDesc
+                    "Wait until what waits on the user or on chief is not the snapshot of this digest, then print it; with no digest, print it now"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
+                )
+            )
+    chiefMerge =
+        Optparse.command
+            "merge"
+            ( Optparse.info
+                ( ( \url judged -> Chief <$> (MergeChief <$> handedOver url <*> traverse judgedBy judged)
+                  )
+                    <$> textArgument "<pr url>"
+                    <*> optional
+                        ( (,)
+                            <$> textOption
+                                "judged"
+                                "<head>"
+                                "the full sha of the PR's head, whose change since the approval you read"
+                            <*> textArgument "<why it may land>"
+                        )
+                )
+                ( Optparse.progDesc
+                    "Squash-merge a PR that `chief watch` prints as approved, at the head it read"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph mergeFooter)))
+                )
+            )
+    handedOver raw =
+        parsedOr
+            ("pull request " <> raw)
+            ("the PR is " <> prUrlRule)
+            (parsePrAddress raw)
+    judgedBy (sha, why) =
+        Judged
+            <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)
+            <*> parsedOr "the reason after --judged" "one line, not blank" (parseNonBlank why)
+    seenDigest raw =
+        parsedOr
+            ("digest " <> raw)
+            "a digest is the 16 hex digits of a snapshot's last line"
+            (Snapshot.parseDigest raw)
     chiefCloseIssue =
         sub
             "close-issue"
@@ -2257,6 +2317,19 @@ commandInfo steps scope argv =
             <> map ("- " <>) WaitingReport.help
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "Not 'state report waits': that is the time each run spent waiting inside its closed steps."
+               ]
+    mergeFooter =
+        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
+        , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
+        , "Exit 1: GitHub or git did not answer, or the PR is not merged at that head. The same call again is safe."
+        ]
+    watchFooter =
+        [ "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
+        ]
+            <> map ("- " <>) Snapshot.help
+            <> [ "An absent value is \\N."
+               , "With no change it ends with `watch: time`, exit 0, after 110 minutes: watch again with the same digest."
+               , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                ]
     -- A bullet's lines after its first hang under its text.
     paragraph line =

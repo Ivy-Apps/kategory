@@ -64,7 +64,10 @@ library flows
     State.Flow.Role.Fleet
     State.Flow.Role.TenX
     State.Flow.Role.Upgrader
+    State.GraphQl
     State.LineCounts
+    State.Login
+    State.MergedTree
     State.Requirement
     State.Requirement.Id
     State.Review.BodyKind
@@ -184,17 +187,22 @@ library protocol
     State.Protocol.Binding
     State.Protocol.Caller
     State.Protocol.ChiefArchive
+    State.Protocol.ChiefMerge
     State.Protocol.ChiefStart
     State.Protocol.CloseIssue
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
     State.Protocol.ProvenAnswer
+    State.Protocol.Pull
+    State.Protocol.Pull.Query
+    State.Protocol.Pull.Reads
     State.Protocol.Ready
     State.Protocol.Record
     State.Protocol.Recorded
     State.Protocol.Relay
     State.Protocol.RelayedAnswer
+    State.Protocol.Snapshot
     State.Protocol.Usage
     State.Protocol.Waiting
 
@@ -297,6 +305,7 @@ library cli
     Effects.Gh
     Effects.Git
     Effects.Listener
+    Effects.Sessions
     State.Cli.Command
     State.Cli.Listener
     State.Cli.Packet
@@ -309,6 +318,7 @@ library cli
     State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Render.Snapshot
     State.Cli.Render.Waiting
     State.Cli.Rest
     State.Cli.Resume
@@ -593,6 +603,8 @@ library protocol-testlib
     State.Protocol.AdviceLint
     State.Protocol.LineageGen
     State.Protocol.Printed
+    State.Protocol.PullGen
+    State.Protocol.PullReply
     State.Protocol.SlotFill
     State.Protocol.UsageGen
 
@@ -608,10 +620,13 @@ library protocol-testlib
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
     State.Protocol.ProvenAnswerSpec
+    State.Protocol.Pull.QuerySpec
+    State.Protocol.PullSpec
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
     State.Protocol.RelayedAnswerSpec
     State.Protocol.RelaySpec
+    State.Protocol.SnapshotSpec
     State.Protocol.UsageSpec
     State.Protocol.WaitingSpec
     State.Run.Work.TaskSpec
@@ -728,6 +743,7 @@ library cli-testlib
     CliSpecs
     Doubles.Ctx
     Doubles.Git
+    Doubles.GitHubPulls
     State.Cli.Shell.World
     State.Cli.SimilarGaps
 
@@ -736,6 +752,7 @@ library cli-testlib
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
     Doubles.Listener
+    Doubles.Sessions
     Effects.CtxFolderSpec
     Effects.GhRestSpec
     Effects.ListenerSpec
@@ -753,13 +770,16 @@ library cli-testlib
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.MermaidSpec
+    State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
     State.Cli.Shell.ArchiveSpec
+    State.Cli.Shell.ChiefMergeSpec
     State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChiefStartSpec
+    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.CloseIssueSpec
     State.Cli.Shell.ContextSpec
@@ -769,6 +789,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.ProvenAnswerSpec
     State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RelayedAnswerSpec
@@ -781,6 +802,7 @@ library cli-testlib
     State.Cli.Shell.VerifySpec
     State.Cli.Shell.WaitingSpec
     State.Cli.Shell.WakeSpec
+    State.Cli.Shell.WatchSpec
     State.Cli.ShellSpec
     State.Cli.ViewSpec
     State.Flow.InlineSpec
@@ -956,8 +978,11 @@ test-suite state-e2e
     Effects.CtxSpec
     Effects.GhSpec
     Effects.GitSpec
+    Effects.GitTreesSpec
+    Effects.SessionsSpec
     Effects.TempRepo
     SpecHook
+    State.E2E.ChiefSpec
     State.E2E.ChildRunsSpec
     State.E2E.Drive
     State.E2E.FlowSpec
@@ -984,6 +1009,8 @@ test-suite state-e2e
     , directory
     , effectful
     , filepath
+    , hedgehog
+    , hspec-hedgehog
     , kategory:category
     , kategory:cli
     , kategory:cli-testlib
@@ -993,6 +1020,7 @@ test-suite state-e2e
     , kategory:log
     , kategory:log-testlib
     , kategory:protocol
+    , kategory:protocol-testlib
     , kategory:review
     , kategory:review-testlib
     , kategory:run
@@ -1006,4 +1034,5 @@ test-suite state-e2e
     , temporary
     , text
     , time
+    , unix
     , zlib

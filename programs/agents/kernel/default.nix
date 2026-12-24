@@ -283,6 +283,7 @@ pkgs.runCommand "state"
       makeWrapper "${built}/bin/$bin" "$out/bin/$bin" \
         --set STATE_STEPS ${steps} \
         --set STATE_ROLES ${roles} \
+        --set STATE_APPROVER_FILE /etc/kategory/approver \
         --set-default AGENT_CONTEXT_LIMITS ${contextLimits} \
         --suffix PATH : ${fallbackPath}
     done

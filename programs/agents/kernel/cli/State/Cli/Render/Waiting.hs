@@ -9,6 +9,14 @@ absent value: 'Effects.Log.terminalLines' escapes and prints it.
 module State.Cli.Render.Waiting (
     rows,
     help,
+
+    -- * Columns
+    Column (..),
+    described,
+    cellsOf,
+    of',
+    rootColumns,
+    sessionColumn,
 ) where
 
 import Data.Text (Text)
@@ -32,7 +40,7 @@ import State.Protocol.Waiting (
     questionCode,
  )
 import State.Run.Ask (QId, Question (..), kindName, oneLineText, qidText)
-import State.Run.Event (sessionText)
+import State.Run.Event (SessionId, sessionText)
 import State.Run.Id (runIdText)
 import State.Run.Lifecycle (StatusCase (..), statusName)
 import State.Run.Stall (stallAfter)
@@ -63,21 +71,24 @@ help =
         <> " The run is over, its session still open and leading no other run that goes on."
     ]
         <> [count.kind <> ": how many " <> count.means <> "." | count <- counts]
-  where
-    described kinds columns =
-        Text.intercalate ", " kinds
-            <> ": "
-            <> Text.intercalate ", " (map (.name) columns)
-            <> "."
+
+-- | These kinds of row and the columns they share.
+described :: [Text] -> [Column from] -> Text
+described kinds columns =
+    Text.intercalate ", " kinds
+        <> ": "
+        <> Text.intercalate ", " (map (.name) columns)
+        <> "."
 
 row :: Row -> [Maybe Text]
 row = \case
-    QuestionRow open -> Just (dueText open.due) : cells questionColumns open
-    UnmovedRow relayed -> Just unmovedKind : cells unmovedColumns relayed
-    PrRow root _ url -> Just prKind : cells prColumns (root, url)
-    OverRow root lead ending _ -> Just (endingText ending) : cells overColumns (root, lead)
-  where
-    cells columns from = [column.cell from | column <- columns]
+    QuestionRow open -> Just (dueText open.due) : cellsOf questionColumns open
+    UnmovedRow relayed -> Just unmovedKind : cellsOf unmovedColumns relayed
+    PrRow root _ url -> Just prKind : cellsOf prColumns (root, url)
+    OverRow root lead ending _ -> Just (endingText ending) : cellsOf overColumns (root, lead)
+
+cellsOf :: [Column from] -> from -> [Maybe Text]
+cellsOf columns from = [column.cell from | column <- columns]
 
 -- | A column of a kind of row: its name in the 'help', and its cell of a row.
 data Column from = Column {name :: Text, cell :: from -> Maybe Text}
@@ -119,9 +130,12 @@ rootColumns =
 
 leadColumns :: [Column (Maybe Lead)]
 leadColumns =
-    [ Column "session" (fmap (sessionText . (.session)))
+    [ of' (fmap (.session)) sessionColumn
     , Column "transcript" (fmap (Text.pack . absPathText) . (>>= (.transcript)))
     ]
+
+sessionColumn :: Column (Maybe SessionId)
+sessionColumn = Column "session" (fmap sessionText)
 
 -- | The column, of a row that holds what it reads.
 of' :: (row -> part) -> Column part -> Column row

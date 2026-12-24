@@ -30,6 +30,7 @@ shellCheck.writeShellApplication {
   text = lib.concatLines [
     (lib.toShellVars {
       inherit claude;
+      sessions_program = lib.getExe sessions;
       # How long a command waits for the one before it.
       lock_seconds = 60;
       # How long a started session gets to show as running: 0.3 to 0.8 s

@@ -1,0 +1,382 @@
+{- | Where a pull request stands, from facts GitHub gave: the one function
+@chief watch@ prints and @chief merge@ obeys. Only 'Approved' may be merged.
+Whatever is unknown falls short of it.
+-}
+module State.Protocol.Pull (
+    -- * The facts
+    Login (..),
+    RepoFacts (..),
+    Required (..),
+    PullFacts (..),
+    Stage (..),
+    OpenFacts (..),
+    Mergeability (..),
+    Opinion (..),
+    Verdict (..),
+    Said (..),
+    lastTouched,
+
+    -- * Checks
+    Reported (..),
+    Source (..),
+    Outcome (..),
+    Check (..),
+    gating,
+    mainRed,
+
+    -- * The approver
+    Approver (..),
+    WhyNoApprover (..),
+    parseApprover,
+    independentOf,
+
+    -- * The state
+    PullState (..),
+    Approval (..),
+    Gated (..),
+    Approvable (branch),
+    gates,
+    OwnerAtWork (..),
+    Hold (..),
+    settle,
+) where
+
+import Control.Applicative (asum, (<|>))
+import Control.Monad (guard, mfilter)
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (UTCTime)
+import Numeric.Natural (Natural)
+import State.Login (Login (..))
+import State.Step.Artifact (Branch, Sha)
+
+-- * The facts
+
+data RepoFacts = RepoFacts
+    { viewer :: Login
+    -- ^ The account that asks: the agents'.
+    , defaultBranch :: Branch
+    , required :: [Required]
+    -- ^ The checks the default branch requires.
+    , mainHead :: Sha
+    , mainChecks :: [Reported]
+    -- ^ The checks of the default branch's head.
+    }
+    deriving stock (Eq, Show)
+
+-- | A required check: from this app alone when it names one.
+data Required = Required {name :: Text, app :: Maybe Natural}
+    deriving stock (Eq, Show)
+
+data PullFacts = PullFacts {head :: Sha, stage :: Stage}
+    deriving stock (Eq, Show)
+
+-- | How far the PR is, with the facts that count there.
+data Stage
+    = MergedAt UTCTime
+    | ClosedUnmerged
+    | -- | Its base is not the default branch, merged or not.
+      BasedOn Branch
+    | InDraft
+    | UpForMerge OpenFacts
+    deriving stock (Eq, Show)
+
+data OpenFacts = OpenFacts
+    { branch :: Branch
+    -- ^ Its head branch.
+    , mergeability :: Mergeability
+    , checks :: [Reported]
+    , opinions :: [Opinion]
+    -- ^ The newest of each account with write access.
+    , said :: [Said]
+    , saidSince :: Maybe UTCTime
+    -- ^ GitHub left out comments last touched up to this time. Nothing: it gave them all.
+    , cutReviews :: [Maybe Login]
+    {- ^ Who wrote each review it did not give whole, so whose words may be new
+    unseen. Nothing: it does not say whose.
+    -}
+    , pushes :: [(Login, UTCTime)]
+    -- ^ Who pushed the head, and when a check suite first saw it.
+    , baseChanged :: Maybe UTCTime
+    }
+    deriving stock (Eq, Show)
+
+data Mergeability = Mergeable | Conflicted
+    deriving stock (Eq, Show)
+
+data Opinion = Opinion
+    { author :: Maybe Login
+    , verdict :: Verdict
+    , at :: UTCTime
+    , commit :: Maybe Sha
+    }
+    deriving stock (Eq, Show)
+
+data Verdict = Approves | WantsChanges
+    deriving stock (Eq, Show)
+
+-- | One comment, or one review with words. An account since deleted has no login.
+data Said = Said
+    { author :: Maybe Login
+    , at :: UTCTime
+    , edited :: Maybe UTCTime
+    , texts :: [Text]
+    }
+    deriving stock (Eq, Show)
+
+-- * Checks
+
+-- | One run of a check.
+data Reported = Reported
+    { name :: Text
+    , source :: Source
+    , started :: Maybe UTCTime
+    , outcome :: Outcome
+    }
+    deriving stock (Eq, Show)
+
+-- | With the name, what makes two runs one check run again.
+data Source
+    = CheckRun {app :: Maybe Natural, workflow :: Maybe Text, event :: Maybe Text}
+    | CommitStatus
+    deriving stock (Eq, Ord, Show)
+
+-- | From the best to the worst.
+data Outcome = Passed | Unfinished | Cancelled | Failed
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
+data Check = Missing | Outcome Outcome
+    deriving stock (Eq, Show)
+
+{- | The checks that decide: each required one, with the worst outcome of all
+that match it, or with none required every reported one.
+-}
+gating :: [Required] -> [Reported] -> [(Text, Check)]
+gating required reported = case required of
+    [] -> [(name, Outcome outcome) | ((name, _), outcome) <- latest]
+    _ -> [(check.name, worst (matching check)) | check <- required]
+  where
+    latest = Map.toList (latestOutcome <$> Map.fromListWith (<>) (map keyed reported))
+    keyed run = ((run.name, run.source), NonEmpty.singleton run)
+    worst = maybe Missing (Outcome . maximum) . NonEmpty.nonEmpty
+    matching check =
+        [ outcome
+        | ((name, source), outcome) <- latest
+        , name == check.name
+        , from check.app source
+        ]
+    from wanted source = case (wanted, source) of
+        (Nothing, _) -> True
+        (Just _, CheckRun app _ _) -> app == wanted
+        (Just _, CommitStatus) -> False
+
+{- | What the runs of one check say: the newest start, as @gh pr checks@ picks
+it, the worst of equals, but unfinished while any of them is.
+-}
+latestOutcome :: NonEmpty Reported -> Outcome
+latestOutcome runs
+    | Unfinished `elem` fmap (.outcome) runs = Unfinished
+    | otherwise = snd (maximum (fmap (\run -> (run.started, run.outcome)) runs))
+
+-- | Whether a check of the default branch failed. One pending or cancelled is not red.
+mainRed :: RepoFacts -> Bool
+mainRed repo = Outcome Failed `elem` map snd (gating repo.required repo.mainChecks)
+
+-- * The approver
+
+-- | The one account whose approval counts.
+data Approver = NoApprover WhyNoApprover | Approver Login
+    deriving stock (Eq, Show)
+
+data WhyNoApprover
+    = NotNamed
+    | -- | What is written is not one login.
+      NotOneLogin
+    | -- | The agents' own account: they would approve themselves.
+      IsTheAgent
+    deriving stock (Bounded, Enum, Eq, Show)
+
+{- | The approver a file names, from its text: 'Nothing' for no file. GitHub's
+logins are letters, digits and hyphens, and an underscore in a managed one.
+-}
+parseApprover :: Maybe Text -> Approver
+parseApprover text = case Text.words <$> text of
+    Nothing -> NoApprover NotNamed
+    Just [] -> NoApprover NotNamed
+    Just [login] | Text.all inLogin login -> Approver (Login login)
+    Just _ -> NoApprover NotOneLogin
+  where
+    inLogin c = isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ['-', '_']
+
+-- | The approver, unless it is this account, the agents'.
+independentOf :: Login -> Approver -> Approver
+independentOf viewer = \case
+    NoApprover why -> NoApprover why
+    Approver login
+        | login == viewer -> NoApprover IsTheAgent
+        | otherwise -> Approver login
+
+-- * The state
+
+data PullState
+    = Merged UTCTime
+    | Closed
+    | OtherBase
+    | Draft
+    | Conflicting
+    | Red (NonEmpty Text)
+    | -- | With when the approver last wrote: more words are another state.
+      ChangesRequested UTCTime
+    | -- | With when the approver last wrote, or up to when GitHub left words out.
+      Commented UTCTime
+    | ChecksRunning
+    | CheckMissing (NonEmpty Text)
+    | Ready
+    | NoRequiredCheck
+    | MainRed
+    | Held Hold
+    | -- | With what the approver wrote at the approval or later.
+      Approved Approval [Said]
+    deriving stock (Eq, Show)
+
+data Approval = Approval {commit :: Sha, at :: UTCTime}
+    deriving stock (Eq, Show)
+
+{- | A state, or a PR that lacks only the word of who works on it: 'Approved'
+is out of reach until 'settle' is told.
+-}
+data Gated = Settled PullState | NeedsOwner Approvable
+    deriving stock (Eq, Show)
+
+-- | An approved PR, with its head branch, which tells who may be at work on it.
+data Approvable = Approvable {branch :: Branch, approval :: Approval, words :: [Said]}
+    deriving stock (Eq, Show)
+
+-- | Each gate in order: the first that does not hold is the state.
+gates :: Approver -> RepoFacts -> PullFacts -> Gated
+gates named repo pull = case pull.stage of
+    MergedAt at -> Settled (Merged at)
+    ClosedUnmerged -> Settled Closed
+    BasedOn _ -> Settled OtherBase
+    InDraft -> Settled Draft
+    UpForMerge open ->
+        maybe (approvalGates repo approver open) Settled $
+            asum
+                [ Conflicting <$ guard (open.mergeability == Conflicted)
+                , Red <$> namesOf (`elem` [Outcome Failed, Outcome Cancelled])
+                , ChangesRequested <$> unansweredChanges repo.viewer approver open
+                , Commented <$> unansweredWords repo.viewer approver open
+                , ChecksRunning <$ guard (running open)
+                , CheckMissing <$> namesOf (== Missing)
+                ]
+      where
+        checks = gating repo.required open.checks
+        namesOf bad = NonEmpty.nonEmpty (nub [name | (name, check) <- checks, bad check])
+        -- A required check may only report once others end, so a missing one waits for them.
+        running facts =
+            Outcome Unfinished `elem` map snd checks
+                || Missing `elem` map snd checks
+                    && Unfinished `elem` map (.outcome) facts.checks
+  where
+    approver = case independentOf repo.viewer named of
+        NoApprover _ -> Nothing
+        Approver login -> Just login
+
+approvalGates :: RepoFacts -> Maybe Login -> OpenFacts -> Gated
+approvalGates repo approver open = case countedApproval approver open of
+    Nothing -> Settled Ready
+    Just approval
+        | null repo.required -> Settled NoRequiredCheck
+        | mainRed repo -> Settled MainRed
+        | otherwise ->
+            NeedsOwner
+                ( Approvable
+                    open.branch
+                    approval
+                    (filter (since approval.at) (wordsOf approver open))
+                )
+  where
+    since at words' = lastTouched words' >= at
+
+-- | The approver's approval, unless it names no commit or the base changed since.
+countedApproval :: Maybe Login -> OpenFacts -> Maybe Approval
+countedApproval approver open = do
+    opinion <- opinionOf Approves approver open
+    commit <- opinion.commit
+    guard (maybe True (opinion.at >) open.baseChanged)
+    pure (Approval commit opinion.at)
+
+-- | When the approver last wrote, while the changes they want wait for an answer.
+unansweredChanges :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
+unansweredChanges viewer approver open = do
+    wanted <- (.at) <$> opinionOf WantsChanges approver open
+    guard (unanswered viewer open wanted)
+    pure (maximum (wanted :| map lastTouched (wordsOf approver open)))
+
+{- | When the approver last wrote, while those words wait for an answer. An
+approval settles the words before it, and needs every word after it to be
+known: else, up to when some are not. A review GitHub cut has no time of its
+own, so then it is the approver's last known.
+-}
+unansweredWords :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime
+unansweredWords viewer approver open = case (.at) <$> opinionOf Approves approver open of
+    Nothing -> waiting
+    Just approved ->
+        mfilter (>= approved) waiting
+            <|> mfilter (>= approved) open.saidSince
+            <|> maximum (approved :| foldMap pure newest) <$ guard someCut
+  where
+    someCut = any (maybe True ((== approver) . Just)) open.cutReviews
+    waiting = mfilter (unanswered viewer open) newest
+    newest = maximum <$> NonEmpty.nonEmpty (map lastTouched (wordsOf approver open))
+
+{- | Whether the agents' account neither pushed the head nor wrote after this
+time. An edit is no answer: a bot edits its old comments. A push no check
+suite saw has no time, so it answers nothing.
+-}
+unanswered :: Login -> OpenFacts -> UTCTime -> Bool
+unanswered viewer open at = not (any (> at) (replies <> pushed))
+  where
+    replies = [words'.at | words' <- open.said, words'.author == Just viewer]
+    pushed =
+        foldMap
+            (pure . minimum)
+            (NonEmpty.nonEmpty [time | (login, time) <- open.pushes, login == viewer])
+
+opinionOf :: Verdict -> Maybe Login -> OpenFacts -> Maybe Opinion
+opinionOf verdict approver open = do
+    login <- approver
+    listToMaybe
+        [o | o <- open.opinions, o.author == Just login, o.verdict == verdict]
+
+wordsOf :: Maybe Login -> OpenFacts -> [Said]
+wordsOf approver open = case approver of
+    Nothing -> []
+    Just login -> [words' | words' <- open.said, words'.author == Just login]
+
+lastTouched :: Said -> UTCTime
+lastTouched words' = maybe words'.at (max words'.at) words'.edited
+
+-- | Who works on the PR now, as far as its owner's runs and sessions tell.
+data OwnerAtWork = NobodyAtWork | OnHold Hold
+    deriving stock (Eq, Show)
+
+-- | Why an approved PR waits.
+data Hold
+    = SomeoneAtWork
+    | -- | A run that holds it, or one below, cannot be read.
+      RunUnreadable
+    | -- | Whether its session is idle cannot be told.
+      SessionUnreadable
+    deriving stock (Bounded, Enum, Eq, Show)
+
+settle :: Approvable -> OwnerAtWork -> PullState
+settle approvable = \case
+    OnHold hold -> Held hold
+    NobodyAtWork -> Approved approvable.approval approvable.words

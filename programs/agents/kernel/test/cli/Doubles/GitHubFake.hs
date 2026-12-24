@@ -202,6 +202,8 @@ runGitHubFake faults start =
                         Unreached -> pure (listFailed path unreachable)
                 PrView _ -> throwIO (GhOutage "the GitHub fake serves REST only")
                 GraphQlQuery _ -> throwIO (GhOutage "the GitHub fake serves REST only")
+                PrMerge _ _ -> throwIO (GhOutage "the GitHub fake serves REST only")
+                ReadRateLimit -> throwIO (GhOutage "the GitHub fake serves REST only")
             )
 
 data Run = Run {pr :: PullRequest, served :: Natural, gate :: Gate}

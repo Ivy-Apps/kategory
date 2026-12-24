@@ -6,6 +6,7 @@ module Effects.Clock (
     Clock (..),
     now,
     sleep,
+    within,
     runClockIO,
     sleepIO,
 ) where
@@ -21,11 +22,13 @@ import Effectful (
     liftIO,
     (:>),
  )
-import Effectful.Dispatch.Dynamic (interpret, send)
+import Effectful.Dispatch.Dynamic (interpret, localSeqUnliftIO, send)
+import System.Timeout (timeout)
 
 data Clock :: Effect where
     Now :: Clock m UTCTime
     Sleep :: NominalDiffTime -> Clock m ()
+    Within :: NominalDiffTime -> m a -> Clock m (Maybe a)
 
 type instance DispatchOf Clock = Dynamic
 
@@ -35,10 +38,16 @@ now = send Now
 sleep :: (Clock :> es) => NominalDiffTime -> Eff es ()
 sleep = send . Sleep
 
+-- | What the action gives, or Nothing when it took longer: it is stopped then.
+within :: (Clock :> es) => NominalDiffTime -> Eff es a -> Eff es (Maybe a)
+within limit = send . Within limit
+
 runClockIO :: (IOE :> es) => Eff (Clock : es) a -> Eff es a
-runClockIO = interpret $ \_ -> \case
+runClockIO = interpret $ \env -> \case
     Now -> liftIO (milliseconds <$> getCurrentTime)
     Sleep d -> liftIO (sleepIO d)
+    Within limit act ->
+        localSeqUnliftIO env $ \unlift -> timeout (floor (limit * 1000000)) (unlift act)
   where
     milliseconds t =
         t {utctDayTime = fromInteger (floor (utctDayTime t * 1000)) / 1000}

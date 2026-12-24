@@ -26,6 +26,8 @@ module Effects.Log (
     Unread (..),
     children,
     roots,
+    Position (..),
+    lastPosition,
     activeRoots,
     inNotes,
     activeAt,
@@ -177,6 +179,7 @@ data Log :: Effect where
     Open :: Log m ()
     Children :: RunId -> Log m [RunId]
     Roots :: Log m [RunId]
+    LastPosition :: Log m (Maybe Position)
     ActiveRoots :: Log m [RunId]
     InNotes :: FilePath -> Log m [RunId]
     ActiveAt :: FilePath -> Log m [RunId]
@@ -338,6 +341,17 @@ cannot read is still listed, so a caller can name it rather than lose it.
 roots :: (Log :> es) => Eff es [RunId]
 roots = send Roots
 
+-- | An event's place in the append order over all runs.
+newtype Position = Position Int64
+    deriving stock (Eq, Ord, Show)
+
+{- | The last event's position, of any run; none in an empty store. While it
+stands still no run has moved: read it before the runs, so an event appended
+during that read moves it. Usage rows do not.
+-}
+lastPosition :: (Log :> es) => Eff es (Maybe Position)
+lastPosition = send LastPosition
+
 {- | The 'roots' whose projection is still active, oldest first: a read of no
 log. As with 'activeAt', a binary that wrote the run last says so. A run whose
 log that binary could not read has no projection and is not listed.
@@ -484,6 +498,7 @@ onStore upcasts path op store = case op of
     Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
     Roots -> Store.roots store >>= runIds
+    LastPosition -> fmap Position <$> Store.lastPosition store
     ActiveRoots -> Store.rootsAt store active >>= runIds
     InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
     ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
