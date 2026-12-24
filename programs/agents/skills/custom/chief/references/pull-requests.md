@@ -27,9 +27,10 @@ and session.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
   agent works on it. Send the news once per head and detail: new words or
   another failed check on the same head are news.
-- `red`, `conflicting`, `check_missing` or `blocked` on a PR the user approved:
-  the brief says it is approved, and that a small fix merges with no new
-  approval.
+- `red`, `conflicting`, `check_missing` or `blocked: behind main` on a PR the
+  user approved: the brief or message says it is approved, and that chief merges
+  a small fix with no new approval. Only `blocked` tells you it is approved. For
+  the others run `gh pr view <url> --json latestReviews`.
 
 ## Merge
 
@@ -48,7 +49,8 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    a change first. Then it is news for the owner.
 3. Run `chief merge <url>`. Exit 0 merged it. Exit 1 by its text:
    - `it is not merged`: run it once more, then show the user.
-   - `has not computed yet`: normal just after a merge. Wait, then run it again.
+   - `has not computed yet`: normal just after a merge. Act on the other rows,
+     then run it again. After 3 tries, show the user.
    - Anything else is an outage: run it again.
 4. Exit 2 with a `.patch` file: the head changed since the approval. Read the
    patch, or spawn a researcher when it is large. Judge it against the user's
@@ -57,12 +59,17 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    | The change is | Do |
    |---|---|
    | a small bug fix, a clear win or a CI fix | merge with `--judged` |
-   | very big, a changed design, a new risk, off the user's intent, malicious, or you are unsure | ask the user, with the link |
+   | very big, a changed design, a new risk, off the user's intent, malicious, or you are unsure | ask the user, with the link. On their yes, merge with `--judged` |
 
-   A fix that makes a failing check pass is small, even in a workflow file. To
-   weaken or skip a check, or to touch auth, secrets, permissions or a policy,
-   is a new risk. `--judged` takes the full sha, not the row's short one. A new
-   push voids it: read again.
+   A fix that makes a failing check pass is small, even in a workflow file. But
+   to weaken or skip a check is a new risk, even when it makes a check pass. So
+   is any change to auth, secrets, permissions or a policy.
+
+   After the user's yes, their GitHub approval still stands. Ask for no second
+   one, unless GitHub does.
+
+   `--judged` takes the full sha, not the row's short one. A new push voids it:
+   read again.
 5. Any other exit 2 says why. Do what it says, never `gh pr merge`.
 
 ## After a merge
@@ -105,6 +112,7 @@ settle that, or show the user. Never drop work for it.
 
 A red main holds no merge. Get it fixed. The first that fits:
 
+- An approved PR fixes it: merge it, launch nobody.
 - A 10x already works in that repo: tell it. It has its own step for this.
 - Else launch one new `engineer` on a new branch, never a round. Its brief holds
   the failed check and the PRs merged last. Tell the user.

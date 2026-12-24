@@ -1,6 +1,7 @@
 {- | Where a pull request stands, from facts GitHub gave: the one function
 @chief watch@ prints and @chief merge@ obeys. Only 'Approved' may be merged.
-Whatever is unknown falls short of it.
+Whatever is unknown falls short of it, but for one gap: words in a review
+GitHub cut from its reply are not seen ("State.Protocol.Pull.Query").
 -}
 module State.Protocol.Pull (
     -- * The facts

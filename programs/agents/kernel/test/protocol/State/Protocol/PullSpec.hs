@@ -184,8 +184,8 @@ spec = describe "State.Protocol.Pull" $ do
         it "are settled by a later approval" $
             isApproved (open approvable {said = [says approver 99]}) `shouldBe` True
         it "go with the approved state once answered" $
-            open approvable {said = [says approver 99, says approver 100, says agent 101]}
-                `shouldBe` Approved (Approval approvedSha (at 100)) [says approver 100]
+            open approvable {said = [says approver 99, says approver 101, says agent 102]}
+                `shouldBe` Approved (Approval approvedSha (at 100)) [says approver 101]
         it "are a comment to answer when GitHub left out some since the approval" $
             [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
                 `shouldBe` [open approvable, Commented (at 101)]

@@ -279,7 +279,8 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             approvedAsIs world
             ran <- ranProgram world (idleMerge (Shell.main ["chief", "merge", prUrl]))
             ran.code `shouldBe` 1
-            Text.unlines ran.err `shouldSatisfy` Text.isInfixOf "once more"
+            for_ ["once more", "show the user"] $ \advice ->
+                Text.unlines ran.err `shouldSatisfy` Text.isInfixOf advice
 
         it "leaves the note that chief judged the change, logged before it" $ \world -> do
             pushedAs world (Clean (TreeId "a1"))

@@ -1,6 +1,7 @@
 {- | The pull requests of one repository, read from GitHub in one GraphQL
 query: its document, and its reply as "State.Protocol.Pull" facts. A reply
-that is partial or not understood is 'Left', never a guess.
+that is partial or not understood is 'Left', never a guess, but for one gap:
+a review GitHub cut from it goes unnoticed ('pullsDocument').
 -}
 module State.Protocol.Pull.Query (
     PullsQuery (..),
