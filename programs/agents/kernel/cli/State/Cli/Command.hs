@@ -318,6 +318,7 @@ import State.Run.Event (
     roleText,
     runFlowName,
     runIdText,
+    verbatimText,
  )
 import State.Run.Event qualified as Event
 import State.Run.Feedback qualified as Feedback
@@ -2065,13 +2066,10 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode given by userWords = case (userWords, Waiting.leadingQuestion qid) of
-        (Just raw, _) -> relayed (Just raw)
-        (Nothing, Just (Waiting.TypedCode _)) -> relayed Nothing
-        (Nothing, _) -> plainAnswer qid mode (Text.unwords given) by
-      where
-        whole = Text.unwords (qid : given)
-        relayed = relayedAnswers whole mode by
+    answerOf qid mode given by userWords
+        | isJust userWords || namesCode qid =
+            relayedAnswers (Text.unwords (qid : given)) mode by userWords
+        | otherwise = plainAnswer qid mode (Text.unwords given) by
     plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
         (AsOther, _) -> OnRun . Answer qid (Other words') <$> traverse above by
@@ -2100,13 +2098,20 @@ commandInfo steps scope argv =
                 Right
                 (parseVerbatim =<< userWords)
         Right (RelayAnswers verbatim answers)
-    replying reply answer = (answer.to, reply answer.words)
+    replying reply answer = (answer.to, reply (verbatimText answer.words))
     unsplit = \case
         Waiting.NoQuestion word ->
             relayUsage
                 ("answer " <> word)
                 "it starts with no question's code, such as K52, or full qid"
-        Waiting.NoAnswer to -> relayUsage ("question " <> Waiting.typedText to) "it has no answer after it"
+        Waiting.NoAnswer before to ->
+            Failure
+                BadInput
+                ("question " <> Waiting.typedText to)
+                "it has no answer after it"
+                ( relayForm "<qid>"
+                    :| [relayOtherForm (Waiting.typedText one) | Just one <- [before]]
+                )
     relayUsage what why = Failure BadInput what why (pure (relayForm "<qid>"))
     oneWordEach qid = \case
         [] -> Right qid
@@ -2524,11 +2529,13 @@ then hold the answers too. A plain one lacking its words is optparse's to refuse
 -}
 relays :: [Text] -> Bool
 relays argv = any ("--said" `Text.isPrefixOf`) argv || any namesCode (take 1 (drop 1 argv))
-  where
-    namesCode raw = case Waiting.leadingQuestion raw of
-        Just (Waiting.TypedCode _) -> True
-        Just (Waiting.TypedQId _) -> False
-        Nothing -> False
+
+-- | Whether the text starts with a question's code, which only a relayed answer takes.
+namesCode :: Text -> Bool
+namesCode raw = case Waiting.leadingQuestion raw of
+    Just (Waiting.TypedCode _) -> True
+    Just (Waiting.TypedQId _) -> False
+    Nothing -> False
 
 -- | The usage failure, with @state help@ as the fix.
 usage :: Text -> Text -> Failure
@@ -5047,10 +5054,11 @@ relayForm question =
         <> "\""
         <> saidWords
 
--- | 'relayForm' for a reply taken whole, never split at a comma.
+-- | 'relayForm' for a reply taken whole: what looks like another question's name is part of it.
 relayOtherForm :: Text -> Text
 relayOtherForm question =
-    "state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords
+    ("state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords)
+        `commented` "when the name is part of the answer"
 
 saidWords :: Text
 saidWords = " --said \"<the user's words>\""

@@ -83,24 +83,25 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                 [InSession a, UserRewords a]
                 `shouldBe` replicate 2 (Right [beside a Nothing])
 
-        it
-            "retire the older words on the question they answer, and those these had replaced"
-            $ newEvents
+        it "retire the older words on the question they answer" $
+            newEvents
                 (UserSays a)
                 (reopened (after [InSession a, UserSays b, UserRewords b]))
-                `shouldBe` Right
-                    [ Voided 7 retiredReason
-                    , Voided 6 retiredReason
-                    , Answered asked a TheUser (userSaid a)
-                    ]
+                `shouldBe` Right [beside a (Just 7), Answered asked a TheUser (userSaid a)]
+
+        it "answer the question where a ruling rests on the older words" $ do
+            let relayed =
+                    taking (UserSays a) (reopened (after [InSession a, UserSays b, RuleOnWords]))
+            fmap (\now -> (map (.given) now.state.answers, wordsInForce now)) relayed
+                `shouldBe` Right ([a], [ruleAbout asked a (wordsFor a)])
 
         it "retire the older words when they replace chief's own answer" $
             newEvents
                 (UserSays a)
                 (after [ChiefProves a, RuleOnAnswer, UserSays b, VoidRuling])
                 `shouldBe` Right
-                    [ Voided 7 retiredReason
-                    , Voided 5 voidReason
+                    [ Voided 5 voidReason
+                    , beside a (Just 7)
                     , Answered asked a TheUser (userSaid a)
                     ]
 
@@ -178,7 +179,8 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
             . hedgehog
             $ do
                 history <- (.ran) <$> forAll genHistory
-                before <- forAll (Gen.element [history, reopened history])
+                before <-
+                    forAll (Gen.frequency [(1, pure history), (3, pure (reopened history))])
                 reply <- forAll genReply
                 (act, decider, words') <-
                     forAll . Gen.element $
@@ -186,11 +188,14 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                         , (UserRewords reply, reworded reply, otherWordsFor reply)
                         ]
                 case taking act before of
-                    Left _ -> pure ()
+                    Left _ -> assert (Fold.over before.state)
                     Right once -> do
-                        cover 3 "answered over older words" $
-                            isJust (Fold.pendingAt before.state asked)
-                                && not (null (wordsInForce before))
+                        let overOlder =
+                                isJust (Fold.pendingAt before.state asked)
+                                    && not (null (wordsInForce before))
+                        cover 3 "answered over older words" overOlder
+                        cover 1 "over older words a ruling rests on" $
+                            overOlder && ruledOnWords before
                         cover 10 "logged beside" (not (null (wordsInForce once)))
                         ( (\one -> (one.reply, one.decider))
                                 <$> Map.lookup asked (newestDecided once.state once.logged)
@@ -215,14 +220,17 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                 Left _ -> pure ()
                 Right events -> do
                     let voids = [n | Voided n _ <- events]
+                        older =
+                            [n | (n, one) <- Map.toList before.state.instructions, isJust one.about]
+                        told = beside reply (listToMaybe older)
+                        answer = Answered asked reply TheUser (userSaid reply)
                     cover 3 "replaced" (not (null voids))
                     cover 3 "beside chief's answer" (isJust (heldProof before) && null voids)
                     case voids of
-                        [] -> assert (length events <= 1)
+                        [] -> assert (events `elem` [[], [told], [answer], [told, answer]])
                         _ -> do
-                            assert (all (`elem` voids) (heldProof before))
-                            drop (length voids) events
-                                === [Answered asked reply TheUser (userSaid reply)]
+                            voids === toList (heldProof before)
+                            drop (length voids) events === [told | not (null older)] <> [answer]
 
         it "at_most_one_line_of_the_users_words_is_in_force" . hedgehog $ do
             final <- (.ran) <$> forAll genHistory
@@ -269,7 +277,6 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
     b = Chose "B"
     parent = ParentRun (runId "p1")
     voidReason = "the user answered it, through chief"
-    retiredReason = "the user answered the question since, through chief"
 
 -- | A run's log and where it stands.
 data Ran = Ran {state :: RunState, logged :: NonEmpty Envelope}
@@ -285,6 +292,8 @@ data Act
     | Park
     | -- | A ruling on the run's other question, based on the answer: it blocks a void of it.
       RuleOnAnswer
+    | -- | The same ruling, based on the user's words in force: it blocks a void of them.
+      RuleOnWords
     | VoidRuling
     | VoidProof
     | StopRun
@@ -303,17 +312,14 @@ taking act ran' = case act of
     ChiefProves reply -> relayed reply (chiefProof reply)
     InSession reply -> commit ran' [answeredHere asked reply TheUser]
     Park -> commit ran' [QuestionParked asked (oneLine "later")]
-    RuleOnAnswer ->
-        commit
-            ran'
-            [ RuledOn other (proposal (Just (AnsweredBy (eventId (line n (Voided 0 ""))))))
-            | n <- answers
-            ]
+    RuleOnAnswer -> commit ran' (map ruledOn answers)
+    RuleOnWords -> commit ran' (map ruledOn (Map.keys ran'.state.instructions))
     VoidRuling -> commit ran' [Voided e.seq "undone" | e <- kept, RuledOn _ _ <- [e.event]]
     VoidProof -> commit ran' [Voided n "undone" | Just n <- [heldProof ran']]
     StopRun -> commit ran' [stop]
   where
     relayed reply = logWith (commit ran') . toLog ran'.state ran'.logged asked reply
+    ruledOn n = RuledOn other (proposal (Just (AnsweredBy (eventId (line n (Voided 0 ""))))))
     kept = fst (Fold.unvoided (toList ran'.logged))
     answers = [e.seq | e <- kept, Answered {} <- [e.event]]
     stop = Stopped (Stop Blocked "enough")
@@ -339,6 +345,16 @@ heldProof ran' =
 -- | The user's words on a question that the run holds as instructions.
 wordsInForce :: Ran -> [Instruction]
 wordsInForce ran' = [one | one <- Map.elems ran'.state.instructions, isJust one.about]
+
+-- | Whether the run's ruling rests on the user's words in force.
+ruledOnWords :: Ran -> Bool
+ruledOnWords ran' =
+    or
+        [ basis == AnsweredBy (eventId (line n (Voided 0 "")))
+        | e <- fst (Fold.unvoided (toList ran'.logged))
+        , RuledOn _ Proposal {basis = Just basis} <- [e.event]
+        , n <- Map.keys ran'.state.instructions
+        ]
 
 -- | The question open again, its answer undone by hand, unless work rests on that answer.
 reopened :: Ran -> Ran
@@ -383,10 +399,17 @@ data History = History {said :: [Reply], ran :: Ran}
 -- | Acts in any order: one the run refuses leaves it as it was.
 genHistory :: Gen History
 genHistory = do
-    -- Work built on chief's answer, which a void needs undone, is too rare drawn act by act.
-    opening <- Gen.element [[], [ChiefProves (Chose "A"), RuleOnAnswer]]
-    foldl' next (History [] (after opening))
-        <$> Gen.list (Range.constant 0 10) genAct
+    -- An answer of chief's, words of the user's beside an answer and work built on either are too rare drawn act by act.
+    opening <-
+        Gen.element
+            [ []
+            , [ChiefProves (Chose "A")]
+            , [ChiefProves (Chose "A"), RuleOnAnswer, UserSays (Chose "B")]
+            , [UserSays (Chose "A"), UserSays (Chose "B")]
+            , [UserSays (Chose "A"), UserSays (Chose "B"), RuleOnWords]
+            ]
+    foldl' next (History [] (after [])) . (opening <>)
+        <$> Gen.list (Range.constant 0 5) genAct
   where
     next history act = case taking act history.ran of
         Left _ -> history
@@ -399,6 +422,7 @@ genHistory = do
         ChiefProves _ -> []
         Park -> []
         RuleOnAnswer -> []
+        RuleOnWords -> []
         VoidRuling -> []
         VoidProof -> []
         StopRun -> []
@@ -412,6 +436,7 @@ genAct =
         , (1, InSession <$> genReply)
         , (1, pure Park)
         , (4, pure RuleOnAnswer)
+        , (2, pure RuleOnWords)
         , (2, pure VoidRuling)
         , (2, pure VoidProof)
         , (1, pure StopRun)

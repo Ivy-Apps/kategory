@@ -90,6 +90,7 @@ import State.Cli.Shell.World (
  )
 import State.Cli.View qualified as View
 import State.E2E.Harness
+import State.List (lastMaybe)
 import State.Role (graphOf, runnerRole)
 import State.Run.Event (FlowName (..), Task (flow))
 import State.Run.Fold qualified as Fold

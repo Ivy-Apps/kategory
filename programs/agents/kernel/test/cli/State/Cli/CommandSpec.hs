@@ -1126,6 +1126,26 @@ spec = describe "State.Cli.Command" $ do
                                 ]
                            ]
 
+        it
+            "offers --other when a bare code after a comma may be part of the answer before it"
+            $ [ (failure.what, toList failure.fixes)
+              | argv <-
+                    [ ["answer", "K52 use S3, R2", "--said", "S3, R2"]
+                    , ["answer", "K52 A, N7 use S3, R2", "--said", "S3, R2"]
+                    ]
+              , Right (_, Left failure) <- [parseCommand steps argv]
+              ]
+                `shouldBe` [ ( "question R2"
+                             ,
+                                 [ "state answer \"<qid> <answer>\" --said \"<the user's words>\""
+                                 , "state answer "
+                                    <> before'
+                                    <> " --other \"<answer>\" --said \"<the user's words>\"  # when the name is part of the answer"
+                                 ]
+                             )
+                           | before' <- ["K52", "N7"]
+                           ]
+
         it "still tells a plain answer with no words what is missing" $
             map
                 (failureWhat . parse)

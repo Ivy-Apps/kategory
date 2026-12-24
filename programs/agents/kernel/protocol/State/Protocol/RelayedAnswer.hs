@@ -17,7 +17,7 @@ module State.Protocol.RelayedAnswer (
 ) where
 
 import Data.Foldable (toList)
-import Data.List (find, sortOn, unfoldr)
+import Data.List (find, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -147,9 +147,11 @@ The first that fits the user's words:
 * Anything else, as the user's own answer or no answer at all: they are logged
   beside, the same reply in other words too, so no words are lost.
 
-Where they are the answer, the user's older words on the question go out of
-force with it, or both would stand. Any other answer is the fold's to judge,
-but chief's never closes a question the user has words on.
+Where they are the answer and the user has older words on the question, they are
+logged as words too, to replace those: a void of the older ones would be refused
+where work rests on them. They go before the answer, which is then the newest
+decision. Any other answer is the fold's to judge, but chief's never closes a
+question the user has words on.
 -}
 toLog :: RunState -> NonEmpty Envelope -> QId -> Reply -> Decider -> ToLog
 toLog state logged qid reply decider = case decider of
@@ -158,15 +160,15 @@ toLog state logged qid reply decider = case decider of
         | open, Just word <- usersWord -> Refuses (AnsweredOtherwise qid word.reply)
         | otherwise -> Logs [answer]
     UserSaid verbatim
-        | open -> Logs (wordsRetired <> [answer])
+        | open -> Logs (overOlder verbatim <> [answer])
         | Just newest <- lastMaybe decisions
         , newest.reply == reply
         , newest.decider == decider ->
             Logs []
         | Just chiefs <- find isChiefs decisions ->
             LogsElse
-                ( wordsRetired
-                    <> [Voided chiefs.line "the user answered it, through chief", answer]
+                ( Voided chiefs.line "the user answered it, through chief"
+                    : overOlder verbatim <> [answer]
                 )
                 (said verbatim)
         | otherwise -> Logs [said verbatim]
@@ -175,6 +177,7 @@ toLog state logged qid reply decider = case decider of
     decisions = filter ((== qid) . (.qid)) (decided state logged)
     usersWord = lastMaybe (filter (not . isChiefs) decisions)
     answer = Answered qid reply (deliver state.start.principal) decider
+    overOlder verbatim = [said verbatim | isJust saidBefore]
     said verbatim =
         Instructed
             (Instruction RuleInstruction verbatim (Just (About qid reply)))
@@ -186,18 +189,6 @@ toLog state logged qid reply decider = case decider of
             | (n, instruction) <- Map.toDescList state.instructions
             , Just about <- [instruction.about]
             , about.question == qid
-            ]
-    -- Newest first, back through those each had replaced: a void of one alone puts the one before back in force.
-    wordsRetired =
-        [ Voided n "the user answered the question since, through chief"
-        | n <- unfoldr (fmap (\n -> (n, replacedBy n))) saidBefore
-        ]
-    replacedBy n =
-        listToMaybe
-            [ old
-            | envelope <- toList logged
-            , envelope.seq == n
-            , Instructed _ (Just old) <- [envelope.event]
             ]
 
 -- | Whether chief decided it on its own. Every other decision is the user's word.

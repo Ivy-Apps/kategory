@@ -48,7 +48,7 @@ spec = describe "a plain state answer over the doubles" $ before newWorld $ do
 
     it "takes chief's answer in its own fleet run" $ \world -> do
         _ <- chiefOf world
-        qid <- askedQId world question
+        qid <- askedToUser world
 
         answered <- state world ["answer", qid, "postgres"]
 
@@ -97,10 +97,7 @@ answeredInOther world bind = inOtherRun world $ do
 -- | A question asked in the run 'inOtherRun' starts: the run's id and the question's.
 askedHere :: IORef World -> IO (Text, Text)
 askedHere world = do
-    qid <- askedQId world question
+    qid <- askedToUser world
     loggedIn world otherNotes >>= \case
         first : _ -> pure (runIdText first.run, qid)
         [] -> fail "no run logged"
-
-question :: [Text]
-question = ["--kind", "Design", "--to", "user", "which", "store?"]

@@ -97,6 +97,8 @@ import State.Run.Event (
     Session (..),
     SessionId,
     Start (..),
+    Verbatim,
+    parseVerbatim,
     placeOf,
  )
 import State.Run.Fold (
@@ -143,15 +145,16 @@ typedText = \case
     TypedCode code -> codeText code
     TypedQId qid -> qidText qid
 
--- | An answer as typed: the question it is to, and its words, never blank.
-data TypedAnswer = TypedAnswer {to :: Typed, words :: Text}
+-- | An answer as typed: the question it is to, and its words.
+data TypedAnswer = TypedAnswer {to :: Typed, words :: Verbatim}
     deriving stock (Eq, Show)
 
 -- | Why a text is no list of answers.
 data SplitFault
     = -- | It starts with this word, which names no question.
       NoQuestion Text
-    | NoAnswer Typed
+    | -- | This question has no answer. The one before it, if any: the name may be part of its answer.
+      NoAnswer (Maybe Typed) Typed
     deriving stock (Eq, Show)
 
 {- | The answers of @K52 A, N7 3@. Only a comma before a code or a full id
@@ -160,20 +163,30 @@ in the answer: whoever knows the questions judges it.
 -}
 splitAnswers :: Text -> Either SplitFault (NonEmpty TypedAnswer)
 splitAnswers raw =
-    maybe (Left (NoQuestion raw)) (traverse answerOf) (NonEmpty.nonEmpty answers)
+    maybe
+        (Left (NoQuestion raw))
+        (\texts -> traverse (uncurry answerAfter) (NonEmpty.zip (befores texts) texts))
+        (NonEmpty.nonEmpty answers)
   where
     answers =
-        NonEmpty.groupBy
-            (\_ piece -> isNothing (leadingQuestion piece))
-            (Text.splitOn "," raw)
-    answerOf = wholeAnswer . Text.intercalate "," . toList
+        map
+            (Text.intercalate "," . toList)
+            ( NonEmpty.groupBy
+                (\_ piece -> isNothing (leadingQuestion piece))
+                (Text.splitOn "," raw)
+            )
+    befores texts = Nothing NonEmpty.<| fmap leadingQuestion texts
 
 -- | One answer, never split: the question its first word names, then its words.
 wholeAnswer :: Text -> Either SplitFault TypedAnswer
-wholeAnswer raw = case (typedQuestion word, Text.strip rest) of
+wholeAnswer = answerAfter Nothing
+
+-- | 'wholeAnswer', typed after the answer to this question.
+answerAfter :: Maybe Typed -> Text -> Either SplitFault TypedAnswer
+answerAfter before raw = case (typedQuestion word, parseVerbatim (Text.strip rest)) of
     (Nothing, _) -> Left (NoQuestion word)
-    (Just to, "") -> Left (NoAnswer to)
-    (Just to, answer) -> Right (TypedAnswer to answer)
+    (Just to, Nothing) -> Left (NoAnswer before to)
+    (Just to, Just answer) -> Right (TypedAnswer to answer)
   where
     (word, rest) = firstWord raw
 

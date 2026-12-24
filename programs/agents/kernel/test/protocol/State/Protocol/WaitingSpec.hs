@@ -428,7 +428,7 @@ spec = describe "State.Protocol.Waiting" $ do
                 `shouldBe` [ "no question: "
                            , "no question: use"
                            , "no answer: K52"
-                           , "no answer: N7"
+                           , "no answer: N7 after K52"
                            , "no answer: K52"
                            ]
 
@@ -579,12 +579,13 @@ by' source event root = Read lineage {logged = lineage.logged <> pure added}
     added = (inSession leadSession line') {source = source}
 
 answerText :: TypedAnswer -> (Text, Text)
-answerText answer = (typedText answer.to, answer.words)
+answerText answer = (typedText answer.to, verbatimText answer.words)
 
 faultText :: SplitFault -> Text
 faultText = \case
     NoQuestion word -> "no question: " <> word
-    NoAnswer to -> "no answer: " <> typedText to
+    NoAnswer before to ->
+        "no answer: " <> typedText to <> foldMap ((" after " <>) . typedText) before
 
 genTyped :: Gen Text
 genTyped = Gen.element ["K52", "N7", "X1", "r1:7", "c1:12"]

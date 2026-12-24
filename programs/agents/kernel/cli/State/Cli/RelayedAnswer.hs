@@ -16,6 +16,7 @@ module State.Cli.RelayedAnswer (
 ) where
 
 import Control.Monad (unless)
+import Data.Bifunctor (first)
 import Data.Char (isAlphaNum)
 import Data.Foldable (fold, for_, toList)
 import Data.List (find, genericLength)
@@ -57,7 +58,7 @@ import State.Run.Ask (
 import State.Run.Event (
     Asking (..),
     Envelope (..),
-    Event (Answered),
+    Event (Answered, Voided),
     RunId,
     Start (..),
     runIdText,
@@ -90,11 +91,18 @@ resolve members answers = do
     befores = Nothing NonEmpty.<| fmap (Just . fst) answers
     asked = concat [Waiting.askable root | Read root <- members]
     relayOf (before, (to, reply)) = do
-        relay <- case to of
-            TypedCode code -> byCode before code reply
+        relay <- first (orPartOf before) $ case to of
+            TypedCode code -> byCode code reply
             TypedQId qid -> byQId members qid reply
         relay <$ holdsNoOther relay reply
-    byCode before code reply = case (Waiting.named code asked, mayAskToo) of
+    orPartOf before failure =
+        failure
+            { fixes =
+                NonEmpty.appendList
+                    failure.fixes
+                    [relayOtherForm (Waiting.typedText to) | Just to <- [before]]
+            }
+    byCode code reply = case (Waiting.named code asked, mayAskToo) of
         ([one], Nothing) -> Right (Relay one.root.run one.question reply)
         ([], unread) ->
             Left
@@ -102,10 +110,9 @@ resolve members answers = do
                     (Waiting.codeText code)
                     ("no question open or answered through chief has this code" <> fold unread)
                     ( "state report waiting"
-                        :| ( relayForm "<qid>"
+                        :| [ relayForm "<qid>"
                                 `commented` "a question closed otherwise, as by a ruling, takes its full qid"
-                           )
-                        : [inTheAnswer (Waiting.typedText to) | Just to <- [before]]
+                           ]
                     )
                 )
         (one : others, unread) ->
@@ -138,11 +145,9 @@ resolve members answers = do
                     ( ( relayForm ("<code> " <> slotName AnswerSlot <> ", <code>")
                             `commented` "a comma before each code"
                       )
-                        :| [inTheAnswer (qidText relay.question.qid)]
+                        :| [relayOtherForm (qidText relay.question.qid)]
                     )
                 )
-    inTheAnswer question =
-        relayOtherForm question `commented` "when the name is part of the answer"
     named word =
         Waiting.typedQuestion word >>= \case
             TypedCode code -> word <$ listToMaybe (Waiting.named code asked)
@@ -201,20 +206,16 @@ takesUsers state logged qid = do
 askedIn :: NonEmpty Envelope -> QId -> Maybe Asking
 askedIn = askingOf . fst . Fold.unvoided . toList
 
-{- | What chief is told of an answer, by the events it added to the run and the
-state before and after them.
--}
-recordedLine :: Relay -> RunState -> RunState -> [Event] -> Text
-recordedLine relay before after events = did <> toQuestion <> aside <> "\n"
+-- | What chief is told of an answer, by the events it added to the run and the state after them.
+recordedLine :: Relay -> RunState -> [Event] -> Text
+recordedLine relay after events = did <> toQuestion <> aside <> "\n"
   where
     (did, aside)
         | null events = ("recorded already: ", "")
         | not (null [() | Answered {} <- events]) =
             ( "answered: "
-            , -- Only chief's own answer gives way: any other keeps the words beside it.
-              case Fold.heldAnswer before relay.question.qid of
-                Just _ -> ", replacing chief's own answer"
-                Nothing -> ""
+            , -- Only chief's own answer is ever voided for the user's.
+              if null [() | Voided {} <- events] then "" else ", replacing chief's own answer"
             )
         | otherwise =
             ( "told the agent: "

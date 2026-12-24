@@ -16,6 +16,8 @@ module State.Cli.Shell.World (
     succeeded,
     sectionOf,
     askedQId,
+    askedToUser,
+    codeFor,
     askedWithAdvice,
     fixesOf,
     fixLines,
@@ -504,6 +506,14 @@ succeeded ran
 -- | @state ask@ with these words, which must succeed: the qid it prints.
 askedQId :: IORef World -> [Text] -> IO Text
 askedQId world = fmap fst . askedWithAdvice world
+
+-- | The id of a Design question this run asks the user.
+askedToUser :: IORef World -> IO Text
+askedToUser world = askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
+
+-- | The code of the question with this id, in a repo whose name starts with this letter.
+codeFor :: Text -> Text -> Text
+codeFor letter qid = letter <> Text.takeWhileEnd (/= ':') qid
 
 -- | 'askedQId', with the advice the ask prints after its qid.
 askedWithAdvice :: IORef World -> [Text] -> IO (Text, [Text])

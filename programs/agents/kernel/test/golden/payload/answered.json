@@ -3,6 +3,6 @@
 {"qid":"c1:3","reply":"other","answer":"neither","by":{"kind":"parent_run","run":"r7f2"}},
 {"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"caller"}},
 {"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"user_said","words":"K52 A,\nN7 3"}},
-{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"r7f2","source":{"kind":"instructed","seq":3},"quote":"no new verb","opinion":17}},
-{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"r7f2","source":{"kind":"repo_file","repo":"o/r","revision":"0123456789abcdef0123456789abcdef01234567","path":"docs/x.md","line":12},"quote":"no new verb","opinion":17}}
+{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"instructed","seq":3},"quote":"no new verb","opinion":17}},
+{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"repo_file","repo":"o/r","revision":"0123456789abcdef0123456789abcdef01234567","path":"docs/x.md","line":12},"quote":"no new verb","opinion":17}}
 ]

@@ -231,6 +231,7 @@ import State.Run.EventGen (
     listedOf,
     oneLine,
     plannedShard,
+    provenBy,
     replacing,
     requirementId,
     runId,
@@ -2044,12 +2045,13 @@ eventGoldens =
         :| [ answeredHere qid (Other "neither") (ParentRun parent)
            , answeredHere qid (Chose "v1") TheCaller
            , Answered qid (Chose "v1") TheUser (UserSaid (verbatim "K52 A,\nN7 3"))
-           , Answered qid (Chose "v1") TheUser (provenBy (InstructedLine 3))
+           , Answered qid (Chose "v1") TheUser (provenBy "no new verb" (InstructedLine 3))
            , Answered
                 qid
                 (Chose "v1")
                 TheUser
                 ( provenBy
+                    "no new verb"
                     ( RepoFile
                         (Repo "o" "r")
                         (Sha "0123456789abcdef0123456789abcdef01234567")
@@ -2656,8 +2658,6 @@ eventGoldens =
         ]
     qid = QId child 3
     parent = runId "r7f2"
-    provenBy source =
-        ByProof (Proof parent source (Verification.Quote (titled "no new verb")) 17)
     child = runId "c1"
     t1 = TaskRef (TaskId "t1") 9
     researcher = AgentRole "researcher"

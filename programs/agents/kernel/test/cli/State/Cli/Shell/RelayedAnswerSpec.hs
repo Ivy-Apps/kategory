@@ -78,6 +78,8 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             after' <- loggedEventsIn world otherNotes
             (answered.code, drop (length before') after')
                 `shouldBe` (0, ["voided", "answered"])
+            answered.out
+                `shouldSatisfy` any (Text.isInfixOf ", replacing chief's own answer")
 
     it "logs the user's later words beside the user's answer, which stands" $ \world -> do
         (_, other) <- asked world
@@ -92,24 +94,29 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "answers a question reopened by hand, and its older words are a rule no more" $ \world -> do
         (_, other) <- asked world
-        let byItsAgent argv = do
-                atWorktree world "/other"
-                exported world "STATE_SESSION" "s2"
-                out <- succeeded =<< state world argv
-                exported world "STATE_SESSION" "s1"
-                out <$ atWorktree world "/work"
-        _ <- byItsAgent ["answer", other, "A"]
-        answeredAt <- last <$> logRowsIn world otherNotes
-        _ <- state world ["answer", other <> " B", "--said", "older words"]
-        _ <- byItsAgent ["void", Text.pack (show answeredAt.seq), "undone"]
+        reopenedAfter world other (pure ())
 
         ran <- state world ["answer", other <> " C", "--said", "C"]
 
-        resumed <- byItsAgent ["resume"]
+        resumed <- byOthersAgent world ["resume"]
         (ran.code, map (Text.isPrefixOf "answered: ") ran.out) `shouldBe` (0, [True])
         ran.out
             `shouldSatisfy` (not . any (Text.isInfixOf "replacing chief's own answer"))
         resumed `shouldSatisfy` (not . any (Text.isInfixOf "older words"))
+
+    it "answers a question reopened by hand when a ruling rests on the older words" $ \world -> do
+        (_, other) <- asked world
+        reopenedAfter world other (restingOnLast world "/other" otherNotes)
+        before' <- loggedEventsIn world otherNotes
+
+        ran <- state world ["answer", other <> " C", "--said", "newer words"]
+
+        after' <- loggedEventsIn world otherNotes
+        shown <- byOthersAgent world ["show"]
+        (ran.code, drop (length before') after')
+            `shouldBe` (0, ["instructed", "answered"])
+        length (filter (Text.isInfixOf "newer words") shown) `shouldBe` 1
+        shown `shouldSatisfy` (not . any (Text.isInfixOf "older words"))
 
     it "takes --other as one answer, never split" $ \world -> do
         (fleet, other) <- asked world
@@ -175,7 +182,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         $ \world -> do
             (_, other) <- asked world
             chiefsOwn world otherNotes TheUser other
-            restingOnChiefs world "/other" otherNotes
+            restingOnLast world "/other" otherNotes
             atWorktree world "/work"
 
             ran <- state world ["answer", other <> " B", "--said", "take B"]
@@ -260,29 +267,38 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     it "refuses a question of a run its caller started, and leaves that run's log" $ \world -> do
         chiefElsewhere world
         _ <- startedIn world ["--child"]
-        qid <- askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
+        qid <- askedToUser world
         exported world "STATE_SESSION" "s1"
         refusesAll
             world
             "the questions of its run go to whoever started it, not to the user"
             [qid <> " A", "--said", "A"]
 
-    it "offers --other when the words after a comma only look like a code" $ \world -> do
-        (_, other) <- asked world
-        let given = ["--said", "S3, R2 is new"]
+    for_
+        [ ("a code", "R2", "question R2 - no question")
+        ,
+            ( "a full qid"
+            , "port:80"
+            , "question port:80 - no run this kernel reads holds it"
+            )
+        ]
+        $ \(name, word, reason) ->
+            it ("offers --other when the words after a comma only look like " <> name) $ \world -> do
+                (_, other) <- asked world
+                let words' = "use S3, " <> word <> " is new"
 
-        (why, fixes) <-
-            refusal world "" (["answer", codeOf other <> " use S3, R2 is new"] <> given)
-        answered <-
-            state world (["answer", codeOf other, "--other", "use S3, R2 is new"] <> given)
+                (why, fixes) <-
+                    refusal world "" ["answer", codeOf other <> " " <> words', "--said", words']
+                answered <-
+                    state world ["answer", codeOf other, "--other", words', "--said", words']
 
-        why `shouldSatisfy` Text.isInfixOf "question R2 - no question"
-        fixes
-            `shouldSatisfy` any
-                ( Text.isPrefixOf
-                    ("state answer " <> codeOf other <> " --other \"<answer>\" --said ")
-                )
-        answered.code `shouldBe` 0
+                why `shouldSatisfy` Text.isInfixOf reason
+                fixes
+                    `shouldSatisfy` any
+                        ( Text.isPrefixOf
+                            ("state answer " <> codeOf other <> " --other \"<answer>\" --said ")
+                        )
+                answered.code `shouldBe` 0
 
     it "names the full qid when a ruling closed the code's question, and takes it" $ \world -> do
         _ <- asked world
@@ -296,6 +312,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         answered <- state world ["answer", ruling <> " B", "--said", "B"]
 
         (ruled.code, ruled.err, answered.code) `shouldBe` (0, [], 0)
+        answered.out `shouldSatisfy` any (Text.isSuffixOf ", as the question is closed")
         fixes
             `shouldSatisfy` any (Text.isPrefixOf "state answer \"<qid> <answer>\" --said ")
 
@@ -356,7 +373,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "gives the children the user's reply where the root could only log the words" $ \world -> do
         qid <- chiefsAllTheWayDown threeLevels world
-        restingOnChiefs world "/work" notes
+        restingOnLast world "/work" notes
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
 
@@ -446,15 +463,34 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 asked :: IORef World -> IO (Text, Text)
 asked world = do
     _ <- chiefOf world
-    fleet <- askedQId world question
+    fleet <- askedToUser world
     other <- inOtherRun world $ do
-        qid <- askedQId world question
+        qid <- askedToUser world
         started <- take 1 <$> loggedIn world otherNotes
         for_ started $ \line -> takenOverBy world "s2" Null (runIdText line.run)
         pure qid
     pure (fleet, other)
-  where
-    question = ["--kind", "Design", "--to", "user", "which", "store?"]
+
+-- | The other run's own agent runs this in its session.
+byOthersAgent :: IORef World -> [Text] -> IO [Text]
+byOthersAgent world argv = do
+    atWorktree world "/other"
+    exported world "STATE_SESSION" "s2"
+    out <- succeeded =<< state world argv
+    exported world "STATE_SESSION" "s1"
+    out <$ atWorktree world "/work"
+
+{- | The other run's question open again, its agent's answer voided, with words
+of the user's relayed in between; this runs right after those words.
+-}
+reopenedAfter :: IORef World -> Text -> IO () -> IO ()
+reopenedAfter world other afterWords = do
+    _ <- byOthersAgent world ["answer", other, "A"]
+    answeredAt <- last <$> logRowsIn world otherNotes
+    _ <- state world ["answer", other <> " B", "--said", "older words"]
+    afterWords
+    _ <- byOthersAgent world ["void", Text.pack (show answeredAt.seq), "undone"]
+    pure ()
 
 -- | A second question in chief's run and in the other: both have the same number.
 sharingCode :: IORef World -> IO (Text, Text)
@@ -477,9 +513,9 @@ chiefElsewhere world = do
     takenOverBy world "s1" Null fleet
     atWorktree world "/work"
 
--- | A ruling in this worktree's run of these notes based on its last line, chief's own answer.
-restingOnChiefs :: IORef World -> FilePath -> FilePath -> IO ()
-restingOnChiefs world top dir = do
+-- | A ruling in this worktree's run of these notes based on its last line.
+restingOnLast :: IORef World -> FilePath -> FilePath -> IO ()
+restingOnLast world top dir = do
     atWorktree world top
     row <- last <$> logRowsIn world dir
     qid <-
@@ -548,7 +584,7 @@ stoppedAt world top = do
 
 -- | The code of a question whose run knows no repo.
 codeOf :: Text -> Text
-codeOf qid = "X" <> Text.drop 1 (Text.dropWhile (/= ':') qid)
+codeOf = codeFor "X"
 
 everyLog :: IORef World -> IO ([Text], [Text])
 everyLog world = (,) <$> loggedEvents world <*> loggedEventsIn world otherNotes

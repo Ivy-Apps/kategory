@@ -4370,7 +4370,7 @@ relayAnswers said answers =
                     ( new
                     , Right
                         ( Right
-                            ( RelayedAnswer.recordedLine relay run.state after (map (.event) new)
+                            ( RelayedAnswer.recordedLine relay after (map (.event) new)
                             , askerBelow run.state.run run.logged relay.question.qid
                             )
                         )

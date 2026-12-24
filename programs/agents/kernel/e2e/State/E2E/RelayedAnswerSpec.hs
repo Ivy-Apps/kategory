@@ -5,6 +5,7 @@ import Data.Aeson (Value (Null), object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import State.Cli.Shell.World (codeFor)
 import State.E2E.Drive
 import State.E2E.Harness
 import System.FilePath ((</>))
@@ -106,14 +107,11 @@ twoAsking bin hookBin repo = do
     (,) <$> asking "alpha" "A" <*> asking "beta" "B"
   where
     asking name letter = do
-        -- Worktrees share the config: each run's start reads the origin set last.
-        git
-            repo
-            ["config", "remote.origin.url", "https://github.com/o/" <> name <> ".git"]
+        originNamed repo name
         at <- worktree repo name
         run <- startedIn bin at ["--notes", repo.root </> (name <> "-notes")]
         qid <- askedQid bin at "Design" ["--to", "user", "which", "store?"]
-        pure Asking {at, run, qid, code = letter <> Text.takeWhileEnd (/= ':') qid}
+        pure Asking {at, run, qid, code = codeFor letter qid}
 
 -- | These answers, relayed by chief's session with the user's words: what it printed.
 relayed :: FilePath -> Repo -> Text -> String -> IO [Text]
