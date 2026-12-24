@@ -3086,7 +3086,23 @@ answererHere ::
 answererHere = \case
     Answer {} -> answerer
     Park _ _ -> answerer
-    _ -> pure NotKnownChief
+    Record _ -> pure NotKnownChief
+    RecordUnknown _ -> pure NotKnownChief
+    Brief _ _ -> pure NotKnownChief
+    ShowRun -> pure NotKnownChief
+    Override _ _ -> pure NotKnownChief
+    Void _ _ -> pure NotKnownChief
+    AskOwn {} -> pure NotKnownChief
+    AskFrom {} -> pure NotKnownChief
+    RuleOn {} -> pure NotKnownChief
+    Forward _ _ -> pure NotKnownChief
+    Retry {} -> pure NotKnownChief
+    StopRun _ -> pure NotKnownChief
+    Pending -> pure NotKnownChief
+    ListRequirements -> pure NotKnownChief
+    NoteOn {} -> pure NotKnownChief
+    MoveEpic _ _ -> pure NotKnownChief
+    RaiseFrom _ _ -> pure NotKnownChief
   where
     answerer = either (const NotKnownChief) (const ByChief) <$> chiefRunHere
 

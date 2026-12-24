@@ -18,16 +18,30 @@ module State.Cli.RelayedAnswer (
 
 import Control.Monad (unless)
 import Data.Char (isAlphaNum)
-import Data.Foldable (for_, toList)
-import Data.List (find)
+import Data.Foldable (fold, for_, toList)
+import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Cli.Command (Exit (BadInput), Failure (..), relayForm, reopenInit)
+import State.Cli.Command (
+    Exit (BadInput),
+    Failure (..),
+    mayAskIt,
+    questionInRun,
+    relayForm,
+    relayOtherForm,
+    reopenInit,
+ )
 import State.Cli.View (quoted)
 import State.Protocol.Lineage (Lineage (..), Member (..), everyRun)
-import State.Protocol.Record (Slot (WhySlot), commented, slot)
+import State.Protocol.Record (
+    Slot (AnswerSlot, WhySlot),
+    commented,
+    slot,
+    slotName,
+ )
 import State.Protocol.RelayedAnswer (askingOf)
 import State.Protocol.Waiting (Askable (..), Root (..), Typed (..))
 import State.Protocol.Waiting qualified as Waiting
@@ -53,7 +67,6 @@ import State.Run.Event (
 import State.Run.Fold (Pending (..), RunState (..), Waits (..), pendingAt)
 import State.Run.Fold qualified as Fold
 import State.Run.Lifecycle (Standing (..))
-import State.Show (counted)
 
 -- | An answer and the question it is to, in the root run whose log holds it.
 data Relay = Relay {root :: RunId, question :: Question, reply :: Reply}
@@ -65,7 +78,7 @@ written. Each question takes one answer.
 resolve ::
     [Member] -> NonEmpty (Typed, Reply) -> Either Failure (NonEmpty Relay)
 resolve members answers = do
-    relays <- traverse relayOf answers
+    relays <- traverse relayOf (NonEmpty.zip befores answers)
     for_ (doubled (map (.question.qid) (toList relays))) $ \qid ->
         Left
             ( refused
@@ -75,28 +88,34 @@ resolve members answers = do
             )
     pure relays
   where
+    -- The question of the answer typed before each, whose words this one may be.
+    befores = Nothing NonEmpty.<| fmap (Just . fst) answers
     asked = concat [Waiting.askable root | Read root <- members]
-    codeOf one = Waiting.questionCode one.root one.question.qid
-    relayOf (to, reply) = do
+    relayOf (before, (to, reply)) = do
         relay <- case to of
-            TypedCode code -> byCode code reply
+            TypedCode code -> byCode before code reply
             TypedQId qid -> byQId members qid reply
         relay <$ holdsNoOther relay reply
-    byCode code reply = case (filter ((== code) . codeOf) asked, length (Waiting.unreadRuns members)) of
-        ([one], 0) -> Right (Relay one.root.run one.question reply)
+    byCode before code reply = case (Waiting.named code asked, mayAskToo) of
+        ([one], Nothing) -> Right (Relay one.root.run one.question reply)
         ([], unread) ->
             Left
                 ( refused
                     (Waiting.codeText code)
-                    ("no question open or answered through chief has this code" <> mayAsk unread)
-                    (pure "state report waiting")
+                    ("no question open or answered through chief has this code" <> fold unread)
+                    ( "state report waiting"
+                        :| ( relayForm "<qid>"
+                                `commented` "a question closed otherwise, as by a ruling, takes its full qid"
+                           )
+                        : [inTheAnswer (Waiting.typedText to) | Just to <- [before]]
+                    )
                 )
         (one : others, unread) ->
             Left
                 ( refused
                     (Waiting.codeText code)
                     ( case others of
-                        [] -> "it may not be the only one with this code" <> mayAsk unread
+                        [] -> "it may not be the only one with this code" <> fold unread
                         _ : _ ->
                             "several questions share this code: "
                                 <> Text.intercalate ", " (map inRun (one : others))
@@ -106,13 +125,10 @@ resolve members answers = do
                         (one :| others)
                     )
                 )
-    mayAsk = \case
-        0 -> ""
-        unread ->
-            ": this kernel cannot read "
-                <> counted unread "run" "runs"
-                <> ", which may ask it too"
-    inRun one = qidText one.question.qid <> " in run " <> runIdText one.root.run
+    mayAskToo =
+        (\unread -> ": " <> unread <> " too")
+            <$> mayAskIt (genericLength (Waiting.unreadRuns members))
+    inRun one = questionInRun one.question.qid one.root.run
     -- @K52 A and N7 3@ must not give the first question both answers.
     holdsNoOther relay = \case
         Other _ -> Right ()
@@ -121,21 +137,18 @@ resolve members answers = do
                 ( refused
                     (qidText relay.question.qid)
                     ("its answer names another question, " <> word)
-                    ( ( "state answer \"<code> <answer>, <code> <answer>\" --said \"<the user's words>\""
+                    ( ( relayForm ("<code> " <> slotName AnswerSlot <> ", <code>")
                             `commented` "a comma before each code"
                       )
-                        :| [ ( "state answer "
-                                <> qidText relay.question.qid
-                                <> " --other \"<answer>\" --said \"<the user's words>\""
-                             )
-                                `commented` "when the name is part of the answer"
-                           ]
+                        :| [inTheAnswer (qidText relay.question.qid)]
                     )
                 )
-    named word = case Waiting.typedQuestion word of
-        Just (TypedCode code) | code `elem` map codeOf asked -> Just word
-        Just (TypedQId qid) | qid `elem` map (.question.qid) asked -> Just word
-        _ -> Nothing
+    inTheAnswer question =
+        relayOtherForm question `commented` "when the name is part of the answer"
+    named word =
+        Waiting.typedQuestion word >>= \case
+            TypedCode code -> word <$ listToMaybe (Waiting.named code asked)
+            TypedQId qid -> word <$ find ((== qid) . (.question.qid)) asked
     pieces =
         map (Text.dropAround (not . isAlphaNum))
             . Text.split (\c -> not (isAlphaNum c || c == ':'))

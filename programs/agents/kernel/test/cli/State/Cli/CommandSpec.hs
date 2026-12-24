@@ -57,7 +57,7 @@ import State.Protocol.Record (
     recordables,
     usageOf,
  )
-import State.Protocol.Waiting (Typed (..), codeText)
+import State.Protocol.Waiting (codeText, typedText)
 import State.Review.Finding qualified as Review
 import State.Review.Fixtures qualified as Review
 import State.Review.Log qualified as Log
@@ -81,7 +81,6 @@ import State.Run.Ask (
     Reply (..),
     Route (..),
     oneLineText,
-    qidText,
  )
 import State.Run.Event (
     AgentRole (..),
@@ -217,9 +216,6 @@ spec = describe "State.Cli.Command" $ do
             Right (OnRun (Record (Filing gap))) -> Right gap
             Right _ -> Left "not a gap"
             Left why -> Left why
-        typedText = \case
-            TypedCode code -> codeText code
-            TypedQId qid -> qidText qid
         helpOf argv = case parseCommand steps argv of
             Left said -> fromRight "not help" (usage "state" said)
             Right _ -> "not help"

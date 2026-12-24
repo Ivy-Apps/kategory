@@ -32,7 +32,7 @@ import State.Protocol.LineageGen (
  )
 import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.Waiting
-import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..), qidText)
+import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
     Start (..),
@@ -413,7 +413,7 @@ spec = describe "State.Protocol.Waiting" $ do
     describe "splitAnswers" $ do
         it "gives each question its own answer, by a code or a full id" $
             map
-                (fmap (map typedText . toList) . splitAnswers)
+                (fmap (map answerText . toList) . splitAnswers)
                 ["K52 A, N7 3", "k52  use A, not B,r1:7 no", "K52 A and N7 3", "K52 1,5 MB"]
                 `shouldBe` [ Right [("K52", "A"), ("N7", "3")]
                            , Right [("K52", "use A, not B"), ("r1:7", "no")]
@@ -438,7 +438,7 @@ spec = describe "State.Protocol.Waiting" $ do
             cover 20 "a comma in an answer" (any (Text.elem ',' . snd) typed)
             cover 20 "several answers" (length typed > 1)
             fmap
-                (map typedText . toList)
+                (map answerText . toList)
                 ( splitAnswers
                     (Text.intercalate ", " [to <> " " <> said | (to, said) <- toList typed])
                 )
@@ -578,18 +578,13 @@ by' source event root = Read lineage {logged = lineage.logged <> pure added}
     line' = lineOf run (fromIntegral (length lineage.logged)) event
     added = (inSession leadSession line') {source = source}
 
-typedText :: TypedAnswer -> (Text, Text)
-typedText answer = (toText answer.to, answer.words)
-
-toText :: Typed -> Text
-toText = \case
-    TypedCode code -> codeText code
-    TypedQId qid -> qidText qid
+answerText :: TypedAnswer -> (Text, Text)
+answerText answer = (typedText answer.to, answer.words)
 
 faultText :: SplitFault -> Text
 faultText = \case
     NoQuestion word -> "no question: " <> word
-    NoAnswer to -> "no answer: " <> toText to
+    NoAnswer to -> "no answer: " <> typedText to
 
 genTyped :: Gen Text
 genTyped = Gen.element ["K52", "N7", "X1", "r1:7", "c1:12"]

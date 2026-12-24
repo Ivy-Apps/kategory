@@ -57,7 +57,10 @@ module State.Cli.Command (
     anyEvent,
     openQid,
     openNamed,
+    questionInRun,
+    mayAskIt,
     relayForm,
+    relayOtherForm,
     notOpenYet,
     retryOf,
     reopenedAlready,
@@ -2103,10 +2106,7 @@ commandInfo steps scope argv =
             relayUsage
                 ("answer " <> word)
                 "it starts with no question's code, such as K52, or full qid"
-        Waiting.NoAnswer to -> relayUsage ("question " <> typedText to) "it has no answer after it"
-    typedText = \case
-        Waiting.TypedCode code -> Waiting.codeText code
-        Waiting.TypedQId qid -> qidText qid
+        Waiting.NoAnswer to -> relayUsage ("question " <> Waiting.typedText to) "it has no answer after it"
     relayUsage what why = Failure BadInput what why (pure (relayForm "<qid>"))
     oneWordEach qid = \case
         [] -> Right qid
@@ -5005,7 +5005,13 @@ openNamed code report = case Waiting.named code open of
                 , Waiting.silent = 0
                 , Waiting.older = 0
                 }
-    [] -> Left (refused ("no open question has this code" <> unlessUnread))
+    [] ->
+        Left
+            ( refused
+                ( "no open question has this code"
+                    <> foldMap (", but " <>) (mayAskIt report.unreadable)
+                )
+            )
     shared ->
         Left
             ( refused
@@ -5014,14 +5020,22 @@ openNamed code report = case Waiting.named code open of
   where
     open = [question | Waiting.QuestionRow question <- report.rows]
     refused = unnamed (Waiting.codeText code)
-    unlessUnread = case report.unreadable of
-        0 -> ""
-        count ->
-            ", but this kernel cannot read "
-                <> counted (fromIntegral count) "run" "runs"
+    inRun question = questionInRun question.question.qid question.root.run
+
+-- | A question and the root run it goes to, where a code alone does not tell it.
+questionInRun :: QId -> RunId -> Text
+questionInRun qid root = qidText qid <> " in run " <> runIdText root
+
+-- | Why a look-up by code may miss a question: this many runs do not read. None for no run.
+mayAskIt :: Natural -> Maybe Text
+mayAskIt = \case
+    0 -> Nothing
+    unread ->
+        Just
+            ( "this kernel cannot read "
+                <> counted (fromIntegral unread) "run" "runs"
                 <> ", which may ask it"
-    inRun question =
-        qidText question.question.qid <> " in run " <> runIdText question.root.run
+            )
 
 -- | An answer through chief to the question named so, as a fix line shows it.
 relayForm :: Text -> Text
@@ -5030,7 +5044,16 @@ relayForm question =
         <> question
         <> " "
         <> slotName AnswerSlot
-        <> "\" --said \"<the user's words>\""
+        <> "\""
+        <> saidWords
+
+-- | 'relayForm' for a reply taken whole, never split at a comma.
+relayOtherForm :: Text -> Text
+relayOtherForm question =
+    "state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords
+
+saidWords :: Text
+saidWords = " --said \"<the user's words>\""
 
 -- | A code that names no one open question, and why.
 unnamed :: Text -> Text -> Failure

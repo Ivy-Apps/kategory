@@ -14,6 +14,7 @@ module State.Protocol.Waiting (
 
     -- * Answers as typed
     Typed (..),
+    typedText,
     TypedAnswer (..),
     SplitFault (..),
     splitAnswers,
@@ -60,6 +61,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
+import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
 import State.FlowName (FlowName)
@@ -85,6 +87,7 @@ import State.Run.Ask (
     Question (..),
     deliver,
     parseQId,
+    qidText,
  )
 import State.Run.Event (
     Asking (..),
@@ -134,6 +137,11 @@ asciiLetter c = isAsciiLower c || isAsciiUpper c
 -- | A question as typed: its short code, or its id in full.
 data Typed = TypedCode Code | TypedQId QId
     deriving stock (Eq, Show)
+
+typedText :: Typed -> Text
+typedText = \case
+    TypedCode code -> codeText code
+    TypedQId qid -> qidText qid
 
 -- | An answer as typed: the question it is to, and its words, never blank.
 data TypedAnswer = TypedAnswer {to :: Typed, words :: Text}
@@ -298,8 +306,10 @@ questionCode root (QId _ number) = Code (maybe 'X' toUpper initial) number
     initial = Text.find asciiLetter . (.name) =<< root.repo
 
 -- | The questions this code names: none, the one, or all that share it.
-named :: Code -> [OpenQuestion] -> [OpenQuestion]
-named code = filter (\open -> questionCode open.root open.question.qid == code)
+named ::
+    (HasField "root" asked Root, HasField "question" asked Question) =>
+    Code -> [asked] -> [asked]
+named code = filter (\one -> questionCode one.root one.question.qid == code)
 
 -- | What every row says of its root run.
 data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}

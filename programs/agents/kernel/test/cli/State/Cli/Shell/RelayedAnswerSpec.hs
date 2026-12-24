@@ -164,43 +164,113 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
                 `shouldSatisfy` any (Text.isInfixOf "the user also said, through chief: \"B\" (\"take B\")")
 
     for_
-        [ ("no words of the user's", \_ other -> [codeOf other <> " A"])
-        , ("--park", \_ other -> [codeOf other, "--park", "later", "--said", "later"])
-        , ("--by", \_ other -> [codeOf other <> " A", "--by", "user", "--said", "A"])
-        , ("no question first", \_ _ -> ["A", "--said", "A"])
+        [
+            ( "no words of the user's"
+            , "an answer by code is relayed by chief, and carries the user's own words"
+            , \_ other -> [codeOf other <> " A"]
+            )
+        ,
+            ( "--park"
+            , "only the run that asked parks its question"
+            , \_ other -> [codeOf other, "--park", "later", "--said", "later"]
+            )
+        ,
+            ( "--by"
+            , "an answer through chief is the user's"
+            , \_ other -> [codeOf other <> " A", "--by", "user", "--said", "A"]
+            )
+        ,
+            ( "no question first"
+            , "it starts with no question's code"
+            , \_ _ -> ["A", "--said", "A"]
+            )
         ,
             ( "an unknown code beside a good one"
+            , "question X999 - no question open or answered through chief has this code"
             , \_ other -> [codeOf other <> " A, X999 B", "--said", "A"]
             )
         ,
             ( "a question twice"
+            , "it is answered twice here"
             , \_ other -> [codeOf other <> " A, " <> other <> " B", "--said", "A"]
             )
         ,
             ( "a code inside an answer"
+            , "its answer names another question"
             , \fleet other -> [codeOf other <> " A and " <> codeOf fleet <> " 3", "--said", "A"]
             )
         ]
-        $ \(name, argv) ->
+        $ \(name, why, argv) ->
             it ("refuses " <> name <> ", and writes in no run") $ \world -> do
                 (fleet, other) <- asked world
-                refusesAll world (argv fleet other)
+                refusesAll world why (argv fleet other)
 
     it "refuses a session that is not chief, and writes in no run" $ \world -> do
         (_, other) <- asked world
         exported world "STATE_SESSION" "s9"
-        refusesAll world [other <> " A", "--said", "A"]
+        refusesAll
+            world
+            "it started or took over no fleet run"
+            [other <> " A", "--said", "A"]
 
     it "refuses when chief's fleet run does not read, and writes in no run" $ \world -> do
         (_, other) <- asked world
         editLog world appendUnread
-        refusesAll world [other <> " A", "--said", "A"]
+        refusesAll
+            world
+            "has an event this state cannot read"
+            [other <> " A", "--said", "A"]
 
     it "refuses a question still in triage" $ \world -> do
         _ <- chiefOf world
         qid <-
             askedQId world ["--kind", "Design", "--from", "implementer", "which", "store?"]
-        refusesAll world [qid <> " A", "--said", "A"]
+        refusesAll
+            world
+            "its agent has yet to rule on it or forward it to the user"
+            [qid <> " A", "--said", "A"]
+
+    it "refuses a question of a run its caller started, and leaves that run's log" $ \world -> do
+        chiefElsewhere world
+        _ <- startedIn world ["--child"]
+        qid <- askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
+        exported world "STATE_SESSION" "s1"
+        refusesAll
+            world
+            "the questions of its run go to whoever started it, not to the user"
+            [qid <> " A", "--said", "A"]
+
+    it "offers --other when the words after a comma only look like a code" $ \world -> do
+        (_, other) <- asked world
+        let given = ["--said", "S3, R2 is new"]
+
+        (why, fixes) <-
+            refusal world "" (["answer", codeOf other <> " use S3, R2 is new"] <> given)
+        answered <-
+            state world (["answer", codeOf other, "--other", "use S3, R2 is new"] <> given)
+
+        why `shouldSatisfy` Text.isInfixOf "question R2 - no question"
+        fixes
+            `shouldSatisfy` any
+                ( Text.isPrefixOf
+                    ("state answer " <> codeOf other <> " --other \"<answer>\" --said ")
+                )
+        answered.code `shouldBe` 0
+
+    it "names the full qid when a ruling closed the code's question, and takes it" $ \world -> do
+        _ <- asked world
+        ruling <- askedQId world ["--kind", "Pick", "which", "lib?"]
+        ruled <-
+            state
+                world
+                ["rule", ruling, "--answer", "A", "--why", "it follows", "--cost", "none"]
+
+        (_, fixes) <- refusal world "" ["answer", codeOf ruling <> " B", "--said", "B"]
+        answered <- state world ["answer", ruling <> " B", "--said", "B"]
+
+        (ruled.code, ruled.err, answered.code) `shouldBe` (0, [], 0)
+        fixes
+            `shouldSatisfy` any (Text.isPrefixOf "state answer \"<qid> <answer>\" --said ")
 
     it "refuses a code two questions share, naming both, and takes the full qid" $ \world -> do
         (fleet, other) <- sharingCode world
@@ -455,12 +525,14 @@ codeOf qid = "X" <> Text.drop 1 (Text.dropWhile (/= ':') qid)
 everyLog :: IORef World -> IO ([Text], [Text])
 everyLog world = (,) <$> loggedEvents world <*> loggedEventsIn world otherNotes
 
-refusesAll :: IORef World -> [Text] -> IO ()
-refusesAll world argv = do
+-- | The answer is refused for this reason, and no run logs a line.
+refusesAll :: IORef World -> Text -> [Text] -> IO ()
+refusesAll world why argv = do
     before' <- rowsOfBoth world
     ran <- state world ("answer" : argv)
     after' <- rowsOfBoth world
     (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
 
 rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
 rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
