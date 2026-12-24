@@ -104,7 +104,7 @@ spec = describe "an answer chief relayed" $ do
         it "names the child run that asked the question, to tell it, and no other asker" $
             map
                 (drop 1 . answered . userRun)
-                [ replacedOn childs 4 b (ChildRun child)
+                [ replacedOn ofChild 4 b (ChildRun child)
                 , -- The run's own, about the child's stop: the child never asked it.
                   replacedBy b (ChildRun child)
                 , replacedBy b (Subagent (AgentRole "implementer"))
@@ -169,7 +169,7 @@ spec = describe "an answer chief relayed" $ do
     it "reads the same in resume as in show"
         $ for_
             [ forwarded Itself <> [Answered asked b TheUser (said "K52 B")]
-            , replacedOn childs 4 b (ChildRun child)
+            , replacedOn ofChild 4 b (ChildRun child)
             , forwarded Itself <> [answeredHere asked a TheUser, beside]
             , ruledThenSaid
             , unanswered
@@ -225,7 +225,7 @@ spec = describe "an answer chief relayed" $ do
     b = Chose "B"
     parent = ParentRun (runId "p1")
     child = runId "c1"
-    childs = QId child 7
+    ofChild = QId child 7
     replacedBy = replacedAt 4
     replacedAt = replacedOn asked
     replacedOn qid n reply from =
