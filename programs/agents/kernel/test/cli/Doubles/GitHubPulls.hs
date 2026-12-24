@@ -6,6 +6,7 @@ module Doubles.GitHubPulls (
     GitHub (..),
     noPulls,
     runGitHubPulls,
+    answer,
 ) where
 
 import Data.Aeson (Value (Null), object, (.=))
@@ -101,6 +102,7 @@ merged at address headSha hub = case address of
                 else ("GraphQL: Head branch was modified. Review and try the merge again.", hub)
     _ -> ("GraphQL: Pull Request is not mergeable", hub)
 
+-- | GitHub's reply to the PRs' query.
 answer :: GraphQl -> GitHub -> Value
 answer query hub
     | query.variables /= repoVariables hub.repo = failing [["repository"]] Null

@@ -728,6 +728,7 @@ library cli-testlib
     CliSpecs
     Doubles.Ctx
     Doubles.Git
+    Doubles.GitHubPulls
     State.Cli.Shell.World
     State.Cli.SimilarGaps
 
@@ -735,7 +736,6 @@ library cli-testlib
     Doubles.Gh
     Doubles.GitHubFake
     Doubles.GitHubFakeSpec
-    Doubles.GitHubPulls
     Doubles.Listener
     Doubles.Sessions
     Effects.CtxFolderSpec
@@ -959,6 +959,7 @@ test-suite state-e2e
     Effects.SessionsSpec
     Effects.TempRepo
     SpecHook
+    State.E2E.ChiefSpec
     State.E2E.ChildRunsSpec
     State.E2E.Drive
     State.E2E.FlowSpec
@@ -994,6 +995,7 @@ test-suite state-e2e
     , kategory:log
     , kategory:log-testlib
     , kategory:protocol
+    , kategory:protocol-testlib
     , kategory:review
     , kategory:review-testlib
     , kategory:run
@@ -1007,4 +1009,5 @@ test-suite state-e2e
     , temporary
     , text
     , time
+    , unix
     , zlib

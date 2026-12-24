@@ -82,6 +82,7 @@ module State.E2E.Harness (
     pullRequest,
     Repo (..),
     exporting,
+    writeExecutable,
     commitLine,
     git,
     gitOut,
