@@ -60,6 +60,7 @@ import Data.Text.Encoding (
 import Data.Text.IO qualified as TextIO
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Data.Traversable (for)
+import Data.Void (absurd)
 import Effectful (Eff, IOE, runEff, (:>))
 import Effectful.Error.Static (
     Error,
@@ -5103,10 +5104,10 @@ chiefArchiveDead = runErrorNoCallStack $ do
     members <- traverse memberOf =<< Log.roots
     at <- Clock.now
     let dead = DeadRuns.deadRuns at live members
-    told dead . partitionEithers <$> traverse (closing launched) dead.closable
+    told dead . partitionEithers <$> traverse (closing launched at) dead.closable
   where
-    closing launched aim =
-        outageAware (refusalAware (closeDead launched aim)) >>= \case
+    closing launched at aim =
+        outageAware (refusalAware (closeDead launched at aim)) >>= \case
             Left failure -> pure (Left (notClosed aim.named.state.run failure))
             Right (done, line) ->
                 Right (DeadRuns.canRevive aim.named.state.start.flow done)
@@ -5143,32 +5144,42 @@ chiefArchiveDead = runErrorNoCallStack $ do
             "fix: to bring one back: " <> reviveForm "<run>" <> "\n"
         | otherwise = ""
 
-{- | One dead run closed, as 'Outcome' says, and its line. Its worktrees are
-unlocked first and its stop is logged last, so the next sweep finishes one cut
-short: a run over whose session's end is logged is dead no more. It is read
-again before each write, as its user may have resumed it since it was judged.
+{- | One run judged dead at this time closed, as 'Outcome' says, and its line.
+Its worktrees are unlocked first, then its session's end and its stop are logged
+in one append, so the next sweep finishes one cut short: a run over whose
+session's end is logged is dead no more. All its session leads is read again
+before the unlock, and once more under the lock of the append, as its user may
+have resumed it since it was judged. No other run is written to: each that is
+dead is closed by itself.
+
+Known gap: git's unlock is outside the store's lock, so a run resumed during it
+is left alone with its worktree unlocked.
 -}
 closeDead ::
     (Shell es) =>
     [AgentLaunch] ->
+    UTCTime ->
     ChiefArchive.Target ->
     Eff es (Either Failure (DeadRuns.Outcome, Text))
-closeDead launched aim = runErrorNoCallStack $ do
+closeDead launched at aim = runErrorNoCallStack $ do
     (scope, prs, work) <- toEnd launched aim
-    found <- readAgain
+    found <- orStop =<< lineageOf run
+    ofSession <- logsOf =<< Log.ofSession aim.session
     let said kept done = (done, DeadRuns.outcomeLine found prs kept done)
-    if DeadRuns.asJudged aim found.logged
+    if asJudged found.logged ofSession
         then do
             kept <- unlockedOf scope work
-            unlocked <- readAgain
-            Monad.when (DeadRuns.asJudged aim unlocked.logged) (endObserved scope)
-            said kept <$> (orStop =<< onLog closed run)
+            said kept
+                <$> ( orStop
+                        . orNoRun
+                        =<< onLogBeside (Log.SessionRuns aim.session) closed run
+                    )
         else pure (said [] DeadRuns.WentOn)
   where
     run = aim.named.state.run
-    readAgain = orStop =<< lineageOf run
-    closed stamp loaded
-        | DeadRuns.asJudged aim loaded.logged =
+    asJudged logged = DeadRuns.asJudged at aim logged . replayedLogs
+    closed ofSession stamp loaded
+        | asJudged loaded.logged ofSession =
             either
                 (([],) . Left . explainIn loaded.g loaded.state)
                 (Bifunctor.bimap (map (.envelope)) Right)
@@ -5187,7 +5198,6 @@ closeDead launched aim = runErrorNoCallStack $ do
                         after
                         [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
                 Right (ended <> stop, DeadRuns.StoppedNow)
-    -- A session bound to a later run has its end logged there alone.
     endOf loaded =
         [ (Cli, Observed (Observation.SessionEnded Observation.EndedOtherwise Nothing))
         | aim.session `Set.notMember` Lineage.endedSessions [loaded.logged]
@@ -5681,8 +5691,8 @@ chiefStartsRound asked = runErrorNoCallStack $ do
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
 used as it stands, on whatever branch, or made anew at the same path. A run
 chief closed is reopened first, unless another live run is at its worktree by
-now. One that goes on is logged as revived, unless it changed by now: that act
-keeps @chief archive --dead@ off it until the new session's own
+now. One that goes on is logged as revived. Either is refused if it changed by
+now, and keeps @chief archive --dead@ off the run until the new session's own
 @state init --resume@ takes the run over. Nothing else is logged.
 
 Known gap: a run that changed meanwhile is refused after git's part, so its
@@ -5742,8 +5752,14 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         ChiefStart.FromActive ->
             allowed =<< orStop =<< onLog (stillReviving own revival) asked.run
         ChiefStart.FromClosed ->
-            Monad.void
-                (orStop =<< relocated what asked.run (Just "chief revived it") worktree)
+            Monad.void . allowed
+                =<< orStop
+                =<< relocatedIf
+                    (unchanged own revival)
+                    what
+                    asked.run
+                    (Just "chief revived it")
+                    worktree
     session <- newSession
     pure
         ( startText
@@ -5764,9 +5780,11 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
         Either ChiefStart.ReviveRefusal a -> Eff es' a
     allowed = either (throwError <=< reviveRefused asking asked.run) pure
     stillReviving own revival stamp run =
-        case ChiefStart.unchangedSince own revival run.state run.logged of
+        case unchanged own revival run of
             Left refusal -> ([], Right (Left refusal))
             Right () -> fmap Right <$> loggedOnRun stamp run (SelfResumed Revived)
+    unchanged own revival run =
+        ChiefStart.unchangedSince own revival run.state run.logged
     -- The gone worktree made anew, on what git records it was on, else on the branch the log
     -- names. The record comes first: it is where the worktree truly was, and commits a
     -- detached HEAD alone held would else be left to git's garbage collection.
@@ -8918,7 +8936,7 @@ appendingLog act run = do
     Log.appending run (loadedThen run (act stamp))
 
 {- | 'onRunLog', the command also given the live runs the store places at
-this worktree, read under the same lock ('Log.appendingBeside').
+this worktree ('onLogBeside').
 -}
 onLogAt ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -8926,10 +8944,23 @@ onLogAt ::
     ([Place.Held] -> Stamp -> Loaded -> ([Envelope], Either Failure a)) ->
     RunId ->
     Eff es (Ran a)
-onLogAt top act run = do
+onLogAt top act = onLogBeside (Log.PlacedAt (absPathText top)) (act . heldIn)
+
+-- | 'onRunLog', the command also given the logs 'Log.Beside' names, read under the same lock.
+onLogBeside ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    Log.Beside ->
+    ( [(RunId, Either Log.Unread Log.Logged)] ->
+      Stamp ->
+      Loaded ->
+      ([Envelope], Either Failure a)
+    ) ->
+    RunId ->
+    Eff es (Ran a)
+onLogBeside beside act run = do
     stamp <- now
-    Log.appendingBeside (Log.PlacedAt (absPathText top)) run $ \others ->
-        loadedThen run (Bifunctor.first eventsOnly . act (heldIn others) stamp)
+    Log.appendingBeside beside run $ \others ->
+        loadedThen run (Bifunctor.first eventsOnly . act others stamp)
 
 -- | A decision over the run's log, loaded and replayed; a log that does not read or replay decides nothing.
 loadedThen ::
@@ -9315,7 +9346,7 @@ worktreeRemoved run at removal =
     isWorktree at >>= \case
         False -> pure ""
         True -> do
-            live <- heldIn <$> (logsOf =<< Log.activeAt (absPathText at))
+            live <- heldAt (absPathText at)
             case Place.heldBy run live of
                 Just other -> pure (stays (holds other))
                 Nothing ->
@@ -9356,7 +9387,15 @@ initRefused principal what held = case principal of
 placedStates ::
     [(RunId, Either Log.Unread Log.Logged)] -> [(RunState, Fold.Standing, AbsPath)]
 placedStates logs =
-    [ (state, Fold.standingOf state, worktreeOf state.start (first :| rest))
+    [ (state, Fold.standingOf state, worktreeOf state.start logged)
+    | (state, logged) <- replayedLogs logs
+    ]
+
+-- | Each run's state and its log; one that does not read or replay is none.
+replayedLogs ::
+    [(RunId, Either Log.Unread Log.Logged)] -> [(RunState, NonEmpty Envelope)]
+replayedLogs logs =
+    [ (state, first :| rest)
     | (run, Right Log.Logged {events = first : rest}) <- logs
     , Right (_, state) <- [replayed run (first :| rest)]
     ]
@@ -9461,32 +9500,51 @@ before.
 relocated ::
     (Shell es) =>
     Text -> RunId -> Maybe Text -> AbsPath -> Eff es (Either Failure Loaded)
-relocated what run reopen top = do
+relocated what run reopen top =
+    fmap (either absurd id) <$> relocatedIf (const (Right ())) what run reopen top
+
+{- | 'relocated', if this check of the run's log allows it, read under the same
+lock: its refusal is the inner one, and logs nothing.
+-}
+relocatedIf ::
+    (Shell es) =>
+    (Loaded -> Either refusal ()) ->
+    Text ->
+    RunId ->
+    Maybe Text ->
+    AbsPath ->
+    Eff es (Either Failure (Either refusal Loaded))
+relocatedIf check what run reopen top = do
     repo <- FileSystem.inDirectory (absPathText top) originRepoHere
     onLogAt
         top
-        ( \held stamp loaded ->
-            let reopening = maybe [] (pure . Reopened) reopen
-                logging events =
-                    (loaded <$)
-                        <$> record stamp loaded (repeat Cli) (Right (Plan events (\_ _ -> mempty)))
-             in case commit stamp loaded (map (Cli,) reopening) of
-                    Left refusal ->
-                        (loaded <$)
-                            <$> record stamp loaded [] (Left (Refusing (FoldRefused refusal)))
-                    Right (_, reopened) ->
-                        case relocate
-                            run
-                            (Fold.standingOf reopened.state)
-                            (worktreeOf loaded.state.start loaded.logged)
-                            top
-                            held of
-                            Stays -> logging reopening
-                            Moves -> logging (reopening <> [WorktreeMoved top repo])
-                            Place.Refused refusal -> ([], Left (placeRefused what refusal))
+        ( \held stamp loaded -> case check loaded of
+            Left refusal -> ([], Right (Left refusal))
+            Right () -> fmap Right <$> moved repo held stamp loaded
         )
         run
         <&> orNoSuchRun run
+  where
+    moved repo held stamp loaded =
+        case commit stamp loaded (map (Cli,) reopening) of
+            Left refusal ->
+                (loaded <$)
+                    <$> record stamp loaded [] (Left (Refusing (FoldRefused refusal)))
+            Right (_, reopened) ->
+                case relocate
+                    run
+                    (Fold.standingOf reopened.state)
+                    (worktreeOf loaded.state.start loaded.logged)
+                    top
+                    held of
+                    Stays -> logging reopening
+                    Moves -> logging (reopening <> [WorktreeMoved top repo])
+                    Place.Refused refusal -> ([], Left (placeRefused what refusal))
+      where
+        reopening = maybe [] (pure . Reopened) reopen
+        logging events =
+            (loaded <$)
+                <$> record stamp loaded (repeat Cli) (Right (Plan events (\_ _ -> mempty)))
 
 {- | The files the run registered under its notes dir, of a kind that keeps
 its bytes, each written from its newest snapshot where the notes dir lacks

@@ -17,6 +17,7 @@ module State.Protocol.ChiefArchive (
     target,
     endedTarget,
     Scope,
+    leaderOf,
     scopeOf,
     sessionOf,
 
@@ -162,7 +163,7 @@ target chief lineage = do
   where
     run = lineage.state.run
     claim = latestClaim lineage.logged
-    leader = leaderOf lineage
+    leader = leaderOf lineage.logged
     handingOver =
         or
             [ all ((line.seq >) . (.seq)) claim
@@ -174,14 +175,15 @@ target chief lineage = do
 one leads the run since: that one lives, so its worktrees stay locked.
 -}
 endedTarget :: SessionId -> SessionId -> Lineage -> Either Refusal Target
-endedTarget ended chief lineage = case leaderOf lineage of
+endedTarget ended chief lineage = case leaderOf lineage.logged of
     Just now | now /= ended -> Left (TakenOver lineage.state.run ended now)
     _ -> target chief lineage
 
-leaderOf :: Lineage -> Maybe SessionId
-leaderOf lineage = case latestClaim lineage.logged of
+-- | The session that leads the run of this log, or the one that started it when none bound it.
+leaderOf :: NonEmpty Envelope -> Maybe SessionId
+leaderOf logged = case latestClaim logged of
     Just bound -> Just bound.session
-    Nothing -> (NonEmpty.head lineage.logged).session
+    Nothing -> (NonEmpty.head logged).session
 
 -- | Every session that led the run: the one that started it and each that bound it.
 leadersOf :: Lineage -> Set SessionId
@@ -211,7 +213,7 @@ scopeOf aim bound launched = Scope {target = aim, roots, unreadRuns, launched}
         nubOrdOn
             (.state.run)
             (aim.named : [lineage | Read lineage <- bound, isLed lineage])
-    isLed lineage = leaderOf lineage == Just aim.session
+    isLed lineage = leaderOf lineage.logged == Just aim.session
     roots = filter ((`Set.notMember` below) . (.state.run)) led
     below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
     unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
@@ -717,7 +719,7 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
         Read lineage -> not (isOver lineage)
     userOf = \case
         Unread run -> Just (UsedBy run Nothing)
-        Read lineage -> case leaderOf lineage of
+        Read lineage -> case leaderOf lineage.logged of
             Just leader | leader == sessionOf scope -> Nothing
             leader -> Just (UsedBy lineage.state.run leader)
 

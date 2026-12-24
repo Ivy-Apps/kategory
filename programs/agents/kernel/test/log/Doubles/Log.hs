@@ -173,12 +173,7 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                     , reviewed == pr
                     ]
                 )
-    OfSession (SessionId session) ->
-        get <&> \store ->
-            [ run
-            | (run, rows) <- rowsOf store
-            , any (\row -> row.sessionId == Just session && startsOrBinds row) rows
-            ]
+    OfSession session -> ofSessionIn session <$> get
     SpanTotals run -> totalsIn upcasts run <$> get
     OpenGaps ->
         get
@@ -193,6 +188,14 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
+
+-- | The runs with a row that starts them or binds a session to them, of this session.
+ofSessionIn :: SessionId -> Runs -> [RunId]
+ofSessionIn (SessionId session) store =
+    [ run
+    | (run, rows) <- rowsOf store
+    , any (\row -> row.sessionId == Just session && startsOrBinds row) rows
+    ]
 
 -- | Whether the row starts its run or binds a session to it, by the raw row, as the store's query reads it.
 startsOrBinds :: EventRow -> Bool
@@ -265,6 +268,7 @@ projected upcasts run write (Runs access kept blobs requests) =
 besideIn :: Upcasts -> Beside -> Runs -> [(RunId, Either Unread Logged)]
 besideIn upcasts beside store = case beside of
     PlacedAt worktree -> map logOf (activeIn worktree store)
+    SessionRuns session -> map logOf (ofSessionIn session store)
     GapLinked root -> holding <> map logOf (linkedRoots root holding)
       where
         holding =
