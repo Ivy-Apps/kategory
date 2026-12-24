@@ -22,6 +22,7 @@ module Effects.Store.Events (
     children,
     roots,
     lastPosition,
+    rootsMovedSince,
     rootsAt,
     inNotes,
     latestReviewOf,
@@ -245,6 +246,21 @@ roots (Store conn _) =
 lastPosition :: Store -> IO (Maybe Int64)
 lastPosition (Store conn _) =
     (fromOnly <=< listToMaybe) <$> query_ conn "SELECT max(position) FROM events"
+
+-- | The 'roots' with an event after this position in their own log or in that of a run below, oldest first.
+rootsMovedSince :: Store -> Int64 -> IO [Text]
+rootsMovedSince (Store conn _) position =
+    map fromOnly
+        <$> query
+            conn
+            "WITH RECURSIVE moved (id, parent_run_id) AS ( \
+            \SELECT id, parent_run_id FROM runs \
+            \WHERE id IN (SELECT run_id FROM events WHERE position > ?) \
+            \UNION \
+            \SELECT r.id, r.parent_run_id FROM runs r JOIN moved m ON r.id = m.parent_run_id) \
+            \SELECT id FROM runs WHERE parent_run_id IS NULL AND id IN (SELECT id FROM moved) \
+            \ORDER BY rowid"
+            (Only position)
 
 -- | The 'roots' the projection holds with this status (a @run_states.status@ spelling), oldest first.
 rootsAt :: Store -> Text -> IO [Text]

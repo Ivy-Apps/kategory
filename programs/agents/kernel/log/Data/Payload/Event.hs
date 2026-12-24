@@ -169,6 +169,7 @@ import State.Run.Codec (
     watchdogWaitData,
     watchdogWaitOf,
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event (
     About (..),
     AgentGone (..),
@@ -712,6 +713,7 @@ eventData = \case
             <> "reason" .= Artifact.nonBlankText reason
     Observed observation -> observationData observation
     SelfResumed step -> selfResumeData step
+    Chief event -> chiefEventData event
 
 eventOf :: Text -> Object -> Parser Event
 eventOf kind obj = case Map.lookup kind eventDecoderMap of
@@ -1339,6 +1341,8 @@ eventDecoders =
         )
     , ("predecessor_ended", \_ -> pure (SelfResumed PredecessorEnded))
     , ("revived", \_ -> pure (SelfResumed Revived))
+    , ("items_shown", fmap (Chief . Chief.ItemsShown) . itemKeysAt)
+    , ("chief_acted", \obj -> fmap Chief $ Chief.Acted <$> actOf obj <*> itemKeysAt obj)
     ]
 
 gapSeq :: Object -> Parser Natural
@@ -1585,6 +1589,45 @@ selfResumeData = \case
     RelayRefused why -> "reason" .= relayRefusalText why
     PredecessorEnded -> mempty
     Revived -> mempty
+
+-- | A line of chief's inbox ('State.Run.ChiefEvent').
+chiefEventData :: Chief.ChiefEvent -> Series
+chiefEventData = \case
+    Chief.ItemsShown items -> itemKeysData items
+    Chief.Acted act items -> actData act <> itemKeysData items
+
+-- | An act: its name under @act@, any data of its own beside it.
+actData :: Chief.Act -> Series
+actData act =
+    "act" .= Chief.actCaseText (Chief.actCase act) <> case act of
+        Chief.Answered -> mempty
+        Chief.Merged -> mempty
+        Chief.Archived -> mempty
+        Chief.Seen -> mempty
+        Chief.Told -> mempty
+        Chief.Revived -> mempty
+        Chief.Taken -> mempty
+
+actOf :: Object -> Parser Chief.Act
+actOf obj =
+    obj .: "act" >>= named "act" (parseByName Chief.actCaseText) >>= \case
+        Chief.AnsweredCase -> pure Chief.Answered
+        Chief.MergedCase -> pure Chief.Merged
+        Chief.ArchivedCase -> pure Chief.Archived
+        Chief.SeenCase -> pure Chief.Seen
+        Chief.ToldCase -> pure Chief.Told
+        Chief.RevivedCase -> pure Chief.Revived
+        Chief.TakenCase -> pure Chief.Taken
+
+-- | The keys of an inbox's items, one at least, under @items@.
+itemKeysData :: NonEmpty Chief.ItemKey -> Series
+itemKeysData items =
+    "items" .= fmap (\(Chief.ItemKey key) -> Field.encode Field.digest key) items
+
+itemKeysAt :: Object -> Parser (NonEmpty Chief.ItemKey)
+itemKeysAt obj =
+    obj .: "items"
+        >>= traverse (fmap Chief.ItemKey . named "item key" (Field.decode Field.digest))
 
 -- | A stop, and a child's hand-back that ended so: its reason, as spelled, and its detail.
 stopData :: (reason -> Text) -> Stop reason -> Series

@@ -121,6 +121,7 @@ import State.Run.Codec (
     topicText,
     waitingText,
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event (
     About (..),
     AgentGone (..),
@@ -1662,6 +1663,15 @@ spec = describe "Data.Payload.Event" $ do
             )
             `shouldSatisfy` malformed
 
+    it "reads a line of chief's inbox that names no item, a key of another shape or an unknown act as unknown" $
+        map
+            (isUnknown . uncurry (rowOfType started))
+            [ ("items_shown", "{\"items\":[]}")
+            , ("items_shown", "{\"items\":[\"K52\"]}")
+            , ("chief_acted", "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}")
+            ]
+            `shouldBe` [True, True, True]
+
     it "reads a voided seq of 2^53 - 1, I-JSON's largest integer" $
         (.event) <$> decodeLine (voidingSeq "9007199254740991")
             `shouldBe` Right (Voided 9007199254740991 "r")
@@ -1873,6 +1883,9 @@ jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 A flow's name is not one: like a role's (@review-lead@), it is the name
 @state init --flow@ takes, so it is kebab-case ('kebabCase').
 -}
+inboxItem :: Text -> Chief.ItemKey
+inboxItem = Chief.ItemKey . Digest
+
 enumSpellings :: [Text]
 enumSpellings =
     concat
@@ -1887,6 +1900,7 @@ enumSpellings =
         , map fileKindText [minBound ..]
         , map urlKindText [minBound ..]
         , map handoverReasonText [minBound ..]
+        , map Chief.actCaseText [minBound ..]
         , map gapKindText [minBound ..]
         , map gapSourceText [minBound ..]
         , map severityText [minBound ..]
@@ -2447,6 +2461,23 @@ eventGoldens =
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
     , SelfResumed Revived :| []
+    , Chief (Chief.ItemsShown (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"]))
+        :| []
+    , Chief
+        ( Chief.Acted
+            Chief.Answered
+            (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"])
+        )
+        :| [ Chief (Chief.Acted act (inboxItem "0123456789abcdef" :| []))
+           | act <-
+                [ Chief.Merged
+                , Chief.Archived
+                , Chief.Seen
+                , Chief.Told
+                , Chief.Revived
+                , Chief.Taken
+                ]
+           ]
     , ReviewGathered
         Log.Gathered
         ( Log.DiffIndex

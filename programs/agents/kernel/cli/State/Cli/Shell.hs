@@ -7246,6 +7246,7 @@ ownersRefusal state = \case
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.Chief {} -> Nothing
 
 {- | The causes the step's end @done@ leaves with no owner among @planted@,
 and each planted slot on a lane they name, with the shards it reads.

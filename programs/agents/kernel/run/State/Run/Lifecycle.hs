@@ -143,6 +143,8 @@ effectOf = \case
     VerifiersPastCap _ -> Works
     ConcernDropped _ _ -> Works
     RequirementJudged {} -> Works
+    -- Only a live run is chief's.
+    Chief _ -> Works
 
 -- | The standing an effect leaves, or why the run takes it no more.
 transition :: Effect -> Standing -> Either Barred Standing

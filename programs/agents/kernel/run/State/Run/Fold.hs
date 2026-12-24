@@ -999,6 +999,7 @@ runStart = \case
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    Chief _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
 outcomeOf :: Event -> Maybe (ScopePath, AnyOutcome)
@@ -1080,6 +1081,7 @@ outcomeOf = \case
     RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    Chief _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
 run's live command and its replay append the same event, so one handler
@@ -1174,6 +1176,8 @@ applyArm g state n = \case
     Observed _ -> Right state
     -- A self-resume's step is logged only, as feedback is: a predecessor can end after the run stopped.
     SelfResumed _ -> Right state
+    -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
+    Chief _ -> Right state
     Started _ -> going (Left StartedTwice)
     Extended _ -> going (extended g state)
     Gapped gap -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
@@ -2997,6 +3001,7 @@ reviewerRefused state = \case
     RequirementJudged {} -> Right ()
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
+    Chief _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
 fuelSkips :: RunState -> PerFuel SkipWhen -> Bool

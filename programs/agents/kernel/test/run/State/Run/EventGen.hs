@@ -120,6 +120,8 @@ module State.Run.EventGen (
     genWakeDecision,
     aWait,
     genSelfResume,
+    genAct,
+    genItemKey,
     genGap,
     genGapLine,
     genGapMove,
@@ -203,6 +205,7 @@ import State.Run.Ask (
     Weight (Routine),
     parseOneLine,
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event
 import State.Run.Fold (Worker (..), WorkerNode (OnNoNode))
 import State.Run.Gap (
@@ -440,6 +443,11 @@ genEvent =
             <*> genNonBlank
         , Observed <$> genObservation
         , SelfResumed <$> genSelfResume
+        , Chief
+            <$> Gen.choice
+                [ Chief.ItemsShown <$> genItemKeys
+                , Chief.Acted <$> genAct <*> genItemKeys
+                ]
         ]
 
 -- | A note or an artifact: a line a tier ranks.
@@ -515,6 +523,23 @@ genQuiet :: Gen Quiet
 genQuiet = Quiet <$> Gen.integral (Range.linear 0 (24 * 3600))
 
 -- | Any self-resume step, of every case.
+genAct :: Gen Chief.Act
+genAct =
+    Gen.enumBounded >>= \case
+        Chief.AnsweredCase -> pure Chief.Answered
+        Chief.MergedCase -> pure Chief.Merged
+        Chief.ArchivedCase -> pure Chief.Archived
+        Chief.SeenCase -> pure Chief.Seen
+        Chief.ToldCase -> pure Chief.Told
+        Chief.RevivedCase -> pure Chief.Revived
+        Chief.TakenCase -> pure Chief.Taken
+
+genItemKeys :: Gen (NonEmpty Chief.ItemKey)
+genItemKeys = Gen.nonEmpty (Range.linear 1 3) genItemKey
+
+genItemKey :: Gen Chief.ItemKey
+genItemKey = Chief.ItemKey <$> genDigest
+
 genSelfResume :: Gen SelfResume
 genSelfResume =
     Gen.choice

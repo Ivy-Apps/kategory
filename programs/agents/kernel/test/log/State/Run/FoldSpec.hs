@@ -115,6 +115,7 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event hiding (Fresh, Merge)
 import State.Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
 import State.Run.EventGen (
@@ -2370,6 +2371,18 @@ spec = describe "State.Run.Fold" $ do
             (.at) <$> replay g logged `shouldBe` (.at) <$> replay g (logOf (started :| []))
             launches (map (.event) (fst (unvoided (toList logged))))
                 `shouldBe` map (launchIn . SessionId) ["s1", "s3"]
+
+    it "leaves a live run as it was on a line of chief's inbox, a refusal it warns of too"
+        . hedgehog
+        $ do
+            act <- forAll genAct
+            items <- (:| []) <$> forAll genItemKey
+            refused <- forAll Gen.bool
+            let refusals = [Refused (Note (RefusalCode "barred") "no" "do") | refused]
+                inbox = [Chief (Chief.ItemsShown items), Chief (Chief.Acted act items)]
+            plain <- evalEither (replay g (logOf (started :| refusals)))
+            after <- evalEither (replay g (logOf (started :| refusals <> inbox)))
+            unseen after === unseen plain
 
     {- A stop then a reopen at any point a generated run is live: the
     run is frozen as it stood (law Freeze), and goes on as if never stopped. -}

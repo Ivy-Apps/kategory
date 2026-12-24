@@ -50,6 +50,7 @@ import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Hook qualified as Hook (claims)
 import State.Role (graphOf)
 import State.Run.Ask (principalShape)
+import State.Run.ChiefEvent (ChiefEvent (..))
 import State.Run.Epic (Epic, epicPr)
 import State.Run.Epic qualified as Epic (Epic (..))
 import State.Run.Event (
@@ -578,11 +579,12 @@ movedSince seq' = any (\line -> line.seq > seq' && moves line)
 
 -- | What an event shows of the agent that leads its run.
 data Shows
-    = -- | Nothing: the harness saw something.
+    = -- | Nothing: the harness saw something, or a watch printed.
       Observes
     | {- | An act, but none that takes the run's work on: a session or a run begun
       again, a run chief closed, a worker sent earlier that ended, words brought
-      in from outside, or a line another run may write.
+      in from outside, a line another run may write, or what chief did about
+      another agent.
       -}
       Elsewhere
     | -- | The agent went on with the run's work.
@@ -599,6 +601,10 @@ showsOf = \case
     Refused _ -> Elsewhere
     FedBack _ _ -> Moves
     SelfResumed _ -> Elsewhere
+    Chief event -> case event of
+        -- A watch prints while its chief is at rest.
+        ItemsShown _ -> Observes
+        Acted _ _ -> Elsewhere
     Gapped _ -> Moves
     GapMoved _ _ -> Elsewhere
     GapSourced _ _ -> Elsewhere

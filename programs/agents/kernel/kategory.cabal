@@ -138,6 +138,7 @@ library run
   exposed-modules:
     State.Review.Report
     State.Run.Ask
+    State.Run.ChiefEvent
     State.Run.Codec
     State.Run.Epic
     State.Run.Event

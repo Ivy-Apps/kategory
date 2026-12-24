@@ -1,0 +1,113 @@
+{- | What chief's own run logs of its inbox: which items a wake printed, and
+how chief acted on them. An item is named by its key alone, so what an item is
+may change with no change to the log. When and by which session a line was
+written is its envelope's.
+
+The fold takes each as a no-op ("State.Run.Fold"): what is open is derived
+from the log. Its names are short, so import it qualified.
+-}
+module State.Run.ChiefEvent (
+    ChiefEvent (..),
+    chiefEventType,
+    ItemKey (..),
+    Act (..),
+    ActCase (..),
+    actCase,
+    actCaseText,
+    Settling (..),
+    settles,
+) where
+
+import Data.List.NonEmpty (NonEmpty)
+import Data.Text (Text)
+import Data.Time (NominalDiffTime)
+import State.Run.Id (Digest)
+
+data ChiefEvent
+    = -- | A wake printed these items: it settles none of them.
+      ItemsShown (NonEmpty ItemKey)
+    | -- | Chief acted on these items.
+      Acted Act (NonEmpty ItemKey)
+    deriving stock (Eq, Show)
+
+{- | An event's type, as the log and @state sql@'s @events.type@ spell it:
+@acted@ alone is a review's reply ('State.Run.Event.ActedOn').
+-}
+chiefEventType :: ChiefEvent -> Text
+chiefEventType = \case
+    ItemsShown _ -> "items_shown"
+    Acted _ _ -> "chief_acted"
+
+-- | An inbox item's identity: the digest of what makes it the same item.
+newtype ItemKey = ItemKey Digest
+    deriving stock (Eq, Ord, Show)
+
+-- | What chief did about an item.
+data Act
+    = -- | It passed on the answer to a question.
+      Answered
+    | -- | It merged the PR.
+      Merged
+    | -- | It archived the agent.
+      Archived
+    | -- | It showed the item to the user, who needs no reminder.
+      Seen
+    | -- | It sent the agent a message, which may not have arrived.
+      Told
+    | -- | It started a new session for a dead agent, which may never bind.
+      Revived
+    | -- | It works on the item now.
+      Taken
+    deriving stock (Eq, Show)
+
+-- | An act without its data: the log's @act@.
+data ActCase
+    = AnsweredCase
+    | MergedCase
+    | ArchivedCase
+    | SeenCase
+    | ToldCase
+    | RevivedCase
+    | TakenCase
+    deriving stock (Bounded, Enum, Eq, Show)
+
+actCase :: Act -> ActCase
+actCase = \case
+    Answered -> AnsweredCase
+    Merged -> MergedCase
+    Archived -> ArchivedCase
+    Seen -> SeenCase
+    Told -> ToldCase
+    Revived -> RevivedCase
+    Taken -> TakenCase
+
+actCaseText :: ActCase -> Text
+actCaseText = \case
+    AnsweredCase -> "answered"
+    MergedCase -> "merged"
+    ArchivedCase -> "archived"
+    SeenCase -> "seen"
+    ToldCase -> "told"
+    RevivedCase -> "revived"
+    TakenCase -> "taken"
+
+-- | How long an act hides its item, from the time it was logged.
+data Settling
+    = ForGood
+    | -- | From every session: the item shows again if its cause still holds then.
+      HidesFor NominalDiffTime
+    | -- | A claim, held by the session that logged it: no other session's items are hidden.
+      ClaimsFor NominalDiffTime
+    deriving stock (Eq, Show)
+
+settles :: Act -> Settling
+settles = \case
+    Answered -> ForGood
+    Merged -> ForGood
+    Archived -> ForGood
+    Seen -> ForGood
+    Told -> HidesFor (minutes 15)
+    Revived -> HidesFor (minutes 15)
+    Taken -> ClaimsFor (minutes 30)
+  where
+    minutes = (* 60)

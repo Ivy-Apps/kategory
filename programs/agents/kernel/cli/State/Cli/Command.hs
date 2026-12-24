@@ -3364,6 +3364,7 @@ eventHatch = \case
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.Chief {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
 refusedNote :: OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Note

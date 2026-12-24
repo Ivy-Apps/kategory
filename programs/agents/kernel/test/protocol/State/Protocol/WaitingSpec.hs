@@ -36,6 +36,7 @@ import State.Protocol.LineageGen (
 import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.Waiting hiding (rootOf)
 import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
     Start (..),
@@ -458,6 +459,7 @@ spec = describe "State.Protocol.Waiting" $ do
     hook = Hook (Digest "d")
     outcome = stepTook GapsDone
     span' = leadSpawn (AgentRole "fixer")
+    inboxItems = Chief.ItemKey (Digest "0123456789abcdef") :| []
     idle :: [(Text, Member -> Member)]
     idle =
         [ ("a harness start", by' Cli (LineageGen.sessionBy (ByHarness Resumed)))
@@ -465,6 +467,8 @@ spec = describe "State.Protocol.Waiting" $ do
         , ("a restart", by' Cli Restarted)
         , ("a move", by' Cli (WorktreeMoved (absolutePath "/w") Nothing))
         , ("chief's revive", by' Cli (SelfResumed Revived))
+        , ("a print of chief's watch", by' Cli (Chief (Chief.ItemsShown inboxItems)))
+        , ("chief's act on another agent", by' Cli (Chief (Chief.Acted Chief.Told inboxItems)))
         , ("a reopen", by' Cli (Reopened "go on"))
         ,
             ( "chief's close, then a reopen"

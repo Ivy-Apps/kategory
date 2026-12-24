@@ -100,8 +100,15 @@ data Access = Writable | ReadOnly | ReadOnlyFor RunId
 {- | A run's @runs@ row as its start wrote it, its rows in seq order, and
 where its @run_states@ row places it, as the store's own last append
 projected it: a hand edit leaves it be, as it leaves the store's projections.
+Its last event's @events.position@ is how many events the store held once it
+was appended.
 -}
-data Kept = Kept {index :: RunRow, rows :: [EventRow], placed :: Maybe Placed}
+data Kept = Kept
+    { index :: RunRow
+    , rows :: [EventRow]
+    , placed :: Maybe Placed
+    , lastPosition :: Int
+    }
 
 {- | A @run_states@ row's worktree and status, and how many events the
 store held once the batch with the run's placing event was appended: the
@@ -146,6 +153,23 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         get <&> \store -> case sum (map (length . snd) (rowsOf store)) of
             0 -> Nothing
             n -> Just (Position (fromIntegral n))
+    RootsMovedSince (Position position) ->
+        get <&> \store@(Runs _ kept _ _) ->
+            let above =
+                    Map.fromList
+                        [ (runIdText run, parent)
+                        | (run, k) <- kept
+                        , Just parent <- [k.index.parentRunId]
+                        ]
+                rootOf run = maybe run rootOf (Map.lookup run above)
+                moved =
+                    [ rootOf (runIdText run)
+                    | (run, k) <- kept
+                    , fromIntegral k.lastPosition > position
+                    ]
+             in filter
+                    ((`elem` moved) . runIdText)
+                    (indexed (\index -> isNothing index.parentRunId) store)
     ActiveRoots ->
         get <&> \(Runs _ kept _ _) ->
             [ run
@@ -405,7 +429,7 @@ editRows :: RunId -> ([EventRow] -> [EventRow]) -> Runs -> Runs
 editRows run edit (Runs _ kept blobs requests) =
     Runs
         Writable
-        [ (found, if found == run then Kept k.index (edit k.rows) k.placed else k)
+        [ (found, if found == run then k {rows = edit k.rows} else k)
         | (found, k) <- kept
         ]
         blobs
@@ -416,9 +440,9 @@ it under the lock, its access as it was; or why the store refuses it,
 as its constraints do. A blob whose key is stored already is left as it is.
 -}
 written :: RunId -> Batch -> Runs -> Either String Runs
-written run Batch {write, blobs = new} (Runs access kept blobs requests) = case (lookup run kept, write) of
+written run Batch {write, blobs = new} (Runs access kept blobs requests) = atEnd <$> case (lookup run kept, write) of
     (Nothing, Start index rows) ->
-        ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing)]) stored requests
+        ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing 0)]) stored requests
         )
             <$> appended [] rows
     (Just k, Append rows) ->
@@ -433,6 +457,16 @@ written run Batch {write, blobs = new} (Runs access kept blobs requests) = case 
   where
     -- Map.union keeps the left one: the blob stored first.
     stored = Map.union blobs (Map.fromList [(row.sha256, row) | row <- new])
+    atEnd (Runs access' kept' blobs' requests') =
+        Runs
+            access'
+            [ (found, if found == run then k {lastPosition = total} else k)
+            | (found, k) <- kept'
+            ]
+            blobs'
+            requests'
+      where
+        total = sum [length k.rows | (_, k) <- kept']
 
 -- | The run's rows with these after them, held to the store's keys: seq and hook digest.
 appended :: [EventRow] -> NonEmpty EventRow -> Either String [EventRow]
