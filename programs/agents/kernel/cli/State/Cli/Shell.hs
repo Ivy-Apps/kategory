@@ -2293,7 +2293,7 @@ runAnswer steps call found want = case want of
                     let (new, _, out) = adviceOf steps id facts told Nothing tools stamp after
                      in ( map (.envelope) restart <> new
                         , recordedLines restart
-                            <> showRun steps after.g after.state (keptLines after)
+                            <> showRun steps after.g after.state after.logged
                             -- A compaction dropped the rows @state next@ printed once: print them again.
                             <> foldMap
                                 ("\n" <>)
@@ -2962,7 +2962,7 @@ execute steps = \case
                                                 judged
                                                 asked.g
                                                 asked.state
-                                                (keptLines asked)
+                                                asked.logged
                                                 (Relay.modeOf stamp.session (keptLines asked))
                                                 (nextAsk asked)
                                                 command
@@ -5382,14 +5382,14 @@ planOf ::
     Maybe Picks ->
     OpenGraph ->
     RunState ->
-    -- | The run's log, voided lines left out.
-    [Envelope] ->
+    -- | The run's log, voided lines still in.
+    NonEmpty Envelope ->
     -- | The caller session's place in a handover.
     Relay.Mode ->
     QId ->
     RunCommand ->
     Either Unplanned Plan
-planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state kept mode next = \case
+planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state logged mode next = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
@@ -5649,13 +5649,14 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                         <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
                 )
             )
-    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state kept)))
+    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state logged)))
     Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
     ListRequirements -> Right (Plan [] (\_ _ -> printed (requirementsFile reviewing reviewed)))
     Brief role part -> case briefPart steps g state (worktreeOf state.start kept) role part of
         Right text -> Right (Plan [] (\_ _ -> printed text))
         Left refusal -> Left (Told (briefRefused role refusal))
   where
+    (kept, _) = Fold.unvoided (toList logged)
     reviewed = reviewRequirements reviewing state
     parentsRequirements =
         Failure
@@ -6576,7 +6577,7 @@ data Loaded = Loaded
 keptEvents :: Loaded -> [Event]
 keptEvents = map (.event) . keptLines
 
--- | The run's log, voided lines left out: what @show@ lists.
+-- | The run's log, voided lines left out.
 keptLines :: Loaded -> [Envelope]
 keptLines run = fst (Fold.unvoided (toList run.logged))
 

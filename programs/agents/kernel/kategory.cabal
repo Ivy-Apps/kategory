@@ -740,6 +740,7 @@ library cli-testlib
     State.Cli.Poster.ShellSpec
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
+    State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.MermaidSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
