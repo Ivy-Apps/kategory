@@ -65,7 +65,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
         (printed quiet).text `shouldBe` "snapshot\te3b0c44298fc1c14\n"
 
     it
-        "names each state, and in its detail the checks, the hold, the time or the commit approved and that there are words"
+        "names each state, and in its detail the checks, the hold, the time or the commit approved and when words last came"
         $ [ (stateName state, stateDetail state)
           | state <- shownStates <> [Closed, OtherBase, Draft, ChecksRunning]
           ]
@@ -82,7 +82,7 @@ spec = describe "State.Cli.Render.Snapshot" $ do
                        , ("held", Just "a run cannot be read")
                        , ("held", Just "a session cannot be read")
                        , ("approved", Just "bbbbbbb")
-                       , ("approved", Just "bbbbbbb, with words")
+                       , ("approved", Just "bbbbbbb, with words, last at 2026-01-02T00:00:03.000Z")
                        , ("closed", Nothing)
                        , ("other_base", Nothing)
                        , ("draft", Nothing)
@@ -147,7 +147,7 @@ shownStates =
     ]
         <> map Held [minBound ..]
         <> [ Approved (Approval approvedSha (at 0)) words'
-           | words' <- [[], [says approver 1]]
+           | words' <- [[], [says approver 3, says approver 1]]
            ]
 
 pullRow :: PullState -> PullRow

@@ -18,6 +18,7 @@ import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (
+    agent,
     approvable,
     approval,
     approver,
@@ -160,6 +161,19 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                         watched <- state world ["chief", "watch", seen]
 
                         kinds watched.out `shouldBe` [kind, "snapshot"]
+
+        it
+            "prints more words of the approver on an approved PR, an agent having answered them all"
+            $ \world -> do
+                _ <- handedOver world
+                let answeredAt time o = o {said = says approver time : says agent (time + 1) : o.said}
+                change world (onOpen (answeredAt 200))
+                seen <- digestNow world
+                plan world [(90, onOpen (answeredAt 300))]
+
+                watched <- state world ["chief", "watch", seen]
+
+                kinds watched.out `shouldBe` ["approved", "snapshot"]
 
         it "prints a red default branch" $ \world -> do
             _ <- handedOver world

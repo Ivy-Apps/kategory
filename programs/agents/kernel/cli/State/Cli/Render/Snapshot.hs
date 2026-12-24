@@ -35,6 +35,7 @@ import State.Protocol.Pull (
     Hold (..),
     PullState (..),
     WhyNoApprover (..),
+    lastTouched,
  )
 import State.Protocol.Snapshot (PullRow (..), Snapshot (..))
 import State.Show (timeText, tshow)
@@ -107,7 +108,7 @@ help =
         , approvedKind
         ]
         pullColumns
-        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and which commit was approved and that words came with it. Only an approved one can be merged."
+        <> " Where a PR handed over stands on GitHub. The detail names the checks of red and check_missing, says when the approver last wrote on one of changes_requested or commented, why one is held, and which commit was approved and when words last came with it. Only an approved one can be merged."
     , mainRedKind <> ": repo. Its default branch has a failed check."
     , "approver: none, why. Nobody's approval counts, so nothing can be merged."
     , "not_found: how many PRs handed over GitHub does not show this account."
@@ -166,9 +167,9 @@ stateDetail = \case
     ChangesRequested wrote -> Just (timeText wrote)
     Commented wrote -> Just (timeText wrote)
     Held hold -> Just (holdText hold)
-    -- A new approval may let a changed head merge, so it must change the digest.
+    -- A new approval may let a changed head merge, and new words may object: each must change the digest.
     Approved approval words' ->
-        Just (shortSha approval.commit <> if null words' then "" else ", with words")
+        Just (shortSha approval.commit <> foldMap wordsNote (NonEmpty.nonEmpty words'))
     Merged _ -> Nothing
     Closed -> Nothing
     OtherBase -> Nothing
@@ -182,6 +183,7 @@ stateDetail = \case
     -- Sorted: GitHub promises no order.
     listed :: NonEmpty Text -> Text
     listed = Text.intercalate ", " . sort . NonEmpty.toList
+    wordsNote words' = ", with words, last at " <> timeText (maximum (fmap lastTouched words'))
 
 holdText :: Hold -> Text
 holdText = \case

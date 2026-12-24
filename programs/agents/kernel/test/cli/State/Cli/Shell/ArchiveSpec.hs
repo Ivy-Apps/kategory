@@ -621,13 +621,7 @@ finishing =
 agentWithPr :: IORef World -> IO Text
 agentWithPr world = do
     agent <- agentOf world []
-    agent
-        <$ agentRecords
-            world
-            [ ["override", "ready", "the", "test", "starts", "here"]
-            , ["record", "ready.done", prUrl]
-            , ["record", "gaps.done"]
-            ]
+    agent <$ asAgent world (handsOver world)
 
 agentRecords :: IORef World -> [[Text]] -> IO ()
 agentRecords world = asAgent world . records world

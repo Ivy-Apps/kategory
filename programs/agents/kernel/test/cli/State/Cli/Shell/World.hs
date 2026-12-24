@@ -64,6 +64,8 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    handsOver,
+    readied,
     withOrigin,
     otherNotes,
     filedGap,
@@ -1050,6 +1052,22 @@ inOtherRun world calls = do
     _ <- startedIn world ["--notes", Text.pack otherNotes]
     done <- calls
     done <$ atWorktree world "/work"
+
+-- | The run of this worktree hands 'prUrl' over and finishes.
+handsOver :: IORef World -> IO ()
+handsOver world = do
+    readied world
+    void (succeeded =<< state world ["record", "gaps.done"])
+
+-- | The run of this worktree has 'prUrl' ready.
+readied :: IORef World -> IO ()
+readied world =
+    for_
+        [ ["record", "fuel.set", "max"]
+        , ["override", "ready", "to", "hand", "over"]
+        , ["record", "ready.done", prUrl]
+        ]
+        (succeeded <=< state world)
 
 -- | Runs started from now on name this remote's repository.
 withOrigin :: IORef World -> Text -> IO ()
