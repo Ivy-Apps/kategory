@@ -30,7 +30,7 @@ import State.Protocol.LineageGen (
     tenX,
  )
 import State.Protocol.LineageGen qualified as LineageGen
-import State.Protocol.Waiting
+import State.Protocol.Waiting hiding (rootOf)
 import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (

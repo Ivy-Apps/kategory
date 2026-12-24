@@ -193,6 +193,7 @@ library protocol
     State.Protocol.Record
     State.Protocol.Recorded
     State.Protocol.Relay
+    State.Protocol.Snapshot
     State.Protocol.Usage
     State.Protocol.Waiting
 
@@ -306,6 +307,7 @@ library cli
     State.Cli.Poster.Wait
     State.Cli.Render
     State.Cli.Render.Mermaid
+    State.Cli.Render.Snapshot
     State.Cli.Render.Waiting
     State.Cli.Rest
     State.Cli.Resume
@@ -607,6 +609,7 @@ library protocol-testlib
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
     State.Protocol.RelaySpec
+    State.Protocol.SnapshotSpec
     State.Protocol.UsageSpec
     State.Protocol.WaitingSpec
     State.Run.Work.TaskSpec
@@ -748,6 +751,7 @@ library cli-testlib
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
     State.Cli.Render.MermaidSpec
+    State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
