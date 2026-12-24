@@ -51,7 +51,8 @@ prose defines each term it uses, so a worker never needs it.
   change to what a role may do.
 - Every spawn site in a skill or shared instruction names a role, never
   `general-purpose`: research and probes `researcher`; derisk's pre-mortem
-  `skeptic`; the 10x spike
+  `skeptic`; chief's blind check on an answer it gives alone
+  `second-opinion`; the 10x spike
   `spike`; the simplify, generalize, standards and align refine passes
   `simplify-plan`, `generalizer`, `standards-plan` and `align-plan`; slices `implementer`;
   `refactor` `refactorer`; a delegated `engineer` `engineer`; review passes,

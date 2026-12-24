@@ -7,6 +7,7 @@ and every failure in the shape the session analyzer (@programs/agents/analyze/an
 -}
 module State.Cli.Command (
     Command (..),
+    Relayed (..),
     noReviewedHead,
     NextFormat (..),
     WakeStep (..),
@@ -193,6 +194,12 @@ import State.Protocol.CloseIssue (
     targetlessName,
  )
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
+import State.Protocol.ProvenAnswer (
+    Claim (..),
+    ClaimedSource (..),
+    Picked,
+    parsePicked,
+ )
 import State.Protocol.Record (
     Args (..),
     Arity (..),
@@ -250,6 +257,7 @@ import State.Review.Finding (
     lineText,
     locationText,
     parseConcernId,
+    pathFromTop,
     pathText,
     undecidedText,
  )
@@ -265,7 +273,7 @@ import State.Review.Seed (
  )
 import State.Review.Slot (parseSlot, slotText)
 import State.Review.Slot qualified as Review
-import State.Review.Verification (VerifierGroup)
+import State.Review.Verification (Quote (..), VerifierGroup)
 import State.Role (RoleDef (..), defaultFlow, fuelTakes)
 import State.Role qualified as Role
 import State.Run.Ask (
@@ -487,10 +495,8 @@ data Command
       -}
       ChangeGap EventRef GapChange
     | OnRun RunCommand
-    | {- | The user's answers, relayed by chief: the user's words, and the reply
-      to each question named, whichever root run asked it.
-      -}
-      RelayAnswers Verbatim (NonEmpty (Waiting.Typed, Reply))
+    | -- | Answers chief writes into the root runs that asked.
+      RelayAnswers Relayed
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
       ConcernRaise ConcernId
     | {- | The slice's branch merged into the PR branch at this commit, its
@@ -527,6 +533,14 @@ data Command
 counts from 1, as the log's first line is its @started@.
 -}
 newtype Until = Until {seq :: Natural}
+    deriving stock (Eq, Show)
+
+-- | The answers chief writes into the runs that asked.
+data Relayed
+    = -- | The user's: their words, and the reply to each question named, whichever root run asked it.
+      InTheirWords Verbatim (NonEmpty (Waiting.Typed, Reply))
+    | -- | Chief's own, on proof: one question, and the option it picks.
+      OnProof Claim Waiting.Typed Picked
     deriving stock (Eq, Show)
 
 {- | A sleeper's moves: armed as the lead's turn ends, its polls for a child
@@ -1104,6 +1118,18 @@ commandInfo steps scope argv =
                             "said"
                             "<words>"
                             "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
+                        )
+                    <*> optional
+                        ( textOption
+                            "quote"
+                            "<line>"
+                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed"
+                        )
+                    <*> optional
+                        ( textOption
+                            "file"
+                            "<path>"
+                            "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                         )
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
@@ -2355,10 +2381,15 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode given by userWords
-        | isJust userWords || namesCode qid =
-            relayedAnswers (Text.unwords (qid : given)) mode by userWords
-        | otherwise = plainAnswer qid mode (Text.unwords given) by
+    answerOf qid mode given by userWords quoted file = case (quoted, file) of
+        (Just line, _) -> provenAnswer whole mode by userWords line file
+        (Nothing, Just _) ->
+            Left (provenUsage "--file" "it says where a --quote stands, and there is none")
+        (Nothing, Nothing)
+            | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
+            | otherwise -> plainAnswer qid mode (Text.unwords given) by
+      where
+        whole = Text.unwords (qid : given)
     plainAnswer qid mode words' by = case (mode, by) of
         (AsChosen, _) -> OnRun . Answer qid (Chose words') <$> traverse above by
         (AsOther, _) -> OnRun . Answer qid (Other words') <$> traverse above by
@@ -2386,7 +2417,42 @@ commandInfo steps scope argv =
                 )
                 Right
                 (parseVerbatim =<< userWords)
-        Right (RelayAnswers verbatim answers)
+        Right (RelayAnswers (InTheirWords verbatim answers))
+    provenAnswer whole mode by userWords line file = do
+        case (mode, by, userWords) of
+            (AsChosen, Nothing, Nothing) -> Right ()
+            (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
+            (AsPark, _, _) -> no "--park" "only the run that asked parks its question"
+            (AsChosen, Just _, _) -> no "--by" "an answer on proof is chief's own"
+            (AsChosen, Nothing, Just _) -> no "--said" "an answer is the user's words or chief's proof, never both"
+        first unsplit (Waiting.splitAnswers whole) >>= \case
+            answer :| [] ->
+                fmap RelayAnswers $
+                    OnProof
+                        <$> (Claim <$> quote <*> maybe (Right UsersOwnLine) fromFile file)
+                        <*> pure answer.to
+                        <*> parsedOr
+                            ("answer " <> verbatimText answer.words)
+                            "an answer on proof is an option's label, on one line"
+                            (parsePicked (verbatimText answer.words))
+            _ :| _ : _ -> no "several answers" "a proof answers one question"
+      where
+        no :: Text -> Text -> Either Failure a
+        no what why = Left (provenUsage what why)
+        quote =
+            maybe
+                (no "--quote" "it is one line of text, not blank")
+                (Right . Quote)
+                (parseNonBlank line)
+        fromFile raw =
+            maybe
+                ( no
+                    ("--file " <> raw)
+                    "it is a path from the repo's top, neither absolute nor with .. in it"
+                )
+                (Right . FileOnMain)
+                (pathFromTop raw)
+    provenUsage what why = Failure BadInput what why (pure provenForm)
     replying reply answer = (answer.to, reply (verbatimText answer.words))
     unsplit = \case
         Waiting.NoQuestion word ->
@@ -2817,7 +2883,13 @@ sentence value = Text.unwords <$> some (textArgument value)
 then hold the answers too. A plain one lacking its words is optparse's to refuse.
 -}
 relays :: [Text] -> Bool
-relays argv = any ("--said" `Text.isPrefixOf`) argv || any namesCode (take 1 (drop 1 argv))
+relays argv =
+    or
+        [ flag `Text.isPrefixOf` word
+        | flag <- ["--said", "--quote", "--file"]
+        , word <- argv
+        ]
+        || any namesCode (take 1 (drop 1 argv))
 
 -- | Whether the text starts with a question's code, which only a relayed answer takes.
 namesCode :: Text -> Bool
@@ -5346,6 +5418,12 @@ relayOtherForm :: Text -> Text
 relayOtherForm question =
     ("state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords)
         `commented` "when the name is part of the answer"
+
+-- | Chief's own answer, on proof, as a fix line shows it.
+provenForm :: Text
+provenForm =
+    "state answer \"<qid> <option>\" --quote \"<line>\""
+        `commented` "with --file <path> when the line is in a file of the asking run's repo"
 
 saidWords :: Text
 saidWords = " --said \"<the user's words>\""

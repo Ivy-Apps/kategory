@@ -405,7 +405,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (ran.code, ran.err) `shouldBe` (0, [])
         drop 1 ran.out `shouldSatisfy` \case
             [why, fix] ->
-                ("child " <> mid <> ": the user's answer is NOT recorded there: ")
+                ("child " <> mid <> ": the answer is NOT recorded there: ")
                     `Text.isPrefixOf` why
                     && "run the same state answer again" `Text.isInfixOf` fix
             _ -> False
@@ -467,15 +467,6 @@ asked world = do
         (run, qid) <- askedHere world
         qid <$ takenOverBy world "s2" Null run
     pure (fleet, other)
-
--- | The other run's own agent runs this in its session.
-byOthersAgent :: IORef World -> [Text] -> IO [Text]
-byOthersAgent world argv = do
-    atWorktree world "/other"
-    exported world "STATE_SESSION" "s2"
-    out <- succeeded =<< state world argv
-    sessionExported world
-    out <$ atWorktree world "/work"
 
 {- | The other run's question open again, its agent's answer voided, with words
 of the user's relayed in between; this runs right after those words.
@@ -586,19 +577,9 @@ codeOf = codeFor "X"
 everyLog :: IORef World -> IO ([Text], [Text])
 everyLog world = (,) <$> loggedEvents world <*> loggedEventsIn world otherNotes
 
--- | The answer is refused for this reason, and no run logs a line.
-refusesAll :: IORef World -> Text -> [Text] -> IO ()
-refusesAll world why argv = do
-    before' <- rowsOfBoth world
-    ran <- state world ("answer" : argv)
-    after' <- rowsOfBoth world
-    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
-    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
-
-rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
-rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
-
--- | Chief's own answer A with its proof, from above the run of these notes: no command writes one yet.
+{- | Chief's own answer A with its proof, from above the run of these notes. Logged
+directly: the command needs a launch and an opinion, which these tests are not about.
+-}
 chiefsOwn :: IORef World -> FilePath -> Above -> Text -> IO ()
 chiefsOwn world dir above qid =
     editLogIn world dir . appendEvent $

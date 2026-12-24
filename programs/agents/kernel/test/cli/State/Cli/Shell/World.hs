@@ -24,6 +24,8 @@ module State.Cli.Shell.World (
     fixesOf,
     fixLines,
     refusal,
+    refusesAll,
+    rowsOfBoth,
     ranAsWritten,
     ranFilled,
     startedRun,
@@ -49,6 +51,8 @@ module State.Cli.Shell.World (
     readyReview,
     spawnReviewer,
     spawnReviewerAs,
+    spawnedAndBound,
+    reportedBy,
     reviewerHandsBack,
     researched,
     researchedLoops,
@@ -64,6 +68,8 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    byOthersAgent,
+    byOthersSession,
     handsOver,
     readied,
     withOrigin,
@@ -324,7 +330,7 @@ import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
-import Test.Hspec (expectationFailure)
+import Test.Hspec (expectationFailure, shouldBe, shouldSatisfy)
 
 {- | Everything outside the process. The worktree's commits on @feat@ are
 counted: each changes one line, as the e2e's do.
@@ -616,6 +622,18 @@ refusal world input argv = do
             ("", [])
                 <$ expectationFailure
                     ("not refused with a fix: " <> show (argv, ran.code, ran.err))
+
+-- | The answer is refused for this reason, and neither run logs a line: the one here and 'inOtherRun'.
+refusesAll :: IORef World -> Text -> [Text] -> IO ()
+refusesAll world why argv = do
+    before' <- rowsOfBoth world
+    ran <- state world ("answer" : argv)
+    after' <- rowsOfBoth world
+    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
+
+rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
+rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 
 -- | The fix lines among a refusal's lines, each as written.
 fixLines :: [Text] -> [Text]
@@ -954,14 +972,21 @@ spawnReviewer world agent reviewer = spawnReviewerAs world (reviewerRole reviewe
 
 -- | 'spawnReviewer' of an agent of this role.
 spawnReviewerAs :: IORef World -> Text -> Text -> Text -> IO ()
-spawnReviewerAs world role agent reviewer = do
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "spawn"
-                (spawnedWith role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
+spawnReviewerAs world role agent reviewer =
+    spawnedAndBound world role agent ("Reviewer: " <> reviewer <> "\nReview it.\n")
+
+-- | The lead spawns an agent of this role and id with this prompt, its spawner's hook binding it.
+spawnedAndBound :: IORef World -> Text -> Text -> Text -> IO ()
+spawnedAndBound world role agent prompt = do
+    _ <- succeeded =<< harnessSpawn world (spawnedWith role agent prompt)
     _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
+    pure ()
+
+-- | 'spawnedAndBound', then the agent hands back this report, its hook recording it.
+reportedBy :: IORef World -> Text -> Text -> Text -> Text -> IO ()
+reportedBy world role agent prompt report = do
+    spawnedAndBound world role agent prompt
+    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
     pure ()
 
 -- | 'spawnReviewer', then the agent hands back this report, its hook recording it.
@@ -975,11 +1000,7 @@ reviewerHandsBack world agent reviewer report = do
 
 -- | A researcher of this role and agent id spawned and handing back this report, each by its hook.
 researched :: IORef World -> Text -> Text -> Text -> IO ()
-researched world role agent report = do
-    _ <- succeeded =<< harnessSpawn world (spawnedAs role agent)
-    _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
-    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
-    pure ()
+researched world role agent = reportedBy world role agent (workPrompt role)
 
 {- | A review's risk loop walked as a strict run plans on: its research,
 its skeptic 'researched' with READY and facts, its enough and its
@@ -1063,6 +1084,20 @@ inOtherRun world calls = do
     atWorktree world "/other"
     _ <- startedIn world ["--notes", Text.pack otherNotes]
     done <- calls
+    done <$ atWorktree world "/work"
+
+-- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
+byOthersAgent :: IORef World -> [Text] -> IO [Text]
+byOthersAgent world argv =
+    byOthersSession world "/other" (succeeded =<< state world argv)
+
+-- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
+byOthersSession :: IORef World -> FilePath -> IO a -> IO a
+byOthersSession world top calls = do
+    atWorktree world top
+    exported world "STATE_SESSION" "s2"
+    done <- calls
+    sessionExported world
     done <$ atWorktree world "/work"
 
 -- | The run of this worktree hands 'prUrl' over and finishes.
@@ -1640,7 +1675,11 @@ spawned role = spawnedAs role "a1"
 
 -- | The lead spawns a subagent of this role that will be this agent, by the call 'spawnCall' names.
 spawnedAs :: Text -> Text -> LBS.ByteString
-spawnedAs role agent = spawnedWith role agent ("Work as the " <> role <> ".")
+spawnedAs role agent = spawnedWith role agent (workPrompt role)
+
+-- | The prompt of a spawn whose words no test reads.
+workPrompt :: Text -> Text
+workPrompt role = "Work as the " <> role <> "."
 
 -- | The lead spawns implementer @a1@ with its brief for this slice at v1, as @state brief@ prints it.
 spawnedSlice :: Text -> LBS.ByteString

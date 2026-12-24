@@ -576,6 +576,7 @@ stateDiagram-v2
 | lead (`you` in `state render states`) | `fuel`, `gather`, `interview`, `plan`, `present`, `confirm`, `draft`, `slice`, `pick`, `fix`, `await_ci`, `ready`, `gaps`, `breakdown`, `merge`, `review_plan`, `triage`, `handback`, ... | decides, asks the user, records outcomes. A review-lead never asks the user: it answers every question itself |
 | `researcher` | `research`, `derisk_research` | finds facts |
 | `skeptic` (researcher family) | `derisk_research` | runs a pre-mortem on the notes so far: how could the work fail? |
+| `second-opinion` (researcher family) | `research`, chief's only | answers one question alone, blind to chief's pick, or says `UNSURE` |
 | `simplify-plan` | `simplify_plan` | reports where a plan could be simpler |
 | `generalizer` | `generalize_plan` | reports special cases one clean concept could cover |
 | `standards-plan` | `standards_plan` | reports where a plan could follow a standard |

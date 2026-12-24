@@ -8,6 +8,7 @@ module State.Cli.View (
     section,
     pendingLines,
     answerLine,
+    proofSourceText,
     replacedNote,
     LaterWords (..),
     laterWords,

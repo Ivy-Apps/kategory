@@ -541,6 +541,7 @@ runGitIO = interpret $ \_ -> \case
     FetchCommit sha from ->
         hasCommit sha >>= \case
             True -> pure (Right ())
+            -- An agent may be using its own FETCH_HEAD.
             False ->
                 git ["fetch", "--quiet", "--no-write-fetch-head", "origin", ref] >>= \case
                     Left why -> pure (Left why)

@@ -193,6 +193,7 @@ library protocol
     State.Protocol.Handback
     State.Protocol.Hook
     State.Protocol.Lineage
+    State.Protocol.ProvenAnswer
     State.Protocol.Pull
     State.Protocol.Pull.Query
     State.Protocol.Pull.Reads
@@ -313,6 +314,7 @@ library cli
     State.Cli.Poster.Ledger
     State.Cli.Poster.Step
     State.Cli.Poster.Wait
+    State.Cli.ProvenAnswer
     State.Cli.RelayedAnswer
     State.Cli.Render
     State.Cli.Render.Mermaid
@@ -617,6 +619,7 @@ library protocol-testlib
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
     State.Protocol.LineageSpec
+    State.Protocol.ProvenAnswerSpec
     State.Protocol.Pull.QuerySpec
     State.Protocol.PullSpec
     State.Protocol.ReadySpec
@@ -787,6 +790,7 @@ library cli-testlib
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
     State.Cli.Shell.OwnerAtWorkSpec
+    State.Cli.Shell.ProvenAnswerSpec
     State.Cli.Shell.RecordGapSpec
     State.Cli.Shell.RelayedAnswerSpec
     State.Cli.Shell.RequirementSpec
@@ -988,6 +992,7 @@ test-suite state-e2e
     State.E2E.HooksSpec
     State.E2E.ListenerSpec
     State.E2E.PosterSpec
+    State.E2E.ProvenAnswerSpec
     State.E2E.RelayedAnswerSpec
     State.E2E.ResumeSpec
     State.E2E.ReviewerResumeSpec

@@ -120,7 +120,7 @@ stateCalls steps cwd command =
         -- It finds the run its session leads in the store, whatever directory it runs in.
         Chief _ -> False
         -- It names its questions' runs, whatever directory it runs in.
-        RelayAnswers _ _ -> False
+        RelayAnswers _ -> False
         AwaitResumes -> True
         Register {} -> True
         -- It writes nothing, whatever run it reads.
@@ -186,7 +186,7 @@ chiefOnly steps command =
         "chief" : _ -> True
         "state" : "chief" : _ -> True
         "state" : argv@("answer" : _)
-            | Right (_, Right (RelayAnswers _ _)) <- parseCommand steps argv -> True
+            | Right (_, Right (RelayAnswers _)) <- parseCommand steps argv -> True
         _ -> False
     denial written =
         failureText

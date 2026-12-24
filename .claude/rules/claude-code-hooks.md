@@ -195,7 +195,7 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   with trigger `init`), the old session's `state` calls are denied with
   `was taken over by session <s> at seq <n>` and a `fix:` line that says to
   stop, no `cd`. A subagent's `chief`, `state chief` or relayed `state answer`
-  (a code or `--said`) is denied, bound to a run or not (`chiefOnly`); its
+  (a code, `--said` or `--quote`) is denied, bound to a run or not (`chiefOnly`); its
   plain `state answer <qid> <text>` is not. It is read past leading assignments and
   `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
   [strips those](https://code.claude.com/docs/en/permissions.md) before it

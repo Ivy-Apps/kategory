@@ -40,6 +40,7 @@ module State.Review.Finding (
     Path,
     pathText,
     parsePath,
+    pathFromTop,
     FileAt (..),
     LineCount (..),
     lineAt,
@@ -346,6 +347,15 @@ parsePath raw
     | otherwise = Just (Path raw)
   where
     unfit c = isSpace c || breaksLine c || c `elem` [':', '`', '<']
+
+{- | A path an agent types, relative to the repository's root. Refused with an
+empty segment (a leading @/@ or @//@), a @.@ or a @..@ one, or what
+'parsePath' refuses.
+-}
+pathFromTop :: Text -> Maybe Path
+pathFromTop raw
+    | any (`elem` ["", ".", ".."]) (Text.splitOn "/" raw) = Nothing
+    | otherwise = parsePath raw
 
 {- | A path at a commit as git reads it: no file there, or a file and its
 lines, as an editor numbers them: a last line with no newline counts, an

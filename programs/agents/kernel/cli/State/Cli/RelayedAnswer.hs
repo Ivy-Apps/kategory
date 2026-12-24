@@ -1,4 +1,4 @@
-{- | The answers chief relays from the user, before and after they are written:
+{- | The answers chief writes into other runs, before and after they are written:
 which root run each goes to, which child asked it there, and what chief is told
 of it. What a run logs for one is "State.Protocol.RelayedAnswer"'s.
 -}
@@ -15,9 +15,11 @@ module State.Cli.RelayedAnswer (
     refusedBelow,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.Char (isAlphaNum)
+import Data.Either (isRight)
 import Data.Foldable (fold, for_, toList)
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -156,13 +158,16 @@ resolve members answers = do
         map (Text.dropAround (not . isAlphaNum))
             . Text.split (\c -> not (isAlphaNum c || c == ':'))
 
--- | The root whose log holds the question, a child's once it was handed up there.
+{- | The root the question goes to. The one its asker runs under comes first,
+when it takes the user's answer: another root may hold the question only
+because an agent it spawned named it in a hand-back. Else the root whose log
+holds the question, a child's once it was handed up there.
+-}
 byQId :: [Member] -> QId -> Reply -> Either Failure Relay
-byQId members qid reply = case (find holds roots, find (any ((== asker) . runOf) . everyRun) roots) of
-    (Just root, _) -> relayIn root
-    -- Refused there, as its log never held it.
-    (Nothing, Just root) -> relayIn root
-    (Nothing, Nothing) ->
+byQId members qid reply = case find (isRight . taken) askers <|> find holds roots <|> listToMaybe askers of
+    -- Refused by the asker's own root, its last choice, as its log never held it.
+    Just root -> Relay (runOf root) <$> taken root <*> pure reply
+    Nothing ->
         Left
             ( refused
                 (qidText qid)
@@ -173,8 +178,9 @@ byQId members qid reply = case (find holds roots, find (any ((== asker) . runOf)
     QId asker _ = qid
     roots = [root | Read root <- members]
     runOf lineage = lineage.state.run
+    askers = filter (any ((== asker) . runOf) . everyRun) roots
     holds root = isJust (askedIn root.logged qid)
-    relayIn root = Relay (runOf root) <$> takesUsers root.state root.logged qid <*> pure reply
+    taken root = takesUsers root.state root.logged qid
 
 {- | The question, when the user may answer it in this root run: the run's
 questions go to the user, its log holds this one, and its agent sent it up.
@@ -233,7 +239,7 @@ recordedLine relay after events = did <> toQuestion <> aside <> "\n"
             <> runIdText relay.root
 
 {- | The failure of one answer among several: it names its question, and says
-the user's words are lost unless relayed again.
+the answer is lost unless given again.
 -}
 notRecorded :: Relay -> Maybe RunState -> Failure -> Failure
 notRecorded relay run failure =
@@ -244,14 +250,14 @@ notRecorded relay run failure =
             Just (RunStopped _) ->
                 pure
                     ( reopenInit relay.root (slot WhySlot)
-                        `commented` "in its agent's own session, run alone; then relay the words again"
+                        `commented` "in its agent's own session, run alone; then run the same state answer again"
                     )
             Just RunActive -> failure.fixes
             Just RunFinished -> failure.fixes
             Nothing -> failure.fixes
         }
 
--- | A child whose log never held the question takes no words on it.
+-- | A child whose log never held the question takes no answer to it.
 heldBelow :: NonEmpty Envelope -> QId -> Either Text ()
 heldBelow logged qid =
     maybe
@@ -265,9 +271,9 @@ even for one with other answers: it adds only what is missing.
 unwrittenBelow :: RunId -> Failure -> Text
 unwrittenBelow child failure =
     below child (failure.what <> " - " <> failure.why)
-        <> "fix: once that is mended, run the same state answer again, with the same --said\n"
+        <> "fix: once that is mended, run the same state answer again\n"
 
-{- | A child whose run refused the user's words. No command is named: the same
+{- | A child whose run refused the answer. No command is named: the same
 one is refused again, and a plain answer by chief is too.
 -}
 refusedBelow :: QId -> RunState -> Text -> Text
@@ -286,7 +292,7 @@ below :: RunId -> Text -> Text
 below child why =
     "child "
         <> runIdText child
-        <> ": the user's answer is NOT recorded there: "
+        <> ": the answer is NOT recorded there: "
         <> why
         <> "\n"
 

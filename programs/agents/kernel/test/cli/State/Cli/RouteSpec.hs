@@ -302,6 +302,8 @@ chiefSpec steps = describe "a subagent's chief command" $ do
         , "X=1 timeout 30 nice -n 5 chief list"
         , "state answer \"K52 A, N7 3\" --said 'K52 A, N7 3'"
         , "timeout 30 state answer r1:1 A --said A"
+        , "state answer \"K52 A\" --quote 'We use sqlite'"
+        , "state answer r1:1 A --quote=sqlite --file docs/rules.md"
         ]
         $ \command ->
             it ("denies: " <> Text.unpack command) $

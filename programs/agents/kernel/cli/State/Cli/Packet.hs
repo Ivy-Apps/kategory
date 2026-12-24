@@ -59,6 +59,7 @@ import State.Run.Event (
     SpanId (..),
     SpanStart (..),
     artifactsOf,
+    lastEnd,
     parseRunLabel,
     spansOf,
  )
@@ -214,13 +215,7 @@ spansIn kept =
         , bytes = utf8Bytes started.brief + maybe 0 (utf8Bytes . handedBack . snd) end
         }
     | (spanId, started) <- spansOf kept
-    , let end =
-            lastMaybe
-                [ (line.seq, ending)
-                | line <- kept
-                , SpanEnded s ending _ _ <- [line.event]
-                , s == spanId
-                ]
+    , let end = lastEnd kept spanId
     ]
   where
     handedBack = \case

@@ -2592,12 +2592,11 @@ data Researcher = Researcher
 
 {- | Each researcher of a research loop, in the order they were spawned. A
 researcher is the loop's by the spawn logged with its span, on the line
-before it, as the spawn hook writes both. The last end counts: a real
-hand-back replaces an end with none.
+before it, as the spawn hook writes both.
 -}
 researchersIn :: [Envelope] -> Name -> [Researcher]
 researchersIn logged loop =
-    [ Researcher start.role spawn.seq (endingOf (SpanId line.seq))
+    [ Researcher start.role spawn.seq (Event.lastEnd logged (SpanId line.seq))
     | (spawn, line) <- zip logged (drop 1 logged)
     , spawn.seq + 1 == line.seq
     , spawnedIn spawn.seq spawn.event == Just loop
@@ -2607,13 +2606,6 @@ researchersIn logged loop =
     spawnedIn seq' spawn = do
         (scope, outcome) <- outcomeOf spawn
         (effects seq' scope outcome).spawnsIn
-    endingOf span' =
-        listToMaybe . reverse $
-            [ (line.seq, ending)
-            | line <- logged
-            , SpanEnded ended ending _ _ <- [line.event]
-            , ended == span'
-            ]
 
 {- | A researcher's end a strict review plans on: a research hand-back
 ('researchToken') with facts after its line 1. An empty, failed or awaiting

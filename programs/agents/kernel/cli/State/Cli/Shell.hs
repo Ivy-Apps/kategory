@@ -154,6 +154,7 @@ import State.Cli.Command (
     NextFormat (..),
     Origin (..),
     Raise (..),
+    Relayed (..),
     Retrying (..),
     Review (..),
     RunCommand (..),
@@ -216,6 +217,7 @@ import State.Cli.Poster.GitHub (
 import State.Cli.Poster.Ledger (PrNumber, capPlan)
 import State.Cli.Poster.Ledger qualified as Ledger
 import State.Cli.Poster.Step qualified as Step
+import State.Cli.ProvenAnswer qualified as Proven
 import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
@@ -413,6 +415,9 @@ import State.Protocol.Lineage (
     PrClaim (..),
     prKey,
  )
+import State.Protocol.Lineage qualified as Lineage
+import State.Protocol.ProvenAnswer (Evidence (..))
+import State.Protocol.ProvenAnswer qualified as ProvenAnswer
 import State.Protocol.Pull (
     Approvable (branch),
     Approver,
@@ -443,7 +448,13 @@ import State.Protocol.Record qualified as Record
 import State.Protocol.Recorded qualified as Recorded
 import State.Protocol.Relay (ContextLimits)
 import State.Protocol.Relay qualified as Relay
-import State.Protocol.RelayedAnswer (askerBelow, logWith, toLog)
+import State.Protocol.RelayedAnswer (
+    Decided (..),
+    askerBelow,
+    logWith,
+    newestDecided,
+    toLog,
+ )
 import State.Protocol.Snapshot (Found (..), PullRead (..))
 import State.Protocol.Snapshot qualified as Snapshot
 import State.Protocol.Usage (parseUsageRow)
@@ -3002,7 +3013,7 @@ execute steps = \case
                 Left failure -> pure (Left failure)
                 Right () -> onRunCommand command
     OnRun command -> saying $ onRunCommand command
-    RelayAnswers said answers -> relayAnswers said answers
+    RelayAnswers relayed -> relayAnswers relayed
   where
     onRunCommand command =
         -- Read before the lock, as GitHub is: the requirements a review run under a parent reviews.
@@ -4815,38 +4826,58 @@ approverNamed =
     lookupEnv "STATE_APPROVER_FILE"
         >>= fmap parseApprover . maybe (pure Nothing) FileSystem.readText
 
-{- | @state answer@ by chief: the user's words written into the root run that
-asked each question, then down to the child that asked it there. Every
+{- | @state answer@ by chief: the user's words, or chief's own answer on proof,
+written into the root run that asked, then down to the child that asked it there. Every
 question is resolved before the first write, and judged again under its run's
 lock. No transaction spans runs, so a refusal or an outage of one stops no
 other, and the same command again adds only what is missing. Nothing is logged
 of a refusal: the run's agent did not make it.
 -}
 relayAnswers ::
-    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
-    Verbatim -> NonEmpty (Waiting.Typed, Ask.Reply) -> Eff es (Either Failure Told)
-relayAnswers said answers =
+    ( Clock :> es
+    , Environment :> es
+    , Error OpenRefusal :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    ) =>
+    Relayed -> Eff es (Either Failure Told)
+relayAnswers relayed =
     chiefRunHere >>= \case
         Left failure -> pure (Left failure)
-        Right _ -> do
+        Right chief -> do
             members <- traverse memberOf =<< Log.roots
-            case RelayedAnswer.resolve members answers of
-                Left failure -> pure (Left failure)
-                Right relays -> Right . told . toList <$> traverse written relays
+            let resolved = RelayedAnswer.resolve members
+            case relayed of
+                InTheirWords said answers -> case resolved answers of
+                    Left failure -> pure (Left failure)
+                    Right relays -> Right . told . toList <$> traverse (written (UserSaid said) "") relays
+                OnProof claim to picked ->
+                    case resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked))) of
+                        Left failure -> pure (Left failure)
+                        Right (relay :| _) ->
+                            outageAware (provenFor chief claim picked relay) >>= \case
+                                Left failure -> pure (Left failure)
+                                Right (proof, line) ->
+                                    Right . told . pure
+                                        <$> written (ByProof proof) (Proven.evidenceLine proof line) relay
   where
-    written relay =
-        outageAware (refusalAware (onLog (write relay) relay.root)) >>= \case
+    written decider note relay =
+        outageAware (refusalAware (onLog (write decider relay) relay.root)) >>= \case
             Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
             Right (Left failure) -> pure (Left failure)
             Right (Right (line, asker)) ->
-                Right . (line <>) <$> maybe (pure "") (relayedDown said relay) asker
-    write relay stamp run =
+                Right . ((line <> note) <>)
+                    <$> maybe (pure "") (relayedDown decider relay) asker
+    -- A proof was judged before this lock. The fold refuses a question closed
+    -- since; only one parked since still takes the answer.
+    write decider relay stamp run =
         either
             (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state))
             id
             $ do
                 _ <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
-                (new, after) <- relayedInto said relay stamp run
+                (new, after) <- relayedInto decider relay stamp run
                 Right
                     ( new
                     , Right
@@ -4865,19 +4896,19 @@ relayAnswers said answers =
                 (foldMap (failureText "answer") failures)
 
 {- | The relayed answer, written into the child that asked the question of the
-run above, then on down to the run that asked it first. What goes down is what
-the user said, not the answer the run above holds: it may only have logged the
+run above, then on down to the run that asked it first. What goes down is the
+reply given here, not the answer the run above holds: it may only have logged the
 words beside that. A child that has the words logs nothing and is still walked
 through, so a relay run again reaches what a crash left out. The answer landed
 at the root, so a child that did not take it fails nothing: it is told.
 -}
 relayedDown ::
     (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
-    Verbatim -> RelayedAnswer.Relay -> RunId -> Eff es Text
-relayedDown said relay child =
+    Decider -> RelayedAnswer.Relay -> RunId -> Eff es Text
+relayedDown decider relay child =
     outageAware (refusalAware (onLog write child)) >>= \case
         Left failure -> pure (RelayedAnswer.unwrittenBelow child failure)
-        Right (untold, asker) -> (untold <>) <$> maybe (pure "") (relayedDown said relay) asker
+        Right (untold, asker) -> (untold <>) <$> maybe (pure "") (relayedDown decider relay) asker
   where
     qid = relay.question.qid
     write stamp run =
@@ -4889,22 +4920,93 @@ relayedDown said relay child =
         RelayedAnswer.heldBelow run.logged qid
         Bifunctor.first
             (\failure -> failure.what <> " - " <> failure.why)
-            (relayedInto said relay stamp run)
+            (relayedInto decider relay stamp run)
 
--- | What the user said of the question, as this run logs it, and the state it reaches.
+{- | The proof that chief's pick answers the question, and the line its quote
+stands on. An answer the root holds by proof already keeps its own: the same
+command again only finishes the walk down.
+-}
+provenFor ::
+    (Git :> es, Log :> es, RoFileSystem :> es) =>
+    RunId ->
+    ProvenAnswer.Claim ->
+    ProvenAnswer.Picked ->
+    RelayedAnswer.Relay ->
+    Eff es (Either Failure (Event.Proof, Maybe Text))
+provenFor chief claim picked relay = do
+    lineages <-
+        (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
+    case lineages of
+        Left failure -> pure (Left failure)
+        Right (own, root)
+            | Just Decided {reply, decider = ByProof proof} <-
+                Map.lookup qid (newestDecided root.state root.logged)
+            , reply == relay.reply ->
+                pure (Right (proof, Nothing))
+            | otherwise -> do
+                startedThere <-
+                    maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
+                let judged searched =
+                        ProvenAnswer.prove
+                            Evidence {chief = own, root, startedThere, searched}
+                            qid
+                            picked
+                            claim.quote
+                    said =
+                        Bifunctor.bimap
+                            (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
+                            (\proven -> (proven.proof, Just proven.line))
+                (>>= said . judged) <$> case claim.from of
+                    ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
+                    -- 'prove' looks for the quote last: any other refusal needs no fetch.
+                    ProvenAnswer.FileOnMain path
+                        | Left refusal <- judged ProvenAnswer.InstructedLines
+                        , refusal /= ProvenAnswer.QuoteNotFound ->
+                            pure (Right ProvenAnswer.InstructedLines)
+                        | otherwise -> fileOnMain qid root path
+  where
+    qid = relay.question.qid
+
+{- | The file as origin's main holds it now, read in the asking run's worktree.
+Origin itself names the commit, so no local ref is trusted. One that does not
+answer is an outage.
+-}
+fileOnMain ::
+    (Git :> es, RoFileSystem :> es) =>
+    Ask.QId -> Lineage -> Path -> Eff es (Either Failure ProvenAnswer.Searched)
+fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root) of
+    (_, Nothing) -> pure (Left (Proven.noRepo qid))
+    (top, Just repo) ->
+        toplevelAt (absPathText top) >>= \case
+            Nothing -> pure (Left (Proven.worktreeGone qid top))
+            Just _ -> FileSystem.inDirectory (absPathText top) $ do
+                origin <- originRepoHere
+                if maybe False (Artifact.sameRepo repo) origin
+                    then
+                        tipHere >>= \case
+                            Left why -> pure (Left (Proven.notFetched qid why))
+                            Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
+                    else pure (Left (Proven.otherRepo qid top repo))
+  where
+    tipHere =
+        Git.originTip mainBranch >>= \case
+            Left why -> pure (Left why)
+            Right tip -> (tip <$) <$> Git.fetchCommit tip Git.ShaOnOrigin
+
+-- | The reply, as this run logs it by who decided it, and the state it reaches.
 relayedInto ::
-    Verbatim ->
+    Decider ->
     RelayedAnswer.Relay ->
     Stamp ->
     Loaded ->
     Either Failure ([Envelope], RunState)
-relayedInto said relay stamp run =
+relayedInto decider relay stamp run =
     Bifunctor.bimap
         (explainIn run.g run.state)
         (Bifunctor.bimap (map (.envelope)) (.state))
         $ logWith
             (commit stamp run . map (Cli,))
-            (toLog run.state run.logged relay.question.qid relay.reply (UserSaid said))
+            (toLog run.state run.logged relay.question.qid relay.reply decider)
 
 -- | The locked run, if the caller's session still leads it as chief.
 stillChief :: Stamp -> Loaded -> Either Failure RunId
@@ -5711,10 +5813,15 @@ launchedOn repo branch =
         =<< fleetLaunches
 
 withOwnRun :: (Log :> es) => AgentLaunch -> Eff es ChiefStart.Launched
-withOwnRun launch = do
-    firsts <- traverse Log.firstEvent =<< Log.ofSession launch.session
-    pure
-        (ChiefStart.Launched launch (Caller.ownRun launch.session (catMaybes firsts)))
+withOwnRun launch =
+    ChiefStart.Launched launch . Caller.ownRun launch.session
+        <$> firstEventsOf launch.session
+
+-- | The first event of each run the session started or bound, oldest first, as 'Caller.ownRun' takes them.
+firstEventsOf ::
+    (Log :> es) => SessionId -> Eff es [Either Log.Unread Envelope]
+firstEventsOf session =
+    catMaybes <$> (traverse Log.firstEvent =<< Log.ofSession session)
 
 {- | What each fleet run logged as launched. A fleet run whose log does not
 read is passed over, as one old broken log would else block every start.
@@ -6017,7 +6124,7 @@ relayBaseFetched dir =
     isWorktree dir >>= \case
         True -> pure ""
         False ->
-            Git.fetchBranch relayBranch <&> \case
+            Git.fetchBranch mainBranch <&> \case
                 Right () -> ""
                 Left why ->
                     "relay worktree "
@@ -6028,13 +6135,13 @@ relayBaseFetched dir =
                         <> why
                         <> "\n"
 
--- | The branch of origin a relay's own worktree starts at.
-relayBranch :: Branch
-relayBranch = Branch "main"
+-- | The branch of origin a relay's own worktree starts at, and chief's proof quotes.
+mainBranch :: Branch
+mainBranch = Branch "main"
 
 -- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('relayBaseFetched').
 relayBase :: Branch
-relayBase = Branch ("origin/" <> Artifact.branchText relayBranch)
+relayBase = Branch ("origin/" <> Artifact.branchText mainBranch)
 
 -- | What @state relay successor@ prints, or why it refuses.
 relayOutcome ::
