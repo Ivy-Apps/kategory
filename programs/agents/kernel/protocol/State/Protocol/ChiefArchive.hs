@@ -7,7 +7,7 @@ scopeOf   all the session leads: 'prsToAsk' and 'placesToCheck' say what to read
           ('treeOf' a run whose session is gone, for "State.Protocol.DeadRuns")
 gate      every reason to refuse, or a 'Pass', whose 'passJson' the wrapper reads
           (the wrapper ends the session)
-endLogged, unlocks, outputLine
+unlocks, endLogged, outputLine
 @
 
 A fact the caller did not gather refuses, or keeps the lock: it never passes.

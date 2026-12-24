@@ -825,6 +825,27 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            , reviveFix
                            ]
 
+        it "still names an unused answer once the run was closed and revived" $ \world -> do
+            agent <- agentOf world []
+            asked <- asAgent world (askedToUser world)
+            _ <- succeeded =<< state world ["answer", asked <> " 3", "--said", "3"]
+            quietFor 25 world
+            closed <- succeeded =<< state world sweep
+
+            _ <- succeeded =<< state world ["chief", "start", "revive", agent]
+
+            opened <- state world ["chief", "open"]
+            filter ("unmoved\t" `Text.isPrefixOf`) opened.out
+                `shouldBe` [Text.intercalate "\t" ["unmoved", asked, agent, "s9"]]
+            quietFor 25 world
+            closedAgain <- succeeded =<< state world sweep
+            [closed, closedAgain]
+                `shouldBe` replicate
+                    2
+                    [ "closed " <> agent <> ": answer to " <> codeFor "R" asked <> " not used yet"
+                    , reviveFix
+                    ]
+
         it "closes a finished run by its session's end alone" $ \world -> do
             agent <- finishedAgent world
             quietFor 25 world
