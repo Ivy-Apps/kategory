@@ -48,6 +48,10 @@ module State.Protocol.Waiting (
     readyPrs,
     usersRoots,
     treeActivity,
+    lastProgress,
+    wokeSince,
+    waitsForMerge,
+    unaskedConfirm,
     rootOf,
     leadOf,
     repoOf,
@@ -68,6 +72,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
+import State.Category.Step (stepName)
 import State.FlowName (FlowName)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
@@ -75,6 +80,7 @@ import State.Protocol.Lineage (
     Lineage (..),
     Member (..),
     PrClaim (..),
+    acts,
     endedFor,
     everyRun,
     heldAcross,
@@ -96,11 +102,13 @@ import State.Run.Event (
     Asking (..),
     Decider (..),
     Envelope (..),
-    Event (Asked, SessionStarted),
+    Event (Asked, Chief, Observed, SessionStarted, Took),
+    Said (Awaits),
     Session (..),
     SessionId,
     Start (..),
     Verbatim,
+    Waiting (Merge),
     parseVerbatim,
     placeOf,
  )
@@ -108,14 +116,22 @@ import State.Run.Fold (
     Pending (..),
     RunState (..),
     Waits (..),
+    askedAt,
     pendingAt,
  )
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Standing (..))
+import State.Run.Observation (
+    Observation (WakeArmed, WakeChecked),
+    WakeDecision (Woke),
+ )
 import State.Run.Stall (lastActivity)
+import State.Run.Work qualified as Work
+import State.Run.Work.Task qualified as Task
 import State.Show (parsePositive, tshow)
 import State.Step.Artifact (Repo (..), runFlowName, sameRepo)
+import State.Step.Plan qualified as Plan (Sing (Confirm))
 
 {- | What a user types to name an open question: the first letter of its
 repo's name and its 'QId''s number, @K52@. Short, so two open questions can
@@ -384,6 +400,72 @@ sessionsGoingOn =
 -- | The newest 'lastActivity' of the run and the runs below it that were read.
 treeActivity :: Lineage -> UTCTime
 treeActivity lineage = maximum (map (lastActivity . (.logged)) (everyRun lineage))
+
+{- | When an agent of the run or of one below it last went on, else when the
+newest of them began. A turn the agent's own wake started is none, once it
+ended: most only look around. One still open may be real work, so it counts.
+-}
+lastProgress :: Lineage -> UTCTime
+lastProgress lineage = maximum (map newest (everyRun lineage))
+  where
+    newest run =
+        maximum
+            ( (NonEmpty.head run.logged).ts
+                : [line.ts | line <- outsideWakes (toList run.logged), goesOn line.event]
+            )
+    goesOn = \case
+        -- What chief did about other agents.
+        Chief _ -> False
+        event -> acts event
+
+-- | The lines but those of the turns a wake started. A session that starts ends such a turn too.
+outsideWakes :: [Envelope] -> [Envelope]
+outsideWakes logged = case break (woke . (.event)) logged of
+    (_, []) -> logged
+    (before, _ : after) ->
+        before <> case break (endsTurn . (.event)) after of
+            (open, []) -> open
+            (_, rest) -> outsideWakes rest
+  where
+    endsTurn = \case
+        Observed (WakeArmed _) -> True
+        SessionStarted _ -> True
+        _ -> False
+
+-- | Whether the wake of the run's own agent woke it after this time.
+wokeSince :: UTCTime -> Lineage -> Bool
+wokeSince time lineage = any (\line -> line.ts > time && woke line.event) lineage.logged
+
+woke :: Event -> Bool
+woke = \case
+    Observed (WakeChecked (Woke _) _) -> True
+    _ -> False
+
+-- | Whether the run, or one below it, waits until a PR is merged.
+waitsForMerge :: Lineage -> Bool
+waitsForMerge = any (waits . (.state)) . everyRun
+  where
+    waits state = any held state.fans
+    held fan =
+        not (null (Task.mergesAwaited fan))
+            -- All are done, and not all are merged.
+            || (null (Work.unsettled Task.kind fan) && not (null (Task.unmerged fan)))
+            || or
+                [ True
+                | child <- Work.waiting Task.kind fan
+                , Just (Awaits Merge _) <- [Work.latest child]
+                ]
+
+-- | Whether the run is to ask the user to confirm its plan, and logged no question since it got there.
+unaskedConfirm :: Lineage -> Bool
+unaskedConfirm lineage =
+    askedAt lineage.state == stepName Plan.Confirm
+        && null [() | Asked _ _ <- takeWhile (not . moved) newestFirst]
+  where
+    newestFirst = map (.event) (reverse (keptLines lineage))
+    moved = \case
+        Took _ _ -> True
+        _ -> False
 
 usersRoots :: [Member] -> [Lineage]
 usersRoots members = [root | Read root <- members, usersOwn root]

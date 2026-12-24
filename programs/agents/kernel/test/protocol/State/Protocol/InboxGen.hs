@@ -3,7 +3,7 @@ module State.Protocol.InboxGen (samples, r1, agent, row) where
 
 import Data.Time (UTCTime)
 import State.FlowName (FlowName (EngineerFlow))
-import State.Protocol.Inbox (Item (..), Presence (Idle, NotSeen))
+import State.Protocol.Inbox (Item (..), Presence (Idle, NotSeen), Silence (..))
 import State.Protocol.LineageGen
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open (Agent (Agent), AgentRun (..), Step (..))
@@ -42,6 +42,9 @@ samples =
     , OverItem (OverRun r1 Nothing EndFinished) 3 NotSeen
     , OverItem (OverRun r1 Nothing EndStopped) 3 NotSeen
     , ErroredItem r1 3 RateLimited "limit"
+    , QuietItem r1 NoPlanQuestion (at 3) (Idle Nothing)
+    , QuietItem r1 Still (at 4) (Idle Nothing)
+    , QuietItem r1 StillSixHours (at 4) (Idle Nothing)
     ]
         <> [ PullItem (row state) (Idle Nothing)
            | state <-

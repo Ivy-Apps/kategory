@@ -14,9 +14,11 @@ import State.Protocol.Inbox (
     Kind,
     Presence (NotSeen),
     Showing (..),
+    Silence (..),
     Todo (..),
     actOf,
     kindText,
+    rootIn,
     todoText,
  )
 import State.Protocol.LiveSessions (Activity (..))
@@ -92,6 +94,21 @@ actText showing = case showing.todo of
         PullItem row NotSeen -> withoutSession row
         SlowCheck row NotSeen -> withoutSession row
         _ -> "tell the agent: " <> tell
+    TellToAsk -> "tell it to ask the user with `state ask`: " <> tell
+    FindCause -> "find the cause, then send one message on how to go on: " <> tell
+    MayStop
+        -- The one flow whose run chief may archive while it goes on.
+        | any ((== ArchitectFlow) . (.flow)) (rootIn item) ->
+            "find the cause and send one message on how to go on: "
+                <> tell
+                <> ", or stop and archive it: "
+                <> archive
+        | otherwise ->
+            "find the cause and send one message on how to go on: "
+                <> tell
+                <> ", or stop it: `chief archive` takes no run that goes on, so ask the user to end its session, then "
+                <> seen
+                <> ". Once it is quiet for 24 h, chief archive --dead closes its run"
     StartFix ->
         "tell the agent that broke it: " <> tell <> ", or start a fix, then " <> seen
     Merge -> case item of
@@ -128,24 +145,6 @@ actText showing = case showing.todo of
 handleText :: ItemKey -> Text
 handleText (ItemKey (Digest key)) = key
 
--- | The run an item is about, if it is about one.
-rootIn :: Item -> Maybe Root
-rootIn = \case
-    QuestionItem open -> Just open.root
-    AgentItem root _ -> Just root
-    UnmovedItem answer -> Just answer.root
-    LostLead root _ _ -> Just root
-    QuietLead root _ -> Just root
-    OverItem over _ _ -> Just over.root
-    ErroredItem root _ _ _ -> Just root
-    PullItem row _ -> Just row.root
-    SlowCheck row _ -> Just row.root
-    MainRed _ _ -> Nothing
-    PrNotFound _ -> Nothing
-    ApproverMissing _ -> Nothing
-    SessionsUnread _ _ -> Nothing
-    GitHubUnread _ _ -> Nothing
-
 factsOf :: Item -> [Text]
 factsOf = \case
     QuestionItem open ->
@@ -164,6 +163,11 @@ factsOf = \case
     QuietLead root _ -> ofRoot root
     OverItem over _ _ -> ofRoot over.root <> ofSession over.session
     ErroredItem root _ _ detail -> ofRoot root <> ["error: " <> detail]
+    QuietItem root silence progress _ ->
+        ofRoot root <> ["last progress: " <> timeText progress] <> case silence of
+            NoPlanQuestion -> ["step: its plan waits for a confirm, and it asked no question"]
+            Still -> []
+            StillSixHours -> []
     PullItem row _ -> pull row
     SlowCheck row _ -> pull row
     MainRed repo head' -> ["repo: " <> repoText repo, "head: " <> shaText head']

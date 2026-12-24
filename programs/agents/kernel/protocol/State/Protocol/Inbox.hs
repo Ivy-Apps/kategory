@@ -12,6 +12,8 @@ module State.Protocol.Inbox (
     Item (..),
     itemsOf,
     itemsToldTwice,
+    Silence (..),
+    rootIn,
 
     -- * What to do about it
     Kind (..),
@@ -55,10 +57,12 @@ import State.Protocol.Lineage (
     Member (Read),
     PrClaim (..),
     endClosedIn,
+    everyRun,
     heldPrs,
     keptLines,
     lastMove,
     prKey,
+    unread,
  )
 import State.Protocol.LiveSessions (
     Activity (..),
@@ -89,14 +93,18 @@ import State.Protocol.Waiting (
     Relayed (..),
     Root (..),
     endingOf,
+    lastProgress,
     leadOf,
     openQuestions,
     overRun,
     rootOf,
     sessionsGoingOn,
+    unaskedConfirm,
     unmoved,
     usersPrs,
     usersRoots,
+    waitsForMerge,
+    wokeSince,
  )
 import State.Run.Ask (QId, Question (qid))
 import State.Run.ChiefEvent (
@@ -185,6 +193,8 @@ data Item
       OverItem OverRun Natural Presence
     | -- | Its last turn failed: the seq of the first failure since it did anything.
       ErroredItem Root Natural ErrorKind Text
+    | -- | An active run whose whole tree made no progress since then, and what its sessions show.
+      QuietItem Root Silence UTCTime Presence
     | PullItem PullRow Presence
     | -- | A required check that runs, or did not report, long after the push.
       SlowCheck PullRow Presence
@@ -196,31 +206,41 @@ data Item
     | GitHubUnread UTCTime Text
     deriving stock (Eq, Show)
 
+-- | How a run is quiet.
+data Silence
+    = -- | At the confirm of its plan, with no question to the user.
+      NoPlanQuestion
+    | Still
+    | -- | For 'hungAfter', whatever its sessions show.
+      StillSixHours
+    deriving stock (Bounded, Enum, Eq, Show)
+
 {- | Every item now, those chief acted on too. A run this kernel cannot read and
 a session with no run give none. Only a whole list of the sessions proves one gone.
 -}
 itemsOf :: UTCTime -> Facts -> [Item]
-itemsOf now facts =
-    map QuestionItem (concatMap openQuestions leads)
-        <> [ AgentItem root agent
-           | agent <- agents
-           , InRun root _ <- [agent.run]
-           , root.run `Set.member` ledRuns
-           ]
-        <> concatMap ofLead leads
-        <> lost
-        <> concatMap ofPull facts.github.pulls
-        <> map (uncurry MainRed) facts.github.redMains
-        <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
-        <> [ SessionsUnread now why
-           | NotAllTold since why _ <- [facts.listing]
-           , past untoldAfter since
-           ]
-        <> [ GitHubUnread now why
-           | Just (since, why) <- [facts.github.failing]
-           , past blindAfter since
-           ]
+itemsOf now facts = exact <> concatMap quiet leads
   where
+    exact =
+        map QuestionItem (concatMap openQuestions leads)
+            <> [ AgentItem root agent
+               | agent <- agents
+               , InRun root _ <- [agent.run]
+               , root.run `Set.member` ledRuns
+               ]
+            <> concatMap ofLead leads
+            <> lost
+            <> concatMap ofPull facts.github.pulls
+            <> map (uncurry MainRed) facts.github.redMains
+            <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
+            <> [ SessionsUnread now why
+               | NotAllTold since why _ <- [facts.listing]
+               , past untoldAfter since
+               ]
+            <> [ GitHubUnread now why
+               | Just (since, why) <- [facts.github.failing]
+               , past blindAfter since
+               ]
     past wait since = addUTCTime wait since <= now
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
@@ -267,6 +287,41 @@ itemsOf now facts =
                    , Found _ state <- [pull.read.found]
                    , phaseOf state `notElem` [ChecksOpen, StillOpen]
                    ]
+
+    -- One silent agent is one item, the most exact one, and any doubt means not quiet.
+    quiet root = case (facts.listing, endingOf root.state, presence root) of
+        (AllTold _, Nothing, AtWork) -> silent
+        (AllTold _, Nothing, Idle _) -> silent
+        _ -> []
+      where
+        silent =
+            [ QuietItem (rootOf root) silence progress (presenceOf NotSeen inTree)
+            | not (root.state.run `Set.member` toldOf)
+            , null (openQuestions root)
+            , null (unread root)
+            , not (any isOpen (heldPrs root))
+            , not (waitsForMerge root)
+            , Just silence <- [silenceNow]
+            ]
+        silenceNow
+            | past hungAfter progress = Just StillSixHours
+            | any (past quietAfter) idle
+                || (any (past wokenAfter) idle && wokeSince progress root) =
+                Just (if unaskedConfirm root then NoPlanQuestion else Still)
+            | otherwise = Nothing
+        progress = lastProgress root
+        inTree = concatMap (\run -> leading run.logged sessions) (everyRun root)
+        -- Since when all rest and nothing went on: none when one works, or its start is not known.
+        idle = case presenceOf NotSeen inTree of
+            Idle _ -> maximum . (progress :) <$> traverse (.since) inTree
+            _ -> Nothing
+    toldOf =
+        Set.fromList
+            [ root.run
+            | item <- exact
+            , actOf (kindOf item) /= LeaveAlone
+            , Just root <- [rootIn item]
+            ]
 
     lost = case facts.listing of
         NotAllTold {} -> []
@@ -326,9 +381,29 @@ itemsToldTwice now facts before =
         QuietLead _ _ -> False
         OverItem {} -> False
         ErroredItem {} -> False
+        QuietItem {} -> False
         ApproverMissing _ -> False
         SessionsUnread _ _ -> False
         GitHubUnread _ _ -> False
+
+-- | The run an item is about, if it is about one.
+rootIn :: Item -> Maybe Root
+rootIn = \case
+    QuestionItem open -> Just open.root
+    AgentItem root _ -> Just root
+    UnmovedItem answer -> Just answer.root
+    LostLead root _ _ -> Just root
+    QuietLead root _ -> Just root
+    OverItem over _ _ -> Just over.root
+    ErroredItem root _ _ _ -> Just root
+    QuietItem root _ _ _ -> Just root
+    PullItem row _ -> Just row.root
+    SlowCheck row _ -> Just row.root
+    MainRed _ _ -> Nothing
+    PrNotFound _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
 
 rowOf :: PullRead -> Sha -> PullState -> PullRow
 rowOf pull head' state =
@@ -346,6 +421,12 @@ lostAfter = 5 * 60
 untoldAfter = 5 * 60
 unmovedAfter = 15 * 60
 blindAfter = 30 * 60
+
+-- | How long an agent rests before it is quiet: once its own wake did not help, else at all, and at work too.
+wokenAfter, quietAfter, hungAfter :: NominalDiffTime
+wokenAfter = 5 * 60
+quietAfter = 45 * 60
+hungAfter = 6 * 60 * 60
 
 slowAfter, stoppedFor :: NominalDiffTime
 slowAfter = 60 * 60
@@ -438,6 +519,9 @@ data Kind
     | LostQuiet
     | RunStoppedEarly
     | TurnFailed
+    | QuietUnasked
+    | QuietAgent
+    | QuietSixHours
     | RunDone
     | PrRed
     | PrConflict
@@ -472,6 +556,10 @@ kindOf = \case
         EndFinished -> RunDone
         EndStopped -> RunStoppedEarly
     ErroredItem {} -> TurnFailed
+    QuietItem _ silence _ _ -> case silence of
+        NoPlanQuestion -> QuietUnasked
+        Still -> QuietAgent
+        StillSixHours -> QuietSixHours
     PullItem row _ -> case row.state of
         Merged _ -> PrMergedUntold
         Closed -> PrWaiting
@@ -507,6 +595,9 @@ data Todo
     | SolveAndTell
     | Archive
     | TellAgent
+    | TellToAsk
+    | FindCause
+    | MayStop
     | StartFix
     | Merge
     | -- | Never wakes chief.
@@ -528,6 +619,9 @@ described = \case
     LostQuiet -> ("agents gone and quiet for a day", ArchiveDead)
     RunStoppedEarly -> ("an agent stopped before it was done", ShowUser)
     TurnFailed -> ("an agent's last turn failed", SolveAndTell)
+    QuietUnasked -> ("an agent rests at its plan's confirm and asked nothing", TellToAsk)
+    QuietAgent -> ("an agent went quiet", FindCause)
+    QuietSixHours -> ("an agent is quiet for 6 hours", MayStop)
     RunDone -> ("an agent is done", Archive)
     PrRed -> ("a check of a PR failed", TellAgent)
     PrConflict -> ("a PR has a conflict", TellAgent)
@@ -555,6 +649,9 @@ todoText = \case
     SolveAndTell -> "solve it and tell the agent, or show the user"
     Archive -> "archive it"
     TellAgent -> "tell the agent, or if its session is gone revive it or start a round"
+    TellToAsk -> "tell it to ask the user with `state ask`"
+    FindCause -> "find the cause, then send one message on how to go on"
+    MayStop -> "find the cause and tell the agent, or stop and archive it as the item says"
     StartFix -> "tell the agent that broke it, or start a fix"
     Merge -> "merge it"
     LeaveAlone -> "nothing"
@@ -580,6 +677,11 @@ keyOf item = ItemKey . digestOf $ case item of
         EndFinished -> ["done", ofRun over.root, tshow line]
         EndStopped -> ["stopped", ofRun over.root, tshow line]
     ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
+    QuietItem root silence progress _ ->
+        ["quiet", ofRun root, timeText progress] <> case silence of
+            NoPlanQuestion -> []
+            Still -> []
+            StillSixHours -> ["6h"]
     PullItem row _ -> case row.state of
         Merged _ -> ["pr_merged", ofPr row.url]
         Closed -> "pr_waiting" : atHead row
@@ -752,6 +854,7 @@ agentWorks = \case
     PullItem _ seen -> mayWork seen
     SlowCheck _ seen -> mayWork seen
     OverItem _ _ seen -> mayWork seen
+    QuietItem _ _ _ seen -> mayWork seen
     QuestionItem _ -> False
     AgentItem _ _ -> False
     UnmovedItem _ -> False

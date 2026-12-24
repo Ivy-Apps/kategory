@@ -17,6 +17,7 @@ module State.Protocol.Lineage (
     lastMove,
     lastMoved,
     movedSince,
+    acts,
     AtWork (..),
     atWork,
     atWorkOn,
@@ -561,7 +562,7 @@ began.
 inTurn :: [Envelope] -> Bool
 inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
 
--- | Whether a line of the lead's session shows it in its turn.
+-- | Whether an event shows an agent in its turn, not only the harness.
 acts :: Event -> Bool
 acts event = case showsOf event of
     Observes -> False

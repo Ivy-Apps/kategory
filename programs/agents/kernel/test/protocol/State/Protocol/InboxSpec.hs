@@ -7,7 +7,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.FlowName (LedFlow (TenX))
+import State.FlowName (LedFlow (Fleet, TenX))
 import State.Login (Login (..))
 import State.Protocol.Inbox
 import State.Protocol.InboxGen
@@ -56,7 +56,10 @@ import State.Run.EventGen (
 import State.Run.Id (Digest (..), Key (Main))
 import State.Run.Observation (
     ErrorKind (RateLimited),
-    Observation (AgentErrored),
+    Observation (AgentErrored, WakeArmed, WakeChecked),
+    Quiet (..),
+    WakeDecision (Woke),
+    WakeReason (Silent),
  )
 import State.Run.RunGen (refTo)
 import State.Run.Trigger (Trigger (ByInit))
@@ -256,6 +259,104 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [AgentAtWork, RunStoppedEarly]
                            ]
 
+        it
+            "calls an idle agent quiet after 45 minutes, 5 once its own wake did not help, 6 hours at work"
+            $ [ quiets now' [(live "a" activity) {since}] [owner events]
+              | (events, activity, since, now') <-
+                    [ ([note], Resting, Just (at 9), at 2708)
+                    , ([note], Resting, Just (at 9), at 2709)
+                    , ([note], Resting, Nothing, at 2709)
+                    , (note : wakeTurn, Resting, Just (at 9), at 308)
+                    , (note : wakeTurn, Resting, Just (at 9), at 309)
+                    , (wakeTurn <> [note], Resting, Just (at 9), at 309)
+                    , ([note], Working "busy", Just (at 9), at 21601)
+                    , ([note], Working "busy", Just (at 9), at 21602)
+                    ]
+              ]
+                `shouldBe` [ []
+                           , [QuietAgent]
+                           , []
+                           , []
+                           , [QuietAgent]
+                           , []
+                           , []
+                           , [QuietSixHours]
+                           ]
+
+        it "counts what a wake turn did as no progress once that turn ended" $
+            [ [ progress
+              | QuietItem _ _ progress _ <- items (hours 9) (alive Resting) [owner events] []
+              ]
+            | events <- [note : wakeTurn, init (note : wakeTurn)]
+            ]
+                `shouldBe` [[at 2], [at 4]]
+
+        it "is not quiet while a child run moves, or cannot be read" $
+            [ quiets (hours 7) (alive Resting) [holding [child] (owner [note])]
+            | child <-
+                [ later 0 (engineer "r2" [note])
+                , later 25000 (engineer "r2" [note])
+                , Unread (runId "r2")
+                ]
+            ]
+                `shouldBe` [[QuietSixHours], [], []]
+
+        it "never calls one quiet that waits outside, is lost, or has a more exact item" $
+            [ quiets (hours 7) sessions [root]
+            | (sessions, root) <-
+                [ (alive Resting, owner asked)
+                , (alive Resting, owner (ready one))
+                , (alive Resting, tenX [TaskMoved (refTo "t1") (InReview one)] [])
+                , ([], owner [note])
+                , (alive Resting, owner answered)
+                , (alive Resting, owner [failed])
+                , (alive (AtDialog "permission"), owner [note])
+                , (alive (Asking "Ok?"), owner [note])
+                , (alive Resting, owner [stopped])
+                ,
+                    ( alive Resting
+                    , led (runId "r1") start {Event.flow = Leads Fleet} [(leadSession, note)]
+                    )
+                ]
+            ]
+                `shouldBe` replicate 10 []
+
+        it "calls none quiet while the sessions are not all told" $
+            [ kindOf item
+            | item <-
+                itemsOf
+                    (hours 7)
+                    (facts [] [owner [note]] [])
+                        { listing = NotAllTold (at 0) "why" (alive Resting)
+                        }
+            ]
+                `shouldBe` [AgentAtWork, SessionsBlind]
+
+        it "is cleared by any progress in the tree" $ hedgehog $ do
+            event <- forAll (Gen.element [note, spawned, handover, stopped])
+            inChild <- forAll Gen.bool
+            let moved = later 25000 (engineer "r2" [event])
+                root
+                    | inChild = holding [moved] (owner [note])
+                    | otherwise = later 25000 (owner [event])
+            quiets (hours 6) (alive Resting) [owner [note]] === [QuietSixHours]
+            quiets (hours 7) (alive Resting) [root] === []
+
+        it "wakes chief once more past 6 hours for the same quiet" $
+            Set.size
+                ( Set.fromList
+                    [ keyOf item
+                    | hour <- [1, 2, 5, 6, 7]
+                    , item@QuietItem {} <-
+                        items
+                            (addUTCTime 60 (hours hour))
+                            [(live "a" Resting) {since = Just (at 9)}]
+                            [owner [note]]
+                            []
+                    ]
+                )
+                `shouldBe` 2
+
         it "names a PR's run, the session that leads it and its head" $
             [ (found.root, found.session, found.url, found.head)
             | PullItem found _ <- items (at 9) [] [owner (ready one)] [pull Ready]
@@ -430,6 +531,17 @@ spec = describe "State.Protocol.Inbox" $ do
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
     waits said = AgentItem r1 . agent (Asking said)
+    quiets now' sessions members =
+        [ kind
+        | kind <- shown now' sessions members
+        , kind `elem` [QuietUnasked, QuietAgent, QuietSixHours]
+        ]
+    -- Its wake, a note and the end of its turn.
+    wakeTurn =
+        [ Observed (WakeChecked (Woke Silent) (Quiet 1860))
+        , note
+        , Observed (WakeArmed (Quiet 1860))
+        ]
     failed = Observed (AgentErrored Main RateLimited "limit")
     asked = [asksWhich question Ask.Pick Itself, Forwarded question TheUser]
     answered =
