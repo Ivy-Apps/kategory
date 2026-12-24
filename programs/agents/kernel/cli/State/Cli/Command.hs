@@ -191,6 +191,8 @@ import State.Protocol.CloseIssue (
  )
 import State.Protocol.DeadRuns (graceText)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
+import State.Protocol.Inbox (kindText)
+import State.Protocol.Inbox qualified as Kind (Kind (PrMissing))
 import State.Protocol.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),
@@ -2356,7 +2358,9 @@ commandInfo steps scope argv =
         rowsFooter Open.help
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
-               , "A repository you did not name and GitHub does not show has no row: chief watch prints its PR as not_found."
+               , "A repository you did not name and GitHub does not show has no row: chief watch tells of its PR that "
+                    <> kindText Kind.PrMissing
+                    <> "."
                , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
                ]
     watchFooter =
