@@ -14,6 +14,7 @@ module State.Protocol.Record (
     recordFix,
     recordGone,
     goneCommand,
+    answerCommand,
     resumeInit,
     reopenInit,
     failedHandback,
@@ -129,7 +130,7 @@ import State.Review.Finding qualified as Finding
 import State.Review.Seed (TierRefusal (..), factSwitches, tierChoices, tieredBy)
 import State.Role (drawnOutcomes)
 import State.Role qualified as Role
-import State.Run.Ask (flattened)
+import State.Run.Ask (QId, flattened, qidText)
 import State.Run.Codec (judgementText)
 import State.Run.Codec qualified as Codec
 import State.Run.Event (
@@ -517,6 +518,10 @@ recordGone child =
 -- | @state record gone@ for this child run, its why a slot.
 goneCommand :: Text -> Text
 goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
+
+-- | @state answer@ to this question, the answer a slot.
+answerCommand :: QId -> Text
+answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
 
 {- | The init that takes the run over from any worktree and binds the session
 that runs it: only init's output binds (the @bind@ hook). The run goes on in
