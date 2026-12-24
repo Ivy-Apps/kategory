@@ -238,8 +238,8 @@ relayedAnswers lineage
     | usersOwn lineage && not (Fold.over lineage.state) =
         [ Relayed (rootOf lineage) (leadOf lineage.logged) question by newest.line at
         | newest <- sortOn (.line) (Map.elems newestOf)
-        , Just by <- [relayedBy newest.decider]
         , isNothing (pendingAt lineage.state newest.qid)
+        , Just by <- [relayedBy newest.decider]
         , Just question <- [Map.lookup newest.qid questions]
         , Just at <- [Map.lookup newest.line times]
         ]
