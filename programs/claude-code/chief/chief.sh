@@ -30,6 +30,7 @@
 # chief open [<owner/name>...]: what is open now, a row each: the questions that
 # wait, the agents that run and the PRs not merged. Exit 1: an error row says
 # what could not be read.
+# chief acts: what chief did for the user, newest first, from its own log.
 # chief watch: waits until something is open for chief to act on, and prints it
 # with what to do. It ends the older watch of this chief's run, so one runs at a
 # time.
@@ -41,7 +42,7 @@
 # messages, and the text to send. Exit 2: that session is gone.
 # chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
 #
-# These seven are the kernel's: its output, words and exit codes are chief's.
+# These eight are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -64,7 +65,7 @@ main() {
       shift
       admin "$@"
       ;;
-    open | merge | seen | take | tell | answer) in_kernel "$@" ;;
+    open | acts | merge | seen | take | tell | answer) in_kernel "$@" ;;
     watch) watch "$@" ;;
     sessions)
       shift
@@ -84,6 +85,7 @@ usage() {
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief admin --order <seq> <prompt> | --close"
   echo "       chief open [<owner/name>...]"
+  echo "       chief acts"
   echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
   echo "       chief seen <handle>..."

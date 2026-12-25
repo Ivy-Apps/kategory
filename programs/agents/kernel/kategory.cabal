@@ -184,6 +184,7 @@ library protocol
   hs-source-dirs:  protocol
   exposed-modules:
     State.Protocol.Acts
+    State.Protocol.ActsView
     State.Protocol.Advice
     State.Protocol.Attempt
     State.Protocol.Binding
@@ -325,6 +326,7 @@ library cli
     State.Cli.ProvenAnswer
     State.Cli.RelayedAnswer
     State.Cli.Render
+    State.Cli.Render.Acts
     State.Cli.Render.Inbox
     State.Cli.Render.Mermaid
     State.Cli.Render.Open
@@ -729,6 +731,7 @@ library log-testlib
     Effects.Store.ReadSpec
     Effects.Store.UsageViewSpec
     State.Cli.QuerySpec
+    State.Protocol.ActsViewSpec
     State.Run.FoldSpec
 
   build-depends:
@@ -792,6 +795,7 @@ library cli-testlib
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
+    State.Cli.Render.ActsSpec
     State.Cli.Render.HelpColumns
     State.Cli.Render.InboxSpec
     State.Cli.Render.MermaidSpec
@@ -801,6 +805,7 @@ library cli-testlib
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
     State.Cli.Shell.ActSpec
+    State.Cli.Shell.ActsSpec
     State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefAdminSpec
     State.Cli.Shell.ChiefMergeSpec

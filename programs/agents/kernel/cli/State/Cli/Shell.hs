@@ -232,6 +232,7 @@ import State.Cli.ProvenAnswer qualified as Proven
 import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
+import State.Cli.Render.Acts qualified as ActsText (row)
 import State.Cli.Render.Inbox qualified as InboxText (
     answerMessage,
     handleText,
@@ -282,6 +283,7 @@ import State.FlowName (
  )
 import State.LineCounts (LineCounts (..), changed)
 import State.Protocol.Acts qualified as Acts
+import State.Protocol.ActsView (actsDone)
 import State.Protocol.Advice (
     Action (AwaitAnswer, AwaitOn, Triage),
     Advice (..),
@@ -2927,6 +2929,7 @@ execute steps = \case
     Command.Chief (TellRun run handle text) -> saying $ chiefTell run handle text
     Command.Chief (AnswerChief relayed) -> chiefAnswer relayed
     Command.Chief (OpenChief named) -> chiefOpen named
+    Command.Chief ListActs -> saying chiefDid
     Command.Chief (StartNew agent) -> saying $ chiefStartsNew agent
     Command.Chief (StartRound asked) -> saying $ chiefStartsRound asked
     Command.Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
@@ -4832,6 +4835,13 @@ chiefOpen named = runErrorNoCallStack $ do
     shown rows =
         Log.terminalLines (map OpenText.row rows)
             <> Text.unlines (map ("fix: " <>) (OpenText.fixes rows))
+
+-- | @state chief acts@: what chief did ('actsDone'). Read only, and of its own log alone.
+chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
+chiefDid = runErrorNoCallStack $ do
+    run <- orStop =<< chiefRunHere
+    logged <- orStop =<< wholeLog run
+    pure (Log.terminalLines (map ActsText.row (actsDone (fst (Fold.unvoided (toList logged))))))
 
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
