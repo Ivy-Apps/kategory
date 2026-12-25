@@ -3,6 +3,7 @@ module State.Protocol.PullSpec (spec) where
 
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
 import Hedgehog (Gen, annotate, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -102,6 +103,29 @@ spec = describe "State.Protocol.Pull" $ do
             , outcome <- [Failed, Unfinished, Cancelled]
             ]
                 `shouldBe` [True, False, False, True, False, False]
+        it "are awaited since the required one ran again, whatever else ran or runs"
+            . hedgehog
+            $ do
+                again <- forAll (Gen.integral (Range.linear 50 9000))
+                before <-
+                    forAll (Gen.list (Range.linear 0 2) (genRun "ci-ok" [Cancelled, Failed]))
+                others <- forAll (Gen.list (Range.linear 0 3) (genRun "lint" [minBound ..]))
+                checks <-
+                    forAll (Gen.shuffle (runAt "ci-ok" (Just again) Unfinished : before <> others))
+                awaitedSince [ciOk] approvable {checks} === Just (at again)
+        it
+            "are awaited since the push at 50, or the start of the oldest that holds the PR up"
+            $ do
+                let since required checks = awaitedSince required approvable {checks}
+                    ci started = runAt "ci-ok" started Unfinished
+                    lint started = runAt "lint" started Unfinished
+                [ since [ciOk] [ci Nothing]
+                    , since [ciOk] []
+                    , since [ciOk] [runAt "lint" (Just 90) Passed]
+                    , since [ciOk] [lint (Just 90)]
+                    , since [] [ci (Just 80), lint (Just 90)]
+                    ]
+                    `shouldBe` map (Just . at) [50, 50, 50, 90, 80]
 
     describe "a merge GitHub refuses" $ do
         it "is blocked, and says why, when no required check explains it" $
@@ -261,6 +285,15 @@ settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForM
 genMergeability :: Gen Mergeability
 genMergeability =
     Gen.choice [pure Mergeable, pure Conflicted, Barred <$> Gen.enumBounded]
+
+runAt :: Text -> Maybe Integer -> Outcome -> Reported
+runAt name started outcome = (check name outcome) {started = at <$> started}
+
+genRun :: Text -> [Outcome] -> Gen Reported
+genRun name outcomes =
+    runAt name
+        <$> Gen.maybe (Gen.integral (Range.linear 0 9000))
+        <*> Gen.element outcomes
 
 genChecks :: Gen [Reported]
 genChecks =

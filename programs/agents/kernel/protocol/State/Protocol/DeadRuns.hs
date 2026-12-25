@@ -6,6 +6,8 @@ module State.Protocol.DeadRuns (
     DeadRuns (..),
     DeadRun (named, session),
     deadRuns,
+    leading,
+    leadsToTell,
     graceText,
 
     -- * Closing one
@@ -16,8 +18,8 @@ module State.Protocol.DeadRuns (
     outcomeLine,
 ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
-import Data.Foldable (toList)
 import Data.List (isPrefixOf, partition)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
@@ -31,11 +33,11 @@ import State.Protocol.ChiefArchive (
     keptLine,
  )
 import State.Protocol.ChiefStart (revivedFlow)
-import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     Lineage (..),
     Member (Read),
     endedFor,
+    sinceBound,
  )
 import State.Protocol.LiveSessions (LiveSession (..), LiveSessions (..))
 import State.Protocol.Waiting (
@@ -60,7 +62,7 @@ import State.Run.Event (
 import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
-import State.Show (onOneLine, timeText, tshow)
+import State.Show (onOneLine, spanText, timeText)
 import State.Step.Artifact (RunFlow (..), Url, urlText)
 import System.FilePath (splitDirectories)
 
@@ -78,9 +80,8 @@ data DeadRun = DeadRun {named :: Lineage, session :: SessionId}
 grace :: NominalDiffTime
 grace = nominalDay
 
--- | It in whole hours, @24 h@.
 graceText :: Text
-graceText = tshow (round (grace / 3600) :: Int) <> " h"
+graceText = spanText grace
 
 {- | The dead runs among these roots, in their order. A child run this kernel
 cannot read has no say in how quiet its root is: its agent ran in the root's
@@ -108,17 +109,32 @@ session, which binds nothing.
 isGone :: LiveSessions -> NonEmpty Envelope -> Lead -> Bool
 isGone live logged lead =
     maybe False (`isBelow` live.root) lead.transcript
-        && not (any ((`elem` startedSince) . (.id)) live.sessions)
-  where
-    -- The bind is itself such a start.
-    startedSince =
-        [ session
-        | Just claim <- [latestClaim logged]
-        , line <- toList logged
-        , line.seq >= claim.seq
-        , SessionStarted _ <- [line.event]
-        , Just session <- [line.session]
-        ]
+        && null (leading logged live.sessions)
+
+-- | Those of these sessions that lead the log's run.
+leading :: NonEmpty Envelope -> [LiveSession] -> [LiveSession]
+leading logged = filter ((`elem` leadSessions logged) . (.id))
+
+{- | The sessions that may lead the log's run, oldest first: the one that bound
+it last, and each that started in it since.
+-}
+leadSessions :: NonEmpty Envelope -> [SessionId]
+leadSessions logged =
+    [ session
+    | line <- sinceBound logged
+    , -- The bind is itself such a start.
+    SessionStarted _ <- [line.event]
+    , Just session <- [line.session]
+    ]
+
+{- | 'leadSessions' in the order a message tries them: the one that bound the run,
+and only once that is gone the newest started in it since, as a @/clear@ gives
+the lead a new one. Another the user opened beside the lead comes after it.
+-}
+leadsToTell :: NonEmpty Envelope -> [SessionId]
+leadsToTell logged = case nubOrd (leadSessions logged) of
+    [] -> []
+    bound : since -> bound : reverse since
 
 {- | By their names alone: a path that reaches the directory through a symlink
 is not below it here.

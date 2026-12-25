@@ -40,6 +40,7 @@ import State.Run.Ask (
     QId (..),
     Reply (Chose),
  )
+import State.Run.ChiefEvent (ItemKey (..))
 import State.Run.Epic (EpicMove (Opens))
 import State.Run.Event (
     AgentLaunch (..),
@@ -71,7 +72,7 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.Fold (RunState (..))
-import State.Run.Id (EventRef (..))
+import State.Run.Id (Digest (..), EventRef (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched), Successor (..))
 import State.Run.SelfResume qualified as SelfResume
 import State.Run.Trigger (Trigger (..))
@@ -99,6 +100,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     , "prompt" .= ("/engineer resume 0a1b2c3d" :: Text)
                     , "dead" .= ["s7" :: Text]
                     , "tmux_gone" .= (tmuxGone :: [Text])
+                    , "item" .= ("ab00000000000000" :: Text)
                     , "case" .= object kind
                     ]
         it "writes a launch with every key of the launcher's contract" $
@@ -517,6 +519,7 @@ starting kind =
         , worktree = here
         , prompt = revivePrompt Engineer run
         , dead = [SessionId "s7"]
+        , item = Just (ItemKey (Digest "ab00000000000000"))
         , kind
         }
 

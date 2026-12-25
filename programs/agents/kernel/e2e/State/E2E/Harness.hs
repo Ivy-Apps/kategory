@@ -766,6 +766,7 @@ liveJson live =
             ["sessionId" .= sid]
                 <> activity one.activity
                 <> ["title" .= title | Just title <- [one.title]]
+                <> ["since" .= since | Just since <- [one.since]]
       where
         SessionId sid = one.id
     activity = \case

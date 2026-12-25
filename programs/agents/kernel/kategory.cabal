@@ -138,6 +138,7 @@ library run
   exposed-modules:
     State.Review.Report
     State.Run.Ask
+    State.Run.ChiefEvent
     State.Run.Codec
     State.Run.Epic
     State.Run.Event
@@ -194,6 +195,7 @@ library protocol
     State.Protocol.DeadRuns
     State.Protocol.Handback
     State.Protocol.Hook
+    State.Protocol.Inbox
     State.Protocol.Lineage
     State.Protocol.LiveSessions
     State.Protocol.Open
@@ -322,9 +324,10 @@ library cli
     State.Cli.ProvenAnswer
     State.Cli.RelayedAnswer
     State.Cli.Render
+    State.Cli.Render.Inbox
     State.Cli.Render.Mermaid
     State.Cli.Render.Open
-    State.Cli.Render.Snapshot
+    State.Cli.Render.PullState
     State.Cli.Render.Waiting
     State.Cli.Rest
     State.Cli.Resume
@@ -466,6 +469,7 @@ library category-testlib
     , kategory:category
     , kategory:testlib
     , text
+    , time
 
 library flows-testlib
   import:             shared-properties
@@ -608,6 +612,7 @@ library protocol-testlib
     ProtocolSpecs
     State.Protocol.ActionGen
     State.Protocol.AdviceLint
+    State.Protocol.InboxGen
     State.Protocol.LineageGen
     State.Protocol.Printed
     State.Protocol.Pull.OpenPrsReply
@@ -628,17 +633,18 @@ library protocol-testlib
     State.Protocol.DeadRunsSpec
     State.Protocol.HandbackSpec
     State.Protocol.HookSpec
+    State.Protocol.InboxSpec
     State.Protocol.LineageSpec
     State.Protocol.OpenSpec
     State.Protocol.ProvenAnswerSpec
     State.Protocol.Pull.OpenPrsSpec
     State.Protocol.Pull.QuerySpec
+    State.Protocol.Pull.ReadsSpec
     State.Protocol.PullSpec
     State.Protocol.ReadySpec
     State.Protocol.RecordedSpec
     State.Protocol.RelayedAnswerSpec
     State.Protocol.RelaySpec
-    State.Protocol.SnapshotSpec
     State.Protocol.UsageSpec
     State.Protocol.WaitingSpec
     State.Run.Work.TaskSpec
@@ -690,9 +696,11 @@ library effects-testlib
     , kategory:effects
     , kategory:flows
     , kategory:testlib
+    , process
     , temporary
     , text
     , time
+    , unix
 
 library log-testlib
   import:             shared-properties
@@ -756,6 +764,7 @@ library cli-testlib
     Doubles.Ctx
     Doubles.Git
     Doubles.GitHubPulls
+    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.World
     State.Cli.SimilarGaps
 
@@ -782,19 +791,19 @@ library cli-testlib
     State.Cli.Poster.WaitSpec
     State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.HelpColumns
+    State.Cli.Render.InboxSpec
     State.Cli.Render.MermaidSpec
     State.Cli.Render.OpenSpec
-    State.Cli.Render.SnapshotSpec
     State.Cli.Render.WaitingSpec
     State.Cli.RenderSpec
     State.Cli.ResumeSpec
     State.Cli.RouteSpec
+    State.Cli.Shell.ActSpec
     State.Cli.Shell.ArchiveSpec
     State.Cli.Shell.ChiefAdminSpec
     State.Cli.Shell.ChiefMergeSpec
     State.Cli.Shell.ChiefSpec
     State.Cli.Shell.ChiefStartSpec
-    State.Cli.Shell.ChiefWorld
     State.Cli.Shell.ChildReviewSpec
     State.Cli.Shell.CloseIssueSpec
     State.Cli.Shell.ContextSpec
@@ -804,6 +813,7 @@ library cli-testlib
     State.Cli.Shell.GatherSpec
     State.Cli.Shell.HookSpec
     State.Cli.Shell.MainSpec
+    State.Cli.Shell.OfferSpec
     State.Cli.Shell.OpenSpec
     State.Cli.Shell.OwnerAtWorkSpec
     State.Cli.Shell.ProvenAnswerSpec
@@ -813,6 +823,7 @@ library cli-testlib
     State.Cli.Shell.ReviewerSpec
     State.Cli.Shell.ReviewRunSpec
     State.Cli.Shell.SelfResumeSpec
+    State.Cli.Shell.SizesSpec
     State.Cli.Shell.SliceSpec
     State.Cli.Shell.UnmarkedAnswerSpec
     State.Cli.Shell.VerifySpec

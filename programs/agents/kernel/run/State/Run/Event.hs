@@ -185,6 +185,7 @@ import State.Run.Ask (
     Reply (..),
     Weight,
  )
+import State.Run.ChiefEvent (ChiefEvent)
 import State.Run.Epic (EpicMove (..))
 import State.Run.Feedback (Sentiment)
 import State.Run.Gap (Gap, GapMove, GapSource)
@@ -544,6 +545,8 @@ data Event
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("State.Run.SelfResume").
       SelfResumed SelfResume
+    | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("State.Run.ChiefEvent").
+      Chief ChiefEvent
     deriving stock (Eq, Show)
 
 -- | The event a step's outcome appends, at a step in no scope.
@@ -1140,6 +1143,7 @@ labelsOf = \case
     RequirementJudged {} -> mempty
     Observed _ -> mempty
     SelfResumed _ -> mempty
+    Chief _ -> mempty
 
 -- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
 isObservation :: Event -> Bool
@@ -1221,6 +1225,7 @@ isObservation = \case
     ConcernDropped {} -> False
     RequirementJudged {} -> False
     SelfResumed {} -> False
+    Chief {} -> False
 
 -- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
 data InstructionKind

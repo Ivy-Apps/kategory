@@ -14,8 +14,16 @@ module State.Protocol.Lineage (
     heldAcross,
     PrKey,
     prKey,
+    lastMove,
     lastMoved,
     movedSince,
+    heldSince,
+    Past (..),
+    history,
+    isActive,
+    leadBegan,
+    sinceBound,
+    acts,
     AtWork (..),
     atWork,
     atWorkOn,
@@ -33,11 +41,11 @@ module State.Protocol.Lineage (
 
 import Data.Foldable (find, toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
@@ -46,10 +54,12 @@ import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
+import State.List (lastMaybe)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Hook qualified as Hook (claims)
 import State.Role (graphOf)
 import State.Run.Ask (principalShape)
+import State.Run.ChiefEvent (ChiefEvent (..))
 import State.Run.Epic (Epic, epicPr)
 import State.Run.Epic qualified as Epic (Epic (..))
 import State.Run.Event (
@@ -69,6 +79,7 @@ import State.Run.Event (
     TaskRef (..),
     TaskState (..),
     artifactsOf,
+    isObservation,
  )
 import State.Run.Fold (ChildId (..), Open (..), RunState (..))
 import State.Run.Fold qualified as Fold
@@ -79,6 +90,7 @@ import State.Run.Observation (
     SessionEndReason (..),
  )
 import State.Run.Trigger (Trigger (..))
+import State.Run.Trigger qualified as Trigger (StartSource (Compact))
 import State.Run.Wake (sinceArmed)
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
@@ -257,10 +269,13 @@ bearing state = \case
 later lines, as a gap sweep's, change nothing of that.
 -}
 lastMoved :: NonEmpty Envelope -> UTCTime
-lastMoved logged =
-    maybe
-        (NonEmpty.head logged).ts
-        (.ts)
+lastMoved = (.ts) . lastMove
+
+-- | The line of 'lastMoved'.
+lastMove :: NonEmpty Envelope -> Envelope
+lastMove logged =
+    fromMaybe
+        (NonEmpty.head logged)
         (find (moves . effectOf . (.event)) (NonEmpty.reverse logged))
   where
     moves = \case
@@ -268,6 +283,73 @@ lastMoved logged =
         Stops _ -> True
         Logs -> False
         Reopens -> False
+
+{- | The seq of the line since which this holds of the run as its log told it, or
+held last: 0 when it never did. What an item's cause is keyed by: one that ended
+and began again has another line, whatever ended it. Each prefix of the log is
+folded as the kernel folds any, so a void, a reopen or a retired instruction
+needs no word here. Two causes that hold now both do since the later of their lines.
+-}
+heldSince :: (Past -> Bool) -> Lineage -> Natural
+heldSince holds =
+    maybe 0 ((.seq) . NonEmpty.last . (.logged))
+        . lastMaybe
+        . takeWhile holds
+        . dropWhile (not . holds)
+        . history
+
+-- | A run as its log told it once. The runs below it are not in it: only how they are now is known.
+data Past = Past {logged :: NonEmpty Envelope, state :: RunState}
+
+{- | The run after each line of its log that is no observation, which changes
+nothing of it, the newest first. It ends early at a prefix this kernel does not
+replay.
+
+A fold gives the run after each line it keeps, so one fold serves every prefix
+back to the newest void, and only a void costs another.
+-}
+history :: Lineage -> [Past]
+history lineage = refolded (NonEmpty.reverse lineage.logged)
+  where
+    refolded newestFirst =
+        case Fold.trace graph (NonEmpty.reverse newestFirst) of
+            Left _ -> []
+            Right kept -> back (reverse (toList kept)) newestFirst
+    back kept newestFirst@(line :| older) =
+        case dropWhile ((> line.seq) . (.seq) . fst) kept of
+            [] -> []
+            now@((_, state) : _) ->
+                [ Past {logged = NonEmpty.reverse newestFirst, state}
+                | not (isObservation line.event)
+                ]
+                    <> maybe [] (earlier line now) (nonEmpty older)
+    earlier line now = case line.event of
+        Voided _ _ -> refolded
+        _ -> back now
+    graph = graphOf (runFlowName lineage.state.start.flow)
+
+-- | Whether the run is not over.
+isActive :: RunState -> Bool
+isActive = not . Fold.over
+
+{- | The seq of the line by which the lead leads the run, which tells one from the
+next: the newest start of a session that leads it, however it started, or its
+handover. None for a run nobody bound. A compaction starts no other session.
+-}
+leadBegan :: Lineage -> Maybe Natural
+leadBegan lineage =
+    lastMaybe [line.seq | line <- sinceBound lineage.logged, begins line.event]
+  where
+    begins = \case
+        HandedOver _ -> True
+        SessionStarted session -> session.trigger /= ByHarness Trigger.Compact
+        _ -> False
+
+-- | The log from the bind of the session that leads the run on: empty when none did.
+sinceBound :: NonEmpty Envelope -> [Envelope]
+sinceBound logged = case latestClaim logged of
+    Just claim -> NonEmpty.dropWhile ((< claim.seq) . (.seq)) logged
+    Nothing -> []
 
 -- | A PR's address, whatever the case of its URL: every 'HeldPr' has one.
 type PrKey = (RepoKey, Natural)
@@ -556,7 +638,7 @@ began.
 inTurn :: [Envelope] -> Bool
 inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
 
--- | Whether a line of the lead's session shows it in its turn.
+-- | Whether an event shows an agent in its turn, not only the harness.
 acts :: Event -> Bool
 acts event = case showsOf event of
     Observes -> False
@@ -578,11 +660,12 @@ movedSince seq' = any (\line -> line.seq > seq' && moves line)
 
 -- | What an event shows of the agent that leads its run.
 data Shows
-    = -- | Nothing: the harness saw something.
+    = -- | Nothing: the harness saw something, or a watch printed.
       Observes
     | {- | An act, but none that takes the run's work on: a session or a run begun
       again, a run chief closed, a worker sent earlier that ended, words brought
-      in from outside, or a line another run may write.
+      in from outside, a line another run may write, or what chief did about
+      another agent.
       -}
       Elsewhere
     | -- | The agent went on with the run's work.
@@ -599,6 +682,10 @@ showsOf = \case
     Refused _ -> Elsewhere
     FedBack _ _ -> Moves
     SelfResumed _ -> Elsewhere
+    Chief event -> case event of
+        -- A watch prints while its chief is at rest.
+        ItemsShown _ -> Observes
+        Acted _ _ -> Elsewhere
     Gapped _ -> Moves
     GapMoved _ _ -> Elsewhere
     GapSourced _ _ -> Elsewhere

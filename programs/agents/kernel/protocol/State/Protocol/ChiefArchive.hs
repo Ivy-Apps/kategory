@@ -36,6 +36,7 @@ module State.Protocol.ChiefArchive (
 
     -- * The gate
     gate,
+    mayArchive,
     Refusal (..),
     Unsafe (..),
     Worded (..),
@@ -448,6 +449,26 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
         Just (PrUnknown why) -> Just (UnknownPr pr why)
         Just (PrMerged _) -> Nothing
         Just PrClosed -> Nothing
+
+{- | Whether the gate passes this run for the chief of this session, by what a
+watch knows: each member read, and the PRs that are known to be merged or
+closed. A worktree is taken as safe: only git can tell, when chief archives.
+With an agent at work the wrapper ends no session that lives.
+
+Known gap: an agent that died with no end logged counts as at work for good, so
+its finished run gives no item while the session lives.
+-}
+mayArchive ::
+    SessionId -> (SessionId -> Bool) -> [Member] -> (Url -> Bool) -> Lineage -> Bool
+mayArchive chief isLive members isSettled root = case target chief root of
+    Left _ -> False
+    Right aim ->
+        let scope = scopeOf aim [one | one@(Read _) <- members] []
+            prs = [(url, if isSettled url then PrClosed else PrOpen) | url <- prsToAsk scope]
+            work = Map.fromList [(place.path, LeftOut) | place <- placesToCheck scope]
+         in case gate scope prs work of
+                Left _ -> False
+                Right pass -> null pass.working || not (isLive pass.session)
 
 -- | What the session's starts say of it, by the last one that says it.
 lastSaid :: (Session -> Maybe a) -> Scope -> Maybe a

@@ -1,0 +1,165 @@
+an agent asks a question: if it is small and you have proof: chief answer 'r7f2:3 <option>' --quote '<line>', else show the user, then chief seen 7ba1b6bd7df4d025
+item 7ba1b6bd7df4d025
+  question X3 (r7f2:3, Pick): Which?
+  run: r7f2 engineer
+  asked: 2025-11-21T00:00:03.000Z
+
+an agent you started asks only in its last text: tell it to ask the user with `state ask`: chief tell r1 --item 8ea00f63347da34c '<text>'
+item 8ea00f63347da34c
+  run: r1 engineer
+  session: a
+  asks: Ok?
+
+an agent asks in its last text: show the user, then chief seen 8ea00f63347da34c
+item 8ea00f63347da34c
+  run: r1 engineer
+  session: a
+  asks: Ok?
+
+an agent waits at a dialog: show the user, then chief seen 6f3f4b1cc77dfe56
+item 6f3f4b1cc77dfe56
+  run: r1 engineer
+  session: a
+  dialog: permission
+
+an agent did not use its answer: tell the agent again: chief tell r1 --item e0a20fa148bc1e97 'Your question r7f2:3 is answered through chief, the session the user runs agents with. The answer is recorded in your run. Run state show, act on it, then state next.'
+item e0a20fa148bc1e97
+  question X3 (r7f2:3, Pick): Which?
+  run: r1 engineer
+  answered: 2025-11-21T00:00:04.000Z
+
+the session of an agent you started is gone: chief start revive r1 --item a33b4539160b16d1
+item a33b4539160b16d1
+  run: r1 engineer
+
+the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1, or on their word revive it: chief start revive r1 --item a33b4539160b16d1
+item a33b4539160b16d1
+  run: r1 engineer
+
+an agent is done: chief archive r1
+item 232d63ddcfea5f63
+  run: r1 engineer
+
+an agent stopped before it was done: show the user, then chief seen 6241b67a18404336
+item 6241b67a18404336
+  run: r1 engineer
+
+an agent's last turn failed: solve it, then tell the agent: chief tell r1 --item 1f527761e7f9434a '<text>', or show the user, then chief seen 1f527761e7f9434a
+item 1f527761e7f9434a
+  run: r1 engineer
+  error: limit
+
+an agent rests at its plan's confirm and asked nothing: tell it to ask the user with `state ask`: chief tell r1 --item 7164f723ba523d15 '<text>'
+item 7164f723ba523d15
+  run: r1 engineer
+  last progress: 2025-11-21T00:00:03.000Z
+  last text: chief sessions last-text a
+
+an agent went quiet: find the cause, then send one message on how to go on: chief tell r1 --item 80982b15c19be2d2 '<text>'
+item 80982b15c19be2d2
+  run: r1 engineer
+  last progress: 2025-11-21T00:00:04.000Z
+  last text: chief sessions last-text a
+
+an agent is quiet for 6 h: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
+item 4acb8ad5f1c801d8
+  run: r1 engineer
+  last progress: 2025-11-21T00:00:04.000Z
+  last text: chief sessions last-text a
+
+a PR is merged and its agent does not know: chief tell r1 --item f03d89731e21c7b1 '<text>'
+item f03d89731e21c7b1
+  pr: https://github.com/acme/api/pull/1
+  state: merged
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a PR has a conflict: chief tell r1 --item 2df3b439b611930d '<text>'
+item 2df3b439b611930d
+  pr: https://github.com/acme/api/pull/1
+  state: conflicting
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a check of a PR failed: chief tell r1 --item c13ba564ee96a94c '<text>'
+item c13ba564ee96a94c
+  pr: https://github.com/acme/api/pull/1
+  state: red: ci
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+the user wrote on a PR: chief tell r1 --item 9d52d281705f1e38 '<text>'
+item 9d52d281705f1e38
+  pr: https://github.com/acme/api/pull/1
+  state: commented: 2025-11-21T00:00:03.000Z
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a PR is ready for review: show the user, then chief seen 50513641d9f9433c
+item 50513641d9f9433c
+  pr: https://github.com/acme/api/pull/1
+  state: ready
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+GitHub blocks the merge of an approved PR: show the user, then chief seen ee86adead4651acf
+item ee86adead4651acf
+  pr: https://github.com/acme/api/pull/1
+  state: blocked: a rule of the repository
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+an approved PR is behind main: chief tell r1 --item 6c8a57700c882335 '<text>'
+item 6c8a57700c882335
+  pr: https://github.com/acme/api/pull/1
+  state: blocked: behind main
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a PR is approved: chief merge https://github.com/acme/api/pull/1
+item 48c7d5aa1623820d
+  pr: https://github.com/acme/api/pull/1
+  state: approved: aaaaaaa
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+a check of a PR has no result after 1 h: chief tell r1 --item 0dc9e3261c1819f3 '<text>'
+item 0dc9e3261c1819f3
+  pr: https://github.com/acme/api/pull/1
+  state: checks_running
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  run: r1 engineer
+  session: a
+
+the main branch is red: tell the agent that broke it: chief tell <run> --item 97100f76036ead27 '<text>', or start a fix, then chief seen 97100f76036ead27
+item 97100f76036ead27
+  repo: acme/api
+  head: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+GitHub does not show a PR: show the user, then chief seen e74748e564e94931
+item e74748e564e94931
+  pr: https://github.com/acme/api/pull/1
+
+nobody is set to approve PRs: show the user, then chief seen def8a7e8ceb9e601
+item def8a7e8ceb9e601
+  why: not named
+
+the sessions cannot all be read: show the user, then chief seen 3d664eddbbe3612e
+item 3d664eddbbe3612e
+  why: why
+
+GitHub gives no answer: show the user, then chief seen 207def02c3c0e0b8
+item 207def02c3c0e0b8
+  why: why
+
+agents gone and quiet for 24 h: chief archive --dead
+item a33b4539160b16d1
+  run: r1 engineer

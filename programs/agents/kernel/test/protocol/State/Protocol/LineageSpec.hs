@@ -13,7 +13,7 @@ import Hedgehog.Range qualified as Range
 import State.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import State.Category.Fuel (Fuel (Balanced))
 import State.FlowName (ReviewedFlow (Review))
-import State.Protocol.Lineage
+import State.Protocol.Lineage hiding (Past (..))
 import State.Protocol.LineageGen (
     engineer,
     finished,
@@ -35,6 +35,7 @@ import State.Protocol.LineageGen (
     stopped,
     tenX,
  )
+import State.Run.ChiefEvent (ChiefEvent (ItemsShown))
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
     Start (..),
@@ -344,6 +345,7 @@ spec = describe "State.Protocol.Lineage" $ do
                 [Turn `elem` atWork (armedThen event) | event <- events]
                     === [ case event of
                             Observed _ -> False
+                            Chief (ItemsShown _) -> False
                             SessionStarted session -> case session.trigger of
                                 ByInit _ -> True
                                 ByHarness _ -> False

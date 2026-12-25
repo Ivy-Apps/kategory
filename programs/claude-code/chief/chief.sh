@@ -7,7 +7,9 @@
 #            locks the worktree, and prints the start as one JSON object
 #   guard    no session that may still hold the run or the branch is running
 #   trust    the worktree, or fail with what the user has to trust
-#   record   `state chief launched`, for a launch: a revive is the run's own
+#   record   `state chief launched`, for a launch, before its start; `state chief
+#            revived`, for a revive, and `state chief round-started`, for a round
+#            on an item of the watch, once it is confirmed
 #   start    the session, with the id the kernel picked
 #   confirm  until claude-sessions sees it: tmux starts even when Claude Code
 #            exits at once
@@ -28,12 +30,18 @@
 # chief open [<owner/name>...]: what is open now, a row each: the questions that
 # wait, the agents that run and the PRs not merged. Exit 1: an error row says
 # what could not be read.
-# chief watch [<digest>]: waits for a new line of what waits on the user or on
-# chief, one that digest does not hold, and prints the new ones and a digest.
+# chief watch: waits until something is open for chief to act on, and prints it
+# with what to do. It ends the older watch of this chief's run, so one runs at a
+# time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
+# chief seen <handle>...: these items the watch printed wake chief no more.
+# chief take <handle>: this session works on the item, so it hides for 30 min.
+# chief tell <run> [--item <handle>] "<text>": where the run's session takes
+# messages, and the text to send. Exit 2: that session is gone.
+# chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
 #
-# These three are the kernel's: its output, words and exit codes are chief's.
+# These seven are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -56,9 +64,8 @@ main() {
       shift
       admin "$@"
       ;;
-    open) in_kernel "$@" ;;
-    watch) in_kernel "$@" ;;
-    merge) in_kernel "$@" ;;
+    open | merge | seen | take | tell | answer) in_kernel "$@" ;;
+    watch) watch "$@" ;;
     sessions)
       shift
       sessions "$@"
@@ -77,8 +84,12 @@ usage() {
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief admin --order <seq> <prompt> | --close"
   echo "       chief open [<owner/name>...]"
-  echo "       chief watch [<digest>]"
+  echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief seen <handle>..."
+  echo "       chief take <handle>"
+  echo "       chief tell <run> [--item <handle>] \"<text>\""
+  echo "       chief answer \"<code> <answer>\" --said \"<words>\" | --quote \"<line>\" [--file <path>]"
   echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
@@ -87,6 +98,73 @@ usage() {
 # answers for a session. Always this one, whatever the caller's environment says.
 in_kernel() {
   CHIEF_SESSIONS=$sessions_program exec state chief "$@"
+}
+
+# watch <args>, the verb among them: the kernel's watch, once it is the only one
+# of this chief.
+watch() {
+  local run
+  # Its help, or a refusal: the kernel says it and watches nothing, so the older
+  # watch must stay.
+  if [ "$#" -gt 1 ]; then
+    in_kernel "$@"
+  fi
+  run=$(state chief check) || no_watch "$?"
+  take_watch "$run"
+  in_kernel "$@"
+}
+
+# no_watch <exit of the check>: ends as the kernel's own watch does, whose last
+# line tells chief what to do. The check said why on stderr.
+no_watch() {
+  case "$1" in
+    2) echo "watch: not chief" ;;
+    *) echo "watch: error" ;;
+  esac
+  exit "$1"
+}
+
+# take_watch <run>: holds fd 8 on the watch lock of that run, for as long as
+# this process lives, `state` after its exec included, but not the children of
+# `state`. The file names its holder, which is ended first. A holder is
+# signalled only while the lock is taken and its pid still has the start time
+# written there: a pid used again is another process. The file is never deleted,
+# as a second one would be a second lock.
+take_watch() {
+  local dir file line holder
+  dir=$(state_dir)
+  file="$dir/watch-$1"
+  # Appending: opening it must not empty the holder's line.
+  exec 8>>"$file"
+  if ! flock -n 8; then
+    IFS= read -r line <"$file" || line=
+    # shellcheck disable=SC2310 # no start time means the process is gone
+    if holder=$(process_line "${line%% *}") && [ "$holder" = "$line" ]; then
+      kill -TERM "${line%% *}" 2>/dev/null || true
+    fi
+    flock -w "$watch_seconds" 8 ||
+      refuse "another watch of this chief still runs after $watch_seconds s" \
+        "stop its background task, then run this one again"
+  fi
+  process_line "$$" >"$file"
+}
+
+# process_line <pid>: "<pid> <start time>", which no other process ever has; 1
+# when it is gone. An exec keeps both.
+process_line() {
+  local os stat started
+  local -a fields
+  os=$(uname -s)
+  if [ "$os" = Darwin ]; then
+    started=$(LC_ALL=C TZ=UTC /bin/ps -o lstart= -p "$1") || return 1
+  else
+    stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    # Field 22, starttime, counted from field 3, the first after the name, which
+    # may hold spaces and parentheses: proc_pid_stat(5).
+    read -r -a fields <<<"${stat##*) }"
+    started=${fields[19]}
+  fi
+  printf '%s %s\n' "$1" "$started"
 }
 
 # sessions <args>: read only, so it takes no lock. A caller that is not chief gets
@@ -113,11 +191,12 @@ start() {
   planned=$(state chief start "$@" 9>&-) || exit
   check_planned "$planned"
 
-  local session title worktree prompt kind repo branch tmux_name platform
+  local session title worktree prompt item kind run repo branch tmux_name platform
   session=$(jq -r .session <<<"$planned")
   title=$(jq -r .title <<<"$planned")
   worktree=$(jq -r .worktree <<<"$planned")
   prompt=$(jq -r .prompt <<<"$planned")
+  item=$(jq -r '.item // empty' <<<"$planned")
   kind=$(jq -r .case.kind <<<"$planned")
   platform=$(platform_of)
 
@@ -126,7 +205,8 @@ start() {
   case "$kind" in
     revive)
       # Named after the run, so tmux itself refuses a second revive of it.
-      tmux_name="chief-$(jq -r .case.run <<<"$planned")"
+      run=$(jq -r .case.run <<<"$planned")
+      tmux_name="chief-$run"
       ;;
     launch)
       repo=$(jq -r .case.repo <<<"$planned")
@@ -150,6 +230,11 @@ start() {
   else
     start_or_fail "$worktree" "$tmux_name" "$platform" "$title" "$prompt" "$session"
     confirm "$session" "$tmux_name"
+    if [ "$kind" = revive ]; then
+      record_revive "$run" "$session" "$item"
+    elif [ -n "$item" ]; then
+      record_round "$item"
+    fi
     printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
   fi
 }
@@ -171,11 +256,18 @@ close_issue() {
 # would keep the lock, so each one that may is started with 9>&-. Not {fd}: a
 # redirection of a named one outlives its command and would drop the lock here.
 take_lock() {
-  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
-  mkdir -p "$dir"
+  local dir
+  dir=$(state_dir)
   exec 9>"$dir/start.lock"
   flock -w "$lock_seconds" 9 ||
     refuse "another chief command still runs after $lock_seconds s" "run this one again once it is done"
+}
+
+# state_dir: the folder of chief's locks, made when there is none.
+state_dir() {
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
+  mkdir -p "$dir"
+  printf '%s\n' "$dir"
 }
 
 # check_planned <json>: the kernel's start, every field this script reads. The
@@ -188,6 +280,7 @@ check_planned() {
     (.session | id) and (.title | text)
       and (.worktree | text) and (.prompt | text)
       and (.dead | ids) and (.tmux_gone | ids)
+      and (.item | . == null or id)
       and (.case
         | (.kind == "launch" and (.repo | text) and (.branch | text))
           or (.kind == "revive" and (.run | id)))
@@ -238,6 +331,19 @@ launch_name() {
 record_launch() {
   state chief launched --repo "$1" --worktree "$2" --branch "$3" \
     --title "$4" --session "$5" >&2
+}
+
+# record_revive <run> <session id> <item, empty for none>: the session runs, so a record that fails is
+# told and fails nothing: the watch then shows the item again.
+record_revive() {
+  state chief revived "$1" --session "$2" ${3:+--item "$3"} >&2 9>&- ||
+    echo "chief: the revive is not in chief's log, so chief watch may show the run again" >&2
+}
+
+# record_round <item>: as record_revive, for the item a round was started for.
+record_round() {
+  state chief round-started "$1" >&2 9>&- ||
+    echo "chief: the round is not in chief's log, so chief watch may show the PR again" >&2
 }
 
 # print_command <dir> <title> <prompt> <session id>: one line that starts the

@@ -208,6 +208,7 @@ openQuestion qid@(QId asker number) place =
         , lead = Nothing
         , question = Question qid Pick (oneLine "Which?")
         , due = DueNow
+        , line = number
         , askedAt = at number
         }
 
@@ -215,9 +216,9 @@ openQuestion qid@(QId asker number) place =
 running :: FilePath -> [LiveSession] -> LiveSessions
 running dir = LiveSessions (absolutePath dir)
 
--- | The session of this id, untitled.
+-- | The session of this id, untitled, doing this since nobody knows when.
 live :: Text -> Activity -> LiveSession
-live name activity = LiveSession {id = SessionId name, activity, title = Nothing}
+live name activity = LiveSession {id = SessionId name, activity, title = Nothing, since = Nothing}
 
 -- | When a run's line at this seq was logged: this many seconds from the first.
 at :: Natural -> UTCTime

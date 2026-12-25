@@ -18,6 +18,7 @@ module Effects.FileSystem (
     listDirectory,
     inDirectory,
     procHere,
+    keepDescriptors,
     writeText,
     writeTextAtomic,
     writeNew,
@@ -27,9 +28,10 @@ module Effects.FileSystem (
 ) where
 
 import Control.Exception (bracket, bracketOnError, catchJust)
-import Control.Monad (guard, unless)
+import Control.Monad (filterM, guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text.IO qualified as Text
 import Effectful (
@@ -61,7 +63,9 @@ import System.IO.Error (
     mkIOError,
  )
 import System.Posix.Files (createLink)
+import System.Posix.IO (FdOption (CloseOnExec), setFdOption)
 import System.Process (CreateProcess (cwd), proc)
+import Text.Read (readMaybe)
 
 data RoFileSystem :: Effect where
     ReadBytes :: FilePath -> RoFileSystem m ByteString
@@ -138,6 +142,19 @@ procHere program args =
     send WorkingDir >>= \case
         ProcessDir -> pure (proc program args)
         Scoped dir -> pure (proc program args) {cwd = Just dir}
+
+{- | Keep each descriptor this process was started with from the children it starts:
+@chief watch@ holds a lock by one, which a child that outlives it would keep.
+Once, at the start: 'close_fds' tries each number up to the limit, 50 ms a child.
+-}
+keepDescriptors :: IO ()
+keepDescriptors =
+    orIfAbsent [] (Directory.listDirectory "/dev/fd")
+        -- The listing's own is closed by now.
+        >>= filterM (Directory.doesPathExist . ("/dev/fd" </>))
+        >>= mapM_ (\fd -> setFdOption fd CloseOnExec True)
+            . filter (> 2)
+            . mapMaybe readMaybe
 
 -- | Replace a file's text, in the locale's encoding.
 writeText :: (WrFileSystem :> es) => FilePath -> Text -> Eff es ()

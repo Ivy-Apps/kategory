@@ -23,6 +23,10 @@ module State.Protocol.ProvenAnswer (
     Refusal (..),
     NotOpen (..),
     prove,
+    provable,
+    launchedBy,
+    Needs (..),
+    answerable,
 ) where
 
 import Data.Bifunctor (first)
@@ -68,6 +72,7 @@ import State.Run.Event (
     Repo,
     RunFlow (Leads),
     RunId,
+    SessionId,
     Sha,
     SpanEnding (..),
     SpanStart (..),
@@ -176,20 +181,21 @@ data NotOpen
 -- | The proof that this pick answers the question, or the first reason it does not.
 prove :: Evidence unread -> QId -> Picked -> Quote -> Either Refusal Proven
 prove evidence qid picked quote = do
-    launchedByChief evidence.chief evidence.root evidence.startedThere
-    for_ (NonEmpty.nonEmpty (unread evidence.root)) (Left . BelowUnread)
-    asking <- openQuestion evidence.root.state qid
+    launchedBy
+        (launches (map (.event) (keptLines evidence.chief)))
+        (`ownRun` evidence.startedThere)
+        evidence.root
+    (asking, needs) <- answerable evidence.root qid
     let opined = agreedOpinion evidence.chief asking.question picked
         proven foundIn line opinion =
             Proven (Proof evidence.chief.state.run foundIn quote opinion) line
-    if confirmsPlan evidence.root.state asking
-        then do
+    case needs of
+        PermissionLine -> do
             (n, line) <- permissionLine instructions evidence.searched quote
             opinion <- opined
             plan <- first PlanNotRead evidence.plan
             pure (proven (PermittedPlan n plan) line opinion)
-        else do
-            for_ (usersKind evidence.root qid) (Left . uncurry UsersKind)
+        AnyLine -> do
             opinion <- opined
             (foundIn, line) <-
                 maybe
@@ -199,6 +205,21 @@ prove evidence qid picked quote = do
             pure (proven foundIn line opinion)
   where
     instructions = evidence.chief.state.instructions
+
+-- | Where the quote for chief's own answer must stand.
+data Needs = PermissionLine | AnyLine
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | The question of this root run, if proof may answer it whatever the proof is: a watch offers no other.
+answerable :: Lineage -> QId -> Either Refusal (Asking, Needs)
+answerable root qid = do
+    for_ (NonEmpty.nonEmpty (unread root)) (Left . BelowUnread)
+    asking <- openQuestion root.state qid
+    if confirmsPlan root.state asking
+        then Right (asking, PermissionLine)
+        else case usersKind root qid of
+            Just (run, kind) -> Left (UsersKind run kind)
+            Nothing -> Right (asking, AnyLine)
 
 -- | Where the root's plan is, by the plan file it logged last.
 planPath :: Lineage -> Maybe AbsPath
@@ -237,22 +258,21 @@ permissionLine instructions searched quote = case searched of
   where
     permits instruction = instruction.kind == PermissionInstruction
 
-{- | The root is the run a launched session started for itself. One it only
-bound, or a later one, is not chief's to answer.
+{- | The root is the run one of these launched sessions started for itself, by
+the own run of each session. One it only bound, or a later one, is not chief's
+to answer or to revive unasked.
 -}
-launchedByChief ::
-    Lineage -> Lineage -> [Either unread Envelope] -> Either Refusal ()
-launchedByChief chief root startedThere =
-    case find (`elem` launched) (NonEmpty.head root.logged).session of
+launchedBy ::
+    [AgentLaunch] -> (SessionId -> OwnRun) -> Lineage -> Either Refusal ()
+launchedBy launched own root =
+    case find (`elem` map (.session) launched) (NonEmpty.head root.logged).session of
         Nothing -> Left NotLaunchedByChief
-        Just session -> case ownRun session startedThere of
+        Just session -> case own session of
             OwnRun run
                 | run == root.state.run -> Right ()
                 | otherwise -> Left NotLaunchedByChief
             NoOwnRun -> Left NotLaunchedByChief
             OwnRunUnread -> Left LaunchUnread
-  where
-    launched = map (.session) (launches (map (.event) (keptLines chief)))
 
 openQuestion :: RunState -> QId -> Either Refusal Asking
 openQuestion state qid = case pendingAt state qid of

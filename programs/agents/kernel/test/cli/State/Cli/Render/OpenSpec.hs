@@ -18,6 +18,7 @@ import State.Protocol.Pull (Outcome (..))
 import State.Protocol.Pull.OpenPrs (Author (..), NoPrs (..), OpenPr (..))
 import State.Protocol.PullGen (api)
 import State.Protocol.Waiting (
+    Ending (..),
     Lead (..),
     OpenQuestion (..),
     Relayed (..),
@@ -37,7 +38,7 @@ spec = describe "State.Cli.Render.Open" $ do
             `shouldBe` [ "question\tA2\tr1:2\tPick\tr1\tengineer\tacme/api\t\\N\tWhich?"
                        , "unmoved\tr1:2\tr1\ta"
                        , "agent\tr1\tengineer\tacme/api\tcode\tasks: Which?\ts1\tFix it"
-                       , "agent\tr2\t\\N\t\\N\tunreadable\twaits: permission\ts2\t\\N"
+                       , "agent\tr2\tengineer\t\\N\tfinished\twaits: permission\ts2\t\\N"
                        , "agent\t\\N\t\\N\t\\N\t\\N\tbusy\ts3\t\\N"
                        , "dead\t2\t1"
                        , "pr\thttps://github.com/acme/api/pull/7\tready\tnone\t\\N\tFix it"
@@ -91,23 +92,24 @@ spec = describe "State.Cli.Render.Open" $ do
         let text =
                 printed
                     [ PrRow (OpenPr pr.address title False SomeoneElse Nothing) Nothing
-                    , AgentRow (Agent NoRun Resting agent.session (Just title))
+                    , AgentRow (Agent NoRun Resting agent.session (Just title) Nothing)
                     ]
         map (length . Text.splitOn "\t") (Text.splitOn "\n" text) === [6, 8, 1]
   where
     rows =
         [ QuestionRow asked
         , UnmovedRow
-            (Relayed asked.root (Just (Lead leadSession Nothing)) asked.question 4 (at 4))
+            (Relayed asked.root (Just (Lead leadSession Nothing)) asked.question 4 (at 4) 4)
         , AgentRow agent
         , AgentRow
             ( Agent
-                (UnreadableRun (runId "r2"))
+                (InRun (Root (runId "r2") EngineerFlow Nothing) (Ended EndFinished))
                 (AtDialog "permission")
                 (SessionId "s2")
                 Nothing
+                Nothing
             )
-        , AgentRow (Agent NoRun (Working "busy") (SessionId "s3") Nothing)
+        , AgentRow (Agent NoRun (Working "busy") (SessionId "s3") Nothing Nothing)
         , DeadRow 2 1
         , PrRow pr Nothing
         , PrRow pr {draft = True, checks = Just Failed} (Just (runId "r1"))
@@ -126,6 +128,7 @@ spec = describe "State.Cli.Render.Open" $ do
             , activity = Asking "Which?"
             , session = SessionId "s1"
             , title = Just "Fix it"
+            , since = Nothing
             }
 
 printed :: [Row] -> Text

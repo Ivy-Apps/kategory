@@ -5,7 +5,7 @@ answer, A plan confirm.
 
 ## Explain a question
 
-The row's `text` cell is the question, often with its options. Not enough: run
+The item's `question` line is the question, often with its options. Not enough: run
 `chief sessions last-text <session>`. Spawn a researcher only when that text
 leans on a plan or a rule it does not quote. Then write, simply:
 
@@ -25,8 +25,8 @@ Store first, then message. A run chief closed takes no answer: revive it first,
 as the table says.
 
 ```bash
-state answer "K52 A, N7 3" --said '<the user's words>'
-state answer K52 --other '<the whole answer>' --said '<the user's words>'
+chief answer "K52 A, N7 3" --said '<the user's words>'
+chief answer K52 --other '<the whole answer>' --said '<the user's words>'
 ```
 
 - Put a comma before each code. `--other` takes one question and never splits
@@ -55,20 +55,11 @@ answer. Ask the user to give it to you.
 
 ## Tell the agent
 
-Reach the owner as `SKILL.md` says, with one of these texts, word for word. Other
-wordings were ignored in tests.
-
-The user's answer, also when it replaces yours:
-
-```text
-The user answered your question <qid> through chief, the session the user runs agents with. The answer is recorded in your run. Run state show, act on it, then state next.
-```
-
-Your own answer. Never say the user gave it:
-
-```text
-An answer to your question <qid> is recorded in your run. Run state show, act on it, then state next.
-```
+`chief answer` prints, for each answer it stored, the address of the agent and
+the text to send. Send that text as it is: other wordings were ignored in tests.
+The session is gone: it prints the revive command, and the answer waits in the
+run. An answer the agent did not use comes back as an item of the watch, with
+the whole command to send it again.
 
 When `state show` there says `tell run <child>`, its lead tells the child.
 
@@ -98,8 +89,8 @@ Then:
 2. Line 1 is `READY <qid> <option>` with your pick: record it.
 
    ```bash
-   state answer "K52 A" --quote '<the line>'                 # an instructed line
-   state answer "K52 A" --quote '<the line>' --file <path>   # from the repo's top
+   chief answer "K52 A" --quote '<the line>'                 # an instructed line
+   chief answer "K52 A" --quote '<the line>' --file <path>   # from the repo's top
    ```
 
    Exit 1 is an outage: run it again.
@@ -176,13 +167,13 @@ Then:
    line, copied exactly. Never add `--file`:
 
    ```bash
-   state answer '<qid> <the option, copied exactly>' --quote '<words from one permission line>'
+   chief answer '<qid> <the option, copied exactly>' --quote '<words from one permission line>'
    ```
 
    The log keeps the sha256 of the plan file as it was when the answer was
    recorded.
-5. Tell the agent, with the text for your own answer. Tell the user which plan
-   you confirmed.
+5. Tell the agent, with the text it printed. Tell the user which plan you
+   confirmed.
 
 `UNSURE`, another option or a refusal: the user confirms it. Never put a
 standing permission in `--said`, not even then: the log would say the user

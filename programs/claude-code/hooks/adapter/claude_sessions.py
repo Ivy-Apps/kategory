@@ -13,8 +13,9 @@ not. The key is absent when Claude recorded no socket, which never means dead.
 has none. `live` prints one JSON object: `root`, the config dir it read, and
 `sessions`, one per live process, so a session open in two is there twice.
 Its `question` is the line its last turn ended on, its `title` the session's
-name; each key is absent when there is none. It exits 2 when it cannot judge
-one, and `sessions` then holds the others.
+name, its `since` when its present status began, in RFC 3339; each key is absent
+when there is none. It exits 2 when it cannot judge one, and `sessions` then
+holds the others.
 
 Exit 1 is only ever a proven no: a caller starts a second session on it. So
 whatever else goes wrong exits 2, "cannot tell", the reason on stderr.
@@ -34,7 +35,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from itertools import takewhile
 from pathlib import Path
@@ -92,6 +93,7 @@ class Session:
     activity: Activity
     address: Address | None
     title: Title | None
+    since: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +258,11 @@ def live_json(session: Session, config: Path) -> JsonObject | Unjudged:
                 **(
                     {} if session.title is None else {"title": printable(session.title)}
                 ),
+                **(
+                    {}
+                    if session.since is None
+                    else {"since": session.since.isoformat(timespec="milliseconds")}
+                ),
             }
 
 
@@ -389,6 +396,7 @@ def parse_session(record: Json, pid: Pid, start: StartTime) -> Session | Dead:
                 parse_activity(record),
                 parse_address(record),
                 parse_title(record),
+                parse_since(record),
             )
         case _:
             raise ValueError("no procStart, sessionId or cwd")
@@ -438,6 +446,21 @@ def parse_title(record: JsonObject) -> Title | None:
     match record.get("name"):
         case str(name) if name.strip():
             return Title(name)
+        case _:
+            return None
+
+
+def parse_since(record: JsonObject) -> datetime | None:
+    """From milliseconds since 1970. No shape of it is a doubt: whether the
+    session runs, and what it does, hold without it."""
+    match record.get("statusUpdatedAt"):
+        case int(milliseconds):
+            try:
+                return datetime(1970, 1, 1, tzinfo=UTC) + timedelta(
+                    milliseconds=milliseconds
+                )
+            except OverflowError:
+                return None
         case _:
             return None
 

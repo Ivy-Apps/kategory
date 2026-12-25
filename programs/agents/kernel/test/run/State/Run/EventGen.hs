@@ -14,6 +14,7 @@ module State.Run.EventGen (
     provenBy,
     ruleAbout,
     asksWhich,
+    asksText,
     yesOn,
     genStopgapEvent,
     genStopgapAt,
@@ -120,6 +121,8 @@ module State.Run.EventGen (
     genWakeDecision,
     aWait,
     genSelfResume,
+    genAct,
+    genItemKey,
     genGap,
     genGapLine,
     genGapMove,
@@ -203,6 +206,7 @@ import State.Run.Ask (
     Weight (Routine),
     parseOneLine,
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event
 import State.Run.Fold (Worker (..), WorkerNode (OnNoNode))
 import State.Run.Gap (
@@ -440,6 +444,11 @@ genEvent =
             <*> genNonBlank
         , Observed <$> genObservation
         , SelfResumed <$> genSelfResume
+        , Chief
+            <$> Gen.choice
+                [ Chief.ItemsShown <$> Gen.nonEmpty (Range.linear 1 3) genShown
+                , Chief.Acted <$> genAct <*> genItemKeys
+                ]
         ]
 
 -- | A note or an artifact: a line a tier ranks.
@@ -514,6 +523,33 @@ genWakeDecision = Gen.choice [Woke <$> Gen.enumBounded, Slept <$> Gen.enumBounde
 genQuiet :: Gen Quiet
 genQuiet = Quiet <$> Gen.integral (Range.linear 0 (24 * 3600))
 
+-- | Any act of chief's, of every case.
+genAct :: Gen Chief.Act
+genAct =
+    Gen.enumBounded >>= \case
+        Chief.AnsweredCase -> pure Chief.Answered
+        Chief.MergedCase -> pure Chief.Merged
+        Chief.ArchivedCase -> pure Chief.Archived
+        Chief.SeenCase -> pure Chief.Seen
+        Chief.ToldCase -> pure Chief.Told
+        Chief.RevivedCase -> pure Chief.Revived
+        Chief.RoundStartedCase -> pure Chief.RoundStarted
+        Chief.TakenCase -> pure Chief.Taken
+
+genItemKeys :: Gen (NonEmpty Chief.ItemKey)
+genItemKeys = Gen.nonEmpty (Range.linear 1 3) genItemKey
+
+genShown :: Gen Chief.Shown
+genShown =
+    Chief.Shown
+        <$> genItemKey
+        <*> Gen.list (Range.linear 1 3) genText
+        <*> Gen.maybe genRunId
+        <*> Gen.maybe (Url <$> genText)
+
+genItemKey :: Gen Chief.ItemKey
+genItemKey = Chief.ItemKey <$> genDigest
+
 -- | Any self-resume step, of every case.
 genSelfResume :: Gen SelfResume
 genSelfResume =
@@ -580,9 +616,13 @@ ruleAbout qid reply said =
 
 -- | The question "Which?" of this kind, asked by this asker.
 asksWhich :: QId -> Kind -> Asker -> Event
-asksWhich qid kind from =
+asksWhich = asksText "Which?"
+
+-- | A question of this text, asked at @implement@.
+asksText :: Text -> QId -> Kind -> Asker -> Event
+asksText text qid kind from =
     Asked
-        (Asking (Question qid kind (oneLine "Which?")) (StateName "implement") from)
+        (Asking (Question qid kind (oneLine text)) (StateName "implement") from)
         mempty
 
 -- | A routine ruling "yes", resting on this basis.

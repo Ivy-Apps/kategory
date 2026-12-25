@@ -43,6 +43,8 @@ shellCheck.writeShellApplication {
       # How long a started session gets to show as running: 0.3 to 0.8 s
       # measured on an idle machine.
       confirm_seconds = 15;
+      # How long a watch waits for the older one it ended to exit.
+      watch_seconds = 15;
       # session.sh's, for ending a process. An archive may wait it twice, once
       # a signal, inside the 120 s an agent's Bash call gets by default.
       end_seconds = 25;

@@ -3,12 +3,13 @@ module State.Cli.Shell.OwnerAtWorkSpec (spec) where
 
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef, modifyIORef')
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effects.Sessions (SessionState (..))
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
+import State.Protocol.PullGen (approvedSha)
 import State.Run.Event (SessionId (..), runIdText)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -164,10 +165,20 @@ sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =
     modifyIORef' world $ \w -> w {sessions = [(SessionId session, is) | (session, is) <- states]}
 
--- | The state and the detail of the PR's row.
+{- | How the PR stands, and why, as a merge of its approved head reads it. In a
+copy of the world: the merge changes nothing here.
+-}
 standing :: IORef World -> IO (Text, Text)
 standing world = do
-    out <- succeeded =<< state world ["chief", "watch"]
-    case [Text.splitOn "\t" line | line <- out, prUrl `Text.isInfixOf` line] of
-        [row] -> pure (Text.concat (take 1 row), Text.concat (take 1 (reverse row)))
-        rows -> fail ("not one row of the PR: " <> show rows)
+    copy <- newIORef =<< readIORef world
+    change copy (onHead approvedSha)
+    ran <- state copy ["chief", "merge", prUrl]
+    case (ran.code, ran.out, Text.breakOn readsAs <$> ran.err) of
+        (0, merged : _, _) -> pure ("approved", Text.take 7 (Text.takeWhileEnd (/= ' ') merged))
+        (_, _, (_, found) : _)
+            | (state', why) <- Text.breakOn ": " (Text.drop (Text.length readsAs) found)
+            , not (Text.null found) ->
+                pure (state', fst (Text.breakOn ", not as approved" (Text.drop 2 why)))
+        _ -> fail ("neither merged nor held: " <> show (ran.out, ran.err))
+  where
+    readsAs = "it reads as "

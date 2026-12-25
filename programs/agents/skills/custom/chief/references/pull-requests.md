@@ -4,29 +4,29 @@ Contents: The rows, Merge, After a merge, Archive, Main is red.
 
 ## The rows
 
-"Owner" is the table in `SKILL.md`, Reaching an owner. Each row names its run
-and session.
+"Owner" is the table in `SKILL.md`, Reaching an owner. A PR's item names its
+state, its detail, its run and its session. The first column is that state, or
+what the item's first line says.
 
-| Row | Do |
+| Item | Do |
 |---|---|
-| `ready` | tell the user it waits for review, with the full link, once per head. Skip it only when the agent's last text, already at hand, shows it told them |
+| `ready` | tell the user it waits for review, with the full link, unless the agent's last text, already at hand, did. Then `chief seen <handle>` |
 | `approved` | Merge |
 | `changes_requested`, `commented` | owner: the user wrote on the PR, answer it there |
 | `red` | owner: the failed checks the detail names. Fix them |
 | `conflicting` | owner: the PR conflicts with main. Then the Both sides line |
-| `check_missing` | owner: the required check that never ran |
-| `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule of the repository: show the user once, with the link |
-| `main_red` | Main is red |
-| `held` | wait. The detail says who works on it or what cannot be read |
+| `checks_running`, `check_missing` | owner: the check with no result |
+| `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule: show the user the link, then `chief seen <handle>` |
+| the main branch is red | Main is red |
 | `merged` | After a merge |
-| `finished` | Archive |
-| `stopped` | show the user. `chief archive` refuses it, and only the user reopens it |
+| an agent is done | Archive |
+| an agent stopped before it was done | show the user. Only the user reopens it. `chief archive` takes only an architect's |
 
-- A PR that waits for its checks, a draft, a closed one and an epic's child PR
-  show no row. An epic's child PRs are its 10x lead's to merge.
+- A PR that waits for its checks, a draft, a closed or `held` one and an epic's
+  child PR give no item. A check with no result an hour after it started does. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
-  agent works on it. Send the news once per head and detail: new words or
-  another failed check on the same head are news.
+  agent works on it. `chief tell --item` hides one until the agent rests, for 6
+  hours at most. New words or a new head make a new item.
 - `red`, `conflicting`, `check_missing` or `blocked: behind main` on a PR the
   user approved: the brief or message says it is approved, and that chief merges
   a small fix with no new approval. Only `blocked` tells you it is approved. For
@@ -68,9 +68,9 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    After the user's yes, their GitHub approval still stands. Ask for no second
    one, unless GitHub does.
 
-   `--judged` takes the full sha, not the row's short one. A new push voids it:
-   read again.
-5. Any other exit 2 says why. Do what it says, never `gh pr merge`.
+   `--judged` takes the full sha. A new push voids it: read again.
+5. Any other exit 2: do what it says, never `gh pr merge`. At `fix: chief watch`
+   wait for the running one.
 
 ## After a merge
 
@@ -103,13 +103,14 @@ nothing, and the user can resume the session while Claude Code keeps it.
 | 10x-engineer | its run finished. Until then let it work |
 | architect | its last PR merged and it asks nothing. It never had a PR: ask the user |
 
-Archive by default, so no idle session is left hanging. Keep one only for a good
-reason, such as the user still writing in it. A refusal says what is open:
-settle that, or show the user. Never drop work for it.
+Archive by default. Keep one only for a good reason, such as the user still
+writing in it. A refusal says what is open: settle that, or show the user. Kept
+or shown: `chief seen <handle>`. Never drop work for it.
 
 ## Main is red
 
-A red main holds no merge. Get it fixed. The first that fits:
+A red main holds no merge. The first that fits, then `chief seen <handle>`, but
+not after a tell:
 
 - An approved PR fixes it: merge it, launch nobody.
 - A 10x already works in that repo: tell it. It has its own step for this.

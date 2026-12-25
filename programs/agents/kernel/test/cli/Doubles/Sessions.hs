@@ -2,21 +2,34 @@
 module Doubles.Sessions (runSessionsScripted) where
 
 import Data.Maybe (fromMaybe)
-import Data.Text (Text)
 import Effectful (Eff)
 import Effectful.Dispatch.Dynamic (interpret)
-import Effects.Sessions (SessionState (CannotTell), Sessions (..))
-import State.Protocol.LiveSessions (LiveSessions)
-import State.Run.Event (SessionId)
+import Effects.Sessions (
+    Address (..),
+    Reach (..),
+    SessionState (..),
+    Sessions (..),
+ )
+import State.Protocol.LiveSessions (Listing)
+import State.Run.Event (SessionId (..))
 
--- | Each session in its state, nobody can tell of one not listed; and all that run.
+{- | Each session in its state, nobody can tell of one not listed; and those that
+run. One that runs takes messages at @uds:/<its id>@.
+-}
 runSessionsScripted ::
     [(SessionId, SessionState)] ->
-    Either Text LiveSessions ->
+    Listing ->
     Eff (Sessions : es) a ->
     Eff es a
 runSessionsScripted states live = interpret $ \_ -> \case
-    StateOf session ->
-        pure
-            (fromMaybe (CannotTell "no such session is scripted") (lookup session states))
+    StateOf session -> pure (stateOf session)
+    ReachOf session -> pure $ case stateOf session of
+        Dead -> Gone
+        CannotTell why -> Unreached why
+        Idle -> reachedAt session
+        AtWork _ -> reachedAt session
     Live -> pure live
+  where
+    stateOf session =
+        fromMaybe (CannotTell "no such session is scripted") (lookup session states)
+    reachedAt (SessionId session) = ReachedAt (Address ("uds:/" <> session))

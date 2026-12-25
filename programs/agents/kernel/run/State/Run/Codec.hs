@@ -53,6 +53,7 @@ import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Category.Step (eventText)
 import State.Role (flowText)
+import State.Run.ChiefEvent (chiefEventType)
 import State.Run.Event (
     EpicMove (..),
     Event (..),
@@ -194,6 +195,7 @@ eventType = \case
     RequirementJudged {} -> "requirement_judged"
     Observed observation -> observationType observation
     SelfResumed step -> selfResumeType step
+    Chief event -> chiefEventType event
 
 {- | The event type of a gap's link to the gap it duplicates: the store reads
 every run holding one to resolve a link.

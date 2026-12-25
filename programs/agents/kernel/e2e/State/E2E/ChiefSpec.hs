@@ -4,6 +4,7 @@ module State.E2E.ChiefSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (object, (.=))
 import Data.Aeson qualified as Aeson
+import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -14,6 +15,7 @@ import Data.Text.IO qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Doubles.GitHubPulls (GitHub (..), answer, noPulls, openAnswer)
 import Effects.Gh (RateLimit (..))
+import State.Cli.Shell.ChiefWorld (headings)
 import State.E2E.Harness
 import State.Protocol.LineageGen (live, running)
 import State.Protocol.LiveSessions (Activity (Resting))
@@ -30,8 +32,10 @@ import State.Protocol.Pull.Query (PullsQuery (..), pullsQueries)
 import State.Protocol.PullGen qualified as PullGen
 import State.Step.Artifact (Sha (..))
 import State.Step.Artifact qualified as Artifact
+import System.Directory (findExecutable)
 import System.FilePath ((</>))
 import System.Posix.Files (fileMode, getFileStatus, intersectFileModes)
+import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -63,7 +67,7 @@ spec = stateSpec $ \bin hookBin ->
                 handedOverBy "s2" bin hookBin engineer
                 chief <- approvedOnGitHub repo approved head'
 
-                watchedKinds bin chief >>= (`shouldBe` ["approved"])
+                watched bin chief >>= (`shouldBe` ["a PR is approved"])
 
                 asked <- state bin chief ["chief", "merge", prUrlString]
                 asked.code `shouldBe` 2
@@ -73,7 +77,6 @@ spec = stateSpec $ \bin hookBin ->
                 Text.readFile patch >>= (`shouldSatisfy` Text.isInfixOf "\n+line\n")
                 mode <- fileMode <$> getFileStatus patch
                 intersectFileModes mode 0o777 `shouldBe` 0o600
-                watchedKinds bin chief >>= (`shouldBe` ["approved"])
 
                 let judged = ["--judged", Text.unpack head', "one more line"]
                 merged <-
@@ -84,7 +87,29 @@ spec = stateSpec $ \bin hookBin ->
                     (\note -> all (`Text.isInfixOf` note) [approved, head', "one more line"])
                     notes
                     `shouldBe` [True]
-                watchedKinds bin chief >>= (`shouldBe` ["merged"])
+                watched bin chief >>= (`shouldBe` ["an agent is done"])
+
+        it
+            "starts no child with a descriptor it was started with, as the watch lock is one"
+            $ \repo -> do
+                realGit <- maybe (fail "no git on PATH") pure =<< findExecutable "git"
+                let told = repo.root </> "told"
+                writeExecutable (repo.root </> "bin" </> "git") . unlines $
+                    [ "#!/bin/sh"
+                    , "if [ -e /dev/fd/9 ]; then echo held; else echo free; fi >> '" <> told <> "'"
+                    , "exec '" <> realGit <> "' \"$@\""
+                    ]
+
+                _ <-
+                    succeeded
+                        =<< shellLine
+                            bin
+                            repo
+                            ("exec 9> ../lock; git --version; state init --notes " <> Text.pack repo.notes)
+
+                -- The shell's own git holds it, so the look at it can tell.
+                (byShell, byState) <- splitAt 1 . Text.lines <$> Text.readFile told
+                (byShell, nub byState) `shouldBe` (["held"], ["free"])
 
 -- | On GitHub's @o/r@: chief's fleet run, led by session @s1@, and a worktree for an engineer.
 fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)
@@ -115,11 +140,14 @@ handedOverBy session bin hookBin repo = do
     _ <- succeeded =<< state bin repo ["record", "gaps.done"]
     pure ()
 
--- | What watch prints of PRs: each row's kind.
-watchedKinds :: FilePath -> Repo -> IO [Text]
-watchedKinds bin repo =
-    filter (`notElem` ["finished", "snapshot"]) . map (Text.takeWhile (/= '\t'))
-        <$> (succeeded =<< state bin repo ["chief", "watch"])
+{- | What each item is that a watch prints. One GitHub tells of takes a minute of
+real time: the watch prints it once a second read tells it too. A watch has no
+end of its own, so one that prints nothing in three minutes fails.
+-}
+watched :: FilePath -> Repo -> IO [Text]
+watched bin repo =
+    timeout (180 * 1000000) (state bin repo ["chief", "watch"])
+        >>= maybe (fail "chief watch printed no item in 180 s") (fmap headings . succeeded)
 
 {- | The repo as chief's session @s1@ sees it: every session is idle, only
 @s1@ and @s2@ run, and @gh@ shows no repository @o/gone@. It
