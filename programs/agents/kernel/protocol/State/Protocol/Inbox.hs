@@ -66,6 +66,7 @@ import State.Protocol.DeadRuns (
     deadRuns,
     graceText,
     leading,
+    leadsToTell,
  )
 import State.Protocol.Lineage (
     HeldPr (..),
@@ -379,7 +380,7 @@ itemsOf now facts = exact <> concatMap quiet leads
         silent =
             [ QuietItem
                 (rootOf root)
-                session.id
+                session
                 silence
                 progress
                 seen
@@ -390,7 +391,8 @@ itemsOf now facts = exact <> concatMap quiet leads
             , not (any isOpen (heldPrs root))
             , not (waitsForMerge root)
             , Just silence <- [silenceNow]
-            , session <- take 1 (leading root.logged sessions)
+            , session <-
+                take 1 (filter (`elem` map (.id) sessions) (leadsToTell root.logged))
             ]
         silenceNow
             -- One that came to rest just now is not hung, however old its last progress.
@@ -663,6 +665,7 @@ errored root = toList (fst (foldl' next (Nothing, False) since))
     -- The failure that counts so far, and whether a wake came after the last one.
     next (failure, woken) line = case line.event of
         Observed (WakeChecked (Woke _) _) -> (failure, True)
+        Observed (WakeChecked (Slept _) _) -> (failure, woken)
         Observed (AgentErrored Main kind detail) ->
             let new = Just (ErroredItem (rootOf root) line.seq kind detail)
              in (if woken then failure <|> new else new, False)

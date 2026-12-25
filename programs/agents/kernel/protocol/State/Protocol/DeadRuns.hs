@@ -7,7 +7,7 @@ module State.Protocol.DeadRuns (
     DeadRun (named, session),
     deadRuns,
     leading,
-    leadSessions,
+    leadsToTell,
     graceText,
 
     -- * Closing one
@@ -18,6 +18,7 @@ module State.Protocol.DeadRuns (
     outcomeLine,
 ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.List (isPrefixOf, partition)
 import Data.List.NonEmpty (NonEmpty)
@@ -125,6 +126,15 @@ leadSessions logged =
     SessionStarted _ <- [line.event]
     , Just session <- [line.session]
     ]
+
+{- | 'leadSessions' in the order a message tries them: the one that bound the run,
+and only once that is gone the newest started in it since, as a @/clear@ gives
+the lead a new one. Another the user opened beside the lead comes after it.
+-}
+leadsToTell :: NonEmpty Envelope -> [SessionId]
+leadsToTell logged = case nubOrd (leadSessions logged) of
+    [] -> []
+    bound : since -> bound : reverse since
 
 {- | By their names alone: a path that reaches the directory through a symlink
 is not below it here.

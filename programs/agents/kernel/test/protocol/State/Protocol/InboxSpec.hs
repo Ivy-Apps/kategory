@@ -603,6 +603,16 @@ spec = describe "State.Protocol.Inbox" $ do
               ]
                 `shouldBe` [[runId "r2"], [runId "r1"], [runId "r2"], [runId "r1"]]
 
+        it
+            "names for a quiet run the session a message to it reaches, whatever the listing's order"
+            $ [ [ session
+                | QuietItem _ (SessionId session) _ _ _ _ <-
+                    items (hours 1) (map restingLong listed) [clearedTwice] []
+                ]
+              | listed <- [["a", "b", "c"], ["c", "b", "a"], ["b", "c"], ["c", "b"]]
+              ]
+                `shouldBe` [["a"], ["a"], ["c"], ["c"]]
+
         it "never calls a working agent quiet for an older run it still leads" $
             quietRuns
                 [live "a" (Working "busy")]
@@ -1145,6 +1155,9 @@ spec = describe "State.Protocol.Inbox" $ do
     -- The lead's session after a /clear: it leads the run, and binds nothing.
     cleared' = (SessionId "b", sessionBy (ByHarness Clear))
     cleared name = led (runId name) start [cleared']
+    clearedTwice =
+        led (runId "r1") start [cleared', (SessionId "c", sessionBy (ByHarness Clear))]
+    restingLong name = (live name Resting) {since = Just (at 9)}
     childAwaits awaited =
         HandedBack
             (runId "c1")

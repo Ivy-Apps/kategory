@@ -5196,14 +5196,11 @@ reviveFixOf root item = do
   where
     command = reviveForm (runIdText root.state.run) item
 
-{- | Where the session that leads the run takes messages just now: the one that
-bound it, and only once that is gone the newest started in it since, as a @/clear@
-gives the lead a new one. Another the user opened beside the lead gets none.
--}
+-- | Where the session that leads the run takes messages just now: the first of 'leadsToTell' not gone.
 leadReach :: (Sessions :> es) => Lineage -> Eff es Reach.Reach
-leadReach root = case nubOrd (DeadRuns.leadSessions root.logged) of
-    [] -> pure (Reach.Unreached "no session took it over yet")
-    bound : since -> foldr1 orElse <$> traverse sessionReach (bound :| reverse since)
+leadReach root = case nonEmpty (DeadRuns.leadsToTell root.logged) of
+    Nothing -> pure (Reach.Unreached "no session took it over yet")
+    Just toTry -> foldr1 orElse <$> traverse sessionReach toTry
   where
     orElse first' next' = case first' of
         Reach.Gone -> next'

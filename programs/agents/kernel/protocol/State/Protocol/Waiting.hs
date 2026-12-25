@@ -488,6 +488,7 @@ lastTurnByWake time lineage = case break isWoke newestFirst of
         ]
     isWoke = \case
         WakeChecked (Woke _) _ -> True
+        WakeChecked (Slept _) _ -> False
         _ -> False
     isArmed = \case
         WakeArmed _ -> True
