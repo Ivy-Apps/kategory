@@ -368,6 +368,7 @@ import State.Run.Fold (
     Answer (about, given),
     Barred (..),
     Refusal (..),
+    Retierable (..),
     RunState (..),
  )
 import State.Run.Fold qualified as Fold
@@ -4651,11 +4652,28 @@ explain g strict fuel at = \case
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
-    UnknownItem run n ->
-        refused
-            ("item " <> tshow n)
-            "the run logged no live note or artifact at this seq: none, or one voided"
-            ( sqlLoad
+    UnknownItem run n takes -> case takes of
+        NotesAndArtifacts ->
+            refused
+                item
+                "the run logged no live note or artifact at this seq: none, or one voided"
+                items
+        GoalsToo goals
+            | n `elem` goals ->
+                refused
+                    item
+                    "it is a goal, and a fleet run's goal goes to archive first"
+                    (archive n)
+            | otherwise ->
+                choose
+                    item
+                    "the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
+                    (items :| [archive goal `commented` "a goal in force" | goal <- goals])
+      where
+        item = "item " <> tshow n
+        archive goal = "state retier " <> tshow goal <> " --tier archive"
+        items =
+            sqlLoad
                 ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
                     <> sqlText (runIdText run)
                     <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
@@ -4663,7 +4681,6 @@ explain g strict fuel at = \case
                     <> " order by id"
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
-            )
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput

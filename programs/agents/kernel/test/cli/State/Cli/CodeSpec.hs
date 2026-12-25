@@ -92,7 +92,13 @@ import State.Run.EventGen (
     titled,
     uri,
  )
-import State.Run.Fold (Barred (..), Break (..), Refusal (..), RunState (..))
+import State.Run.Fold (
+    Barred (..),
+    Break (..),
+    Refusal (..),
+    Retierable (..),
+    RunState (..),
+ )
 import State.Run.Fold qualified as Fold
 import State.Run.Gap qualified as Gap
 import State.Run.GapCluster qualified as GapCluster
@@ -813,7 +819,7 @@ constructorSamples given =
         , EpicRefused (Epic.EpicUnmerged epic)
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
-        , UnknownItem given.run 9
+        , UnknownItem given.run 9 NotesAndArtifacts
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of
