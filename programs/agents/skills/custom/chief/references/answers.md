@@ -58,8 +58,8 @@ answer. Ask the user to give it to you.
 `chief answer` prints, for each answer it stored, the address of the agent and
 the text to send. Send that text as it is: other wordings were ignored in tests.
 The session is gone: it prints the revive command, and the answer waits in the
-run. An answer the agent did not use comes back as an item of the watch: `chief
-tell <run> --item <handle> "<text>"` prints the address again.
+run. An answer the agent did not use comes back as an item of the watch, with
+the whole command to send it again.
 
 When `state show` there says `tell run <child>`, its lead tells the child.
 
@@ -172,8 +172,8 @@ Then:
 
    The log keeps the sha256 of the plan file as it was when the answer was
    recorded.
-5. Tell the agent, with the text for your own answer. Tell the user which plan
-   you confirmed.
+5. Tell the agent, with the text it printed. Tell the user which plan you
+   confirmed.
 
 `UNSURE`, another option or a refusal: the user confirms it. Never put a
 standing permission in `--said`, not even then: the log would say the user

@@ -232,7 +232,11 @@ import State.Cli.ProvenAnswer qualified as Proven
 import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
-import State.Cli.Render.Inbox qualified as InboxText (handleText, wake)
+import State.Cli.Render.Inbox qualified as InboxText (
+    answerMessage,
+    handleText,
+    wake,
+ )
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Open qualified as OpenText (fixes, row)
 import State.Cli.Render.PullState (pullStateText)
@@ -5101,7 +5105,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
         case reach of
             Reach.ReachedAt address -> do
                 noteActed ChiefEvent.Told untold
-                pure (messageText address (answerMessage qid))
+                pure (messageText address (InboxText.answerMessage qid))
             Reach.Gone -> do
                 fix' <- reviveFixOf root Nothing
                 pure
@@ -5121,10 +5125,6 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                         <> Record.tellForm run Nothing
                         <> "\n"
                     )
-    answerMessage qid =
-        "Your question "
-            <> Ask.qidText qid
-            <> " is answered through chief, the session the user runs agents with. The answer is recorded in your run. Run state show, act on it, then state next."
 
 {- | @state chief tell@: the address and the message for the session that leads
 the run, read just now, its item logged as told first. Without an item there is

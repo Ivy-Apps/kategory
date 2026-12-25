@@ -21,6 +21,7 @@ module State.Protocol.Record (
     itemFlag,
     reviveForm,
     tellForm,
+    tellLine,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -555,8 +556,14 @@ reviveForm run item = "chief start revive " <> run <> foldMap itemFlag item
 handle if there is one. In double quotes the shell would run a backtick of the text.
 -}
 tellForm :: Text -> Maybe Text -> Text
-tellForm run item =
-    "chief tell " <> run <> foldMap itemFlag item <> " '<text>'"
+tellForm run item = tellStart run item <> "'<text>'"
+
+-- | 'tellForm' with its text filled in, one shell word.
+tellLine :: Text -> Maybe Text -> Text -> Text
+tellLine run item text = tellStart run item <> shellWord text
+
+tellStart :: Text -> Maybe Text -> Text
+tellStart run item = "chief tell " <> run <> foldMap itemFlag item <> " "
 
 -- | What names the item of the watch a command of chief's is about.
 itemFlag :: Text -> Text

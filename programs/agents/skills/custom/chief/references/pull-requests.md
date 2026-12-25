@@ -10,13 +10,13 @@ what the item's first line says.
 
 | Item | Do |
 |---|---|
-| `ready` | tell the user it waits for review, with the full link, once per head. Skip it only when the agent's last text, already at hand, shows it told them |
+| `ready` | tell the user it waits for review, with the full link, unless the agent's last text, already at hand, did. Then `chief seen <handle>` |
 | `approved` | Merge |
 | `changes_requested`, `commented` | owner: the user wrote on the PR, answer it there |
 | `red` | owner: the failed checks the detail names. Fix them |
 | `conflicting` | owner: the PR conflicts with main. Then the Both sides line |
-| `check_missing` | owner: the required check that never ran |
-| `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule of the repository: show the user once, with the link |
+| `checks_running`, `check_missing` | owner: the check with no result |
+| `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule: show the user the link, then `chief seen <handle>` |
 | the main branch is red | Main is red |
 | `merged` | After a merge |
 | an agent is done | Archive |
@@ -69,7 +69,8 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
    one, unless GitHub does.
 
    `--judged` takes the full sha. A new push voids it: read again.
-5. Any other exit 2 says why. Do what it says, never `gh pr merge`.
+5. Any other exit 2: do what it says, never `gh pr merge`. At `fix: chief watch`
+   wait for the running one.
 
 ## After a merge
 
@@ -102,13 +103,14 @@ nothing, and the user can resume the session while Claude Code keeps it.
 | 10x-engineer | its run finished. Until then let it work |
 | architect | its last PR merged and it asks nothing. It never had a PR: ask the user |
 
-Archive by default, so no idle session is left hanging. Keep one only for a good
-reason, such as the user still writing in it. A refusal says what is open:
-settle that, or show the user. Never drop work for it.
+Archive by default. Keep one only for a good reason, such as the user still
+writing in it. A refusal says what is open: settle that, or show the user. Kept
+or shown: `chief seen <handle>`. Never drop work for it.
 
 ## Main is red
 
-A red main holds no merge. Get it fixed. The first that fits:
+A red main holds no merge. The first that fits, then `chief seen <handle>`, but
+not after a tell:
 
 - An approved PR fixes it: merge it, launch nobody.
 - A 10x already works in that repo: tell it. It has its own step for this.
