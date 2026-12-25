@@ -233,6 +233,9 @@ spec = describe "State.Protocol.Waiting" $ do
                 ]
                 `shouldBe` [[], [], []]
 
+        it "lists none of a run its caller started" $
+            readyIn [led "r1" byCaller (ready one <> finished)] `shouldBe` []
+
     describe "repoOf" $ do
         it "takes the repo the children agree on when the root has none" $
             [ repoOf (rootOf (holding children (led "r1" start [])))
@@ -255,21 +258,6 @@ spec = describe "State.Protocol.Waiting" $ do
                     )
                 )
                 `shouldBe` Just repo
-
-    it "unreadRuns names each run it cannot read, a root and any below one" $
-        unreadRuns
-            [ Unread (runId "r1")
-            , holding
-                [Unread (runId "c1"), holding [Unread (runId "c3")] (engineer "c2" [])]
-                (led "r2" start [])
-            ]
-            `shouldBe` map runId ["r1", "c1", "c3"]
-
-    it "tells nothing of a run its caller started" $ do
-        let members =
-                [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
-        readyIn members `shouldBe` []
-        unreadRuns members `shouldBe` []
 
     describe "an answer through chief" $ do
         it

@@ -37,17 +37,16 @@ TheUser Alive Finished AtADialog:
   an agent waits at a dialog: seen
 TheUser Alive StoppedShort AtADialog:
   an agent waits at a dialog: seen
-  an agent stopped before it was done: seen
 TheUser Alive GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 TheUser Alive Finished TurnedQuiet:
   an agent is done: archive
 TheUser Alive StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 TheUser Alive GoesOn ArchitectQuiet:
   an agent is quiet for 6 h: tell, archive, sessions last-text
 TheUser Alive StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 TheUser Alive GoesOn MainIsRed:
   the main branch is red: tell, seen
 TheUser Alive Finished MainIsRed:
@@ -123,11 +122,11 @@ TheUser Gone GoesOn TurnedQuiet:
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone Finished TurnedQuiet:
 TheUser Gone StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 TheUser Gone GoesOn ArchitectQuiet:
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 TheUser Gone GoesOn HoldsPr IsApproved:
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone Finished HoldsPr IsApproved:
@@ -166,81 +165,72 @@ TheUser Gone StoppedShort HoldsPr IsMerged:
 TheUser Unlisted GoesOn AsksPick:
   an agent asks a question: seen
 TheUser Unlisted StoppedShort AsksPick:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn SharesCode:
   an agent asks a question: seen
   an agent asks a question: seen
 TheUser Unlisted StoppedShort SharesCode:
   an agent asks a question: seen
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn Parks:
   an agent asks a question: seen
 TheUser Unlisted Finished Parks:
 TheUser Unlisted StoppedShort Parks:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn AsksConfirm:
   an agent asks a question: seen
 TheUser Unlisted StoppedShort AsksConfirm:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn ConfirmsPlan:
   an agent asks a question: seen
 TheUser Unlisted StoppedShort ConfirmsPlan:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn AsksInText:
 TheUser Unlisted Finished AsksInText:
 TheUser Unlisted StoppedShort AsksInText:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn AtADialog:
 TheUser Unlisted Finished AtADialog:
 TheUser Unlisted StoppedShort AtADialog:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn TurnedQuiet:
 TheUser Unlisted Finished TurnedQuiet:
 TheUser Unlisted StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn ArchitectQuiet:
 TheUser Unlisted StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen
 TheUser Unlisted GoesOn MainIsRed:
   the main branch is red: tell, seen
 TheUser Unlisted Finished MainIsRed:
   a PR is approved: merge
   the main branch is red: tell, seen
 TheUser Unlisted StoppedShort MainIsRed:
-  an agent stopped before it was done: seen
+  a PR is approved: merge
+  the main branch is red: tell, seen
 TheUser Unlisted GoesOn HoldsPr IsApproved:
 TheUser Unlisted Finished HoldsPr IsApproved:
   a PR is approved: merge
 TheUser Unlisted StoppedShort HoldsPr IsApproved:
-  an agent stopped before it was done: seen
+  a PR is approved: merge
 TheUser Unlisted GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 TheUser Unlisted Finished HoldsPr HasConflict:
   a PR has a conflict: start round
 TheUser Unlisted StoppedShort HoldsPr HasConflict:
-  an agent stopped before it was done: seen
+  a PR has a conflict: seen
 TheUser Unlisted GoesOn HoldsPr IsBehind:
   an approved PR is behind main: tell
 TheUser Unlisted Finished HoldsPr IsBehind:
   an approved PR is behind main: start round
 TheUser Unlisted StoppedShort HoldsPr IsBehind:
-  an agent stopped before it was done: seen
+  an approved PR is behind main: seen
 TheUser Unlisted GoesOn HoldsPr HasWords:
   the user wrote on a PR: tell
 TheUser Unlisted Finished HoldsPr HasWords:
   the user wrote on a PR: start round
 TheUser Unlisted StoppedShort HoldsPr HasWords:
-  an agent stopped before it was done: seen
+  the user wrote on a PR: seen
 TheUser Unlisted GoesOn HoldsPr ChecksHang:
   a check of a PR has no result after 1 h: tell
 TheUser Unlisted Finished HoldsPr ChecksHang:
   a check of a PR has no result after 1 h: start round
 TheUser Unlisted StoppedShort HoldsPr ChecksHang:
-  an agent stopped before it was done: seen
+  a check of a PR has no result after 1 h: seen
 TheUser Unlisted GoesOn HoldsPr IsMerged:
 TheUser Unlisted Finished HoldsPr IsMerged:
 TheUser Unlisted StoppedShort HoldsPr IsMerged:
-  an agent stopped before it was done: seen
 ThisChief Alive GoesOn AsksPick:
   an agent asks a question: answer, seen
 ThisChief Alive StoppedShort AsksPick:
@@ -280,17 +270,16 @@ ThisChief Alive Finished AtADialog:
   an agent waits at a dialog: seen
 ThisChief Alive StoppedShort AtADialog:
   an agent waits at a dialog: seen
-  an agent stopped before it was done: seen
 ThisChief Alive GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Alive Finished TurnedQuiet:
   an agent is done: archive
 ThisChief Alive StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Alive GoesOn ArchitectQuiet:
   an agent is quiet for 6 h: tell, archive, sessions last-text
 ThisChief Alive StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 ThisChief Alive GoesOn MainIsRed:
   the main branch is red: tell, seen
 ThisChief Alive Finished MainIsRed:
@@ -366,11 +355,11 @@ ThisChief Gone GoesOn TurnedQuiet:
   the session of an agent you started is gone: start revive
 ThisChief Gone Finished TurnedQuiet:
 ThisChief Gone StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Gone GoesOn ArchitectQuiet:
   the session of an agent you started is gone: start revive
 ThisChief Gone StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 ThisChief Gone GoesOn HoldsPr IsApproved:
   the session of an agent you started is gone: start revive
 ThisChief Gone Finished HoldsPr IsApproved:
@@ -409,105 +398,92 @@ ThisChief Gone StoppedShort HoldsPr IsMerged:
 ThisChief Unlisted GoesOn AsksPick:
   an agent asks a question: answer, seen
 ThisChief Unlisted StoppedShort AsksPick:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn SharesCode:
   an agent asks a question: answer, seen
   an agent asks a question: answer, seen
 ThisChief Unlisted StoppedShort SharesCode:
   an agent asks a question: answer, seen
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn Parks:
   an agent asks a question: seen
 ThisChief Unlisted Finished Parks:
 ThisChief Unlisted StoppedShort Parks:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn AsksConfirm:
   an agent asks a question: seen
 ThisChief Unlisted StoppedShort AsksConfirm:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn ConfirmsPlan:
   an agent asks a question: answer, seen
 ThisChief Unlisted StoppedShort ConfirmsPlan:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn AsksInText:
 ThisChief Unlisted Finished AsksInText:
 ThisChief Unlisted StoppedShort AsksInText:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn AtADialog:
 ThisChief Unlisted Finished AtADialog:
 ThisChief Unlisted StoppedShort AtADialog:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn TurnedQuiet:
 ThisChief Unlisted Finished TurnedQuiet:
 ThisChief Unlisted StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn ArchitectQuiet:
 ThisChief Unlisted StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen
 ThisChief Unlisted GoesOn MainIsRed:
   the main branch is red: tell, seen
 ThisChief Unlisted Finished MainIsRed:
   a PR is approved: merge
   the main branch is red: tell, seen
 ThisChief Unlisted StoppedShort MainIsRed:
-  an agent stopped before it was done: seen
+  a PR is approved: merge
+  the main branch is red: tell, seen
 ThisChief Unlisted GoesOn HoldsPr IsApproved:
 ThisChief Unlisted Finished HoldsPr IsApproved:
   a PR is approved: merge
 ThisChief Unlisted StoppedShort HoldsPr IsApproved:
-  an agent stopped before it was done: seen
+  a PR is approved: merge
 ThisChief Unlisted GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 ThisChief Unlisted Finished HoldsPr HasConflict:
   a PR has a conflict: start round
 ThisChief Unlisted StoppedShort HoldsPr HasConflict:
-  an agent stopped before it was done: seen
+  a PR has a conflict: seen
 ThisChief Unlisted GoesOn HoldsPr IsBehind:
   an approved PR is behind main: tell
 ThisChief Unlisted Finished HoldsPr IsBehind:
   an approved PR is behind main: start round
 ThisChief Unlisted StoppedShort HoldsPr IsBehind:
-  an agent stopped before it was done: seen
+  an approved PR is behind main: seen
 ThisChief Unlisted GoesOn HoldsPr HasWords:
   the user wrote on a PR: tell
 ThisChief Unlisted Finished HoldsPr HasWords:
   the user wrote on a PR: start round
 ThisChief Unlisted StoppedShort HoldsPr HasWords:
-  an agent stopped before it was done: seen
+  the user wrote on a PR: seen
 ThisChief Unlisted GoesOn HoldsPr ChecksHang:
   a check of a PR has no result after 1 h: tell
 ThisChief Unlisted Finished HoldsPr ChecksHang:
   a check of a PR has no result after 1 h: start round
 ThisChief Unlisted StoppedShort HoldsPr ChecksHang:
-  an agent stopped before it was done: seen
+  a check of a PR has no result after 1 h: seen
 ThisChief Unlisted GoesOn HoldsPr IsMerged:
 ThisChief Unlisted Finished HoldsPr IsMerged:
 ThisChief Unlisted StoppedShort HoldsPr IsMerged:
-  an agent stopped before it was done: seen
 ThisChief Busy GoesOn AsksPick:
   an agent asks a question: answer, seen
 ThisChief Busy StoppedShort AsksPick:
-  an agent stopped before it was done: seen
 ThisChief Busy GoesOn Parks:
   an agent asks a question: seen
 ThisChief Busy Finished Parks:
 ThisChief Busy StoppedShort Parks:
-  an agent stopped before it was done: seen
 ThisChief Busy GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Busy Finished TurnedQuiet:
 ThisChief Busy StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
 ThisChief Busy GoesOn ArchitectQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Busy StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen
 ThisChief Busy GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 ThisChief Busy Finished HoldsPr HasConflict:
   a PR has a conflict: start round
 ThisChief Busy StoppedShort HoldsPr HasConflict:
-  an agent stopped before it was done: seen
+  a PR has a conflict: seen
 ThisChief Cleared GoesOn AsksPick:
   an agent asks a question: answer, seen
 ThisChief Cleared StoppedShort AsksPick:
@@ -523,16 +499,16 @@ ThisChief Cleared GoesOn AsksInText:
   an agent went quiet: tell, sessions last-text
 ThisChief Cleared Finished AsksInText:
 ThisChief Cleared StoppedShort AsksInText:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Cleared GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Cleared Finished TurnedQuiet:
 ThisChief Cleared StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Cleared GoesOn ArchitectQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Cleared StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 ThisChief Cleared GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 ThisChief Cleared Finished HoldsPr HasConflict:
@@ -559,15 +535,15 @@ OtherChief Alive StoppedShort AsksInText:
   an agent asks in its last text: seen
   an agent stopped before it was done: seen
 OtherChief Alive GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 OtherChief Alive Finished TurnedQuiet:
   an agent is done: archive
 OtherChief Alive StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 OtherChief Alive GoesOn ArchitectQuiet:
   an agent is quiet for 6 h: tell, archive, sessions last-text
 OtherChief Alive StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 OtherChief Alive GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 OtherChief Alive Finished HoldsPr HasConflict:
@@ -590,11 +566,11 @@ OtherChief Gone GoesOn TurnedQuiet:
   the session of an agent you started is gone: start revive
 OtherChief Gone Finished TurnedQuiet:
 OtherChief Gone StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 OtherChief Gone GoesOn ArchitectQuiet:
   the session of an agent you started is gone: start revive
 OtherChief Gone StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 OtherChief Gone GoesOn HoldsPr HasConflict:
   the session of an agent you started is gone: start revive
 OtherChief Gone Finished HoldsPr HasConflict:
@@ -606,4 +582,4 @@ ThisChief LongUnlisted GoesOn HoldsPr HasConflict:
 ThisChief LongUnlisted Finished HoldsPr HasConflict:
   a PR has a conflict: start round
 ThisChief LongUnlisted StoppedShort HoldsPr HasConflict:
-  the sessions cannot all be read: seen
+  a PR has a conflict: seen

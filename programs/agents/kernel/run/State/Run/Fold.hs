@@ -49,6 +49,7 @@ module State.Run.Fold (
     forwardRefused,
     retagged,
     Refusal (..),
+    Retierable (..),
     Break (..),
     Barred (..),
     RequirementsAt (..),
@@ -76,6 +77,7 @@ module State.Run.Fold (
     fuelOf,
     verifiedOf,
     goalOf,
+    unarchived,
     shape,
     onRound,
     planSettled,
@@ -313,7 +315,7 @@ import State.Run.Lifecycle (
     transition,
  )
 import State.Run.Stopgap (Stopgap (..), StopgapAt)
-import State.Run.Tier (Tier)
+import State.Run.Tier (Tier (Archive))
 import State.Run.Work (Breakdown (..), Stamp (..), Work (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
@@ -477,6 +479,7 @@ data RunState = RunState
     , tiers :: Map Natural Tier
     {- ^ Each live note's and artifact's tier, by its line's seq: the latest
     @retiered@ naming it, else the one it was logged at. A voided one is absent.
+    A fleet run's goal has one from its first @retiered@, to 'Archive', on.
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
@@ -707,9 +710,19 @@ data Refusal
       -}
       NoOpenNeed Natural [EventRef]
     | {- | A @retiered@ naming a seq of this run that logged no live note or
-      artifact: none, or one voided.
+      artifact: none, or one voided. Nor is it a goal a fleet run archives.
+      What the run's retier takes says what to name instead.
       -}
-      UnknownItem RunId Natural
+      UnknownItem RunId Natural Retierable
+    deriving stock (Eq, Show)
+
+-- | What a run's @retiered@ takes.
+data Retierable
+    = NotesAndArtifacts
+    | {- | A fleet run's goals too, only to archive first: the seqs of those
+      not archived, newest first.
+      -}
+      GoalsToo [Natural]
     deriving stock (Eq, Show)
 
 -- | Why a log less a voided line does not replay.
@@ -1403,6 +1416,7 @@ applyArm g state n = \case
                 Right
                     state
                         { instructions = Map.insert n instruction (Map.delete old state.instructions)
+                        , tiers = Map.delete old state.tiers
                         }
             Nothing ->
                 Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
@@ -1412,9 +1426,16 @@ applyArm g state n = \case
         Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
         Nothing -> Left (NoOpenNeed target (openNeeds state))
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
-    Retiered target tier -> case Map.lookup target state.tiers of
-        Just _ -> Right state {tiers = Map.insert target tier state.tiers, refused = Nothing}
-        Nothing -> Left (UnknownItem state.run target)
+    Retiered target tier
+        | Map.member target state.tiers || archivesGoal ->
+            Right state {tiers = Map.insert target tier state.tiers, refused = Nothing}
+        | otherwise -> Left (UnknownItem state.run target (retierable state))
+      where
+        -- The goal stays in 'instructions', which proves what the user said.
+        archivesGoal =
+            tier == Archive && case retierable state of
+                GoalsToo goals -> target `elem` goals
+                NotesAndArtifacts -> False
     {- No refusal is cleared and nothing joins: what the run decides never
     reads a stopgap, so @state next@ is the same with or without one. -}
     StopgapSet at value reason ->
@@ -3915,11 +3936,31 @@ verifiedOf state = Map.keysSet state.review.verifications
 its seq, if any.
 -}
 goalOf :: RunState -> Maybe (Natural, Verbatim)
-goalOf state =
-    listToMaybe
-        [ (n, text)
-        | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
-        ]
+goalOf = listToMaybe . goalsOf
+
+-- | The instructed goals in force, each word for word by its seq, newest first.
+goalsOf :: RunState -> [(Natural, Verbatim)]
+goalsOf state =
+    [ (n, text)
+    | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
+    ]
+
+-- | What this run's @retiered@ takes: only a fleet run outlives its goals.
+retierable :: RunState -> Retierable
+retierable state
+    | state.start.flow == Leads Fleet =
+        GoalsToo (map fst (goalsOf (unarchived state)))
+    | otherwise = NotesAndArtifacts
+
+-- | The run without the instructions it archived: only a fleet run's goal can be.
+unarchived :: RunState -> RunState
+unarchived state =
+    state
+        { instructions =
+            Map.withoutKeys
+                state.instructions
+                (Map.keysSet (Map.filter (== Archive) state.tiers))
+        }
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}

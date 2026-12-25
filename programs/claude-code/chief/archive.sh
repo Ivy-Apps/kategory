@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
-# chief archive <run>: ends the session that leads a finished run, or an
-# architect's, and unlocks the worktree chief locked for it. It removes no
-# worktree, branch or run.
+# chief archive <run>: ends the session that leads a finished or stopped run, or
+# an architect's, and unlocks the worktree chief locked for it. It removes no
+# worktree, branch or run, and prints how to open the session again.
 #
 #   lock     the one `chief start` holds: a session still booting reads as gone
 #   decide   `state chief archive`: the kernel checks the caller and all that is
@@ -70,7 +70,8 @@ archive() {
   if [ "$how" = terminated ]; then
     told+="; the phone may still list it"
   fi
-  printf '%s\n' "$told"
+  # Claude Code finds a session only from its own folder.
+  printf '%s\n' "$told; to open the session again, in its folder: claude --resume $session"
 }
 
 # archive_dead: its output and exit codes are the kernel's. Not in_kernel, whose

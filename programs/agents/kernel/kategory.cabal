@@ -794,6 +794,7 @@ library cli-testlib
     State.Cli.Poster.ShellSpec
     State.Cli.Poster.StepSpec
     State.Cli.Poster.WaitSpec
+    State.Cli.RelayedAnswerSpec
     State.Cli.RelayedAnswerViewSpec
     State.Cli.Render.ActsSpec
     State.Cli.Render.HelpColumns

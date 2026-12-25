@@ -73,6 +73,7 @@ import State.Cli.Command (briefCommand, noteLines, pathWord, resumeInit)
 import State.Cli.Render qualified as Render
 import State.FlowName (
     FlowName (..),
+    LedFlow (Fleet),
     ReviewedFlow (..),
     fixedFuel,
     namedFlowText,
@@ -206,7 +207,7 @@ import State.Run.Gap qualified as Gap
 import State.Run.Id (SliceId, SpanId, eventRefText, numberedText)
 import State.Run.Job (BriefPart (..), Found (..), Job (..))
 import State.Run.Job qualified as Job
-import State.Run.Observation (observationLine)
+import State.Run.Observation (Observation (WakeArmed), observationLine)
 import State.Run.SelfResume (selfResumeLine)
 import State.Run.Stall (Stall (..), Subject (..))
 import State.Run.Strictness (Strictness, strictness)
@@ -248,7 +249,8 @@ import State.Table (
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
 the tasks of each breakdown a later one replaced, questions, rulings, the
-lines each label is on, gaps, what the harness was observed doing, the steps
+lines each label is on, gaps, what the harness was observed doing (of a fleet
+run's wakes armed, as it arms one per turn, only the newest), the steps
 of its self-resumes with their times; and which hook records which of the
 flow's events. The lines are the run's whole log: only a voided one tells
 what an answer replaced.
@@ -294,9 +296,9 @@ showRun steps g state logged =
             <> section "gaps:" [gapShown n tracked | (n, tracked) <- state.gaps]
             <> section
                 "observed:"
-                [ tshow e.seq <> " " <> observationLine seen
-                | e <- kept
-                , Observed seen <- [e.event]
+                [ tshow n <> " " <> observationLine seen
+                | (n, seen) <- observed
+                , n `notElem` staleArmings
                 ]
             <> section
                 "self-resume:"
@@ -307,6 +309,11 @@ showRun steps g state logged =
             <> section "hooks:" (hookLines steps g (strictness state.start))
   where
     (kept, _) = Fold.unvoided (toList logged)
+    observed = [(e.seq, seen) | e <- kept, Observed seen <- [e.event]]
+    staleArmings
+        | state.start.flow == Leads Fleet =
+            drop 1 (reverse [n | (n, WakeArmed _) <- observed])
+        | otherwise = []
     later = laterWords state logged
     ruled ruling = rulingLine ruling : later.under ruling.qid
     answered answer =

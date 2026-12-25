@@ -377,8 +377,8 @@ data Event
       fresh agent reads.
       -}
       Noted Text Text (Set RunLabel) Tier
-    | {- | The note or artifact logged at this seq of the run has this tier
-      from here on. Taken whatever state the run is in, a finished one too.
+    | {- | The note, artifact or fleet run's goal logged at this seq of the run
+      has this tier from here on. Taken whatever state the run is in, a finished one too.
       -}
       Retiered Natural Tier
     | -- | The agent hands the run over to a fresh one, and why.

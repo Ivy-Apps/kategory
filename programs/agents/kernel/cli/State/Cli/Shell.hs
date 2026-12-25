@@ -5572,7 +5572,10 @@ chiefArchive run ended = runErrorNoCallStack $ do
         Just gone -> do
             kept <- unlockedOf scope work
             endObserved scope
-            noteActed (ChiefEvent.Archived run gone.session) (Inbox.runKeys root)
+            for_ (ChiefArchive.closedRoots scope) $ \closed ->
+                noteActed
+                    (ChiefEvent.Archived closed.state.run gone.session)
+                    (Inbox.runKeys closed)
             pure (ChiefArchive.outputLine scope gone.how kept <> "\n")
   where
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
@@ -5861,7 +5864,7 @@ archiveRefused refusals =
         , why = first'.why
         , shown =
             foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
-        , fixes = NonEmpty.nub (sconcat ((.fixes) <$> said))
+        , fixes = ChiefArchive.fixLines (sconcat ((.fixes) <$> said))
         }
   where
     said@(first' :| others) = ChiefArchive.worded <$> refusals

@@ -11,6 +11,7 @@ import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
@@ -20,6 +21,7 @@ import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.ChiefWorld (
+    allAfter,
     approverSet,
     consumed,
     deeds,
@@ -32,8 +34,9 @@ import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
 import State.Run.ChiefEvent (ActCase (ArchivedCase), Deed (Archived))
 import State.Run.Event (
+    AgentRole (..),
     Envelope (..),
-    Event (Observed, SelfResumed, SessionStarted, Stopped),
+    Event (Observed, SelfResumed, SessionStarted, Spawned, Stopped),
     SessionId (..),
     Sha (..),
     Stop (..),
@@ -46,7 +49,7 @@ import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )
-import State.Run.RunGen (breakdownArgs, plainTask)
+import State.Run.RunGen (breakdownArgs, leadSpawn, plainTask)
 import State.Run.SelfResume (
     Launch (..),
     SelfResume (SuccessorLaunched),
@@ -77,8 +80,8 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             refused <- refusal world "" (archive chief)
 
             refused
-                `shouldBe` ( "state chief: run " <> chief <> " - this fleet run goes on"
-                           , ["wait until it finishes, then archive again", byHand]
+                `shouldBe` ( "state chief: run " <> chief <> " - chief's own session leads it"
+                           , ["name a run of an agent chief launched"]
                            )
 
         it "refuses another run chief's own session leads" $ \world -> do
@@ -93,31 +96,28 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            )
 
     describe "what keeps the session" $ do
-        it "a run that goes on, and one that stopped" $ \world -> do
+        it "a run that goes on, also once it is reopened after a stop" $ \world -> do
             agent <- agentOf world []
             goesOn <- refusal world "" (archive agent)
+            stoppedIn world
             _ <-
-                asAgent world (succeeded =<< state world ["stop", "failed", "no", "access"])
+                asAgent
+                    world
+                    (succeeded =<< state world ["init", "--resume", agent, "--reopen", "go on"])
 
-            stopped <- refusal world "" (archive agent)
+            again <- refusal world "" (archive agent)
 
-            (goesOn, stopped)
-                `shouldBe` (
-                               ( "state chief: run " <> agent <> " - this engineer run goes on"
-                               , ["wait until it finishes, then archive again", byHand]
-                               )
-                           ,
-                               ( "state chief: run "
-                                    <> agent
-                                    <> " - it stopped before its end: failed no access"
-                               ,
-                                   [ "state init --resume "
-                                        <> agent
-                                        <> " --reopen \"<why>\"  # in its session, then let it finish and archive again"
-                                   , byHand
-                                   ]
-                               )
-                           )
+            [goesOn, again]
+                `shouldBe` replicate
+                    2
+                    ( "state chief: run " <> agent <> " - this engineer run goes on"
+                    ,
+                        [ "wait until it finishes, then archive again"
+                        , "only when the user's words cancel or move the work, or another agent has it: chief tell "
+                            <> agent
+                            <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                        ]
+                    )
 
         it "a handover in flight, after the end too" $ \world -> do
             agent <- finishedAgent world
@@ -152,8 +152,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                            , ["state dump " <> other <> "  # to see what it holds"]
                            )
 
-        it "another run its session started and never bound" $ \world -> do
-            agent <- finishedAgent world
+        it "another run its session started after a stop and never bound" $ \world -> do
+            agent <- agentOf world []
+            stoppedIn world
             addWorktree world "/more"
             other <- asAgent world $ do
                 atWorktree world "/more"
@@ -258,15 +259,36 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
         it "is settled in a stopped architect's run as the refusal says" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]
-            _ <- asAgent world $ do
-                _ <- askedQId world picking
-                succeeded =<< state world ["stop", "failed", "no", "access"]
+            _ <- asAgent world (askedQId world picking)
+            stoppedIn world
             fixes <- fixesOf world (archive agent)
 
             asAgent world (traverse_ (ranAsWritten world) fixes)
 
             ran <- state world (archive agent)
-            (length fixes, ran.code) `shouldBe` (3, 0)
+            (length fixes, ran.code) `shouldBe` (4, 0)
+
+        it "is settled with a second one between one reopen and one stop" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            for_ [picking, ["--kind", "Pick", "which", "store?"]] $
+                asAgent world . askedQId world
+            stoppedIn world
+            fixes <- fixesOf world (archive agent)
+
+            asAgent world (traverse_ (ranAsWritten world) fixes)
+
+            ran <- state world (archive agent)
+            (map (Text.unwords . take 2 . Text.words) fixes, ran.code)
+                `shouldBe` (
+                               [ "state init"
+                               , "state forward"
+                               , "state answer"
+                               , "state forward"
+                               , "state answer"
+                               , "state stop"
+                               ]
+                           , 0
+                           )
 
         it "leaves only the user's hand once its run finished with it in triage" $ \world -> do
             agent <- agentOf world []
@@ -294,6 +316,14 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             after' <- loggedEventsIn world agentNotes
             (passed, after') `shouldBe` (passJson Null False, before')
+
+        it "names the session of a stopped run, which fell short of its end" $ \world -> do
+            agent <- agentOf world []
+            stoppedIn world
+
+            passed <- passOf world agent
+
+            passed `shouldBe` passJson Null True
 
         it "takes a merged PR whose branch is gone from origin" $ \world -> do
             agent <- agentWithPr world
@@ -358,13 +388,136 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             Text.concat ran
                 `shouldSatisfy` Text.isInfixOf
-                    ( "or if its agent is gone, in run "
+                    ( "for each child whose agent is gone, in run "
                         <> tenX
                         <> ": state record gone "
                         <> child
                     )
 
+        it "refuses no more once a stopped run's child is recorded as gone, as it says" $ \world -> do
+            agent <- agentOf world ["--flow", "10x"]
+            asAgent world $ do
+                traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+                addWorktree world childWorktree
+                void (childRun world agent "/child" "t1")
+            stoppedIn world
+            repairs <- repairsOf world agent
+
+            asAgent world (traverse_ (ranAsWritten world) repairs)
+
+            passed <- passOf world agent
+            (length repairs, last repairs, passed)
+                `shouldBe` (3, "state stop failed \"<why>\"", passJson Null True)
+
+        it "gives the children of a stopped run one reopen first and one stop last" $ \world -> do
+            agent <- agentOf world ["--flow", "10x"]
+            asAgent world $ do
+                traverse_
+                    (succeeded <=< state world)
+                    (breakdownArgs [plainTask "t1" [], plainTask "t2" []])
+                for_ [("/child", "t1"), ("/child2", "t2")] $ \(name, task) -> do
+                    addWorktree world (name <> "-work")
+                    atWorktree world (name <> "-work")
+                    startedIn
+                        world
+                        ["--notes", Text.pack name, "--parent", agent, "--task", task]
+            stoppedIn world
+            repairs <- repairsOf world agent
+
+            asAgent world (traverse_ (ranAsWritten world) repairs)
+
+            passed <- passOf world agent
+            (map (Text.unwords . take 2 . Text.words) repairs, passed)
+                `shouldBe` ( ["state init", "state record", "state record", "state stop"]
+                           , passJson Null True
+                           )
+
+        for_
+            [ (lost <> " with " <> held, lose, change, why)
+            | (lost, lose) <-
+                [ ("recorded as gone by mistake", recordedGone)
+                , ("whose spawn is voided", spawnVoided)
+                ]
+            , (held, change, why) <-
+                [
+                    ( "local changes"
+                    , \world -> putFile world (childWorktree <> "/new.txt") "x"
+                    , "it holds files: ?? /child-work/new.txt"
+                    )
+                ,
+                    ( "commits not pushed"
+                    , \world ->
+                        modifyIORef' world $ \w ->
+                            w {reaches = Map.insert childWorktree Unpushed w.reaches}
+                    , "its HEAD holds commits no branch of origin reaches"
+                    )
+                ]
+            ]
+            $ \(what, lose, change, why) ->
+                it ("is refused by the worktree of a child " <> what) $ \world -> do
+                    agent <- agentOf world ["--flow", "10x"]
+                    child <- asAgent world $ do
+                        traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+                        addWorktree world childWorktree
+                        childRun world agent "/child" "t1"
+                    () <- change world
+                    asAgent world $ do
+                        lose world child
+                    stoppedIn world
+
+                    (said, _) <- refusal world "" (archive agent)
+
+                    said
+                        `shouldBe` "state chief: worktree /child-work - it holds work that is nowhere else: "
+                            <> why
+
+        it "refuses no more once a stopped run's agent is voided, as it says" $ \world -> do
+            agent <- agentOf world []
+            stoppedIn world
+            editLogIn world agentNotes (appendEvent (leadSpawn (AgentRole "researcher")))
+            repairs <- repairsOf world agent
+
+            asAgent world (traverse_ (ranAsWritten world) repairs)
+
+            passed <- passOf world agent
+            (length repairs, passed) `shouldBe` (1, passJson Null True)
+
     describe "--ended" $ do
+        it
+            "names each run of the session, consumes both items and says how the stopped one goes on"
+            $ \world -> do
+                agent <- agentOf world []
+                stoppedIn world
+                addWorktree world "/more"
+                second <- asAgent world $ do
+                    atWorktree world "/more"
+                    second <- boundHere world "s9" "/more-notes"
+                    second <$ records world finishing
+                approverSet world
+                live <- (.live) <$> readIORef world
+                besideChief world [LineageGen.live "s9" Resting]
+                woken <- state world ["chief", "watch"]
+                modifyIORef' world (\w -> w {live})
+
+                out <- succeeded =<< state world (ended agent)
+
+                archived <- consumed world
+                out
+                    `shouldBe` [ "archived "
+                                    <> agent
+                                    <> " engineer, stopped: failed no access and "
+                                    <> second
+                                    <> " engineer, finished: session s9 was already gone; to go on with it, in that session: state init --resume "
+                                    <> agent
+                                    <> " --reopen \"<why>\""
+                               ]
+                (length (allAfter "item " woken), Set.fromList (foldMap snd archived))
+                    `shouldBe` (2, Set.fromList (allAfter "item " woken))
+                deeds world
+                    >>= ( `shouldBe`
+                            [Archived (runId closed) (SessionId "s9") | closed <- [agent, second]]
+                        )
+
         it "consumes the item of the run it archived, and none of one it refused" $ \world -> do
             agent <- finishedAgent world
             approverSet world
@@ -441,7 +594,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 after' <- loggedEventsIn world agentNotes
                 locks <- locksOf world
                 (out, drop (length before') after', locks)
-                    `shouldBe` ( replicate 2 ["archived " <> agent <> ": session s9" <> said]
+                    `shouldBe` ( replicate 2 ["archived " <> agent <> " engineer, finished: session s9" <> said]
                                , ["session_ended"]
                                , Map.empty
                                )
@@ -480,7 +633,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                     `shouldBe` (
                                    [ "archived "
                                         <> agent
-                                        <> ": session s9 was already gone; worktree /agent stays locked: "
+                                        <> " engineer, finished: session s9 was already gone; worktree /agent stays locked: "
                                         <> why
                                    ]
                                , before'
@@ -538,7 +691,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             locks <- locksOf world
             (out, locks)
-                `shouldBe` (["archived " <> agent <> ": session s9 was already gone"], Map.empty)
+                `shouldBe` ( ["archived " <> agent <> " engineer, finished: session s9 was already gone"]
+                           , Map.empty
+                           )
 
         it
             "unlocks where chief launched the run's first session, once a later one led it"
@@ -549,7 +704,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
                 locks <- locksOf world
                 (out, locks)
-                    `shouldBe` (["archived " <> agent <> ": session s7 was already gone"], Map.empty)
+                    `shouldBe` ( ["archived " <> agent <> " engineer, finished: session s7 was already gone"]
+                               , Map.empty
+                               )
 
         it "names where chief launched the run's first session, when it stays locked" $ \world -> do
             agent <- relayedAgent world
@@ -563,7 +720,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 `shouldBe` (
                                [ "archived "
                                     <> agent
-                                    <> ": session s7 was already gone; worktree /agent stays locked: it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
+                                    <> " engineer, finished: session s7 was already gone; worktree /agent stays locked: it holds work that is nowhere else: it holds files: ?? /agent/new.txt"
                                ]
                            , before'
                            )
@@ -573,7 +730,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             [
                 ( "--ended"
                 , ended
-                , \agent -> "archived " <> agent <> ": session s9 was already gone; "
+                , \agent -> "archived " <> agent <> " engineer, finished: session s9 was already gone; "
                 )
             , ("--dead", const sweep, \agent -> "closed " <> agent <> ": it was over; ")
             ]
@@ -1014,7 +1171,7 @@ keptFor :: Text -> Text -> Text -> Text
 keptFor agent user session =
     "archived "
         <> agent
-        <> ": session s9 was already gone; "
+        <> " engineer, finished: session s9 was already gone; "
         <> staysFor agentWorktree user session
 
 -- | This worktree stays locked for a run of this session.
@@ -1218,11 +1375,51 @@ finishing :: [[Text]]
 finishing =
     [["override", "gaps", "the", "test", "ends", "here"], ["record", "gaps.done"]]
 
+-- | The agent's run stopped short of its end.
+stoppedIn :: IORef World -> IO ()
+stoppedIn world =
+    asAgent
+        world
+        (void (succeeded =<< state world ["stop", "failed", "no", "access"]))
+
+{- | The commands the pass of this run gives, in order, for an agent of it that is
+gone.
+-}
+repairsOf :: IORef World -> Text -> IO [Text]
+repairsOf world agent = do
+    said <- Text.concat <$> (succeeded =<< state world (archive agent))
+    case decodeStrictText said >>= Map.lookup ("refuse_if_live" :: Text) of
+        Just (String live) ->
+            pure
+                . Text.splitOn ", then "
+                . fst
+                . Text.breakOn ". Then archive again"
+                . snd
+                $ Text.breakOn "state " (snd (Text.breakOn "agent is gone" live))
+        found -> fail ("nobody at work: " <> show found)
+
 -- | An engineer's run that ended with 'prUrl' ready.
 agentWithPr :: IORef World -> IO Text
 agentWithPr world = do
     agent <- agentOf world []
     agent <$ asAgent world (handsOver world)
+
+-- | The agent's child on a task recorded as gone in the agent's run.
+recordedGone :: IORef World -> Text -> IO ()
+recordedGone world child =
+    void (succeeded =<< state world ["record", "gone", child, "no", "answer"])
+
+-- | The line that tells of the agent's one child voided in the agent's run.
+spawnVoided :: IORef World -> Text -> IO ()
+spawnVoided world _ = do
+    rows <- loggedIn world agentNotes
+    case [line.seq | line <- rows, Spawned _ <- [line.event]] of
+        [told] ->
+            void
+                ( succeeded
+                    =<< state world ["void", Text.pack (show told), "logged", "in", "error"]
+                )
+        found -> fail ("not one child: " <> show found)
 
 agentRecords :: IORef World -> [[Text]] -> IO ()
 agentRecords world = asAgent world . records world

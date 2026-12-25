@@ -58,7 +58,6 @@ module State.Cli.Command (
     anyEvent,
     openQid,
     questionInRun,
-    mayAskIt,
     relayForm,
     relayOtherForm,
     notOpenYet,
@@ -239,6 +238,7 @@ import State.Protocol.Record (
     stopOption,
     triageDone,
     usageOf,
+    voidCommand,
  )
 import State.Protocol.Relay (
     EndWait,
@@ -370,6 +370,7 @@ import State.Run.Fold (
     Answer (about, given),
     Barred (..),
     Refusal (..),
+    Retierable (..),
     RunState (..),
  )
 import State.Run.Fold qualified as Fold
@@ -405,7 +406,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, parsePositive, spanText, sqlLoad, sqlText, tshow)
+import State.Show (parsePositive, spanText, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -1307,9 +1308,11 @@ commandInfo steps scope argv =
                         "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
-            , sub "retier" "Move a note or artifact, by its seq, to another tier" $
-                ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
-                )
+            , sub
+                "retier"
+                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
+                $ ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
+                  )
                     <$> textArgument "<seq>"
                     <*> tierOption
             , Optparse.command
@@ -4570,7 +4573,7 @@ explain g strict fuel at = \case
         refused
             ("seq " <> tshow n)
             "no line the run replays has it: none does, it is voided, or it is a void"
-            (voidLine (slot SeqSlot) `commented` "the seq of a line state dump prints")
+            (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
     VoidBreaks n broke -> case broke of
         Fold.StartGone ->
             refused
@@ -4588,9 +4591,9 @@ explain g strict fuel at = \case
                         <> " - "
                         <> broken.why
                     )
-                    ( voidLine (tshow later)
+                    ( voidCommand (tshow later)
                         <> " && "
-                        <> voidLine (tshow n) `commented` "the later line that needs it first"
+                        <> voidCommand (tshow n) `commented` "the later line that needs it first"
                     )
     UnknownGap n change open ->
         choose
@@ -4687,11 +4690,28 @@ explain g strict fuel at = \case
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
-    UnknownItem run n ->
-        refused
-            ("item " <> tshow n)
-            "the run logged no live note or artifact at this seq: none, or one voided"
-            ( sqlLoad
+    UnknownItem run n takes -> case takes of
+        NotesAndArtifacts ->
+            refused
+                item
+                "the run logged no live note or artifact at this seq: none, or one voided"
+                items
+        GoalsToo goals
+            | n `elem` goals ->
+                refused
+                    item
+                    "it is a goal, and a fleet run's goal goes to archive first"
+                    (archive n)
+            | otherwise ->
+                choose
+                    item
+                    "the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
+                    (items :| [archive goal `commented` "a goal in force" | goal <- goals])
+      where
+        item = "item " <> tshow n
+        archive goal = "state retier " <> tshow goal <> " --tier archive"
+        items =
+            sqlLoad
                 ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
                     <> sqlText (runIdText run)
                     <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
@@ -4699,7 +4719,6 @@ explain g strict fuel at = \case
                     <> " order by id"
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
-            )
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
@@ -4771,7 +4790,6 @@ explain g strict fuel at = \case
     sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
     sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
     sliceOnNone one = "state slice change " <> sliceIdText one <> " --after none"
-    voidLine n = "state void " <> n <> " " <> slot WhySlot
     epicOpen name =
         Text.unwords
             [ "state epic open"
@@ -5543,17 +5561,6 @@ openQid state raw = case parseQId raw of
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
 questionInRun qid root = qidText qid <> " in run " <> runIdText root
-
--- | Why a look-up by code may miss a question: this many runs do not read. None for no run.
-mayAskIt :: Natural -> Maybe Text
-mayAskIt = \case
-    0 -> Nothing
-    unread ->
-        Just
-            ( "this kernel cannot read "
-                <> counted (fromIntegral unread) "run" "runs"
-                <> ", which may ask it"
-            )
 
 -- | An answer through chief to the question named so, as a fix line shows it.
 relayForm :: Text -> Text

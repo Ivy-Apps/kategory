@@ -6,7 +6,7 @@ an agent did not use its answer: tell the agent again
 the session of an agent you started is gone: revive it
 the session of an agent you did not start is gone: show the user, then `chief seen <handle>`
 agents gone and quiet for 24 h: chief archive --dead
-an agent stopped before it was done: show the user, then `chief seen <handle>`
+an agent stopped before it was done: archive it
 an agent's last turn failed: solve it and tell the agent, or show the user
 an agent rests at its plan's confirm and asked nothing: tell it to ask the user with `state ask`
 an agent went quiet: find the cause, then send one message on how to go on

@@ -18,6 +18,7 @@ import State.Protocol.LineageGen (
     ready,
     running,
     stopped,
+    stoppedShort,
  )
 import State.Protocol.LiveSessions (
     Activity (..),
@@ -100,7 +101,7 @@ spec = describe "State.Protocol.Open" $ do
             , Agent {run = InRun _ step} <-
                 agentsOf [ledRun "r1" events] [] [live "a" Resting]
             ]
-                `shouldBe` [Ended EndFinished, Ended EndStopped]
+                `shouldBe` [Ended EndFinished, Ended stoppedShort]
 
         it "leave out the session that took over last a run that does not read" $
             [ (agent.session, agent.run)
