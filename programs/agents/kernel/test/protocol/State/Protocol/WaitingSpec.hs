@@ -474,7 +474,9 @@ spec = describe "State.Protocol.Waiting" $ do
             ( "a print of chief's watch"
             , by'
                 Cli
-                (Chief (Chief.ItemsShown ((\key -> Chief.Shown key [] Nothing) <$> inboxItems)))
+                ( Chief
+                    (Chief.ItemsShown ((\key -> Chief.Shown key [] Nothing Nothing) <$> inboxItems))
+                )
             )
         ,
             ( "chief's act on another agent"

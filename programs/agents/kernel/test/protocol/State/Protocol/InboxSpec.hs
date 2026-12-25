@@ -1,6 +1,7 @@
 -- | Which items chief's inbox holds, and which of them a watch prints.
 module State.Protocol.InboxSpec (spec) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (foldM)
 import Data.Either (isRight)
 import Data.List (inits)
@@ -13,6 +14,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, diff, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.FlowName (
     FlowName (EngineerFlow, TenXFlow),
     LedFlow (Architect, Engineer, Fleet, TenX),
@@ -37,11 +39,9 @@ import State.Protocol.Pull (
 import State.Protocol.PullGen (headSha)
 import State.Protocol.Snapshot (Found (..), PullRead (..), PullRow (..))
 import State.Protocol.Waiting (
-    Lead (..),
     OpenQuestion (..),
     Relayed (..),
     Root (..),
-    leadOf,
     openQuestions,
  )
 import State.Run.Ask (
@@ -118,11 +118,14 @@ import State.Run.Observation (
     WakeReason (Silent),
  )
 import State.Run.RunGen (flowGraph, plainTask, refTo, tenXLog)
-import State.Run.Trigger (StartSource (Clear, Resumed), Trigger (..))
+import State.Run.Trigger (
+    StartSource (Clear, Compact, Resumed, Startup),
+    Trigger (..),
+ )
 import State.Show (tshow)
 import State.Step.Artifact (RunFlow (Leads), Url (..), knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "State.Protocol.Inbox" $ do
@@ -183,6 +186,17 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [AgentAtWork]
                            , [AgentAtWork]
                            ]
+
+        it
+            "tells again of a failure, but not when only the run's own wake tried once more"
+            $ [ [ keyOf item == keyOf first'
+                | item <- failures (failed : more)
+                , first' <- failures [failed]
+                ]
+              | more <-
+                    [[woken, failed], [failed], [woken, failed, failed], [failed, woken, failed]]
+              ]
+                `shouldBe` [[True], [False], [False], [False]]
 
         it "has nothing for a finished run whose session is gone, just now or long ago" $
             [ shown now' [] [owner events]
@@ -305,9 +319,26 @@ spec = describe "State.Protocol.Inbox" $ do
         it "wakes for a lost lead after a handover, and again once a successor died too" $ do
             let handed = owner [handover]
                 died = owner [handover, sessionBy (ByInit Nothing)]
-                keys root = map keyOf (items (hours 1) [] [root] [])
-            map (length . keys) [handed, died] `shouldBe` [1, 1]
-            Set.size (Set.fromList (concatMap keys [owner [], handed, died])) `shouldBe` 3
+            map (length . lostKeys) [handed, died] `shouldBe` [1, 1]
+            Set.size (Set.fromList (concatMap lostKeys [owner [], handed, died]))
+                `shouldBe` 3
+
+        it
+            "wakes again once a new session of the run is lost too, but not for a compaction"
+            $ [ lostKeys (owner [sessionBy (ByHarness source)]) == lostKeys (owner [])
+              | source <- [Startup, Resumed, Clear, Compact]
+              ]
+                `shouldBe` [False, False, False, True]
+
+        it "wakes again for a lost lead each time voids took back every stop of its run" $ do
+            let voiding taken =
+                    owner
+                        ( [stopped, Reopened "go on", stopped]
+                            <> map (`Voided` "a mistake") taken
+                        )
+                again = [voiding [4], voiding [4, 3, 2]]
+            map (length . lostKeys) again `shouldBe` [1, 1]
+            Set.size (Set.fromList (concatMap lostKeys again)) `shouldBe` 2
 
         it "leaves a handover 5 minutes for its successor, and is over once one binds" $
             [ shown (addUTCTime wait (at 2)) sessions [root]
@@ -661,8 +692,10 @@ spec = describe "State.Protocol.Inbox" $ do
               ]
                 `shouldBe` [False, True, False]
 
-        it
-            "shows an item again, whatever act hid it, once its cause ended and began again, and only then"
+        -- Enough for its rarest cover to hold on any seed.
+        modifyMaxSuccess (const 200)
+            . it
+                "shows an item again, whatever act hid it, once its cause ended and began again, and only then"
             . hedgehog
             $ do
                 act <-
@@ -679,10 +712,10 @@ spec = describe "State.Protocol.Inbox" $ do
                             ]
                         )
                 moments <- momentsOf <$> forAllWith stepsText genLife
-                let there = map (map what . itemsIn) moments
+                let there = map (\moment -> map (what moment) (itemsIn moment)) moments
                     actedOn earlier = [Acted act (pure (keyOf item)) | item <- concatMap itemsIn earlier]
                     open earlier moment =
-                        [ what item
+                        [ what moment item
                         | showing <-
                             openAt
                                 (nowIn moment)
@@ -700,9 +733,9 @@ spec = describe "State.Protocol.Inbox" $ do
                         ]
                 cover 5 "a question again" (any ((== Question) . fst) again)
                 cover 5 "a lost lead again" (any ((== LostOther) . fst) again)
-                cover 1 "an unused answer again" (any ((== AnswerUnused) . fst) again)
+                cover 5 "an unused answer again" (any ((== AnswerUnused) . fst) again)
                 cover
-                    1
+                    5
                     "an over run again"
                     (any ((`elem` [RunDone, RunStoppedEarly]) . fst) again)
                 zipWith open (inits moments) moments === began
@@ -760,10 +793,10 @@ spec = describe "State.Protocol.Inbox" $ do
         it "keeps the key of every kind that wakes chief" $
             [ (kindOf item, digest) | item <- samples, ItemKey (Digest digest) <- [keyOf item]
             ]
-                `shouldBe` [ (Question, "dd23091c5a0d83e9")
+                `shouldBe` [ (Question, "7ba1b6bd7df4d025")
                            , (AskedInText, "8ea00f63347da34c")
                            , (Dialog, "6f3f4b1cc77dfe56")
-                           , (AnswerUnused, "da2a629d9dc09ce3")
+                           , (AnswerUnused, "e0a20fa148bc1e97")
                            , (LostLaunched, "a33b4539160b16d1")
                            , (LostOther, "a33b4539160b16d1")
                            , (LostQuiet, "a33b4539160b16d1")
@@ -818,6 +851,33 @@ spec = describe "State.Protocol.Inbox" $ do
             | root <- [by10x [note], by10x [stopped, Reopened "go on"]]
             ]
                 `shouldBe` [True, False]
+
+        it "gives two questions a reopen brings back two keys" $ do
+            let second = QId (runId "r1") 4
+                both = asked <> [asksWhich second Ask.Pick Itself, Forwarded second TheUser]
+                keys =
+                    [ keyOf item
+                    | item@QuestionItem {} <-
+                        items (at 9) [] [owner (both <> [stopped, Reopened "go on"])] []
+                    ]
+            (length keys, Set.size (Set.fromList keys)) `shouldBe` (2, 2)
+
+        it
+            "keeps the key of an unused answer when older words on its question are retired"
+            $ do
+                let words' = Instructed . Instruction RuleInstruction (verbatim "B")
+                    unused events =
+                        [ keyOf item
+                        | item@(UnmovedItem _) <- items (hours 1) (alive Resting) [owner events] []
+                        ]
+                    before' =
+                        [ asksWhich question Ask.Pick Itself
+                        , Forwarded question TheUser
+                        , words' (Just (About question (Chose "B"))) Nothing
+                        , theAnswer question
+                        ]
+                length (unused before') `shouldBe` 1
+                unused (before' <> [words' Nothing (Just 4)]) `shouldBe` unused before'
 
         it
             "tells a question of a child from the same once a void took its task's park back"
@@ -887,7 +947,7 @@ spec = describe "State.Protocol.Inbox" $ do
     handle = Handle . knownNonBlank
     one' = ItemKey (Digest "ab00000000000000")
     two = ItemKey (Digest "ab10000000000000")
-    shownKeys = ItemsShown ((\key -> Shown key [] Nothing) <$> one' :| [two])
+    shownKeys = ItemsShown ((\key -> Shown key [] Nothing Nothing) <$> one' :| [two])
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
     waits said since = AgentItem r1 (agent (Asking said) since) UserAlone
@@ -916,11 +976,13 @@ spec = describe "State.Protocol.Inbox" $ do
     genLines = Gen.list (Range.constant 0 4) (Gen.element (note : wakeTurn))
     -- Its wake and the end of its turn.
     wakeTurn = [woken, armed]
-    woken = Observed (WakeChecked (Woke Silent) (Quiet 1860))
     armed = Observed (WakeArmed (Quiet 1860))
     -- One whose wake got it to go on.
     helped = [note, woken, note, armed]
-    failed = Observed (AgentErrored Main RateLimited "limit")
+    lostKeys root = map keyOf (items (hours 1) [] [root] [])
+    failures events =
+        [ item | item@ErroredItem {} <- items (hours 1) (alive Resting) [owner events] []
+        ]
     asked = [asksWhich question Ask.Pick Itself, Forwarded question TheUser]
     answered =
         asked
@@ -932,7 +994,11 @@ spec = describe "State.Protocol.Inbox" $ do
             start
             [(leadSession, handover), (successor, sessionBy (ByInit Nothing))]
 
--- | What may happen to a run and its session, one line at most each.
+failed, woken :: Event
+failed = Observed (AgentErrored Main RateLimited "limit")
+woken = Observed (WakeChecked (Woke Silent) (Quiet 1860))
+
+-- | What may happen to a run and its session.
 data Step
     = Asks
     | Forwards
@@ -942,6 +1008,8 @@ data Step
     | Voids Newest
     | Notes
     | Fails
+    | -- | Its wake starts a turn, which fails.
+      FailsAwoken
     | HandsOver
     | Stops
     | IsClosed
@@ -950,14 +1018,23 @@ data Step
     | Dies
     | Resumes
     | IsTakenOver
+    | -- | A new session starts in its worktree, and does not bind it.
+      IsJoined
     deriving stock (Eq, Show)
 
 -- | A line to void, by what it is.
 data Newest = AnAnswer | SomeWords | AStop | AReopen | AFinish | ANote
     deriving stock (Bounded, Enum, Eq, Show)
 
--- | A run after a step, and whether the session that leads it runs.
-data Moment = Moment {member :: Member, runs :: Bool}
+{- | A run after a step, the last session that ran for it and whether it still
+does, and the line of the failure its last turn is down to, if it failed.
+-}
+data Moment = Moment
+    { member :: Member
+    , session :: SessionId
+    , runs :: Bool
+    , failure :: Maybe Natural
+    }
     deriving stock (Show)
 
 -- | What happened to a run, and the run just after each.
@@ -970,13 +1047,13 @@ stepsText :: Life -> String
 stepsText = show . map fst
 
 begun :: Moment
-begun = Moment (owner []) True
+begun = Moment (owner []) leadSession True Nothing
 
 {- | Steps that can happen: a dead session writes nothing, and the run's own rules
 refuse some.
 -}
 genLife :: Gen Life
-genLife = Gen.int (Range.linear 5 25) >>= grown begun
+genLife = Gen.int (Range.linear 10 30) >>= grown begun
   where
     grown moment = \case
         0 -> pure []
@@ -998,6 +1075,7 @@ steps =
     , WordsRetired
     , Notes
     , Fails
+    , FailsAwoken
     , HandsOver
     , Stops
     , IsClosed
@@ -1006,18 +1084,20 @@ steps =
     , Dies
     , Resumes
     , IsTakenOver
+    , IsJoined
     ]
         <> map Voids [minBound ..]
 
 -- | Those that end or begin a cause come more often.
 weight :: Step -> Int
 weight = \case
-    Forwards -> 6
-    IsAnswered -> 4
-    Voids _ -> 4
+    Asks -> 3
+    Forwards -> 16
+    IsAnswered -> 16
+    Voids _ -> 3
     IsReopened -> 6
-    Dies -> 3
-    Resumes -> 4
+    Dies -> 8
+    Resumes -> 8
     _ -> 1
 
 after :: Step -> Moment -> Maybe Moment
@@ -1031,34 +1111,38 @@ after step moment = case step of
     WordsRetired -> outside . words' Nothing . Just =<< lastOf isWords
     Voids named -> (\n -> outside (Voided n "a mistake")) =<< lastOf (isNewest named)
     Notes -> byLead note
-    Fails -> byLead (Observed (AgentErrored Main RateLimited "limit"))
+    Fails -> (\now' -> now' {failure = Just (newest.seq + 1)}) <$> byLead failed
+    FailsAwoken ->
+        (\now' -> now' {failure = moment.failure <|> Just (newest.seq + 2)})
+            <$> (inTurn failed =<< byLead woken)
     HandsOver -> byLead handover
     Stops -> byLead stopped
     IsClosed -> outside (Stopped (Stop ClosedByChief "gone"))
     IsReopened -> outside (Reopened "go on")
     Finishes ->
         foldM
-            (\now' event -> if moment.runs then logs True leads event now' else Nothing)
+            (flip inTurn)
             moment
             finished
     Dies -> if moment.runs then Just moment {runs = False} else Nothing
-    Resumes -> starts leads (ByHarness Resumed)
-    IsTakenOver ->
-        starts
-            (if leads == leadSession then SessionId "b" else leadSession)
-            (ByInit Nothing)
+    Resumes -> starts moment.session (ByHarness Resumed)
+    IsTakenOver -> starts new (ByInit Nothing)
+    IsJoined -> starts new (ByHarness Startup)
   where
     root = rootOf moment.member
     logged = root.logged
     newest = NonEmpty.last logged
-    leads = maybe leadSession (.session) (leadOf logged)
-    byLead event = if moment.runs then logs True leads event moment else Nothing
-    outside event = logs moment.runs chief' event moment
+    new = SessionId ("s" <> tshow newest.seq)
+    byLead event = inTurn event moment
+    inTurn event from = if from.runs then logs from.session event from else Nothing
+    outside event = logs chief' event moment
     starts session trigger =
-        if moment.runs then Nothing else logs True session (sessionBy trigger) moment
-    logs runs session event from
+        if moment.runs
+            then Nothing
+            else logs session (sessionBy trigger) moment {session, runs = True}
+    logs by' event from
         | takes event from.member =
-            Just (Moment (logging session event from.member) runs)
+            Just from {member = logging by' event from.member, failure = Nothing}
         | otherwise = Nothing
     lastAsked =
         listToMaybe [asking.question.qid | Asked asking _ <- map (.event) newestFirst]
@@ -1107,22 +1191,22 @@ itemsIn moment =
   where
     sessions =
         [ LiveSession
-            { id = lead.session
+            { id = moment.session
             , activity = Resting
             , title = Nothing
             , since = Nothing
             }
         | moment.runs
-        , Just lead <- [leadOf (rootOf moment.member).logged]
         ]
 
 {- | An item's cause, told with no key: the same one in two moments next to each
 other is one cause that went on.
 -}
-what :: Item -> (Kind, Text)
-what item = (kindOf item,) $ case item of
+what :: Moment -> Item -> (Kind, Text)
+what moment item = (kindOf item,) $ case item of
     QuestionItem open _ -> qidText open.question.qid
     UnmovedItem answer -> qidText answer.question.qid <> " " <> tshow answer.line
+    ErroredItem {} -> tshow moment.failure
     _ -> ""
 
 -- | Each state of a PR that wakes chief, and as what.

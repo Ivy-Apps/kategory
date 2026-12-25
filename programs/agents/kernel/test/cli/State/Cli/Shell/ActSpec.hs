@@ -28,7 +28,13 @@ import State.Run.ChiefEvent (
     Shown (..),
  )
 import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
-import State.Run.Event (Envelope (..), Event (Chief), SessionId (..), runIdText)
+import State.Run.Event (
+    Envelope (..),
+    Event (Chief),
+    SessionId (..),
+    Url (..),
+    runIdText,
+ )
 import State.Run.EventGen (runId)
 import State.Run.Id (Digest (..))
 import State.Run.RunGen (breakdownArgs, plainTask)
@@ -101,7 +107,7 @@ spec = before newWorld . describe "chief's acts" $ do
                 ( const
                     [ Chief
                         ( ItemsShown
-                            ( (\key -> Shown key [] Nothing) . ItemKey . Digest
+                            ( (\key -> Shown key [] Nothing Nothing) . ItemKey . Digest
                                 <$> "ab00000000000000" :| ["ab10000000000000"]
                             )
                         )
@@ -129,14 +135,15 @@ spec = before newWorld . describe "chief's acts" $ do
 
         shown <- map (.event) <$> logged world
 
-        [ (one.item, take 2 one.about, one.run)
+        [ (one.item, take 1 one.about, one.run, one.pr)
           | Chief (ItemsShown items) <- shown
           , one <- toList items
           ]
             `shouldBe` [
                            ( ItemKey (Digest handle)
-                           , ["pr_approved", "https://github.com/o/r/pull/1"]
+                           , ["pr_approved"]
                            , Just run'
+                           , Just (Url "https://github.com/o/r/pull/1")
                            )
                        ]
 
@@ -415,7 +422,7 @@ spec = before newWorld . describe "chief's acts" $ do
     -- A watch printed an item about run z9.
     othersItem world = do
         chief <- runId <$> runOf world
-        let one = Shown (ItemKey (Digest "ab00000000000000")) [] (Just (runId "z9"))
+        let one = Shown (ItemKey (Digest "ab00000000000000")) [] (Just (runId "z9")) Nothing
         inWorld world (appendsIn chief (const [Chief (ItemsShown (pure one))]))
     -- A run that goes on, its session gone, and the handle of its red PR a watch printed.
     redWithNoSession world = do
