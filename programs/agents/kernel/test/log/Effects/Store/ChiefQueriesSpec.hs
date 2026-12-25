@@ -7,7 +7,7 @@ module Effects.Store.ChiefQueriesSpec (spec) where
 import Control.Monad (filterM)
 import Data.Char (isAsciiLower)
 import Data.Either (isRight)
-import Data.Foldable (for_, toList)
+import Data.Foldable (toList)
 import Data.List (group, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -18,9 +18,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Effectful (Eff, (:>))
-import Effects.Log (Log, locked)
+import Effects.Log (Log)
 import Effects.Log qualified as Log
-import Effects.Store.Fixtures (atStore, cellsOf, column)
+import Effects.Store.Fixtures (atStore, cellsOf, column, writeLogs)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -242,12 +242,7 @@ kernelMarks = do
 
 onStore :: [NonEmpty Envelope] -> (forall es. (Log :> es) => Eff es a) -> IO a
 onStore logs program = withSystemTempDirectory "chief-queries" $ \dir -> do
-    atStore
-        dir
-        ( for_
-            logs
-            (\logged -> locked (NonEmpty.head logged).run (const (toList logged, ())))
-        )
+    atStore dir (writeLogs logs)
     atStore dir program
 
 -- | A run by the user but for its principal, started in this session, then these sessions' lines.
