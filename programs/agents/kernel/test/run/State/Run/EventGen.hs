@@ -447,7 +447,7 @@ genEvent =
         , Chief
             <$> Gen.choice
                 [ Chief.ItemsShown <$> Gen.nonEmpty (Range.linear 1 3) genShown
-                , Chief.Acted <$> genAct <*> genItemKeys
+                , Chief.Acted <$> genAct
                 ]
         ]
 
@@ -527,17 +527,43 @@ genQuiet = Quiet <$> Gen.integral (Range.linear 0 (24 * 3600))
 genAct :: Gen Chief.Act
 genAct =
     Gen.enumBounded >>= \case
-        Chief.AnsweredCase -> pure Chief.Answered
-        Chief.MergedCase -> pure Chief.Merged
-        Chief.ArchivedCase -> pure Chief.Archived
-        Chief.SeenCase -> pure Chief.Seen
-        Chief.ToldCase -> pure Chief.Told
-        Chief.RevivedCase -> pure Chief.Revived
-        Chief.RoundStartedCase -> pure Chief.RoundStarted
-        Chief.TakenCase -> pure Chief.Taken
+        Chief.SeenCase -> marked Chief.Seen
+        Chief.TakenCase -> marked Chief.Taken
+        Chief.RoundStartedCase -> marked Chief.RoundStarted
+        Chief.AnsweredCase -> did (Chief.Answered <$> genAnswerGiven)
+        Chief.ToldCase -> did (Chief.Told <$> genReceiver <*> genVerbatim)
+        Chief.MergedCase -> did (Chief.Merged . Url <$> genText <*> genSha)
+        Chief.ArchivedCase -> did (Chief.Archived <$> genRunId <*> genChiefSession)
+        Chief.RevivedCase -> did (Chief.Revived <$> genRunId <*> genChiefSession)
+        Chief.IssueClosedCase -> did (Chief.IssueClosed . Url <$> genText)
+  where
+    marked mark = Chief.Marked mark <$> Gen.nonEmpty (Range.linear 1 3) genItemKey
+    did deed = Chief.Did <$> deed <*> Gen.list (Range.linear 0 3) genItemKey
+    genChiefSession = SessionId <$> Gen.text (Range.linear 1 8) Gen.alphaNum
 
-genItemKeys :: Gen (NonEmpty Chief.ItemKey)
-genItemKeys = Gen.nonEmpty (Range.linear 1 3) genItemKey
+genAnswerGiven :: Gen Chief.AnswerGiven
+genAnswerGiven =
+    Chief.AnswerGiven
+        <$> genQId
+        <*> genOneLine
+        <*> genReply
+        <*> genSeq
+        <*> Gen.choice
+            [ pure Chief.UsersWords
+            , pure Chief.ChiefsProof
+            , Chief.PlanPermission <$> genPlanFile
+            ]
+
+genReceiver :: Gen Chief.Receiver
+genReceiver =
+    Gen.choice
+        [ Chief.LeadOf <$> genRunId <*> (Chief.Address <$> genText)
+        , Chief.SentTo <$> genText
+        ]
+
+genPlanFile :: Gen Chief.PlanFile
+genPlanFile =
+    Chief.PlanFile <$> genAbsPath <*> (sha256Of <$> Gen.bytes (Range.linear 0 32))
 
 genShown :: Gen Chief.Shown
 genShown =
@@ -646,7 +672,7 @@ genProofSource :: Gen ProofSource
 genProofSource =
     Gen.choice
         [ InstructedLine <$> genSeq
-        , PermittedPlan <$> genSeq <*> (sha256Of <$> Gen.bytes (Range.linear 0 32))
+        , PermittedPlan <$> genSeq <*> genPlanFile
         , RepoFile <$> genRepo <*> genSha <*> Review.genPath <*> Review.genLine
         ]
 
