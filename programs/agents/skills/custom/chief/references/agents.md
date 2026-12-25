@@ -35,14 +35,12 @@ one that still goes on. It prints the text to send too.
 for 24 h. It deletes nothing.
 
 - Tell the user each question, unused answer, open PR and unsaved work it names.
-- Note each closed run with the codes of its questions, topic `closed-runs`, tier
-  `core`: `chief open` lists neither. A revive opens its questions again.
 - Do no more for a closed run unless the user wants its work. Its PR's item:
   show the user, then `chief seen <handle>`.
 - Exit 2 closed nothing, exit 1 not all: tell the user why. Cut short: run it
   again for the rest.
-- `chief start revive <run>` brings back a run chief closed. Never revive a run
-  the user stopped.
+- `chief start revive <run>` brings back a run chief closed, with its questions
+  open again. Never revive a run the user stopped.
 
 ## After a restart or a reboot
 

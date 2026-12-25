@@ -148,7 +148,8 @@ Reply like: `K52 A`
 - **A session gone:** do what its item prints.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line
-  what it closed and what that leaves open.
+  what it closed and what that leaves open. Note each closed run with the codes of
+  its questions, topic `closed-runs`, tier `core`: `chief open` lists neither.
 - **"What's open?":** `chief open <owner/name>...`, with the repos an
   `instructed` rule names. No such rule: ask once and log it. Start with what only
   the user can do, then agents and PRs, one short line each. Exit 1: say what
