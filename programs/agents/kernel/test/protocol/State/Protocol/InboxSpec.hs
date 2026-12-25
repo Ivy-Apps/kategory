@@ -305,6 +305,19 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` [[], [], [], [RunStoppedEarly], [RunStoppedEarly]]
 
+        it "holds a run over with an idle session back until the sessions are all told" $
+            [ [ archivable
+              | OverItem _ _ _ archivable <-
+                    itemsOf (hours 1) (facts [] [owner events] []) {listing}
+              ]
+            | events <- [finished, asked <> finished, [stopped]]
+            , listing <-
+                [ NotAllTold (at 0) "why" (alive Resting)
+                , AllTold (running "/t" (alive Resting))
+                ]
+            ]
+                `shouldBe` [[], [True], [], [False], [], [True]]
+
         it
             "offers no archive of a gone session that chief's own sessions do not tell of"
             $ [ archivables (itemsOf (at 9) (facts [] [startedAs harness transcript] []))

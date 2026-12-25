@@ -332,6 +332,11 @@ itemsOf now facts = exact <> concatMap quiet leads
     (sessions, whenGone, wouldShow) = case facts.listing of
         AllTold live -> (live.sessions, NotSeen, tellOf live)
         NotAllTold _ _ told -> (told, Unsure, const False)
+    -- The archive refuses while any session is in doubt, and chief is told of a run over
+    -- once: it waits for a whole list. 'SessionsUnread' tells of one that stays partial.
+    allTold = case facts.listing of
+        AllTold _ -> True
+        NotAllTold {} -> False
     agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
     presence root = presenceOf whenGone (leading root.logged sessions)
     goingOn = sessionsGoingOn [root | Read root <- facts.members]
@@ -339,7 +344,8 @@ itemsOf now facts = exact <> concatMap quiet leads
     ofLead root = case (endingOf root.state, presence root) of
         (Just _, seen) ->
             [ OverItem over (settlesSince over root) seen (archivable root seen)
-            | Just over <- [overRun (`Set.member` goingOn) root]
+            | allTold
+            , Just over <- [overRun (`Set.member` goingOn) root]
             , toSettle root seen over
             ]
         (Nothing, Idle since) ->
