@@ -68,6 +68,27 @@ spec = before newWorld . describe "chief's acts" $ do
         refused'.err `shouldContain` ["fix: one of " <> handle]
         acts world >>= (`shouldBe` [])
 
+    it
+        "refuses a blank handle by the argument alone, for every command that takes one"
+        $ \world -> do
+            refusals <-
+                traverse
+                    (state world . ("chief" :))
+                    [ ["seen", "ab00", ""]
+                    , ["take", " "]
+                    , ["round-started", ""]
+                    , ["tell", "z9", "--item", "", "go on"]
+                    , ["revived", "z9", "--session", "s7", "--item", ""]
+                    , ["start", "revive", "z9", "--item", ""]
+                    , ["start", "round", "--repo", "/work", "--pr", prUrl, "--item", ""]
+                        <> ["--title", "t", "--brief", "z9:1", "--goal", "go"]
+                    ]
+
+            [(ran.code, take 1 ran.err) | ran <- refusals]
+                `shouldBe` replicate
+                    7
+                    (2, ["state chief: the handle - an item's handle is one line, not blank"])
+
     it "refuses the start of two items' handles, naming both, and consumes none" $ \world -> do
         chief <- runId <$> handedOver world
         inWorld world $

@@ -199,6 +199,7 @@ import State.Protocol.ProvenAnswer (
     Picked,
     parsePicked,
  )
+import State.Protocol.Pull.Reads (pollGap)
 import State.Protocol.Record (
     Args (..),
     Arity (..),
@@ -296,6 +297,7 @@ import State.Run.Ask (
     replyWords,
  )
 import State.Run.Ask qualified as Ask
+import State.Run.ChiefEvent (Handle (..), claimFor)
 import State.Run.Codec (
     areaText,
     handoverReasonText,
@@ -401,7 +403,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, parsePositive, sqlLoad, sqlText, tshow)
+import State.Show (counted, parsePositive, spanText, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -558,15 +560,15 @@ data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
     | -- | The run, and the session started for it.
-      LogRevive RunId Event.SessionId (Maybe Text)
-    | -- | The handle of the item the round is for.
-      LogRound Text
+      LogRevive RunId Event.SessionId (Maybe Handle)
+    | -- | The item the round is for.
+      LogRound Handle
     | OpenChief [Repo]
     | WatchChief
-    | -- | By the handles a watch printed, as typed: chief's log tells which items they name.
-      SeeItems (NonEmpty Text)
-    | TakeItem Text
-    | TellRun RunId (Maybe Text) Verbatim
+    | -- | By the handles a watch printed: chief's log tells which items they name.
+      SeeItems (NonEmpty Handle)
+    | TakeItem Handle
+    | TellRun RunId (Maybe Handle) Verbatim
     | AnswerChief Relayed
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
@@ -1932,7 +1934,7 @@ commandInfo steps scope argv =
                                     <$> ask
                                     <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
                                     <*> fuelAt fuel
-                                    <*> pure item
+                                    <*> item
                                 )
                         )
               )
@@ -1949,7 +1951,7 @@ commandInfo steps scope argv =
                     helpedBy
                         "chief start revive --help"
                         ( Chief . StartRevive
-                            <$> (Revive <$> runId run <*> traverse repoDir dir <*> pure item)
+                            <$> (Revive <$> runId run <*> traverse repoDir dir <*> item)
                         )
               )
                 <$> textArgument "<run>"
@@ -2070,7 +2072,7 @@ commandInfo steps scope argv =
             "revived"
             "Log in chief's run that a session started for a run whose own was gone, once it runs"
             ( ( \run session item ->
-                    fmap Chief (LogRevive <$> runId run <*> sessionIdOf session <*> pure item)
+                    fmap Chief (LogRevive <$> runId run <*> sessionIdOf session <*> item)
               )
                 <$> textArgument "<run>"
                 <*> textOption "session" "<id>" "the new session's id"
@@ -2080,7 +2082,7 @@ commandInfo steps scope argv =
         sub
             "round-started"
             "Log in chief's run that a round started for an item of `chief watch`, once its session runs"
-            (Right . Chief . LogRound <$> textArgument "<handle>")
+            (fmap (Chief . LogRound) . handleOf <$> textArgument "<handle>")
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
     chiefOpen =
         Optparse.command
@@ -2110,14 +2112,17 @@ commandInfo steps scope argv =
         sub
             "seen"
             "Items `chief watch` printed that need no other act, such as those the user was shown: none wakes chief again"
-            ( maybe (Left noHandle) (Right . Chief . SeeItems) . nonEmpty
+            ( maybe (Left noHandle) (fmap (Chief . SeeItems) . traverse handleOf) . nonEmpty
                 <$> many (textArgument "<handle>...")
             )
     chiefTake =
         sub
             "take"
-            "An item this session works on now: it does not wake it for 30 minutes, and taking it again starts them anew"
-            (Right . Chief . TakeItem <$> textArgument "<handle>")
+            ( "An item this session works on now: it does not wake it for "
+                <> Text.unpack (spanText claimFor)
+                <> ", and taking it again starts them anew"
+            )
+            (fmap (Chief . TakeItem) . handleOf <$> textArgument "<handle>")
     chiefTell =
         sub
             "tell"
@@ -2126,7 +2131,7 @@ commandInfo steps scope argv =
                     fmap Chief $
                         TellRun
                             <$> runId run
-                            <*> pure handle
+                            <*> handle
                             <*> parsedOr "the text" "a message is not blank" (parseVerbatim words')
               )
                 <$> textArgument "<run>"
@@ -2134,11 +2139,20 @@ commandInfo steps scope argv =
                 <*> textArgument "<text>"
             )
     itemOption what =
-        optional
-            ( textOption
-                "item"
-                "<handle>"
-                ("the item of `chief watch` " <> what <> " is about")
+        traverse handleOf
+            <$> optional
+                ( textOption
+                    "item"
+                    "<handle>"
+                    ("the item of `chief watch` " <> what <> " is about")
+                )
+    handleOf raw =
+        first
+            (\failure -> failure {fixes = pure "chief watch"})
+            ( parsedOr
+                "the handle"
+                "an item's handle is one line, not blank"
+                (Handle <$> parseNonBlank raw)
             )
     chiefAnswer =
         freeText
@@ -2422,7 +2436,9 @@ commandInfo steps scope argv =
         "What is open, and what to do about it:"
             : map ("- " <>) Inbox.help
                 <> [ "An item is printed again by each watch until chief acted on it. The third time it is for the user."
-                   , "A question shows within 30 seconds. What GitHub tells shows once two reads a minute apart agree."
+                   , "A question shows within 30 seconds. What GitHub tells shows once two reads "
+                        <> spanText pollGap
+                        <> " apart agree."
                    , "It waits without an end. While GitHub gives no answer it goes on with the rest."
                    , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                    ]

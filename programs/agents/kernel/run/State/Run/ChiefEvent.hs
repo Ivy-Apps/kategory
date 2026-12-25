@@ -11,18 +11,21 @@ module State.Run.ChiefEvent (
     chiefEventType,
     Shown (..),
     ItemKey (..),
+    Handle (..),
     Act (..),
     ActCase (..),
     actCase,
     actCaseText,
     Settling (..),
     settles,
+    claimFor,
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
 import State.Run.Id (Digest, RunId)
+import State.Step.Artifact (NonBlank)
 
 data ChiefEvent
     = -- | A wake printed these items: it settles none of them.
@@ -49,6 +52,10 @@ data Shown = Shown {item :: ItemKey, about :: [Text], run :: Maybe RunId}
 -- | An inbox item's identity: the digest of what makes it the same item.
 newtype ItemKey = ItemKey Digest
     deriving stock (Eq, Ord, Show)
+
+-- | What chief types to name an item: the start of its key is enough.
+newtype Handle = Handle NonBlank
+    deriving stock (Eq, Show)
 
 -- | What chief did about an item.
 data Act
@@ -122,6 +129,10 @@ settles = \case
     Told -> HidesFor (minutes 15)
     Revived -> HidesFor (minutes 15)
     RoundStarted -> HidesFor (minutes 15)
-    Taken -> ClaimsFor (minutes 30)
+    Taken -> ClaimsFor claimFor
   where
     minutes = (* 60)
+
+-- | How long a session holds an item it took.
+claimFor :: NominalDiffTime
+claimFor = 30 * 60

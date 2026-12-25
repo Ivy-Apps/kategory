@@ -2,6 +2,7 @@
 module State.Show (
     tshow,
     counted,
+    spanText,
     hexText,
     parsePositive,
     firstLine,
@@ -24,6 +25,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeLatin1, decodeUtf8)
 import Data.Text.Read (decimal)
 import Data.Time (
+    NominalDiffTime,
     UTCTime (..),
     defaultTimeLocale,
     formatTime,
@@ -38,6 +40,14 @@ tshow = Text.pack . show
 -- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
 counted :: Int -> Text -> Text -> Text
 counted n one many = tshow n <> " " <> if n == 1 then one else many
+
+-- | A time limit in whole hours, @24 h@, else in minutes, @30 min@.
+spanText :: NominalDiffTime -> Text
+spanText limit = case minutes `divMod` 60 of
+    (hours, 0) -> tshow hours <> " h"
+    _ -> tshow minutes <> " min"
+  where
+    minutes = round (limit / 60) :: Int
 
 -- | Bytes as lowercase hex, two digits a byte.
 hexText :: ByteString -> Text

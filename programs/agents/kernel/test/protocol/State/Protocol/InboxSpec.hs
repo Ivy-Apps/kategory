@@ -55,6 +55,7 @@ import State.Run.Ask qualified as Ask (Kind (Design, Fact, Pick, Scope))
 import State.Run.ChiefEvent (
     Act (Answered, Archived, Revived, RoundStarted, Seen, Taken, Told),
     ChiefEvent (..),
+    Handle (..),
     ItemKey (..),
     Shown (..),
  )
@@ -119,7 +120,7 @@ import State.Run.Observation (
 import State.Run.RunGen (flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Trigger (StartSource (Clear, Resumed), Trigger (..))
 import State.Show (tshow)
-import State.Step.Artifact (RunFlow (Leads), Url (..))
+import State.Step.Artifact (RunFlow (Leads), Url (..), knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -867,23 +868,23 @@ spec = describe "State.Protocol.Inbox" $ do
     describe "resolved" $ do
         it "takes a start only one shown item has, and names the choices of any other" $
             map
-                (resolved (map (by chief') [shownKeys, Acted Seen (pure two)]))
-                ["ab0", "ab", "c", ""]
+                (resolved (map (by chief') [shownKeys, Acted Seen (pure two)]) . handle)
+                ["ab0", "ab", "c"]
                 `shouldBe` [ Right one'
                            , Left (Ambiguous (one' :| [two]))
-                           , Left (Unknown [one'])
                            , Left (Unknown [one'])
                            ]
 
         it "names an item again once a later act reopened it" $
             resolved
                 (map (by chief') [shownKeys, Acted Seen (pure two), Acted Revived (pure two)])
-                "c"
+                (handle "c")
                 `shouldBe` Left (Unknown [one', two])
   where
     lead = LostLead r1 3 OnUsersWord
     kindShown showing = kindOf (snd (NonEmpty.head showing.items))
     itemsOfMerged root = items (hours 1) (alive Resting) [root] [pullOf root (Merged (at 20))]
+    handle = Handle . knownNonBlank
     one' = ItemKey (Digest "ab00000000000000")
     two = ItemKey (Digest "ab10000000000000")
     shownKeys = ItemsShown ((\key -> Shown key [] Nothing) <$> one' :| [two])

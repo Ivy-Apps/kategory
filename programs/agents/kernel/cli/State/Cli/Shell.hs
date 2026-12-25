@@ -513,7 +513,12 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask
-import State.Run.ChiefEvent (Act, ChiefEvent (Acted, ItemsShown), ItemKey)
+import State.Run.ChiefEvent (
+    Act,
+    ChiefEvent (Acted, ItemsShown),
+    Handle (..),
+    ItemKey,
+ )
 import State.Run.ChiefEvent qualified as ChiefEvent
 import State.Run.Codec (
     eventType,
@@ -4422,7 +4427,7 @@ So is the item the revive was for, such as its PR's. Called once the new session
 runs, so a start that fails consumes nothing.
 -}
 chiefRevived ::
-    (Shell es) => RunId -> SessionId -> Maybe Text -> Eff es (Either Failure Text)
+    (Shell es) => RunId -> SessionId -> Maybe Handle -> Eff es (Either Failure Text)
 chiefRevived run session handle = runErrorNoCallStack $ do
     _ <- orStop =<< chiefHere
     root <- orStop =<< lineageOf run
@@ -5131,7 +5136,7 @@ the run, read just now, its item logged as told first. Without an item there is
 none to log. A session that is gone consumes none: the revive named is for it.
 -}
 chiefTell ::
-    (Shell es) => RunId -> Maybe Text -> Verbatim -> Eff es (Either Failure Text)
+    (Shell es) => RunId -> Maybe Handle -> Verbatim -> Eff es (Either Failure Text)
 chiefTell run handle text = runErrorNoCallStack $ do
     _ <- orStop =<< chiefHere
     root <- orStop =<< lineageOf run
@@ -5205,7 +5210,8 @@ messageText address text = "address: " <> address.addressText <> "\ntext:\n" <> 
 {- | @state chief seen@ and @take@: the items these handles name, logged as acted
 on so, all or none.
 -}
-chiefActs :: (Shell es) => Act -> NonEmpty Text -> Eff es (Either Failure Text)
+chiefActs ::
+    (Shell es) => Act -> NonEmpty Handle -> Eff es (Either Failure Text)
 chiefActs act handles =
     fmap (Text.unlines . map line . toList) <$> actedOn act handles
   where
@@ -5215,7 +5221,8 @@ chiefActs act handles =
             <> InboxText.handleText key
 
 actedOn ::
-    (Shell es) => Act -> NonEmpty Text -> Eff es (Either Failure (NonEmpty ItemKey))
+    (Shell es) =>
+    Act -> NonEmpty Handle -> Eff es (Either Failure (NonEmpty ItemKey))
 actedOn act handles = onChiefLog $ \stamp run _ ->
     case traverse (itemNamed (toList run.logged)) handles of
         Left failure -> ([], Left failure)
@@ -5226,7 +5233,10 @@ another run, which the act would hide, naming the same command to that one.
 -}
 itemOfRun ::
     (Shell es) =>
-    (Text -> Maybe Text -> Text) -> RunId -> Text -> Eff es (Either Failure ItemKey)
+    (Text -> Maybe Text -> Text) ->
+    RunId ->
+    Handle ->
+    Eff es (Either Failure ItemKey)
 itemOfRun form to = itemWhere $ \logged key -> case Inbox.runShownFor logged key of
     Just run
         | run /= to ->
@@ -5240,7 +5250,7 @@ itemOfRun form to = itemWhere $ \logged key -> case Inbox.runShownFor logged key
     _ -> Right ()
 
 -- | The item a round on this PR is for, read only: refused for one that is not about it.
-itemOfPr :: (Shell es) => PrAddress -> Text -> Eff es (Either Failure ItemKey)
+itemOfPr :: (Shell es) => PrAddress -> Handle -> Eff es (Either Failure ItemKey)
 itemOfPr pr = itemWhere $ \logged key ->
     if Inbox.shownForPr logged url key
         then Right ()
@@ -5258,7 +5268,7 @@ itemOfPr pr = itemWhere $ \logged key ->
 itemWhere ::
     (Shell es) =>
     ([Envelope] -> ItemKey -> Either Failure ()) ->
-    Text ->
+    Handle ->
     Eff es (Either Failure ItemKey)
 itemWhere allowed handle = onChiefLog $ \_ run _ ->
     let logged = toList run.logged
@@ -5269,8 +5279,9 @@ itemWhere allowed handle = onChiefLog $ \_ run _ ->
         )
 
 -- | The item this handle names in chief's log, or why it names none.
-itemNamed :: [Envelope] -> Text -> Either Failure ItemKey
-itemNamed logged one = Bifunctor.first unresolved (Inbox.resolved logged one)
+itemNamed :: [Envelope] -> Handle -> Either Failure ItemKey
+itemNamed logged handle@(Handle typed) =
+    Bifunctor.first unresolved (Inbox.resolved logged handle)
   where
     unresolved = \case
         Inbox.Unknown known -> refused "chief watch printed no such item" known
@@ -5278,7 +5289,7 @@ itemNamed logged one = Bifunctor.first unresolved (Inbox.resolved logged one)
     refused why known =
         Failure
             BadInput
-            ("item " <> onOneLine one)
+            ("item " <> onOneLine (nonBlankText typed))
             (why <> ", so nothing was logged")
             ( pure
                 ( if null known

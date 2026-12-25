@@ -57,7 +57,13 @@ import Numeric.Natural (Natural)
 import State.FlowName (LedFlow (Fleet))
 import State.Protocol.ChiefArchive (mayArchive)
 import State.Protocol.ChiefStart (revivable)
-import State.Protocol.DeadRuns (DeadRun (..), DeadRuns (..), deadRuns, leading)
+import State.Protocol.DeadRuns (
+    DeadRun (..),
+    DeadRuns (..),
+    deadRuns,
+    graceText,
+    leading,
+ )
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
@@ -121,6 +127,7 @@ import State.Protocol.Waiting (
 import State.Run.Ask (QId, Question (qid))
 import State.Run.ChiefEvent (
     ChiefEvent (..),
+    Handle (..),
     ItemKey (..),
     Settling (..),
     Shown (..),
@@ -140,12 +147,13 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (Digest (..), Key (Main), RunId, digestOf, runIdText)
 import State.Run.Observation (ErrorKind, Observation (AgentErrored))
 import State.Run.Stall (lastActivity)
-import State.Show (timeText, tshow)
+import State.Show (spanText, timeText, tshow)
 import State.Step.Artifact (
     Repo,
     RunFlow (Leads),
     Sha,
     Url (..),
+    nonBlankText,
     repoText,
     shaText,
     urlText,
@@ -691,16 +699,16 @@ described = \case
     AnswerUnused -> ("an agent did not use its answer", TellAgain)
     LostLaunched -> ("the session of an agent you started is gone", Revive)
     LostOther -> ("the session of an agent you did not start is gone", ShowUser)
-    LostQuiet -> ("agents gone and quiet for a day", ArchiveDead)
+    LostQuiet -> ("agents gone and quiet for " <> graceText, ArchiveDead)
     RunStoppedEarly -> ("an agent stopped before it was done", ShowUser)
     TurnFailed -> ("an agent's last turn failed", SolveAndTell)
     QuietUnasked -> ("an agent rests at its plan's confirm and asked nothing", TellToAsk)
     QuietAgent -> ("an agent went quiet", FindCause)
-    QuietSixHours -> ("an agent is quiet for 6 hours", MayStop)
+    QuietSixHours -> ("an agent is quiet for " <> spanText hungAfter, MayStop)
     RunDone -> ("an agent is done", Archive)
     PrRed -> ("a check of a PR failed", TellAgent)
     PrConflict -> ("a PR has a conflict", TellAgent)
-    PrCheckSlow -> ("a check of a PR has no result after an hour", TellAgent)
+    PrCheckSlow -> ("a check of a PR has no result after " <> spanText slowAfter, TellAgent)
     PrWords -> ("the user wrote on a PR", TellAgent)
     PrReviewless -> ("a PR is ready for review", ShowUser)
     PrBlocked -> ("GitHub blocks the merge of an approved PR", ShowUser)
@@ -860,13 +868,13 @@ data Unresolved
 {- | The item a handle names, the start of its key being enough, among those
 chief's run was shown.
 -}
-resolved :: [Envelope] -> Text -> Either Unresolved ItemKey
-resolved logged handle = case filter starts (Set.toList shownKeys) of
+resolved :: [Envelope] -> Handle -> Either Unresolved ItemKey
+resolved logged (Handle handle) = case filter starts (Set.toList shownKeys) of
     [key] -> Right key
     [] -> Left (Unknown (Set.toList (shownKeys `Set.difference` settled)))
     key : others -> Left (Ambiguous (key NonEmpty.:| others))
   where
-    starts (ItemKey (Digest key)) = not (Text.null handle) && handle `Text.isPrefixOf` key
+    starts (ItemKey (Digest key)) = nonBlankText handle `Text.isPrefixOf` key
     shownKeys = Map.keysSet (printsOf logged)
     settled =
         Set.fromList

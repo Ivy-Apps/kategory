@@ -12,6 +12,7 @@ module State.Protocol.Pull.Reads (
     -- * The reads of a watch
     Pace,
     freshPace,
+    pollGap,
     Call (..),
     nextCall,
     answered,

@@ -320,7 +320,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             timed world (ranFor 600 world (Shell.main ["chief", "watch"]))
 
         (headings watched.out, took)
-            `shouldBe` (["a check of a PR has no result after an hour"], 300)
+            `shouldBe` (["a check of a PR has no result after 1 h"], 300)
 
     it "counts that hour from the start of a check run again long after the push" $ \world -> do
         _ <- workedOn world
@@ -333,7 +333,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             timed world (ranFor 600 world (Shell.main ["chief", "watch"]))
 
         (headings watched.out, took)
-            `shouldBe` (["a check of a PR has no result after an hour"], 300)
+            `shouldBe` (["a check of a PR has no result after 1 h"], 300)
 
     it "wakes chief once for a quiet agent, and once more past 6 hours" $ \world -> do
         sessionExported world
@@ -352,7 +352,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         woken <- traverse after [2000, 3000, 9000, 22000, 30000]
 
         woken
-            `shouldBe` [[], ["an agent went quiet"], [], ["an agent is quiet for 6 hours"], []]
+            `shouldBe` [[], ["an agent went quiet"], [], ["an agent is quiet for 6 h"], []]
 
     it "wakes nobody for a question that is answered while it watches" $ \world -> do
         _ <- workedOn world

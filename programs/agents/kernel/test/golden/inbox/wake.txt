@@ -55,7 +55,7 @@ item 80982b15c19be2d2
   last progress: 2025-11-21T00:00:04.000Z
   last text: chief sessions last-text a
 
-an agent is quiet for 6 hours: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
+an agent is quiet for 6 h: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
 item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
@@ -125,7 +125,7 @@ item 48c7d5aa1623820d
   run: r1 engineer
   session: a
 
-a check of a PR has no result after an hour: chief tell r1 --item 0dc9e3261c1819f3 '<text>'
+a check of a PR has no result after 1 h: chief tell r1 --item 0dc9e3261c1819f3 '<text>'
 item 0dc9e3261c1819f3
   pr: https://github.com/acme/api/pull/1
   state: checks_running
@@ -154,6 +154,6 @@ GitHub gives no answer: show the user, then chief seen 207def02c3c0e0b8
 item 207def02c3c0e0b8
   why: why
 
-agents gone and quiet for a day: chief archive --dead
+agents gone and quiet for 24 h: chief archive --dead
 item a33b4539160b16d1
   run: r1 engineer

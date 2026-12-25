@@ -93,7 +93,7 @@ import State.Review.Gather (
     repoVariables,
  )
 import State.Run.Ask (Parent (..), Principal (..))
-import State.Run.ChiefEvent (ItemKey (..))
+import State.Run.ChiefEvent (Handle, ItemKey (..))
 import State.Run.Epic (OpenEpic (..))
 import State.Run.Epic qualified as Epic (Epic (..))
 import State.Run.Event (
@@ -208,8 +208,8 @@ data Round = Round
     { ask :: Ask
     , pr :: PrAddress
     , fuel :: Maybe Fuel
-    , item :: Maybe Text
-    -- ^ The handle of the item it is for, as typed.
+    , item :: Maybe Handle
+    -- ^ The item it is for.
     }
     deriving stock (Eq, Show)
 
@@ -514,7 +514,7 @@ placeRound path there found working = case found of
         Occupied -> Left PlaceTaken
 
 -- | A revive as typed and parsed: the run, a directory of its repository, which only a gone worktree needs, and the handle of the item it is for.
-data Revive = Revive {run :: RunId, dir :: Maybe AbsPath, item :: Maybe Text}
+data Revive = Revive {run :: RunId, dir :: Maybe AbsPath, item :: Maybe Handle}
     deriving stock (Eq, Show)
 
 -- | What a run that may be revived says of its next session.

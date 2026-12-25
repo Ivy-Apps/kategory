@@ -14,7 +14,6 @@ module State.Protocol.Open (
     Step (..),
 ) where
 
-import Data.Functor ((<&>))
 import Data.List (genericLength, nubBy, partition, sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -191,38 +190,45 @@ told already, by the question or the answer that has its own row.
 -}
 agentOf :: [Member] -> [UnreadRoot] -> Bool -> LiveSession -> Maybe Agent
 agentOf members unreadRoots toldAlready live =
-    runLedBy members unreadRoots live.id <&> \run ->
-        Agent
-            { run
-            , activity = case live.activity of
-                Asking line
-                    | toldAlready -> Resting
-                    | otherwise -> Asking line
-                Resting -> Resting
-                AtDialog kind -> AtDialog kind
-                Working kind -> Working kind
-            , session = live.id
-            , title = live.title
-            , since = live.since
-            }
+    case runLedBy members unreadRoots live.id of
+        UnreadableRun _ -> Nothing
+        Readable run ->
+            Just
+                Agent
+                    { run
+                    , activity = case live.activity of
+                        Asking line
+                            | toldAlready -> Resting
+                            | otherwise -> Asking line
+                        Resting -> Resting
+                        AtDialog kind -> AtDialog kind
+                        Working kind -> Working kind
+                    , session = live.id
+                    , title = live.title
+                    , since = live.since
+                    }
 
-{- | Of several runs, the newest that goes on, else the newest: 'Nothing' when
-that one does not read, which is not the same as 'NoRun'.
--}
-runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> Maybe AgentRun
+-- | What a session leads, as far as this kernel can read it.
+data LedRun
+    = Readable AgentRun
+    | -- | It leads this run, whose log does not read.
+      UnreadableRun RunId
+
+-- | Of several runs, the newest that goes on, else the newest.
+runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> LedRun
 runLedBy members unreadRoots session =
-    maybe (Just NoRun) fst (listToMaybe (goingOn <> others))
+    maybe (Readable NoRun) fst (listToMaybe (goingOn <> others))
   where
     (goingOn, others) = partition snd (reverse (mapMaybe ledRun members))
     ledRun = \case
         Read root
             | fmap (.session) (leadOf root.logged) == Just session ->
                 let step = stepOf root.state
-                 in Just (Just (InRun (rootOf root) step), goesOn step)
+                 in Just (Readable (InRun (rootOf root) step), goesOn step)
             | otherwise -> Nothing
         Unread run
             | any (\unread -> unread.run == run && ledNow unread == Just session) unreadRoots ->
-                Just (Nothing, False)
+                Just (UnreadableRun run, False)
             | otherwise -> Nothing
     goesOn = \case
         AtStep _ -> True

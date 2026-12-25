@@ -14,7 +14,7 @@ import Data.Time (
 import Hedgehog (Gen, cover, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import State.Show (onOneLine, parseTimeText, timeText)
+import State.Show (onOneLine, parseTimeText, spanText, timeText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -23,6 +23,10 @@ spec =
     describe "State.Show" $ do
         it "puts a text on one line: each run of blanks and line breaks is one space" $
             onOneLine " a\nb\r\nc \t d\x85\&e\x2028\&f\x2029\&g " `shouldBe` "a b c d e f g"
+
+        it "names a span in whole hours, else in minutes" $
+            map spanText [60, 30 * 60, 60 * 60, 90 * 60, 24 * 60 * 60]
+                `shouldBe` ["1 min", "30 min", "1 h", "90 min", "24 h"]
 
         describe "parseTimeText" $ do
             it "reads the first and last instant of the profile, and a leap day" $

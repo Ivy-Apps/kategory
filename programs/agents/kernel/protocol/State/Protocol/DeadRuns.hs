@@ -61,7 +61,7 @@ import State.Run.Event (
 import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
-import State.Show (onOneLine, timeText, tshow)
+import State.Show (onOneLine, spanText, timeText)
 import State.Step.Artifact (RunFlow (..), Url, urlText)
 import System.FilePath (splitDirectories)
 
@@ -79,9 +79,8 @@ data DeadRun = DeadRun {named :: Lineage, session :: SessionId}
 grace :: NominalDiffTime
 grace = nominalDay
 
--- | It in whole hours, @24 h@.
 graceText :: Text
-graceText = tshow (round (grace / 3600) :: Int) <> " h"
+graceText = spanText grace
 
 {- | The dead runs among these roots, in their order. A child run this kernel
 cannot read has no say in how quiet its root is: its agent ran in the root's
