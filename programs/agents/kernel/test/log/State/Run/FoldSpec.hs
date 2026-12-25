@@ -4103,7 +4103,7 @@ userFacts = describe "the user's instructions and needs" $ do
 
     it "refuses a retier of a seq that logged no live note or artifact unknown_item" $
         map
-            ( either (\case UnknownItem _ n -> Just n; _ -> Nothing) (const Nothing)
+            ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
                 . replayed
             )
             [ [Retiered 1 Core]
@@ -4148,7 +4148,7 @@ userFacts = describe "the user's instructions and needs" $ do
                     (Gen.filter (`Map.notMember` state.tiers) (Gen.integral (Range.linear 0 200)))
             tier <- forAll Gen.enumBounded
             append g state (line ((NonEmpty.last logged).seq + 1) (Retiered n tier))
-                === Left (UnknownItem state.run n)
+                === Left (UnknownItem state.run n NotesAndArtifacts)
 
     it
         "retier_takes_only_a_fleet_goal_to_archive: every other instruction, flow and first tier is refused, and an archived goal stays in force"
@@ -4170,7 +4170,23 @@ userFacts = describe "the user's instructions and needs" $ do
             fmap (\state -> (state.tiers, state.instructions)) after
                 === if taken
                     then Right (Map.singleton n Archive, before.instructions)
-                    else Left (UnknownItem before.run n)
+                    else
+                        Left
+                            ( UnknownItem
+                                before.run
+                                n
+                                ( if flow == Leads Fleet
+                                    then
+                                        GoalsToo
+                                            ( reverse
+                                                [ seq'
+                                                | (seq', i) <- zip [1 ..] (toList told)
+                                                , i.kind == GoalInstruction
+                                                ]
+                                            )
+                                    else NotesAndArtifacts
+                                )
+                            )
 
     it "moves an archived goal back, and drops a replaced one's tier" $
         map

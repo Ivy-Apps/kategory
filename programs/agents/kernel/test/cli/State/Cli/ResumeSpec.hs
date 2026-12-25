@@ -545,19 +545,56 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         [olderArchived, newestArchived, allArchived, movedBack]
             `shouldBe` [
-                           [ "goal: third"
+                           [ "goal: 5 goal \"third\""
                            , "instructions (2, newest first):"
                            , "  4 rule \"ask first\""
                            , "  3 goal \"second\""
                            ]
-                       , ["goal: second", "instructions (1, newest first):", "  4 rule \"ask first\""]
+                       ,
+                           [ "goal: 3 goal \"second\""
+                           , "instructions (1, newest first):"
+                           , "  4 rule \"ask first\""
+                           ]
                        ,
                            [ "goal: none open, each is archived"
                            , "instructions (1, newest first):"
                            , "  4 rule \"ask first\""
                            ]
-                       , ["goal: first", "instructions (1, newest first):", "  4 rule \"ask first\""]
+                       ,
+                           [ "goal: 2 goal \"first\""
+                           , "instructions (1, newest first):"
+                           , "  4 rule \"ask first\""
+                           ]
                        ]
+
+    it
+        "names a fleet run's open goals, each with its archive command, when it refuses a retier"
+        $ \world -> do
+            _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
+            for_
+                [["goal", "second"], ["goal", "third"]]
+                (\said -> succeeded =<< state world (["record", "instructed"] <> said))
+            _ <- succeeded =<< state world ["retier", "3", "--tier", "archive"]
+
+            aGoal <- state world ["retier", "2", "--tier", "useful"]
+            noItem <- state world ["retier", "99", "--tier", "archive"]
+
+            (aGoal.code, take 1 aGoal.err, noItem.code, take 1 noItem.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state retier: item 2 - it is a goal, and a fleet run's goal goes to archive first"
+                               ]
+                           , 2
+                           ,
+                               [ "state retier: item 99 - the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
+                               ]
+                           )
+            filter ("--tier archive" `Text.isInfixOf`) aGoal.err
+                `shouldBe` ["fix: state retier 2 --tier archive"]
+            filter ("--tier archive" `Text.isInfixOf`) noItem.err
+                `shouldBe` [ "fix: state retier 4 --tier archive  # a goal in force"
+                           , "fix: state retier 2 --tier archive  # a goal in force"
+                           ]
 
     it "prints a task an agent took as running, and a parked one taken again too" $ \world -> do
         _ <- tenXAtFanOutBy world [] [plainTask "t1" [], plainTask "t2" []]
