@@ -22,12 +22,19 @@ import State.Protocol.LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting))
 import State.Protocol.Pull (Outcome (Failed), Stage (InDraft))
 import State.Protocol.PullGen (approvedSha, blocked, check)
+import State.Run.Ask (Reply (Chose))
 import State.Run.ChiefEvent (
     ActCase (..),
+    Address (..),
+    AnswerBy (UsersWords),
+    AnswerGiven (..),
     ChiefEvent (ItemsShown),
+    Deed (Answered, Archived, Revived, Told),
     ItemKey (..),
+    Receiver (LeadOf),
     Shown (..),
  )
+import State.Run.ChiefEvent qualified as ChiefEvent (Deed (Merged))
 import State.Run.Event (
     Envelope (..),
     Event (Chief),
@@ -35,7 +42,8 @@ import State.Run.Event (
     Url (..),
     runIdText,
  )
-import State.Run.EventGen (runId)
+import State.Run.Event qualified as Event (Event (Answered))
+import State.Run.EventGen (oneLine, runId, verbatim)
 import State.Run.Id (Digest (..))
 import State.Run.RunGen (breakdownArgs, plainTask)
 import Test.Hspec (
@@ -425,7 +433,88 @@ spec = before newWorld . describe "chief's acts" $ do
 
         (swept.code, swept.err) `shouldBe` (0, [])
         consumed world >>= (`shouldBe` [(ArchivedCase, [handle])])
+
+    describe "logs the deed's own data" $ do
+        for_
+            [
+                ( "tell"
+                , \world -> do
+                    _ <- printed world
+                    run' <- otherRun world
+                    pure (["tell", runIdText run', "go\non"], toldS2 run' "go\non")
+                )
+            ,
+                ( "tell --item"
+                , \world -> do
+                    handle <- printed world
+                    run' <- otherRun world
+                    pure (["tell", runIdText run', "--item", handle, "go"], toldS2 run' "go")
+                )
+            ,
+                ( "merge"
+                , \world -> do
+                    _ <- printed world
+                    pure (["merge", prUrl], ChiefEvent.Merged (Url prUrl) approvedSha)
+                )
+            ,
+                ( "revived"
+                , \world -> do
+                    (run', handle) <- redWithNoSession world
+                    pure
+                        ( ["revived", run', "--session", "s7", "--item", handle]
+                        , Revived (runId run') (SessionId "s7")
+                        )
+                )
+            ,
+                ( "archive --dead"
+                , \world -> do
+                    _ <- lostAfter 90000 world
+                    run' <- otherRun world
+                    pure (["archive", "--dead"], Archived run' (SessionId "s2"))
+                )
+            ]
+            $ \(command, given) -> it command $ \world -> do
+                (args, deed) <- given world
+
+                _ <- succeeded =<< state world ("chief" : args)
+
+                deeds world >>= (`shouldBe` [deed])
+
+        it "answer: its line in the run that asked, then the message it printed" $ \world -> do
+            code <- asking' world
+            asker <- otherRun world
+
+            sent <-
+                succeeded =<< state world ["chief", "answer", code <> " A", "--said", "A"]
+
+            stored <- loggedIn world otherNotes
+            did <- deeds world
+            did
+                `shouldBe` [ Answered
+                                AnswerGiven
+                                    { qid
+                                    , question = oneLine "Which?"
+                                    , reply = Chose "A"
+                                    , line = row.seq
+                                    , by = UsersWords
+                                    }
+                           | row <- stored
+                           , Event.Answered qid _ _ _ <- [row.event]
+                           ]
+                    <> [toldS2 asker (Text.intercalate "\n" (drop 1 (dropWhile (/= "text:") sent)))]
+
+    it "logs a message told twice once, and prints it both times" $ \world -> do
+        _ <- printed world
+        run' <- otherRun world
+        let telling = ["chief", "tell", runIdText run', "go on"]
+
+        once <- succeeded =<< state world telling
+        again <- succeeded =<< state world telling
+
+        again `shouldBe` once
+        deeds world >>= (`shouldBe` [toldS2 run' "go on"])
   where
+    toldS2 run' = Told (LeadOf run' (Address "uds:/s2")) . verbatim
     -- The handle of the lost lead a watch printed, its log this many seconds old.
     lostAfter seconds world = do
         _ <- handedOverThen world []

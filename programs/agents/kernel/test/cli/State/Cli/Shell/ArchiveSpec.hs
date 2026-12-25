@@ -19,12 +19,18 @@ import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
-import State.Cli.Shell.ChiefWorld (approverSet, consumed, firstAfter, headings)
+import State.Cli.Shell.ChiefWorld (
+    approverSet,
+    consumed,
+    deeds,
+    firstAfter,
+    headings,
+ )
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
-import State.Run.ChiefEvent (ActCase (ArchivedCase))
+import State.Run.ChiefEvent (ActCase (ArchivedCase), Deed (Archived))
 import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Stopped),
@@ -35,7 +41,7 @@ import State.Run.Event (
     parseRunId,
     runIdText,
  )
-import State.Run.EventGen (titled)
+import State.Run.EventGen (runId, titled)
 import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
@@ -375,6 +381,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             archived <- consumed world
 
             (refused, archived) `shouldBe` ([], [(ArchivedCase, [handle])])
+            deeds world >>= (`shouldBe` [Archived (runId agent) (SessionId "s9")])
 
         it "refuses once another session leads the run, logging and unlocking nothing" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]

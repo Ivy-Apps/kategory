@@ -164,14 +164,15 @@ Then:
    ```
 
 4. `READY` with your pick: record it. The quote is words from one permission
-   line, copied exactly. Never add `--file`:
+   line, copied exactly. Never add `--file`. `<sha256>` is what `sha256sum
+   <plan>` printed just before you read the plan in step 1:
 
    ```bash
-   chief answer '<qid> <the option, copied exactly>' --quote '<words from one permission line>'
+   chief answer '<qid> <the option, copied exactly>' --quote '<words from one permission line>' --plan-sha256 <sha256>
    ```
 
-   The log keeps the sha256 of the plan file as it was when the answer was
-   recorded.
+   A plan edited since is refused. Read it again and get a new second opinion
+   first. Only then use the sha256 the refusal printed.
 5. Tell the agent, with the text it printed. Tell the user which plan you
    confirmed.
 
