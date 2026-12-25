@@ -524,6 +524,41 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         take 3 (dropWhile (not . Text.isPrefixOf "goal: ") out)
             `shouldBe` ["goal: second", "instructions (1, newest first):", "  2 goal \"first\""]
 
+    it "leaves a fleet run's archived goals out, until one moves back" $ \world -> do
+        _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
+        for_
+            [["goal", "second"], ["rule", "ask first"], ["goal", "third"]]
+            (\said -> succeeded =<< state world (["record", "instructed"] <> said))
+        let asked = do
+                out <- succeeded =<< state world ["resume"]
+                pure (takeWhile (/= "where:") (dropWhile (not . Text.isPrefixOf "goal: ") out))
+            retier seq' tier = succeeded =<< state world ["retier", seq', "--tier", tier]
+
+        _ <- retier "2" "archive"
+        olderArchived <- asked
+        _ <- retier "5" "archive"
+        newestArchived <- asked
+        _ <- retier "3" "archive"
+        allArchived <- asked
+        _ <- retier "2" "core"
+        movedBack <- asked
+
+        [olderArchived, newestArchived, allArchived, movedBack]
+            `shouldBe` [
+                           [ "goal: third"
+                           , "instructions (2, newest first):"
+                           , "  4 rule \"ask first\""
+                           , "  3 goal \"second\""
+                           ]
+                       , ["goal: second", "instructions (1, newest first):", "  4 rule \"ask first\""]
+                       ,
+                           [ "goal: none open, each is archived"
+                           , "instructions (1, newest first):"
+                           , "  4 rule \"ask first\""
+                           ]
+                       , ["goal: first", "instructions (1, newest first):", "  4 rule \"ask first\""]
+                       ]
+
     it "prints a task an agent took as running, and a parked one taken again too" $ \world -> do
         _ <- tenXAtFanOutBy world [] [plainTask "t1" [], plainTask "t2" []]
         for_

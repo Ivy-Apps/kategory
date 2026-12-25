@@ -722,18 +722,19 @@ standingText = \case
 
 {- | The run's goal in the user's words, or its spawner's brief, in full: a
 spawned lead's bind logs that brief as its goal. With none, the command that
-logs it.
+logs it. An archived goal gives way to the newest one that is not.
 -}
 goal :: Input -> [Text]
-goal input = case goalOf input.state of
-    Just (_, text) -> block "goal:" (verbatimText text)
-    Nothing -> ["goal: none - log it: " <> missingFix NoGoal]
+goal input = case (goalOf (unarchived input.state), goalOf input.state) of
+    (Just (_, text), _) -> block "goal:" (verbatimText text)
+    (Nothing, Just _) -> ["goal: none open, each is archived"]
+    (Nothing, Nothing) -> ["goal: none - log it: " <> missingFix NoGoal]
 
 {- | The user's instructions in force, newest first, each in the user's own
 words, by the bare seq @--replaces@ takes. The goal the goal line shows is
-left out; an older goal still in force keeps its line and seq. Words chief
-relayed on a question name it and its reply, as other parts of them may answer
-other runs.
+left out, and so is an archived one; an older goal still in force keeps its
+line and seq. Words chief relayed on a question name it and its reply, as other
+parts of them may answer other runs.
 -}
 instructions :: Input -> [Text]
 instructions input =
@@ -757,9 +758,20 @@ instructions input =
   where
     active =
         [ (n, instruction)
-        | (n, instruction) <- Map.toDescList input.state.instructions
-        , Just n /= fmap fst (goalOf input.state)
+        | (n, instruction) <- Map.toDescList open.instructions
+        , Just n /= fmap fst (goalOf open)
         ]
+    open = unarchived input.state
+
+-- | The run without the instructions it archived: only a fleet run's goal can be.
+unarchived :: RunState -> RunState
+unarchived state =
+    state
+        { instructions =
+            Map.withoutKeys
+                state.instructions
+                (Map.keysSet (Map.filter (== Archive) state.tiers))
+        }
 
 -- | Where the run works: its worktree and repo, its PR and its notes dir.
 place :: Input -> [Text]

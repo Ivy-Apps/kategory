@@ -219,6 +219,7 @@ no helper at the spawn cap or near a handover: one at work blocks it.
 - It is first refused with the index your successor loads. Promote what it must
   read, demote what is stale (`state retier <seq> --tier <t>`), then run the
   refusal's fix line, which adds `--reviewed`.
+- A done goal leaves the resume by `state retier <seq> --tier archive`.
 - Once it is recorded, run the launch line it ends with as your last act: the
   successor starts by itself and this session ends. When it prints no launch
   line, no successor starts: tell the user to open a new session in this folder
