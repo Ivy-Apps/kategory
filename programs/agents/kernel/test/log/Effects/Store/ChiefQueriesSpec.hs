@@ -113,7 +113,7 @@ spec = describe "the queries of chief's skill" $ do
                 cell "title" "users" `shouldBe` Just "\\N"
                 cell "repo" "tenx" `shouldBe` Just "acme/api"
                 cell "session" "revived" `shouldBe` Just "s-new"
-                cell "goal" "users" `shouldBe` Just "Fix the sign-up"
+                cell "goal" "users" `shouldBe` Just "Fix the login"
 
         it
             "dates a run by its tree's last act, not its session's end or a wake, newest first"
