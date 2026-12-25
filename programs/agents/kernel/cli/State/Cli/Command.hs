@@ -236,6 +236,7 @@ import State.Protocol.Record (
     stopOption,
     triageDone,
     usageOf,
+    voidCommand,
  )
 import State.Protocol.Relay (
     EndWait,
@@ -4533,7 +4534,7 @@ explain g strict fuel at = \case
         refused
             ("seq " <> tshow n)
             "no line the run replays has it: none does, it is voided, or it is a void"
-            (voidLine (slot SeqSlot) `commented` "the seq of a line state dump prints")
+            (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
     VoidBreaks n broke -> case broke of
         Fold.StartGone ->
             refused
@@ -4551,9 +4552,9 @@ explain g strict fuel at = \case
                         <> " - "
                         <> broken.why
                     )
-                    ( voidLine (tshow later)
+                    ( voidCommand (tshow later)
                         <> " && "
-                        <> voidLine (tshow n) `commented` "the later line that needs it first"
+                        <> voidCommand (tshow n) `commented` "the later line that needs it first"
                     )
     UnknownGap n change open ->
         choose
@@ -4734,7 +4735,6 @@ explain g strict fuel at = \case
     sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
     sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
     sliceOnNone one = "state slice change " <> sliceIdText one <> " --after none"
-    voidLine n = "state void " <> n <> " " <> slot WhySlot
     epicOpen name =
         Text.unwords
             [ "state epic open"

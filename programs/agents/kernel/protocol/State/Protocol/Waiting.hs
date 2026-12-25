@@ -119,6 +119,8 @@ import State.Run.Event (
     Session (..),
     SessionId,
     Start (..),
+    Stop,
+    StopCause,
     Verbatim,
     Waiting (Merge),
     parseVerbatim,

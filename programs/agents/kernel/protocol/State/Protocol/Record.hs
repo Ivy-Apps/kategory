@@ -14,6 +14,7 @@ module State.Protocol.Record (
     recordFix,
     recordGone,
     goneCommand,
+    voidCommand,
     answerCommand,
     forwardCommand,
     resumeInit,
@@ -524,6 +525,10 @@ recordGone child =
 -- | @state record gone@ for this child run, its why a slot.
 goneCommand :: Text -> Text
 goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
+
+-- | @state void@ of the line with this seq, its why a slot.
+voidCommand :: Text -> Text
+voidCommand line = "state void " <> line <> " " <> slot WhySlot
 
 -- | @state answer@ to this question, the answer a slot.
 answerCommand :: QId -> Text

@@ -72,7 +72,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
-import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -95,7 +94,8 @@ import State.Protocol.Lineage (
     runsGoingOn,
     unread,
  )
-import State.Protocol.LiveSessions (Activity (..))
+import State.Protocol.LiveSessions (Activity)
+import State.Protocol.LiveSessions qualified as LiveSessions
 import State.Protocol.Record (
     Slot (WhySlot),
     answerCommand,
@@ -106,6 +106,7 @@ import State.Protocol.Record (
     resumeInit,
     slot,
     tellToStop,
+    voidCommand,
  )
 import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Run.Ask (ChildTask (..), Question (..), oneLineText, qidText)
@@ -478,10 +479,10 @@ mayArchive chief activitiesOf members isSettled root = case target chief root of
                     live -> null pass.working && not (pass.unfinished && any asks live)
   where
     asks = \case
-        Asking _ -> True
-        AtDialog _ -> True
-        Resting -> False
-        Working _ -> False
+        LiveSessions.Asking _ -> True
+        LiveSessions.AtDialog _ -> True
+        LiveSessions.Resting -> False
+        LiveSessions.Working _ -> False
 
 -- | What the session's starts say of it, by the last one that says it.
 lastSaid :: (Session -> Maybe a) -> Scope -> Maybe a
@@ -676,16 +677,16 @@ atWorkText releasable working =
                     <> ") of run "
                     <> runIdText run
                     <> " has not ended: wait for it"
+                    <> ifGone run (voidCommand (tshow n))
     released run child release =
-        ", or if its agent is gone, in run "
-            <> runIdText run
-            <> ": "
-            <> case release of
-                AsItGoesOn -> gone
-                Reopened stop ->
-                    Text.intercalate ", then " [reopenLine run, gone, stopLine stop]
+        ifGone run $ case release of
+            AsItGoesOn -> gone
+            Reopened stop ->
+                Text.intercalate ", then " [reopenLine run, gone, stopLine stop]
       where
         gone = goneCommand (runIdText child)
+    ifGone run repair =
+        ", or if its agent is gone, in run " <> runIdText run <> ": " <> repair
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool
