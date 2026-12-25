@@ -258,9 +258,8 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
         it "is settled in a stopped architect's run as the refusal says" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]
-            _ <- asAgent world $ do
-                _ <- askedQId world picking
-                succeeded =<< state world ["stop", "failed", "no", "access"]
+            _ <- asAgent world (askedQId world picking)
+            stoppedIn world
             fixes <- fixesOf world (archive agent)
 
             asAgent world (traverse_ (ranAsWritten world) fixes)
@@ -377,9 +376,8 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             asAgent world $ do
                 traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
                 addWorktree world childWorktree
-                _ <- childRun world agent "/child" "t1"
-                atWorktree world agentWorktree
-                void (succeeded =<< state world ["stop", "failed", "no", "access"])
+                void (childRun world agent "/child" "t1")
+            stoppedIn world
             repairs <- repairsOf world agent
 
             asAgent world (traverse_ (ranAsWritten world) repairs)
