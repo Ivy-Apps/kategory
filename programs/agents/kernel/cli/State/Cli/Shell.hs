@@ -5127,7 +5127,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                         <> " takes messages is not known: "
                         <> onOneLine why
                         <> "\nfix: "
-                        <> Record.tellForm run Nothing
+                        <> Record.tellLine run Nothing (InboxText.answerMessage qid)
                         <> "\n"
                     )
 

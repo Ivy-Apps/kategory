@@ -39,6 +39,7 @@ import Test.Hspec (
     it,
     shouldBe,
     shouldContain,
+    shouldNotSatisfy,
     shouldSatisfy,
  )
 
@@ -274,6 +275,7 @@ spec = before newWorld . describe "chief's acts" $ do
 
         answered.code `shouldBe` 0
         Text.unlines answered.out `contains` "the answer is stored, but where run"
+        Text.unlines answered.out `shouldNotSatisfy` Text.isInfixOf "<text>"
         acts world >>= (`shouldBe` [Answered])
 
     it "refuses to tell a run that another run's lead leads" $ \world -> do
