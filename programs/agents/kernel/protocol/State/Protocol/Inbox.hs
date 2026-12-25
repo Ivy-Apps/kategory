@@ -58,6 +58,7 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime)
 import Numeric.Natural (Natural)
 import State.FlowName (LedFlow (Fleet))
+import State.Protocol.Acts (stillWithin)
 import State.Protocol.ChiefArchive (mayArchive)
 import State.Protocol.ChiefStart (revivable)
 import State.Protocol.DeadRuns (
@@ -139,6 +140,7 @@ import State.Run.ChiefEvent (
     ItemKey (..),
     Settling (..),
     Shown (..),
+    actItems,
     settles,
  )
 import State.Run.Event (
@@ -1025,8 +1027,8 @@ newestActs logged =
     Map.fromList
         [ (key, (settles act, line))
         | line <- logged
-        , Chief (Acted act keys) <- [line.event]
-        , key <- NonEmpty.toList keys
+        , Chief (Acted act) <- [line.event]
+        , key <- actItems act
         ]
 
 -- | Items chief handles with one act: one item, but for the dead runs one command closes.
@@ -1065,7 +1067,7 @@ openAt now session logged items =
         HidesFor wait -> within wait || (agentWorks item && within hungAfter)
         ClaimsFor wait -> line.session == Just session && within wait
       where
-        within wait = now < addUTCTime wait line.ts
+        within wait = stillWithin now wait line
 
 -- | How many times a watch prints an item for chief to act on, before it is for the user.
 printsForChief :: Int

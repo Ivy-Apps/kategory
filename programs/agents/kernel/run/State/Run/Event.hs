@@ -144,7 +144,7 @@ module State.Run.Event (
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.Char (isAlphaNum, isAscii, isDigit, isSpace)
+import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -183,9 +183,12 @@ import State.Run.Ask (
     QId,
     Question,
     Reply (..),
+    Verbatim,
     Weight,
+    parseVerbatim,
+    verbatimText,
  )
-import State.Run.ChiefEvent (ChiefEvent)
+import State.Run.ChiefEvent (ChiefEvent, PlanFile)
 import State.Run.Epic (EpicMove (..))
 import State.Run.Feedback (Sentiment)
 import State.Run.Gap (Gap, GapMove, GapSource)
@@ -1001,9 +1004,9 @@ data ProofSource
     = -- | The 'Instructed' line at this seq of chief's run.
       InstructedLine Natural
     | {- | The permission line at this seq of chief's run, for a plan's confirm,
-      with the digest of the plan file as it was when the answer was recorded.
+      with the plan file as it was when the answer was recorded.
       -}
-      PermittedPlan Natural Sha256
+      PermittedPlan Natural PlanFile
     | -- | A line of a file, as the repo holds it at this commit.
       RepoFile Repo Sha Review.Path Review.Line
     deriving stock (Eq, Show)
@@ -1022,20 +1025,6 @@ data Instruction = Instruction
 -- | The question the user's words are about, and the reply they give it.
 data About = About {question :: QId, reply :: Reply}
     deriving stock (Eq, Show)
-
-{- | The user's words as given: a character at least that is no space, line
-breaks kept. Built by 'parseVerbatim' alone.
--}
-newtype Verbatim = Verbatim Text
-    deriving stock (Eq, Show)
-
-parseVerbatim :: Text -> Maybe Verbatim
-parseVerbatim raw
-    | Text.all isSpace raw = Nothing
-    | otherwise = Just (Verbatim raw)
-
-verbatimText :: Verbatim -> Text
-verbatimText (Verbatim text) = text
 
 {- | A label on a note, question or artifact, which a later read selects by
 (@state sql@ over @labels@). Its syntax is a Kubernetes label value's, though

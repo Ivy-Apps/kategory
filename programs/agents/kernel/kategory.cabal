@@ -183,6 +183,7 @@ library protocol
   import:          shared-properties
   hs-source-dirs:  protocol
   exposed-modules:
+    State.Protocol.Acts
     State.Protocol.Advice
     State.Protocol.Attempt
     State.Protocol.Binding

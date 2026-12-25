@@ -32,6 +32,9 @@ module State.Run.Ask (
     OneLine,
     oneLineText,
     parseOneLine,
+    Verbatim,
+    parseVerbatim,
+    verbatimText,
     flattened,
     Question (..),
     Reading (..),
@@ -76,6 +79,7 @@ module State.Run.Ask (
     rulingPrefix,
 ) where
 
+import Data.Char (isSpace)
 import Data.List (sortOn)
 import Data.Ord (Down (..))
 import Data.Text (Text)
@@ -207,6 +211,20 @@ parseOneLine :: Text -> Maybe OneLine
 parseOneLine raw
     | Text.any breaksLine raw = Nothing
     | otherwise = Just (OneLine raw)
+
+{- | Words as given: a character at least that is no space, line breaks kept.
+Built by 'parseVerbatim' alone.
+-}
+newtype Verbatim = Verbatim Text
+    deriving stock (Eq, Show)
+
+parseVerbatim :: Text -> Maybe Verbatim
+parseVerbatim raw
+    | Text.all isSpace raw = Nothing
+    | otherwise = Just (Verbatim raw)
+
+verbatimText :: Verbatim -> Text
+verbatimText (Verbatim text) = text
 
 -- | Text the run wrote itself, made one line: each line break a space.
 flattened :: Text -> OneLine
