@@ -29,7 +29,7 @@ import State.Run.Event qualified as Event (SessionId (..))
 import State.Run.EventGen (
     absolutePath,
     asksWhich,
-    genAct,
+    genDeed,
     lineOf,
     oneLine,
     provenBy,
@@ -153,12 +153,6 @@ chief = Event.SessionId "chief"
 
 after :: NominalDiffTime -> UTCTime
 after wait = addUTCTime wait (read "2026-01-02 03:04:05 UTC")
-
-genDeed :: Gen (Deed, [ItemKey])
-genDeed =
-    Gen.mapMaybe
-        (\case Did deed items -> Just (deed, items); Marked _ _ -> Nothing)
-        genAct
 
 -- | Often at the end of the 15 minutes that a message hides its item for.
 genWait :: Gen NominalDiffTime

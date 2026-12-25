@@ -9,7 +9,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Artifact (AbsPath, Sha256, absPathText, sha256Text)
+import State.Artifact (AbsPath, Sha256, pathText, sha256Text)
 import State.Cli.Render.PullState (pullStateText, whyText)
 import State.FlowName (flowText)
 import State.Protocol.Inbox (
@@ -271,7 +271,7 @@ factsOf plans = \case
         Just digest -> [plan, "plan sha256: " <> sha256Text digest]
         Nothing -> [plan <> " (it cannot be read)"]
       where
-        plan = "plan: " <> Text.pack (absPathText path)
+        plan = "plan: " <> pathText path
     pull row =
         [ "pr: " <> urlText row.url
         , "state: " <> pullStateText row.state

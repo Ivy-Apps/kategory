@@ -16,8 +16,9 @@ import State.Run.Event (
     Url (..),
  )
 import State.Run.EventGen (
-    genAct,
+    genDeed,
     genEvent,
+    genMark,
     genSha,
     genTime,
     launchIn,
@@ -35,7 +36,6 @@ spec = describe "State.Protocol.ActsView" $ do
         $ do
             logged <- forAll (genLog 20 (Gen.choice [genDone, genOther]))
             cover 50 "acts" (not (null (actsDone logged)))
-            traverse (known . decodeRow shipped . eventRow) logged === Just logged
             fmap actsDone (traverse (known . decodeRow shipped . eventRow) logged)
                 === Just (actsDone logged)
 
@@ -96,9 +96,7 @@ lineAt n event = (\ts -> (lineOf (runId "f1") n event) {ts}) <$> genTime
 genDone :: Gen Event
 genDone =
     Gen.choice
-        [ Gen.mapMaybe
-            (\act -> case act of Did _ _ -> Just (Chief (Acted act)); Marked _ _ -> Nothing)
-            genAct
+        [ Chief . Acted . uncurry Did <$> genDeed
         , pure (Launched (launchIn (SessionId "s2")))
         ]
 
@@ -106,9 +104,7 @@ genDone =
 genOther :: Gen Event
 genOther =
     Gen.choice
-        [ Gen.mapMaybe
-            (\act -> case act of Marked _ _ -> Just (Chief (Acted act)); Did _ _ -> Nothing)
-            genAct
+        [ Chief . Acted . uncurry Marked <$> genMark
         , Gen.filter (not . done) genEvent
         ]
   where

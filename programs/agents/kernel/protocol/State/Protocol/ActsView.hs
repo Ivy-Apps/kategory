@@ -7,7 +7,7 @@ module State.Protocol.ActsView (
     newestShown,
 ) where
 
-import Data.List (genericDrop, genericLength, genericTake, sortOn)
+import Data.List (genericLength, genericSplitAt, sortOn)
 import Data.Ord (Down (..))
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
@@ -27,10 +27,10 @@ step back.
 -}
 actsDone :: [Envelope] -> [Row]
 actsDone kept =
-    genericTake newestShown done <> [MoreRow more | more > 0]
+    shown <> [MoreRow (genericLength older) | not (null older)]
   where
-    done = concatMap rowOf (sortOn (Down . (.seq)) kept)
-    more = genericLength (genericDrop newestShown done)
+    (shown, older) =
+        genericSplitAt newestShown (concatMap rowOf (sortOn (Down . (.seq)) kept))
     rowOf line = case line.event of
         Chief (Acted (Did deed _)) -> [DeedRow line.ts deed]
         Launched launch -> [LaunchRow line.ts launch]

@@ -29,9 +29,11 @@ import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..))
 import State.Run.ChiefEvent (
     Act (..),
     ActCase,
+    Address (..),
     ChiefEvent (Acted, ItemsShown),
-    Deed,
+    Deed (Told),
     Mark (Seen),
+    Receiver (LeadOf),
     Shown (..),
     actCase,
     actItems,
@@ -45,7 +47,7 @@ import State.Run.Event (
     Source (Cli),
     runIdText,
  )
-import State.Run.EventGen (asksText)
+import State.Run.EventGen (asksText, verbatim)
 import State.Step.Artifact (Sha)
 import System.Exit (ExitCode)
 
@@ -187,6 +189,10 @@ deeds :: IORef World -> IO [Deed]
 deeds world = do
     events <- map (.event) <$> logged world
     pure [deed | Chief (Acted (Did deed _)) <- events]
+
+-- | A command told the lead of this run so, at session @s2@'s address.
+toldS2 :: RunId -> Text -> Deed
+toldS2 run = Told (LeadOf run (Address "uds:/s2")) . verbatim
 
 -- | A watch, its store failing from this long on.
 ranFor ::

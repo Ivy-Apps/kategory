@@ -51,15 +51,9 @@ again, so a second close follows a reopen.
 isRepeat :: UTCTime -> [Envelope] -> Deed -> [ItemKey] -> Bool
 isRepeat now logged deed items =
     or
-        [ sameDeed deed held && all (`elem` its) items && settlesStill line act
-        | line <- logged
-        , Chief (Acted act@(Did held its)) <- [line.event]
+        [ sameDeed deed held && all (`elem` its) items
+        | (_, held, its) <- settlingDeeds now logged
         ]
-  where
-    settlesStill line act = case settles act of
-        ForGood -> True
-        HidesFor wait -> stillWithin now wait line
-        ClaimsFor wait -> stillWithin now wait line
 
 -- | One deed, however often its command ran: a message is one whatever address it went to.
 sameDeed :: Deed -> Deed -> Bool
@@ -75,15 +69,25 @@ text do not count.
 toldByCommand :: UTCTime -> [Envelope] -> Verbatim -> [Receiver]
 toldByCommand now logged sent =
     [ to
-    | line <- logged
-    , Cli <- [line.source]
-    , Chief (Acted act@(Did (Told to text) _)) <- [line.event]
+    | (Cli, Told to text, _) <- settlingDeeds now logged
     , trimmed text == trimmed sent
-    , HidesFor wait <- [settles act]
-    , stillWithin now wait line
     ]
   where
     trimmed = Text.strip . verbatimText
+
+-- | The deeds chief's log holds that still settle, each with its line's source and its items.
+settlingDeeds :: UTCTime -> [Envelope] -> [(Source, Deed, [ItemKey])]
+settlingDeeds now logged =
+    [ (line.source, deed, items)
+    | line <- logged
+    , Chief (Acted act@(Did deed items)) <- [line.event]
+    , settlesStill line act
+    ]
+  where
+    settlesStill line act = case settles act of
+        ForGood -> True
+        HidesFor wait -> stillWithin now wait line
+        ClaimsFor wait -> stillWithin now wait line
 
 {- | Whether a send to this address is the message told to one of these
 receivers: at that address, or the lead of a run that takes messages there now.

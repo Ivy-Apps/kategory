@@ -26,7 +26,13 @@ import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Step (StateName (..))
 import State.Cli.Render qualified as Render
-import State.Cli.Shell.ChiefWorld (clearedTo, deeds, handedOverThen, otherRun)
+import State.Cli.Shell.ChiefWorld (
+    clearedTo,
+    deeds,
+    handedOverThen,
+    otherRun,
+    toldS2,
+ )
 import State.Cli.Shell.World
 import State.Protocol.Advice (Readiness (..))
 import State.Role (FlowName (EngineerFlow), leadOf)
@@ -2137,12 +2143,7 @@ toldGoOn :: IORef World -> IO ChiefEvent.Deed
 toldGoOn world = do
     _ <- handedOverThen world []
     _ <- tellGoOn world
-    run' <- otherRun world
-    pure
-        ( ChiefEvent.Told
-            (ChiefEvent.LeadOf run' (ChiefEvent.Address "uds:/s2"))
-            (verbatim "go on")
-        )
+    (`toldS2` "go on") <$> otherRun world
 
 tellGoOn :: IORef World -> IO [Text]
 tellGoOn world = do

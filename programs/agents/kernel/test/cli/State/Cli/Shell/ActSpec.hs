@@ -25,13 +25,11 @@ import State.Protocol.PullGen (approvedSha, blocked, check)
 import State.Run.Ask (Reply (Chose))
 import State.Run.ChiefEvent (
     ActCase (..),
-    Address (..),
     AnswerBy (UsersWords),
     AnswerGiven (..),
     ChiefEvent (ItemsShown),
-    Deed (Answered, Archived, Revived, Told),
+    Deed (Answered, Archived, Revived),
     ItemKey (..),
-    Receiver (LeadOf),
     Shown (..),
  )
 import State.Run.ChiefEvent qualified as ChiefEvent (Deed (Merged))
@@ -43,7 +41,7 @@ import State.Run.Event (
     runIdText,
  )
 import State.Run.Event qualified as Event (Event (Answered))
-import State.Run.EventGen (oneLine, runId, verbatim)
+import State.Run.EventGen (oneLine, runId)
 import State.Run.Id (Digest (..))
 import State.Run.RunGen (breakdownArgs, plainTask)
 import Test.Hspec (
@@ -514,7 +512,6 @@ spec = before newWorld . describe "chief's acts" $ do
         again `shouldBe` once
         deeds world >>= (`shouldBe` [toldS2 run' "go on"])
   where
-    toldS2 run' = Told (LeadOf run' (Address "uds:/s2")) . verbatim
     -- The handle of the lost lead a watch printed, its log this many seconds old.
     lostAfter seconds world = do
         _ <- handedOverThen world []

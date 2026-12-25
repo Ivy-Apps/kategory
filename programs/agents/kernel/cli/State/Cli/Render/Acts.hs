@@ -7,10 +7,9 @@ module State.Cli.Render.Acts (
 ) where
 
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
-import State.Artifact (absPathText)
+import State.Artifact (pathText)
 import State.Cli.Render.Waiting (Column (..), cellsOf, described, of')
 import State.Protocol.ActsView (Row (..), newestShown)
 import State.Run.Ask (Verbatim, oneLineText, qidText, replyWords, verbatimText)
@@ -91,7 +90,7 @@ planColumns =
     timed
         [ of' fst questionId
         , of' fst answer
-        , Column "plan" (Just . Text.pack . absPathText . (.path) . snd)
+        , Column "plan" (Just . pathText . (.path) . snd)
         ]
 
 questionId, answer :: Column AnswerGiven

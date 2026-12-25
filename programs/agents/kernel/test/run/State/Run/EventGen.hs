@@ -122,6 +122,8 @@ module State.Run.EventGen (
     aWait,
     genSelfResume,
     genAct,
+    genDeed,
+    genMark,
     actOn,
     genItemKey,
     genGap,
@@ -542,6 +544,20 @@ genAct =
     marked mark = Chief.Marked mark <$> Gen.nonEmpty (Range.linear 1 3) genItemKey
     did deed = Chief.Did <$> deed <*> Gen.list (Range.linear 0 3) genItemKey
     genChiefSession = SessionId <$> Gen.text (Range.linear 1 8) Gen.alphaNum
+
+-- | Any deed of chief's, with its items.
+genDeed :: Gen (Chief.Deed, [Chief.ItemKey])
+genDeed =
+    Gen.mapMaybe
+        (\case Chief.Did deed items -> Just (deed, items); Chief.Marked _ _ -> Nothing)
+        genAct
+
+-- | Any mark of chief's, with its items.
+genMark :: Gen (Chief.Mark, NonEmpty Chief.ItemKey)
+genMark =
+    Gen.mapMaybe
+        (\case Chief.Marked mark items -> Just (mark, items); Chief.Did _ _ -> Nothing)
+        genAct
 
 -- | One act of this case on these items, its own data fixed.
 actOn :: NonEmpty Chief.ItemKey -> Chief.ActCase -> Chief.Act
