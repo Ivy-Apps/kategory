@@ -185,7 +185,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 qid <- confirmingPlan world
                 agreedOn world qid
                 takenOverBy world "s2" Null (Text.takeWhile (/= ':') qid)
-            modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
+                modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
                 let answering = "chief" : onPermission qid
 
                 ran <- state world answering
