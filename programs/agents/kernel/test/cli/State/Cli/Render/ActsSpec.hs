@@ -12,7 +12,14 @@ import State.Protocol.LineageGen (at)
 import State.Run.Ask (QId (..), Reply (..))
 import State.Run.ChiefEvent
 import State.Run.Event (AgentLaunch (..), SessionId (..))
-import State.Run.EventGen (absolutePath, actOn, launchIn, oneLine, runId, verbatim)
+import State.Run.EventGen (
+    absolutePath,
+    actOn,
+    launchIn,
+    oneLine,
+    runId,
+    verbatim,
+ )
 import State.Run.Id (Digest (..))
 import State.Step.Artifact (branchText, nonBlankText)
 import Test.Hspec (Spec, describe, it, shouldBe)

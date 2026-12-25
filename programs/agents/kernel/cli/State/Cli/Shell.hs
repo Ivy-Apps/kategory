@@ -4845,7 +4845,10 @@ chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
 chiefDid = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     logged <- orStop =<< wholeLog run
-    pure (Log.terminalLines (map ActsText.row (actsDone (fst (Fold.unvoided (toList logged))))))
+    pure
+        ( Log.terminalLines
+            (map ActsText.row (actsDone (fst (Fold.unvoided (toList logged)))))
+        )
 
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls

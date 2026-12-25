@@ -26,7 +26,14 @@ import State.Run.ChiefEvent (
 import State.Run.Event (AgentLaunch (..))
 import State.Run.Id (RunId, runIdText)
 import State.Show (timeText, tshow)
-import State.Step.Artifact (Sha, Url, branchText, nonBlankText, shaText, urlText)
+import State.Step.Artifact (
+    Sha,
+    Url,
+    branchText,
+    nonBlankText,
+    shaText,
+    urlText,
+ )
 
 -- | A line's cells.
 row :: Row -> [Maybe Text]

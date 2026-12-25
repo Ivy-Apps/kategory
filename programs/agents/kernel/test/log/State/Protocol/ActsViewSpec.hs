@@ -30,12 +30,14 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Protocol.ActsView" $ do
-    it "gives the same list for a log and for the same log stored and read back" . hedgehog $ do
-        logged <- forAll (genLog 20 (Gen.choice [genDone, genOther]))
-        cover 50 "acts" (not (null (actsDone logged)))
-        traverse (known . decodeRow shipped . eventRow) logged === Just logged
-        fmap actsDone (traverse (known . decodeRow shipped . eventRow) logged)
-            === Just (actsDone logged)
+    it "gives the same list for a log and for the same log stored and read back"
+        . hedgehog
+        $ do
+            logged <- forAll (genLog 20 (Gen.choice [genDone, genOther]))
+            cover 50 "acts" (not (null (actsDone logged)))
+            traverse (known . decodeRow shipped . eventRow) logged === Just logged
+            fmap actsDone (traverse (known . decodeRow shipped . eventRow) logged)
+                === Just (actsDone logged)
 
     it "lists the newest line first, whatever their times" . hedgehog $ do
         logged <- forAll (Gen.shuffle =<< mergesInOrder)
