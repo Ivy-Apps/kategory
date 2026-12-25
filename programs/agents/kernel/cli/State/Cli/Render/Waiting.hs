@@ -97,4 +97,4 @@ endingText :: Ending -> Text
 endingText =
     statusName . \case
         EndFinished -> FinishedCase
-        EndStopped -> StoppedCase
+        EndStopped _ -> StoppedCase

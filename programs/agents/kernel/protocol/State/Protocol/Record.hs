@@ -22,6 +22,7 @@ module State.Protocol.Record (
     reviveForm,
     tellForm,
     tellLine,
+    tellToStop,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -561,6 +562,18 @@ tellForm run item = tellStart run item <> "'<text>'"
 -- | 'tellForm' with its text filled in, one shell word.
 tellLine :: Text -> Maybe Text -> Text -> Text
 tellLine run item text = tellStart run item <> shellWord text
+
+{- | How chief closes a run that goes on: its agent stops itself, and only on the
+ground this names. The message fills in its why.
+-}
+tellToStop :: Text -> Maybe Text -> Text
+tellToStop run item =
+    "only when the user's words cancel or move the work, or another agent has it: "
+        <> tellLine
+            run
+            item
+            "This work ends here: <why>. Stop your run with state stop and say why. Then end your turn."
+        <> ", then archive it once it stopped, and tell the user"
 
 tellStart :: Text -> Maybe Text -> Text
 tellStart run item = "chief tell " <> run <> foldMap itemFlag item <> " "

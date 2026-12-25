@@ -393,8 +393,8 @@ data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}
 data Lead = Lead {session :: SessionId, transcript :: Maybe AbsPath}
     deriving stock (Eq, Show)
 
-data Ending = EndFinished | EndStopped
-    deriving stock (Bounded, Enum, Eq, Show)
+data Ending = EndFinished | EndStopped (Stop StopCause)
+    deriving stock (Eq, Show)
 
 {- | A run over whose session is still open, to archive, the session that leads
 it, and the questions it left with no answer.
@@ -563,4 +563,4 @@ endingOf :: RunState -> Maybe Ending
 endingOf state = case Fold.standingOf state of
     RunActive -> Nothing
     RunFinished -> Just EndFinished
-    RunStopped _ -> Just EndStopped
+    RunStopped stop -> Just (EndStopped stop)
