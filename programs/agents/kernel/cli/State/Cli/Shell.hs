@@ -5230,10 +5230,14 @@ chiefSent session sent = runErrorNoCallStack $ do
         Reach.Gone -> False
         Reach.Unreached _ -> False
     unlessTold ledThere stamp run chief
-        | loggedAlready run.logged [source] || byCommand = ([], Right ())
-        | otherwise = loggedAs source stamp run (Event.Chief (Acted (Did deed [])))
+        | byCommand = ([], Right ())
+        | otherwise =
+            loggedAs
+                (Hook.chiefSentSource chief sent.toolCall)
+                stamp
+                run
+                (Event.Chief (Acted (Did deed [])))
       where
-        source = Hook.chiefSentSource chief sent.toolCall
         byCommand =
             Acts.isSendOf sent.to ledThere $
                 Acts.toldByCommand stamp.ts (toList run.logged) sent.message
