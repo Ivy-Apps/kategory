@@ -60,7 +60,8 @@ In this order, in few turns:
 
 1. Log the user's new words (What the run remembers).
 2. Act on every item in one turn, with the command its first line prints. It wins
-   over this file, but for an approval `with words` and the 6 h item.
+   over this file, but for an approval `with words` and a quiet agent you
+   already messaged (Quiet).
 3. The user is needed: notify once.
 4. `chief seen <handle>` for each item you are about to show. Any other item not
    settled this turn: `chief take <handle>`.
