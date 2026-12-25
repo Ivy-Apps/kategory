@@ -155,7 +155,7 @@ skillFiles = do
         traverse
             (\dir -> map (dir </>) <$> listDirectory dir)
             [skill, skill </> "references"]
-    filterM doesFileExist (filter ((== ".md") . takeExtension) (concat names))
+    filterM doesFileExist (concatMap (filter ((== ".md") . takeExtension)) names)
 
 -- | The summary of state.md, and its other query for the agent of this run id.
 stateQueries :: IO (Text, Text -> Text)
