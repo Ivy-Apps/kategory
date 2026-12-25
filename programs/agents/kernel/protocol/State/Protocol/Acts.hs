@@ -6,13 +6,19 @@ module State.Protocol.Acts (
     stillWithin,
     isRepeat,
     toldByCommand,
+    answerGiven,
 ) where
 
+import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import State.Run.Ask (Verbatim, verbatimText)
+import State.Protocol.Lineage (Lineage (..), keptLines)
+import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
+import State.Run.Ask (QId, Question (..), Verbatim, verbatimText)
 import State.Run.ChiefEvent (
     Act (Did),
+    AnswerBy (..),
+    AnswerGiven (..),
     ChiefEvent (Acted),
     Deed (..),
     ItemKey,
@@ -20,7 +26,15 @@ import State.Run.ChiefEvent (
     Settling (..),
     settles,
  )
-import State.Run.Event (Envelope (..), Event (Chief), Source (Cli))
+import State.Run.Event (
+    Asking (..),
+    Decider (..),
+    Envelope (..),
+    Event (Chief),
+    Proof (..),
+    ProofSource (..),
+    Source (Cli),
+ )
 
 -- | Whether a line logged then is younger than this now.
 stillWithin :: UTCTime -> NominalDiffTime -> Envelope -> Bool
@@ -66,3 +80,26 @@ toldByCommand now logged sent =
     ]
   where
     trimmed = Text.strip . verbatimText
+
+{- | The answer chief gave to a question, as the root run that asked holds it.
+None when its newest answer did not come through chief.
+-}
+answerGiven :: Lineage -> QId -> Maybe AnswerGiven
+answerGiven root qid = do
+    asking <- askingOf (keptLines root) qid
+    held <- Map.lookup qid (newestDecided root.state root.logged)
+    by <- case held.decider of
+        InAgentSession -> Nothing
+        UserSaid _ -> Just UsersWords
+        ByProof proof -> Just $ case proof.foundIn of
+            PermittedPlan _ plan -> PlanPermission plan
+            InstructedLine _ -> ChiefsProof
+            RepoFile {} -> ChiefsProof
+    Just
+        AnswerGiven
+            { qid
+            , question = asking.question.text
+            , reply = held.reply
+            , line = held.line
+            , by
+            }

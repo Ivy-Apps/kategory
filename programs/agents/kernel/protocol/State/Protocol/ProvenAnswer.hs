@@ -29,13 +29,14 @@ module State.Protocol.ProvenAnswer (
     answerable,
 ) where
 
+import Control.Monad (when)
 import Data.Bifunctor (first)
 import Data.Foldable (find, for_, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
@@ -58,6 +59,7 @@ import State.Protocol.Waiting (Typed (..), TypedAnswer (..), wholeAnswer)
 import State.Review.Finding (FileAt (..), Path, lineFrom)
 import State.Review.Verification (Quote, quotes)
 import State.Run.Ask (Kind (..), QId, Question (..), oneLineText, qidText)
+import State.Run.ChiefEvent (PlanFile (..))
 import State.Run.Event (
     AgentLaunch (..),
     AgentRole (..),
@@ -94,8 +96,14 @@ import State.Run.Fold (
 import State.Step.Artifact (NonBlank, nonBlankText, parseNonBlank)
 import State.Step.Plan qualified as Plan (Sing (Confirm))
 
--- | The proof as chief types it: a quote, and where it says the quote stands.
-data Claim = Claim {quote :: Quote, from :: ClaimedSource}
+-- | The proof as chief types it.
+data Claim = Claim
+    { quote :: Quote
+    , from :: ClaimedSource
+    -- ^ Where it says the quote stands.
+    , planRead :: Maybe Sha256
+    -- ^ The digest of the plan it read, which only a plan's confirm takes.
+    }
     deriving stock (Eq, Show)
 
 data ClaimedSource
@@ -124,8 +132,8 @@ data Evidence unread = Evidence
     started or bound, oldest first, as 'ownRun' takes them.
     -}
     , searched :: Searched
-    , plan :: Either PlanUnread Sha256
-    -- ^ The digest of the file at the root's 'planPath', as it is now.
+    , plan :: Either PlanUnread PlanFile
+    -- ^ The file at the root's 'planPath', as it is now.
     }
 
 -- | Where to look for the quote.
@@ -167,6 +175,10 @@ data Refusal
     | -- | A plan's confirm rests on a permission, never on a file.
       FileForPlan
     | PlanNotRead PlanUnread
+    | -- | The plan is not the one chief read, by the digest it gave, or it gave none.
+      PlanNotAsRead (Maybe Sha256) PlanFile
+    | -- | A plan's digest on a question that confirms no plan.
+      NoPlanConfirm
     deriving stock (Eq, Show)
 
 -- | Why a question waits for no answer.
@@ -179,8 +191,14 @@ data NotOpen
     deriving stock (Eq, Show)
 
 -- | The proof that this pick answers the question, or the first reason it does not.
-prove :: Evidence unread -> QId -> Picked -> Quote -> Either Refusal Proven
-prove evidence qid picked quote = do
+prove ::
+    Evidence unread ->
+    QId ->
+    Picked ->
+    Quote ->
+    Maybe Sha256 ->
+    Either Refusal Proven
+prove evidence qid picked quote planRead = do
     launchedBy
         (launches (map (.event) (keptLines evidence.chief)))
         (`ownRun` evidence.startedThere)
@@ -194,8 +212,10 @@ prove evidence qid picked quote = do
             (n, line) <- permissionLine instructions evidence.searched quote
             opinion <- opined
             plan <- first PlanNotRead evidence.plan
+            when (planRead /= Just plan.sha256) (Left (PlanNotAsRead planRead plan))
             pure (proven (PermittedPlan n plan) line opinion)
         AnyLine -> do
+            when (isJust planRead) (Left NoPlanConfirm)
             opinion <- opined
             (foundIn, line) <-
                 maybe

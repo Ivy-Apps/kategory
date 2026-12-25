@@ -99,6 +99,7 @@ import State.Artifact (
     absPath,
     absPathText,
     fileKindText,
+    parseSha256,
     parseUri,
     uriRule,
     uriText,
@@ -2533,11 +2534,19 @@ commandInfo steps scope argv =
                     "<path>"
                     "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                 )
-    answerOf qid mode given by userWords quoted file = case (quoted, file) of
-        (Just line, _) -> provenAnswer whole mode by userWords line file
-        (Nothing, Just _) ->
+            <*> optional
+                ( textOption
+                    "plan-sha256"
+                    "<hex>"
+                    "with --quote, on an engineer's confirm of its plan: the sha256 of the plan file you and the second opinion read"
+                )
+    answerOf qid mode given by userWords quoted file plan = case (quoted, file, plan) of
+        (Just line, _, _) -> provenAnswer whole mode by userWords line file plan
+        (Nothing, Just _, _) ->
             Left (provenUsage "--file" "it says where a --quote stands, and there is none")
-        (Nothing, Nothing)
+        (Nothing, Nothing, Just _) ->
+            Left (provenUsage "--plan-sha256" "it goes with a --quote, and there is none")
+        (Nothing, Nothing, Nothing)
             | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
             | otherwise -> plainAnswer qid mode (Text.unwords given) by
       where
@@ -2570,7 +2579,7 @@ commandInfo steps scope argv =
                 Right
                 (parseVerbatim =<< userWords)
         Right (RelayAnswers (InTheirWords verbatim answers))
-    provenAnswer whole mode by userWords line file = do
+    provenAnswer whole mode by userWords line file plan = do
         case (mode, by, userWords) of
             (AsChosen, Nothing, Nothing) -> Right ()
             (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
@@ -2581,7 +2590,11 @@ commandInfo steps scope argv =
             answer :| [] ->
                 fmap RelayAnswers $
                     OnProof
-                        <$> (Claim <$> quote <*> maybe (Right UsersOwnLine) fromFile file)
+                        <$> ( Claim
+                                <$> quote
+                                <*> maybe (Right UsersOwnLine) fromFile file
+                                <*> traverse planHash plan
+                            )
                         <*> pure answer.to
                         <*> parsedOr
                             ("answer " <> verbatimText answer.words)
@@ -2596,6 +2609,14 @@ commandInfo steps scope argv =
                 (no "--quote" "it is one line of text, not blank")
                 (Right . Quote)
                 (parseNonBlank line)
+        planHash raw =
+            maybe
+                ( no
+                    ("--plan-sha256 " <> raw)
+                    "it is 64 lowercase hex digits, as sha256sum prints"
+                )
+                Right
+                (parseSha256 raw)
         fromFile raw =
             maybe
                 ( no
@@ -3038,7 +3059,7 @@ relays :: [Text] -> Bool
 relays argv =
     or
         [ flag `Text.isPrefixOf` word
-        | flag <- ["--said", "--quote", "--file"]
+        | flag <- ["--said", "--quote", "--file", "--plan-sha256"]
         , word <- argv
         ]
         || any namesCode (take 1 (drop 1 argv))

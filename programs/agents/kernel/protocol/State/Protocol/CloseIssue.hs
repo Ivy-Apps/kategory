@@ -15,6 +15,7 @@ module State.Protocol.CloseIssue (
     IssueRef (..),
     parseIssueRef,
     issueRefText,
+    issueUrl,
 
     -- * Whether the user named its repository
     namedIn,
@@ -51,6 +52,7 @@ import State.Show (parsePositive, tshow)
 import State.Step.Artifact (
     NonBlank,
     Repo,
+    Url (..),
     named,
     nonBlankText,
     parseRepo,
@@ -97,6 +99,11 @@ parseIssueRef raw = case Text.splitOn "#" raw of
 
 issueRefText :: IssueRef -> Text
 issueRefText ref = repoText ref.repo <> "#" <> tshow ref.number
+
+issueUrl :: IssueRef -> Url
+issueUrl ref =
+    Url
+        ("https://github.com/" <> repoText ref.repo <> "/issues/" <> tshow ref.number)
 
 {- | Whether the text names this repository: as a whole @owner/name@, or in a
 github.com URL of it or of anything in it. A longer name or a path that only

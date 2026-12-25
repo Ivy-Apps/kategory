@@ -14,6 +14,10 @@ module State.Run.Id (
     newShardId,
     parseShardId,
     seamsShard,
+    SessionId (..),
+    parseSessionId,
+    newSessionId,
+    sessionText,
     AgentId (..),
     Key (..),
     SpanId (..),
@@ -32,7 +36,7 @@ module State.Run.Id (
     digestOf,
 ) where
 
-import Data.Bits (xor)
+import Data.Bits (xor, (.&.), (.|.))
 import Data.ByteString qualified as BS
 import Data.Char (isSpace)
 import Data.Text (Text)
@@ -42,7 +46,7 @@ import Data.Text.Read (decimal)
 import Data.Word (Word64, Word8)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
-import State.Show (breaksLine)
+import State.Show (breaksLine, hexText)
 import State.Step.Artifact (TaskId (..), nonNone)
 
 {- | Short and random, set by @init@; one log holds one run. Built only by
@@ -122,6 +126,36 @@ planWord noun raw
     | Text.null raw || Text.any (\c -> isSpace c || c == ',') raw =
         Left ("a " <> noun <> " id is one word with no comma")
     | otherwise = Right raw
+
+newtype SessionId = SessionId Text
+    deriving stock (Eq, Ord, Show)
+
+-- | A harness session's id; an empty one is no session at all.
+parseSessionId :: Text -> Maybe SessionId
+parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
+
+{- | The id of a session the kernel starts, from 16 random bytes: a UUID
+version 4, lowercase (RFC 9562 4), its version and variant bits set over
+theirs (5.4).
+-}
+newSessionId :: BS.ByteString -> SessionId
+newSessionId random =
+    SessionId
+        ( Text.intercalate
+            "-"
+            [ hexText (BS.take size (BS.drop start marked))
+            | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
+            ]
+        )
+  where
+    marked = BS.pack (zipWith mark [0 :: Int ..] (BS.unpack random))
+    mark at byte = case at of
+        6 -> 0x40 .|. (byte .&. 0x0f)
+        8 -> 0x80 .|. (byte .&. 0x3f)
+        _ -> byte
+
+sessionText :: SessionId -> Text
+sessionText (SessionId raw) = raw
 
 -- | A subagent's id, as its agent gives it: Claude Code's are hex.
 newtype AgentId = AgentId {agentIdText :: Text}

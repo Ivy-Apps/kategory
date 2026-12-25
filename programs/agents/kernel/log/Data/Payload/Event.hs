@@ -1603,7 +1603,8 @@ chiefEventData = \case
 actData :: Chief.Act -> Series
 actData act =
     "act" .= Chief.actCaseText (Chief.actCase act)
-        <> "items" .= map (\(Chief.ItemKey key) -> Field.encode Field.digest key) (Chief.actItems act)
+        <> "items"
+            .= map (\(Chief.ItemKey key) -> Field.encode Field.digest key) (Chief.actItems act)
         <> case act of
             Chief.Marked _ _ -> mempty
             Chief.Did deed _ -> deedData deed
@@ -1618,10 +1619,12 @@ deedData = \case
             <> pair "by" (answerByEncoding given.by)
     Chief.Told to text -> receiverData to <> "text" .= verbatimText text
     Chief.Merged url sha -> "pr_url" .= urlText url <> "sha" .= Field.encode Field.sha sha
-    Chief.Archived run (SessionId session) -> "run" .= runIdText run <> "session" .= session
-    Chief.Revived run (SessionId session) -> "run" .= runIdText run <> "session" .= session
+    Chief.Archived run session -> runSessionData run session
+    Chief.Revived run session -> runSessionData run session
     Chief.IssueClosed url -> "issue_url" .= urlText url
   where
+    runSessionData run session =
+        "run" .= runIdText run <> "session_id" .= Field.encode Field.session session
     receiverData = \case
         Chief.LeadOf run address -> "run" .= runIdText run <> "address" .= address.addressText
         Chief.SentTo to -> "to" .= to
@@ -1631,7 +1634,7 @@ deedData = \case
             Chief.ChiefsProof -> tag "proof"
             Chief.PlanPermission plan ->
                 tag "plan_permission"
-                    <> "path" .= Artifact.pathText plan.path
+                    <> "path" .= absPathText plan.path
                     <> "sha256" .= sha256Text plan.sha256
 
 actOf :: Object -> Parser Chief.Act
@@ -1643,7 +1646,11 @@ actOf obj =
         Chief.AnsweredCase -> did (Chief.Answered <$> answerGiven)
         Chief.ToldCase -> did (Chief.Told <$> receiver <*> verbatimAt "text" obj)
         Chief.MergedCase ->
-            did (Chief.Merged <$> url "pr_url" <*> (obj .: "sha" >>= named "sha" (Field.decode Field.sha)))
+            did
+                ( Chief.Merged
+                    <$> url "pr_url"
+                    <*> (obj .: "sha" >>= named "sha" (Field.decode Field.sha))
+                )
         Chief.ArchivedCase -> did (Chief.Archived <$> run <*> session)
         Chief.RevivedCase -> did (Chief.Revived <$> run <*> session)
         Chief.IssueClosedCase -> did (Chief.IssueClosed <$> url "issue_url")
@@ -1651,7 +1658,7 @@ actOf obj =
     marked mark = Chief.Marked mark <$> (obj .: "items" >>= traverse itemKeyOf)
     did deed = Chief.Did <$> deed <*> (obj .: "items" >>= traverse itemKeyOf)
     run = obj .: "run" >>= runIdOf
-    session = SessionId <$> obj .: "session"
+    session = obj .: "session_id" >>= named "session" (Field.decode Field.session)
     url key = Url <$> obj .: key
     receiver =
         obj .:? "to"
@@ -1674,7 +1681,7 @@ actOf obj =
 planFileAt :: Aeson.Key -> Aeson.Key -> Object -> Parser Chief.PlanFile
 planFileAt path sha obj =
     Chief.PlanFile
-        <$> (obj .: path >>= named "absolute path" Artifact.parseAbsPath)
+        <$> (obj .: path >>= pathOf)
         <*> (obj .: sha >>= named "sha256" parseSha256)
 
 itemKeyOf :: Text -> Parser Chief.ItemKey
@@ -2686,7 +2693,7 @@ proofSourceEncoding =
         InstructedLine n -> instructed n
         PermittedPlan n plan ->
             instructed n
-                <> "plan_path" .= Artifact.pathText plan.path
+                <> "plan_path" .= absPathText plan.path
                 <> "plan_sha256" .= sha256Text plan.sha256
         RepoFile repo revision path at ->
             tag "repo_file"

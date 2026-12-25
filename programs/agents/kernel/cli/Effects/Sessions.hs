@@ -48,6 +48,7 @@ import State.Protocol.LiveSessions (
     LiveSession (..),
     LiveSessions (..),
  )
+import State.Run.ChiefEvent (Address (..))
 import State.Run.Event (SessionId (..), parseSessionId)
 import State.Show (firstLine, tshow)
 import System.Exit (ExitCode (..))
@@ -82,10 +83,6 @@ data Reach
       ReachedAt Address
     | -- | It may run, but nobody can tell where it takes messages, and why.
       Unreached Text
-    deriving stock (Eq, Show)
-
--- | Where a harness takes messages for a session, as its own send tool names it.
-newtype Address = Address {addressText :: Text}
     deriving stock (Eq, Show)
 
 sessionReach :: (Sessions :> es) => SessionId -> Eff es Reach

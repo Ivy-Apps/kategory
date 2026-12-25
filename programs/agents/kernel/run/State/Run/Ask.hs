@@ -34,6 +34,7 @@ module State.Run.Ask (
     parseOneLine,
     Verbatim,
     parseVerbatim,
+    knownVerbatim,
     verbatimText,
     flattened,
     Question (..),
@@ -81,6 +82,7 @@ module State.Run.Ask (
 
 import Data.Char (isSpace)
 import Data.List (sortOn)
+import Data.Maybe (fromMaybe)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -213,7 +215,7 @@ parseOneLine raw
     | otherwise = Just (OneLine raw)
 
 {- | Words as given: a character at least that is no space, line breaks kept.
-Built by 'parseVerbatim' alone.
+Built by 'parseVerbatim' or, from words of the kernel's own, 'knownVerbatim'.
 -}
 newtype Verbatim = Verbatim Text
     deriving stock (Eq, Show)
@@ -222,6 +224,10 @@ parseVerbatim :: Text -> Maybe Verbatim
 parseVerbatim raw
     | Text.all isSpace raw = Nothing
     | otherwise = Just (Verbatim raw)
+
+-- | Words the kernel wrote itself, which are never blank.
+knownVerbatim :: Text -> Verbatim
+knownVerbatim raw = fromMaybe (error "knownVerbatim: blank") (parseVerbatim raw)
 
 verbatimText :: Verbatim -> Text
 verbatimText (Verbatim text) = text
