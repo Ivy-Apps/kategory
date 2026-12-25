@@ -5755,7 +5755,7 @@ archiveRefused refusals =
         , why = first'.why
         , shown =
             foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
-        , fixes = NonEmpty.nub (sconcat ((.fixes) <$> said))
+        , fixes = ChiefArchive.fixLines (sconcat ((.fixes) <$> said))
         }
   where
     said@(first' :| others) = ChiefArchive.worded <$> refusals
