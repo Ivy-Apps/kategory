@@ -1,6 +1,6 @@
 {- | The @state sql@ lines of chief's skill, taken from its files and run on a
 real store. The runs its summary marks as launched by chief are the ones the
-kernel's own rule ('launchedBy') names.
+kernel's own rule ('launchedBy') names, and it dates a run as 'lastActivity' does.
 -}
 module Effects.Store.ChiefQueriesSpec (spec) where
 
@@ -17,6 +17,7 @@ import Data.Maybe (catMaybes, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
+import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, (:>))
 import Effects.Log (Log)
 import Effects.Log qualified as Log
@@ -24,10 +25,11 @@ import Effects.Store.Fixtures (atStore, cellsOf, column, writeLogs)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Caller qualified as Caller
 import State.Protocol.Lineage (Lineage (..))
-import State.Protocol.LineageGen (finished, sessionBy, stopped)
+import State.Protocol.LineageGen (finished, sessionBy, sessionEnd, stopped)
 import State.Protocol.ProvenAnswer (launchedBy)
 import State.Run.Ask (
     Above (TheUser),
@@ -39,6 +41,7 @@ import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
     asksWhich,
     fuelSet,
+    genObservation,
     inSession,
     launchIn,
     lineOf,
@@ -49,14 +52,16 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.Fold qualified as Fold
+import State.Run.Observation (Observation (WakeArmed), Quiet (..))
 import State.Run.RunGen (flowGraph, plainTask, tenXLog)
+import State.Run.Stall (lastActivity)
 import State.Run.Trigger (Trigger (ByInit))
 import State.Step.Artifact qualified as Artifact (Task (..))
 import System.Directory (doesFileExist, listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeExtension, (</>))
 import System.IO.Temp (withSystemTempDirectory)
-import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe, shouldSatisfy)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
@@ -108,7 +113,33 @@ spec = describe "the queries of chief's skill" $ do
                 cell "title" "users" `shouldBe` Just "\\N"
                 cell "repo" "tenx" `shouldBe` Just "acme/api"
                 cell "session" "revived" `shouldBe` Just "s-new"
-                cell "goal" "users" `shouldBe` Just "Fix the login"
+                cell "goal" "users" `shouldBe` Just "Fix the sign-up"
+
+        it
+            "dates a run by its tree's last act, not its session's end or a wake, newest first"
+            $ do
+                (summary, _) <- stateQueries
+                table <-
+                    onStore
+                        [ runBy
+                            "cut"
+                            start
+                            "s-cut"
+                            ( map
+                                ("s-cut",)
+                                [sessionBy (ByInit Nothing), Observed (WakeArmed (Quiet 1800)), sessionEnd]
+                            )
+                        , runBy "cut-child" (childOf "cut") "s-child" [("s-child", fuelSet Balanced)]
+                        , runBy "asleep" start "s-asleep" []
+                        , runBy "busy" start "s-busy" (replicate 2 ("s-busy", goal "Go on" Nothing))
+                        ]
+                        (rowsOf summary)
+
+                zip (column "run" table) (column "last_act" table)
+                    `shouldBe` [ ("busy", "2025-11-21T00:00:03.000Z")
+                               , ("cut", "2025-11-21T00:00:02.000Z")
+                               , ("asleep", "2025-11-21T00:00:01.000Z")
+                               ]
 
     describe "one agent in depth" $ do
         it "shows a 10x's tasks" $ do
@@ -124,8 +155,7 @@ spec = describe "the queries of chief's skill" $ do
                 `shouldBe` [["question", "mine:2 awaiting_answer", "Which?"]]
             [text | ["goal", _, text] <- users] `shouldBe` ["Fix the login"]
             [at | ["slice", at, _] <- users] `shouldBe` ["s1 open"]
-            take 1 [at | ["run", at, _] <- users]
-                `shouldSatisfy` all ("engineer active at " `Text.isPrefixOf`)
+            [at | ["run", at, _] <- users] `shouldBe` ["engineer active at slice"]
 
     modifyMaxSuccess (const 60) $
         it "the_summary_marks_the_runs_launchedBy_names" . hedgehog $ do
@@ -146,6 +176,27 @@ spec = describe "the queries of chief's skill" $ do
                     ((> 1) . length)
                     (group (sort [by | (_, by, _) <- agents, by `elem` launchesOf Stands]))
             marks === named
+
+    modifyMaxSuccess (const 30)
+        $ it "the_summary_dates_a_run_as_lastActivity_does_but_for_session_starts"
+            . hedgehog
+        $ do
+            laters <-
+                forAll (Gen.list (Range.singleton 20) (Gen.list (Range.constant 0 4) genLater))
+            (summary, _) <- evalIO stateQueries
+            let logs =
+                    [ runBy (nameOf n) start "s" (map ("s",) later)
+                    | (n, later) <- zip [1 ..] laters
+                    ]
+                dated = lastActivity . withoutSessionStarts
+            table <- evalIO (onStore logs (rowsOf summary))
+            Map.fromList
+                ( zip
+                    (column "run" table)
+                    (map (iso8601ParseM . Text.unpack) (column "last_act" table))
+                )
+                === Map.fromList
+                    [(nameOf n, Just (dated logged)) | (n, logged) <- zip [1 ..] logs]
 
 -- | Every file of the skill that an agent reads.
 skillFiles :: IO [FilePath]
@@ -256,6 +307,16 @@ runBy name from session later =
 fleet :: Text -> [Event] -> NonEmpty Envelope
 fleet name = runBy name start {Event.flow = Leads Fleet} "s-chief" . map ("s-chief",)
 
+childOf :: Text -> Start
+childOf parent =
+    start
+        { Event.principal = ByRole (Parent (runId parent) Direct) OwnPr ChildConfirms
+        }
+
+-- | The user's goal, and the seq of the one it replaces.
+goal :: Text -> Maybe Natural -> Event
+goal text = Instructed (Instruction GoalInstruction (verbatim text) Nothing)
+
 launching :: Text -> Event
 launching = Launched . launchIn . SessionId
 
@@ -293,9 +354,10 @@ seeds =
         ( map
             ("s-users",)
             [ fuelSet Balanced
-            , Instructed
-                (Instruction GoalInstruction (verbatim "Fix the login") Nothing)
-                Nothing
+            , goal "Fix the sign-up" Nothing
+            , goal "Fix the login" (Just 3)
+            , goal "Fix the logout" Nothing
+            , Voided 5 "a slip"
             , Overridden (StateName "slice") "the plan is agreed"
             , SliceAdded (sliceOf "s1" [])
             , SliceAdded (sliceOf "s2" [])
@@ -311,9 +373,7 @@ seeds =
         (map (("s-tenx",) . (.event)) (NonEmpty.tail (tenXLog tasks [])))
     , runBy
         "child"
-        start
-            { Event.principal = ByRole (Parent (runId "tenx") Direct) OwnPr ChildConfirms
-            }
+        (childOf "tenx")
         "s-tenx"
         []
     , -- The log's end with no way there: the fold refuses it.
@@ -356,6 +416,24 @@ genMade =
         ]
   where
     genSession = Gen.element ["s1", "s2", "s3"]
+
+-- | A later line of a run that stays active: any observation, an act or a session's start.
+genLater :: Gen Event
+genLater =
+    Gen.frequency
+        [ (3, Observed <$> genObservation)
+        , (1, Gen.element [goal "Go on" Nothing, sessionBy (ByInit Nothing)])
+        ]
+
+{- | The log with no session's start. The kernel takes one as an act, but the
+summary does not: a session that comes back by itself must not hide a cut run.
+-}
+withoutSessionStarts :: NonEmpty Envelope -> NonEmpty Envelope
+withoutSessionStarts (first :| rest) = first :| filter (not . starts . (.event)) rest
+  where
+    starts = \case
+        SessionStarted _ -> True
+        _ -> False
 
 nameOf :: Int -> Text
 nameOf n = "r" <> Text.pack (show n)
