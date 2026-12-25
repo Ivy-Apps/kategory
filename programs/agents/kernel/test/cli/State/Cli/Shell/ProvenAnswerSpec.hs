@@ -203,6 +203,32 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 (again.code, filter ("plan: " `Text.isPrefixOf`) again.out, after' == before')
                     `shouldBe` (0, ["plan: /other/plan.md"], True)
 
+        it
+            "is offered by the watch with the digest of the plan as it is then, on the same item"
+            $ \world -> do
+                qid <- confirmingPlan world
+
+                first' <- state world ["chief", "watch"]
+                putFile world planFile "the plan, edited since"
+                second <- state world ["chief", "watch"]
+
+                for_ [(first', "the plan"), (second, "the plan, edited since")] $
+                    \(ran, text) -> do
+                        let digest = sha256Text (sha256Of text)
+                        ran.out `shouldSatisfy` elem "  plan: /other/plan.md"
+                        ran.out `shouldSatisfy` elem ("  plan sha256: " <> digest)
+                        take 1 ran.out
+                            `shouldSatisfy` any
+                                ( Text.isInfixOf
+                                    ( "chief answer '"
+                                        <> qid
+                                        <> " <option>' --quote '<line>' --plan-sha256 "
+                                        <> digest
+                                    )
+                                )
+                let itemsIn ran = filter ("item " `Text.isPrefixOf`) ran.out
+                itemsIn second `shouldBe` itemsIn first'
+
         for_ unpermitted $ \(name, why, given, claim) ->
             it ("is refused " <> name) $ \world -> do
                 qid <- confirmingPlan world

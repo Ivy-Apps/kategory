@@ -143,13 +143,9 @@ unsure, the user confirms:
 
 Then:
 
-1. Read the plan file yourself, never only the question or the agent's summary.
-   This prints its path:
-
-   ```bash
-   state sql "SELECT data ->> '$.location.path' AS plan FROM events WHERE run_id = '<run>' AND type = 'artifact' AND data ->> '$.artifact_kind' = 'plan' AND seq NOT IN (SELECT data ->> '$.seq' FROM events WHERE run_id = '<run>' AND type = 'voided') ORDER BY seq DESC LIMIT 1"
-   ```
-
+1. Read the plan yourself, at the path on the item's `plan:` line. Never read
+   only the question or the agent's summary. An item that says the plan cannot
+   be read is the user's.
 2. Write `<notes>/<qid>.txt`. It holds, word for word, the permission line and
    each `instructed` line in force that limits it. On an approved PR add its
    link, the `APPROVED` review, and the PR's title and the goals in its body.
@@ -157,19 +153,15 @@ Then:
    each file is:
 
    ```text
-   The plan: <path of the plan>
+   The plan: <the path on the item's plan: line>
    The user's permission and its limits: <notes>/<qid>.txt
    The agent's brief: <path of the brief>
    What is always the user's: <path of this guide>, the list in "A plan confirm"
    ```
 
-4. `READY` with your pick: record it. The quote is words from one permission
-   line, copied exactly. Never add `--file`. `<sha256>` is what `sha256sum
-   <plan>` printed just before you read the plan in step 1:
-
-   ```bash
-   chief answer '<qid> <the option, copied exactly>' --quote '<words from one permission line>' --plan-sha256 <sha256>
-   ```
+4. `READY` with your pick: record it with the item's `chief answer` command.
+   Copy the option exactly. The quote is words from one permission line, copied
+   exactly. Keep its `--plan-sha256` and never add `--file`.
 
    A plan edited since is refused. Read it again and get a new second opinion
    first. Only then use the sha256 the refusal printed.

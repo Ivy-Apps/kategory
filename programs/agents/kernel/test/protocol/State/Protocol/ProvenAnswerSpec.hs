@@ -13,16 +13,12 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Artifact (
     AbsPath,
-    Artifact (File),
-    FileArtifact (..),
     FileKind (Notes, Plan),
-    FileRef (..),
     Sha256,
-    Size (..),
     sha256Of,
  )
 import State.Protocol.Lineage (Lineage (..), Member (..))
-import State.Protocol.LineageGen (led, rootOf)
+import State.Protocol.LineageGen (led, logsFile, rootOf)
 import State.Protocol.ProvenAnswer
 import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures qualified as Review
@@ -49,7 +45,6 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.RunGen (childLead, leadSpawn)
-import State.Run.Tier (Tier (Useful))
 import State.Step.Plan (Outcome (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -307,12 +302,14 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
         it "is of the plan file its run logged last" $
             map
                 (planPath . rootWith)
-                [[], [logs Plan "/w/a.md", logs Plan "/w/b.md", logs Notes "/w/c.md"]]
+                [ []
+                , [logsFile Plan "/w/a.md", logsFile Plan "/w/b.md", logsFile Notes "/w/c.md"]
+                ]
                 `shouldBe` [Nothing, Just (absolutePath "/w/b.md")]
 
         it "is of the plan file logged before, once its run voids the last" $
             map
-                (planPath . rootWith . ([logs Plan "/w/a.md", logs Plan "/w/b.md"] <>))
+                (planPath . rootWith . ([logsFile Plan "/w/a.md", logsFile Plan "/w/b.md"] <>))
                 [[Voided 3 "a slip"], [Voided 3 "a slip", Voided 2 "a slip"]]
                 `shouldBe` [Just (absolutePath "/w/a.md"), Nothing]
 
@@ -492,15 +489,6 @@ asksPlan = asksWhich qid Confirm
 
 sent :: Event
 sent = Forwarded qid TheUser
-
-logs :: FileKind -> FilePath -> Event
-logs kind at =
-    ArtifactLogged
-        (File (FileArtifact kind (FileRef (absolutePath at) planSha (Size 8))))
-        Nothing
-        Nothing
-        mempty
-        Useful
 
 planFile :: AbsPath
 planFile = absolutePath "/w/plan.md"
