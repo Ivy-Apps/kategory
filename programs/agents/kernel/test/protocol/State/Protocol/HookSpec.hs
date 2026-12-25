@@ -43,6 +43,7 @@ import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
 import State.Protocol.Usage (Reported (..))
 import State.Protocol.Usage qualified as Usage
+import State.Run.ChiefEvent (Recipient (..))
 import State.Run.Event (
     AgentRole (..),
     Branch (..),
@@ -845,6 +846,24 @@ spec = describe "the hooks" $ do
             ]
                 `shouldBe` [Right (Just (Ends (StopsAgent (AgentId "c1")))), Right Nothing]
 
+        it "takes the lead's message to a session that took it, and no other call" $ do
+            let input = KeyMap.fromList [("to", String "uds:/s2"), ("message", String "go on")]
+                taken = object ["msg_id" .= ("m1" :: Text)]
+                sent by tool toolCall given output =
+                    wants steps SentHook (AfterTool (called by) tool toolCall given output Nothing)
+                call = Just (ToolCallId "c1")
+            sent Nothing ContinueAgent call input taken
+                `shouldBe` Right
+                    (Sends . Send (ToolCallId "c1") (Recipient "uds:/s2") <$> parseVerbatim "go on")
+            [ sent (Just reviewLead) ContinueAgent call input taken
+                , sent Nothing Shell call input taken
+                , sent Nothing ContinueAgent Nothing input taken
+                , sent Nothing ContinueAgent call (KeyMap.delete "message" input) taken
+                , sent Nothing ContinueAgent call input (object ["success" .= False])
+                , sent Nothing ContinueAgent call input (String "sent")
+                ]
+                `shouldBe` replicate 6 (Right Nothing)
+
         it "ends a failed agent by its key, the lead by its own, with its error" $
             [ wants
                 steps
@@ -1373,6 +1392,14 @@ spec = describe "the hooks" $ do
                         , "context" .= ("state hook spawn: disk full" :: Text)
                         ]
                     )
+
+        it "tells nothing of a message chief sent, not even a failure to log it" $
+            [ encodeReply
+                (said (Sends (Send (ToolCallId "c1") (Recipient "uds:/s2") text)) "disk full")
+            | said <- [replyOf, toldOf]
+            , Just text <- [parseVerbatim "go on"]
+            ]
+                `shouldBe` [Nothing, Nothing]
 
         it "denies a routed call, with why" $
             decoded (Deny "state next: the run at /a is not this agent's")

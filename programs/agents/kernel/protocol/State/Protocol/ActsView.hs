@@ -1,0 +1,42 @@
+{- | What chief did for the user, read from its own log alone, so one log always
+gives one list.
+-}
+module State.Protocol.ActsView (
+    Row (..),
+    actsDone,
+    newestShown,
+) where
+
+import Data.List (genericLength, genericSplitAt, sortOn)
+import Data.Ord (Down (..))
+import Data.Time (UTCTime)
+import Numeric.Natural (Natural)
+import State.Run.ChiefEvent (Act (..), ChiefEvent (..), Deed)
+import State.Run.Event (AgentLaunch, Envelope (..), Event (Chief, Launched))
+
+data Row
+    = DeedRow UTCTime Deed
+    | -- | An agent it launched, a round's too.
+      LaunchRow UTCTime AgentLaunch
+    | -- | How many acts are older than those shown.
+      MoreRow Natural
+    deriving stock (Eq, Show)
+
+{- | The newest acts in chief's kept lines, newest first. By seq: a clock can
+step back.
+-}
+actsDone :: [Envelope] -> [Row]
+actsDone kept =
+    shown <> [MoreRow (genericLength older) | not (null older)]
+  where
+    (shown, older) =
+        genericSplitAt newestShown (concatMap rowOf (sortOn (Down . (.seq)) kept))
+    rowOf line = case line.event of
+        Chief (Acted (Did deed _)) -> [DeedRow line.ts deed]
+        Chief (Acted (Marked _ _)) -> []
+        Chief (ItemsShown _) -> []
+        Launched launch -> [LaunchRow line.ts launch]
+        _ -> []
+
+newestShown :: Natural
+newestShown = 50

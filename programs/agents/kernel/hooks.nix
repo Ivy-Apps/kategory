@@ -79,6 +79,13 @@ in
       tools = [ "stopAgent" ];
       command = command "stop";
     };
+    # A message chief sent another session, which no `state chief` command
+    # logged, is logged in chief's run (State.Cli.Shell.chiefSent).
+    state-sent = {
+      on = "afterTool";
+      tools = [ "continueAgent" ];
+      command = command "sent";
+    };
     # An agent whose request failed for good stops with no hand-back and no
     # agentStop: its span ends as a stop's, and the error is recorded in the
     # runs its session is bound to (State.Cli.Shell.agentsEnded).

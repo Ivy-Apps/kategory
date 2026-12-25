@@ -58,7 +58,6 @@ module State.Cli.Command (
     anyEvent,
     openQid,
     questionInRun,
-    mayAskIt,
     relayForm,
     relayOtherForm,
     notOpenYet,
@@ -99,6 +98,7 @@ import State.Artifact (
     absPath,
     absPathText,
     fileKindText,
+    parseSha256,
     parseUri,
     uriRule,
     uriText,
@@ -162,13 +162,9 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Acts qualified as Acts (help)
+import State.Cli.Render.Inbox qualified as Inbox (help)
 import State.Cli.Render.Open qualified as Open (help)
-import State.Cli.Render.Snapshot qualified as Snapshot (
-    Digest,
-    digestRule,
-    help,
-    parseDigest,
- )
 import State.FlowName (
     ReviewedFlow (..),
     flowKind,
@@ -176,6 +172,7 @@ import State.FlowName (
     namedFlowText,
     reviewedFlow,
  )
+import State.Protocol.ChiefAdmin qualified as ChiefAdmin
 import State.Protocol.ChiefArchive (Ended (..), Ending (..))
 import State.Protocol.ChiefMerge (Judged (..))
 import State.Protocol.ChiefStart (
@@ -195,12 +192,15 @@ import State.Protocol.CloseIssue (
  )
 import State.Protocol.DeadRuns (graceText)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
+import State.Protocol.Inbox (kindText, printsForChief)
+import State.Protocol.Inbox qualified as Kind (Kind (PrMissing))
 import State.Protocol.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),
     Picked,
     parsePicked,
  )
+import State.Protocol.Pull.Reads (pollGap)
 import State.Protocol.Record (
     Args (..),
     Arity (..),
@@ -238,6 +238,7 @@ import State.Protocol.Record (
     stopOption,
     triageDone,
     usageOf,
+    voidCommand,
  )
 import State.Protocol.Relay (
     EndWait,
@@ -246,7 +247,6 @@ import State.Protocol.Relay (
     titleRule,
     titleText,
  )
-import State.Protocol.Snapshot (watchLengthText)
 import State.Protocol.Waiting qualified as Waiting
 import State.Requirement qualified as Requirement
 import State.Review.Cause qualified as Cause
@@ -299,6 +299,7 @@ import State.Run.Ask (
     replyWords,
  )
 import State.Run.Ask qualified as Ask
+import State.Run.ChiefEvent (Handle (..), claimFor)
 import State.Run.Codec (
     areaText,
     handoverReasonText,
@@ -369,6 +370,7 @@ import State.Run.Fold (
     Answer (about, given),
     Barred (..),
     Refusal (..),
+    Retierable (..),
     RunState (..),
  )
 import State.Run.Fold qualified as Fold
@@ -404,7 +406,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, parsePositive, sqlLoad, sqlText, tshow)
+import State.Show (parsePositive, spanText, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -551,20 +553,33 @@ data WakeStep = Arm | Poll | Check
     deriving stock (Eq, Show)
 
 {- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an agent's session to start; what is
-open, with the PRs of these repositories too; the wait for a line of the
-snapshot it has not seen; the merge of a PR the snapshot shows as approved; an
-issue to close on GitHub; or a run whose session may end, or which one did and how.
+agent it launched, logged to that run; an agent's session to start, or the
+admin session; what is open, with the PRs of these repositories too; the wait
+for an item to act on, and the acts on one; the merge of a PR the watch prints
+as approved; an issue to close on GitHub; or a run whose session may end, or
+which one did and how.
 -}
 data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
+    | -- | The run, and the session started for it.
+      LogRevive RunId Event.SessionId (Maybe Handle)
+    | -- | The item the round is for.
+      LogRound Handle
     | OpenChief [Repo]
-    | WatchChief (Maybe Snapshot.Digest)
+    | -- | What chief did for the user.
+      ListActs
+    | WatchChief
+    | -- | By the handles a watch printed: chief's log tells which items they name.
+      SeeItems (NonEmpty Handle)
+    | TakeItem Handle
+    | TellRun RunId (Maybe Handle) Verbatim
+    | AnswerChief Relayed
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
     | StartRevive Revive
+    | StartAdmin ChiefAdmin.Ask
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     | ArchiveDead
@@ -1099,41 +1114,7 @@ commandInfo steps scope argv =
                     <$> textArgument "<qid>"
                     <*> optional raiseOption
             , freeText "answer" "Record the answer to a question, or park it" $
-                answerOf
-                    <$> textArgument "<qid>"
-                    <*> ( Optparse.flag'
-                            AsOther
-                            ( Optparse.long "other"
-                                <> Optparse.help "a reply none of the options covers, or a new request"
-                            )
-                            <|> Optparse.flag'
-                                AsPark
-                                ( Optparse.long "park"
-                                    <> Optparse.help "leave the question open for a later answer: the words say why"
-                                )
-                            <|> pure AsChosen
-                        )
-                    <*> (if relays argv then many else some) (textArgument "<answer>")
-                    <*> optional
-                        (textOption "by" "user|<run>" "who answered, when not whoever started the run")
-                    <*> optional
-                        ( textOption
-                            "said"
-                            "<words>"
-                            "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
-                        )
-                    <*> optional
-                        ( textOption
-                            "quote"
-                            "<line>"
-                            "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed"
-                        )
-                    <*> optional
-                        ( textOption
-                            "file"
-                            "<path>"
-                            "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
-                        )
+                answerArgs ((if relays argv then many else some) (textArgument "<answer>"))
             , freeText "stop" "Stop the run, with a reason and why" $
                 ( \reason why ->
                     (\r -> OnRun (StopRun (Stop r why)))
@@ -1327,9 +1308,11 @@ commandInfo steps scope argv =
                         "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
-            , sub "retier" "Move a note or artifact, by its seq, to another tier" $
-                ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
-                )
+            , sub
+                "retier"
+                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
+                $ ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
+                  )
                     <$> textArgument "<seq>"
                     <*> tierOption
             , Optparse.command
@@ -1904,9 +1887,17 @@ commandInfo steps scope argv =
             ( Optparse.hsubparser
                 ( chiefCheck
                     <> chiefStart
+                    <> chiefAdmin
                     <> chiefLaunched
+                    <> chiefRevived
+                    <> chiefRoundStarted
                     <> chiefOpen
+                    <> chiefActs
                     <> chiefWatch
+                    <> chiefSeen
+                    <> chiefTake
+                    <> chiefTell
+                    <> chiefAnswer
                     <> chiefMerge
                     <> chiefCloseIssue
                     <> chiefArchive
@@ -1943,7 +1934,7 @@ commandInfo steps scope argv =
         sub
             "round"
             "An engineer's round on an open PR, in the worktree of its head branch"
-            ( ( \ask pr fuel ->
+            ( ( \ask pr fuel item ->
                     helpedBy
                         "chief start round --help"
                         ( Chief . StartRound
@@ -1951,21 +1942,25 @@ commandInfo steps scope argv =
                                     <$> ask
                                     <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
                                     <*> fuelAt fuel
+                                    <*> item
                                 )
                         )
               )
                 <$> askOptions
                 <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
                 <*> runFuel
+                <*> itemOption "this round"
             )
     chiefStartRevive =
         sub
             "revive"
             "A new session for a run whose own is dead, in the run's worktree"
-            ( ( \run dir ->
+            ( ( \run dir item ->
                     helpedBy
                         "chief start revive --help"
-                        (Chief . StartRevive <$> (Revive <$> runId run <*> traverse repoDir dir))
+                        ( Chief . StartRevive
+                            <$> (Revive <$> runId run <*> traverse repoDir dir <*> item)
+                        )
               )
                 <$> textArgument "<run>"
                 <*> optional
@@ -1974,6 +1969,30 @@ commandInfo steps scope argv =
                         "<dir>"
                         "a directory of the run's repository, absolute: needed when its worktree is gone"
                     )
+                <*> itemOption "this revive"
+            )
+    chiefAdmin =
+        sub
+            "admin"
+            "The start of the one admin session, on a line of the user, read only: one JSON object, which the chief program starts it from"
+            ( ( \order prompt ->
+                    helpedBy
+                        "state chief admin --help"
+                        ( Chief . StartAdmin
+                            <$> ( ChiefAdmin.Ask
+                                    <$> seqOf order
+                                    <*> parsedOr
+                                        "the prompt"
+                                        "it is not blank and does not start with -"
+                                        (ChiefAdmin.parseOpening prompt)
+                                )
+                        )
+              )
+                <$> textOption
+                    "order"
+                    "<seq>"
+                    "the line of your run with the user's words that ask for the session"
+                <*> textArgument "<prompt>"
             )
     repoDir dir =
         parsedOr
@@ -2056,6 +2075,22 @@ commandInfo steps scope argv =
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
             )
+    chiefRevived =
+        sub
+            "revived"
+            "Log in chief's run that a session started for a run whose own was gone, once it runs"
+            ( ( \run session item ->
+                    fmap Chief (LogRevive <$> runId run <*> sessionIdOf session <*> item)
+              )
+                <$> textArgument "<run>"
+                <*> textOption "session" "<id>" "the new session's id"
+                <*> itemOption "the revive"
+            )
+    chiefRoundStarted =
+        sub
+            "round-started"
+            "Log in chief's run that a round started for an item of `chief watch`, once its session runs"
+            (fmap (Chief . LogRound) . handleOf <$> textArgument "<handle>")
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
     chiefOpen =
         Optparse.command
@@ -2069,18 +2104,93 @@ commandInfo steps scope argv =
                     <> Optparse.footerDoc (Just (vsep (map paragraph openFooter)))
                 )
             )
+    chiefActs =
+        Optparse.command
+            "acts"
+            ( Optparse.info
+                (pure (Right (Chief ListActs)))
+                ( Optparse.progDesc
+                    "What chief did for the user, newest first, read only, from its own run's log alone"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph actsFooter)))
+                )
+            )
     chiefWatch =
         Optparse.command
             "watch"
             ( Optparse.info
-                ( fmap (Chief . WatchChief) . traverse seenDigest
-                    <$> optional (textArgument "<digest>")
+                ( maybe (Right (Chief WatchChief)) noDigest
+                    <$> optional (textArgument "")
                 )
                 ( Optparse.progDesc
-                    "Wait for a new line of what waits on the user or on chief, one this digest does not hold, and print the new ones alone; with no digest, print every line now"
+                    "Wait until there is something for chief to act on, then print it with all it needs and what to do"
                     <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
                 )
             )
+    chiefSeen =
+        sub
+            "seen"
+            "Items `chief watch` printed that need no other act, such as those the user was shown: none wakes chief again"
+            ( maybe (Left noHandle) (fmap (Chief . SeeItems) . traverse handleOf) . nonEmpty
+                <$> many (textArgument "<handle>...")
+            )
+    chiefTake =
+        sub
+            "take"
+            ( "An item this session works on now: it does not wake it for "
+                <> Text.unpack (spanText claimFor)
+                <> ", and taking it again starts them anew"
+            )
+            (fmap (Chief . TakeItem) . handleOf <$> textArgument "<handle>")
+    chiefTell =
+        sub
+            "tell"
+            "Where a run's session takes messages just now, and the message for it, to send. Exit 2: the session is gone"
+            ( ( \run handle words' ->
+                    fmap Chief $
+                        TellRun
+                            <$> runId run
+                            <*> handle
+                            <*> parsedOr "the text" "a message is not blank" (parseVerbatim words')
+              )
+                <$> textArgument "<run>"
+                <*> itemOption "this message"
+                <*> textArgument "<text>"
+            )
+    itemOption what =
+        traverse handleOf
+            <$> optional
+                ( textOption
+                    "item"
+                    "<handle>"
+                    ("the item of `chief watch` " <> what <> " is about")
+                )
+    handleOf raw =
+        first
+            (\failure -> failure {fixes = pure "chief watch"})
+            ( parsedOr
+                "the handle"
+                "an item's handle is one line, not blank"
+                (Handle <$> parseNonBlank raw)
+            )
+    chiefAnswer =
+        freeText
+            "answer"
+            "Record an answer as `state answer` does with --said or --quote, then print where the agent takes messages and what to send it"
+            ((onlyRelayed =<<) <$> answerArgs (many (textArgument "<answer>")))
+    onlyRelayed = \case
+        RelayAnswers relayed -> Right (Chief (AnswerChief relayed))
+        _ ->
+            Left
+                ( relayUsage
+                    "an answer of its own run"
+                    "chief answers the questions of other runs, by their code"
+                )
+    noHandle =
+        Failure
+            BadInput
+            "no handle"
+            "it names the items to consume"
+            (pure "chief seen <handle>...")
     chiefMerge =
         Optparse.command
             "merge"
@@ -2111,11 +2221,15 @@ commandInfo steps scope argv =
         Judged
             <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)
             <*> parsedOr "the reason after --judged" "one line, not blank" (parseNonBlank why)
-    seenDigest raw =
-        parsedOr
-            ("digest " <> raw)
-            Snapshot.digestRule
-            (Snapshot.parseDigest raw)
+    -- A chief that started before the digest went still passes one.
+    noDigest raw =
+        Left
+            ( Failure
+                BadInput
+                ("chief watch " <> raw)
+                "a watch takes no digest any more: it prints what is open, until chief acted on it"
+                (pure "chief watch")
+            )
     chiefCloseIssue =
         sub
             "close-issue"
@@ -2323,7 +2437,7 @@ commandInfo steps scope argv =
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
     mergeFooter =
-        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`, then the snapshot now."
+        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
         , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
         ]
@@ -2331,19 +2445,26 @@ commandInfo steps scope argv =
         rowsFooter Open.help
             <> [ "An absent value is \\N, a count of 0 has no line."
                , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
-               , "A repository you did not name and GitHub does not show has no row: chief watch prints its PR as not_found."
+               , "A repository you did not name and GitHub does not show has no row: chief watch tells of its PR that "
+                    <> kindText Kind.PrMissing
+                    <> "."
                , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
                ]
+    actsFooter =
+        rowsFooter Acts.help
+            <> ["No line: chief did nothing yet. Exit 2: this session is not chief."]
     watchFooter =
-        rowsFooter Snapshot.help
-            <> [ "An absent value is \\N."
-               , "A line that leaves ends no watch. One that comes back is new again."
-               , "With no new line it ends with `watch: time`, exit 0, after "
-                    <> watchLengthText
-                    <> "."
-               , "Watch again with the digest this one printed last. A watch that died printed none: start with no digest."
-               , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
-               ]
+        "What is open, and what to do about it:"
+            : map ("- " <>) Inbox.help
+                <> [ "An item is printed again by each watch until chief acted on it. After "
+                        <> tshow printsForChief
+                        <> " prints it is for the user."
+                   , "A question shows within 30 seconds. What GitHub tells shows once two reads "
+                        <> spanText pollGap
+                        <> " apart agree."
+                   , "It waits without an end. While GitHub gives no answer it goes on with the rest."
+                   , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
+                   ]
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
             : map ("- " <>) kinds
@@ -2397,11 +2518,55 @@ commandInfo steps scope argv =
         own route =
             OnRun
                 <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
-    answerOf qid mode given by userWords quoted file = case (quoted, file) of
-        (Just line, _) -> provenAnswer whole mode by userWords line file
-        (Nothing, Just _) ->
+    answerArgs given =
+        answerOf
+            <$> textArgument "<qid>"
+            <*> ( Optparse.flag'
+                    AsOther
+                    ( Optparse.long "other"
+                        <> Optparse.help "a reply none of the options covers, or a new request"
+                    )
+                    <|> Optparse.flag'
+                        AsPark
+                        ( Optparse.long "park"
+                            <> Optparse.help "leave the question open for a later answer: the words say why"
+                        )
+                    <|> pure AsChosen
+                )
+            <*> given
+            <*> optional
+                (textOption "by" "user|<run>" "who answered, when not whoever started the run")
+            <*> optional
+                ( textOption
+                    "said"
+                    "<words>"
+                    "chief only: the user's own words, for answers to the questions of any run, each by its code or qid: state answer \"K52 A, N7 3\" --said \"<words>\". A comma before a code starts the next answer; with --other the text is one answer"
+                )
+            <*> optional
+                ( textOption
+                    "quote"
+                    "<line>"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. An engineer's confirm of its plan takes only a line of a permission of the user's"
+                )
+            <*> optional
+                ( textOption
+                    "file"
+                    "<path>"
+                    "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
+                )
+            <*> optional
+                ( textOption
+                    "plan-sha256"
+                    "<hex>"
+                    "with --quote, on an engineer's confirm of its plan: the sha256 of the plan file you and the second opinion read"
+                )
+    answerOf qid mode given by userWords quoted file plan = case (quoted, file, plan) of
+        (Just line, _, _) -> provenAnswer whole mode by userWords line file plan
+        (Nothing, Just _, _) ->
             Left (provenUsage "--file" "it says where a --quote stands, and there is none")
-        (Nothing, Nothing)
+        (Nothing, Nothing, Just _) ->
+            Left (provenUsage "--plan-sha256" "it goes with a --quote, and there is none")
+        (Nothing, Nothing, Nothing)
             | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
             | otherwise -> plainAnswer qid mode (Text.unwords given) by
       where
@@ -2434,7 +2599,7 @@ commandInfo steps scope argv =
                 Right
                 (parseVerbatim =<< userWords)
         Right (RelayAnswers (InTheirWords verbatim answers))
-    provenAnswer whole mode by userWords line file = do
+    provenAnswer whole mode by userWords line file plan = do
         case (mode, by, userWords) of
             (AsChosen, Nothing, Nothing) -> Right ()
             (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
@@ -2445,7 +2610,11 @@ commandInfo steps scope argv =
             answer :| [] ->
                 fmap RelayAnswers $
                     OnProof
-                        <$> (Claim <$> quote <*> maybe (Right UsersOwnLine) fromFile file)
+                        <$> ( Claim
+                                <$> quote
+                                <*> maybe (Right UsersOwnLine) fromFile file
+                                <*> traverse planHash plan
+                            )
                         <*> pure answer.to
                         <*> parsedOr
                             ("answer " <> verbatimText answer.words)
@@ -2460,6 +2629,14 @@ commandInfo steps scope argv =
                 (no "--quote" "it is one line of text, not blank")
                 (Right . Quote)
                 (parseNonBlank line)
+        planHash raw =
+            maybe
+                ( no
+                    ("--plan-sha256 " <> raw)
+                    "it is 64 lowercase hex digits, as sha256sum prints"
+                )
+                Right
+                (parseSha256 raw)
         fromFile raw =
             maybe
                 ( no
@@ -2902,7 +3079,7 @@ relays :: [Text] -> Bool
 relays argv =
     or
         [ flag `Text.isPrefixOf` word
-        | flag <- ["--said", "--quote", "--file"]
+        | flag <- ["--said", "--quote", "--file", "--plan-sha256"]
         , word <- argv
         ]
         || any namesCode (take 1 (drop 1 argv))
@@ -3337,6 +3514,7 @@ eventHatch = \case
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.Chief {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
 refusedNote :: OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Note
@@ -4395,7 +4573,7 @@ explain g strict fuel at = \case
         refused
             ("seq " <> tshow n)
             "no line the run replays has it: none does, it is voided, or it is a void"
-            (voidLine (slot SeqSlot) `commented` "the seq of a line state dump prints")
+            (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
     VoidBreaks n broke -> case broke of
         Fold.StartGone ->
             refused
@@ -4413,9 +4591,9 @@ explain g strict fuel at = \case
                         <> " - "
                         <> broken.why
                     )
-                    ( voidLine (tshow later)
+                    ( voidCommand (tshow later)
                         <> " && "
-                        <> voidLine (tshow n) `commented` "the later line that needs it first"
+                        <> voidCommand (tshow n) `commented` "the later line that needs it first"
                     )
     UnknownGap n change open ->
         choose
@@ -4512,11 +4690,28 @@ explain g strict fuel at = \case
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
-    UnknownItem run n ->
-        refused
-            ("item " <> tshow n)
-            "the run logged no live note or artifact at this seq: none, or one voided"
-            ( sqlLoad
+    UnknownItem run n takes -> case takes of
+        NotesAndArtifacts ->
+            refused
+                item
+                "the run logged no live note or artifact at this seq: none, or one voided"
+                items
+        GoalsToo goals
+            | n `elem` goals ->
+                refused
+                    item
+                    "it is a goal, and a fleet run's goal goes to archive first"
+                    (archive n)
+            | otherwise ->
+                choose
+                    item
+                    "the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
+                    (items :| [archive goal `commented` "a goal in force" | goal <- goals])
+      where
+        item = "item " <> tshow n
+        archive goal = "state retier " <> tshow goal <> " --tier archive"
+        items =
+            sqlLoad
                 ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
                     <> sqlText (runIdText run)
                     <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
@@ -4524,7 +4719,6 @@ explain g strict fuel at = \case
                     <> " order by id"
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
-            )
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
@@ -4596,7 +4790,6 @@ explain g strict fuel at = \case
     sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
     sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
     sliceOnNone one = "state slice change " <> sliceIdText one <> " --after none"
-    voidLine n = "state void " <> n <> " " <> slot WhySlot
     epicOpen name =
         Text.unwords
             [ "state epic open"
@@ -5368,17 +5561,6 @@ openQid state raw = case parseQId raw of
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
 questionInRun qid root = qidText qid <> " in run " <> runIdText root
-
--- | Why a look-up by code may miss a question: this many runs do not read. None for no run.
-mayAskIt :: Natural -> Maybe Text
-mayAskIt = \case
-    0 -> Nothing
-    unread ->
-        Just
-            ( "this kernel cannot read "
-                <> counted (fromIntegral unread) "run" "runs"
-                <> ", which may ask it"
-            )
 
 -- | An answer through chief to the question named so, as a fix line shows it.
 relayForm :: Text -> Text

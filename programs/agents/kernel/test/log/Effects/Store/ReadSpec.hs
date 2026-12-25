@@ -14,7 +14,14 @@ import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
 import Effects.Log (Log, locked)
 import Effects.Log qualified as Log
-import Effects.Store.Fixtures (asking, atStore, cellsOf, column, contextRun)
+import Effects.Store.Fixtures (
+    asking,
+    atStore,
+    cellsOf,
+    column,
+    contextRun,
+    writeLogs,
+ )
 import Hedgehog (evalIO, forAll, (===))
 import State.Category.Fuel (Fuel (Balanced))
 import State.Cli.Query (Report (..), SqlRefusal (..), Window (..), parseBound)
@@ -354,13 +361,7 @@ withFixture :: (forall es. (Log :> es) => Eff es a) -> IO a
 withFixture program = withSystemTempDirectory "state-read" $ \dir -> seed dir >> atStore dir program
 
 seed :: FilePath -> IO ()
-seed dir =
-    atStore
-        dir
-        ( mapM_
-            (\logged -> locked (NonEmpty.head logged).run (const (toList logged, ())))
-            [contextRun, gapRun]
-        )
+seed dir = atStore dir (writeLogs [contextRun, gapRun])
 
 gapRunId :: RunId
 gapRunId = runId "g1ap"
@@ -387,8 +388,7 @@ withLinked program =
     withSystemTempDirectory "state-read" $ \dir ->
         atStore
             dir
-            ( mapM_
-                (\logged -> locked (NonEmpty.head logged).run (const (toList logged, ())))
+            ( writeLogs
                 [ gapsOf
                     rootRunId
                     (start {Event.repo = Just rootRepo})

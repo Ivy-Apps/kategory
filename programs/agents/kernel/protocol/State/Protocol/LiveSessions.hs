@@ -1,13 +1,25 @@
--- | Every session a harness runs right now, as its session program told.
+-- | The sessions a harness runs right now, as its session program told.
 module State.Protocol.LiveSessions (
+    Listing (..),
     LiveSessions (..),
     LiveSession (..),
     Activity (..),
+    tellOf,
 ) where
 
+import Data.List (isPrefixOf)
 import Data.Text (Text)
-import State.Artifact (AbsPath)
+import Data.Time (UTCTime)
+import State.Artifact (AbsPath, absPathText)
 import State.Run.Event (SessionId)
+import System.FilePath (splitDirectories)
+
+-- | What the program could tell. Only a 'Whole' one proves that a session does not run.
+data Listing
+    = Whole LiveSessions
+    | -- | Why not all are told, and those that are: none when it gave no answer.
+      Partial Text [LiveSession]
+    deriving stock (Eq, Show)
 
 {- | All of them: a session of this harness that is not here does not run. One
 open in two processes is here twice.
@@ -25,6 +37,8 @@ data LiveSession = LiveSession
     { id :: SessionId
     , activity :: Activity
     , title :: Maybe Text
+    , since :: Maybe UTCTime
+    -- ^ When it began to do this, if the harness recorded it.
     }
     deriving stock (Eq, Show)
 
@@ -38,3 +52,18 @@ data Activity
     | -- | Anything else it does: the kind the program gave, as @busy@.
       Working Text
     deriving stock (Eq, Show)
+
+{- | Whether these would show a session with this transcript if it ran: not one of
+another setup or harness, whose transcript lies elsewhere, or that has none.
+-}
+tellOf :: LiveSessions -> Maybe AbsPath -> Bool
+tellOf live = maybe False (`isBelow` live.root)
+
+{- | By their names alone: a path that reaches the directory through a symlink
+is not below it here.
+-}
+isBelow :: AbsPath -> AbsPath -> Bool
+isBelow path dir =
+    ".." `notElem` parts && splitDirectories (absPathText dir) `isPrefixOf` parts
+  where
+    parts = splitDirectories (absPathText path)

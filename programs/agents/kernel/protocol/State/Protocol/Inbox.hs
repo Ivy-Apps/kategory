@@ -1,0 +1,1126 @@
+{- | Chief's inbox: what chief must act on now, and what to do about each. An
+item is there while its cause holds and chief has not acted on it, so what is
+open is derived from the runs, the sessions, GitHub and chief's own log.
+-}
+module State.Protocol.Inbox (
+    -- * What there is
+    Facts (..),
+    Sessions (..),
+    GitHub (..),
+    PullNow (..),
+    Presence (..),
+    Item (..),
+    Answerer (..),
+    MayRevive (..),
+    itemsOf,
+    itemsToldTwice,
+    Silence (..),
+    rootIn,
+    runShownFor,
+    shownForPr,
+
+    -- * What to do about it
+    Kind (..),
+    kindOf,
+    kindText,
+    Todo (..),
+    actOf,
+    todoText,
+
+    -- * What is open
+    keyOf,
+    shownAs,
+    Showing (..),
+    openAt,
+    plansIn,
+    printsForChief,
+
+    -- * What an act names
+    answerKeys,
+    pullKeys,
+    runKeys,
+    revivedKeys,
+    Unresolved (..),
+    resolved,
+) where
+
+import Control.Applicative ((<|>))
+import Data.Foldable (find, toList)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing, listToMaybe, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime)
+import Numeric.Natural (Natural)
+import State.Artifact (AbsPath)
+import State.FlowName (LedFlow (Fleet))
+import State.Protocol.Acts (stillWithin)
+import State.Protocol.ChiefArchive (mayArchive)
+import State.Protocol.ChiefStart (revivable)
+import State.Protocol.DeadRuns (
+    DeadRun (..),
+    DeadRuns (..),
+    deadRuns,
+    graceText,
+    leading,
+    leadsToTell,
+ )
+import State.Protocol.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    Member (Read, Unread),
+    Past (..),
+    PrClaim (..),
+    endClosedIn,
+    everyRun,
+    heldPrs,
+    heldSince,
+    history,
+    isActive,
+    lastMove,
+    leadBegan,
+    leaderOf,
+    prKey,
+    unread,
+ )
+import State.Protocol.LiveSessions (
+    Activity (..),
+    LiveSession (..),
+    LiveSessions (..),
+    tellOf,
+ )
+import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
+import State.Protocol.ProvenAnswer (Needs (..), answerable, planPath)
+import State.Protocol.Pull (
+    Approval (..),
+    Approver (..),
+    Block (..),
+    PullState (..),
+    WhyNoApprover (..),
+    lastTouched,
+ )
+import State.Protocol.Pull.Reads (UnreadRoot (..))
+import State.Protocol.Record (hungAfter)
+import State.Protocol.Snapshot (
+    Found (..),
+    PullRead (..),
+    PullRow (..),
+    wentOnSince,
+ )
+import State.Protocol.Waiting (
+    Due (..),
+    Ending (..),
+    Lead (..),
+    OpenQuestion (..),
+    OverRun (..),
+    Relayed (..),
+    Root (..),
+    endingOf,
+    lastProgress,
+    lastTurnByWake,
+    leadOf,
+    leftAsked,
+    openQuestions,
+    openedAt,
+    overRun,
+    rootOf,
+    sessionsGoingOn,
+    unaskedConfirm,
+    unmoved,
+    usersPrs,
+    usersRoots,
+    waitsForMerge,
+ )
+import State.Run.Ask (QId, Question (qid), qidText)
+import State.Run.ChiefEvent (
+    ChiefEvent (..),
+    Handle (..),
+    ItemKey (..),
+    Settling (..),
+    Shown (..),
+    actItems,
+    settles,
+ )
+import State.Run.Event (
+    Envelope (..),
+    Event (Chief, Observed),
+    SessionId,
+    Start (..),
+    Stop (..),
+    StopCause (..),
+    sessionText,
+ )
+import State.Run.Fold (RunState (..), Standing (..))
+import State.Run.Fold qualified as Fold
+import State.Run.Id (Digest (..), Key (Main), RunId, digestOf, runIdText)
+import State.Run.Observation (
+    ErrorKind,
+    Observation (AgentErrored, WakeChecked),
+    WakeDecision (..),
+ )
+import State.Run.Stall (lastActivity)
+import State.Show (spanText, timeText, tshow)
+import State.Step.Artifact (
+    Repo,
+    RunFlow (Leads),
+    Sha,
+    Url (..),
+    nonBlankText,
+    repoText,
+    shaText,
+    urlText,
+ )
+
+-- * What there is
+
+data Facts = Facts
+    { chief :: SessionId
+    , chiefRun :: RunId
+    , launched :: Set RunId
+    -- ^ The runs of the agents a chief started.
+    , launchedHere :: Set RunId
+    -- ^ Those of them this chief's run started: it may answer no other.
+    , members :: [Member]
+    , unreadRoots :: [UnreadRoot]
+    , listing :: Sessions
+    , github :: GitHub
+    }
+
+-- | The sessions that run, as their program last told.
+data Sessions
+    = AllTold LiveSessions
+    | -- | Since when they cannot all be read, why, and those that can: none when it gave no answer.
+      NotAllTold UTCTime Text [LiveSession]
+
+-- | What GitHub last told.
+data GitHub = GitHub
+    { approver :: Approver
+    , redMains :: [(Repo, Sha)]
+    -- ^ Each with the head of its default branch.
+    , pulls :: [PullNow]
+    , failing :: Maybe (UTCTime, Text)
+    -- ^ Since when it gives no answer, and why.
+    }
+
+-- | A PR as read, and since when its checks are awaited, if GitHub told: else they are never called slow.
+data PullNow = PullNow {read :: PullRead, awaited :: Maybe UTCTime}
+
+-- | The sessions that lead a run now, as far as the listing tells.
+data Presence
+    = NotSeen
+    | -- | Not among those told, but the list is not whole.
+      Unsure
+    | -- | One of them works, or is at a dialog.
+      AtWork
+    | -- | None works, since then if the harness recorded it.
+      Idle (Maybe UTCTime)
+    deriving stock (Eq, Show)
+
+-- | Whose answer an agent's question takes.
+data Answerer
+    = -- | Chief's own too, on proof.
+      ChiefOnProof
+    | -- | Chief's own too, on a permission: it confirms the plan at this path.
+      ChiefOnPlan AbsPath
+    | UserAlone
+    deriving stock (Eq, Show)
+
+-- | On whose word chief may start a new session for a run, once its own is gone.
+data MayRevive
+    = -- | A chief launched it.
+      OnChiefsWord
+    | OnUsersWord
+    | -- | The gate of @chief start revive@ refuses it, as for a review.
+      NoRevive
+    deriving stock (Bounded, Enum, Eq, Show)
+
+data Item
+    = QuestionItem OpenQuestion Answerer
+    | {- | A session of a run, the only place its last question or a dialog shows,
+      and whether chief may tell it to log what it asks.
+      -}
+      AgentItem Root Agent Bool
+    | UnmovedItem Relayed
+    | -- | Its session is gone. With the seq of 'lostSince'.
+      LostLead Root Natural MayRevive
+    | -- | The same, quiet for so long that @chief archive --dead@ closes it.
+      QuietLead Root Natural
+    | -- | With the seq of 'settlesSince', and whether chief may archive it.
+      OverItem OverRun Natural Presence Bool
+    | -- | Its last turn failed: the seq of the failure 'errored' names.
+      ErroredItem Root Natural ErrorKind Text
+    | -- | An active run whose whole tree made no progress since then, the session that leads it, what its sessions show, and whether chief may archive it.
+      QuietItem Root SessionId Silence UTCTime Presence Bool
+    | PullItem PullRow Presence MayRevive
+    | -- | A required check that runs, or did not report, for long.
+      SlowCheck PullRow Presence MayRevive
+    | MainRed Repo Sha
+    | PrNotFound Url
+    | ApproverMissing WhyNoApprover
+    | -- | The sessions cannot all be read, and why.
+      SessionsUnread UTCTime Text
+    | GitHubUnread UTCTime Text
+    deriving stock (Eq, Show)
+
+-- | How a run is quiet.
+data Silence
+    = -- | At the confirm of its plan, with no question to the user.
+      NoPlanQuestion
+    | Still
+    | -- | For 'hungAfter', and any session at work did the same for as long: since when both hold.
+      StillSixHours UTCTime
+    deriving stock (Eq, Show)
+
+{- | Every item now, those chief acted on too. A run this kernel cannot read and
+a session with no run give none. Only a whole list of the sessions proves one gone.
+-}
+itemsOf :: UTCTime -> Facts -> [Item]
+itemsOf now facts = exact <> concatMap quiet leads
+  where
+    exact =
+        [ QuestionItem open (answererOf root open.question.qid)
+        | root <- leads
+        , open <- openQuestions root
+        ]
+            <> [ AgentItem root agent (startedHere lead && not (Fold.over lead.state))
+               | agent <- agents
+               , InRun root _ <- [agent.run]
+               , Just lead <- [Map.lookup root.run ledRuns]
+               ]
+            <> concatMap ofLead leads
+            <> lost
+            <> concatMap ofPull facts.github.pulls
+            <> map (uncurry MainRed) facts.github.redMains
+            <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
+            <> [ SessionsUnread now why
+               | NotAllTold since why _ <- [facts.listing]
+               , past untoldAfter since
+               ]
+            <> [ GitHubUnread now why
+               | Just (since, why) <- [facts.github.failing]
+               , past blindAfter since
+               ]
+    past wait since = addUTCTime wait since <= now
+    leads =
+        [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
+    ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
+    answererOf root qid = case answerable root qid of
+        Right (_, needs) | startedHere root -> case needs of
+            AnyLine -> ChiefOnProof
+            -- With no plan logged, no proof confirms it.
+            PermissionLine -> maybe UserAlone ChiefOnPlan (planPath root)
+        Right _ -> UserAlone
+        Left _ -> UserAlone
+    startedHere root = root.state.run `Set.member` facts.launchedHere
+    mayRevive root = case revivable facts.chiefRun root.state root.logged of
+        Left _ -> NoRevive
+        Right _
+            | root.state.run `Set.member` facts.launched -> OnChiefsWord
+            | otherwise -> OnUsersWord
+    -- Its wrapper ends no session at work, and only the one the log names: none for a run
+    -- that a later session, as after a /clear, may lead.
+    archivable root seen =
+        isRested seen
+            && all ((== leaderOf root.logged) . Just . (.id)) (leading root.logged sessions)
+            && mayArchive
+                facts.chief
+                (\session -> [one.activity | one <- sessions, one.id == session])
+                wouldShow
+                mayBeLedBy
+                (any (`Set.member` settledPrs) . prKey)
+                root
+    mayBeLedBy session =
+        [one | one@(Read _) <- facts.members]
+            <> [Unread root.run | root <- facts.unreadRoots, session `elem` root.leads]
+    (sessions, whenGone, wouldShow) = case facts.listing of
+        AllTold live -> (live.sessions, NotSeen, tellOf live)
+        NotAllTold _ _ told -> (told, Unsure, const False)
+    -- The archive refuses while any session is in doubt, and chief is told of a run over
+    -- once: it waits for a whole list. 'SessionsUnread' tells of one that stays partial.
+    allTold = case facts.listing of
+        AllTold _ -> True
+        NotAllTold {} -> False
+    agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
+    presence root = presenceOf whenGone (leading root.logged sessions)
+    goingOn = sessionsGoingOn [root | Read root <- facts.members]
+
+    ofLead root = case (endingOf root.state, presence root) of
+        (Just _, seen) ->
+            [ OverItem over (settlesSince over root) seen (archivable root seen)
+            | allTold
+            , Just over <- [overRun (`Set.member` goingOn) root]
+            , toSettle root seen over
+            ]
+        (Nothing, Idle since) ->
+            [ UnmovedItem answer
+            | answer <- unmoved root
+            , past unmovedAfter (maybe id max since answer.decidedAt)
+            ]
+                <> errored root
+        (Nothing, AtWork) -> []
+        (Nothing, NotSeen) -> []
+        (Nothing, Unsure) -> []
+    toSettle root seen over = case over.ending of
+        -- One that left a question is told of too, as nobody else will.
+        EndFinished -> case seen of
+            Idle _ -> archivable root seen || not (null over.asks)
+            NotSeen -> not (null over.asks) && isRecent root
+            AtWork -> False
+            Unsure -> False
+        -- Only once nobody is, or may be, at work: chief is told of it once, and that
+        -- is when the archive is offered.
+        EndStopped _ ->
+            not (closedByChief root) && isRested seen && (isThere seen || isRecent root)
+    isRecent root = not (past stoppedFor (lastMove root.logged).ts)
+    -- One handed over counts as open until a log or GitHub says it is not. GitHub
+    -- is asked for no other, so one never handed over, or set aside, holds nothing.
+    isOpen pr = case pr.claim of
+        PrReady -> maybe True (`Set.notMember` settledPrs) (prKey pr.url)
+        PrWorking -> False
+        PrSetAside -> False
+        PrMerged -> False
+    settledPrs =
+        Set.fromList . mapMaybe prKey $
+            [pr.url | (_, pr) <- usersPrs facts.members, pr.claim == PrMerged]
+                <> [ pull.read.url
+                   | pull <- facts.github.pulls
+                   , Found _ state <- [pull.read.found]
+                   , phaseOf state `notElem` [ChecksOpen, StillOpen]
+                   ]
+
+    -- One silent agent is one item, the most exact one: an open question is
+    -- its own item. Any doubt means not quiet.
+    quiet root = case facts.listing of
+        NotAllTold {} -> []
+        AllTold _ -> silent
+      where
+        silent =
+            [ QuietItem
+                (rootOf root)
+                session
+                silence
+                progress
+                seen
+                (archivable root seen)
+            | root.state.run `Set.member` ledNow
+            , not (root.state.run `Set.member` toldOf)
+            , null (unread root)
+            , not (any isOpen (heldPrs root))
+            , not (waitsForMerge root)
+            , Just silence <- [silenceNow]
+            , session <-
+                take 1 (filter (`elem` map (.id) sessions) (leadsToTell root.logged))
+            ]
+        silenceNow
+            -- One that came to rest just now is not hung, however old its last progress.
+            | Just since <- sameWork
+            , past hungAfter since
+            , isStill || isNothing idle =
+                Just (StillSixHours since)
+            | isStill = Just (if unaskedConfirm root then NoPlanQuestion else Still)
+            | otherwise = Nothing
+        isStill =
+            any (past quietAfter) idle
+                || (any (past wokenAfter) idle && lastTurnByWake progress root)
+        progress = lastProgress root
+        seen = presenceOf NotSeen inTree
+        inTree = concatMap (\run -> leading run.logged sessions) (everyRun root)
+        -- Since when nothing went on and those at work do the same: none when a start is not known.
+        sameWork =
+            maximum . (progress :)
+                <$> traverse (.since) (filter (isBusy . (.activity)) inTree)
+        -- Since when all rest and nothing went on: none when one works, or its start is not known.
+        idle = case seen of
+            Idle _ -> maximum . (progress :) <$> traverse (.since) inTree
+            AtWork -> Nothing
+            NotSeen -> Nothing
+            Unsure -> Nothing
+    -- The active runs with a session, each session at the newest of those it leads.
+    -- Not by the claim alone, as 'agentsNow' goes: a session after a /clear claims none.
+    ledNow =
+        Set.fromList . Map.elems . Map.fromList $
+            [ (session.id, root.state.run)
+            | Read root <- facts.members
+            , isNothing (endingOf root.state)
+            , session <- leading root.logged sessions
+            ]
+    -- A run goes on without the answer to a question it parked.
+    holds = \case
+        QuestionItem open _ -> open.due == DueNow
+        item -> actOf (kindOf item) /= LeaveAlone
+    toldOf =
+        Set.fromList
+            [ root.run
+            | item <- exact
+            , holds item
+            , Just root <- [rootIn item]
+            ]
+
+    lost = case facts.listing of
+        NotAllTold {} -> []
+        AllTold live ->
+            [ LostLead (rootOf root) line (mayRevive root)
+            | (root, line) <- causes dead.young
+            ]
+                <> [QuietLead (rootOf root) line | (root, line) <- causes dead.closable]
+          where
+            dead = deadRuns now live facts.members
+    causes runs =
+        [ (run.named, line)
+        | run <- runs
+        , isNothing (endingOf run.named.state)
+        , past lostAfter (NonEmpty.last run.named.logged).ts
+        , Just line <- [lostSince run.named]
+        ]
+
+    ofPull pull = case pull.read.found of
+        NotFound -> [PrNotFound pull.read.url]
+        Found head' state
+            | isSlow pull.awaited state -> [SlowCheck row seen (mayRevive owner)]
+            | isTold (phaseOf state) -> []
+            | otherwise -> [PullItem row seen (mayRevive owner)]
+          where
+            owner = pull.read.owner
+            seen = presence owner
+            row = rowOf pull.read head' state
+            -- A merge is for an owner that still waits for it.
+            isTold phase = case phase of
+                MergedPhase at -> Fold.over owner.state || not (isThere seen) || wentOnSince owner at
+                ClosedPhase -> False
+                ChecksOpen -> False
+                StillOpen -> False
+    isSlow awaited state = phaseOf state == ChecksOpen && any (past slowAfter) awaited
+
+{- | The items now, those GitHub tells of only if it told of them the time before
+too: a check that registers late then wakes nobody.
+-}
+itemsToldTwice :: UTCTime -> Facts -> GitHub -> [Item]
+itemsToldTwice now facts before =
+    [ item
+    | item <- itemsOf now facts
+    , not (fromGitHub item) || keyOf item `Set.member` toldBefore
+    ]
+  where
+    toldBefore = Set.fromList (map keyOf (itemsOf now facts {github = before}))
+    fromGitHub = \case
+        PullItem {} -> True
+        SlowCheck {} -> True
+        MainRed _ _ -> True
+        PrNotFound _ -> True
+        QuestionItem _ _ -> False
+        AgentItem {} -> False
+        UnmovedItem _ -> False
+        LostLead {} -> False
+        QuietLead _ _ -> False
+        OverItem {} -> False
+        ErroredItem {} -> False
+        QuietItem {} -> False
+        ApproverMissing _ -> False
+        SessionsUnread _ _ -> False
+        GitHubUnread _ _ -> False
+
+-- | The run an item is about, if it is about one.
+rootIn :: Item -> Maybe Root
+rootIn = \case
+    QuestionItem open _ -> Just open.root
+    AgentItem root _ _ -> Just root
+    UnmovedItem answer -> Just answer.root
+    LostLead root _ _ -> Just root
+    QuietLead root _ -> Just root
+    OverItem over _ _ _ -> Just over.root
+    ErroredItem root _ _ _ -> Just root
+    QuietItem root _ _ _ _ _ -> Just root
+    PullItem row _ _ -> Just row.root
+    SlowCheck row _ _ -> Just row.root
+    MainRed _ _ -> Nothing
+    PrNotFound _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
+
+-- | The PR an item is about, if it is about one.
+prIn :: Item -> Maybe Url
+prIn = \case
+    PullItem row _ _ -> Just row.url
+    SlowCheck row _ _ -> Just row.url
+    PrNotFound url -> Just url
+    QuestionItem _ _ -> Nothing
+    AgentItem {} -> Nothing
+    UnmovedItem _ -> Nothing
+    LostLead {} -> Nothing
+    QuietLead _ _ -> Nothing
+    OverItem {} -> Nothing
+    ErroredItem {} -> Nothing
+    QuietItem {} -> Nothing
+    MainRed _ _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
+
+rowOf :: PullRead -> Sha -> PullState -> PullRow
+rowOf pull head' state =
+    PullRow
+        { state
+        , root = rootOf pull.owner
+        , session = (.session) <$> leadOf pull.owner.logged
+        , ending = endingOf pull.owner.state
+        , url = pull.url
+        , head = head'
+        , going = heldSince (isActive . (.state)) pull.owner
+        }
+
+lostAfter, untoldAfter, unmovedAfter, blindAfter :: NominalDiffTime
+lostAfter = 5 * 60
+untoldAfter = 5 * 60
+unmovedAfter = 15 * 60
+blindAfter = 30 * 60
+
+-- | How long an agent rests before it is quiet: once its own wake did not help, else at all.
+wokenAfter, quietAfter :: NominalDiffTime
+wokenAfter = 5 * 60
+quietAfter = 45 * 60
+
+slowAfter, stoppedFor :: NominalDiffTime
+slowAfter = 60 * 60
+stoppedFor = 24 * 60 * 60
+
+-- | What these sessions show, or this when there is none.
+presenceOf :: Presence -> [LiveSession] -> Presence
+presenceOf whenGone = maybe whenGone among . NonEmpty.nonEmpty
+  where
+    among found
+        | any (isBusy . (.activity)) found = AtWork
+        | otherwise = Idle (maximum (NonEmpty.map (.since) found))
+
+-- | Whether it works, or is at a dialog.
+isBusy :: Activity -> Bool
+isBusy = \case
+    Resting -> False
+    Asking _ -> False
+    AtDialog _ -> True
+    Working _ -> True
+
+-- | Whether none of its sessions is, or may be, at work.
+isRested :: Presence -> Bool
+isRested = \case
+    NotSeen -> True
+    Unsure -> False
+    AtWork -> False
+    Idle _ -> True
+
+isThere :: Presence -> Bool
+isThere = \case
+    NotSeen -> False
+    Unsure -> False
+    AtWork -> True
+    Idle _ -> True
+
+data Phase
+    = MergedPhase UTCTime
+    | ClosedPhase
+    | -- | Open, and a required check has no result yet.
+      ChecksOpen
+    | StillOpen
+    deriving stock (Eq)
+
+phaseOf :: PullState -> Phase
+phaseOf = \case
+    Merged at -> MergedPhase at
+    Closed -> ClosedPhase
+    ChecksRunning -> ChecksOpen
+    CheckMissing _ -> ChecksOpen
+    OtherBase -> StillOpen
+    Draft -> StillOpen
+    Conflicting -> StillOpen
+    Red _ -> StillOpen
+    ChangesRequested _ -> StillOpen
+    Commented _ -> StillOpen
+    Ready -> StillOpen
+    Blocked _ -> StillOpen
+    Held _ -> StillOpen
+    Approved _ _ -> StillOpen
+
+closedByChief :: Lineage -> Bool
+closedByChief root =
+    any (endClosedIn root.logged . (.session)) (leadOf root.logged)
+        || case Fold.standingOf root.state of
+            RunStopped stop -> stop.reason == ClosedByChief
+            RunActive -> False
+            RunFinished -> False
+
+-- | What a lost lead is keyed by: another lead, or a run that went on again, is another cause.
+lostSince :: Lineage -> Maybe Natural
+lostSince root = max (heldSince (isActive . (.state)) root) <$> leadBegan root
+
+{- | What a run over is keyed by. A finished one is there for its open session, so
+another start is another cause, but not for one there for the questions it left:
+those are its cause.
+-}
+settlesSince :: OverRun -> Lineage -> Natural
+settlesSince over root = case (over.ending, over.asks) of
+    (EndFinished, []) -> maybe id max (leadBegan root) ended
+    (EndFinished, _ : _) -> ended
+    (EndStopped _, _) -> ended
+  where
+    ended = heldSince (endedAlike . (.state)) root
+    endedAlike state =
+        endingOf state == Just over.ending && case over.ending of
+            EndFinished -> map (.qid) (leftAsked state) == map (.qid) over.asks
+            EndStopped _ -> True
+
+{- | The newest failure since the run did anything that is no retry: a turn the
+run's own wake started after a failure, and that failed too, is one.
+
+Known gaps: a later turn that went well but logged nothing does not show, so the
+failure stays until chief acts on it. After a wake it hides the next failure too.
+-}
+errored :: Lineage -> [Item]
+errored root = toList (fst (foldl' next (Nothing, False) since))
+  where
+    since = NonEmpty.filter ((> lastActivity root.logged) . (.ts)) root.logged
+    -- The failure that counts so far, and whether a wake came after the last one.
+    next (failure, woken) line = case line.event of
+        Observed (WakeChecked (Woke _) _) -> (failure, True)
+        Observed (WakeChecked (Slept _) _) -> (failure, woken)
+        Observed (AgentErrored Main kind detail) ->
+            let new = Just (ErroredItem (rootOf root) line.seq kind detail)
+             in (if woken then failure <|> new else new, False)
+        _ -> (failure, woken)
+
+-- * What to do about it
+
+data Kind
+    = Question
+    | AskedInText
+    | -- | The same, by an agent chief may tell to log it.
+      AskedUnlogged
+    | Dialog
+    | AnswerUnused
+    | LostLaunched
+    | LostOther
+    | LostQuiet
+    | RunStoppedEarly
+    | TurnFailed
+    | QuietUnasked
+    | QuietAgent
+    | QuietSixHours
+    | RunDone
+    | PrRed
+    | PrConflict
+    | PrCheckSlow
+    | PrWords
+    | PrReviewless
+    | PrBlocked
+    | PrBehind
+    | PrMissing
+    | PrApproved
+    | PrMergedUntold
+    | MainBroken
+    | NoApproverSet
+    | SessionsBlind
+    | GitHubBlind
+    | AgentAtWork
+    | PrWaiting
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
+kindOf :: Item -> Kind
+kindOf = \case
+    QuestionItem _ _ -> Question
+    AgentItem _ agent mayLog -> case agent.activity of
+        Asking _ -> if mayLog then AskedUnlogged else AskedInText
+        AtDialog _ -> Dialog
+        Resting -> AgentAtWork
+        Working _ -> AgentAtWork
+    UnmovedItem _ -> AnswerUnused
+    LostLead _ _ may -> case may of
+        OnChiefsWord -> LostLaunched
+        OnUsersWord -> LostOther
+        -- A chief launches nothing that no lead resumes.
+        NoRevive -> LostOther
+    QuietLead _ _ -> LostQuiet
+    OverItem over _ _ _ -> case over.ending of
+        EndFinished -> RunDone
+        EndStopped _ -> RunStoppedEarly
+    ErroredItem {} -> TurnFailed
+    QuietItem _ _ silence _ _ _ -> case silence of
+        NoPlanQuestion -> QuietUnasked
+        Still -> QuietAgent
+        StillSixHours _ -> QuietSixHours
+    PullItem row _ _ -> case row.state of
+        Merged _ -> PrMergedUntold
+        Closed -> PrWaiting
+        OtherBase -> PrWaiting
+        Draft -> PrWaiting
+        ChecksRunning -> PrWaiting
+        CheckMissing _ -> PrWaiting
+        Held _ -> PrWaiting
+        Conflicting -> PrConflict
+        Red _ -> PrRed
+        ChangesRequested _ -> PrWords
+        Commented _ -> PrWords
+        Ready -> PrReviewless
+        Blocked BehindMain -> PrBehind
+        Blocked ByRule -> PrBlocked
+        Approved _ _ -> PrApproved
+    SlowCheck {} -> PrCheckSlow
+    MainRed _ _ -> MainBroken
+    PrNotFound _ -> PrMissing
+    ApproverMissing _ -> NoApproverSet
+    SessionsUnread _ _ -> SessionsBlind
+    GitHubUnread _ _ -> GitHubBlind
+
+-- | What it is, in chief's words.
+kindText :: Kind -> Text
+kindText = fst . described
+
+data Todo
+    = AnswerOrShow
+    | ShowUser
+    | TellAgain
+    | Revive
+    | ArchiveDead
+    | SolveAndTell
+    | Archive
+    | TellAgent
+    | TellToAsk
+    | FindCause
+    | MayStop
+    | StartFix
+    | Merge
+    | -- | Never wakes chief.
+      LeaveAlone
+    deriving stock (Bounded, Enum, Eq, Ord, Show)
+
+-- | What chief does about an item of this kind, until it was printed 'printsForChief' times for nothing.
+actOf :: Kind -> Todo
+actOf = snd . described
+
+described :: Kind -> (Text, Todo)
+described = \case
+    Question -> ("an agent asks a question", AnswerOrShow)
+    AskedInText -> ("an agent asks in its last text", ShowUser)
+    AskedUnlogged -> ("an agent you started asks only in its last text", TellToAsk)
+    Dialog -> ("an agent waits at a dialog", ShowUser)
+    AnswerUnused -> ("an agent did not use its answer", TellAgain)
+    LostLaunched -> ("the session of an agent you started is gone", Revive)
+    LostOther -> ("the session of an agent you did not start is gone", ShowUser)
+    LostQuiet -> ("agents gone and quiet for " <> graceText, ArchiveDead)
+    RunStoppedEarly -> ("an agent stopped before it was done", Archive)
+    TurnFailed -> ("an agent's last turn failed", SolveAndTell)
+    QuietUnasked -> ("an agent rests at its plan's confirm and asked nothing", TellToAsk)
+    QuietAgent -> ("an agent went quiet", FindCause)
+    QuietSixHours -> ("an agent is quiet for " <> spanText hungAfter, MayStop)
+    RunDone -> ("an agent is done", Archive)
+    PrRed -> ("a check of a PR failed", TellAgent)
+    PrConflict -> ("a PR has a conflict", TellAgent)
+    PrCheckSlow -> ("a check of a PR has no result after " <> spanText slowAfter, TellAgent)
+    PrWords -> ("the user wrote on a PR", TellAgent)
+    PrReviewless -> ("a PR is ready for review", ShowUser)
+    PrBlocked -> ("GitHub blocks the merge of an approved PR", ShowUser)
+    PrBehind -> ("an approved PR is behind main", TellAgent)
+    PrMissing -> ("GitHub does not show a PR", ShowUser)
+    PrApproved -> ("a PR is approved", Merge)
+    PrMergedUntold -> ("a PR is merged and its agent does not know", TellAgent)
+    MainBroken -> ("the main branch is red", StartFix)
+    NoApproverSet -> ("nobody is set to approve PRs", ShowUser)
+    SessionsBlind -> ("the sessions cannot all be read", ShowUser)
+    GitHubBlind -> ("GitHub gives no answer", ShowUser)
+    AgentAtWork -> ("an agent works or rests", LeaveAlone)
+    PrWaiting -> ("a PR is closed, a draft, held or has checks running", LeaveAlone)
+
+todoText :: Todo -> Text
+todoText = \case
+    AnswerOrShow -> "answer it if it is small and you have proof, else show the user"
+    ShowUser -> "show the user, then `chief seen <handle>`"
+    TellAgain -> "tell the agent again"
+    Revive -> "revive it"
+    ArchiveDead -> "chief archive --dead"
+    SolveAndTell -> "solve it and tell the agent, or show the user"
+    Archive -> "archive it"
+    TellAgent ->
+        "tell the agent, or if it is gone or done, revive it or start a round as the item says"
+    TellToAsk -> "tell it to ask the user with `state ask`"
+    FindCause -> "find the cause, then send one message on how to go on"
+    MayStop -> "find the cause and tell the agent, or stop and archive it as the item says"
+    StartFix -> "tell the agent that broke it, or start a fix"
+    Merge -> "merge it"
+    LeaveAlone -> "nothing"
+
+-- * What is open
+
+-- | What makes it the same item, hashed.
+keyOf :: Item -> ItemKey
+keyOf = ItemKey . digestOf . textsOf
+
+-- | The item as chief's log keeps it once a watch printed it.
+shownAs :: Item -> Shown
+shownAs item =
+    Shown
+        { item = keyOf item
+        , about = textsOf item
+        , run = (.run) <$> rootIn item
+        , pr = prIn item
+        }
+
+{- | What makes it the same item, its kind first. Stored for good, by their
+digest too: a change to one opens every item of its kind again. A cause that
+ended and began again gives other texts, so no act on the old item hides it.
+
+Known gap: what comes back on the same head of a PR or a main branch, as a check
+that fails again, a conflict or a wait for a review, and an approver unset again
+are the same item: GitHub and the setting tell no time of it.
+-}
+textsOf :: Item -> [Text]
+textsOf item = case item of
+    QuestionItem open _ -> questionTexts open.root.run open.question.qid open.line
+    AgentItem root agent _ -> case agent.activity of
+        Asking line -> "asked_in_text" : ofAgent root agent line
+        AtDialog dialog -> "dialog" : ofAgent root agent dialog
+        Resting -> "agent_at_work" : ofAgent root agent ""
+        Working _ -> "agent_at_work" : ofAgent root agent ""
+    UnmovedItem answer ->
+        [ "answer_unused"
+        , ofRun answer.root
+        , tshow answer.line
+        , tshow answer.unusedSince
+        ]
+    -- One item, however old it gets.
+    LostLead root line _ -> lostLead root line
+    QuietLead root line -> lostLead root line
+    OverItem over line _ _ -> case over.ending of
+        EndFinished -> ["done", ofRun over.root, tshow line]
+        EndStopped _ -> ["stopped", ofRun over.root, tshow line]
+    ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
+    QuietItem root _ silence progress _ _ ->
+        "quiet" : ofRun root : case silence of
+            NoPlanQuestion -> [timeText progress]
+            -- Known gap: a later rest is the same item if no turn between logged
+            -- anything. Keyed on when it began, it would open again at every own wake.
+            Still -> [timeText progress]
+            StillSixHours since -> [timeText since, "6h"]
+    PullItem row _ _ -> case row.state of
+        Merged _ -> ["pr_merged", ofPr row.url, tshow row.going]
+        Closed -> "pr_waiting" : atHead row
+        OtherBase -> "pr_waiting" : atHead row
+        Draft -> "pr_waiting" : atHead row
+        ChecksRunning -> "pr_waiting" : atHead row
+        CheckMissing _ -> "pr_waiting" : atHead row
+        Held _ -> "pr_waiting" : atHead row
+        Conflicting -> "pr_conflict" : atHead row
+        Red _ -> "pr_red" : atHead row
+        ChangesRequested at -> "pr_words" : atHead row <> ["changes", timeText at]
+        Commented at -> "pr_words" : atHead row <> ["comment", timeText at]
+        Ready -> "pr_ready" : atHead row
+        Blocked BehindMain -> "pr_blocked" : atHead row <> ["behind"]
+        Blocked ByRule -> "pr_blocked" : atHead row <> ["rule"]
+        Approved approval said ->
+            "pr_approved"
+                : atHead row <> [timeText (foldr (max . lastTouched) approval.at said)]
+    SlowCheck row _ _ -> "pr_check_slow" : atHead row
+    MainRed repo head' -> ["main_red", Text.toCaseFold (repoText repo), shaText head']
+    PrNotFound url -> ["pr_missing", ofPr url]
+    ApproverMissing why -> case why of
+        NotNamed -> ["no_approver", "not_named"]
+        NotOneLogin -> ["no_approver", "not_one_login"]
+        IsTheAgent -> ["no_approver", "is_the_agent"]
+    SessionsUnread now _ -> ["sessions_blind", tshow (utctDay now)]
+    GitHubUnread now _ -> ["github_blind", tshow (utctDay now)]
+  where
+    lostLead root line = ["lost", ofRun root, tshow line]
+    ofRun root = runIdText root.run
+    -- One PR or repository, whatever the case it is written in.
+    ofPr url = Text.toCaseFold (urlText url)
+    atHead row = [ofPr row.url, shaText row.head]
+    -- With no time recorded, the words tell one wait from the next.
+    ofAgent root agent words' = [ofRun root, sessionText agent.session, maybe words' timeText agent.since]
+
+questionTexts :: RunId -> QId -> Natural -> [Text]
+questionTexts run qid line = ["question", runIdText run, qidText qid, tshow line]
+
+-- | The items of an answer just logged in this root run: its question, and the answer its agent did not use yet.
+answerKeys :: QId -> Lineage -> ([ItemKey], [ItemKey])
+answerKeys qid root =
+    ( [ItemKey (digestOf (questionTexts root.state.run qid (openedAt root qid)))]
+    , [ keyOf (UnmovedItem answer) | answer <- unmoved root, answer.question.qid == qid
+      ]
+    )
+
+-- | The item of a PR as read.
+pullKeys :: PullRead -> [ItemKey]
+pullKeys pull =
+    [ keyOf (PullItem (rowOf pull head' state) NotSeen NoRevive)
+    | Found head' state <- [pull.found]
+    ]
+
+-- | The items a root run may have by its log alone: how it got over, else its lost session and its failed turn.
+runKeys :: Lineage -> [ItemKey]
+runKeys root = map keyOf $ case overRun (const False) root of
+    Just over -> [OverItem over (settlesSince over root) NotSeen False]
+    Nothing -> lostIn root <> errored root
+
+{- | The item of the lost session this new one was started for. The new one may
+have claimed the run by now, which makes another cause: the run is read as it was
+before the new one's first line.
+-}
+revivedKeys :: SessionId -> Lineage -> [ItemKey]
+revivedKeys session root =
+    map
+        keyOf
+        ( foldMap
+            (lostIn . asPast)
+            (find (all ((/= Just session) . (.session)) . (.logged)) (history root))
+        )
+  where
+    asPast past = Lineage {logged = past.logged, state = past.state, children = root.children}
+
+lostIn :: Lineage -> [Item]
+lostIn root = [LostLead (rootOf root) line NoRevive | Just line <- [lostSince root]]
+
+-- | Why a handle names no one item: the items it may mean.
+data Unresolved
+    = -- | None it starts: those shown that the newest act did not settle for good.
+      Unknown [ItemKey]
+    | Ambiguous (NonEmpty ItemKey)
+    deriving stock (Eq, Show)
+
+{- | The item a handle names, the start of its key being enough, among those
+chief's run was shown.
+-}
+resolved :: [Envelope] -> Handle -> Either Unresolved ItemKey
+resolved logged (Handle handle) = case filter starts (Set.toList shownKeys) of
+    [key] -> Right key
+    [] -> Left (Unknown (Set.toList (shownKeys `Set.difference` settled)))
+    key : others -> Left (Ambiguous (key NonEmpty.:| others))
+  where
+    starts (ItemKey (Digest key)) = nonBlankText handle `Text.isPrefixOf` key
+    shownKeys = Map.keysSet (printsOf logged)
+    settled =
+        Set.fromList
+            [ key
+            | (key, (ForGood, _)) <- Map.toList (newestActs logged)
+            ]
+
+-- | How many times a watch printed each item.
+printsOf :: [Envelope] -> Map ItemKey Int
+printsOf logged =
+    Map.fromListWith
+        (+)
+        [ (key, 1)
+        | line <- logged
+        , Chief (ItemsShown items) <- [line.event]
+        , Shown key _ _ _ <- NonEmpty.toList items
+        ]
+
+-- | The root run a watch printed the item for: none for one about no agent.
+runShownFor :: [Envelope] -> ItemKey -> Maybe RunId
+runShownFor logged key =
+    listToMaybe
+        [ run
+        | line <- reverse logged
+        , Chief (ItemsShown items) <- [line.event]
+        , Shown one _ (Just run) _ <- NonEmpty.toList items
+        , one == key
+        ]
+
+-- | Whether a watch printed the item for this PR.
+shownForPr :: [Envelope] -> Url -> ItemKey -> Bool
+shownForPr logged url key =
+    or
+        [ prKey about == prKey url
+        | line <- logged
+        , Chief (ItemsShown items) <- [line.event]
+        , Shown one _ _ (Just about) <- NonEmpty.toList items
+        , one == key
+        ]
+
+{- | How long the newest act on each item hides it, and that act's line. It alone
+decides: a lost lead revived after it was seen shows again if no session binds.
+-}
+newestActs :: [Envelope] -> Map ItemKey (Settling, Envelope)
+newestActs logged =
+    Map.fromList
+        [ (key, (settles act, line))
+        | line <- logged
+        , Chief (Acted act) <- [line.event]
+        , key <- actItems act
+        ]
+
+-- | Items chief handles with one act: one item, but for the dead runs one command closes.
+data Showing = Showing {todo :: Todo, items :: NonEmpty (ItemKey, Item)}
+    deriving stock (Eq, Show)
+
+{- | What to print now, for the chief of this session with this log, in the
+order of the items. One printed 'printsForChief' times before goes to the user:
+chief alone does not get it done.
+-}
+openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
+openAt now session logged items =
+    concatMap
+        grouped
+        (NonEmpty.groupAllWith (\(todo, item) -> [todo | isLostQuiet item]) open)
+  where
+    grouped group = case NonEmpty.head group of
+        (todo, item)
+            | isLostQuiet item -> [Showing todo (snd <$> group)]
+            | otherwise ->
+                [Showing todo' (pure one) | (todo', one) <- NonEmpty.toList group]
+    isLostQuiet (_, item) = kindOf item == LostQuiet
+    open =
+        [ (if printed key >= printsForChief then ShowUser else actOf kind, (key, item))
+        | item <- items
+        , let kind = kindOf item
+        , actOf kind /= LeaveAlone
+        , let key = keyOf item
+        , not (any (hides item) (Map.lookup key acts))
+        ]
+    printed key = Map.findWithDefault 0 key prints
+    prints = printsOf logged
+    acts = newestActs logged
+    hides item (settling, line) = case settling of
+        ForGood -> True
+        HidesFor wait -> within wait || (agentWorks item && within hungAfter)
+        ClaimsFor wait -> line.session == Just session && within wait
+      where
+        within wait = stillWithin now wait line
+
+-- | The plans chief may confirm among these: whoever prints them reads each file.
+plansIn :: [Showing] -> [AbsPath]
+plansIn showings =
+    [ path
+    | showing <- showings
+    , (_, QuestionItem _ (ChiefOnPlan path)) <- NonEmpty.toList showing.items
+    ]
+
+-- | How many times a watch prints an item for chief to act on, before it is for the user.
+printsForChief :: Int
+printsForChief = 2
+
+-- | Whether the agent to act on it works now, or may: one told is left alone until it rests, or hangs.
+agentWorks :: Item -> Bool
+agentWorks = \case
+    PullItem _ seen _ -> mayWork seen
+    SlowCheck _ seen _ -> mayWork seen
+    OverItem _ _ seen _ -> mayWork seen
+    QuietItem _ _ _ _ seen _ -> mayWork seen
+    QuestionItem _ _ -> False
+    AgentItem {} -> False
+    UnmovedItem _ -> False
+    LostLead {} -> False
+    QuietLead _ _ -> False
+    ErroredItem {} -> False
+    MainRed _ _ -> False
+    PrNotFound _ -> False
+    ApproverMissing _ -> False
+    SessionsUnread _ _ -> False
+    GitHubUnread _ _ -> False
+  where
+    mayWork = \case
+        AtWork -> True
+        Unsure -> True
+        NotSeen -> False
+        Idle _ -> False

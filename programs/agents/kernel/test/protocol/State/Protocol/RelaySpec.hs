@@ -155,7 +155,39 @@ spec = describe "State.Protocol.Relay" $ do
     describe "sessionTitle" $ do
         for_ titles $ \(what, flow, notes, repoName, title) ->
             it what $
-                titleOf flow notes repoName 2 `shouldBe` title
+                titleOf flow notes repoName christmasEve 2 `shouldBe` title
+
+        for_
+            [ ("by its restart and day", christmasEve, 4, "👑 Chief · restart 4 · Dec 24")
+            ,
+                ( "with no zero before a one-digit day"
+                , fromGregorian 2027 1 5
+                , 12
+                , "👑 Chief · restart 12 · Jan 5"
+                )
+            ]
+            $ \(what, day, restart, title) ->
+                it ("titles chief " <> what) $
+                    titleOf FleetFlow "/tmp/fleet-o-r-relay-title" (Just "r") day restart
+                        `shouldBe` title
+
+        it "titles chief alike whatever its notes dir and repo" . hedgehog $ do
+            day <- forAll genDay
+            restart <- forAll genRestart
+            notes <- forAll genNotesPath
+            repoName <- forAll (Gen.maybe genNamePart)
+            titleOf FleetFlow notes repoName day restart
+                === titleOf FleetFlow "/tmp/fleet-o-r-s" (Just "r") day restart
+
+        it "titles every other flow alike whatever the day" . hedgehog $ do
+            flow <- forAll (Gen.filter (/= FleetFlow) Gen.enumBounded)
+            notes <- forAll genNotesPath
+            repoName <- forAll (Gen.maybe genNamePart)
+            restart <- forAll genRestart
+            day <- forAll genDay
+            other <- forAll genDay
+            titleOf flow notes repoName day restart
+                === titleOf flow notes repoName other restart
 
         it
             "titles any notes path in one line that names the restart and reads as no option"
@@ -164,8 +196,9 @@ spec = describe "State.Protocol.Relay" $ do
                 flow <- forAll Gen.enumBounded
                 notes <- forAll genNotesPath
                 repoName <- forAll (Gen.maybe genNamePart)
-                restart <- forAll (Gen.integral (Range.linear 1 maxRestarts))
-                let title = titleOf flow notes repoName restart
+                day <- forAll genDay
+                restart <- forAll genRestart
+                let title = titleOf flow notes repoName day restart
                 cover 5 "a leading dash" ("/-" `Text.isInfixOf` Text.pack notes)
                 isJust (parseTitle title) === True
                 assert (("restart " <> Text.pack (show restart)) `Text.isInfixOf` title)
@@ -173,13 +206,14 @@ spec = describe "State.Protocol.Relay" $ do
         it "titles a notes dir named <flow>-<owner>-<repo>-<slug> by its slug"
             . hedgehog
             $ do
-                flow <- forAll (Gen.filter (/= TenXFlow) Gen.enumBounded)
+                flow <- forAll (Gen.filter (`notElem` [TenXFlow, FleetFlow]) Gen.enumBounded)
                 repoName <- forAll genNamePart
                 let namesRepo owner = ("-" <> repoName <> "-") `Text.isInfixOf` (owner <> "-" <> repoName)
                 owner <- forAll (Gen.filter (not . namesRepo) genNamePart)
                 slug <- forAll genSlug
                 let notes = "/tmp/" <> Text.intercalate "-" [flowText flow, owner, repoName, slug]
-                titleOf flow (Text.unpack notes) (Just repoName) 3 === slug <> " · restart 3"
+                titleOf flow (Text.unpack notes) (Just repoName) christmasEve 3
+                    === slug <> " · restart 3"
 
         it "titles the dir engineerDir names by its branch and suffix" . hedgehog $ do
             owner <- forAll genWord
@@ -189,7 +223,7 @@ spec = describe "State.Protocol.Relay" $ do
             let branch = Branch (Text.intercalate "/" parts)
                 dir = engineerDir suffix branch (Repo owner repoName)
             cover 5 "a slash in the branch" (length parts > 1)
-            titleOf EngineerFlow (dropTrailing dir) (Just repoName) 3
+            titleOf EngineerFlow (dropTrailing dir) (Just repoName) christmasEve 3
                 === Text.intercalate "-" parts <> suffix <> " · restart 3"
 
         it
@@ -199,7 +233,7 @@ spec = describe "State.Protocol.Relay" $ do
                 slug <- forAll genSlug
                 date <- Text.pack . show <$> forAll genDay
                 for_ [slug <> "-" <> date, date <> "-" <> slug] $ \folder ->
-                    titleOf TenXFlow ("/home/u/.10x/" <> Text.unpack folder) Nothing 3
+                    titleOf TenXFlow ("/home/u/.10x/" <> Text.unpack folder) Nothing christmasEve 3
                         === slug <> " · restart 3 · " <> date
 
     describe "origin" $ do
@@ -697,10 +731,18 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
 dropTrailing :: Text -> FilePath
 dropTrailing = Text.unpack . Text.dropWhileEnd (== '/')
 
--- | The title of run @0a1b2c3d@, which it falls back to, at this restart.
-titleOf :: FlowName -> FilePath -> Maybe Text -> Natural -> Text
-titleOf flow notes repoName =
-    nonBlankText . titleText . sessionTitle flow notes repoName (runId "0a1b2c3d")
+-- | The title of run @0a1b2c3d@, which it falls back to, on this day at this restart.
+titleOf :: FlowName -> FilePath -> Maybe Text -> Day -> Natural -> Text
+titleOf flow notes repoName day =
+    nonBlankText
+        . titleText
+        . sessionTitle flow notes repoName (runId "0a1b2c3d") day
+
+christmasEve :: Day
+christmasEve = fromGregorian 2026 12 24
+
+genRestart :: Gen Natural
+genRestart = Gen.integral (Range.linear 1 maxRestarts)
 
 -- | What a notes dir's name gives: the case, flow, notes, repo name and title.
 titles :: [(String, FlowName, FilePath, Maybe Text, Text)]
@@ -716,6 +758,27 @@ titles =
         ( "titles an architect by its slug"
         , ArchitectFlow
         , "/tmp/architect-o-r-relay-title"
+        , Just "r"
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "titles an upgrader by its slug"
+        , UpgraderFlow
+        , "/tmp/upgrader-o-r-relay-title"
+        , Just "r"
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "titles a review by its slug"
+        , ReviewFlow
+        , "/tmp/review-o-r-relay-title"
+        , Just "r"
+        , "relay-title · restart 2"
+        )
+    ,
+        ( "titles a PR review by its slug"
+        , PrReviewFlow
+        , "/tmp/pr-review-o-r-relay-title"
         , Just "r"
         , "relay-title · restart 2"
         )

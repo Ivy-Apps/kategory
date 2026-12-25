@@ -403,6 +403,29 @@ contract on = do
 
             (none, moved) `shouldBe` (Nothing, (True, True))
 
+    it
+        "lists the roots with an event after a position, a child's at any depth too, in the order they started"
+        $ do
+            let grandchild = runId "dddd0000"
+                movedBy moves = do
+                    at <- Log.lastPosition
+                    _ <- moves
+                    maybe (pure []) Log.rootsMovedSince at
+                line ofRun = locked ofRun (const ([followed ofRun 2], ()))
+            found <-
+                backend
+                    [started other, started top, childOf top child, childOf child grandchild]
+                    ( sequence
+                        [ movedBy (pure ())
+                        , movedBy (line other)
+                        , movedBy (line grandchild)
+                        , movedBy (line child *> line top)
+                        , Log.rootsMovedSince (Log.Position 0)
+                        ]
+                    )
+
+            found `shouldBe` [[], [other], [top], [top], [other, top]]
+
     it "lists the active runs with no parent run: no stopped one and no child" $ do
         let stop = envelope top 2 (Stopped (Stop (Gave Blocked) "done"))
         found <-

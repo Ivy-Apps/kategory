@@ -106,6 +106,8 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
   `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
+  One narrow exception: a type that never reached main and has no row in a
+  real store may change its v1 in place, fixture included. Both must hold.
   An optional key that changes what an older kernel's fold makes of the
   event is safe only beside a type that kernel cannot read. So
   `span_started`'s `continues` (an OpenTelemetry span Link to the span a
@@ -150,8 +152,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
 - **Reading out never decodes a payload, but for one report.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
     `events` row, every column but `position` a key and `data` as stored.
-    `position` is SQLite's rowid alias, store-internal append order the
-    kernel never reads. So dump never fails on a row.
+    `position` is SQLite's rowid alias, store-internal append order. The
+    kernel reads it only to tell which runs moved since a read, never in a
+    fold. So dump never fails on a row.
   - `state sql "<select>"` and `state report` read on a second,
     read-only connection that can neither write nor attach a database.
     `state report review` is the exception: a verdict is a fold's answer, so

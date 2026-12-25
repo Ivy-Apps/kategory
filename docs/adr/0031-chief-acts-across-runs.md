@@ -25,28 +25,49 @@ and waits for the user when chief is unsure.**
 |---|---|---|
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
+| Confirm a small plan | chief started the engineer that asks, and it still waits at its plan confirm; the quote is a permission of the user in force; every second opinion agrees; the plan file is still the one chief read, by its SHA-256 | that the plan is small, fits the user's intent and is not one that is always the user's |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
-| End a live session | its runs are over (an architect's may be open), nothing asks, no PR is open, no work is only local | that no work is left for it |
+| End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open, no work is only local | that no work is left for it |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
-| Revive a run | its session is dead; a stopped run was closed by chief | that its work is still wanted |
+| Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
+| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open | that the line asks for it |
+| Close the admin session | it is idle | that its work is done |
 
 - **Only chief acts.** Every command first checks that its session leads a
   live `fleet` run. A hook stops a subagent (ADR 0016).
-- **An answer names its decider.** It is stored in the run that asked, never
-  copied into chief's. It holds the user's words, or chief's proof: the
-  quote, where it stands and the second opinion. The user's answer wins
-  over chief's, never the reverse.
+- **An answer names its decider.** The run that asked stores it, and only that
+  one counts. It holds the user's words, or chief's proof: the quote, where it
+  stands and the second opinion. The user's answer wins over chief's, never the
+  reverse.
+- **Chief's log describes each act by itself.** An act (`chief_acted`) is a
+  mark on an item, or a deed with its own data. An answer's line there holds the
+  question, the reply and who decided. It is a description to read later. No
+  code reads an answer back from chief's log to decide anything.
+- **A plan is confirmed as it was read.** Chief names the SHA-256 of the plan it
+  read. A plan edited since then refuses the confirm. Chief then reads it again
+  and gets a new second opinion. The answer keeps the path and the SHA-256.
+- **A small plan needs no wait.** Chief confirms it only by a permission the
+  user gave, and taking that permission back stops it. A plan of a 10x or an
+  architect, a risky or complex one and an unsure case stay the user's. The
+  full list is in [chief's guide](../../programs/agents/skills/custom/chief/references/answers.md).
 - **The second opinion is blind.** It never sees chief's pick. One `UNSURE`
   leaves the question to the user.
-- **The user can check.** At a plan confirm chief lists its own answers in
-  that run beside the plan.
-- **A finished session is ended by default** once its PR is merged. A run
-  that stopped early, its session still open, is shown to the user instead.
+- **The user can check.** When the user confirms a plan, chief lists its own
+  answers in that run beside it. When chief confirms one, it tells the user.
+- **A finished session is ended by default** once its PR is merged.
+- **A stopped run is closed without asking**, for whatever reason it stopped.
+  The checks still hold: an open question, one in its last text, a dialog, an
+  open PR, unsaved work, or a session someone works in again keeps it open.
+  Chief tells the user what it closed, why it had stopped and the way back.
+- **Chief never stops an agent at work by itself.** Only when the user's words
+  cancel or move the work, another agent has it, or it made no progress for
+  6 hours since chief's message, chief tells the agent to stop itself. Then it
+  archives the run and tells the user.
 - **A dead run is closed without asking**, open questions included, so it never
   comes back to a list. Closing deletes nothing. Its line names each question,
   unused answer, open PR and unsaved worktree left behind.
-- **Chief reopens only what chief closed.** The log says when chief did. The
+- **Chief reopens only what it closed as dead.** The log says when chief did. The
   run's questions are then open again. Any other stopped run is the user's to
   reopen.
 - **Chief never closes alone** an issue about security or data loss, or one
@@ -88,14 +109,24 @@ setting and never dismisses a review.
   ask". It is weaker than a second human review.
 - A solo answer can be wrong. The plan confirm and the user's own
   answer are the net.
+- Chief can take a plan for small when it is not. The kernel cannot see that.
+  The net is the second opinion and the user's review of the PR.
 - The checks stop mistakes, not a hostile session: all sessions run as one
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.
 - A session the user still wanted may end. Its transcript stays, so it can be
   resumed while Claude Code keeps it. A dead run still wanted may be closed
   after a day: a revive brings it back.
-- Every act can be read later: in the log of the run that asked, in chief's
-  run or on GitHub.
+- The admin session holds the account's login in a folder that is no
+  repository. The net is the user's logged line, one session at a time and one
+  folder, set at build.
+- What waits for chief is derived, never stored. Chief's run logs what a wake
+  printed (`items_shown`, each item with the words its key hashes) and each act
+  (`chief_acted`). An item stays open until an act hides it.
+- A new act is one case of `Mark` or `Deed`, its codec and its `settles` row.
+- Every act can be read later in chief's own run: `chief acts` lists the
+  newest, and the same log gives the same list. An answer's proof is in the run that asked.
+- A hook logs a message chief sent that no command logged. It is best effort.
 
 ## Considered options
 

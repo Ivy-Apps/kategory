@@ -1,25 +1,40 @@
 -- | When chief may answer alone, all through 'prove'.
 module State.Protocol.ProvenAnswerSpec (spec) where
 
+import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
+import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, cover, forAll, (===))
+import Hedgehog (Gen, PropertyT, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Artifact (
+    AbsPath,
+    FileKind (Notes, Plan),
+    Sha256,
+    sha256Of,
+ )
 import State.Protocol.Lineage (Lineage (..), Member (..))
-import State.Protocol.LineageGen (led, rootOf)
+import State.Protocol.LineageGen (led, logsFile, rootOf)
 import State.Protocol.ProvenAnswer
 import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (Quote (..))
 import State.Run.Ask (Above (..), Kind (..), QId (..), Question (..))
-import State.Run.Event hiding (Parked, Proof (..))
-import State.Run.Event qualified as Event (Proof (..), SpanStart (..))
+import State.Run.ChiefEvent (PlanFile (..))
+import State.Run.Event hiding (Parked, Proof (..), Task (..))
+import State.Run.Event qualified as Event (
+    Proof (..),
+    SpanStart (..),
+    Start (..),
+ )
 import State.Run.EventGen (
+    absolutePath,
     answeredHere,
+    asksWhich,
     inSession,
     launchIn,
     lineOf,
@@ -30,6 +45,7 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.RunGen (childLead, leadSpawn)
+import State.Step.Plan (Outcome (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -238,7 +254,8 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
             judged proven {searched = source} === Left QuoteNotFound
 
         it "is not found in a brief chief wrote, only in the user's lines" $
-            prove proven qid pick (Quote (titled "Which?")) `shouldBe` Left QuoteNotFound
+            prove proven qid pick (Quote (titled "Which?")) Nothing
+                `shouldBe` Left QuoteNotFound
 
         it "is refused once the user replaced the instruction it quotes" $
             judged
@@ -255,8 +272,240 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                     }
                 `shouldBe` Left QuoteNotFound
 
+    describe "an engineer's confirm of its own plan" $ do
+        it "is refused, for the one part that does not hold" . hedgehog $ do
+            broken <- forAll Gen.enumBounded
+            for_ [minBound ..] $ \part -> cover 1 (fromString (show part)) (broken == part)
+            evidence <- breaking broken
+            confirmedReading
+                evidence
+                (if broken == DigestMissing then Nothing else Just planSha)
+                === Left (refusalOf broken)
+
+        it "rests on its permission whatever else the user said in the same words"
+            . hedgehog
+            $ do
+                before <- forAll genOthers
+                after <- forAll genOthers
+                cover 20 "said before it" (not (null before))
+                let at = 5 + fromIntegral (length before)
+                    given = before <> [saying PermissionInstruction] <> after
+                confirmed planned {chief = permitting given}
+                    === Right
+                        ( Proven
+                            (Event.Proof (runId "f1") (PermittedPlan at planRead) smallPlans 4)
+                            permission
+                        )
+                confirmed planned {chief = permitting (given <> [insteadOf at RuleInstruction])}
+                    === Left NoPermission
+
+        it "is of the plan file its run logged last" $
+            map
+                (planPath . rootWith)
+                [ []
+                , [logsFile Plan "/w/a.md", logsFile Plan "/w/b.md", logsFile Notes "/w/c.md"]
+                ]
+                `shouldBe` [Nothing, Just (absolutePath "/w/b.md")]
+
+        it "is of the plan file logged before, once its run voids the last" $
+            map
+                (planPath . rootWith . ([logsFile Plan "/w/a.md", logsFile Plan "/w/b.md"] <>))
+                [[Voided 3 "a slip"], [Voided 3 "a slip", Voided 2 "a slip"]]
+                `shouldBe` [Just (absolutePath "/w/a.md"), Nothing]
+
+    describe "another question an engineer asks at its confirm" $ do
+        it "stays the user's where it is stuck, though a permission is quoted" $
+            confirmedReading (askedAtConfirm Stuck) Nothing
+                `shouldBe` Left (UsersKind (runId "r1") Stuck)
+
+        it "takes the ordinary proof where it is a design, with no plan in it" $
+            confirmedReading (askedAtConfirm Design) Nothing
+                `shouldBe` Right
+                    ( Proven
+                        (Event.Proof (runId "f1") (InstructedLine 5) smallPlans 4)
+                        permission
+                    )
+
+        it "takes no digest of a plan where it is a design" $
+            confirmed (askedAtConfirm Design) `shouldBe` Left NoPlanConfirm
+
+-- | One part of 'planned' that does not hold.
+data Broken
+    = OtherFlow
+    | OtherStep
+    | OtherAsker
+    | QuestionsSince
+    | AdjustedSince
+    | RaisedToSecurity
+    | OtherInstruction
+    | Revoked
+    | OpinionMissing
+    | OpinionDisagrees
+    | InFile
+    | PlanNotLogged
+    | PlanGone
+    | PlanEdited
+    | DigestMissing
+    deriving stock (Bounded, Enum, Eq, Show)
+
+refusalOf :: Broken -> Refusal
+refusalOf = \case
+    OtherFlow -> usersOwn
+    OtherStep -> usersOwn
+    OtherAsker -> usersOwn
+    QuestionsSince -> usersOwn
+    AdjustedSince -> usersOwn
+    RaisedToSecurity -> usersOwn
+    OtherInstruction -> NoPermission
+    Revoked -> NoPermission
+    OpinionMissing -> NoOpinion
+    OpinionDisagrees -> NotAgreed "READY r1:2 B"
+    InFile -> FileForPlan
+    PlanNotLogged -> PlanNotRead NotRegistered
+    PlanGone -> PlanNotRead (Unreadable planFile)
+    PlanEdited -> PlanNotAsRead (Just planSha) edited
+    DigestMissing -> PlanNotAsRead Nothing planRead
+  where
+    usersOwn = UsersKind (runId "r1") Confirm
+
+breaking :: Broken -> PropertyT IO (Evidence ())
+breaking = \case
+    OtherFlow -> do
+        flow <- forAll (Gen.element [TenX, Architect])
+        pure
+            planned
+                { root =
+                    rootFrom start {Event.flow = Leads flow} (atConfirm [asksPlan Itself, sent])
+                }
+    OtherStep -> do
+        step <- forAll (Gen.element ["plan", "present", "adjust", "draft"])
+        pure planned {root = rootWith [movedTo step, asksPlan Itself, sent]}
+    OtherAsker -> do
+        from <-
+            forAll (Gen.element [Subagent (AgentRole "researcher"), ChildRun (runId "c1")])
+        pure planned {root = rootWith (atConfirm [asksPlan from, sent])}
+    QuestionsSince -> do
+        back <- forAll (Gen.element [[], [stepTook PresentDone]])
+        pure planned {root = asking ([sent, stepTook ConfirmQuestions] <> back)}
+    AdjustedSince -> do
+        back <- forAll (Gen.element [[], [movedTo "confirm"]])
+        pure planned {root = asking ([sent, stepTook ConfirmAdjusted] <> back)}
+    RaisedToSecurity -> pure planned {root = asking [RetaggedSecurity qid, sent]}
+    OtherInstruction -> do
+        kind <- forAll (Gen.filter (/= PermissionInstruction) Gen.enumBounded)
+        pure planned {chief = permitting [saying kind]}
+    Revoked -> do
+        revoke <-
+            forAll (Gen.element (Voided 5 "a slip" : map (insteadOf 5) [minBound ..]))
+        pure planned {chief = permitting [saying PermissionInstruction, revoke]}
+    OpinionMissing -> do
+        begun <- forAll (Gen.element [[], [opinionOn briefed]])
+        pure planned {chief = launching (begun <> [saying PermissionInstruction])}
+    OpinionDisagrees ->
+        pure
+            planned
+                { chief =
+                    launching
+                        [ opinionOn briefed
+                        , opinionEnded 3 "READY r1:2 B\nwhy"
+                        , saying PermissionInstruction
+                        ]
+                }
+    InFile -> do
+        source <- forAll (Gen.element [FileUnread, onMain (Present [permission])])
+        pure planned {searched = source}
+    PlanNotLogged -> pure planned {plan = Left NotRegistered}
+    PlanGone -> pure planned {plan = Left (Unreadable planFile)}
+    PlanEdited -> pure planned {plan = Right edited}
+    DigestMissing -> pure planned
+  where
+    asking = rootWith . atConfirm . (asksPlan Itself :)
+
+confirmed :: Evidence () -> Either Refusal Proven
+confirmed evidence = confirmedReading evidence (Just planSha)
+
+-- | Proven on the permission, by a chief that read the plan with this digest.
+confirmedReading :: Evidence () -> Maybe Sha256 -> Either Refusal Proven
+confirmedReading evidence = prove evidence qid pick smallPlans
+
+-- | Everything holds to confirm the plan of the root, an engineer at its confirm.
+planned :: Evidence ()
+planned =
+    proven
+        { chief = permitting [saying PermissionInstruction]
+        , root = rootWith (atConfirm [asksPlan Itself, sent])
+        , plan = Right planRead
+        }
+
+-- | 'planned', but the engineer's question at its confirm is of this kind.
+askedAtConfirm :: Kind -> Evidence ()
+askedAtConfirm kind =
+    planned {root = rootWith (atConfirm [asksWhich qid kind Itself, sent])}
+
+-- | Chief's run: the launch, an opinion that agrees, then these instructions, the first at seq 5.
+permitting :: [Event] -> Lineage
+permitting given =
+    launching ([opinionOn briefed, opinionEnded 3 "READY r1:2 A"] <> given)
+
+-- | Chief's run: the launch, then these events, the first at seq 3.
+launching :: [Event] -> Lineage
+launching =
+    rootOf
+        . led (runId "f1") start
+        . map (SessionId "chief",)
+        . (Launched (launchIn (SessionId "a")) :)
+
+saying :: InstructionKind -> Event
+saying kind =
+    Instructed
+        (Instruction kind (verbatim ("Listen.\n" <> permission)) Nothing)
+        Nothing
+
+-- | Other words of the user's, which replace the instruction at this seq.
+insteadOf :: Natural -> InstructionKind -> Event
+insteadOf at kind = Instructed (Instruction kind (verbatim "Ask me first.") Nothing) (Just at)
+
+permission :: Text
+permission = "You may confirm small plans."
+
+smallPlans :: Quote
+smallPlans = Quote (titled "small plans")
+
+-- | The permission's words, said as what permits nothing.
+genOthers :: Gen [Event]
+genOthers =
+    Gen.list
+        (Range.linear 0 3)
+        (saying <$> Gen.filter (/= PermissionInstruction) Gen.enumBounded)
+
+atConfirm :: [Event] -> [Event]
+atConfirm = (movedTo "confirm" :)
+
+movedTo :: Text -> Event
+movedTo step = Overridden (StateName step) "a test"
+
+asksPlan :: Asker -> Event
+asksPlan = asksWhich qid Confirm
+
+sent :: Event
+sent = Forwarded qid TheUser
+
+planFile :: AbsPath
+planFile = absolutePath "/w/plan.md"
+
+-- | The plan as chief and the second opinion read it.
+planRead :: PlanFile
+planRead = PlanFile planFile planSha
+
+planSha :: Sha256
+planSha = sha256Of "the plan"
+
+-- | The plan, changed after its digest was read.
+edited :: PlanFile
+edited = PlanFile planFile (sha256Of "the plan, edited since")
+
 judged :: Evidence () -> Either Refusal Proven
-judged evidence = prove evidence qid pick cut
+judged evidence = prove evidence qid pick cut Nothing
 
 -- | Everything holds: each test breaks one part.
 proven :: Evidence ()
@@ -269,6 +518,7 @@ withOpinions said =
         , root = asked Pick []
         , startedThere = [Right (firstOf "r1")]
         , searched = InstructedLines
+        , plan = Left NotRegistered
         }
 
 -- | Chief's run: it launched this session, then took these opinions, the first ended at seq 5.
@@ -319,7 +569,10 @@ asked :: Kind -> [Event] -> Lineage
 asked kind = rootWith . (forwarded kind <>)
 
 rootWith :: [Event] -> Lineage
-rootWith = rootOf . led (runId "r1") start . map (SessionId "a",)
+rootWith = rootFrom start
+
+rootFrom :: Start -> [Event] -> Lineage
+rootFrom from = rootOf . led (runId "r1") from . map (SessionId "a",)
 
 holding :: [Member] -> Lineage -> Lineage
 holding children root = root {children}

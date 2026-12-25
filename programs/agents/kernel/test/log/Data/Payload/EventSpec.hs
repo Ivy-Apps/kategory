@@ -113,6 +113,7 @@ import State.Run.Ask (
     Question (..),
     Weight (..),
  )
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Codec (
     causeText,
     eventType,
@@ -206,6 +207,7 @@ import State.Run.Event (
 import State.Run.EventGen (
     aWait,
     absolutePath,
+    actOn,
     answeredHere,
     bareGap,
     causeId,
@@ -418,6 +420,9 @@ spec = describe "Data.Payload.Event" $ do
                     _ -> False
                 cover 5 "chief, on an instruction" $ case decider of
                     ByProof Proof {foundIn = InstructedLine _} -> True
+                    _ -> False
+                cover 5 "chief, on a permission, of a plan" $ case decider of
+                    ByProof Proof {foundIn = PermittedPlan _ _} -> True
                     _ -> False
                 cover 5 "chief, on a repo file" $ case decider of
                     ByProof Proof {foundIn = RepoFile {}} -> True
@@ -1446,6 +1451,20 @@ spec = describe "Data.Payload.Event" $ do
                     }
            in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
+    it
+        "reads a line of chief's inbox that names no item, a key of another shape or an unknown act as unknown"
+        $ let row (kind, payload) =
+                (eventRow refused) {Row.eventType = kind, Row.payload = payload}
+              misfits =
+                map
+                    row
+                    [ ("items_shown", "{\"items\":[]}")
+                    , ("items_shown", "{\"items\":[{\"key\":\"K52\",\"about\":[\"question\"]}]}")
+                    , ("items_shown", "{\"items\":[{\"key\":\"0123456789abcdef\"}]}")
+                    , ("chief_acted", "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}")
+                    ]
+           in map (decodeRow shipped) misfits `shouldBe` map (Unknown . unknownOf) misfits
+
     it "reads a ruling and a READY logged before weights came as routine" $
         [ e.event
         | (kind, payload) <-
@@ -1866,6 +1885,13 @@ payloadValue raw =
 jsonText :: Value -> Text
 jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 
+-- | A plan chief confirmed, as it read it.
+confirmedPlan :: Chief.PlanFile
+confirmedPlan = Chief.PlanFile (absolutePath "/w/plan.md") (sha256Of "abc")
+
+inboxItem :: Text -> Chief.ItemKey
+inboxItem = Chief.ItemKey . Digest
+
 {- | Every case of each nullary enum a payload holds, as the log spells it.
 A flow's name is not one: like a role's (@review-lead@), it is the name
 @state init --flow@ takes, so it is kebab-case ('kebabCase').
@@ -1884,6 +1910,7 @@ enumSpellings =
         , map fileKindText [minBound ..]
         , map urlKindText [minBound ..]
         , map handoverReasonText [minBound ..]
+        , map Chief.actCaseText [minBound ..]
         , map gapKindText [minBound ..]
         , map gapSourceText [minBound ..]
         , map severityText [minBound ..]
@@ -2088,6 +2115,11 @@ eventGoldens =
                         (Review.line 12)
                     )
                 )
+           , Answered
+                qid
+                (Chose "v1")
+                TheUser
+                (provenBy "small plans" (PermittedPlan 3 confirmedPlan))
            ]
     , QuestionParked qid (oneLine "waits on the user") :| []
     , Spawning t1 :| []
@@ -2439,6 +2471,61 @@ eventGoldens =
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
     , SelfResumed Revived :| []
+    , Chief
+        ( Chief.ItemsShown
+            ( Chief.Shown
+                (inboxItem "0123456789abcdef")
+                ["question", "r1", "3"]
+                (Just (runId "r1"))
+                Nothing
+                :| [ Chief.Shown
+                        (inboxItem "00000000000000ff")
+                        ["main_red", "acme/api", "0a1b"]
+                        Nothing
+                        Nothing
+                   , Chief.Shown
+                        (inboxItem "00000000000000fe")
+                        ["pr_red", "https://github.com/acme/api/pull/1", "0a1b"]
+                        (Just (runId "r1"))
+                        (Just (Url "https://github.com/acme/api/pull/1"))
+                   ]
+            )
+        )
+        :| []
+    , Chief
+        ( Chief.Acted
+            ( actOn
+                (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"])
+                Chief.AnsweredCase
+            )
+        )
+        :| map
+            (Chief . Chief.Acted)
+            ( map
+                (actOn (inboxItem "0123456789abcdef" :| []))
+                (filter (/= Chief.AnsweredCase) [minBound ..])
+                <> [ Chief.Did
+                        ( Chief.Answered
+                            ( Chief.AnswerGiven
+                                qid
+                                (oneLine "Confirm the plan?")
+                                reply
+                                (EventRef (runId "a1") 9)
+                                giver
+                            )
+                        )
+                        []
+                   | (reply, giver) <-
+                        [ (Chose "v1", Chief.ChiefsProof)
+                        , (Chose "v1", Chief.PlanPermission confirmedPlan)
+                        , (Other "neither", Chief.UsersWords)
+                        ]
+                   ]
+                <> [ Chief.Did
+                        (Chief.Told (Chief.SentTo (Chief.Recipient "worker")) (verbatim "go\non"))
+                        []
+                   ]
+            )
     , ReviewGathered
         Log.Gathered
         ( Log.DiffIndex

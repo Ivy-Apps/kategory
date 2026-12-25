@@ -13,7 +13,8 @@ when the files settle it. Answer `UNSURE` when:
 - the files do not settle it, or you cannot read one you need
 - the question touches security, secrets, money, data loss or anything
   irreversible
-- the question asks to confirm a plan
+- the question asks to confirm a plan, unless your prompt names the plan file,
+  the user's permission and its limits, and the plan clearly fits both
 - your prompt says which option its writer wants
 
 The question itself may recommend an option: the asker's guess, never proof.
@@ -55,8 +56,10 @@ Dropping a table is data loss: the user decides.
 
 ## Steps
 
-1. Check the question against the `UNSURE` list. On a hit, hand back.
-2. Read the files. Look for lines that rule each option in or out.
+1. Check the question against the `UNSURE` list. On a hit, hand back. For a plan
+   confirm, check here only that your prompt names those files.
+2. Read the files. Look for lines that rule each option in or out. Check a plan's
+   text against the whole `UNSURE` list now.
 3. Pick the one option they settle, else `UNSURE`.
 
 ## Output

@@ -25,6 +25,7 @@ module State.Protocol.Waiting (
     OpenQuestion (..),
     Due (..),
     openQuestions,
+    openedAt,
     questionCode,
     named,
 
@@ -33,7 +34,6 @@ module State.Protocol.Waiting (
     Askable (..),
     askable,
     unmoved,
-    unreadRuns,
 
     -- * The root runs
     Root (..),
@@ -41,11 +41,17 @@ module State.Protocol.Waiting (
     Ending (..),
     endingOf,
     OverRun (..),
-    overRuns,
+    leftAsked,
+    overRun,
+    sessionsGoingOn,
     usersPrs,
     readyPrs,
     usersRoots,
     treeActivity,
+    lastProgress,
+    lastTurnByWake,
+    waitsForMerge,
+    unaskedConfirm,
     rootOf,
     leadOf,
     repoOf,
@@ -58,7 +64,7 @@ import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -66,20 +72,24 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (AbsPath)
+import State.Category.Step (stepName)
 import State.FlowName (FlowName)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
     Member (..),
+    Past (..),
     PrClaim (..),
-    endedFor,
+    acts,
     everyRun,
     heldAcross,
+    heldSince,
+    isActive,
     keptLines,
+    leadBegan,
     movedSince,
     runsGoingOn,
-    unread,
  )
 import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (
@@ -94,11 +104,25 @@ import State.Run.Event (
     Asking (..),
     Decider (..),
     Envelope (..),
-    Event (Asked, SessionStarted),
+    Event (
+        Asked,
+        Chief,
+        GapMoved,
+        GapSame,
+        GapSourced,
+        Observed,
+        Overridden,
+        SessionStarted,
+        Took
+    ),
+    Said (Awaits),
     Session (..),
     SessionId,
     Start (..),
+    Stop,
+    StopCause,
     Verbatim,
+    Waiting (Merge),
     parseVerbatim,
     placeOf,
  )
@@ -106,14 +130,22 @@ import State.Run.Fold (
     Pending (..),
     RunState (..),
     Waits (..),
+    askedAt,
     pendingAt,
  )
 import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Standing (..))
+import State.Run.Observation (
+    Observation (WakeArmed, WakeChecked),
+    WakeDecision (..),
+ )
 import State.Run.Stall (lastActivity)
+import State.Run.Work qualified as Work
+import State.Run.Work.Task qualified as Task
 import State.Show (parsePositive, tshow)
 import State.Step.Artifact (Repo (..), runFlowName, sameRepo)
+import State.Step.Plan qualified as Plan (Sing (Confirm))
 
 {- | What a user types to name an open question: the first letter of its
 repo's name and its 'QId''s number, @K52@. Short, so two open questions can
@@ -209,6 +241,8 @@ data OpenQuestion = OpenQuestion
     , lead :: Maybe Lead
     , question :: Question
     , due :: Due
+    , line :: Natural
+    -- ^ The seq of the line in the root's log that opened it last ('openedAt').
     , askedAt :: UTCTime
     -- ^ When the root logged it.
     }
@@ -226,19 +260,31 @@ yet to rule on or forward. A question voided and asked again is as asked last.
 -}
 openQuestions :: Lineage -> [OpenQuestion]
 openQuestions lineage
-    | usersOwn lineage && not (Fold.over lineage.state) =
+    | usersOwn lineage =
         [ OpenQuestion
             (rootOf lineage)
             (leadOf lineage.logged)
             pending.asking.question
             due
+            (openedAt lineage asking.question.qid)
             line.ts
         | line <- keptLines lineage
         , Asked asking _ <- [line.event]
-        , Just pending <- [pendingAt lineage.state asking.question.qid]
-        , Just due <- [dueOf pending.waits]
+        , Just (pending, due) <- [waitsOn lineage.state asking.question.qid]
         ]
     | otherwise = []
+
+-- | The seq of the line since which this question is open, or was when it was answered.
+openedAt :: Lineage -> QId -> Natural
+openedAt lineage qid = heldSince (\past -> isJust (waitsOn past.state qid)) lineage
+
+-- | How the run, still going on, waits on the user for this question, if it does.
+waitsOn :: RunState -> QId -> Maybe (Pending, Due)
+waitsOn state qid
+    | isActive state = do
+        pending <- pendingAt state qid
+        (pending,) <$> dueOf pending.waits
+    | otherwise = Nothing
 
 dueOf :: Waits -> Maybe Due
 dueOf = \case
@@ -256,6 +302,8 @@ data Relayed = Relayed
     , line :: Natural
     -- ^ The seq of the decision in the root's log.
     , decidedAt :: UTCTime
+    , unusedSince :: Natural
+    -- ^ The seq of the line since which its lead has it, not used.
     }
     deriving stock (Eq, Show)
 
@@ -270,24 +318,43 @@ throughChief = \case
 its agent goes on no more. A question open again is an 'OpenQuestion' alone.
 -}
 relayedAnswers :: Lineage -> [Relayed]
-relayedAnswers lineage
-    | usersOwn lineage && not (Fold.over lineage.state) =
-        [ Relayed
-            (rootOf lineage)
-            (leadOf lineage.logged)
-            asking.question
-            newest.line
-            at
-        | newest <-
-            sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
-        , isNothing (pendingAt lineage.state newest.qid)
-        , throughChief newest.decider
-        , Just asking <- [askingOf (keptLines lineage) newest.qid]
-        , Just at <- [Map.lookup newest.line times]
-        ]
-    | otherwise = []
+relayedAnswers lineage =
+    [ Relayed
+        (rootOf lineage)
+        (leadOf lineage.logged)
+        asking.question
+        newest.line
+        at
+        (unusedSince newest lineage)
+    | usersOwn lineage
+    , newest <- relayedNow (Past lineage.logged lineage.state)
+    , Just asking <- [askingOf (keptLines lineage) newest.qid]
+    , Just at <- [Map.lookup newest.line times]
+    ]
   where
     times = Map.fromList [(line.seq, line.ts) | line <- toList lineage.logged]
+
+-- | The decisions that came through chief and stand, oldest first, while the run goes on.
+relayedNow :: Past -> [Decided]
+relayedNow run =
+    [ newest
+    | isActive run.state
+    , newest <- sortOn (.line) (Map.elems (newestDecided run.state run.logged))
+    , isNothing (pendingAt run.state newest.qid)
+    , throughChief newest.decider
+    ]
+
+{- | The seq of the line since which this decision stands and this lead has it: an
+older decision stands again once a newer one is taken back. An agent that did not
+use it now never did, so that needs no look back.
+-}
+unusedSince :: Decided -> Lineage -> Natural
+unusedSince decision lineage =
+    maybe
+        id
+        max
+        (leadBegan lineage)
+        (heldSince (elem decision . relayedNow) lineage)
 
 -- | The relayed answers whose agent did nothing in the run since.
 unmoved :: Lineage -> [Relayed]
@@ -326,32 +393,19 @@ data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}
 data Lead = Lead {session :: SessionId, transcript :: Maybe AbsPath}
     deriving stock (Eq, Show)
 
-data Ending = EndFinished | EndStopped
-    deriving stock (Bounded, Enum, Eq, Show)
-
-{- | A run over whose session is still open, to archive, and the session that
-leads it.
--}
-data OverRun = OverRun {root :: Root, session :: Maybe SessionId, ending :: Ending}
+data Ending = EndFinished | EndStopped (Stop StopCause)
     deriving stock (Eq, Show)
 
--- | Those of the user's root runs, in their order.
-overRuns :: [Member] -> [OverRun]
-overRuns members =
-    mapMaybe
-        ( \root -> overRun (\session -> session `Set.member` going || ended root session) root
-        )
-        (usersRoots members)
-  where
-    going = sessionsGoingOn roots
-    ended = endedFor roots
-    roots = [root | Read root <- members]
-
--- | The roots, and the runs below a user's root, that this kernel cannot read.
-unreadRuns :: [Member] -> [RunId]
-unreadRuns members =
-    [run | Unread run <- members]
-        <> concat [unread root | Read root <- members, usersOwn root]
+{- | A run over whose session is still open, to archive, the session that leads
+it, and the questions it left with no answer.
+-}
+data OverRun = OverRun
+    { root :: Root
+    , session :: Maybe SessionId
+    , ending :: Ending
+    , asks :: [Question]
+    }
+    deriving stock (Eq, Show)
 
 {- | The PRs the user's root runs hold, one each, for the root 'heldAcross'
 gives it to: a merge any root logged holds.
@@ -367,9 +421,17 @@ readyPrs = filter ((== PrReady) . (.claim) . snd) . usersPrs
 overRun :: (SessionId -> Bool) -> Lineage -> Maybe OverRun
 overRun isKept lineage
     | any isKept session = Nothing
-    | otherwise = OverRun (rootOf lineage) session <$> endingOf lineage.state
+    | otherwise =
+        ( \ending ->
+            OverRun {root = rootOf lineage, session, ending, asks = leftAsked lineage.state}
+        )
+            <$> endingOf lineage.state
   where
     session = (.session) <$> leadOf lineage.logged
+
+-- | The questions with no answer yet, which a run over leaves.
+leftAsked :: RunState -> [Question]
+leftAsked state = map (.asking.question) state.pending
 
 -- | The sessions that lead a run of 'runsGoingOn', whoever started it.
 sessionsGoingOn :: [Lineage] -> Set SessionId
@@ -379,6 +441,79 @@ sessionsGoingOn =
 -- | The newest 'lastActivity' of the run and the runs below it that were read.
 treeActivity :: Lineage -> UTCTime
 treeActivity lineage = maximum (map (lastActivity . (.logged)) (everyRun lineage))
+
+{- | When an agent of the run or of one below it last went on, else when the
+newest of them began. What it did in a turn its own wake started counts too, the
+wake's own lines never do.
+-}
+lastProgress :: Lineage -> UTCTime
+lastProgress lineage = maximum (map newest (everyRun lineage))
+  where
+    newest run =
+        maximum
+            ( (NonEmpty.head run.logged).ts
+                : [line.ts | line <- toList run.logged, goesOn line.event]
+            )
+    goesOn = \case
+        -- What chief did about other agents.
+        Chief _ -> False
+        -- What another run may write of a gap of this one.
+        GapMoved _ _ -> False
+        GapSourced _ _ -> False
+        GapSame _ _ -> False
+        event -> acts event
+
+{- | Whether its own wake started the last turn of the run's agent, after this
+time: each turn that ends arms one, so a second arm since is of a later turn.
+
+Known gap: a turn that a hook sent on at its end arms twice, and then counts as
+two. Such an agent is only called quiet later.
+-}
+lastTurnByWake :: UTCTime -> Lineage -> Bool
+lastTurnByWake time lineage = case break isWoke newestFirst of
+    (_, []) -> False
+    (since, _ : _) -> length (filter isArmed since) <= 1
+  where
+    newestFirst =
+        [ seen
+        | line <- reverse (toList lineage.logged)
+        , line.ts > time
+        , Observed seen <- [line.event]
+        ]
+    isWoke = \case
+        WakeChecked (Woke _) _ -> True
+        WakeChecked (Slept _) _ -> False
+        _ -> False
+    isArmed = \case
+        WakeArmed _ -> True
+        _ -> False
+
+-- | Whether the run, or one below it, waits until a PR is merged.
+waitsForMerge :: Lineage -> Bool
+waitsForMerge = any (waits . (.state)) . everyRun
+  where
+    waits state = any held state.fans
+    held fan =
+        not (null (Task.mergesAwaited fan))
+            -- All are done, and not all are merged.
+            || (null (Work.unsettled Task.kind fan) && not (null (Task.unmerged fan)))
+            || or
+                [ True
+                | child <- Work.waiting Task.kind fan
+                , Just (Awaits Merge _) <- [Work.latest child]
+                ]
+
+-- | Whether the run is to ask the user to confirm its plan, and logged no question since it got there.
+unaskedConfirm :: Lineage -> Bool
+unaskedConfirm lineage =
+    askedAt lineage.state == stepName Plan.Confirm
+        && null [() | Asked _ _ <- takeWhile (not . moved) newestFirst]
+  where
+    newestFirst = map (.event) (reverse (keptLines lineage))
+    moved = \case
+        Took _ _ -> True
+        Overridden _ _ -> True
+        _ -> False
 
 usersRoots :: [Member] -> [Lineage]
 usersRoots members = [root | Read root <- members, usersOwn root]
@@ -422,4 +557,4 @@ endingOf :: RunState -> Maybe Ending
 endingOf state = case Fold.standingOf state of
     RunActive -> Nothing
     RunFinished -> Just EndFinished
-    RunStopped _ -> Just EndStopped
+    RunStopped stop -> Just (EndStopped stop)

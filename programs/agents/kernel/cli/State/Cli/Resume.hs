@@ -90,6 +90,7 @@ import State.Cli.View (
     replacedNote,
     section,
  )
+import State.FlowName (LedFlow (Fleet))
 import State.List (lastMaybe)
 import State.Protocol.Hook (Called (..), Claim (..), latestClaim)
 import State.Run.Ask (
@@ -125,7 +126,9 @@ import State.Run.Event (
     Handover (..),
     Harness (..),
     Instruction (..),
+    InstructionKind (GoalInstruction),
     Need (..),
+    RunFlow (Leads),
     RunId,
     Said (..),
     Session (..),
@@ -138,6 +141,7 @@ import State.Run.Event (
     Task (..),
     TaskState (Parked),
     TokenWord (..),
+    Verbatim,
     artifactsOf,
     placeOf,
     runFlowName,
@@ -157,6 +161,7 @@ import State.Run.Fold (
     goalOf,
     recordedPr,
     standingOf,
+    unarchived,
     unvoided,
  )
 import State.Run.Gap (
@@ -722,28 +727,30 @@ standingText = \case
 
 {- | The run's goal in the user's words, or its spawner's brief, in full: a
 spawned lead's bind logs that brief as its goal. With none, the command that
-logs it.
+logs it. An archived goal gives way to the newest one that is not. A fleet
+run archives each goal once done, so its line names the goal by its seq.
 -}
 goal :: Input -> [Text]
-goal input = case goalOf input.state of
-    Just (_, text) -> block "goal:" (verbatimText text)
-    Nothing -> ["goal: none - log it: " <> missingFix NoGoal]
+goal input = case (goalOf (unarchived input.state), goalOf input.state) of
+    (Just (n, text), _)
+        | input.state.start.flow == Leads Fleet ->
+            ["goal: " <> instructionLine n GoalInstruction text]
+        | otherwise -> block "goal:" (verbatimText text)
+    (Nothing, Just _) -> ["goal: none open, each is archived"]
+    (Nothing, Nothing) -> ["goal: none - log it: " <> missingFix NoGoal]
 
 {- | The user's instructions in force, newest first, each in the user's own
 words, by the bare seq @--replaces@ takes. The goal the goal line shows is
-left out; an older goal still in force keeps its line and seq. Words chief
-relayed on a question name it and its reply, as other parts of them may answer
-other runs.
+left out, and so is an archived one; an older goal still in force keeps its
+line and seq. Words chief relayed on a question name it and its reply, as other
+parts of them may answer other runs.
 -}
 instructions :: Input -> [Text]
 instructions input =
     section
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
-            ( [ tshow n
-              , instructionKindText instruction.kind
-              , quoted (verbatimText instruction.text)
-              ]
+            ( [instructionLine n instruction.kind instruction.text]
                 <> [ "(the reply to "
                         <> qidText about.question
                         <> ": "
@@ -757,9 +764,15 @@ instructions input =
   where
     active =
         [ (n, instruction)
-        | (n, instruction) <- Map.toDescList input.state.instructions
-        , Just n /= fmap fst (goalOf input.state)
+        | (n, instruction) <- Map.toDescList open.instructions
+        , Just n /= fmap fst (goalOf open)
         ]
+    open = unarchived input.state
+
+-- | An instruction in one line, by the seq that logged it.
+instructionLine :: Natural -> InstructionKind -> Verbatim -> Text
+instructionLine n kind text =
+    Text.unwords [tshow n, instructionKindText kind, quoted (verbatimText text)]
 
 -- | Where the run works: its worktree and repo, its PR and its notes dir.
 place :: Input -> [Text]

@@ -113,16 +113,18 @@ chief() {
     echo "source '$BATS_TEST_DIRNAME/../relay/trust.sh'"
     echo "source '$BATS_TEST_DIRNAME/../relay/session.sh'"
     echo "source '$BATS_TEST_DIRNAME/archive.sh'"
+    echo "source '$BATS_TEST_DIRNAME/admin.sh'"
     echo "source '$BATS_TEST_DIRNAME/chief.sh'"
     echo 'main "$@"'
   } >"$WORK/chief"
   timeout 60 bash -euo pipefail "$WORK/chief" "$@"
 }
 
-# archived <how>: exit 0 with the kernel's one line, told how the session ended.
+# archived <how>: exit 0 with one line: the kernel's, told how the session ended,
+# then the way back to it.
 archived() {
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
-  [ "$output" = "archived, $1" ] || fail "stdout: $output"
+  [ "$output" = "archived, $1; to open the session again, in its folder: claude --resume $session" ] || fail "stdout: $output"
 }
 
 # stopped <exit> <words>: that exit, with the words and a fix, nothing unlocked.
@@ -227,17 +229,22 @@ done'
   refused "session $session is not idle but busy"
 }
 
-@test "a session that is busy, starting or has a background shell is refused" {
-  local activity
-  for activity in busy starting shell; do
-    # Its own set of processes, so the case before it leaves none.
-    export PROCESSES="$WORK/$activity"
-    mkdir "$PROCESSES"
-    runs "{\"kind\":\"$activity\"}"
+@test "a session that is busy, starting or has a background shell is refused, its run finished or not" {
+  local unfinished activity
+  # Unfinished: a run that stopped, and someone works in its session again.
+  for unfinished in false true; do
+    decides ".unfinished = $unfinished"
+    for activity in busy starting shell; do
+      # Its own set of processes, so the case before it leaves none.
+      export PROCESSES="$WORK/$unfinished-$activity"
+      mkdir "$PROCESSES"
+      runs "{\"kind\":\"$activity\"}"
+      is_live "$session" "{\"activity\":{\"kind\":\"$activity\"}}"
 
-    run --separate-stderr chief archive abc123
+      run --separate-stderr chief archive abc123
 
-    refused "session $session is not idle but $activity"
+      refused "session $session is not idle but $activity"
+    done
   done
 }
 

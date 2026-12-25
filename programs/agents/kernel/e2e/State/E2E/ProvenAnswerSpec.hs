@@ -1,8 +1,9 @@
-{- | Chief's own answer on a line of a repo's file, on the built binaries and real git.
-Chief's folder is one repo and the asked run's worktree is another.
+{- | Chief's own answer on proof, on the built binaries and real git. Chief's
+folder is one repo and the asked run's worktree is another.
 -}
 module State.E2E.ProvenAnswerSpec (spec) where
 
+import Control.Monad ((<=<))
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
@@ -12,19 +13,28 @@ import State.E2E.Drive
 import State.E2E.Harness
 import System.Directory (createDirectoryIfMissing, findExecutable)
 import System.FilePath ((</>))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
-spec = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origin's main" $ do
+spec = onMain *> onPermission
+
+onMain :: Spec
+onMain = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origin's main" $ do
     it "proves it in the asked run's repo, whatever repo chief's folder is" $ \repo -> do
         asked <- launchedAsking bin hookBin repo
         tip <- originHolds asked "# Rules\nWe use sqlite, always.\n"
 
         _ <- succeeded =<< onSqlite bin asked
 
-        opinions <-
-            (\rows -> [n | (n, _, "span_ended", _, _, _, _, _) <- rows])
-                <$> storedRows asked.chief asked.chiefRun
+        opinion <- newestOfChief asked "span_ended"
         eventsOf ["answered"] asked.at asked.run
             `shouldReturn` [
                                ( "answered"
@@ -46,7 +56,7 @@ spec = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origin'
                                                     , "line" .= (2 :: Int)
                                                     ]
                                             , "quote" .= ("use sqlite" :: Text)
-                                            , "opinion" .= maximum opinions
+                                            , "opinion" .= opinion
                                             ]
                                     ]
                                )
@@ -93,6 +103,52 @@ spec = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origin'
         gitOut asked.at ["cat-file", "-t", Text.unpack tip] `shouldReturn` "commit\n"
         fetchHead `shouldReturn` before
 
+onPermission :: Spec
+onPermission = stateSpec $ \bin hookBin -> describe "chief's confirm of an engineer's plan" $ do
+    it
+        "stands on the user's permission and the plan as read, until the user takes it back"
+        $ \repo -> do
+            asked <- launchedAtConfirm bin hookBin repo
+            permission <- instructed bin asked ["You may confirm small plans."]
+            let plan = asked.at.notes </> "plan.md"
+            writeFile plan "the plan, edited since"
+
+            refusesAlone
+                asked
+                "its plan is not the one you read"
+                (onSmallPlans bin asked asked.qid (Text.replicate 64 "0"))
+            _ <- succeeded =<< onSmallPlans bin asked asked.qid editedSha
+
+            eventsOf ["answered"] asked.at asked.run >>= \case
+                [(_, answered)] ->
+                    (field "source" =<< field "decided_by" answered)
+                        `shouldBe` Just
+                            ( object
+                                [ "kind" .= ("instructed" :: Text)
+                                , "seq" .= permission
+                                , "plan_path" .= plan
+                                , "plan_sha256" .= editedSha
+                                ]
+                            )
+                other -> expectationFailure ("not one answer: " <> show other)
+            shown <- succeeded =<< state bin asked.at ["show"]
+            shown `shouldSatisfy` mentions "(chief, on its own: \"small plans\""
+
+            -- The engineer asks again, and the user takes the permission back.
+            again <- askedQid bin asked.at "Confirm" ["--to", "user", "and now?"]
+            agreed hookBin asked.chief "o2" again "and now?"
+            _ <-
+                instructed bin asked ["Ask me about each plan.", "--replaces", show permission]
+
+            refusesAlone
+                asked
+                "no line of a permission of the user's in force holds the quote"
+                (onSmallPlans bin asked again editedSha)
+  where
+    -- The SHA-256 of "the plan, edited since".
+    editedSha :: Text
+    editedSha = "0380a97ed953078faa5ae84ee7fa8f3f9bcc33867c2357f7ebbd3362dfda6cdd"
+
 {- | Chief's fleet run, and the run of an agent it launched that asked the user
 which store. A second opinion on the question agrees on A.
 -}
@@ -109,9 +165,29 @@ data Asked = Asked
     -- ^ Where what lands on origin's main is committed.
     }
 
--- | Each repo's main holds a rules file with no word of sqlite.
+-- | The launched agent asked which store as a design question.
 launchedAsking :: FilePath -> FilePath -> Repo -> IO Asked
-launchedAsking bin hookBin repo = do
+launchedAsking = launchedAfter (\_ -> pure ()) "Design"
+
+-- | The launched agent is an engineer that registered a plan and asked at its confirm.
+launchedAtConfirm :: FilePath -> FilePath -> Repo -> IO Asked
+launchedAtConfirm bin = launchedAfter planned "Confirm" bin
+  where
+    planned at = do
+        plan <- writtenPlan at
+        for_
+            [ ["override", "plan", "the", "test", "starts", "here"]
+            , ["record", "plan.done", plan]
+            , ["override", "confirm", "the", "test", "asks", "here"]
+            ]
+            $ succeeded <=< state bin at
+
+{- | The launched agent did this in its run, then asked which store, as this kind.
+Each repo's main holds a rules file with no word of sqlite.
+-}
+launchedAfter ::
+    (Repo -> IO ()) -> String -> FilePath -> FilePath -> Repo -> IO Asked
+launchedAfter prepare kind bin hookBin repo = do
     chief <- exporting "STATE_SESSION" "s1" <$> githubServed repo
     _ <- rulesCommitted chief "Chief's own rules.\n"
     git
@@ -120,7 +196,11 @@ launchedAsking bin hookBin repo = do
 
     let upstream = chief {work = repo.root </> "upstream"}
         origin = chief {work = githubOf repo </> "acme" </> "widget.git"}
-        at = exporting "STATE_SESSION" "s2" chief {work = repo.root </> "widget"}
+        at =
+            exporting
+                "STATE_SESSION"
+                "s2"
+                chief {work = repo.root </> "widget", notes = repo.root </> "widget-notes"}
         inRoot = git chief {work = repo.root}
     inRoot ["init", "-q", "-b", "main", upstream.work]
     _ <- rulesCommitted upstream "No rules yet.\n"
@@ -128,8 +208,9 @@ launchedAsking bin hookBin repo = do
     inRoot ["clone", "-q", "git@github.com:acme/widget.git", at.work]
 
     chiefRun <- fleetRun bin hookBin chief
-    run <- startedIn bin at ["--notes", repo.root </> "widget-notes"]
-    qid <- askedQid bin at "Design" ["--to", "user", "which", "store?"]
+    run <- startedIn bin at ["--notes", at.notes]
+    prepare at
+    qid <- askedQid bin at kind ["--to", "user", "which", "store?"]
     _ <-
         succeeded
             =<< state
@@ -138,16 +219,21 @@ launchedAsking bin hookBin repo = do
                 ( ["chief", "launched", "--repo", "acme/widget", "--worktree", at.work]
                     <> ["--branch", "main", "--title", "the store", "--session", "s2"]
                 )
+    agreed hookBin chief "o1" qid "which store?"
+    pure Asked {chief, chiefRun, at, run, qid, origin, upstream}
+
+-- | This second-opinion agent of chief's agrees on A, the answer to this question.
+agreed :: FilePath -> Repo -> Text -> Text -> Text -> IO ()
+agreed hookBin chief agent qid question =
     for_
         [
             ( "spawn"
-            , spawnedWith chief role "o1" ("Question " <> qid <> ": which store?\n")
+            , spawnedWith chief role agent ("Question " <> qid <> ": " <> question <> "\n")
             )
-        , ("bind", spawnResult chief Null role "o1")
-        , ("handback", reportedBy chief (worker "o1" role) ("READY " <> qid <> " A\n"))
+        , ("bind", spawnResult chief Null role agent)
+        , ("handback", reportedBy chief (worker agent role) ("READY " <> qid <> " A\n"))
         ]
         $ \(name, event) -> succeeded =<< hook hookBin chief name event
-    pure Asked {chief, chiefRun, at, run, qid, origin, upstream}
   where
     role = "second-opinion"
 
@@ -195,15 +281,49 @@ onSqlite bin asked =
             <> ["--quote", "use sqlite", "--file", "docs/rules.md"]
         )
 
--- | The answer is refused for its quote, and neither run logs a line.
+-- | Chief answers A to this question, by a permission for small plans, having read a plan of this digest.
+onSmallPlans :: FilePath -> Asked -> Text -> Text -> IO Ran
+onSmallPlans bin asked qid sha =
+    state
+        bin
+        asked.chief
+        [ "answer"
+        , Text.unpack qid
+        , "A"
+        , "--quote"
+        , "small plans"
+        , "--plan-sha256"
+        , Text.unpack sha
+        ]
+
+-- | Chief logs a permission of the user's, by these arguments: its seq.
+instructed :: FilePath -> Asked -> [String] -> IO Int
+instructed bin asked argv = do
+    _ <-
+        succeeded
+            =<< state bin asked.chief (["record", "instructed", "permission"] <> argv)
+    newestOfChief asked "instructed"
+
+-- | The seq of the newest event of this type in chief's run, which has one.
+newestOfChief :: Asked -> Text -> IO Int
+newestOfChief asked kind =
+    maximum . (\rows -> [n | (n, _, of', _, _, _, _, _) <- rows, of' == kind])
+        <$> storedRows asked.chief asked.chiefRun
+
+-- | 'onSqlite' is refused for its quote.
 refusesSqlite :: FilePath -> Asked -> IO ()
-refusesSqlite bin asked = do
+refusesSqlite bin asked =
+    refusesAlone asked "in docs/rules.md on origin's main" (onSqlite bin asked)
+
+-- | The answer is refused with these words, and neither run logs a line.
+refusesAlone :: Asked -> Text -> IO Ran -> IO ()
+refusesAlone asked why answer = do
     before <- logged
 
-    ran <- onSqlite bin asked
+    ran <- answer
 
     (ran.code, ran.out) `shouldBe` (2, [])
-    ran.err `shouldSatisfy` mentions "in docs/rules.md on origin's main"
+    ran.err `shouldSatisfy` mentions why
     logged `shouldReturn` before
   where
     logged = traverse (storedRows asked.chief) [asked.chiefRun, asked.run]

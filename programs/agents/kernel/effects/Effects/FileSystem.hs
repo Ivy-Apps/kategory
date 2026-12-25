@@ -18,6 +18,7 @@ module Effects.FileSystem (
     listDirectory,
     inDirectory,
     procHere,
+    keepDescriptors,
     writeText,
     writeTextAtomic,
     writeNew,
@@ -30,6 +31,7 @@ import Control.Exception (bracket, bracketOnError, catchJust)
 import Control.Monad (guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text.IO qualified as Text
 import Effectful (
@@ -43,6 +45,8 @@ import Effectful (
  )
 import Effectful.Dispatch.Dynamic (interpret, localSeqUnlift, reinterpret, send)
 import Effectful.Reader.Static (ask, local, runReader)
+import Foreign.C.Error (Errno (Errno), eBADF)
+import GHC.IO.Exception (IOException (ioe_errno))
 import State.Artifact (AbsPath, Contents (..), absPath, absPathText)
 import System.Directory (
     createDirectoryIfMissing,
@@ -61,7 +65,9 @@ import System.IO.Error (
     mkIOError,
  )
 import System.Posix.Files (createLink)
+import System.Posix.IO (FdOption (CloseOnExec), setFdOption)
 import System.Process (CreateProcess (cwd), proc)
+import Text.Read (readMaybe)
 
 data RoFileSystem :: Effect where
     ReadBytes :: FilePath -> RoFileSystem m ByteString
@@ -138,6 +144,22 @@ procHere program args =
     send WorkingDir >>= \case
         ProcessDir -> pure (proc program args)
         Scoped dir -> pure (proc program args) {cwd = Just dir}
+
+{- | Keep each descriptor this process was started with from the children it starts:
+@chief watch@ holds a lock by one, which a child that outlives it would keep.
+Once, at the start: 'close_fds' tries each number up to the limit, 50 ms a child.
+-}
+keepDescriptors :: IO ()
+keepDescriptors =
+    orIfAbsent [] (Directory.listDirectory "/dev/fd")
+        >>= mapM_ keep . filter (> 2) . mapMaybe readMaybe
+  where
+    -- One closed since the listing, as the listing's own always is, reaches no child.
+    keep fd =
+        catchJust
+            (\e -> guard (fmap Errno (ioe_errno e) == Just eBADF))
+            (setFdOption fd CloseOnExec True)
+            pure
 
 -- | Replace a file's text, in the locale's encoding.
 writeText :: (WrFileSystem :> es) => FilePath -> Text -> Eff es ()

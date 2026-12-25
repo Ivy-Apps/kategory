@@ -4,6 +4,11 @@
 
 bats_require_minimum_version 1.5.0
 
+# `git commit` starts maintenance in the background. Its repack removes empty
+# object directories, so it can remove the one the next commit just made, and
+# that commit fails.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
+
 # A program named $1 on PATH, with $2 as its body. It finds bash through the
 # suite's own: the build sandbox has no /usr/bin/env.
 stub() {
@@ -52,6 +57,21 @@ stop_background() {
 # shellcheck disable=SC2312 # a process gone mid-read fails the comparison, as it should
 alive() { [ -e "/proc/$1" ] && [ "$(cut -d " " -f 3 "/proc/$1/stat")" != Z ]; }
 dead() { ! alive "$1"; }
+
+# A writer frozen halfway: with a program in the background copying from the
+# FIFO $1, feeds it $2 and returns once that much stands in a file under the
+# directory $3. finish_write feeds it the rest, $1, and waits for the program.
+# Opened for reading too, so a program that died cannot hang the open.
+write_half() {
+  exec 8<>"$1"
+  printf %s "$2" >&8
+  wait_until grep -rqF -- "$2" "$3"
+}
+finish_write() {
+  printf %s "$1" >&8
+  exec 8>&-
+  wait "${background[-1]}"
+}
 
 # How long wait_until waits: wall-clock, so a loaded runner gets the same time,
 # and generous, since only a broken test reaches it.

@@ -2,16 +2,20 @@
 @CHIEF_SESSIONS@ tells: the kernel knows no harness, and the program does.
 
 The contract: @<program> alive <session id>@ exits 0 with one JSON line per
-live process of the session, its state at @.activity.kind@, and a line on
-stderr when it could not read some process, which may be the session's too;
+live process of the session, its state at @.activity.kind@ and, when it takes
+messages, where at @.address@, and a line on stderr when it could not read some process, which may be the session's too;
 exits 1 when it proved that none runs; anything else is "cannot tell".
-@<program> live@ exits 0 with one JSON object, @{root, sessions}@, only when
-it could judge every session: any other exit is "cannot tell".
+@<program> live@ prints one JSON object, @{root, sessions}@, and exits 0 only
+when it could judge every session: at any other exit @sessions@ holds those it
+could judge, if it printed the object at all.
 -}
 module Effects.Sessions (
     Sessions (..),
     SessionState (..),
     sessionState,
+    Reach (..),
+    Address (..),
+    sessionReach,
     liveSessions,
     runSessionsIO,
 ) where
@@ -20,7 +24,9 @@ import Control.Exception (IOException, try)
 import Data.Aeson (Value, eitherDecodeStrictText, withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
-import Data.List (find)
+import Data.Foldable (find, toList)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (
@@ -38,9 +44,11 @@ import Effects.FileSystem (RoFileSystem, procHere)
 import State.Artifact (AbsPath, absPath)
 import State.Protocol.LiveSessions (
     Activity (..),
+    Listing (..),
     LiveSession (..),
     LiveSessions (..),
  )
+import State.Run.ChiefEvent (Address (..))
 import State.Run.Event (SessionId (..), parseSessionId)
 import State.Show (firstLine, tshow)
 import System.Exit (ExitCode (..))
@@ -48,7 +56,8 @@ import System.Process (readCreateProcessWithExitCode)
 
 data Sessions :: Effect where
     StateOf :: SessionId -> Sessions m SessionState
-    Live :: Sessions m (Either Text LiveSessions)
+    ReachOf :: SessionId -> Sessions m Reach
+    Live :: Sessions m Listing
 
 type instance DispatchOf Sessions = Dynamic
 
@@ -66,17 +75,33 @@ data SessionState
 sessionState :: (Sessions :> es) => SessionId -> Eff es SessionState
 sessionState = send . StateOf
 
--- | Every session that runs, or why that cannot be told of them all.
-liveSessions :: (Sessions :> es) => Eff es (Either Text LiveSessions)
+-- | Whether a message can be sent to a session.
+data Reach
+    = -- | Proven: no process of the session runs.
+      Gone
+    | -- | Of the first of its processes that takes messages.
+      ReachedAt Address
+    | -- | It may run, but nobody can tell where it takes messages, and why.
+      Unreached Text
+    deriving stock (Eq, Show)
+
+sessionReach :: (Sessions :> es) => SessionId -> Eff es Reach
+sessionReach = send . ReachOf
+
+-- | The sessions that run, as far as that can be told.
+liveSessions :: (Sessions :> es) => Eff es Listing
 liveSessions = send Live
 
 runSessionsIO ::
     (IOE :> es, RoFileSystem :> es, Environment :> es) =>
     Eff (Sessions : es) a -> Eff es a
 runSessionsIO = interpret $ \_ -> \case
-    StateOf (SessionId session) ->
-        either CannotTell told <$> answerTo ["alive", Text.unpack session]
-    Live -> (>>= allLive) <$> answerTo ["live"]
+    StateOf session -> told <$> alive session
+    ReachOf session -> reached <$> alive session
+    Live -> either (`Partial` []) listed <$> answerTo ["live"]
+  where
+    alive (SessionId session) =
+        (>>= processesOf) <$> answerTo ["alive", Text.unpack session]
 
 -- | What the program answers, or why it did not run: that proves nothing of a session.
 answerTo ::
@@ -90,15 +115,42 @@ answerTo args =
             first (\e -> tshow (e :: IOException))
                 <$> liftIO (try (readCreateProcessWithExitCode process ""))
 
-told :: (ExitCode, String, String) -> SessionState
+-- | What @alive@ proves of a session.
+data Processes
+    = None
+    | -- | Those that run, and any doubt left of another.
+      Some (Maybe Text) (NonEmpty Process)
+
+data Process = Process {kind :: Text, address :: Maybe Address}
+
+processesOf :: (ExitCode, String, String) -> Either Text Processes
+processesOf = \case
+    (ExitSuccess, out, err) ->
+        first Text.pack (traverse processOf (Text.lines (Text.pack out)))
+            >>= maybe (Left "the session program named no process") (Right . Some (doubtIn err))
+                . nonEmpty
+    (ExitFailure 1, _, _) -> Right None
+    (ExitFailure code, _, err) -> Left (failure code err)
+  where
+    doubtIn err = case firstLine err of
+        "" -> Nothing
+        why -> Just why
+
+told :: Either Text Processes -> SessionState
 told = \case
-    (ExitSuccess, out, doubt) ->
-        either
-            (CannotTell . Text.pack)
-            (ofKinds (firstLine doubt))
-            (traverse kindOf (Text.lines (Text.pack out)))
-    (ExitFailure 1, _, _) -> Dead
-    (ExitFailure code, _, err) -> CannotTell (failure code err)
+    Left why -> CannotTell why
+    Right None -> Dead
+    Right (Some doubt processes) -> ofKinds doubt (fmap (.kind) processes)
+
+reached :: Either Text Processes -> Reach
+reached = \case
+    Left why -> Unreached why
+    Right None -> Gone
+    Right (Some _ processes) ->
+        maybe
+            (Unreached "the session program named no address of it")
+            ReachedAt
+            (listToMaybe (mapMaybe (.address) (toList processes)))
 
 failure :: Int -> String -> Text
 failure code err = "exit " <> tshow code <> ": " <> firstLine err
@@ -106,26 +158,29 @@ failure code err = "exit " <> tshow code <> ": " <> firstLine err
 {- | A session resumed twice has two processes: it is idle only when both are,
 and no doubt is left of another.
 -}
-ofKinds :: Text -> [Text] -> SessionState
-ofKinds doubt = \case
-    [] -> CannotTell "the session program named no process"
-    kinds -> case find (/= "idle") kinds of
-        Just kind -> AtWork kind
-        Nothing
-            | Text.null doubt -> Idle
-            | otherwise -> CannotTell doubt
+ofKinds :: Maybe Text -> NonEmpty Text -> SessionState
+ofKinds doubt kinds = case (find (/= "idle") kinds, doubt) of
+    (Just kind, _) -> AtWork kind
+    (Nothing, Just why) -> CannotTell why
+    (Nothing, Nothing) -> Idle
 
-kindOf :: Text -> Either String Text
-kindOf line = eitherDecodeStrictText line >>= parseEither kind
+processOf :: Text -> Either String Process
+processOf line = eitherDecodeStrictText line >>= parseEither process
   where
-    kind :: Value -> Parser Text
-    kind = withObject "session" $ \o -> o .: "activity" >>= (.: "kind")
+    process :: Value -> Parser Process
+    process = withObject "session" $ \o ->
+        Process
+            <$> (o .: "activity" >>= (.: "kind"))
+            <*> (fmap Address <$> o .:? "address")
 
-allLive :: (ExitCode, String, String) -> Either Text LiveSessions
-allLive = \case
-    (ExitSuccess, out, _) ->
-        first Text.pack (eitherDecodeStrictText (Text.pack out) >>= parseEither live)
-    (ExitFailure code, _, err) -> Left (failure code err)
+listed :: (ExitCode, String, String) -> Listing
+listed = \case
+    (ExitSuccess, out, _) -> either ((`Partial` []) . Text.pack) Whole (parsed out)
+    -- A program that failed outright printed no object: its exit says why.
+    (ExitFailure code, out, err) ->
+        Partial (failure code err) (either (const []) (.sessions) (parsed out))
+  where
+    parsed out = eitherDecodeStrictText (Text.pack out) >>= parseEither live
 
 live :: Value -> Parser LiveSessions
 live = withObject "live sessions" $ \o ->
@@ -139,6 +194,7 @@ liveSession = withObject "session" $ \o ->
         <$> (o .: "sessionId" >>= maybe (fail "an empty session id") pure . parseSessionId)
         <*> (o .:? "question" >>= \asked -> o .: "activity" >>= activityOf asked)
         <*> o .:? "title"
+        <*> o .:? "since"
 
 -- | What it does, given the question its last text ends on.
 activityOf :: Maybe Text -> Value -> Parser Activity

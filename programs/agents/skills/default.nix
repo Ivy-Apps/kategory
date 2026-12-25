@@ -47,11 +47,14 @@ let
   # Custom skills go through the same resolution as external sources so they get
   # the same collision detection and validation.
   customSource = {
-    # A script's test sits beside it and stays out of the deployed skill.
+    # A script's test and a skill's vision sit beside it and stay out of the
+    # deployed skill: they serve those who change it.
     src = lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.difference ./custom (
-        lib.fileset.fileFilter (file: lib.hasPrefix "test_" file.name && file.hasExt "py") ./custom
+        lib.fileset.fileFilter (
+          file: file.name == "VISION.md" || (lib.hasPrefix "test_" file.name && file.hasExt "py")
+        ) ./custom
       );
     };
     roots = [ "custom" ];

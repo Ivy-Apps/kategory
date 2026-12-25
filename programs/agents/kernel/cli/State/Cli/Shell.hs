@@ -58,7 +58,7 @@ import Data.Text.Encoding (
     encodeUtf8,
  )
 import Data.Text.IO qualified as TextIO
-import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
+import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime, diffUTCTime)
 import Data.Traversable (for)
 import Data.Void (absurd)
 import Effectful (Eff, IOE, runEff, (:>))
@@ -77,7 +77,12 @@ import Effects.Console qualified as Console
 import Effects.Ctx (Ctx, runCtxIO)
 import Effects.Ctx qualified as Ctx
 import Effects.Environment (Environment, lookupEnv, runEnvironmentIO)
-import Effects.FileSystem (RoFileSystem, WrFileSystem, runFileSystemIO)
+import Effects.FileSystem (
+    RoFileSystem,
+    WrFileSystem,
+    keepDescriptors,
+    runFileSystemIO,
+ )
 import Effects.FileSystem qualified as FileSystem
 import Effects.Gh (Gh, runGhIO)
 import Effects.Gh qualified as Gh
@@ -89,12 +94,15 @@ import Effects.Log (Appending (..), Log, eventsOnly, runLogIO, shipped)
 import Effects.Log qualified as Log
 import Effects.Random (Random, randomBytes, runRandomIO)
 import Effects.Sessions (
+    Address (..),
     SessionState (..),
     Sessions,
     liveSessions,
     runSessionsIO,
+    sessionReach,
     sessionState,
  )
+import Effects.Sessions qualified as Reach (Reach (..))
 import Effects.Store.Connection (
     Durability (..),
     Foreign (..),
@@ -128,6 +136,7 @@ import State.Artifact (
     pathText,
     register,
     resnapshot,
+    sha256Of,
     snapshotted,
     uriText,
     urlKindText,
@@ -200,6 +209,7 @@ import State.Cli.Command (
     unknownEvent,
     untargetedReview,
  )
+import State.Cli.Command qualified as Command (Command (Chief))
 import State.Cli.Listener (Port, portText)
 import State.Cli.Packet qualified as Packet
 import State.Cli.Poster.Command (
@@ -222,16 +232,15 @@ import State.Cli.ProvenAnswer qualified as Proven
 import State.Cli.Query (boundsAt)
 import State.Cli.RelayedAnswer qualified as RelayedAnswer
 import State.Cli.Render qualified as Render
+import State.Cli.Render.Acts qualified as ActsText (row)
+import State.Cli.Render.Inbox qualified as InboxText (
+    answerMessage,
+    handleText,
+    wake,
+ )
 import State.Cli.Render.Mermaid (mermaid)
 import State.Cli.Render.Open qualified as OpenText (fixes, row)
-import State.Cli.Render.Snapshot (Digest, Line (..))
-import State.Cli.Render.Snapshot qualified as SnapshotText (
-    digestLine,
-    digestOf,
-    printed,
-    stateDetail,
-    stateName,
- )
+import State.Cli.Render.PullState (pullStateText)
 import State.Cli.Rest (
     ApiPath (..),
     ListResult (..),
@@ -273,6 +282,8 @@ import State.FlowName (
     ledOf,
  )
 import State.LineCounts (LineCounts (..), changed)
+import State.Protocol.Acts qualified as Acts
+import State.Protocol.ActsView (actsDone)
 import State.Protocol.Advice (
     Action (AwaitAnswer, AwaitOn, Triage),
     Advice (..),
@@ -327,6 +338,7 @@ import State.Protocol.Binding (
     storeRoot,
  )
 import State.Protocol.Caller qualified as Caller
+import State.Protocol.ChiefAdmin qualified as ChiefAdmin
 import State.Protocol.ChiefArchive qualified as ChiefArchive
 import State.Protocol.ChiefMerge (Commits (..), Judged (..), Mergeable (..))
 import State.Protocol.ChiefMerge qualified as ChiefMerge
@@ -412,6 +424,8 @@ import State.Protocol.Hook (
     wants,
  )
 import State.Protocol.Hook qualified as Hook
+import State.Protocol.Inbox (PullNow (..))
+import State.Protocol.Inbox qualified as Inbox
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
@@ -420,6 +434,7 @@ import State.Protocol.Lineage (
     prKey,
  )
 import State.Protocol.Lineage qualified as Lineage
+import State.Protocol.LiveSessions qualified as LiveSessions (Listing (..))
 import State.Protocol.Open qualified as Open
 import State.Protocol.ProvenAnswer (Evidence (..))
 import State.Protocol.ProvenAnswer qualified as ProvenAnswer
@@ -435,7 +450,7 @@ import State.Protocol.Pull (
 import State.Protocol.Pull qualified as Pull (Said (..), lastTouched)
 import State.Protocol.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
 import State.Protocol.Pull.Query (PullsQuery (..), parsePulls)
-import State.Protocol.Pull.Reads (Kept, nothingKept)
+import State.Protocol.Pull.Reads (Pace)
 import State.Protocol.Pull.Reads qualified as Reads
 import State.Protocol.Ready qualified as Ready
 import State.Protocol.Record (
@@ -463,7 +478,6 @@ import State.Protocol.RelayedAnswer (
     toLog,
  )
 import State.Protocol.Snapshot (Found (..), PullRead (..))
-import State.Protocol.Snapshot qualified as Snapshot
 import State.Protocol.Usage (parseUsageRow)
 import State.Protocol.Usage qualified as Usage
 import State.Protocol.Waiting qualified as Waiting
@@ -506,6 +520,13 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask
+import State.Run.ChiefEvent (
+    Act (..),
+    ChiefEvent (Acted, ItemsShown),
+    Handle (..),
+    ItemKey,
+ )
+import State.Run.ChiefEvent qualified as ChiefEvent
 import State.Run.Codec (
     eventType,
     stopText,
@@ -676,6 +697,7 @@ a child's arguments the file system's; stdin is read as bytes.
 runArgvIO :: (forall es. (Shell es) => [Text] -> Eff es ExitCode) -> IO ()
 runArgvIO program = do
     useUtf8
+    keepDescriptors
     argv <- argvText <$> Posix.getArgs
     exitWith =<< case argv of
         Left failure -> TextIO.hPutStr stderr (failureText "argv" failure) $> exitOf failure.exit
@@ -998,6 +1020,8 @@ jobReply steps name input call job = case job of
             replyOf job
                 <$> telling name bound (bindAnswer steps name call bind slot bound)
     Ends end -> replyOf job <$> agentsEnded steps input call end
+    -- Another session than chief's refuses it: the usual case, and told to nobody.
+    Sends sent -> Quiet <$ chiefSent call.session sent
 
 {- | Why the gate denies a call of a caller bound to no run ('Route.gate'):
 none for an agent that leads nothing.
@@ -2350,6 +2374,7 @@ unreadByHook name unread = case name of
     RouteHook -> ""
     BeginHook -> ""
     StopHook -> ""
+    SentHook -> ""
     ContextHook -> ""
   where
     byHand =
@@ -2896,17 +2921,25 @@ execute steps = \case
         Right . either (Unwatched . failureText "wake") id
             <$> outageAware (refusalAware (wake step))
     AwaitResumes -> awaitResumes steps
-    Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
-    Chief (LogLaunch launch) -> saying $ chiefLaunched launch
-    Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
-    Chief (WatchChief seen) -> Right <$> chiefWatch seen
-    Chief (OpenChief named) -> chiefOpen named
-    Chief (StartNew agent) -> saying $ chiefStartsNew agent
-    Chief (StartRound asked) -> saying $ chiefStartsRound asked
-    Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
-    Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
-    Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
-    Chief ArchiveDead -> chiefArchiveDead
+    Command.Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
+    Command.Chief (LogLaunch launch) -> saying $ chiefLaunched launch
+    Command.Chief (LogRevive run session item) -> saying $ chiefRevived run session item
+    Command.Chief (LogRound handle) -> saying $ chiefActs ChiefEvent.RoundStarted (pure handle)
+    Command.Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
+    Command.Chief WatchChief -> Right <$> chiefWatch
+    Command.Chief (SeeItems handles) -> saying $ chiefActs ChiefEvent.Seen handles
+    Command.Chief (TakeItem handle) -> saying $ chiefActs ChiefEvent.Taken (pure handle)
+    Command.Chief (TellRun run handle text) -> saying $ chiefTell run handle text
+    Command.Chief (AnswerChief relayed) -> chiefAnswer relayed
+    Command.Chief (OpenChief named) -> chiefOpen named
+    Command.Chief ListActs -> saying chiefDid
+    Command.Chief (StartNew agent) -> saying $ chiefStartsNew agent
+    Command.Chief (StartRound asked) -> saying $ chiefStartsRound asked
+    Command.Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
+    Command.Chief (StartAdmin asked) -> saying $ chiefStartsAdmin asked
+    Command.Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
+    Command.Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
+    Command.Chief ArchiveDead -> chiefArchiveDead
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -4400,6 +4433,21 @@ chiefLaunched launch =
             <> runIdText chief
             <> "\n"
 
+{- | @state chief revived@: the item of the run's lost session, told as revived.
+So is the item the revive was for, such as its PR's. Called once the new session
+runs, so a start that fails consumes nothing.
+-}
+chiefRevived ::
+    (Shell es) => RunId -> SessionId -> Maybe Handle -> Eff es (Either Failure Text)
+chiefRevived run session handle = runErrorNoCallStack $ do
+    _ <- orStop =<< chiefHere
+    root <- orStop =<< lineageOf run
+    item <- traverse (orStop <=< itemOfRun reviveForm run) handle
+    ""
+        <$ noteActed
+            (ChiefEvent.Revived run session)
+            (nubOrd (Inbox.revivedKeys session root <> toList item))
+
 {- | On the log of the run this session leads as chief, found without the lock
 and decided again under it.
 -}
@@ -4407,13 +4455,28 @@ onChiefLog ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
     (Stamp -> Loaded -> RunId -> ([Envelope], Either Failure a)) ->
     Eff es (Either Failure a)
-onChiefLog act = chiefRunHere >>= either (pure . Left) (onLog leading)
+onChiefLog act = stateSession >>= (`onChiefLogOf` act)
+
+-- | 'onChiefLog' for this session, which its lines are stamped with.
+onChiefLogOf ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    Maybe SessionId ->
+    (Stamp -> Loaded -> RunId -> ([Envelope], Either Failure a)) ->
+    Eff es (Either Failure a)
+onChiefLogOf session act = chiefRunOf session >>= either (pure . Left) (onLog leading)
   where
-    leading stamp run = either (([],) . Left) (act stamp run) (stillChief stamp run)
+    leading (Stamp ts head' _) run =
+        let stamp = Stamp ts head' session
+         in either (([],) . Left) (act stamp run) (stillChief stamp run)
 
 -- | The event for the run's log, or why the run refuses it.
 loggedOnRun :: Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
-loggedOnRun stamp run event = case commit stamp run [(Cli, event)] of
+loggedOnRun = loggedAs Cli
+
+-- | 'loggedOnRun', from this source.
+loggedAs ::
+    Source -> Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
+loggedAs source stamp run event = case commit stamp run [(source, event)] of
     Left refusal -> ([], Left (explainIn run.g run.state refusal))
     Right (written, _) -> (map (.envelope) written, Right ())
 
@@ -4429,7 +4492,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
         maybe
             (throwError notHandedOver)
             pure
-            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs runs.members))
+            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs (membersOf runs)))
     case (snd held).claim of
         PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
         PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
@@ -4442,23 +4505,25 @@ chiefMerge pr judged = runErrorNoCallStack $ do
         now' <- readPull runs held
         case verdict (foundIn now') of
             ChiefMerge.Refuse why -> throwError (mergeRefused url (mergeRefusedText why))
-            ChiefMerge.AlreadyMerged head' -> (mergedLine head' <>) <$> snapshotAfter runs
+            ChiefMerge.AlreadyMerged head' -> pure (mergedLine head')
             ChiefMerge.MayMerge mergeable -> do
                 change <- changeOf runs now'.mainHeads mergeable.commits
+                let merging = mergeNow runs held mergeable (approvedIn now')
                 case ChiefMerge.going judged change of
-                    ChiefMerge.MergeNow -> mergeNow runs held mergeable
+                    ChiefMerge.MergeNow -> merging
                     ChiefMerge.NoteThenMerge why ->
                         (noteJudged pr mergeable.commits why >>= orStop)
-                            *> mergeNow runs held mergeable
+                            *> merging
                     ChiefMerge.AskJudged unjudged ->
                         askJudged pr mergeable unjudged >>= throwError
-    mergeNow runs held mergeable = do
+    mergeNow runs held mergeable approved = do
         let head' = mergeable.commits.head
         gh <- Gh.prMerge (snd held).url head'
         after' <- readPull runs held
         case ChiefMerge.landed head' (foundIn after') of
             ChiefMerge.Landed ->
-                ((wordsText mergeable.words <> mergedLine head') <>) <$> snapshotAfter runs
+                (wordsText mergeable.words <> mergedLine head')
+                    <$ noteActed (ChiefEvent.Merged url head') approved
             ChiefMerge.LandedOther other ->
                 throwError
                     (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
@@ -4474,35 +4539,22 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                     )
             ChiefMerge.Unexplained -> throwError (mergeUnexplained url gh)
     readPull runs held =
-        readPulls runs nothingKept [held]
+        readPulls runs [held]
             >>= orStop
                 . Bifunctor.first
                     (mergeFailed url . ("GitHub did not tell where it stands: " <>))
-    foundIn pulls = maybe NotFound (.found) (listToMaybe pulls.pulls)
+    -- As the watch showed it: once merged, GitHub tells another state.
+    approvedIn pulls = concatMap (Inbox.pullKeys . (.read)) pulls.pulls
+    foundIn pulls = maybe NotFound (.read.found) (listToMaybe pulls.pulls)
     mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
     changeOf runs mains commits =
-        changeSince pr.repo runs.members mains commits
+        changeSince pr.repo (membersOf runs) mains commits
             >>= orStop
                 . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
 
 -- | The value, or the failure ends the steps it is in.
 orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
 orStop = either throwError pure
-
-{- | The snapshot now, as a watch reads it. The merge is done, so whatever keeps
-it from being read is no failure. Right after a merge GitHub may not know yet
-whether the other PRs still merge, so a read it does not answer is tried again.
--}
-snapshotAfter :: (Shell es) => Runs -> Eff es Text
-snapshotAfter runs =
-    Clock.within 60 (outageAware (refusalAware (reading (3 :: Int)))) <&> \case
-        Just (Right (Right (found, _))) -> snapshotText found (SnapshotText.digestOf found)
-        _ -> "snapshot: none, it could not be read: run chief watch\n"
-  where
-    reading triesLeft =
-        foldedRuns (Just runs) >>= traverse (`readSnapshot` nothingKept) >>= \case
-            Right (Left _) | triesLeft > 1 -> Clock.sleep 5 *> reading (triesLeft - 1)
-            answer -> pure answer
 
 -- | What changed since the approval beyond main taken in, whole and per file.
 data Change = Change {patch :: Text, stat :: Text}
@@ -4610,15 +4662,11 @@ wordsText = foldMap $ \said ->
 mergeRefusedText :: ChiefMerge.Refused -> Text
 mergeRefusedText = \case
     ChiefMerge.NotShown -> "GitHub does not show it to this account"
-    ChiefMerge.NotApproved state -> "it reads as " <> stands state <> ", not as approved"
+    ChiefMerge.NotApproved state -> "it reads as " <> pullStateText state <> ", not as approved"
     ChiefMerge.OnlyLogged state ->
-        "a run logged it as merged, but on GitHub it is " <> stands state
+        "a run logged it as merged, but on GitHub it is " <> pullStateText state
     ChiefMerge.JudgedOther head' ->
         "its head is " <> Artifact.shaText head' <> " now, not the one judged"
-  where
-    stands state =
-        SnapshotText.stateName state
-            <> foldMap (": " <>) (SnapshotText.stateDetail state)
 
 -- | Nothing was merged, and the same call again would say the same.
 mergeRefused :: Artifact.Url -> Text -> Failure
@@ -4651,60 +4699,129 @@ mergeOutage advice url why =
         why
         (pure (("chief merge " <> Artifact.urlText url) `commented` advice))
 
--- | These lines, then the digest of what the chief has seen with them.
-snapshotText :: [Line] -> Digest -> Text
-snapshotText found digest =
-    foldMap (.text) found <> SnapshotText.digestLine Log.terminalLines digest
-
-{- | @state chief watch@: read the logs and GitHub until they give a line that
-this digest does not hold, and print the new ones ('Snapshot.watchStep').
-Each end prints the digest for the next watch, but one that is chief no more.
+{- | @state chief watch@: wait until something is open for chief to act on
+('Inbox.openAt'), and print it. Each tick reads the store and the sessions, and
+makes at most one call to GitHub after it, so a slow GitHub delays no question
+by more than one call. Only a store that fails, or a session that is chief no
+more, ends it with nothing to print.
 -}
 chiefWatch ::
     ( Clock :> es
     , Environment :> es
     , Error OpenRefusal :> es
     , Gh :> es
+    , Git :> es
     , Log :> es
     , RoFileSystem :> es
     , Sessions :> es
     ) =>
-    Maybe Digest -> Eff es Told
-chiefWatch seen =
-    Clock.now >>= reading Nothing nothingKept . (`Snapshot.watchFrom` seen)
+    Eff es Told
+chiefWatch = ticking Nothing Nothing Reads.freshPace
   where
-    reading before known watch =
-        outageAware (refusalAware (Right <$> readOnce before known)) >>= \case
+    ticking before blind pace =
+        outageAware (refusalAware (Right <$> tick before blind pace)) >>= \case
             -- Exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
             Left failure ->
-                pure (gaveUp (failureText "chief" failure) (Snapshot.seenBy watch))
-            Right (Left failure) ->
-                pure (Woken (failureText "chief" failure <> "watch: not chief\n"))
-            Right (Right (runs, Left (why, attempt))) ->
-                next runs known watch attempt [] (why <> "\n")
-            Right (Right (runs, Right (found, known'))) ->
-                next runs known' watch (Snapshot.Got (SnapshotText.digestOf found)) found ""
-    readOnce before known =
-        foldedRuns before >>= traverse (\runs -> (runs,) <$> readFrom runs known)
-    readFrom runs known =
-        readSnapshot runs known
-            >>= either (\why -> Left . (why,) <$> limitedOrFailed) (pure . Right)
-    -- The last two are the lines this read found, and why it found none.
-    next runs known watch attempt found why = do
-        at <- Clock.now
-        case Snapshot.watchStep at watch attempt of
-            Snapshot.ReadAgain gap watch' ->
-                Clock.sleep gap *> reading (Just runs) known watch'
-            Snapshot.Print new digest ->
-                pure (Said (snapshotText (filter ((`Set.member` new) . (.hash)) found) digest))
-            Snapshot.GiveUp digest -> pure (gaveUp why digest)
-            Snapshot.TimeIsUp digest ->
-                pure (Said (snapshotText [] digest <> "watch: time\n"))
-    gaveUp why digest = Unwatched (why <> snapshotText [] digest <> "watch: error\n")
-    limitedOrFailed =
-        Gh.rateLimit <&> \case
-            Right limit | limit.remaining == 0 -> Snapshot.LimitedUntil limit.resetsAt
-            _ -> Snapshot.ReadFailed
+                pure (Unwatched (failureText "chief" failure <> "watch: error\n"))
+            Right (Left ended) -> pure ended
+            Right (Right (runs, blind', pace')) ->
+                Clock.sleep 10 *> ticking (Just runs) blind' pace'
+    notChiefNow failure = Woken (failureText "chief" failure <> "watch: not chief\n")
+    -- What ends the watch, or what the next tick starts from.
+    tick before blind pace =
+        foldedRuns before >>= \case
+            Left failure -> pure (Left (notChiefNow failure))
+            Right runs -> do
+                listing <- liveSessions
+                at <- Clock.now
+                let sessions = sessionsTold at blind listing
+                    prs = Waiting.readyPrs (membersOf runs)
+                found <- openNow at runs sessions prs pace
+                case nonEmpty found of
+                    Nothing -> Right . (runs,blindSince sessions,) <$> gitHubAsked at prs pace
+                    -- Logged first: it settles no item, so one killed before the print shows it again.
+                    Just showings ->
+                        Left
+                            <$> ( logShown showings
+                                    >>= either (pure . notChiefNow) (const (wakeFor (toList showings)))
+                                )
+    wakeFor showings = do
+        plans <- traverse planNow (Inbox.plansIn showings)
+        pure (Said (InboxText.wake (rights plans) showings))
+    sessionsTold at blind = \case
+        LiveSessions.Whole live -> Inbox.AllTold live
+        LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
+    blindSince = \case
+        Inbox.AllTold _ -> Nothing
+        Inbox.NotAllTold since _ _ -> Just since
+    logShown showings =
+        onChiefInbox . ItemsShown $
+            sconcat (fmap (fmap (Inbox.shownAs . snd) . (.items)) showings)
+
+-- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
+openNow ::
+    (Environment :> es, RoFileSystem :> es, Sessions :> es) =>
+    UTCTime ->
+    Runs ->
+    Inbox.Sessions ->
+    [(Lineage, HeldPr)] ->
+    Pace ->
+    Eff es [Inbox.Showing]
+openNow at runs listing prs pace = do
+    named <- approverNamed
+    let (latest, before) = Reads.nowAndBefore named prs pace
+    atWork <- ownersAtWork runs latest.pulls
+    let gitHub told =
+            Inbox.GitHub
+                { approver = told.approver
+                , redMains = told.redMains
+                , pulls = map (settledBy atWork) told.pulls
+                , failing = Reads.failingSince prs pace
+                }
+        facts =
+            Inbox.Facts
+                { chief = runs.chief
+                , chiefRun = (NonEmpty.head runs.chiefLog).run
+                , launched = startedBy (map (.launch) runs.launched)
+                , launchedHere = startedBy (launchesIn (toList runs.chiefLog))
+                , members = membersOf runs
+                , unreadRoots = unreadRootsOf runs
+                , listing
+                , github = gitHub latest
+                }
+    pure
+        ( Inbox.openAt
+            at
+            runs.chief
+            (keptOf runs.chiefLog)
+            (Inbox.itemsToldTwice at facts (gitHub before))
+        )
+  where
+    -- By the rule that lets chief answer on proof, and revive unasked.
+    startedBy launches' =
+        Set.fromList
+            [ root.state.run
+            | Read root <- membersOf runs
+            , isRight (ProvenAnswer.launchedBy launches' ownOf root)
+            ]
+    ownOf session = Map.findWithDefault Caller.NoOwnRun session owns
+    owns = Map.fromList [(agent.launch.session, agent.own) | agent <- runs.launched]
+
+-- | The one call to GitHub that is due, if any, and what it told.
+gitHubAsked ::
+    (Clock :> es, Gh :> es) => UTCTime -> [(Lineage, HeldPr)] -> Pace -> Eff es Pace
+gitHubAsked at prs pace = case Reads.nextCall at prs pace of
+    Nothing -> pure pace
+    Just (Reads.AskPulls key _ query) -> do
+        told <- gitHubTells query.request (parsePulls query.numbers)
+        done <- Clock.now
+        pure (Reads.answered done key told pace)
+    Just Reads.AskLimit -> do
+        limit <- Gh.rateLimit
+        done <- Clock.now
+        pure $ case limit of
+            Right spent | spent.remaining == 0 -> Reads.limitTold done (Just spent.resetsAt) pace
+            _ -> Reads.limitTold done Nothing pace
 
 {- | @state chief open@: what is open now ('Open.openRows'), the PRs those of
 these repositories and of each run that handed one over. Read only. A part that
@@ -4714,15 +4831,25 @@ chiefOpen :: (Shell es) => [Repo] -> Eff es (Either Failure Told)
 chiefOpen named = runErrorNoCallStack $ do
     (session, _) <- orStop =<< chiefHere
     runs <- orStop =<< foldedRuns Nothing
-    live <- liveSessions
+    listing <- liveSessions
     pulls <-
         maybe
             (pure Open.NoRepo)
             openPulls
-            (nonEmpty (Open.reposAsked named runs.members))
+            (nonEmpty (Open.reposAsked named (membersOf runs)))
     at <- Clock.now
     pure
-        (told (Open.openRows at session named runs.members runs.unreadRoots live pulls))
+        ( told
+            ( Open.openRows
+                at
+                session
+                named
+                (membersOf runs)
+                (unreadRootsOf runs)
+                listing
+                pulls
+            )
+        )
   where
     told rows
         | null [() | Open.ErrorRow _ <- rows] = Said (shown rows)
@@ -4730,6 +4857,16 @@ chiefOpen named = runErrorNoCallStack $ do
     shown rows =
         Log.terminalLines (map OpenText.row rows)
             <> Text.unlines (map ("fix: " <>) (OpenText.fixes rows))
+
+-- | @state chief acts@: what chief did ('actsDone'). Read only, and of its own log alone.
+chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
+chiefDid = runErrorNoCallStack $ do
+    run <- orStop =<< chiefRunHere
+    logged <- orStop =<< wholeLog run
+    pure
+        ( Log.terminalLines
+            (map ActsText.row (actsDone (keptOf logged)))
+        )
 
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
@@ -4749,18 +4886,29 @@ gitHubTells query parse =
             Bifunctor.first (\(Gh.GhOutage why) -> why) answer
                 >>= Bifunctor.first Text.pack . parse
 
-{- | Every root run of the store, as read at this position, when chief's own
-started, and each agent a fleet run launched.
--}
+-- | Every root run of the store, as read at this position, chief's own log, and each agent a fleet run launched.
 data Runs = Runs
     { position :: Maybe Log.Position
-    , chiefStarted :: UTCTime
+    , chief :: SessionId
+    , chiefLog :: NonEmpty Envelope
     , launched :: [ChiefStart.Launched]
-    , members :: [Member]
-    , unreadRoots :: [Reads.UnreadRoot]
+    , roots :: [(RunId, Root)]
     }
 
-{- | The runs, read again only when the store moved on since these: a store
+-- | A root run as its log reads, or its rows when it does not.
+data Root = ReadRoot Lineage | UnreadableRoot Reads.UnreadRoot
+
+membersOf :: Runs -> [Member]
+membersOf runs = map (member . snd) runs.roots
+  where
+    member = \case
+        ReadRoot root -> Read root
+        UnreadableRoot root -> Unread root.run
+
+unreadRootsOf :: Runs -> [Reads.UnreadRoot]
+unreadRootsOf runs = [root | (_, UnreadableRoot root) <- runs.roots]
+
+{- | The runs, each root read again only when it moved since these: a store
 that stands still has the same chief too. The position is read first, so an
 event logged while they are read is seen by the next read. The launches come
 before the members, so an agent whose run starts in between is in both, never
@@ -4773,89 +4921,97 @@ foldedRuns before = do
     case before of
         Just runs | runs.position == position -> pure (Right runs)
         _ ->
-            chiefRunHere >>= either (pure . Left) wholeLog >>= \case
-                Left failure -> pure (Left failure)
-                Right chief -> do
-                    launched <- traverse withOwnRun =<< fleetLaunches
-                    members <- traverse memberOf =<< Log.roots
-                    unreadRoots <-
-                        traverse
-                            (\run -> Reads.unreadRoot run <$> Log.rows run)
-                            [run | Unread run <- members]
-                    pure . Right $
-                        Runs
-                            { position
-                            , chiefStarted = (NonEmpty.head chief).ts
-                            , launched
-                            , members
-                            , unreadRoots
-                            }
-
--- | The snapshot of these runs and GitHub now, or why GitHub did not tell.
-readSnapshot ::
-    (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs -> Kept -> Eff es (Either Text ([Line], Kept))
-readSnapshot runs known =
-    fmap told <$> readPulls runs known (Waiting.readyPrs runs.members)
+            stateSession >>= \case
+                Nothing -> pure (Left (notChief Caller.NoSession))
+                Just chief ->
+                    chiefRunHere >>= either (pure . Left) wholeLog >>= \case
+                        Left failure -> pure (Left failure)
+                        Right chiefLog -> do
+                            launched <- traverse withOwnRun =<< fleetLaunches
+                            still <- unmovedSince before
+                            roots <-
+                                traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
+                                    =<< Log.roots
+                            pure . Right $
+                                Runs
+                                    { position
+                                    , chief
+                                    , chiefLog
+                                    , launched
+                                    , roots
+                                    }
   where
-    told pulls =
-        ( SnapshotText.printed
-            Log.terminalLines
-            ( Snapshot.snapshot
-                runs.chiefStarted
-                pulls.approver
-                runs.members
-                pulls.redMains
-                pulls.pulls
-            )
-        , Reads.kept pulls
-        )
+    unmovedSince = \case
+        Just runs | Just at <- runs.position -> do
+            moved <- Log.rootsMovedSince at
+            pure (Map.withoutKeys (Map.fromList runs.roots) (Set.fromList moved))
+        _ -> pure Map.empty
+    rootRead run =
+        lineageOf run >>= \case
+            Left _ -> UnreadableRoot . Reads.unreadRoot run <$> Log.rows run
+            Right root -> pure (ReadRoot root)
 
-{- | Where these PRs stand now, or which repository GitHub did not answer for
-and why. A PR's sessions are asked for only when nothing else holds it.
--}
+-- | Where these PRs stand now, or which repository GitHub did not answer for and why.
 readPulls ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs ->
-    Kept ->
-    [(Lineage, HeldPr)] ->
-    Eff es (Either Text (Reads.Replied PullRead))
-readPulls runs known prs = do
+    Runs -> [(Lineage, HeldPr)] -> Eff es (Either Text (Reads.Replied PullNow))
+readPulls runs prs = do
     named <- approverNamed
-    replies <-
-        runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked known prs))
-    traverse (traverse pullRead . Reads.replied named known prs) replies
+    replies <- runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked prs))
+    for (Reads.replied named prs <$> replies) $ \told ->
+        (<$> told) . settledBy <$> ownersAtWork runs told.pulls
   where
     asked repo query =
         fmap (repo,)
             . orStop
             . Bifunctor.first ((Artifact.repoText repo <> ": ") <>)
             =<< gitHubTells query.request (parsePulls query.numbers)
-    pullRead ::
-        (Sessions :> es) =>
-        ((Lineage, HeldPr), Maybe (Artifact.Sha, Gated)) -> Eff es PullRead
-    pullRead ((owner, pr), gated) =
-        PullRead owner pr.url <$> case gated of
-            Nothing -> pure NotFound
-            Just (headSha, Settled state) -> pure (Found headSha state)
-            Just (headSha, NeedsOwner approvable) ->
-                Found headSha . settle approvable
-                    <$> maybe
-                        (ownerAtWork <$> sessionsNow approvable.branch pr.url)
-                        (pure . OnHold)
-                        (Reads.holdInLogs runs.members pr.url)
 
+-- | The PR where it stands, given who may be at work on each approved one.
+settledBy ::
+    [(Artifact.Url, OwnerAtWork)] ->
+    ((Lineage, HeldPr), Maybe Reads.Stands) ->
+    PullNow
+settledBy atWork ((owner, pr), stands) = case stands of
+    Nothing -> PullNow (PullRead owner pr.url NotFound) Nothing
+    Just found ->
+        PullNow
+            (PullRead owner pr.url (Found found.head (state found.gated)))
+            found.awaited
+  where
+    state = \case
+        Settled known -> known
+        NeedsOwner approvable ->
+            settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup pr.url atWork))
+
+-- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
+ownersAtWork ::
+    (Sessions :> es) =>
+    Runs ->
+    [((Lineage, HeldPr), Maybe Reads.Stands)] ->
+    Eff es [(Artifact.Url, OwnerAtWork)]
+ownersAtWork runs pulls =
+    sequenceA
+        [ (pr.url,)
+            <$> maybe
+                (ownerAtWork <$> sessionsNow approvable.branch pr.url)
+                (pure . OnHold)
+                (Reads.holdInLogs (membersOf runs) pr.url)
+        | ((_, pr), Just stands) <- pulls
+        , NeedsOwner approvable <- [stands.gated]
+        ]
+  where
     -- Nothing for a run no session took over.
     sessionsNow ::
         (Sessions :> es) => Branch -> Artifact.Url -> Eff es [Maybe SessionState]
     sessionsNow branch url =
         traverse
             (traverse sessionState)
-            ( map (fmap (.session)) (Reads.leadsOf runs.members url)
+            ( map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
                 <> map
                     Just
                     ( foldMap
-                        (Reads.unloggedOn runs.launched runs.unreadRoots branch)
+                        (Reads.unloggedOn runs.launched (unreadRootsOf runs) branch)
                         (prAddress url)
                     )
             )
@@ -4899,16 +5055,31 @@ relayAnswers ::
     , RoFileSystem :> es
     ) =>
     Relayed -> Eff es (Either Failure Told)
-relayAnswers relayed =
+relayAnswers = fmap (fmap (answersTold "" . map snd)) . answersRelayed
+
+-- | Each answer, and what was recorded of it or why it was not.
+answersRelayed ::
+    ( Clock :> es
+    , Environment :> es
+    , Error OpenRefusal :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    ) =>
+    Relayed -> Eff es (Either Failure [(RelayedAnswer.Relay, Either Failure Text)])
+answersRelayed relayed =
     chiefRunHere >>= \case
         Left failure -> pure (Left failure)
         Right chief -> do
             members <- traverse memberOf =<< Log.roots
             let resolved = RelayedAnswer.resolve members
+                with relay = fmap (relay,)
             case relayed of
                 InTheirWords said answers -> case resolved answers of
                     Left failure -> pure (Left failure)
-                    Right relays -> Right . told . toList <$> traverse (written (UserSaid said) "") relays
+                    Right relays ->
+                        Right . toList
+                            <$> traverse (\relay -> with relay (written (UserSaid said) "" relay)) relays
                 OnProof claim to picked ->
                     case resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked))) of
                         Left failure -> pure (Left failure)
@@ -4916,8 +5087,8 @@ relayAnswers relayed =
                             outageAware (provenFor chief claim picked relay) >>= \case
                                 Left failure -> pure (Left failure)
                                 Right (proof, line) ->
-                                    Right . told . pure
-                                        <$> written (ByProof proof) (Proven.evidenceLine proof line) relay
+                                    Right . pure
+                                        <$> with relay (written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
     written decider note relay =
         outageAware (refusalAware (onLog (write decider relay) relay.root)) >>= \case
@@ -4944,13 +5115,302 @@ relayAnswers relayed =
                             )
                         )
                     )
-    told results = case partitionEithers results of
-        ([], landed) -> Said (Text.concat landed)
-        (failures, landed) ->
-            Partly
-                (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
-                (Text.concat landed)
-                (foldMap (failureText "answer") failures)
+
+-- | What was recorded, then this, and why each other answer was not.
+answersTold :: Text -> [Either Failure Text] -> Told
+answersTold after results = case partitionEithers results of
+    ([], landed) -> Said (Text.concat landed <> after)
+    (failures, landed) ->
+        Partly
+            (if all ((== BadInput) . (.exit)) failures then BadInput else Outage)
+            (Text.concat landed <> after)
+            (foldMap (failureText "answer") failures)
+
+{- | @state chief answer@: 'relayAnswers', then for each answer recorded where
+its agent takes messages and what to send it. The answer is stored whatever the
+session does, so one that is gone fails nothing.
+-}
+chiefAnswer :: (Shell es) => Relayed -> Eff es (Either Failure Told)
+chiefAnswer relayed = runErrorNoCallStack $ do
+    each <- orStop =<< answersRelayed relayed
+    after <- traverse toSend [relay | (relay, Right _) <- each]
+    pure (answersTold (Text.concat after) (map snd each))
+  where
+    toSend relay = do
+        root <- orStop =<< lineageOf relay.root
+        reach <- leadReach root
+        let qid = relay.question.qid
+            (asked, untold) = Inbox.answerKeys qid root
+            run = runIdText relay.root
+            given = Acts.answerGiven root qid
+            message = InboxText.answerMessage qid
+        for_ given $ \answer -> noteActed (ChiefEvent.Answered answer) asked
+        (foldMap (planLine . (.by)) given <>) <$> case reach of
+            Reach.ReachedAt address -> do
+                noteActed
+                    ( ChiefEvent.Told
+                        (ChiefEvent.LeadOf relay.root address)
+                        (Ask.knownVerbatim message)
+                    )
+                    untold
+                pure (messageText address message)
+            Reach.Gone -> do
+                fix' <- reviveFixOf root Nothing
+                pure
+                    ( "the session of run "
+                        <> run
+                        <> " is gone: the answer waits in its run\nfix: "
+                        <> fix'
+                        <> "\n"
+                    )
+            Reach.Unreached why ->
+                pure
+                    ( "the answer is stored, but where run "
+                        <> run
+                        <> " takes messages is not known: "
+                        <> onOneLine why
+                        <> "\nfix: "
+                        <> Record.tellLine run Nothing message
+                        <> "\n"
+                    )
+    planLine = \case
+        ChiefEvent.PlanPermission plan -> "plan: " <> pathText plan.path <> "\n"
+        ChiefEvent.ChiefsProof -> ""
+        ChiefEvent.UsersWords -> ""
+
+{- | @state chief tell@: the address and the message for the session that leads
+the run, read just now, logged as told first, with its item if there is one. A
+session that is gone is told nothing: the revive named is for the item.
+-}
+chiefTell ::
+    (Shell es) => RunId -> Maybe Handle -> Verbatim -> Eff es (Either Failure Text)
+chiefTell run handle text = runErrorNoCallStack $ do
+    _ <- orStop =<< chiefHere
+    root <- orStop =<< lineageOf run
+    Monad.when (null (Waiting.usersRoots [Lineage.Read root])) $
+        throwError
+            (Failure BadInput what "no session of the user's leads it" (pure "chief open"))
+    item <- traverse (orStop <=< itemOfRun Record.tellForm root.state.run) handle
+    leadReach root >>= \case
+        Reach.ReachedAt address -> do
+            orStop
+                =<< onChiefInbox
+                    ( Acted
+                        ( Did
+                            (ChiefEvent.Told (ChiefEvent.LeadOf root.state.run address) text)
+                            (maybeToList item)
+                        )
+                    )
+            pure (messageText address (verbatimText text))
+        Reach.Gone -> do
+            fix' <- reviveFixOf root (InboxText.handleText <$> item)
+            throwError
+                ( Failure
+                    BadInput
+                    what
+                    "its session is gone, so there is nobody to tell"
+                    (pure fix')
+                )
+        Reach.Unreached why ->
+            throwError
+                ( Failure
+                    Outage
+                    what
+                    ("where it takes messages is not known: " <> why)
+                    (pure "run the same command again")
+                )
+  where
+    what = "run " <> runIdText run
+
+{- | A message this session sent, logged in the run it leads as chief unless a
+command logged it. Where the leads take messages is asked before the lock. A
+lead whose place is not known is not there: a message logged twice is better
+than one lost.
+-}
+chiefSent ::
+    (Shell es) => Maybe SessionId -> Hook.Send -> Eff es (Either Failure ())
+chiefSent session sent = runErrorNoCallStack $ do
+    run <- orStop =<< chiefRunOf session
+    logged <- orStop =<< wholeLog run
+    at <- Clock.now
+    let told = Acts.toldByCommand at (keptOf logged) sent.message
+    ledThere <-
+        if Acts.isSendOf sent.to [] told
+            then pure []
+            else Monad.filterM takesItNow (nubOrd [to | ChiefEvent.LeadOf to _ <- told])
+    orStop =<< onChiefLogOf session (unlessTold ledThere)
+  where
+    takesItNow run =
+        lineageOf run >>= either (const (pure False)) (fmap isThere . leadReach)
+    isThere = \case
+        Reach.ReachedAt address -> ChiefEvent.Recipient address.addressText == sent.to
+        Reach.Gone -> False
+        Reach.Unreached _ -> False
+    unlessTold ledThere stamp run chief
+        | byCommand = ([], Right ())
+        | otherwise =
+            loggedAs
+                (Hook.chiefSentSource chief sent.toolCall)
+                stamp
+                run
+                (Event.Chief (Acted (Did deed [])))
+      where
+        byCommand =
+            Acts.isSendOf sent.to ledThere $
+                Acts.toldByCommand stamp.ts (keptLines run) sent.message
+    deed = ChiefEvent.Told (ChiefEvent.SentTo sent.to) sent.message
+
+{- | How the run's work goes on once its session is gone: a revive if its gate
+takes one, on chief's own word only if chief started it, else what that gate says.
+The revive is for the item of this handle, if there is one.
+-}
+reviveFixOf ::
+    (Environment :> es, Error Failure :> es, Log :> es) =>
+    Lineage -> Maybe Text -> Eff es Text
+reviveFixOf root item = do
+    own <- orStop =<< chiefRunHere
+    case ChiefStart.revivable own root.state root.logged of
+        Left refusal ->
+            NonEmpty.head . (.fixes)
+                <$> reviveRefused "chief start revive --help" root.state.run refusal
+        Right _ -> do
+            agents <- fleetLaunches
+            first' <-
+                maybe
+                    (pure Caller.NoOwnRun)
+                    (\session -> Caller.ownRun session <$> firstEventsOf session)
+                    (NonEmpty.head root.logged).session
+            pure $ case ProvenAnswer.launchedBy agents (const first') root of
+                Right () -> command
+                Left _ ->
+                    command
+                        `commented` "chief did not start it: show the user first, and run this on their word"
+  where
+    command = reviveForm (runIdText root.state.run) item
+
+-- | Where the session that leads the run takes messages just now: the first of 'leadsToTell' not gone.
+leadReach :: (Sessions :> es) => Lineage -> Eff es Reach.Reach
+leadReach root = case nonEmpty (DeadRuns.leadsToTell root.logged) of
+    Nothing -> pure (Reach.Unreached "no session took it over yet")
+    Just toTry -> foldr1 orElse <$> traverse sessionReach toTry
+  where
+    orElse first' next' = case first' of
+        Reach.Gone -> next'
+        Reach.ReachedAt _ -> first'
+        Reach.Unreached _ -> first'
+
+messageText :: Address -> Text -> Text
+messageText address text = "address: " <> address.addressText <> "\ntext:\n" <> text <> "\n"
+
+{- | @state chief seen@ and @take@: the items these handles name, marked
+so, all or none.
+-}
+chiefActs ::
+    (Shell es) => ChiefEvent.Mark -> NonEmpty Handle -> Eff es (Either Failure Text)
+chiefActs mark handles =
+    fmap (Text.unlines . map line . toList) <$> markedAs mark handles
+  where
+    line key = ChiefEvent.markText mark <> " " <> InboxText.handleText key
+
+markedAs ::
+    (Shell es) =>
+    ChiefEvent.Mark -> NonEmpty Handle -> Eff es (Either Failure (NonEmpty ItemKey))
+markedAs mark handles = onChiefLog $ \stamp run _ ->
+    case traverse (itemNamed (toList run.logged)) handles of
+        Left failure -> ([], Left failure)
+        Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted (Marked mark keys)))
+
+{- | The item a command to this run is for, read only: refused for an item about
+another run, which the act would hide, naming the same command to that one.
+-}
+itemOfRun ::
+    (Shell es) =>
+    (Text -> Maybe Text -> Text) ->
+    RunId ->
+    Handle ->
+    Eff es (Either Failure ItemKey)
+itemOfRun form to = itemWhere $ \logged key -> case Inbox.runShownFor logged key of
+    Just run
+        | run /= to ->
+            Left
+                ( Failure
+                    BadInput
+                    ("item " <> InboxText.handleText key)
+                    ("it is about run " <> runIdText run <> ", so nothing was logged")
+                    (pure (form (runIdText run) (Just (InboxText.handleText key))))
+                )
+    _ -> Right ()
+
+-- | The item a round on this PR is for, read only: refused for one that is not about it.
+itemOfPr :: (Shell es) => PrAddress -> Handle -> Eff es (Either Failure ItemKey)
+itemOfPr pr = itemWhere $ \logged key ->
+    if Inbox.shownForPr logged url key
+        then Right ()
+        else
+            Left
+                ( Failure
+                    BadInput
+                    ("item " <> InboxText.handleText key)
+                    ("it is not about " <> Artifact.urlText url <> ", so nothing was started")
+                    (pure "name the item of that PR, or leave --item out")
+                )
+  where
+    url = Artifact.prUrl pr
+
+itemWhere ::
+    (Shell es) =>
+    ([Envelope] -> ItemKey -> Either Failure ()) ->
+    Handle ->
+    Eff es (Either Failure ItemKey)
+itemWhere allowed handle = onChiefLog $ \_ run _ ->
+    let logged = toList run.logged
+     in ( []
+        , do
+            key <- itemNamed logged handle
+            key <$ allowed logged key
+        )
+
+-- | The item this handle names in chief's log, or why it names none.
+itemNamed :: [Envelope] -> Handle -> Either Failure ItemKey
+itemNamed logged handle@(Handle typed) =
+    Bifunctor.first unresolved (Inbox.resolved logged handle)
+  where
+    unresolved = \case
+        Inbox.Unknown known -> refused "chief watch printed no such item" known
+        Inbox.Ambiguous meant -> refused "it is the start of several items" (toList meant)
+    refused why known =
+        Failure
+            BadInput
+            ("item " <> onOneLine (nonBlankText typed))
+            (why <> ", so nothing was logged")
+            ( pure
+                ( if null known
+                    then "chief watch"
+                    else "one of " <> Text.intercalate ", " (map InboxText.handleText known)
+                )
+            )
+
+{- | A deed that is done, logged in chief's run. One not logged undoes nothing: it
+is told on stderr, and its items show again if their cause still holds.
+-}
+noteActed :: (Shell es) => ChiefEvent.Deed -> [ItemKey] -> Eff es ()
+noteActed deed items =
+    outageAware (refusalAware (onChiefInbox (Acted (Did deed items))))
+        >>= either (Console.err . failureText "chief") pure
+
+-- | Logged in chief's run, but for a deed it holds already: a command run again.
+onChiefInbox ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    ChiefEvent -> Eff es (Either Failure ())
+onChiefInbox event = onChiefLog $ \stamp run _ ->
+    if held stamp.ts (keptLines run)
+        then ([], Right ())
+        else loggedOnRun stamp run (Event.Chief event)
+  where
+    held at kept = case event of
+        ItemsShown _ -> False
+        Acted (Marked _ _) -> False
+        Acted (Did deed items) -> Acts.isRepeat at kept deed items
 
 {- | The relayed answer, written into the child that asked the question of the
 run above, then on down to the run that asked it first. What goes down is the
@@ -5003,26 +5463,40 @@ provenFor chief claim picked relay = do
             | otherwise -> do
                 startedThere <-
                     maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
+                plan <-
+                    maybe
+                        (pure (Left ProvenAnswer.NotRegistered))
+                        planNow
+                        (ProvenAnswer.planPath root)
                 let judged searched =
                         ProvenAnswer.prove
-                            Evidence {chief = own, root, startedThere, searched}
+                            Evidence {chief = own, root, startedThere, searched, plan}
                             qid
                             picked
                             claim.quote
+                            claim.planRead
                     said =
                         Bifunctor.bimap
                             (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
                             (\proven -> (proven.proof, Just proven.line))
                 (>>= said . judged) <$> case claim.from of
                     ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
-                    -- 'prove' looks for the quote last: any other refusal needs no fetch.
+                    -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
                     ProvenAnswer.FileOnMain path
-                        | Left refusal <- judged ProvenAnswer.InstructedLines
-                        , refusal /= ProvenAnswer.QuoteNotFound ->
-                            pure (Right ProvenAnswer.InstructedLines)
-                        | otherwise -> fileOnMain qid root path
+                        | judged ProvenAnswer.FileUnread == Left ProvenAnswer.QuoteNotFound ->
+                            fileOnMain qid root path
+                        | otherwise -> pure (Right ProvenAnswer.FileUnread)
   where
     qid = relay.question.qid
+
+-- | The plan file as it is now.
+planNow ::
+    (RoFileSystem :> es) =>
+    AbsPath -> Eff es (Either ProvenAnswer.PlanUnread ChiefEvent.PlanFile)
+planNow path =
+    FileSystem.readContents path <&> \case
+        Readable bytes -> Right (ChiefEvent.PlanFile path (sha256Of bytes))
+        Unreadable -> Left (ProvenAnswer.Unreadable path)
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
 Origin itself names the commit, so no local ref is trusted. One that does not
@@ -5082,7 +5556,8 @@ chiefArchive ::
     (Shell es) => RunId -> Maybe ChiefArchive.Ended -> Eff es (Either Failure Text)
 chiefArchive run ended = runErrorNoCallStack $ do
     (session, launched) <- orStop =<< chiefHere
-    aim <- orStop . refusedOn targetOf session =<< orStop =<< lineageOf run
+    root <- orStop =<< lineageOf run
+    aim <- orStop (refusedOn targetOf session root)
     bound <- traverse memberOf =<< Log.ofSession (ChiefArchive.leadingSession aim)
     let scope = ChiefArchive.scopeOf aim bound launched
     (prs, work) <- toEnd scope
@@ -5097,6 +5572,10 @@ chiefArchive run ended = runErrorNoCallStack $ do
         Just gone -> do
             kept <- unlockedOf scope work
             endObserved scope
+            for_ (ChiefArchive.closedRoots scope) $ \closed ->
+                noteActed
+                    (ChiefEvent.Archived closed.state.run gone.session)
+                    (Inbox.runKeys closed)
             pure (ChiefArchive.outputLine scope gone.how kept <> "\n")
   where
     targetOf = maybe ChiefArchive.target (ChiefArchive.endedTarget . (.session)) ended
@@ -5110,7 +5589,10 @@ go on.
 chiefArchiveDead :: (Shell es) => Eff es (Either Failure Told)
 chiefArchiveDead = runErrorNoCallStack $ do
     (_, launched) <- orStop =<< chiefHere
-    live <- orStop . Bifunctor.first cannotJudge =<< liveSessions
+    live <-
+        liveSessions >>= \case
+            LiveSessions.Whole live -> pure live
+            LiveSessions.Partial why _ -> orStop (Left (cannotJudge why))
     members <- traverse memberOf =<< Log.roots
     at <- Clock.now
     let dead = DeadRuns.deadRuns at live members
@@ -5121,7 +5603,16 @@ chiefArchiveDead = runErrorNoCallStack $ do
             Left failure -> pure (Left (notClosed aim.named.state.run failure))
             Right (done, line) ->
                 Right (DeadRuns.canRevive aim.named.state.start.flow done)
-                    <$ Console.out (line <> "\n")
+                    <$ (Console.out (line <> "\n") *> consumed aim done)
+    consumed aim = \case
+        DeadRuns.StoppedNow -> archived aim
+        DeadRuns.WasOver -> archived aim
+        DeadRuns.WentOn -> pure ()
+    archived :: (Shell es) => DeadRuns.DeadRun -> Eff es ()
+    archived aim =
+        noteActed
+            (ChiefEvent.Archived aim.named.state.run aim.session)
+            (Inbox.runKeys aim.named)
     cannotJudge why =
         Failure
             BadInput
@@ -5151,7 +5642,7 @@ chiefArchiveDead = runErrorNoCallStack $ do
                 )
     reviveFix revivable
         | or revivable =
-            "fix: to bring one back: " <> reviveForm "<run>" <> "\n"
+            "fix: to bring one back: " <> reviveForm "<run>" Nothing <> "\n"
         | otherwise = ""
 
 {- | One dead run closed, as 'Outcome' says, and its line. Its worktrees, and
@@ -5373,7 +5864,7 @@ archiveRefused refusals =
         , why = first'.why
         , shown =
             foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
-        , fixes = NonEmpty.nub (sconcat ((.fixes) <$> said))
+        , fixes = ChiefArchive.fixLines (sconcat ((.fixes) <$> said))
         }
   where
     said@(first' :| others) = ChiefArchive.worded <$> refusals
@@ -5384,7 +5875,7 @@ run is read under its lock, as another session may have taken it over since it
 was found. An issue already closed succeeds and gets no line.
 -}
 chiefCloseIssue ::
-    (Clock :> es, Environment :> es, Gh :> es, Git :> es, Log :> es) =>
+    (Shell es) =>
     CloseIssue.Closing -> Eff es (Either Failure Text)
 chiefCloseIssue closing = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
@@ -5403,6 +5894,8 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
                 "ask the user to close it, or to give this account the triage role"
         CloseIssue.CanClose -> do
             close issue.id
+            -- Before the comment: one that fails leaves the issue closed.
+            noteActed (ChiefEvent.IssueClosed (CloseIssue.issueUrl closing.issue)) []
             postLine $> (shown <> " is closed, its reason posted\n")
   where
     repo = closing.issue.repo
@@ -5598,7 +6091,7 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
         ChiefStart.ReusesLeftover -> Git.worktreeLock byChief at
-    pure (launchText session ask.title repo path prompt earlier branch)
+    pure (launchText session ask.title repo path prompt earlier branch Nothing)
   where
     ask = agent.ask
     asking = "chief start new --help"
@@ -5631,6 +6124,7 @@ a round can start on a PR it has.
 chiefStartsRound :: (Shell es) => Round -> Eff es (Either Failure Text)
 chiefStartsRound asked = runErrorNoCallStack $ do
     _ <- orStop =<< chiefRunHere
+    item <- traverse (orStop <=< itemOfPr asked.pr) asked.item
     _ <- orStop =<< storedArtifact ask.brief
     (mainCheckout, repo) <- orStop =<< repositoryAt asking ask.dir
     allowed (ChiefStart.ofRepository repo asked.pr)
@@ -5669,7 +6163,7 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                 )
             )
     worktree <- inRepo (place placing path branch)
-    pure (launchText session ask.title repo worktree prompt earlier branch)
+    pure (launchText session ask.title repo worktree prompt earlier branch item)
   where
     ask = asked.ask
     asking = "chief start round --help"
@@ -5705,10 +6199,12 @@ worktree stays locked, or made anew, until an archive unlocks it.
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
     own <- orStop =<< chiefRunHere
+    item <- traverse (orStop <=< itemOfRun reviveForm asked.run) asked.item
     logged <- orStop =<< wholeLog asked.run
     (_, state) <- orStop (replayed asked.run logged)
     revival <- allowed (ChiefStart.revivable own state logged)
     launched <- launchOfSession (NonEmpty.head logged).session
+    at <- Clock.now
     let kept = fst (Fold.unvoided (toList logged))
         (worktree, placedRepo) = revival.place
         known = placedRepo <|> (.repo) <$> launched
@@ -5719,6 +6215,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                     state.start.notes
                     ((.name) <$> placedRepo)
                     asked.run
+                    (utctDay at)
                     (Relay.restarts (map (.event) kept))
                 )
                 (Relay.parseTitle . nonBlankText . (.title) =<< launched)
@@ -5773,6 +6270,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 , worktree
                 , prompt = ChiefStart.revivePrompt revival.flow asked.run
                 , dead = [revival.leader]
+                , item
                 , kind = ChiefStart.TakesOver asked.run revival.successors
                 }
         )
@@ -5876,7 +6374,7 @@ reviveRefused asking run = \case
                     <> runIdText root
                     <> ", whose lead resumes it: revive that"
                 )
-                (reviveForm (runIdText root))
+                (reviveForm (runIdText root) Nothing)
             )
     ChiefStart.HasStopped stop ->
         pure
@@ -5886,7 +6384,14 @@ reviveRefused asking run = \case
                     `commented` "only the user reopens it: ask first"
                 )
             )
-    ChiefStart.HasFinished -> pure (ofRun "it finished: start a new agent")
+    ChiefStart.HasFinished ->
+        pure
+            ( fixedBy
+                "it finished: start a new agent"
+                ( "chief start round --help"
+                    `commented` "a round if its PR is open, else chief start new"
+                )
+            )
     ChiefStart.ChangedMeanwhile ->
         pure
             ( fixedBy
@@ -5936,7 +6441,7 @@ reviveRefused asking run = \case
 
 -- | The fix for a run whose session may live.
 reviveOnceDead :: RunId -> Text
-reviveOnceDead run = reviveForm (runIdText run) `commented` "when its session is dead"
+reviveOnceDead run = reviveForm (runIdText run) Nothing `commented` "when its session is dead"
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
@@ -6001,6 +6506,46 @@ roundRefused asking pr = \case
                 pure (reviveOnceDead run)
             }
 
+{- | @state chief admin@: the start of the one admin session, as the JSON
+object its launcher starts it from. It logs nothing. Chief's run is read under
+its lock, as 'chiefCloseIssue' reads it.
+-}
+chiefStartsAdmin ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es, Random :> es) =>
+    ChiefAdmin.Ask -> Eff es (Either Failure Text)
+chiefStartsAdmin ask = runErrorNoCallStack $ do
+    run <- orStop =<< chiefRunHere
+    session <- newSession
+    start <-
+        orStop =<< onLog (\stamp loaded -> ([], decided session stamp loaded)) run
+    pure (jsonText (ChiefAdmin.startJson start) <> "\n")
+  where
+    decided session stamp loaded = do
+        run <- stillChief stamp loaded
+        Bifunctor.first
+            adminRefused
+            (ChiefAdmin.admitted session run loaded.state.instructions ask)
+
+adminRefused :: ChiefAdmin.Refusal -> Failure
+adminRefused = \case
+    ChiefAdmin.NotInForce order ->
+        Failure
+            BadInput
+            ("--order " <> eventRefText order)
+            "no instruction in force has this seq: name the user's line that asks for the session"
+            ( pure
+                ( "state record instructed permission '<the user's words that ask for it>'"
+                    `commented` "only once the user said them: then --order its seq"
+                )
+            )
+    ChiefAdmin.TooLong tooLong ->
+        startRefused
+            "state chief admin --help"
+            "the prompt"
+            ( overLimit tooLong
+                <> ": shorten it, or log the user's line that asks for the session alone"
+            )
+
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
 launchText ::
     SessionId ->
@@ -6010,8 +6555,9 @@ launchText ::
     ChiefStart.Prompt ->
     [ChiefStart.Launched] ->
     Branch ->
+    Maybe ItemKey ->
     Text
-launchText session title repo worktree prompt earlier branch =
+launchText session title repo worktree prompt earlier branch item =
     startText
         ChiefStart.Starting
             { session
@@ -6019,6 +6565,7 @@ launchText session title repo worktree prompt earlier branch =
             , worktree
             , prompt
             , dead = ChiefStart.maybeLive earlier
+            , item
             , kind = ChiefStart.Launch repo branch
             }
 
@@ -6071,10 +6618,12 @@ read is passed over, as one old broken log would else block every start.
 fleetLaunches :: (Log :> es) => Eff es [AgentLaunch]
 fleetLaunches = do
     fleets <- Monad.filterM isFleet =<< Log.roots
-    concatMap launched . rights <$> traverse wholeLog fleets
+    concatMap (launchesIn . toList) . rights <$> traverse wholeLog fleets
   where
     isFleet run = maybe False ((== Leads Fleet) . (.flow)) <$> startedAs run
-    launched events = launches (map (.event) (fst (Fold.unvoided (toList events))))
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided
 
 newRefused ::
     Text -> AbsPath -> Branch -> AbsPath -> ChiefStart.NewRefusal -> Failure
@@ -6117,16 +6666,18 @@ newRefused asking dir branch path = \case
     onPath = startRefused asking ("worktree " <> pathText path)
 
 promptTooLong :: Text -> ChiefStart.PromptTooLong -> Failure
-promptTooLong asking (ChiefStart.PromptTooLong size) =
+promptTooLong asking tooLong =
     startRefused
         asking
         "--goal"
-        ( "the prompt would be "
-            <> tshow size
-            <> " bytes, over "
-            <> tshow ChiefStart.maxPromptBytes
-            <> ": shorten it and put the rest in the brief"
-        )
+        (overLimit tooLong <> ": shorten it and put the rest in the brief")
+
+overLimit :: ChiefStart.PromptTooLong -> Text
+overLimit (ChiefStart.PromptTooLong size) =
+    "the prompt would be "
+        <> tshow size
+        <> " bytes, over "
+        <> tshow ChiefStart.maxPromptBytes
 
 -- | A refusal whose fix is this command's help.
 startRefused :: Text -> Text -> Text -> Failure
@@ -6195,8 +6746,11 @@ loaded whole, and one whose first event does not read.
 -}
 chiefRunHere ::
     (Environment :> es, Log :> es) => Eff es (Either Failure RunId)
-chiefRunHere = do
-    session <- stateSession
+chiefRunHere = chiefRunOf =<< stateSession
+
+-- | 'chiefRunHere' for this session.
+chiefRunOf :: (Log :> es) => Maybe SessionId -> Eff es (Either Failure RunId)
+chiefRunOf session = do
     candidates <- traverse candidate =<< maybe (pure []) Log.ofSession session
     pure (Bifunctor.first notChief (Caller.chiefRun session candidates))
   where
@@ -6300,6 +6854,7 @@ relaySuccessor steps site = do
                                 started.notes
                                 ((.name) <$> started.repo)
                                 run.state.run
+                                (utctDay stamp.ts)
                     successor restart = Successor (title restart) site.tmux site.platform
                  in case commit
                         stamp
@@ -7190,6 +7745,7 @@ ownersRefusal state = \case
     Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.Chief {} -> Nothing
 
 {- | The causes the step's end @done@ leaves with no owner among @planted@,
 and each planted slot on a lane they name, with the shards it reads.
@@ -8437,7 +8993,10 @@ keptEvents = map (.event) . keptLines
 
 -- | The run's log, voided lines left out.
 keptLines :: Loaded -> [Envelope]
-keptLines run = fst (Fold.unvoided (toList run.logged))
+keptLines = keptOf . (.logged)
+
+keptOf :: NonEmpty Envelope -> [Envelope]
+keptOf = fst . Fold.unvoided . toList
 
 {- | The lines for these events, each written by its source, in order, and the
 run they reach, or the first refusal. An id already logged appends nothing.

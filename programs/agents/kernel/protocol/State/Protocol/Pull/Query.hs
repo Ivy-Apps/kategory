@@ -20,7 +20,7 @@ import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -106,7 +106,7 @@ pullsDocument numbers =
                , "    author { login } createdAt updatedAt lastEditedAt body } }"
                , "  timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {"
                , "    nodes { ... on BaseRefChangedEvent { createdAt } ... on AutomaticBaseChangeSucceededEvent { createdAt } } }"
-               , "  commits(last: 1) { nodes { commit { checkSuites(first: 10) { nodes { createdAt push { pusher { login } } } } } } }"
+               , "  commits(last: 1) { nodes { commit { committedDate checkSuites(first: 10) { nodes { createdAt push { pusher { login } } } } } } }"
                , "}"
                , "fragment Rollup on StatusCheckRollup { contexts(first: 100) { pageInfo { hasNextPage } nodes {"
                , "  __typename"
@@ -205,6 +205,7 @@ openFacts pull = do
     changes <- pull .: "timelineItems" >>= nodesOf (.: "createdAt")
     commits <- pull .: "commits" >>= nodesOf (objectAt ["commit"])
     suites <- concat <$> traverse suitesOf commits
+    committed <- listToMaybe . catMaybes <$> traverse (.:? "committedDate") commits
     pure
         OpenFacts
             { branch
@@ -213,7 +214,9 @@ openFacts pull = do
             , opinions
             , said = filter (not . null . (.texts)) reviews <> comments
             , saidSince
-            , pushes = catMaybes suites
+            , pushes = [(who, at) | (at, Just who) <- suites]
+            , otherSuites = [at | (at, Nothing) <- suites]
+            , committed
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
@@ -230,7 +233,7 @@ openFacts pull = do
     push suite = do
         at <- suite .: "createdAt"
         pusher <- optionalIn "push" "pusher" suite
-        for pusher (\who -> (,at) . Login <$> who .: "login")
+        (at,) <$> for pusher (\who -> Login <$> who .: "login")
 
 -- | An opinion: none when it was dismissed.
 opinion :: Object -> Parser (Maybe Opinion)

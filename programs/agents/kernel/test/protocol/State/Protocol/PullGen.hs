@@ -78,6 +78,8 @@ approvable =
         , saidSince = Nothing
         , pushes = [(agent, at 50)]
         , baseChanged = Nothing
+        , otherSuites = []
+        , committed = Nothing
         }
 
 -- | GitHub refuses the merge by a rule, as while a required one of these has not passed.

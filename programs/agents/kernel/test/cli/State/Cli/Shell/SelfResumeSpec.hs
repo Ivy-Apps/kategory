@@ -652,6 +652,24 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                     `Text.isInfixOf`
                 )
 
+    it "titles a fleet run's relay as chief's, by the day it relays" $ \world -> do
+        _ <-
+            succeeded
+                =<< state world ["init", "--notes", "/tmp/fleet-o-r-relay-title", "--flow", "fleet"]
+        _ <- succeeded =<< state world goal
+        _ <- succeeded =<< state world userHandover
+
+        relayed <- succeeded =<< state world relaySuccessor
+
+        shown <- succeeded =<< state world ["show"]
+        take 1 (drop 1 relayed)
+            `shouldBe` ["session name: 👑 Chief · restart 1 · Nov 13"]
+        shown
+            `shouldSatisfy` any
+                ( "successor launched: restart 1, session 👑 Chief · restart 1 · Nov 13, tmux run-1, linux"
+                    `Text.isInfixOf`
+                )
+
     it "refuses the relay of a stopped run, telling how the user reopens it" $ \world -> do
         run <- startedRun world
         drained world

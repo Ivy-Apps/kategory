@@ -9,6 +9,9 @@
   secrets ? { },
   # `{ local, factory }` profile lists: see programs/agents.
   profiles ? { },
+  # The absolute path of the folder `chief admin` opens its session in, as a
+  # string. Null: chief opens none.
+  adminFolder ? null,
 }:
 
 import "${root}/programs/claude-code" {
@@ -16,6 +19,7 @@ import "${root}/programs/claude-code" {
     pkgs
     lib
     theme
+    adminFolder
     ;
   claude-code = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
   agents = import "${root}/adapters/agents.nix" {

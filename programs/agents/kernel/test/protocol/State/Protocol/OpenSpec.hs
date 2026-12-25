@@ -18,11 +18,12 @@ import State.Protocol.LineageGen (
     ready,
     running,
     stopped,
+    stoppedShort,
  )
 import State.Protocol.LiveSessions (
     Activity (..),
+    Listing (..),
     LiveSession,
-    LiveSessions,
  )
 import State.Protocol.Open
 import State.Protocol.Pull.OpenPrs (
@@ -100,13 +101,27 @@ spec = describe "State.Protocol.Open" $ do
             , Agent {run = InRun _ step} <-
                 agentsOf [ledRun "r1" events] [] [live "a" Resting]
             ]
-                `shouldBe` [Ended EndFinished, Ended EndStopped]
+                `shouldBe` [Ended EndFinished, Ended stoppedShort]
 
-        it "name a run that does not read, by the session that took it over last" $
-            map
-                (.run)
-                (agentsOf [Unread (runId "u1")] [unread] [live "a" Resting, live "b" Resting])
-                `shouldBe` [NoRun, UnreadableRun (runId "u1")]
+        it "leave out the session that took over last a run that does not read" $
+            [ (agent.session, agent.run)
+            | agent <-
+                agentsOf
+                    [Unread (runId "u1")]
+                    [unreadBy ["a", "b"]]
+                    [live "a" Resting, live "b" (AtDialog "permission")]
+            ]
+                `shouldBe` [(SessionId "a", NoRun)]
+
+        it "show the run that goes on, or is newer, beside one that does not read" $
+            [ map runName (agentsOf members [unreadBy ["a"]] [live "a" Resting])
+            | members <-
+                [ [ledRun "r1" [], Unread (runId "u1")]
+                , [Unread (runId "u1"), ledRun "r1" [stopped]]
+                , [ledRun "r1" [stopped], Unread (runId "u1")]
+                ]
+            ]
+                `shouldBe` [[Just "r1"], [Just "r1"], []]
 
         it "do not tell again of a question that has its own row" $
             [ agent.activity
@@ -135,7 +150,7 @@ spec = describe "State.Protocol.Open" $ do
                 , ledRun "r3" (note : asked <> [answer])
                 , ledRun "r4" (asked <> [answer])
                 ]
-                (Right (running "/t" []))
+                (Whole (running "/t" []))
                 NoRepo
         , Just shown <- [asking row]
         ]
@@ -147,11 +162,11 @@ spec = describe "State.Protocol.Open" $ do
 
     it "shows a question and counts the run when its session is gone" $
         kinds
-            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Right (running "/t" [])) NoRepo)
+            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Whole (running "/t" [])) NoRepo)
             `shouldBe` ["question", "dead 1 0", "no_repo"]
 
     it "counts a dead run that was at work today as too young" $
-        kinds (rowsAt 60 [ledRun "r1" [note]] (Right (running "/t" [])) NoRepo)
+        kinds (rowsAt 60 [ledRun "r1" [note]] (Whole (running "/t" [])) NoRepo)
             `shouldBe` ["dead 0 1", "no_repo"]
 
     it "counts every dead run, the young ones and those chief may close" $
@@ -159,16 +174,37 @@ spec = describe "State.Protocol.Open" $ do
             ( rowsAt
                 since
                 [ledRun "r1" [note], ledRun "r2" [note]]
-                (Right (running "/t" []))
+                (Whole (running "/t" []))
                 NoRepo
             )
         | since <- [60, 24 * 60 * 60 + 60]
         ]
             `shouldBe` [["dead 0 2", "no_repo"], ["dead 2 0", "no_repo"]]
 
-    it "counts no run as dead when the sessions are not known, and shows the rest" $
-        kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Left "why") NoRepo)
-            `shouldBe` ["question", "error", "no_repo"]
+    it "gives a run that does not read no row and no count, its session gone or not" $
+        [ openRows
+            (addUTCTime (48 * 60 * 60) (at 3))
+            (SessionId "chief")
+            []
+            [Unread (runId "u1")]
+            [unreadBy ["a", "b"]]
+            (Whole (running "/t" sessions))
+            NoRepo
+        | sessions <- [[], [live "b" Resting]]
+        ]
+            `shouldBe` [[NoRepoRow], [NoRepoRow]]
+
+    it "shows a session with no run, as the admin one, as a plain row and no more" $
+        rowsAt (48 * 60 * 60) [] (Whole (running "/t" [live "admin" Resting])) NoRepo
+            `shouldBe` [AgentRow (Agent NoRun Resting (SessionId "admin") Nothing Nothing), NoRepoRow]
+
+    it "counts no run as dead when not every session is told, and shows the rest" $
+        [ kinds (rowsAt (48 * 60 * 60) [ledRun "r1" asked] (Partial "why" told') NoRepo)
+        | told' <- [[], [live "b" Resting]]
+        ]
+            `shouldBe` [ ["question", "error", "no_repo"]
+                       , ["question", "agent", "error", "no_repo"]
+                       ]
 
     describe "the PRs" $ do
         it
@@ -177,7 +213,7 @@ spec = describe "State.Protocol.Open" $ do
                 [web]
                 0
                 [engineer "r1" (ready one)]
-                (Right (running "/t" []))
+                (Whole (running "/t" []))
                 ( Answered
                     ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
                         :| [(web, Left RepoNotShown)]
@@ -196,7 +232,7 @@ spec = describe "State.Protocol.Open" $ do
                     named
                     0
                     [engineer "r1" (ready one)]
-                    (Right (running "/t" []))
+                    (Whole (running "/t" []))
                     (Answered (pure (api, Left why)))
               | named <- [[], [Repo "Acme" "API"]]
               , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
@@ -214,7 +250,7 @@ spec = describe "State.Protocol.Open" $ do
                     rowsAt
                         0
                         []
-                        (Right (running "/t" []))
+                        (Whole (running "/t" []))
                         (Answered (pure (api, Right (OpenPrs (length prs + past) prs))))
             sum (map told rows) === length prs + past
 
@@ -246,14 +282,7 @@ spec = describe "State.Protocol.Open" $ do
         ErrorRow _ -> 0
     runName agent = case agent.run of
         InRun root _ -> lookup root.run [(runId name, name) | name <- ["r1", "r2"]]
-        UnreadableRun _ -> Nothing
         NoRun -> Nothing
-    unread =
-        unreadRoot
-            (runId "u1")
-            [ "{\"type\":\"session_started\",\"session_id\":\"" <> name <> "\"}"
-            | name <- ["a", "b"]
-            ]
 
 agentsOf :: [Member] -> [UnreadRoot] -> [LiveSession] -> [Agent]
 agentsOf members unread sessions =
@@ -265,12 +294,12 @@ agentsOf members unread sessions =
             []
             members
             unread
-            (Right (running "/t" sessions))
+            (Whole (running "/t" sessions))
             NoRepo
     ]
 
 rowsAt ::
-    NominalDiffTime -> [Member] -> Either Text LiveSessions -> Pulls -> [Row]
+    NominalDiffTime -> [Member] -> Listing -> Pulls -> [Row]
 rowsAt = rowsNaming []
 
 -- | With these repositories named.
@@ -278,7 +307,7 @@ rowsNaming ::
     [Repo] ->
     NominalDiffTime ->
     [Member] ->
-    Either Text LiveSessions ->
+    Listing ->
     Pulls ->
     [Row]
 rowsNaming named since members =
@@ -301,6 +330,15 @@ kinds = map $ \case
 -- | A run that session @a@ leads.
 ledRun :: Text -> [Event] -> Member
 ledRun name events = led (runId name) start [(SessionId "a", event) | event <- events]
+
+-- | The log of run @u1@, which does not read: these sessions took it over in turn.
+unreadBy :: [Text] -> UnreadRoot
+unreadBy sessions =
+    unreadRoot
+        (runId "u1")
+        [ "{\"type\":\"session_started\",\"session_id\":\"" <> name <> "\"}"
+        | name <- sessions
+        ]
 
 asked :: [Event]
 asked = [asksWhich qid Pick Itself, Forwarded qid TheUser]

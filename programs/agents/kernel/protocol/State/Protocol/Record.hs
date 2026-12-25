@@ -14,11 +14,17 @@ module State.Protocol.Record (
     recordFix,
     recordGone,
     goneCommand,
+    voidCommand,
     answerCommand,
     forwardCommand,
     resumeInit,
     reopenInit,
+    itemFlag,
     reviveForm,
+    tellForm,
+    tellLine,
+    tellToStop,
+    hungAfter,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -75,6 +81,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import State.Artifact (FileKind, parseUri, uriRule)
@@ -181,6 +188,7 @@ import State.Run.IJson (IJsonRefusal (..), ijsonCap, parseIJson)
 import State.Run.Id (EventRef (..), parseEventRef, parseSeq)
 import State.Run.Stopgap (StopgapAt (..), parseStopgapKey, stopgapKeyRule)
 import State.Run.Strictness (Strictness (..), byHand)
+import State.Show (spanText)
 import State.Step.Artifact (
     NonBlank,
     nonBlankText,
@@ -521,6 +529,10 @@ recordGone child =
 goneCommand :: Text -> Text
 goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
 
+-- | @state void@ of the line with this seq, its why a slot.
+voidCommand :: Text -> Text
+voidCommand line = "state void " <> line <> " " <> slot WhySlot
+
 -- | @state answer@ to this question, the answer a slot.
 answerCommand :: QId -> Text
 answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
@@ -543,10 +555,46 @@ reopenInit :: RunId -> Text -> Text
 reopenInit run why = resumeInit run <> " --reopen " <> why
 
 {- | Chief's command that starts a new session for a run whose own is dead, or
-that chief closed: by its id, or a placeholder for one.
+that chief closed: by its id, or a placeholder for one. About an item by its
+handle if there is one.
 -}
-reviveForm :: Text -> Text
-reviveForm run = "chief start revive " <> run
+reviveForm :: Text -> Maybe Text -> Text
+reviveForm run item = "chief start revive " <> run <> foldMap itemFlag item
+
+{- | Chief's command that passes a message to a run's agent, about an item by its
+handle if there is one. In double quotes the shell would run a backtick of the text.
+-}
+tellForm :: Text -> Maybe Text -> Text
+tellForm run item = tellStart run item <> "'<text>'"
+
+-- | 'tellForm' with its text filled in, one shell word.
+tellLine :: Text -> Maybe Text -> Text -> Text
+tellLine run item text = tellStart run item <> shellWord text
+
+{- | How chief closes a run that goes on: its agent stops itself, and only on the
+ground this names. The message fills in its why.
+-}
+tellToStop :: Text -> Maybe Text -> Text
+tellToStop run item =
+    "only when the user's words cancel or move the work, another agent has it, or it made no progress for "
+        <> spanText hungAfter
+        <> " since your message (chief acts shows when you sent it): "
+        <> tellLine
+            run
+            item
+            "This work ends here: <why>. Stop your run with state stop and say why. Then end your turn."
+        <> ", then archive it once it stopped, and tell the user"
+
+-- | How long an agent makes no progress, at work too, before it counts as hung.
+hungAfter :: NominalDiffTime
+hungAfter = 6 * 60 * 60
+
+tellStart :: Text -> Maybe Text -> Text
+tellStart run item = "chief tell " <> run <> foldMap itemFlag item <> " "
+
+-- | What names the item of the watch a command of chief's is about.
+itemFlag :: Text -> Text
+itemFlag = (" --item " <>)
 
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's

@@ -23,6 +23,7 @@ Read before any agent design.
 A fresh agent should predict the author's answer to a harness question from this page alone.
 Paths are under `programs/agents/`, a `State/...` path under a feature dir of `kernel/` (`kernel/run/` for `State/Run/Fold.hs`), ADRs under `docs/adr/`.
 How it all works today: [`docs/harness/`](../../docs/harness/README.md).
+How the chief role should work: [chief's vision](skills/custom/chief/VISION.md).
 
 This page walks the ladder the `/architect` skill uses, top-down (`skills/custom/architect/references/levels.md`): Idea, Principles, Design, Architecture, then Direction.
 Design holds the Information flow level and the laws it obeys; it keeps its name for the links to it.
@@ -126,7 +127,8 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The goal: it runs independent tasks in parallel from the dependency graph, at most 10 engineers at once.
 - **Ask, never guess** *(guide)*: before the plan is confirmed, an open decision goes to the user, never to a guess.
   Planning is always driven: an interview and a plan the user confirms.
-  One exception: a small question of an agent chief started may take chief's proven answer, a real quote and an agreeing second opinion. (ADR 0031)
+  One exception: a small question of an agent chief started may take chief's proven answer, a real quote and an agreeing second opinion.
+  So may the confirm of an engineer's small plan, when the quote is a permission of the user in force. (ADR 0031)
 - **Never block after confirm** *(guide)*: after the plan is confirmed, the run decides alone and logs each decision.
   It is one simple rule, easy for a weak model to follow.
   The goal: work outside the scope becomes a follow-up issue.

@@ -70,10 +70,12 @@ module State.Cli.Shell.World (
     cdInto,
     addWorktree,
     inOtherRun,
+    inRunAt,
     byOthersAgent,
     byOthersSession,
     handsOver,
     readied,
+    readiedWith,
     withOrigin,
     otherNotes,
     filedGap,
@@ -84,6 +86,7 @@ module State.Cli.Shell.World (
     logged,
     loggedIn,
     runOf,
+    parsedRunId,
     storeDown,
     storeDownFor,
     loggedEvents,
@@ -177,6 +180,9 @@ module State.Cli.Shell.World (
     agentStopRequesting,
     leadStop,
     stopCall,
+    sentTo,
+    sentFields,
+    acceptedSend,
     Act (..),
     drive,
     driveOut,
@@ -304,8 +310,8 @@ import State.Protocol.Lineage (leaderOf)
 import State.Protocol.LineageGen qualified as LineageGen (live, running)
 import State.Protocol.LiveSessions (
     Activity (Resting),
+    Listing (..),
     LiveSession,
-    LiveSessions,
  )
 import State.Protocol.PullGen qualified as PullGen (repo)
 import State.Protocol.Record (Slot, fillWith)
@@ -338,6 +344,7 @@ import State.Run.Event (
     StopCause (ClosedByChief),
     Task (..),
     Url (..),
+    parseRunId,
     runIdText,
  )
 import State.Run.Event qualified as Task (Task (flow))
@@ -399,8 +406,8 @@ data World = World
     -- ^ Its repository @o/r@, whose PRs a watch and a merge read.
     , sessions :: [(SessionId, SessionState)]
     -- ^ Each session's state; nobody can tell of any other.
-    , live :: Either Text LiveSessions
-    -- ^ Every session that runs, or why nobody can tell.
+    , live :: Listing
+    -- ^ The sessions that run, as far as anybody can tell.
     , clock :: UTCTime
     , entropy :: [Word8]
     }
@@ -449,7 +456,7 @@ newWorld = do
                     PullGen.repo
                     (RateLimit 5000 (UTCTime (fromGregorian 2026 11 13) 3600))
             , sessions = []
-            , live = Left "no live sessions are scripted"
+            , live = Partial "no live sessions are scripted" []
             , clock = UTCTime (fromGregorian 2026 11 13) 0
             , entropy = cycle [0 .. 255]
             }
@@ -748,7 +755,7 @@ besideChief :: IORef World -> [LiveSession] -> IO ()
 besideChief world beside = modifyIORef' world $ \w ->
     w
         { live =
-            Right . LineageGen.running "/home/u/.claude" $
+            Whole . LineageGen.running "/home/u/.claude" $
                 LineageGen.live "s1" Resting : beside
         }
 
@@ -1121,11 +1128,16 @@ addWorktree world top = modifyIORef' world $ \w ->
 'otherNotes'; later calls run at @/work@ again.
 -}
 inOtherRun :: IORef World -> IO a -> IO a
-inOtherRun world calls = do
-    addWorktree world "/other"
-    atWorktree world "/other"
-    _ <- startedIn world ["--notes", Text.pack otherNotes]
-    done <- calls
+inOtherRun world calls = inRunAt world "/other" otherNotes (const calls)
+
+{- | These calls, given its id, in a run started in a worktree of its own at this
+top with these notes; later calls run at @/work@ again.
+-}
+inRunAt :: IORef World -> FilePath -> FilePath -> (Text -> IO a) -> IO a
+inRunAt world top dir calls = do
+    addWorktree world top
+    atWorktree world top
+    done <- calls =<< startedIn world ["--notes", Text.pack dir]
     done <$ atWorktree world "/work"
 
 -- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
@@ -1150,11 +1162,15 @@ handsOver world = do
 
 -- | The run of this worktree has 'prUrl' ready.
 readied :: IORef World -> IO ()
-readied world =
+readied world = readiedWith world prUrl
+
+-- | The run of this worktree has the PR at this URL ready.
+readiedWith :: IORef World -> Text -> IO ()
+readiedWith world url =
     for_
         [ ["record", "fuel.set", "max"]
         , ["override", "ready", "to", "hand", "over"]
-        , ["record", "ready.done", prUrl]
+        , ["record", "ready.done", url]
         ]
         (succeeded <=< state world)
 
@@ -1239,6 +1255,10 @@ runOf world =
     logged world >>= \case
         first : _ -> pure (runIdText first.run)
         [] -> "" <$ expectationFailure "no run logged"
+
+-- | The run id this text is.
+parsedRunId :: Text -> IO RunId
+parsedRunId text = maybe (fail ("no run id: " <> show text)) pure (parseRunId text)
 
 loggedEvents :: IORef World -> IO [Text]
 loggedEvents world = loggedEventsIn world notes
@@ -1975,6 +1995,31 @@ stopCall agent =
         , "input" .= object ["task_id" .= agent]
         , "output" .= object ["message" .= String "stopped"]
         , "context" .= Null
+        ]
+
+-- | The lead's message to a session at this address, by this call, taken there.
+sentTo :: Text -> Text -> Text -> LBS.ByteString
+sentTo toolCall address = hookEvent Null . sentFields toolCall address
+
+-- | A message to a session at this address, by this call, taken there.
+sentFields :: Text -> Text -> Text -> [Pair]
+sentFields toolCall address message =
+    [ "event" .= String "afterTool"
+    , "tool" .= String "continueAgent"
+    , "call" .= toolCall
+    , "input" .= object ["to" .= address, "message" .= message]
+    , "output" .= acceptedSend
+    , "context" .= Null
+    ]
+
+-- | What Claude Code's SendMessage gives back once another session took the message.
+acceptedSend :: Value
+acceptedSend =
+    object
+        [ "success" .= True
+        , "message" .= String "Message sent to the session"
+        , "display" .= String "Sent"
+        , "msg_id" .= String "m1"
         ]
 
 -- | What a scenario does between two @state next@ calls.

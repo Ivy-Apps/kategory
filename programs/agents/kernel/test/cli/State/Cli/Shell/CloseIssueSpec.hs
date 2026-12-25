@@ -18,8 +18,10 @@ import Doubles.Gh (
     noTracker,
     openIssue,
  )
+import State.Cli.Shell.ChiefWorld (deeds)
 import State.Cli.Shell.World
-import State.Step.Artifact (Repo (..))
+import State.Run.ChiefEvent (Deed (IssueClosed))
+import State.Step.Artifact (Repo (..), Url (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -41,6 +43,17 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
                                , ["acme/widget#12 is closed, its reason posted"]
                                , Just (AnIssue open {closedAs = Just closedAs, comments = [line]})
                                )
+
+    for_ [("posted", Posts, 0), ("refused", Forbids, 1)] $ \(comment, onComment, code) ->
+        it ("logs the close in chief's run, its comment " <> comment) $ \world -> do
+            told world "acme/widget"
+            tracking world (\t -> t {onComment})
+
+            ran <- state world closing12
+
+            did <- deeds world
+            (ran.code, did)
+                `shouldBe` (code, [IssueClosed (Url "https://github.com/acme/widget/issues/12")])
 
     it "posts no second line for a closed issue, and succeeds" $ \world -> do
         told world "acme/widget"

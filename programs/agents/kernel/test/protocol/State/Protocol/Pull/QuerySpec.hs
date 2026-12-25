@@ -86,6 +86,8 @@ spec = describe "State.Protocol.Pull.Query" $ do
                             , saidSince = Nothing
                             , pushes = [(agent, at 50)]
                             , baseChanged = Just (at 30)
+                            , otherSuites = [at 51]
+                            , committed = Just (at 20)
                             }
                     )
         it "reads a merged PR though its mergeability is unknown" $
@@ -147,6 +149,15 @@ spec = describe "State.Protocol.Pull.Query" $ do
                 `shouldSatisfy` isLeft
             parsed (7 :| []) [] (repository (cut "hasNextPage" []) [("p7", openPull)])
                 `shouldSatisfy` isLeft
+        it
+            "takes the head as pushed when its first suite saw it, or committed with no suite"
+            $ do
+                let awaited suites =
+                        fmap (awaitedSince [PullGen.ciOk]) . openOf
+                            <$> stageOf
+                                (with ["statusCheckRollup" .= Null, headCommit (Just (at 20)) suites])
+                map awaited [[(Just agent, at 50), (Nothing, at 40)], []]
+                    `shouldBe` [Right (Just (Just (at 40))), Right (Just (Just (at 20)))]
         it "says up to when the comments left out were touched" $
             fmap
                 sinceOf
@@ -365,7 +376,7 @@ with changed = object (fields <> changed)
         , "latestOpinionatedReviews" .= page [opinionNode "APPROVED" PullGen.approval]
         , "comments" .= page [commentNode (ghostSaid 40 45)]
         , basesChanged [at 30]
-        , suites [(Just agent, at 50), (Nothing, at 51)]
+        , headCommit (Just (at 20)) [(Just agent, at 50), (Nothing, at 51)]
         , reviews [approvalWords, agentReply]
         ]
 

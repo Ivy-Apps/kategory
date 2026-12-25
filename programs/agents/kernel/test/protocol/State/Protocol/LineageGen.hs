@@ -19,6 +19,8 @@ module State.Protocol.LineageGen (
     later,
     finished,
     stopped,
+    stoppedShort,
+    logsFile,
     note,
     ready,
     spawned,
@@ -35,7 +37,15 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
-import State.Artifact (AbsPath)
+import State.Artifact (
+    AbsPath,
+    Artifact (File),
+    FileArtifact (..),
+    FileKind,
+    FileRef (..),
+    Size (..),
+    sha256Of,
+ )
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Lineage (Lineage (..), Member (..), leaderOf)
 import State.Protocol.LiveSessions (
@@ -43,7 +53,12 @@ import State.Protocol.LiveSessions (
     LiveSession (..),
     LiveSessions (..),
  )
-import State.Protocol.Waiting (Due (DueNow), OpenQuestion (..), Root (..))
+import State.Protocol.Waiting (
+    Due (DueNow),
+    Ending (EndStopped),
+    OpenQuestion (..),
+    Root (..),
+ )
 import State.Run.Ask (Kind (Pick), QId (..), Question (..), Weight (Important))
 import State.Run.Event hiding (Url)
 import State.Run.Event qualified as Event (Start (..), Url (..))
@@ -172,7 +187,26 @@ finished :: [Event]
 finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
 
 stopped :: Event
-stopped = Stopped (Stop (Gave Blocked) "enough")
+stopped = Stopped enough
+
+-- | How a run ended by 'stopped'.
+stoppedShort :: Ending
+stoppedShort = EndStopped enough
+
+enough :: Stop StopCause
+enough = Stop (Gave Blocked) "enough"
+
+-- | The run logs its file of this kind at this path.
+logsFile :: FileKind -> FilePath -> Event
+logsFile kind path =
+    ArtifactLogged
+        ( File
+            (FileArtifact kind (FileRef (absolutePath path) (sha256Of "the file") (Size 8)))
+        )
+        Nothing
+        Nothing
+        mempty
+        Useful
 
 note :: Event
 note = Noted "topic" "text" mempty Useful
@@ -208,6 +242,7 @@ openQuestion qid@(QId asker number) place =
         , lead = Nothing
         , question = Question qid Pick (oneLine "Which?")
         , due = DueNow
+        , line = number
         , askedAt = at number
         }
 
@@ -215,9 +250,9 @@ openQuestion qid@(QId asker number) place =
 running :: FilePath -> [LiveSession] -> LiveSessions
 running dir = LiveSessions (absolutePath dir)
 
--- | The session of this id, untitled.
+-- | The session of this id, untitled, doing this since nobody knows when.
 live :: Text -> Activity -> LiveSession
-live name activity = LiveSession {id = SessionId name, activity, title = Nothing}
+live name activity = LiveSession {id = SessionId name, activity, title = Nothing, since = Nothing}
 
 -- | When a run's line at this seq was logged: this many seconds from the first.
 at :: Natural -> UTCTime

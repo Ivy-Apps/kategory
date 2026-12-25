@@ -6,6 +6,7 @@ module State.Protocol.Open (
     reposAsked,
     Pulls (..),
     openRows,
+    agentsNow,
     Row (..),
     Fault (..),
     Agent (..),
@@ -27,6 +28,7 @@ import State.Protocol.DeadRuns (DeadRuns (..), deadRuns)
 import State.Protocol.Lineage (HeldPr (..), Lineage (..), Member (..), prKey)
 import State.Protocol.LiveSessions (
     Activity (..),
+    Listing (..),
     LiveSession (..),
     LiveSessions (..),
  )
@@ -103,14 +105,14 @@ data Agent = Agent
     , activity :: Activity
     , session :: SessionId
     , title :: Maybe Text
+    , since :: Maybe UTCTime
+    -- ^ When it began to do this, if the harness recorded it.
     }
     deriving stock (Eq, Show)
 
 -- | The run a session leads.
 data AgentRun
     = NoRun
-    | -- | One that this kernel cannot read.
-      UnreadableRun RunId
     | InRun Root Step
     deriving stock (Eq, Show)
 
@@ -119,8 +121,8 @@ data Step = AtStep StateName | Ended Ending
 
 {- | All rows, for the chief of this session, who named these repositories. The
 root runs come oldest first, and those of them that do not read again as their
-rows. 'Left' says why the sessions are not known: with it no run can be called
-dead.
+rows. Of a partial list of the sessions, those told have their rows, but no run
+can be called dead.
 -}
 openRows ::
     UTCTime ->
@@ -128,23 +130,39 @@ openRows ::
     [Repo] ->
     [Member] ->
     [UnreadRoot] ->
-    Either Text LiveSessions ->
+    Listing ->
     Pulls ->
     [Row]
-openRows now chief named members unreadRoots live pulls =
+openRows now chief named members unreadRoots listing pulls =
     map QuestionRow questions
         <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
-        <> either (pure . ErrorRow . SessionsFault) ofSessions live
+        <> sessionRows
         <> pullRows named members pulls
   where
     roots = usersRoots members
     questions = sortOn (.askedAt) (concatMap openQuestions roots)
-    asking = [lead.session | OpenQuestion {due = DueNow, lead = Just lead} <- questions]
-    ofSessions sessions =
-        map
-            (AgentRow . agentOf members unreadRoots asking)
-            (oncePerSession chief sessions.sessions)
-            <> deadRow (deadRuns now sessions members)
+    sessionRows = case listing of
+        Whole live -> agentRows live.sessions <> deadRow (deadRuns now live members)
+        Partial why told -> agentRows told <> [ErrorRow (SessionsFault why)]
+    agentRows = map AgentRow . agentsNow chief members unreadRoots
+
+-- | The agents of these sessions, but for the chief of this one.
+agentsNow :: SessionId -> [Member] -> [UnreadRoot] -> [LiveSession] -> [Agent]
+agentsNow chief members unreadRoots =
+    mapMaybe (\live -> agentOf members unreadRoots (toldAlready live) live)
+        . oncePerSession chief
+  where
+    roots = usersRoots members
+    toldAlready live = live.id `elem` asking || any (any (answers live) . unmoved) roots
+    -- What it asked in its text before the answer came is not asked any more.
+    answers live answer =
+        fmap (.session) answer.lead == Just live.id
+            && all (<= answer.decidedAt) live.since
+    asking =
+        [ lead.session
+        | OpenQuestion {due = DueNow, lead = Just lead} <-
+            concatMap openQuestions roots
+        ]
 
 deadRow :: DeadRuns -> [Row]
 deadRow dead =
@@ -167,35 +185,46 @@ oncePerSession chief sessions =
         Working _ -> 2
         AtDialog _ -> 3
 
-{- | A session of these waits on a question that has its own row, so its text is
-not told again.
+{- | None for a session whose run does not read. What it asks in its text may be
+told already, by the question or the answer that has its own row.
 -}
-agentOf :: [Member] -> [UnreadRoot] -> [SessionId] -> LiveSession -> Agent
-agentOf members unreadRoots asking live =
-    Agent
-        { run = runLedBy members unreadRoots live.id
-        , activity = case live.activity of
-            Asking line
-                | live.id `elem` asking -> Resting
-                | otherwise -> Asking line
-            Resting -> Resting
-            AtDialog kind -> AtDialog kind
-            Working kind -> Working kind
-        , session = live.id
-        , title = live.title
-        }
+agentOf :: [Member] -> [UnreadRoot] -> Bool -> LiveSession -> Maybe Agent
+agentOf members unreadRoots toldAlready live =
+    case runLedBy members unreadRoots live.id of
+        UnreadableRun _ -> Nothing
+        Readable run ->
+            Just
+                Agent
+                    { run
+                    , activity = case live.activity of
+                        Asking line
+                            | toldAlready -> Resting
+                            | otherwise -> Asking line
+                        Resting -> Resting
+                        AtDialog kind -> AtDialog kind
+                        Working kind -> Working kind
+                    , session = live.id
+                    , title = live.title
+                    , since = live.since
+                    }
+
+-- | What a session leads, as far as this kernel can read it.
+data LedRun
+    = Readable AgentRun
+    | -- | It leads this run, whose log does not read.
+      UnreadableRun RunId
 
 -- | Of several runs, the newest that goes on, else the newest.
-runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> AgentRun
+runLedBy :: [Member] -> [UnreadRoot] -> SessionId -> LedRun
 runLedBy members unreadRoots session =
-    maybe NoRun fst (listToMaybe (goingOn <> others))
+    maybe (Readable NoRun) fst (listToMaybe (goingOn <> others))
   where
     (goingOn, others) = partition snd (reverse (mapMaybe ledRun members))
     ledRun = \case
         Read root
             | fmap (.session) (leadOf root.logged) == Just session ->
                 let step = stepOf root.state
-                 in Just (InRun (rootOf root) step, goesOn step)
+                 in Just (Readable (InRun (rootOf root) step), goesOn step)
             | otherwise -> Nothing
         Unread run
             | any (\unread -> unread.run == run && ledNow unread == Just session) unreadRoots ->

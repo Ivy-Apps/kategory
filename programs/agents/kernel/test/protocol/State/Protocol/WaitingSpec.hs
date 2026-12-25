@@ -3,6 +3,7 @@ module State.Protocol.WaitingSpec (spec) where
 
 import Data.Char (isAscii)
 import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -18,7 +19,6 @@ import State.Protocol.LineageGen (
     engineerFrom,
     finished,
     holding,
-    inSessionOf,
     later,
     leadSession,
     leadTranscript,
@@ -36,6 +36,7 @@ import State.Protocol.LineageGen (
 import State.Protocol.LineageGen qualified as LineageGen
 import State.Protocol.Waiting hiding (rootOf)
 import State.Run.Ask (Above (..), Kind (Pick), QId (..), Question (..))
+import State.Run.ChiefEvent qualified as Chief
 import State.Run.Event hiding (Resumed, Url)
 import State.Run.Event qualified as Event (
     Start (..),
@@ -43,6 +44,7 @@ import State.Run.Event qualified as Event (
  )
 import State.Run.EventGen (
     absolutePath,
+    actOn,
     inSession,
     lineOf,
     oneLine,
@@ -110,6 +112,7 @@ spec = describe "State.Protocol.Waiting" $ do
                                 , lead = Just leader
                                 , question = questionOf (QId run 2) "Which?"
                                 , due = DueNow
+                                , line = 3
                                 , askedAt = at 2
                                 }
                            ]
@@ -195,57 +198,6 @@ spec = describe "State.Protocol.Waiting" $ do
               ]
                 === [QId run (fromIntegral n) | n <- [1 .. own]]
 
-    describe "overRuns" $ do
-        it "lists a run over whose session is open, and how it ended" $
-            map
-                (overRuns . pure . led "r1" start)
-                [finished, [stopped], [], finished <> [sessionEnd]]
-                `shouldBe` [ [OverRun r1 (Just leader.session) EndFinished]
-                           , [OverRun r1 (Just leader.session) EndStopped]
-                           , []
-                           , []
-                           ]
-
-        it "lists one that no session leads" $
-            overRuns [onRound "r2" one [stopped]]
-                `shouldBe` [OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped]
-
-        it "lists none whose session leads a run that goes on" $
-            overRuns [led "r1" start [stopped], led "r2" start []] `shouldBe` []
-
-        it "still lists one that left a child run of the same session unfinished" $
-            overRuns [holding [led "c1" childLead []] (led "r1" start [stopped])]
-                `shouldBe` [OverRun r1 (Just leader.session) EndStopped]
-
-        it "lists none whose session leads a child that a run of another session left" $
-            map
-                (.root.run)
-                ( overRuns
-                    [ led "r1" start [stopped]
-                    , holding
-                        [led "c1" childLead []]
-                        (inSessionOf (SessionId "b") (led "r2" start [stopped]))
-                    ]
-                )
-                `shouldBe` [runId "r2"]
-
-        it "lists none whose session ended in another run, unless it was resumed since" $
-            [ [ over.root.run
-              | over <- overRuns [led "r1" start first, led "r2" start (stopped : next)]
-              ]
-            | (first, next) <-
-                [ ([stopped], [sessionEnd])
-                , ([stopped, sessionEnd], [note, note])
-                ]
-            ]
-                `shouldBe` [[], [runId "r1", runId "r2"]]
-
-        it "still lists one once chief closed another run of its session" $
-            map
-                (.root.run)
-                (overRuns [closedByChief (led "r1" start [stopped]), led "r2" start [stopped]])
-                `shouldBe` [runId "r2"]
-
     describe "readyPrs" $ do
         it "lists a PR handed over, also once its run is over and its session ended" $
             map
@@ -281,6 +233,9 @@ spec = describe "State.Protocol.Waiting" $ do
                 ]
                 `shouldBe` [[], [], []]
 
+        it "lists none of a run its caller started" $
+            readyIn [led "r1" byCaller (ready one <> finished)] `shouldBe` []
+
     describe "repoOf" $ do
         it "takes the repo the children agree on when the root has none" $
             [ repoOf (rootOf (holding children (led "r1" start [])))
@@ -303,22 +258,6 @@ spec = describe "State.Protocol.Waiting" $ do
                     )
                 )
                 `shouldBe` Just repo
-
-    it "unreadRuns names each run it cannot read, a root and any below one" $
-        unreadRuns
-            [ Unread (runId "r1")
-            , holding
-                [Unread (runId "c1"), holding [Unread (runId "c3")] (engineer "c2" [])]
-                (led "r2" start [])
-            ]
-            `shouldBe` map runId ["r1", "c1", "c3"]
-
-    it "tells nothing of a run its caller started" $ do
-        let members =
-                [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
-        overRuns members `shouldBe` []
-        readyIn members `shouldBe` []
-        unreadRuns members `shouldBe` []
 
     describe "an answer through chief" $ do
         it
@@ -434,7 +373,6 @@ spec = describe "State.Protocol.Waiting" $ do
                 === Right (toList typed)
   where
     readyIn members = [(root.state.run, pr.url) | (root, pr) <- readyPrs members]
-    r1 = Root (runId "r1") EngineerFlow Nothing
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
     childIn place = engineerFrom childLead {Event.repo = Just place} "c1" []
@@ -453,11 +391,13 @@ spec = describe "State.Protocol.Waiting" $ do
             (questionOf qid "Which?")
             n
             (at n)
+            n
     about = Instructed (ruleAbout (QId run 2) (Chose "B") "K2 B") Nothing
     stillThere root = QId run 2 `elem` map (.question.qid) (unmoved (rootOf root))
     hook = Hook (Digest "d")
     outcome = stepTook GapsDone
     span' = leadSpawn (AgentRole "fixer")
+    inboxItems = Chief.ItemKey (Digest "0123456789abcdef") :| []
     idle :: [(Text, Member -> Member)]
     idle =
         [ ("a harness start", by' Cli (LineageGen.sessionBy (ByHarness Resumed)))
@@ -465,6 +405,18 @@ spec = describe "State.Protocol.Waiting" $ do
         , ("a restart", by' Cli Restarted)
         , ("a move", by' Cli (WorktreeMoved (absolutePath "/w") Nothing))
         , ("chief's revive", by' Cli (SelfResumed Revived))
+        ,
+            ( "a print of chief's watch"
+            , by'
+                Cli
+                ( Chief
+                    (Chief.ItemsShown ((\key -> Chief.Shown key [] Nothing Nothing) <$> inboxItems))
+                )
+            )
+        ,
+            ( "chief's act on another agent"
+            , by' Cli (Chief (Chief.Acted (actOn inboxItems Chief.ToldCase)))
+            )
         , ("a reopen", by' Cli (Reopened "go on"))
         ,
             ( "chief's close, then a reopen"

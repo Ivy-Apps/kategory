@@ -9,7 +9,9 @@ import Effects.FileSystem (
     createDirectory,
     exists,
     inDirectory,
+    keepDescriptors,
     listDirectory,
+    procHere,
     readBytes,
     readText,
     removeFile,
@@ -19,8 +21,16 @@ import Effects.FileSystem (
  )
 import System.Directory qualified as Directory
 import System.FilePath ((</>))
+import System.IO (hGetContents')
 import System.IO.Error (isDoesNotExistError)
 import System.IO.Temp (withSystemTempDirectory)
+import System.Posix.IO qualified as Posix
+import System.Process (
+    CreateProcess (std_in),
+    StdStream (CreatePipe),
+    withCreateProcess,
+ )
+import System.Timeout (timeout)
 import Test.Hspec (Spec, around, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
@@ -108,3 +118,15 @@ spec = describe "Effects.FileSystem" $ around (withSystemTempDirectory "state-fs
                 runEff . runFileSystemIO . inDirectory dirB $
                     liftIO (putMVar bIn () >> takeMVar aChecked)
             )
+
+    it "starts a child without the descriptors this process was started with" $ \_ -> do
+        (readEnd, writeEnd) <- Posix.createPipe
+        keepDescriptors
+        child <- runEff . runFileSystemIO $ procHere "cat" []
+
+        -- The child waits on its stdin, so it outlives this process's own end of
+        -- the pipe: the pipe ends at once only when the child has none.
+        withCreateProcess child {std_in = CreatePipe} $ \_ _ _ _ -> do
+            Posix.closeFd writeEnd
+            timeout 10000000 (Posix.fdToHandle readEnd >>= hGetContents')
+                `shouldReturn` Just ""

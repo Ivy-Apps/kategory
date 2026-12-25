@@ -1,0 +1,15 @@
+[
+{"act":"answered","items":["0123456789abcdef","00000000000000ff"],"qid":"z9:3","question":"Which?","reply":"chose","answer":"A","line":"z9:5","by":{"kind":"user"}},
+{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567"},
+{"act":"archived","items":["0123456789abcdef"],"run":"z9","session_id":"s2"},
+{"act":"seen","items":["0123456789abcdef"]},
+{"act":"told","items":["0123456789abcdef"],"run":"z9","address":"uds:/s2","text":"go on"},
+{"act":"revived","items":["0123456789abcdef"],"run":"z9","session_id":"s3"},
+{"act":"round_started","items":["0123456789abcdef"]},
+{"act":"taken","items":["0123456789abcdef"]},
+{"act":"issue_closed","items":["0123456789abcdef"],"issue_url":"https://github.com/o/r/issues/7"},
+{"act":"answered","items":[],"qid":"c1:3","question":"Confirm the plan?","reply":"chose","answer":"v1","line":"a1:9","by":{"kind":"proof"}},
+{"act":"answered","items":[],"qid":"c1:3","question":"Confirm the plan?","reply":"chose","answer":"v1","line":"a1:9","by":{"kind":"plan_permission","path":"/w/plan.md","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}},
+{"act":"answered","items":[],"qid":"c1:3","question":"Confirm the plan?","reply":"other","answer":"neither","line":"a1:9","by":{"kind":"user"}},
+{"act":"told","items":[],"to":"worker","text":"go\non"}
+]

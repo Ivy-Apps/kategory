@@ -18,5 +18,6 @@ Available commands:
   route                    Denies a state call off its run, a write before init
   begin                    At a spawn or a lead skill: how its work begins
   stop                     At a stop, error or session end: records what ended
+  sent                     After a send to a session: records it in chief's run
   context                  After a tool: shows a lead its context under a state
                            call, records it past its limits

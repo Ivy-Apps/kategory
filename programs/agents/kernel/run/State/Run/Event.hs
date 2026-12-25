@@ -141,10 +141,7 @@ module State.Run.Event (
     placeOf,
 ) where
 
-import Data.Bits ((.&.), (.|.))
-import Data.ByteString (ByteString)
-import Data.ByteString qualified as ByteString
-import Data.Char (isAlphaNum, isAscii, isDigit, isSpace)
+import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -183,8 +180,12 @@ import State.Run.Ask (
     QId,
     Question,
     Reply (..),
+    Verbatim,
     Weight,
+    parseVerbatim,
+    verbatimText,
  )
+import State.Run.ChiefEvent (ChiefEvent, PlanFile)
 import State.Run.Epic (EpicMove (..))
 import State.Run.Feedback (Sentiment)
 import State.Run.Gap (Gap, GapMove, GapSource)
@@ -195,20 +196,23 @@ import State.Run.Id (
     EventId (..),
     EventRef,
     RunId,
+    SessionId (..),
     ShardId,
     SliceId,
     SpanId (..),
     TaskId (..),
     TaskRef (..),
+    newSessionId,
     parseRunId,
+    parseSessionId,
     runIdText,
+    sessionText,
  )
 import State.Run.Observation (Observation)
 import State.Run.SelfResume (SelfResume)
 import State.Run.Stopgap (StopgapAt)
 import State.Run.Tier (Tier)
 import State.Run.Trigger (Trigger)
-import State.Show (hexText)
 import State.Step.Artifact (
     Base (..),
     Branch (..),
@@ -267,36 +271,6 @@ eventId :: Envelope -> EventId
 eventId envelope = case envelope.source of
     Cli -> Numbered envelope.run envelope.seq
     Hook digest -> Hashed digest
-
-newtype SessionId = SessionId Text
-    deriving stock (Eq, Ord, Show)
-
--- | A harness session's id; an empty one is no session at all.
-parseSessionId :: Text -> Maybe SessionId
-parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
-
-{- | The id of a session the kernel starts, from 16 random bytes: a UUID
-version 4, lowercase (RFC 9562 4), its version and variant bits set over
-theirs (5.4).
--}
-newSessionId :: ByteString -> SessionId
-newSessionId random =
-    SessionId
-        ( Text.intercalate
-            "-"
-            [ hexText (ByteString.take size (ByteString.drop start marked))
-            | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
-            ]
-        )
-  where
-    marked = ByteString.pack (zipWith mark [0 :: Int ..] (ByteString.unpack random))
-    mark at byte = case at of
-        6 -> 0x40 .|. (byte .&. 0x0f)
-        8 -> 0x80 .|. (byte .&. 0x3f)
-        _ -> byte
-
-sessionText :: SessionId -> Text
-sessionText (SessionId raw) = raw
 
 data Event
     = Started Start
@@ -403,8 +377,8 @@ data Event
       fresh agent reads.
       -}
       Noted Text Text (Set RunLabel) Tier
-    | {- | The note or artifact logged at this seq of the run has this tier
-      from here on. Taken whatever state the run is in, a finished one too.
+    | {- | The note, artifact or fleet run's goal logged at this seq of the run
+      has this tier from here on. Taken whatever state the run is in, a finished one too.
       -}
       Retiered Natural Tier
     | -- | The agent hands the run over to a fresh one, and why.
@@ -544,6 +518,8 @@ data Event
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("State.Run.SelfResume").
       SelfResumed SelfResume
+    | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("State.Run.ChiefEvent").
+      Chief ChiefEvent
     deriving stock (Eq, Show)
 
 -- | The event a step's outcome appends, at a step in no scope.
@@ -997,6 +973,10 @@ data Proof = Proof
 data ProofSource
     = -- | The 'Instructed' line at this seq of chief's run.
       InstructedLine Natural
+    | {- | The permission line at this seq of chief's run, for a plan's confirm,
+      with the plan file as it was when the answer was recorded.
+      -}
+      PermittedPlan Natural PlanFile
     | -- | A line of a file, as the repo holds it at this commit.
       RepoFile Repo Sha Review.Path Review.Line
     deriving stock (Eq, Show)
@@ -1015,20 +995,6 @@ data Instruction = Instruction
 -- | The question the user's words are about, and the reply they give it.
 data About = About {question :: QId, reply :: Reply}
     deriving stock (Eq, Show)
-
-{- | The user's words as given: a character at least that is no space, line
-breaks kept. Built by 'parseVerbatim' alone.
--}
-newtype Verbatim = Verbatim Text
-    deriving stock (Eq, Show)
-
-parseVerbatim :: Text -> Maybe Verbatim
-parseVerbatim raw
-    | Text.all isSpace raw = Nothing
-    | otherwise = Just (Verbatim raw)
-
-verbatimText :: Verbatim -> Text
-verbatimText (Verbatim text) = text
 
 {- | A label on a note, question or artifact, which a later read selects by
 (@state sql@ over @labels@). Its syntax is a Kubernetes label value's, though
@@ -1136,6 +1102,7 @@ labelsOf = \case
     RequirementJudged {} -> mempty
     Observed _ -> mempty
     SelfResumed _ -> mempty
+    Chief _ -> mempty
 
 -- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
 isObservation :: Event -> Bool
@@ -1217,6 +1184,7 @@ isObservation = \case
     ConcernDropped {} -> False
     RequirementJudged {} -> False
     SelfResumed {} -> False
+    Chief {} -> False
 
 -- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
 data InstructionKind

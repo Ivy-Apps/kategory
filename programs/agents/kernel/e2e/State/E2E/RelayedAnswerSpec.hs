@@ -46,6 +46,15 @@ spec = stateSpec $ \bin hookBin -> describe "chief's relayed answer" $ do
                                    )
                                ]
 
+    it "answers a code while another run holds a line this kernel cannot read" $ \repo -> do
+        (alpha, beta) <- twoAsking bin hookBin repo
+        appendLast bin repo beta.run olderEvent
+
+        answered <- relayed bin repo (alpha.code <> " A") "A"
+
+        map (Text.isPrefixOf ("answered: " <> alpha.qid)) answered `shouldBe` [True]
+        length <$> eventsOf ["answered"] repo alpha.run `shouldReturn` 1
+
     it "reports an answer unmoved past a new session, until its agent records work" $ \repo -> do
         (alpha, beta) <- twoAsking bin hookBin repo
         let unmoved asking session = ["unmoved", asking.qid, asking.run, session]
@@ -65,9 +74,8 @@ spec = stateSpec $ \bin hookBin -> describe "chief's relayed answer" $ do
 
     it "replaces chief's own answer, and tells the agent what was replaced" $ \repo -> do
         (alpha, _) <- twoAsking bin hookBin repo
-        next <- (+ 1) . length <$> dumpOf bin repo alpha.run
         -- No command writes chief's own answer yet.
-        appendByHand repo alpha.run next $
+        appendLast bin repo alpha.run $
             OlderEvent
                 1
                 "answered"
@@ -115,6 +123,12 @@ twoAsking bin hookBin repo = do
         run <- startedIn bin at ["--notes", repo.root </> (name <> "-notes")]
         qid <- askedQid bin at "Design" ["--to", "user", "which", "store?"]
         pure Asking {at, run, qid, code = codeFor letter qid}
+
+-- | 'appendByHand', after the run's last line.
+appendLast :: FilePath -> Repo -> Text -> OlderEvent -> IO ()
+appendLast bin repo run event = do
+    next <- (+ 1) . length <$> dumpOf bin repo run
+    appendByHand repo run next event
 
 -- | These answers, relayed by chief's session with the user's words: what it printed.
 relayed :: FilePath -> Repo -> Text -> String -> IO [Text]

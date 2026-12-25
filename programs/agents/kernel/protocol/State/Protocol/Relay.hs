@@ -21,7 +21,9 @@ spawns the agent of each task it recorded @spawning@ before ('owing'): the
 drain waits on that task. A relay lets one successor
 start per handover, and none once the run stopped (@state stop@, the kill
 switch), finished, or started 'maxRestarts' successors: the user then
-resumes by hand. The 10x runs at most 'maxChildLeads' child leads at once.
+resumes by hand. The successor's session is titled by the run's slug, chief's
+by its role and day ('sessionTitle'). The 10x runs at most 'maxChildLeads'
+child leads at once.
 -}
 module State.Protocol.Relay (
     Relay (..),
@@ -85,7 +87,7 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (Day)
+import Data.Time (Day, defaultTimeLocale, formatTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import State.Artifact (AbsPath)
@@ -248,23 +250,29 @@ name it: @<slug>-<yyyy-mm-dd>@ for a 10x (once @<yyyy-mm-dd>-<slug>@),
 not the repo's, so it is never matched, and a part that is absent is not
 dropped. With no slug left, the run's id stands in. A slug's leading @-@
 goes, and the restart or the date ends it, so it is a 'Title'.
+
+Chief's (a fleet run) is @👑 Chief · restart N · Dec 24@, whatever its notes
+dir and repo, so the user spots it at once. The date is the given day, the one
+the successor starts on, which every other flow's title ignores.
 -}
 sessionTitle ::
-    FlowName -> FilePath -> Maybe Text -> RunId -> Natural -> Title
-sessionTitle flow notes repo run restart =
+    FlowName -> FilePath -> Maybe Text -> RunId -> Day -> Natural -> Title
+sessionTitle flow notes repo run day restart =
     Title . knownNonBlank $
         Text.intercalate
             " · "
-            ([named, "restart " <> tshow restart] <> map tshow (maybeToList date))
+            ([named, "restart " <> tshow restart] <> maybeToList date)
   where
     (slug, date) = case flow of
-        TenXFlow -> datedSlug folder
+        TenXFlow -> fmap tshow <$> datedSlug folder
         EngineerFlow -> (undated, Nothing)
         ArchitectFlow -> (undated, Nothing)
         UpgraderFlow -> (undated, Nothing)
-        FleetFlow -> (undated, Nothing)
+        FleetFlow -> ("👑 Chief", Just monthDay)
         ReviewFlow -> (undated, Nothing)
         PrReviewFlow -> (undated, Nothing)
+    -- As Jan 5, with no zero before the day.
+    monthDay = Text.pack (formatTime defaultTimeLocale "%b %-d" day)
     folder = Text.pack (takeFileName notes)
     undated = case repo of
         Nothing -> afterFlow
