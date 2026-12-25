@@ -320,7 +320,7 @@ itemsOf now facts = exact <> concatMap quiet leads
             && all ((== leaderOf root.logged) . Just . (.id)) (leading root.logged sessions)
             && mayArchive
                 facts.chief
-                (`elem` map (.id) sessions)
+                (\session -> [one.activity | one <- sessions, one.id == session])
                 facts.members
                 (any (`Set.member` settledPrs) . prKey)
                 root
@@ -353,7 +353,7 @@ itemsOf now facts = exact <> concatMap quiet leads
             NotSeen -> not (null over.asks) && isRecent root
             AtWork -> False
             Unsure -> False
-        EndStopped -> not (closedByChief root) && (isThere seen || isRecent root)
+        EndStopped _ -> not (closedByChief root) && (isThere seen || isRecent root)
     isRecent root = not (past stoppedFor (lastMove root.logged).ts)
     -- One handed over counts as open until a log or GitHub says it is not. GitHub
     -- is asked for no other, so one never handed over, or set aside, holds nothing.
@@ -644,13 +644,13 @@ settlesSince :: OverRun -> Lineage -> Natural
 settlesSince over root = case (over.ending, over.asks) of
     (EndFinished, []) -> maybe id max (leadBegan root) ended
     (EndFinished, _ : _) -> ended
-    (EndStopped, _) -> ended
+    (EndStopped _, _) -> ended
   where
     ended = heldSince (endedAlike . (.state)) root
     endedAlike state =
         endingOf state == Just over.ending && case over.ending of
             EndFinished -> map (.qid) (leftAsked state) == map (.qid) over.asks
-            EndStopped -> True
+            EndStopped _ -> True
 
 {- | The newest failure since the run did anything that is no retry: a turn the
 run's own wake started after a failure, and that failed too, is one.
@@ -724,7 +724,7 @@ kindOf = \case
     QuietLead _ _ -> LostQuiet
     OverItem over _ _ _ -> case over.ending of
         EndFinished -> RunDone
-        EndStopped -> RunStoppedEarly
+        EndStopped _ -> RunStoppedEarly
     ErroredItem {} -> TurnFailed
     QuietItem _ _ silence _ _ _ -> case silence of
         NoPlanQuestion -> QuietUnasked
@@ -789,7 +789,7 @@ described = \case
     LostLaunched -> ("the session of an agent you started is gone", Revive)
     LostOther -> ("the session of an agent you did not start is gone", ShowUser)
     LostQuiet -> ("agents gone and quiet for " <> graceText, ArchiveDead)
-    RunStoppedEarly -> ("an agent stopped before it was done", ShowUser)
+    RunStoppedEarly -> ("an agent stopped before it was done", Archive)
     TurnFailed -> ("an agent's last turn failed", SolveAndTell)
     QuietUnasked -> ("an agent rests at its plan's confirm and asked nothing", TellToAsk)
     QuietAgent -> ("an agent went quiet", FindCause)
@@ -873,7 +873,7 @@ textsOf item = case item of
     QuietLead root line -> lostLead root line
     OverItem over line _ _ -> case over.ending of
         EndFinished -> ["done", ofRun over.root, tshow line]
-        EndStopped -> ["stopped", ofRun over.root, tshow line]
+        EndStopped _ -> ["stopped", ofRun over.root, tshow line]
     ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
     QuietItem root _ silence progress _ _ ->
         "quiet" : ofRun root : case silence of

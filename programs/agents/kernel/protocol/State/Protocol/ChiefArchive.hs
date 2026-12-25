@@ -22,6 +22,7 @@ module State.Protocol.ChiefArchive (
     scopeOf,
     treeOf,
     sessionOf,
+    closedRoots,
 
     -- * What to read
     prsToAsk,
@@ -71,7 +72,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
-import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -94,6 +94,8 @@ import State.Protocol.Lineage (
     runsGoingOn,
     unread,
  )
+import State.Protocol.LiveSessions (Activity)
+import State.Protocol.LiveSessions qualified as LiveSessions
 import State.Protocol.Record (
     Slot (WhySlot),
     answerCommand,
@@ -103,10 +105,12 @@ import State.Protocol.Record (
     reopenInit,
     resumeInit,
     slot,
+    tellToStop,
+    voidCommand,
  )
 import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Run.Ask (ChildTask (..), Question (..), oneLineText, qidText)
-import State.Run.Codec (stopText)
+import State.Run.Codec (reasonText, stopText)
 import State.Run.Event (
     AgentLaunch (..),
     Asking (..),
@@ -119,8 +123,9 @@ import State.Run.Event (
     SessionId,
     SpanId (..),
     Start (..),
-    Stop,
-    StopCause,
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
     placeOf,
     sessionText,
  )
@@ -137,6 +142,7 @@ import State.Run.Lifecycle (Standing (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched))
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
+import State.Run.Work.Task qualified as Task
 import State.Show (jsonText, onOneLine, tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -152,18 +158,15 @@ import State.Step.Artifact (
 data Target = Target {named :: Lineage, session :: SessionId}
 
 {- | The session that leads this run, or the one that started it when none bound
-it. Refused for a run that goes on or stopped, but an architect's, and for a
-session that is chief's own, given first, or is being handed over.
+it. Refused for a session that is chief's own, given first, or is being handed
+over, and for a run that goes on, but an architect's. Chief's own comes first: the
+fix of a run that goes on has its agent stop it.
 -}
 target :: SessionId -> Lineage -> Either Refusal Target
 target chief lineage = do
-    case (isArchitect lineage, Fold.standingOf lineage.state) of
-        (True, _) -> Right ()
-        (False, RunFinished) -> Right ()
-        (False, RunActive) -> Left (GoesOn run (flowOf lineage))
-        (False, RunStopped stop) -> Left (StoppedShort run stop)
+    when (leader == Just chief) (Left (ChiefsOwn run))
+    when (goesOn lineage) (Left (GoesOn run (flowOf lineage)))
     session <- maybe (Left (NoSession run)) Right leader
-    when (session == chief) (Left (ChiefsOwn run))
     when handingOver (Left (HandingOver run))
     Right (Target lineage session)
   where
@@ -236,6 +239,10 @@ treeOf root session launched =
 -- | The session to end.
 sessionOf :: Scope -> SessionId
 sessionOf = (.session)
+
+-- | The root runs that close with the session, the named one first.
+closedRoots :: Scope -> [Lineage]
+closedRoots = (.roots)
 
 runsOf :: Scope -> [Lineage]
 runsOf = concatMap everyRun . (.roots)
@@ -367,8 +374,6 @@ unsafe scope work path = case Map.lookup path work of
 data Refusal
     = -- | The named run, or another the session leads, is not over.
       GoesOn RunId FlowName
-    | -- | The named run stopped before its end.
-      StoppedShort RunId (Stop StopCause)
     | NoSession RunId
     | ChiefsOwn RunId
     | -- | A successor session was launched and has not taken the run over.
@@ -392,8 +397,9 @@ data Pass = Pass
     , transcript :: Maybe AbsPath
     -- ^ As they last name it too.
     , unfinished :: Bool
+    -- ^ A run of it stopped short of its end or goes on: what its text asks still counts.
     , working :: [(RunId, AtWork)]
-    , releasable :: Set RunId
+    , releasable :: Map RunId Release
     -- ^ The child runs at work that @state record gone@ takes: see 'releases'.
     }
     deriving stock (Eq, Show)
@@ -411,15 +417,15 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             { session = sessionOf scope
             , harness = lastSaid (Just . (.harness)) scope
             , transcript = lastSaid (.transcript) scope
-            , unfinished = not (all isOver scope.roots)
-            , working = [(root.state.run, one) | root <- scope.roots, one <- atWork root]
+            , unfinished = any ((/= RunFinished) . Fold.standingOf . (.state)) scope.roots
+            , working = [(root.state.run, one) | root <- scope.roots, one <- stillAtWork root]
             , releasable = foldMap (releases . (.state)) (runsOf scope)
             }
     refusals =
         map CannotRead scope.unreadRuns
             <> [ GoesOn root.state.run (flowOf root)
                | root <- scope.roots
-               , not (isOver root || isArchitect root)
+               , goesOn root
                ]
             <> asked
             <> mapMaybe unsettled (heldBy scope)
@@ -453,14 +459,20 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
 {- | Whether the gate passes this run for the chief of this session, by what a
 watch knows: each member read, and the PRs that are known to be merged or
 closed. A worktree is taken as safe: only git can tell, when chief archives.
-With an agent at work the wrapper ends no session that lives.
+What the session does, none when it is gone, holds it as the wrapper does: with an
+agent at work, or an unfinished run and a question in its text or a dialog.
 
-Known gap: an agent that died with no end logged counts as at work for good, so
-its finished run gives no item while the session lives.
+Known gap: an agent that died with no end logged counts as at work until its
+line is voided, so its run may not be archived while the session lives.
 -}
 mayArchive ::
-    SessionId -> (SessionId -> Bool) -> [Member] -> (Url -> Bool) -> Lineage -> Bool
-mayArchive chief isLive members isSettled root = case target chief root of
+    SessionId ->
+    (SessionId -> [Activity]) ->
+    [Member] ->
+    (Url -> Bool) ->
+    Lineage ->
+    Bool
+mayArchive chief activitiesOf members isSettled root = case target chief root of
     Left _ -> False
     Right aim ->
         let scope = scopeOf aim [one | one@(Read _) <- members] []
@@ -468,7 +480,15 @@ mayArchive chief isLive members isSettled root = case target chief root of
             work = Map.fromList [(place.path, LeftOut) | place <- placesToCheck scope]
          in case gate scope prs work of
                 Left _ -> False
-                Right pass -> null pass.working || not (isLive pass.session)
+                Right pass -> case activitiesOf pass.session of
+                    [] -> True
+                    live -> null pass.working && not (pass.unfinished && any asks live)
+  where
+    asks = \case
+        LiveSessions.Asking _ -> True
+        LiveSessions.AtDialog _ -> True
+        LiveSessions.Resting -> False
+        LiveSessions.Working _ -> False
 
 -- | What the session's starts say of it, by the last one that says it.
 lastSaid :: (Session -> Maybe a) -> Scope -> Maybe a
@@ -484,20 +504,45 @@ lastSaid saidIn scope =
             , Just said <- [saidIn begun]
             ]
 
-{- | The children whose agent this run's lead may record as gone: those on a task,
-while the run goes on. The hand-back alone ends a child on no task.
+{- | Who works for this root run, without the child runs whose agent is recorded as
+gone: such a run waits on its lead to resume it, so nobody works in it.
 -}
-releases :: RunState -> Set RunId
+stillAtWork :: Lineage -> [AtWork]
+stillAtWork root = filter works (atWork root)
+  where
+    works = \case
+        Turn -> True
+        OpenChild _ open -> open.child `notElem` left
+    left =
+        [ RunChild child.child.run
+        | lineage <- everyRun root
+        , fan <- Map.elems lineage.state.fans
+        , child <- Work.waiting Task.kind fan
+        ]
+
+-- | How the lead of a run records that the agent of its child is gone.
+data Release
+    = AsItGoesOn
+    | -- | The run stopped so: reopened first, and stopped again after.
+      Reopened (Stop StopCause)
+    deriving stock (Eq, Show)
+
+{- | The children whose agent this run's lead may record as gone: those on a task,
+while the run goes on or is reopened. The hand-back alone ends a child on no task.
+-}
+releases :: RunState -> Map RunId Release
 releases state = case Fold.standingOf state of
-    RunActive ->
-        Set.fromList
-            [ child.child.run
+    RunActive -> onTask AsItGoesOn
+    RunFinished -> Map.empty
+    RunStopped stop -> onTask (Reopened stop)
+  where
+    onTask release =
+        Map.fromList
+            [ (child.child.run, release)
             | fan <- Map.elems state.fans
             , child <- Work.running fan
             , Tasked _ <- [child.child.task]
             ]
-    RunFinished -> Set.empty
-    RunStopped _ -> Set.empty
 
 {- | A refusal in words: what is refused, why, and what to do next, a command
 or a sentence each.
@@ -511,15 +556,8 @@ worded = \case
         ofRun
             run
             ("this " <> flowText flow <> " run goes on")
-            ("wait until it finishes, then archive again" :| [byHand])
-    StoppedShort run stop ->
-        ofRun
-            run
-            ("it stopped before its end: " <> stopText stop)
-            ( ( reopenInit run (slot WhySlot)
-                    `commented` "in its session, then let it finish and archive again"
-              )
-                :| [byHand]
+            ( "wait until it finishes, then archive again"
+                :| [tellToStop (runIdText run) Nothing]
             )
     NoSession run -> ofRun run "its log names no session" (pure byHand)
     ChiefsOwn run ->
@@ -588,24 +626,35 @@ byHand = "ask the user to end the session by hand"
 
 {- | How the session's agent settles a question it still waits on. A run that is
 over takes the answer to a question it forwarded, but forwards none: a stopped
-one is reopened first, and a finished one never settles it.
+one is reopened first and stopped again after, and a finished one never settles it.
 -}
 settle :: RunId -> SessionId -> Question -> Waits -> Standing -> NonEmpty Text
 settle run session question waits standing = case (waits, standing) of
     (ForAnswer, _) -> pure answer
     (ForLater _, _) -> pure answer
     (ForTriage, RunActive) -> forward :| [answer]
-    (ForTriage, RunStopped _) -> reopen :| [forward, answer]
+    (ForTriage, RunStopped stop) ->
+        (reopenLine run `commented` ("in " <> its <> ", then"))
+            :| [forward, answer, stopLine stop `commented` ("in " <> its <> ", last")]
     (ForTriage, RunFinished) -> pure byHand
   where
-    reopen =
-        reopenInit run (slot WhySlot)
-            `commented` ("in " <> its <> ", then")
     forward = forwardCommand question.qid `commented` ("in " <> its <> ", then")
     its = "session " <> sessionText session
     answer =
         answerCommand question.qid
             `commented` ("in " <> its <> ", with the user's answer")
+
+-- | A stopped run takes a repair only between these two: it is reopened, then stopped again.
+reopenLine :: RunId -> Text
+reopenLine run = reopenInit run (slot WhySlot)
+
+-- | Stops the run again for the reason it had, or as blocked where only chief gives it.
+stopLine :: Stop StopCause -> Text
+stopLine stop = "state stop " <> reasonText reason <> " " <> slot WhySlot
+  where
+    reason = case stop.reason of
+        Gave given -> given
+        ClosedByChief -> Blocked
 
 {- | The one JSON object the wrapper reads, every key always there:
 @refuse_if_live@ refuses only while the session lives, as a dead one works on
@@ -624,7 +673,7 @@ passJson pass =
             ]
         )
 
-atWorkText :: Set RunId -> NonEmpty (RunId, AtWork) -> Text
+atWorkText :: Map RunId Release -> NonEmpty (RunId, AtWork) -> Text
 atWorkText releasable working =
     "still at work: "
         <> Text.intercalate "; " (map (uncurry one) (toList working))
@@ -641,14 +690,7 @@ atWorkText releasable working =
                     <> ") of run "
                     <> runIdText run
                     <> " has not handed back: wait for it"
-                    <> ( if child `Set.member` releasable
-                            then
-                                ", or if its agent is gone, in run "
-                                    <> runIdText run
-                                    <> ": "
-                                    <> goneCommand (runIdText child)
-                            else ""
-                       )
+                    <> foldMap (released run child) (Map.lookup child releasable)
             SpanChild (SpanId n) ->
                 "agent "
                     <> roleText open.family
@@ -657,6 +699,16 @@ atWorkText releasable working =
                     <> ") of run "
                     <> runIdText run
                     <> " has not ended: wait for it"
+                    <> ifGone run (voidCommand (tshow n))
+    released run child release =
+        ifGone run $ case release of
+            AsItGoesOn -> gone
+            Reopened stop ->
+                Text.intercalate ", then " [reopenLine run, gone, stopLine stop]
+      where
+        gone = goneCommand (runIdText child)
+    ifGone run repair =
+        ", or if its agent is gone, in run " <> runIdText run <> ": " <> repair
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool
@@ -781,11 +833,26 @@ data Ended = Ended {how :: Ending, session :: SessionId}
 -- | What the archive did, on one line whatever the reasons in it hold.
 outputLine :: Scope -> Ending -> [(AbsPath, Kept)] -> Text
 outputLine scope ending kept =
-    onOneLine (Text.intercalate "; " (gone <> map keptLine kept))
+    onOneLine (Text.intercalate "; " (gone <> map keptLine kept <> backTo))
   where
+    -- The user's way back into each stopped run, once its session is resumed.
+    backTo =
+        [ "to go on with it, in that session: " <> reopenLine root.state.run
+        | root <- closedRoots scope
+        , RunStopped _ <- [Fold.standingOf root.state]
+        ]
+    closed root =
+        runIdText root.state.run
+            <> " "
+            <> flowText (flowOf root)
+            <> ", "
+            <> case Fold.standingOf root.state of
+                RunFinished -> "finished"
+                RunStopped stop -> "stopped: " <> stopText stop
+                RunActive -> "not finished"
     said how =
         "archived "
-            <> runIdText scope.named
+            <> Text.intercalate " and " (map closed (closedRoots scope))
             <> ": session "
             <> sessionText (sessionOf scope)
             <> how
@@ -826,8 +893,9 @@ unsafeText = \case
     NowhereToPush -> "its repository has no remote, so its work is nowhere else"
     CannotCheck why -> "it could not be checked for local work: " <> why
 
-isOver :: Lineage -> Bool
-isOver = Fold.over . (.state)
+-- | An architect's run has no end of its own, so it never holds its session.
+goesOn :: Lineage -> Bool
+goesOn lineage = not (Fold.over lineage.state || isArchitect lineage)
 
 isArchitect :: Lineage -> Bool
 isArchitect lineage = lineage.state.start.flow == Leads Architect

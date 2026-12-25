@@ -44,7 +44,7 @@ chief answer K52 --other '<the whole answer>' --said '<the user's words>'
 | `recorded already:` | nothing new: tell the agent only if you never did |
 | `told the agent:` | despite the name nobody told it: only the words were logged, beside work built on the older answer. Tell the agent |
 | `child <run>: the answer is NOT recorded there` | run the command again if it says so, else tell that agent |
-| no question has this code | chief may have closed its run: find it in your `closed-runs` notes. Run `chief start revive <run>`, which refuses a run the user stopped. Then `chief open` shows the question and its code: answer again, and tell the agent |
+| no question has this code | chief may have closed its run: find it in your `closed-runs` notes. Run `chief start revive <run>`. Then `chief open` shows the question and its code: answer again, and tell the agent. The revive refuses a run that stopped by itself or by the user: only the user reopens that one |
 | NOT recorded, the `fix:` line names `chief start revive` | run it, then the same command again, and tell the agent |
 | NOT recorded, the run finished | the words go in the brief of a round or a new agent (`launch.md`) |
 | NOT recorded, any other stop | only the user reopens it: ask |

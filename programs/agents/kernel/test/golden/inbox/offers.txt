@@ -39,15 +39,15 @@ TheUser Alive StoppedShort AtADialog:
   an agent waits at a dialog: seen
   an agent stopped before it was done: seen
 TheUser Alive GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 TheUser Alive Finished TurnedQuiet:
   an agent is done: archive
 TheUser Alive StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 TheUser Alive GoesOn ArchitectQuiet:
   an agent is quiet for 6 h: tell, archive, sessions last-text
 TheUser Alive StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 TheUser Alive GoesOn MainIsRed:
   the main branch is red: tell, seen
 TheUser Alive Finished MainIsRed:
@@ -123,11 +123,11 @@ TheUser Gone GoesOn TurnedQuiet:
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone Finished TurnedQuiet:
 TheUser Gone StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 TheUser Gone GoesOn ArchitectQuiet:
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 TheUser Gone GoesOn HoldsPr IsApproved:
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone Finished HoldsPr IsApproved:
@@ -282,15 +282,15 @@ ThisChief Alive StoppedShort AtADialog:
   an agent waits at a dialog: seen
   an agent stopped before it was done: seen
 ThisChief Alive GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Alive Finished TurnedQuiet:
   an agent is done: archive
 ThisChief Alive StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Alive GoesOn ArchitectQuiet:
   an agent is quiet for 6 h: tell, archive, sessions last-text
 ThisChief Alive StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 ThisChief Alive GoesOn MainIsRed:
   the main branch is red: tell, seen
 ThisChief Alive Finished MainIsRed:
@@ -366,11 +366,11 @@ ThisChief Gone GoesOn TurnedQuiet:
   the session of an agent you started is gone: start revive
 ThisChief Gone Finished TurnedQuiet:
 ThisChief Gone StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Gone GoesOn ArchitectQuiet:
   the session of an agent you started is gone: start revive
 ThisChief Gone StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 ThisChief Gone GoesOn HoldsPr IsApproved:
   the session of an agent you started is gone: start revive
 ThisChief Gone Finished HoldsPr IsApproved:
@@ -494,12 +494,12 @@ ThisChief Busy Finished Parks:
 ThisChief Busy StoppedShort Parks:
   an agent stopped before it was done: seen
 ThisChief Busy GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Busy Finished TurnedQuiet:
 ThisChief Busy StoppedShort TurnedQuiet:
   an agent stopped before it was done: seen
 ThisChief Busy GoesOn ArchitectQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Busy StoppedShort ArchitectQuiet:
   an agent stopped before it was done: seen
 ThisChief Busy GoesOn HoldsPr HasConflict:
@@ -523,16 +523,16 @@ ThisChief Cleared GoesOn AsksInText:
   an agent went quiet: tell, sessions last-text
 ThisChief Cleared Finished AsksInText:
 ThisChief Cleared StoppedShort AsksInText:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Cleared GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Cleared Finished TurnedQuiet:
 ThisChief Cleared StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 ThisChief Cleared GoesOn ArchitectQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 ThisChief Cleared StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 ThisChief Cleared GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 ThisChief Cleared Finished HoldsPr HasConflict:
@@ -559,15 +559,15 @@ OtherChief Alive StoppedShort AsksInText:
   an agent asks in its last text: seen
   an agent stopped before it was done: seen
 OtherChief Alive GoesOn TurnedQuiet:
-  an agent is quiet for 6 h: tell, seen, sessions last-text
+  an agent is quiet for 6 h: tell, sessions last-text
 OtherChief Alive Finished TurnedQuiet:
   an agent is done: archive
 OtherChief Alive StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 OtherChief Alive GoesOn ArchitectQuiet:
   an agent is quiet for 6 h: tell, archive, sessions last-text
 OtherChief Alive StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 OtherChief Alive GoesOn HoldsPr HasConflict:
   a PR has a conflict: tell
 OtherChief Alive Finished HoldsPr HasConflict:
@@ -590,11 +590,11 @@ OtherChief Gone GoesOn TurnedQuiet:
   the session of an agent you started is gone: start revive
 OtherChief Gone Finished TurnedQuiet:
 OtherChief Gone StoppedShort TurnedQuiet:
-  an agent stopped before it was done: seen
+  an agent stopped before it was done: archive
 OtherChief Gone GoesOn ArchitectQuiet:
   the session of an agent you started is gone: start revive
 OtherChief Gone StoppedShort ArchitectQuiet:
-  an agent stopped before it was done: seen, archive
+  an agent stopped before it was done: archive
 OtherChief Gone GoesOn HoldsPr HasConflict:
   the session of an agent you started is gone: start revive
 OtherChief Gone Finished HoldsPr HasConflict:

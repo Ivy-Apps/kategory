@@ -27,6 +27,7 @@ import State.Protocol.Inbox (
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open (Agent (..))
 import State.Protocol.Record (itemFlag, reviveForm, tellForm, tellLine)
+import State.Protocol.Record qualified as Record
 import State.Protocol.Snapshot (PullRow (..))
 import State.Protocol.Waiting (
     Ending (..),
@@ -40,6 +41,7 @@ import State.Protocol.Waiting (
  )
 import State.Run.Ask (QId, Question (..), kindName, oneLineText, qidText)
 import State.Run.ChiefEvent (ItemKey (..))
+import State.Run.Codec (stopText)
 import State.Run.Event (SessionId (..))
 import State.Run.Id (Digest (..), runIdText)
 import State.Show (onOneLine, timeText)
@@ -90,8 +92,8 @@ actText showing = case showing.todo of
         Just archive -> findCause <> ", or stop and archive it: " <> archive
         Nothing ->
             findCause
-                <> ", or to stop it, ask the user to end its session, then "
-                <> seen
+                <> ", or to stop it, "
+                <> offer.tellToStop
     StartFix ->
         "tell the agent that broke it: "
             <> offer.tell
@@ -113,6 +115,7 @@ actText showing = case showing.todo of
 -- | The commands the kernel takes for an item.
 data Offer = Offer
     { tell :: Text
+    , tellToStop :: Text
     , onProof :: Maybe Text
     -- ^ Chief's own answer.
     , goOn :: Maybe Text
@@ -134,10 +137,7 @@ offerOf key item = case item of
         OnChiefsWord -> plain {revive = Just revive}
         OnUsersWord -> plain {onWord = Just reviveIt}
         NoRevive -> plain
-    OverItem over _ _ archivable -> case over.ending of
-        EndFinished -> plain {archive = archiveIf archivable}
-        -- Only the user reopens a stopped run.
-        EndStopped -> plain {onWord = ("close it: " <>) <$> archiveIf archivable}
+    OverItem _ _ _ archivable -> plain {archive = archiveIf archivable}
     QuietItem _ _ _ _ _ archivable -> plain {archive = archiveIf archivable}
     PullItem row seen may -> (ofPull row seen may) {merge = Just ("chief merge " <> urlText row.url)}
     SlowCheck row seen may -> ofPull row seen may
@@ -154,6 +154,7 @@ offerOf key item = case item of
     plain =
         Offer
             { tell = tellForm run handle
+            , tellToStop = Record.tellToStop run handle
             , onProof = Nothing
             , goOn = Nothing
             , revive = Nothing
@@ -180,7 +181,7 @@ offerOf key item = case item of
                             <> " (chief start round --help lists its other flags)"
                         )
                 }
-        (Just EndStopped, _, _) -> plain
+        (Just (EndStopped _), _, _) -> plain
         (Nothing, NotSeen, OnChiefsWord) ->
             plain {goOn = Just ("its session is gone, revive it: " <> revive)}
         (Nothing, NotSeen, OnUsersWord) -> plain {onWord = Just reviveIt}
@@ -218,7 +219,12 @@ factsOf = \case
     LostLead root _ _ -> ofRoot root
     QuietLead root _ -> ofRoot root
     OverItem over _ _ _ ->
-        map (question over.root) over.asks <> ofRoot over.root <> ofSession over.session
+        map (question over.root) over.asks
+            <> ofRoot over.root
+            <> ofSession over.session
+            <> case over.ending of
+                EndFinished -> []
+                EndStopped stop -> ["stopped: " <> stopText stop]
     ErroredItem root _ _ detail -> ofRoot root <> ["error: " <> detail]
     QuietItem root (SessionId session) _ progress _ _ ->
         ofRoot root
