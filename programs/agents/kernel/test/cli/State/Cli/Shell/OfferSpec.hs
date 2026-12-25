@@ -308,7 +308,11 @@ set world scene = do
     withOrigin world "https://github.com/o/r"
     (run', asked) <- agentOf "s2" "/other" flow acts
     case scene.standing of
-        GoesOn -> pure ()
+        -- Its turn ended, as claude-wake logs it: the gate archives none in its turn.
+        GoesOn ->
+            when
+                (scene.cause == ArchitectQuiet && scene.sessions /= Busy)
+                (does [["wake", "arm"]])
         Finished -> does [["override", "gaps", "it", "ends", "here"], ["record", "gaps.done"]]
         StoppedShort -> does [["stop", "failed", "no", "access"]]
     when (scene.sessions == Cleared) $

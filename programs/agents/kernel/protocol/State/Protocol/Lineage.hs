@@ -18,6 +18,7 @@ module State.Protocol.Lineage (
     lastMoved,
     movedSince,
     heldSince,
+    Past (..),
     history,
     isActive,
     leadBegan,
@@ -288,16 +289,17 @@ held last: 0 when it never did. What an item's cause is keyed by: one that ended
 and began again has another line, whatever ended it. Each prefix of the log is
 folded as the kernel folds any, so a void, a reopen or a retired instruction
 needs no word here. Two causes that hold now both do since the later of their lines.
-
-The runs below are as they are now in each: read nothing of them.
 -}
-heldSince :: (Lineage -> Bool) -> Lineage -> Natural
+heldSince :: (Past -> Bool) -> Lineage -> Natural
 heldSince holds =
     maybe 0 ((.seq) . NonEmpty.last . (.logged))
         . lastMaybe
         . takeWhile holds
         . dropWhile (not . holds)
         . history
+
+-- | A run as its log told it once. The runs below it are not in it: only how they are now is known.
+data Past = Past {logged :: NonEmpty Envelope, state :: RunState}
 
 {- | The run after each line of its log that is no observation, which changes
 nothing of it, the newest first. It ends early at a prefix this kernel does not
@@ -306,7 +308,7 @@ replay.
 A fold gives the run after each line it keeps, so one fold serves every prefix
 back to the newest void, and only a void costs another.
 -}
-history :: Lineage -> [Lineage]
+history :: Lineage -> [Past]
 history lineage = refolded (NonEmpty.reverse lineage.logged)
   where
     refolded newestFirst =
@@ -317,7 +319,7 @@ history lineage = refolded (NonEmpty.reverse lineage.logged)
         case dropWhile ((> line.seq) . (.seq) . fst) kept of
             [] -> []
             now@((_, state) : _) ->
-                [ lineage {logged = NonEmpty.reverse newestFirst, state}
+                [ Past {logged = NonEmpty.reverse newestFirst, state}
                 | not (isObservation line.event)
                 ]
                     <> maybe [] (earlier line now) (nonEmpty older)
@@ -327,8 +329,8 @@ history lineage = refolded (NonEmpty.reverse lineage.logged)
     graph = graphOf (runFlowName lineage.state.start.flow)
 
 -- | Whether the run is not over.
-isActive :: Lineage -> Bool
-isActive = not . Fold.over . (.state)
+isActive :: RunState -> Bool
+isActive = not . Fold.over
 
 {- | The seq of the line by which the lead leads the run, which tells one from the
 next: the newest start of a session that leads it, however it started, or its

@@ -7,7 +7,7 @@ import Data.Either (isRight)
 import Data.List (inits)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
@@ -15,6 +15,7 @@ import Hedgehog (Gen, cover, diff, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Category.Flow (AgentRole (..))
 import State.FlowName (
     FlowName (EngineerFlow, TenXFlow),
     LedFlow (Architect, Engineer, Fleet, TenX),
@@ -39,7 +40,7 @@ import State.Protocol.Pull (
 import State.Protocol.PullGen (headSha)
 import State.Protocol.Snapshot (Found (..), PullRead (..), PullRow (..))
 import State.Protocol.Waiting (
-    Ending (EndFinished),
+    Ending (..),
     OpenQuestion (..),
     OverRun (..),
     Relayed (..),
@@ -72,6 +73,10 @@ import State.Run.Event (
         Asked,
         Chief,
         Forwarded,
+        GapMoved,
+        GapSame,
+        GapSourced,
+        Gapped,
         HandedBack,
         HandedOver,
         Instructed,
@@ -103,6 +108,7 @@ import State.Run.Event qualified as Event (
  )
 import State.Run.EventGen (
     asksWhich,
+    bareGap,
     inSession,
     lineOf,
     oneLine,
@@ -112,7 +118,8 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.Fold (replay)
-import State.Run.Id (Digest (..), Key (Main), digestOf)
+import State.Run.Gap (Closure (WontFix), GapMove (Close))
+import State.Run.Id (Digest (..), EventRef (..), Key (Main), digestOf)
 import State.Run.Observation (
     ErrorKind (RateLimited),
     Observation (AgentErrored, WakeArmed, WakeChecked),
@@ -120,7 +127,14 @@ import State.Run.Observation (
     WakeDecision (Woke),
     WakeReason (Silent),
  )
-import State.Run.RunGen (childLead, flowGraph, plainTask, refTo, tenXLog)
+import State.Run.RunGen (
+    childLead,
+    flowGraph,
+    leadSpawn,
+    plainTask,
+    refTo,
+    tenXLog,
+ )
 import State.Run.Trigger (
     StartSource (Clear, Compact, Resumed, Startup),
     Trigger (..),
@@ -261,39 +275,43 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [[], [QuietSixHours]]
 
         it "offers to archive no session at work, whichever way its run stands" $
-            [ [ archivable
-              | item <-
-                    itemsOf
-                        (hours 7)
-                        ( facts
-                            [(live "a" activity) {since = Just (at 0)}]
-                            [led (runId "r1") start {Event.flow = Leads flow} ((leadSession,) <$> events)]
-                            []
-                        )
-              , archivable <- case item of
-                    QuietItem _ _ _ _ _ may -> [may]
-                    OverItem _ _ _ may -> [may]
-                    _ -> []
-              ]
+            [ archivables
+                (itemsOf (hours 7) (facts [(live "a" activity) {since = Just (at 0)}] [run'] []))
             | (flow, events) <-
-                [(Engineer, finished), (Architect, [note]), (Architect, [stopped])]
+                [(Engineer, finished), (Architect, [note, armed]), (Architect, [stopped])]
+            , let run' = led (runId "r1") start {Event.flow = Leads flow} ((leadSession,) <$> events)
             , activity <- [Resting, Working "busy"]
             ]
                 `shouldBe` [[True], [], [True], [False], [True], [False]]
 
         it "lets chief archive an architect's run that goes on or stopped, and no other" $
-            [ [ archivable
-              | item <- itemsOf (hours 7) (facts (alive Resting) [run'] [])
-              , archivable <- case item of
-                    QuietItem _ _ _ _ _ may -> [may]
-                    OverItem _ _ _ may -> [may]
-                    _ -> []
-              ]
+            [ archivables (itemsOf (hours 7) (facts (alive Resting) [run'] []))
             | flow <- [Engineer, Architect]
-            , events <- [[note], [stopped]]
+            , events <- [[note, armed], [stopped]]
             , let run' = led (runId "r1") start {Event.flow = Leads flow} (map (leadSession,) events)
             ]
                 `shouldBe` [[False], [False], [True], [True]]
+
+        it
+            "offers no archive while a session after a /clear leads the run, as it ends the one before"
+            $ [ archivables
+                    (itemsOf (hours 7) (facts [live name Resting | name <- names] [run'] []))
+              | (flow, events) <- [(Engineer, finished), (Architect, [note, armed])]
+              , let run' =
+                        led
+                            (runId "r1")
+                            start {Event.flow = Leads flow}
+                            (((leadSession,) <$> events) <> [cleared'])
+              , names <- [["a"], ["b"], ["a", "b"]]
+              ]
+                `shouldBe` [[True], [], [], [True], [False], [False]]
+
+        it "offers no archive of a live session whose agent died with no end logged" $
+            [ archivables (items (hours 7) sessions [architects events] [])
+            | events <- [[stopped], [leadSpawn (AgentRole "researcher"), armed, stopped]]
+            , sessions <- [alive Resting, []]
+            ]
+                `shouldBe` [[True], [True], [False], [True]]
 
         it
             "takes chief's own answer only to an agent it launched, and to a kind proof may answer"
@@ -521,6 +539,8 @@ spec = describe "State.Protocol.Inbox" $ do
                     , (note : wakeTurn, Resting, Just (at 9), at 309)
                     , (wakeTurn <> [note], Resting, Just (at 9), at 309)
                     , (helped, Resting, Just (at 9), at 309)
+                    , -- A later turn, which logged nothing but its end.
+                      (note : wakeTurn <> [armed], Resting, Just (at 9), at 309)
                     , ([note], Working "busy", Just (at 9), at 21608)
                     , ([note], Working "busy", Just (at 9), at 21609)
                     ]
@@ -530,6 +550,7 @@ spec = describe "State.Protocol.Inbox" $ do
                            , []
                            , []
                            , [QuietAgent]
+                           , []
                            , []
                            , []
                            , []
@@ -546,14 +567,14 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [[QuietUnasked], [QuietAgent]]
 
         it
-            "counts what an agent did in a wake turn as progress, the wake's own lines as none"
+            "counts what an agent did in a wake turn as progress, the wake's own and a gap sweep's lines as none"
             $ [ [ progress
                 | QuietItem _ _ _ progress _ _ <-
                     items (hours 9) (alive Resting) [owner events] []
                 ]
-              | events <- [note : wakeTurn, helped]
+              | events <- [note : wakeTurn, Gapped (bareGap "slow") : gapSweep, helped]
               ]
-                `shouldBe` [[at 2], [at 4]]
+                `shouldBe` [[at 2], [at 2], [at 4]]
 
         it "calls no run quiet for progress in place of a line that is none" $ hedgehog $ do
             linesBefore <- forAll genLines
@@ -722,6 +743,23 @@ spec = describe "State.Protocol.Inbox" $ do
                 )
                 `shouldBe` 2
 
+        it
+            "wakes chief again once other work hangs for 6 hours, though the run logged nothing between"
+            $ do
+                let hung began now' =
+                        [ keyOf item
+                        | item@QuietItem {} <-
+                            items
+                                now'
+                                [(live "a" (Working "busy")) {since = Just began}]
+                                [owner [note]]
+                                []
+                        ]
+                    first' = hung (hours 1) (hours 7)
+                map length [first', hung (hours 20) (hours 27)] `shouldBe` [1, 1]
+                hung (hours 1) (hours 9) `shouldBe` first'
+                hung (hours 20) (hours 27) == first' `shouldBe` False
+
         it "names a PR's run, the session that leads it and its head" $
             [ (found.root, found.session, found.url, found.head)
             | PullItem found _ _ <- items (at 9) [] [owner (ready one)] [pull Ready]
@@ -871,7 +909,20 @@ spec = describe "State.Protocol.Inbox" $ do
                                 (rootOf (answeredBy open.question.qid moment.member))
                             )
                     UnmovedItem answer -> snd (answerKeys answer.question.qid root)
-                    _ -> runKeys root
+                    LostLead {} -> runKeys root
+                    QuietLead _ _ -> runKeys root
+                    OverItem {} -> runKeys root
+                    ErroredItem {} -> runKeys root
+                    -- No command is for one of these.
+                    AgentItem {} -> []
+                    QuietItem {} -> []
+                    PullItem {} -> []
+                    SlowCheck {} -> []
+                    MainRed _ _ -> []
+                    PrNotFound _ -> []
+                    ApproverMissing _ -> []
+                    SessionsUnread _ _ -> []
+                    GitHubUnread _ _ -> []
                 printed = itemsIn moment
             filter (\item -> keyOf item `notElem` named item) printed === []
 
@@ -897,10 +948,14 @@ spec = describe "State.Protocol.Inbox" $ do
                 === [if prints < 2 then actOf (kindOf item) else ShowUser]
 
     describe "keyOf" $ do
-        it "gives two items two keys, but one lost lead the same however old" $ hedgehog $ do
-            (a, b) <- forAll ((,) <$> genItem <*> genItem)
-            cover 50 "two items" (a /= b)
-            (keyOf a == keyOf b) === (a == b || all ((`elem` lostKinds) . kindOf) [a, b])
+        it
+            "gives two items two keys, but one to a lost lead however old, and to one text whoever may have it logged"
+            $ hedgehog
+            $ do
+                (a, b) <- forAll ((,) <$> genItem <*> genItem)
+                let isOneCause = any (\causes -> all ((`elem` causes) . kindOf) [a, b]) [lostKinds, textKinds]
+                cover 50 "two items" (a /= b)
+                (keyOf a == keyOf b) === (a == b || isOneCause)
 
         it "tells one wait of an agent from the next by its start, else by its words" $
             [ keyOf (waits said since) == keyOf (waits "A?" (Just (at 3)))
@@ -1070,6 +1125,8 @@ spec = describe "State.Protocol.Inbox" $ do
     shownKeys = ItemsShown ((\key -> Shown key [] Nothing Nothing) <$> one' :| [two])
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
+    textKinds = [AskedInText, AskedUnlogged]
+    architects = led (runId "r1") start {Event.flow = Leads Architect} . map (leadSession,)
     waits said since = AgentItem r1 (agent (Asking said) since) False
     quiets now' sessions members =
         [ kind
@@ -1097,6 +1154,12 @@ spec = describe "State.Protocol.Inbox" $ do
     -- Its wake and the end of its turn.
     wakeTurn = [woken, armed]
     armed = Observed (WakeArmed (Quiet 1860))
+    -- What a sweep in another run logs of a gap of this one.
+    gapSweep =
+        [ GapSourced 2 minBound
+        , GapSame 2 (EventRef (runId "r2") 2)
+        , GapMoved 2 (Close (WontFix (oneLine "no")))
+        ]
     -- One whose wake got it to go on.
     helped = [note, woken, note, armed]
     lostKeys root = map keyOf (items (hours 1) [] [root] [])
@@ -1218,7 +1281,17 @@ weight = \case
     IsReopened -> 6
     Dies -> 8
     Resumes -> 8
-    _ -> 1
+    GetsWords -> 1
+    WordsRetired -> 1
+    Notes -> 1
+    Fails -> 1
+    FailsAwoken -> 1
+    HandsOver -> 1
+    Stops -> 1
+    IsClosed -> 1
+    Finishes -> 1
+    IsTakenOver -> 1
+    IsJoined -> 1
 
 after :: Step -> Moment -> Maybe Moment
 after step moment = case step of
@@ -1327,8 +1400,39 @@ what moment item = (kindOf item,) $ case item of
     QuestionItem open _ -> qidText open.question.qid
     UnmovedItem answer -> qidText answer.question.qid <> " " <> tshow answer.line
     ErroredItem {} -> tshow moment.failure
-    OverItem over _ _ _ | over.ending == EndFinished -> foldMap (qidText . (.qid)) over.asks
-    _ -> ""
+    OverItem over _ _ _ -> case over.ending of
+        EndFinished -> foldMap (qidText . (.qid)) over.asks
+        EndStopped -> ""
+    AgentItem {} -> ""
+    LostLead {} -> ""
+    QuietLead _ _ -> ""
+    QuietItem {} -> ""
+    PullItem {} -> ""
+    SlowCheck {} -> ""
+    MainRed _ _ -> ""
+    PrNotFound _ -> ""
+    ApproverMissing _ -> ""
+    SessionsUnread _ _ -> ""
+    GitHubUnread _ _ -> ""
+
+-- | Whether chief may archive, of each item that says so.
+archivables :: [Item] -> [Bool]
+archivables = mapMaybe $ \case
+    QuietItem _ _ _ _ _ may -> Just may
+    OverItem _ _ _ may -> Just may
+    QuestionItem _ _ -> Nothing
+    AgentItem {} -> Nothing
+    UnmovedItem _ -> Nothing
+    LostLead {} -> Nothing
+    QuietLead _ _ -> Nothing
+    ErroredItem {} -> Nothing
+    PullItem {} -> Nothing
+    SlowCheck {} -> Nothing
+    MainRed _ _ -> Nothing
+    PrNotFound _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
 
 -- | Each state of a PR that wakes chief, and as what.
 wakes :: [(PullState, Kind)]

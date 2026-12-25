@@ -530,7 +530,7 @@ ThisChief Cleared Finished TurnedQuiet:
 ThisChief Cleared StoppedShort TurnedQuiet:
   an agent stopped before it was done: seen
 ThisChief Cleared GoesOn ArchitectQuiet:
-  an agent is quiet for 6 h: tell, archive, sessions last-text
+  an agent is quiet for 6 h: tell, seen, sessions last-text
 ThisChief Cleared StoppedShort ArchitectQuiet:
   an agent stopped before it was done: seen, archive
 ThisChief Cleared GoesOn HoldsPr HasConflict:

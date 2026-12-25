@@ -94,7 +94,8 @@ it.
   list, as the sweep closes questions the first one held.
 - Show each question with its code, as `answers.md` says. An `asks:` or `waits:`
   cell has no code: name its session. The user answers there. If you launched
-  the agent of an `asks:`, tell it to ask with `state ask` instead.
+  the agent of an `asks:` and its run goes on, tell it to ask with `state ask`
+  instead. A run that is over logs no question: that one stays the user's.
 - Then the agents at work and the open PRs, one short line each.
 - Exit 1: say what the `error` row could not read. The other rows hold.
 - Run it once after a resume or a handover too.

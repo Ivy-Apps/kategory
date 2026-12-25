@@ -13,7 +13,7 @@ import Hedgehog.Range qualified as Range
 import State.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import State.Category.Fuel (Fuel (Balanced))
 import State.FlowName (ReviewedFlow (Review))
-import State.Protocol.Lineage
+import State.Protocol.Lineage hiding (Past (..))
 import State.Protocol.LineageGen (
     engineer,
     finished,

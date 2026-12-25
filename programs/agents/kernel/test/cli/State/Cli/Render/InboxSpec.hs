@@ -46,7 +46,7 @@ spec = describe "State.Cli.Render.Inbox" $ do
         $ [ offers (item archivable)
           | item <-
                 [ OverItem (OverRun r1 Nothing EndStopped []) 3 NotSeen
-                , QuietItem r1 leadSession StillSixHours (at 4) (Idle Nothing)
+                , QuietItem r1 leadSession (StillSixHours (at 4)) (at 4) (Idle Nothing)
                 ]
           , archivable <- [False, True]
           ]

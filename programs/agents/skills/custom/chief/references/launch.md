@@ -110,7 +110,7 @@ chief start revive <run>
 - `new` is a new branch, `round` an engineer's further work on an open PR,
   `revive` a dead session's run, or one chief closed. `--help` lists the flags.
 - For an item of the watch, keep the `--item <handle>` it prints: the item then
-  wakes you no more while the agent works.
+  wakes you no more while the agent works, for 6 hours at most.
 - `--fuel` is the user's level, else `max`. Without it the agent asks the user.
   Leave it out for a `10x-engineer`, whose Fuel is always max.
 - `--goal` is only the user's words. Too long: put them in the brief and keep

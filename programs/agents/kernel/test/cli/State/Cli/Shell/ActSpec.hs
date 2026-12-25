@@ -235,6 +235,19 @@ spec = before newWorld . describe "chief's acts" $ do
 
         told `shouldBe` [(0, ["address: uds:/s3"]), (1, []), (2, [])]
 
+    it "tells the session that bound the run, not one opened beside it since" $ \_ -> do
+        told <- for [Idle, CannotTell "why"] $ \bound -> do
+            world <- newWorld
+            run' <- launchedAgent world []
+            -- Any start in its worktree that binds nothing, as a /clear does.
+            clearedTo world "s3"
+            modifyIORef' world $ \w ->
+                w {sessions = [(SessionId "s2", bound), (SessionId "s3", Idle)]}
+            ran <- state world ["chief", "tell", run', "go on"]
+            pure (ran.code, take 1 ran.out)
+
+        told `shouldBe` [(0, ["address: uds:/s2"]), (1, [])]
+
     it "stores an answer, consumes its question and prints what to send" $ \world -> do
         code <- asking' world
 

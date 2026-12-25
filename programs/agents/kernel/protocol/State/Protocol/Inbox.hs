@@ -71,6 +71,7 @@ import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
     Member (Read),
+    Past (..),
     PrClaim (..),
     endClosedIn,
     everyRun,
@@ -80,6 +81,7 @@ import State.Protocol.Lineage (
     isActive,
     lastMove,
     leadBegan,
+    leaderOf,
     prKey,
     unread,
  )
@@ -115,7 +117,9 @@ import State.Protocol.Waiting (
     Root (..),
     endingOf,
     lastProgress,
+    lastTurnByWake,
     leadOf,
+    leftAsked,
     openQuestions,
     openedAt,
     overRun,
@@ -126,7 +130,6 @@ import State.Protocol.Waiting (
     usersPrs,
     usersRoots,
     waitsForMerge,
-    wokeSince,
  )
 import State.Run.Ask (QId, Question (qid), qidText)
 import State.Run.ChiefEvent (
@@ -261,9 +264,9 @@ data Silence
     = -- | At the confirm of its plan, with no question to the user.
       NoPlanQuestion
     | Still
-    | -- | For 'hungAfter', and any session at work did the same for as long.
-      StillSixHours
-    deriving stock (Bounded, Enum, Eq, Show)
+    | -- | For 'hungAfter', and any session at work did the same for as long: since when both hold.
+      StillSixHours UTCTime
+    deriving stock (Eq, Show)
 
 {- | Every item now, those chief acted on too. A run this kernel cannot read and
 a session with no run give none. Only a whole list of the sessions proves one gone.
@@ -309,11 +312,14 @@ itemsOf now facts = exact <> concatMap quiet leads
         Right _
             | root.state.run `Set.member` facts.launched -> OnChiefsWord
             | otherwise -> OnUsersWord
-    -- Its wrapper ends no session at work.
+    -- Its wrapper ends no session at work, and only the one the log names: none for a run
+    -- that a later session, as after a /clear, may lead.
     archivable root seen =
         isRested seen
+            && all ((== leaderOf root.logged) . Just . (.id)) (leading root.logged sessions)
             && mayArchive
                 facts.chief
+                (`elem` map (.id) sessions)
                 facts.members
                 (any (`Set.member` settledPrs) . prKey)
                 root
@@ -388,12 +394,15 @@ itemsOf now facts = exact <> concatMap quiet leads
             ]
         silenceNow
             -- One that came to rest just now is not hung, however old its last progress.
-            | any (past hungAfter) sameWork, isStill || isNothing idle = Just StillSixHours
+            | Just since <- sameWork
+            , past hungAfter since
+            , isStill || isNothing idle =
+                Just (StillSixHours since)
             | isStill = Just (if unaskedConfirm root then NoPlanQuestion else Still)
             | otherwise = Nothing
         isStill =
             any (past quietAfter) idle
-                || (any (past wokenAfter) idle && wokeSince progress root)
+                || (any (past wokenAfter) idle && lastTurnByWake progress root)
         progress = lastProgress root
         seen = presenceOf NotSeen inTree
         inTree = concatMap (\run -> leading run.logged sessions) (everyRun root)
@@ -538,7 +547,7 @@ rowOf pull head' state =
         , ending = endingOf pull.owner.state
         , url = pull.url
         , head = head'
-        , going = heldSince isActive pull.owner
+        , going = heldSince (isActive . (.state)) pull.owner
         }
 
 lostAfter, untoldAfter, unmovedAfter, blindAfter :: NominalDiffTime
@@ -623,7 +632,7 @@ closedByChief root =
 
 -- | What a lost lead is keyed by: another lead, or a run that went on again, is another cause.
 lostSince :: Lineage -> Maybe Natural
-lostSince root = max (heldSince isActive root) <$> leadBegan root
+lostSince root = max (heldSince (isActive . (.state)) root) <$> leadBegan root
 
 {- | What a run over is keyed by. A finished one is there for its open session, so
 another start is another cause, but not for one there for the questions it left:
@@ -635,10 +644,10 @@ settlesSince over root = case (over.ending, over.asks) of
     (EndFinished, _ : _) -> ended
     (EndStopped, _) -> ended
   where
-    ended = heldSince (any endedAlike . overRun (const False)) root
-    endedAlike other =
-        other.ending == over.ending && case over.ending of
-            EndFinished -> map (.qid) other.asks == map (.qid) over.asks
+    ended = heldSince (endedAlike . (.state)) root
+    endedAlike state =
+        endingOf state == Just over.ending && case over.ending of
+            EndFinished -> map (.qid) (leftAsked state) == map (.qid) over.asks
             EndStopped -> True
 
 {- | The newest failure since the run did anything that is no retry: a turn the
@@ -717,7 +726,7 @@ kindOf = \case
     QuietItem _ _ silence _ _ _ -> case silence of
         NoPlanQuestion -> QuietUnasked
         Still -> QuietAgent
-        StillSixHours -> QuietSixHours
+        StillSixHours _ -> QuietSixHours
     PullItem row _ _ -> case row.state of
         Merged _ -> PrMergedUntold
         Closed -> PrWaiting
@@ -864,10 +873,12 @@ textsOf item = case item of
         EndStopped -> ["stopped", ofRun over.root, tshow line]
     ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
     QuietItem root _ silence progress _ _ ->
-        ["quiet", ofRun root, timeText progress] <> case silence of
-            NoPlanQuestion -> []
-            Still -> []
-            StillSixHours -> ["6h"]
+        "quiet" : ofRun root : case silence of
+            NoPlanQuestion -> [timeText progress]
+            -- Known gap: a later rest is the same item if no turn between logged
+            -- anything. Keyed on when it began, it would open again at every own wake.
+            Still -> [timeText progress]
+            StillSixHours since -> [timeText since, "6h"]
     PullItem row _ _ -> case row.state of
         Merged _ -> ["pr_merged", ofPr row.url, tshow row.going]
         Closed -> "pr_waiting" : atHead row
@@ -937,9 +948,11 @@ revivedKeys session root =
     map
         keyOf
         ( foldMap
-            lostIn
+            (lostIn . asPast)
             (find (all ((/= Just session) . (.session)) . (.logged)) (history root))
         )
+  where
+    asPast past = Lineage {logged = past.logged, state = past.state, children = root.children}
 
 lostIn :: Lineage -> [Item]
 lostIn root = [LostLead (rootOf root) line NoRevive | Just line <- [lostSince root]]

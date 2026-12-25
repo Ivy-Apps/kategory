@@ -5196,22 +5196,19 @@ reviveFixOf root item = do
   where
     command = reviveForm (runIdText root.state.run) item
 
-{- | Where the session that leads the run takes messages just now, the newest
-that does: a @/clear@ gives the lead a new one. Gone only once each is.
+{- | Where the session that leads the run takes messages just now: the one that
+bound it, and only once that is gone the newest started in it since, as a @/clear@
+gives the lead a new one. Another the user opened beside the lead gets none.
 -}
 leadReach :: (Sessions :> es) => Lineage -> Eff es Reach.Reach
-leadReach root =
-    maybe
-        (pure (Reach.Unreached "no session took it over yet"))
-        (fmap (foldr1 orElse) . traverse sessionReach)
-        (nonEmpty (nubOrd (reverse (DeadRuns.leadSessions root.logged))))
+leadReach root = case nubOrd (DeadRuns.leadSessions root.logged) of
+    [] -> pure (Reach.Unreached "no session took it over yet")
+    bound : since -> foldr1 orElse <$> traverse sessionReach (bound :| reverse since)
   where
-    orElse newer older = case (newer, older) of
-        (Reach.ReachedAt _, _) -> newer
-        (Reach.Gone, _) -> older
-        (Reach.Unreached _, Reach.ReachedAt _) -> older
-        (Reach.Unreached _, Reach.Gone) -> newer
-        (Reach.Unreached _, Reach.Unreached _) -> newer
+    orElse first' next' = case first' of
+        Reach.Gone -> next'
+        Reach.ReachedAt _ -> first'
+        Reach.Unreached _ -> first'
 
 messageText :: Address -> Text -> Text
 messageText address text = "address: " <> address.addressText <> "\ntext:\n" <> text <> "\n"

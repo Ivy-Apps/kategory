@@ -42,6 +42,7 @@ module State.Protocol.Waiting (
     Ending (..),
     endingOf,
     OverRun (..),
+    leftAsked,
     overRun,
     sessionsGoingOn,
     usersPrs,
@@ -49,7 +50,7 @@ module State.Protocol.Waiting (
     usersRoots,
     treeActivity,
     lastProgress,
-    wokeSince,
+    lastTurnByWake,
     waitsForMerge,
     unaskedConfirm,
     rootOf,
@@ -79,6 +80,7 @@ import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
     Member (..),
+    Past (..),
     PrClaim (..),
     acts,
     everyRun,
@@ -107,6 +109,9 @@ import State.Run.Event (
     Event (
         Asked,
         Chief,
+        GapMoved,
+        GapSame,
+        GapSourced,
         Observed,
         Overridden,
         SessionStarted,
@@ -132,7 +137,7 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (RunId)
 import State.Run.Lifecycle (Standing (..))
 import State.Run.Observation (
-    Observation (WakeChecked),
+    Observation (WakeArmed, WakeChecked),
     WakeDecision (..),
  )
 import State.Run.Stall (lastActivity)
@@ -265,19 +270,19 @@ openQuestions lineage
             line.ts
         | line <- keptLines lineage
         , Asked asking _ <- [line.event]
-        , Just (pending, due) <- [waitsOn lineage asking.question.qid]
+        , Just (pending, due) <- [waitsOn lineage.state asking.question.qid]
         ]
     | otherwise = []
 
 -- | The seq of the line since which this question is open, or was when it was answered.
 openedAt :: Lineage -> QId -> Natural
-openedAt lineage qid = heldSince (\past -> isJust (waitsOn past qid)) lineage
+openedAt lineage qid = heldSince (\past -> isJust (waitsOn past.state qid)) lineage
 
 -- | How the run, still going on, waits on the user for this question, if it does.
-waitsOn :: Lineage -> QId -> Maybe (Pending, Due)
-waitsOn lineage qid
-    | isActive lineage = do
-        pending <- pendingAt lineage.state qid
+waitsOn :: RunState -> QId -> Maybe (Pending, Due)
+waitsOn state qid
+    | isActive state = do
+        pending <- pendingAt state qid
         (pending,) <$> dueOf pending.waits
     | otherwise = Nothing
 
@@ -322,7 +327,7 @@ relayedAnswers lineage =
         at
         (unusedSince newest lineage)
     | usersOwn lineage
-    , newest <- relayedNow lineage
+    , newest <- relayedNow (Past lineage.logged lineage.state)
     , Just asking <- [askingOf (keptLines lineage) newest.qid]
     , Just at <- [Map.lookup newest.line times]
     ]
@@ -330,13 +335,12 @@ relayedAnswers lineage =
     times = Map.fromList [(line.seq, line.ts) | line <- toList lineage.logged]
 
 -- | The decisions that came through chief and stand, oldest first, while the run goes on.
-relayedNow :: Lineage -> [Decided]
-relayedNow lineage =
+relayedNow :: Past -> [Decided]
+relayedNow run =
     [ newest
-    | isActive lineage
-    , newest <-
-        sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
-    , isNothing (pendingAt lineage.state newest.qid)
+    | isActive run.state
+    , newest <- sortOn (.line) (Map.elems (newestDecided run.state run.logged))
+    , isNothing (pendingAt run.state newest.qid)
     , throughChief newest.decider
     ]
 
@@ -424,11 +428,16 @@ overRun :: (SessionId -> Bool) -> Lineage -> Maybe OverRun
 overRun isKept lineage
     | any isKept session = Nothing
     | otherwise =
-        (\ending -> OverRun {root = rootOf lineage, session, ending, asks})
+        ( \ending ->
+            OverRun {root = rootOf lineage, session, ending, asks = leftAsked lineage.state}
+        )
             <$> endingOf lineage.state
   where
-    asks = map (.asking.question) lineage.state.pending
     session = (.session) <$> leadOf lineage.logged
+
+-- | The questions with no answer yet, which a run over leaves.
+leftAsked :: RunState -> [Question]
+leftAsked state = map (.asking.question) state.pending
 
 -- | The sessions that lead a run of 'runsGoingOn', whoever started it.
 sessionsGoingOn :: [Lineage] -> Set SessionId
@@ -454,21 +463,35 @@ lastProgress lineage = maximum (map newest (everyRun lineage))
     goesOn = \case
         -- What chief did about other agents.
         Chief _ -> False
+        -- What another run may write of a gap of this one.
+        GapMoved _ _ -> False
+        GapSourced _ _ -> False
+        GapSame _ _ -> False
         event -> acts event
 
--- | Whether the wake of the run's own agent woke it after this time.
-wokeSince :: UTCTime -> Lineage -> Bool
-wokeSince time lineage =
-    or
-        [ woke decision
-        | line <- toList lineage.logged
-        , line.ts > time
-        , Observed (WakeChecked decision _) <- [line.event]
-        ]
+{- | Whether its own wake started the last turn of the run's agent, after this
+time: each turn that ends arms one, so a second arm since is of a later turn.
+
+Known gap: a turn that a hook sent on at its end arms twice, and then counts as
+two. Such an agent is only called quiet later.
+-}
+lastTurnByWake :: UTCTime -> Lineage -> Bool
+lastTurnByWake time lineage = case break isWoke newestFirst of
+    (_, []) -> False
+    (since, _ : _) -> length (filter isArmed since) <= 1
   where
-    woke = \case
-        Woke _ -> True
-        Slept _ -> False
+    newestFirst =
+        [ seen
+        | line <- reverse (toList lineage.logged)
+        , line.ts > time
+        , Observed seen <- [line.event]
+        ]
+    isWoke = \case
+        WakeChecked (Woke _) _ -> True
+        _ -> False
+    isArmed = \case
+        WakeArmed _ -> True
+        _ -> False
 
 -- | Whether the run, or one below it, waits until a PR is merged.
 waitsForMerge :: Lineage -> Bool
