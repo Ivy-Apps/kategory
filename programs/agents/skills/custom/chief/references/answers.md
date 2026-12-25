@@ -1,7 +1,7 @@
 # Answers
 
 Read this before you answer or confirm a plan by yourself, and when `chief
-answer` prints anything but `answered:`.
+answer` prints a line other than `answered:`, `plan:`, the address and the text.
 
 Contents: Odd results, Your own answer, A plan confirm.
 

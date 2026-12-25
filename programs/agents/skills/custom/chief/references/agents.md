@@ -25,7 +25,7 @@ one that still goes on. It prints the text to send too.
 
 - Never stop one that waits for the user.
 - Still quiet after your message: the user set this rule, so ask nobody. No
-  message sent yet: send that one first.
+  message sent since its last progress: send that one first.
 - The agent stops itself and shows up as stopped: archive it and tell the user.
   It does not stop: show the user, with its session's name.
 
@@ -45,10 +45,11 @@ for 24 h. It deletes nothing.
 ## After a restart or a reboot
 
 No item reports one. You learn it from the user, from your folder's
-instructions, or from many gone sessions at once. They give its time too.
+instructions, or from many gone sessions at once. No time known: take the runs of
+the gone items.
 
-1. Find the runs it cut, as `state.md` says. Leave out a run that `chief acts`
-   shows as revived since.
+1. Find the runs it cut, as `state.md` says. A run that `chief acts` shows as
+   revived since needs only step 4.
 2. Run `chief sessions alive <session>` twice for each. Only exit 1 both times is
    dead.
 3. Revive each dead one once with `chief start revive <run>`. You launched it: do

@@ -62,8 +62,8 @@ In this order, in few turns:
 2. Act on every item in one turn, with the command its first line prints. It wins
    over this file, but for an approval `with words`.
 3. The user is needed: notify once.
-4. `chief seen <handle>` for each item you are about to show. Not settled this
-   turn: `chief take <handle>`.
+4. `chief seen <handle>` for each item you are about to show. Any other item not
+   settled this turn: `chief take <handle>`.
 5. Start `chief watch` only when none runs, alone in a Bash call with
    `run_in_background: true, timeout: 7200000` and no `&`.
 6. Write your final text.
@@ -143,13 +143,15 @@ Reply like: `K52 A`
 - **Done or stopped:** `chief archive <run>`, without asking. Tell the user what
   you closed, why it had stopped and the way back it prints.
 - **Quiet:** read its last text with the command in the item. Find the cause, and
-  send one message on how to go on. Still quiet at the 6 h item, your message
-  sent: stop and archive it without asking (`agents.md`), then tell the user.
-- **A session gone:** do what its item prints.
+  send one message on how to go on. At the 6 h item, with your message sent and no
+  progress since: stop and archive it without asking (`agents.md`), then tell the
+  user.
+- **A session gone:** do what its item prints. Several at once: `agents.md` first.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line
   what it closed and what that leaves open. Note each closed run with the codes of
-  its questions, topic `closed-runs`, tier `core`: `chief open` lists neither.
+  its questions, topic `closed-runs`, tier `core`: `chief open` lists neither. Show
+  no list you read before it: run `chief open` again.
 - **"What's open?":** `chief open <owner/name>...`, with the repos an
   `instructed` rule names. No such rule: ask once and log it. Start with what only
   the user can do, then agents and PRs, one short line each. Exit 1: say what
@@ -163,7 +165,7 @@ reach it. For news no item names, take the first row that fits:
 | Owner | Do |
 |---|---|
 | its run finished | a round whose brief holds the news and the PR link (`launch.md`) |
-| any other | `chief tell <run> '<text>'`, then SendMessage (load it with ToolSearch) with the address and text it prints, once, word for word |
+| any other | `chief tell <run> [--item <handle>] '<text>'`, the item when one is the reason, then SendMessage (load it with ToolSearch) with the address and text it prints, once, word for word |
 | `tell` exits 2, twice | its session is gone: run the revive it prints, then tell it. You did not launch it, or chief closed it: only on the user's word |
 
 The text: `<the fact, with its link>. <The act>. Then state next.` For an answer
