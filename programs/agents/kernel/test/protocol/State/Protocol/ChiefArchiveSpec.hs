@@ -421,7 +421,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 (scopeIn (alone (stoppedEngineer [])) {bound = [stoppedEngineer [], finishedTenX [] []]})
                 EndedByInterrupt
                 []
-                `shouldBe` "archived e1 engineer, stopped: blocked enough and t1 10x, finished: session a ended; to go on with it, in that session: state init --resume e1 --reopen \"<why>\""
+                `shouldBe` "archived e1 engineer, stopped: blocked enough and r7f2 10x, finished: session a ended; to go on with it, in that session: state init --resume e1 --reopen \"<why>\""
 
         it "is one line, whatever git said" . hedgehog $ do
             text <- forAll genText

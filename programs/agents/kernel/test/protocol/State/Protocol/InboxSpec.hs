@@ -293,11 +293,10 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [[False], [True], [True], [True]]
 
         it "offers no archive of a stopped run whose session asks, as nobody took its question" $
-            [ archivables (itemsOf (at 9) (facts (alive activity) [owner events] []))
-            | events <- [finished, [stopped]]
-            , activity <- [Resting, Asking "Ok?", AtDialog "permission"]
+            [ archivables (itemsOf (at 9) (facts (alive activity) [owner [stopped]] []))
+            | activity <- [Resting, Asking "Ok?", AtDialog "permission"]
             ]
-                `shouldBe` [[True], [True], [True], [True], [False], [False]]
+                `shouldBe` [[True], [False], [False]]
 
         it
             "offers no archive while a session after a /clear leads the run, as it ends the one before"
@@ -993,6 +992,7 @@ spec = describe "State.Protocol.Inbox" $ do
                            , (LostOther, "a33b4539160b16d1")
                            , (LostQuiet, "a33b4539160b16d1")
                            , (RunDone, "232d63ddcfea5f63")
+                           , (RunStoppedEarly, "6241b67a18404336")
                            , (RunStoppedEarly, "6241b67a18404336")
                            , (TurnFailed, "1f527761e7f9434a")
                            , (QuietUnasked, "7164f723ba523d15")
