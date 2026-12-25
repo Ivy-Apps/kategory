@@ -53,9 +53,9 @@ Put the full run id in place of `<agent>`, everywhere in the line.
 state sql "SELECT 'run' AS kind, r.flow || ' ' || s.status || ' at ' || s.step AS at, concat_ws(' ', s.repo, s.worktree, s.head_branch, s.pr_url) AS text FROM runs r JOIN run_states s ON s.run_id = r.id WHERE r.id = '<agent>' UNION ALL SELECT * FROM (SELECT e.data ->> '$.instruction_kind', e.seq, substr(e.data ->> '$.text', 1, 300) FROM events e WHERE e.run_id = '<agent>' AND e.type = 'instructed' AND NOT EXISTS (SELECT 1 FROM events v WHERE v.run_id = e.run_id AND (v.type = 'voided' AND v.data ->> '$.seq' = e.seq OR v.type = 'instructed' AND v.data ->> '$.replaces' = e.seq)) ORDER BY e.seq) UNION ALL SELECT * FROM (SELECT 'plan', a.id, a.path FROM artifacts a WHERE a.run_id = '<agent>' AND a.kind = 'plan' ORDER BY a.id DESC LIMIT 1) UNION ALL SELECT 'epic', p.name, p.pr_url FROM epics p WHERE p.run_id = '<agent>' UNION ALL SELECT 'task', t.id || ' ' || t.status, concat_ws(' ', t.title, t.pr_url) FROM tasks t WHERE t.run_id = '<agent>' AND t.breakdown_id = (SELECT max(b.id) FROM breakdowns b WHERE b.run_id = t.run_id) UNION ALL SELECT 'slice', e.data ->> '$.slice' || CASE WHEN EXISTS (SELECT 1 FROM events m WHERE m.run_id = e.run_id AND m.type = 'slice_merged' AND m.data ->> '$.slice' = e.data ->> '$.slice') THEN ' merged' ELSE ' open' END, substr(e.data ->> '$.brief', 1, 120) FROM events e WHERE e.run_id = '<agent>' AND e.type = 'slice_added' AND NOT EXISTS (SELECT 1 FROM events d WHERE d.run_id = e.run_id AND d.type = 'slice_dropped' AND d.data ->> '$.slice' = e.data ->> '$.slice') UNION ALL SELECT 'question', q.origin_run_id || ':' || q.origin_question_id || ' ' || q.status, q.text FROM questions q WHERE q.run_id = '<agent>' AND q.status IN ('in_triage', 'awaiting_answer', 'parked') UNION ALL SELECT * FROM (SELECT 'event', e.time || ' ' || e.type, substr(e.data, 1, 160) FROM events e WHERE e.run_id = '<agent>' AND e.type NOT IN ('wake_armed', 'wake_checked') ORDER BY e.seq DESC LIMIT 10)"
 ```
 
-Each row has a `kind`: the run, its instructions in force, its newest plan,
-epics, tasks, slices, open questions, then its last 10 events, newest first. A
-dropped slice is left out. Read the plan's file for the details.
+Each row has a `kind`. First come the run, its instructions in force and its
+newest plan. Then its epics, tasks, slices and open questions. Its last 10
+events end it, newest first. A dropped slice is left out. Read the plan's file for the details.
 
 ## Runs cut by a restart
 

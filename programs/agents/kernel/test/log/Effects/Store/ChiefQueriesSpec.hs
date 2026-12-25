@@ -161,7 +161,8 @@ skillFiles = do
 stateQueries :: IO (Text, Text -> Text)
 stateQueries = do
     skill <- getEnv "CHIEF_SKILL"
-    queriesIn <$> Text.readFile (skill </> "references" </> "state.md") >>= \case
+    text <- Text.readFile (skill </> "references" </> "state.md")
+    case queriesIn text of
         [summary, depth] -> pure (summary, \agent -> Text.replace "<agent>" agent depth)
         other -> fail ("state.md holds " <> show (length other) <> " queries, not 2")
 
@@ -213,7 +214,7 @@ kernelMarks = do
                 ]
     owns <-
         Map.fromList
-            <$> traverse (\session -> (session,) <$> ownOf session) (map (.session) launched)
+            <$> traverse (\launch -> (launch.session,) <$> ownOf launch.session) launched
     pure $
         Map.fromList
             [ ( runIdText state.run
@@ -354,7 +355,8 @@ genMade =
         [ (3, Agent <$> Gen.enumBounded <*> genSession <*> Gen.maybe genSession)
         ,
             ( 2
-            , Chief' <$> Gen.list (Range.constant 1 4) ((,) <$> genSession <*> Gen.enumBounded)
+            , Chief'
+                <$> Gen.list (Range.constant 1 4) ((,) <$> genSession <*> Gen.enumBounded)
             )
         ]
   where
