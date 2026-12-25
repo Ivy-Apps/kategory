@@ -18,11 +18,12 @@ This is what it does not say:
 | `nobody is set to approve PRs` | `/etc/kategory/approver`, the approver's GitHub login, is missing here: nothing can merge. Only the user sets it |
 
 - A PR that waits for its checks, a draft, a closed or `held` one and an epic's
-  child PR give no item. A check with no result an hour after it started does. An epic's child PRs are its 10x lead's to merge.
+  child PR give no item. A check with no result an hour after it started does.
+  An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
-  agent works on it. `chief tell --item` hides one for at least 15
-  minutes, and for up to 6 hours while the agent works. New words or a new head
-  make a new item.
+  agent works on it. `chief tell --item` hides one for at least 15 minutes, and
+  for up to 6 hours while the agent works. New words or a new head make a new
+  item.
 - `red`, `conflicting`, `check_missing` or `blocked: behind main` on a PR the
   user approved: the brief or message says it is approved, and that chief merges
   a small fix with no new approval. Only `blocked` tells you it is approved. For

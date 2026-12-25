@@ -24,9 +24,6 @@ an agent's last text come after it.
 - `active` means not finished and not stopped. It does not mean that the agent
   lives. `chief sessions alive <session>` tells: exit 0 it lives, 1 it is gone,
   2 it cannot tell.
-- Look at every lead run, whoever started it. Answer, confirm and approve only
-  for the runs you launched: `by_chief` is `yes`. A launch by an earlier chief
-  counts too, and a revived run keeps its mark.
 - A run this kernel cannot read is left out, with no line.
 
 ## Every lead run
@@ -37,7 +34,8 @@ The summary query: one row per active lead run, the newest act first.
 state sql "WITH l AS (SELECT (SELECT s.run_id FROM events s JOIN runs o ON o.id = s.run_id WHERE s.type = 'started' AND s.session_id = e.data ->> '$.session_id' AND s.data ->> '$.principal.kind' = 'user' ORDER BY o.rowid LIMIT 1) AS run_id, max(e.data ->> '$.title') AS title FROM events e JOIN runs f ON f.id = e.run_id WHERE f.flow = 'fleet' AND e.type = 'launched' AND NOT EXISTS (SELECT 1 FROM events v WHERE v.run_id = e.run_id AND v.type = 'voided' AND v.data ->> '$.seq' = e.seq) GROUP BY 1), t AS (SELECT coalesce(p.parent_run_id, c.parent_run_id, c.id) AS root, max(e.time) AS last_act FROM events e JOIN runs c ON c.id = e.run_id LEFT JOIN runs p ON p.id = c.parent_run_id WHERE e.type NOT IN ('wake_armed', 'wake_checked', 'session_started', 'session_ended') GROUP BY 1) SELECT r.id AS run, r.flow, CASE WHEN l.run_id IS NULL THEN 'no' ELSE 'yes' END AS by_chief, l.title, coalesce(s.repo, (SELECT group_concat(DISTINCT t.repo) FROM tasks t WHERE t.run_id = r.id)) AS repo, s.step, coalesce(s.pr_url, (SELECT group_concat(p.pr_url, ' ') FROM epics p WHERE p.run_id = r.id)) AS pr, (SELECT group_concat(q.origin_run_id || ':' || q.origin_question_id || ' ' || substr(q.text, 1, 120), ' / ') FROM questions q WHERE q.run_id = r.id AND q.status = 'awaiting_answer') AS question, (SELECT b.session_id FROM events b WHERE b.run_id = r.id AND b.type = 'session_started' ORDER BY b.seq DESC LIMIT 1) AS session, t.last_act, (SELECT substr(e.data ->> '$.text', 1, 160) FROM events e WHERE e.run_id = r.id AND e.type = 'instructed' AND e.data ->> '$.instruction_kind' = 'goal' ORDER BY e.seq LIMIT 1) AS goal FROM runs r JOIN run_states s ON s.run_id = r.id JOIN t ON t.root = r.id LEFT JOIN l ON l.run_id = r.id WHERE r.parent_run_id IS NULL AND r.flow <> 'fleet' AND s.status = 'active' ORDER BY t.last_act DESC"
 ```
 
-- `title` is there only for a run you launched.
+- `by_chief` is `yes` for a run you launched, and only those have a `title`. A
+  launch by an earlier chief counts too, and a revived run keeps its mark.
 - `repo` and `pr` of a 10x come from its tasks and epics, so there may be several.
 - `question` starts with the id to answer: `<run>:<number>`.
 - `session` is the newest session that led the run.
@@ -55,7 +53,8 @@ state sql "SELECT 'run' AS kind, r.flow || ' ' || s.status || ' at ' || s.step A
 
 Each row has a `kind`. First come the run, its instructions in force and its
 newest plan. Then its epics, tasks, slices and open questions. Its last 10
-events end it, newest first. A dropped slice is left out. Read the plan's file for the details.
+events end it, newest first. A dropped slice is left out. Read the plan's file
+for the details.
 
 ## Runs cut by a restart
 

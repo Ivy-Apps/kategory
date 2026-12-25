@@ -5,10 +5,9 @@ a restart or a reboot cut sessions, or many are gone at once.
 
 ## A message that does not arrive
 
-- `chief tell` exits 2: the session is gone. Run it once more first: a session
-  just launched or handing over looks the same. Gone twice: its `fix:` line
-  brings the run back or says who may. An answer stored before needs no new
-  message after a revive.
+- `chief tell` exits 2 once: run it again. A session just launched or handing over
+  looks like a gone one. Twice: `SKILL.md`, Reaching an owner, says what to do.
+  An answer stored before needs no new message after a revive.
 - It exits 1: where the agent takes messages is not known. Run it once more, then
   show the user. Never revive on "cannot tell".
 - SendMessage: `to` is the whole address, `uds:...`. A stale socket: run the
@@ -21,17 +20,14 @@ a restart or a reboot cut sessions, or many are gone at once.
 
 ## Stopping an agent
 
-Stop one that still goes on only when:
+The 6 h item, or a refused `chief archive <run>`, prints the only grounds to stop
+one that still goes on. It prints the text to send too.
 
-- the user's words cancel or move its work
-- another agent has the work
-- it is still quiet at the 6 h item, after your message. The user set this rule,
-  so ask nobody. No message sent yet: send that one first.
-
-Send the text the item prints, or a refused `chief archive <run>`. The agent
-stops itself and shows up as stopped: archive it and tell the user. It does not
-stop: show the user, with its session's name. Never stop one that waits for the
-user.
+- Never stop one that waits for the user.
+- Still quiet after your message: the user set this rule, so ask nobody. No
+  message sent yet: send that one first.
+- The agent stops itself and shows up as stopped: archive it and tell the user.
+  It does not stop: show the user, with its session's name.
 
 ## Dead runs
 
@@ -56,7 +52,7 @@ instructions, or from many gone sessions at once. They give its time too.
 1. Find the runs it cut, as `state.md` says. Leave out a run that `chief acts`
    shows as revived since.
 2. Run `chief sessions alive <session>` twice for each. Only exit 1 both times is
-   dead. Exit 2 is "cannot tell".
+   dead.
 3. Revive each dead one once with `chief start revive <run>`. You launched it: do
    it now. Others need the user's word. The user's order to restart is that word
    for the runs it cut.
