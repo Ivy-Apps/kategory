@@ -191,6 +191,7 @@ import State.Protocol.Record (
     slotName,
     spawnChildOption,
     stopOption,
+    voidCommand,
  )
 import State.Protocol.Relay (childLeadRoom)
 import State.Protocol.Relay qualified as Relay
@@ -2086,9 +2087,9 @@ heldBy start workers advice = case workers of
                 (strictness start)
                 ( "state handback "
                     <> roleText worker.role
-                    <> " for its report, or state void "
-                    <> tshow worker.spawnedAt
-                    <> " \"<why>\" for a lost one"
+                    <> " for its report, or "
+                    <> voidCommand (tshow worker.spawnedAt)
+                    <> " for a lost one"
                 )
         ]
 

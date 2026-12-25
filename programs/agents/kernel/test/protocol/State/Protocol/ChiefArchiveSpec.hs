@@ -212,21 +212,22 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` Worded
                     "run e1"
                     "this engineer run goes on"
-                    ( "wait until it finishes, then archive again"
-                        :| [ "only when the user's words cancel or move the work, or another agent has it: chief tell e1 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
-                           ]
+                    ( Do
+                        <$> "wait until it finishes, then archive again"
+                            :| [ "only when the user's words cancel or move the work, or another agent has it: chief tell e1 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                               ]
                     )
             worded (OpenPr (HeldPr one PrReady (runId "e1")))
                 `shouldBe` Worded
                     "PR https://github.com/acme/api/pull/1"
                     "it is open, held by run e1"
-                    ( pure
+                    ( (pure . Do)
                         "gh pr view https://github.com/acme/api/pull/1  # merge or close it, then archive again"
                     )
 
         it "has a question in triage forwarded before it is answered" $
             map
-                ((.fixes) . worded . asksIn RunActive)
+                (fixLines . (.fixes) . worded . asksIn RunActive)
                 [ForTriage, ForAnswer, ForLater (oneLine "later")]
                 `shouldBe` [ "state forward r7f2:2  # in session a, then" :| [answered]
                            , answered :| []
@@ -236,7 +237,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
         it
             "has a stopped run reopened before it forwards and stopped again after, and a finished one ended by hand"
             $ map
-                (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
+                (\standing -> fixLines (worded (asksIn standing ForTriage)).fixes)
                 [RunStopped (Stop (Gave Blocked) "enough"), RunFinished]
                 `shouldBe` [ "state init --resume r7f2 --reopen \"<why>\"  # in session a, then"
                                 :| [ "state forward r7f2:2  # in session a, then"

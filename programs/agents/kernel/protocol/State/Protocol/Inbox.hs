@@ -71,7 +71,7 @@ import State.Protocol.DeadRuns (
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
-    Member (Read),
+    Member (Read, Unread),
     Past (..),
     PrClaim (..),
     endClosedIn,
@@ -90,6 +90,7 @@ import State.Protocol.LiveSessions (
     Activity (..),
     LiveSession (..),
     LiveSessions (..),
+    tellOf,
  )
 import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
 import State.Protocol.ProvenAnswer (answerable)
@@ -101,7 +102,7 @@ import State.Protocol.Pull (
     WhyNoApprover (..),
     lastTouched,
  )
-import State.Protocol.Pull.Reads (UnreadRoot)
+import State.Protocol.Pull.Reads (UnreadRoot (..))
 import State.Protocol.Snapshot (
     Found (..),
     PullRead (..),
@@ -321,12 +322,16 @@ itemsOf now facts = exact <> concatMap quiet leads
             && mayArchive
                 facts.chief
                 (\session -> [one.activity | one <- sessions, one.id == session])
-                facts.members
+                wouldShow
+                mayBeLedBy
                 (any (`Set.member` settledPrs) . prKey)
                 root
-    (sessions, whenGone) = case facts.listing of
-        AllTold live -> (live.sessions, NotSeen)
-        NotAllTold _ _ told -> (told, Unsure)
+    mayBeLedBy session =
+        [one | one@(Read _) <- facts.members]
+            <> [Unread root.run | root <- facts.unreadRoots, session `elem` root.leads]
+    (sessions, whenGone, wouldShow) = case facts.listing of
+        AllTold live -> (live.sessions, NotSeen, tellOf live)
+        NotAllTold _ _ told -> (told, Unsure, const False)
     agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
     presence root = presenceOf whenGone (leading root.logged sessions)
     goingOn = sessionsGoingOn [root | Read root <- facts.members]
@@ -353,7 +358,10 @@ itemsOf now facts = exact <> concatMap quiet leads
             NotSeen -> not (null over.asks) && isRecent root
             AtWork -> False
             Unsure -> False
-        EndStopped _ -> not (closedByChief root) && (isThere seen || isRecent root)
+        -- Only once nobody is, or may be, at work: chief is told of it once, and that
+        -- is when the archive is offered.
+        EndStopped _ ->
+            not (closedByChief root) && isRested seen && (isThere seen || isRecent root)
     isRecent root = not (past stoppedFor (lastMove root.logged).ts)
     -- One handed over counts as open until a log or GitHub says it is not. GitHub
     -- is asked for no other, so one never handed over, or set aside, holds nothing.

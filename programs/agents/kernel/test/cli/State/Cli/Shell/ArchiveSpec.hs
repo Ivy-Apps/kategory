@@ -35,7 +35,7 @@ import State.Run.ChiefEvent (Act (Archived))
 import State.Run.Event (
     AgentRole (..),
     Envelope (..),
-    Event (Observed, SelfResumed, SessionStarted, Stopped),
+    Event (Observed, SelfResumed, SessionStarted, Spawned, Stopped),
     SessionId (..),
     Sha (..),
     Stop (..),
@@ -267,6 +267,28 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             ran <- state world (archive agent)
             (length fixes, ran.code) `shouldBe` (4, 0)
 
+        it "is settled with a second one between one reopen and one stop" $ \world -> do
+            agent <- agentOf world ["--flow", "architect"]
+            for_ [picking, ["--kind", "Pick", "which", "store?"]] $
+                asAgent world . askedQId world
+            stoppedIn world
+            fixes <- fixesOf world (archive agent)
+
+            asAgent world (traverse_ (ranAsWritten world) fixes)
+
+            ran <- state world (archive agent)
+            (map (Text.unwords . take 2 . Text.words) fixes, ran.code)
+                `shouldBe` (
+                               [ "state init"
+                               , "state forward"
+                               , "state answer"
+                               , "state forward"
+                               , "state answer"
+                               , "state stop"
+                               ]
+                           , 0
+                           )
+
         it "leaves only the user's hand once its run finished with it in triage" $ \world -> do
             agent <- agentOf world []
             agentRecords world [["override", "gaps", "the", "test", "ends", "here"]]
@@ -365,7 +387,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             Text.concat ran
                 `shouldSatisfy` Text.isInfixOf
-                    ( "or if its agent is gone, in run "
+                    ( "for each child whose agent is gone, in run "
                         <> tenX
                         <> ": state record gone "
                         <> child
@@ -383,7 +405,70 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             asAgent world (traverse_ (ranAsWritten world) repairs)
 
             passed <- passOf world agent
-            (length repairs, passed) `shouldBe` (3, passJson Null True)
+            (length repairs, last repairs, passed)
+                `shouldBe` (3, "state stop failed \"<why>\"", passJson Null True)
+
+        it "gives the children of a stopped run one reopen first and one stop last" $ \world -> do
+            agent <- agentOf world ["--flow", "10x"]
+            asAgent world $ do
+                traverse_
+                    (succeeded <=< state world)
+                    (breakdownArgs [plainTask "t1" [], plainTask "t2" []])
+                for_ [("/child", "t1"), ("/child2", "t2")] $ \(name, task) -> do
+                    addWorktree world (name <> "-work")
+                    atWorktree world (name <> "-work")
+                    startedIn
+                        world
+                        ["--notes", Text.pack name, "--parent", agent, "--task", task]
+            stoppedIn world
+            repairs <- repairsOf world agent
+
+            asAgent world (traverse_ (ranAsWritten world) repairs)
+
+            passed <- passOf world agent
+            (map (Text.unwords . take 2 . Text.words) repairs, passed)
+                `shouldBe` ( ["state init", "state record", "state record", "state stop"]
+                           , passJson Null True
+                           )
+
+        for_
+            [ (lost <> " with " <> held, lose, change, why)
+            | (lost, lose) <-
+                [ ("recorded as gone by mistake", recordedGone)
+                , ("whose spawn is voided", spawnVoided)
+                ]
+            , (held, change, why) <-
+                [
+                    ( "local changes"
+                    , \world -> putFile world (childWorktree <> "/new.txt") "x"
+                    , "it holds files: ?? /child-work/new.txt"
+                    )
+                ,
+                    ( "commits not pushed"
+                    , \world ->
+                        modifyIORef' world $ \w ->
+                            w {reaches = Map.insert childWorktree Unpushed w.reaches}
+                    , "its HEAD holds commits no branch of origin reaches"
+                    )
+                ]
+            ]
+            $ \(what, lose, change, why) ->
+                it ("is refused by the worktree of a child " <> what) $ \world -> do
+                    agent <- agentOf world ["--flow", "10x"]
+                    child <- asAgent world $ do
+                        traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+                        addWorktree world childWorktree
+                        childRun world agent "/child" "t1"
+                    () <- change world
+                    asAgent world $ do
+                        lose world child
+                    stoppedIn world
+
+                    (said, _) <- refusal world "" (archive agent)
+
+                    said
+                        `shouldBe` "state chief: worktree /child-work - it holds work that is nowhere else: "
+                            <> why
 
         it "refuses no more once a stopped run's agent is voided, as it says" $ \world -> do
             agent <- agentOf world []
@@ -1304,7 +1389,7 @@ repairsOf world agent = do
                 . fst
                 . Text.breakOn ". Then archive again"
                 . snd
-                $ Text.breakOn "state " (snd (Text.breakOn "if its agent is gone" live))
+                $ Text.breakOn "state " (snd (Text.breakOn "agent is gone" live))
         found -> fail ("nobody at work: " <> show found)
 
 -- | An engineer's run that ended with 'prUrl' ready.
@@ -1312,6 +1397,23 @@ agentWithPr :: IORef World -> IO Text
 agentWithPr world = do
     agent <- agentOf world []
     agent <$ asAgent world (handsOver world)
+
+-- | The agent's child on a task recorded as gone in the agent's run.
+recordedGone :: IORef World -> Text -> IO ()
+recordedGone world child =
+    void (succeeded =<< state world ["record", "gone", child, "no", "answer"])
+
+-- | The line that tells of the agent's one child voided in the agent's run.
+spawnVoided :: IORef World -> Text -> IO ()
+spawnVoided world _ = do
+    rows <- loggedIn world agentNotes
+    case [line.seq | line <- rows, Spawned _ <- [line.event]] of
+        [told] ->
+            void
+                ( succeeded
+                    =<< state world ["void", Text.pack (show told), "logged", "in", "error"]
+                )
+        found -> fail ("not one child: " <> show found)
 
 agentRecords :: IORef World -> [[Text]] -> IO ()
 agentRecords world = asAgent world . records world

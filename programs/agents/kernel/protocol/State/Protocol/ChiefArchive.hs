@@ -42,6 +42,8 @@ module State.Protocol.ChiefArchive (
     Unsafe (..),
     Worded (..),
     worded,
+    Fix (..),
+    fixLines,
     Pass,
     passJson,
 
@@ -72,6 +74,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
+import Data.Semigroup (sconcat)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -457,10 +460,11 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
         Just PrClosed -> Nothing
 
 {- | Whether the gate passes this run for the chief of this session, by what a
-watch knows: each member read, and the PRs that are known to be merged or
-closed. A worktree is taken as safe: only git can tell, when chief archives.
-What the session does, none when it is gone, holds it as the wrapper does: with an
-agent at work, or an unfinished run and a question in its text or a dialog.
+watch knows: the runs each session may lead, and the PRs that are known to be
+merged or closed. A worktree is taken as safe: only git can tell, when chief
+archives. What the session does holds it as the wrapper does: with an agent at
+work, or an unfinished run and a question in its text or a dialog. One that does
+nothing is gone only if its transcript says that chief would see it run.
 
 Known gap: an agent that died with no end logged counts as at work until its
 line is voided, so its run may not be archived while the session lives.
@@ -468,20 +472,21 @@ line is voided, so its run may not be archived while the session lives.
 mayArchive ::
     SessionId ->
     (SessionId -> [Activity]) ->
-    [Member] ->
+    (Maybe AbsPath -> Bool) ->
+    (SessionId -> [Member]) ->
     (Url -> Bool) ->
     Lineage ->
     Bool
-mayArchive chief activitiesOf members isSettled root = case target chief root of
+mayArchive chief activitiesOf wouldShow mayBeLedBy isSettled root = case target chief root of
     Left _ -> False
     Right aim ->
-        let scope = scopeOf aim [one | one@(Read _) <- members] []
+        let scope = scopeOf aim (mayBeLedBy (leadingSession aim)) []
             prs = [(url, if isSettled url then PrClosed else PrOpen) | url <- prsToAsk scope]
             work = Map.fromList [(place.path, LeftOut) | place <- placesToCheck scope]
          in case gate scope prs work of
                 Left _ -> False
                 Right pass -> case activitiesOf pass.session of
-                    [] -> True
+                    [] -> wouldShow pass.transcript
                     live -> null pass.working && not (pass.unfinished && any asks live)
   where
     asks = \case
@@ -547,8 +552,35 @@ releases state = case Fold.standingOf state of
 {- | A refusal in words: what is refused, why, and what to do next, a command
 or a sentence each.
 -}
-data Worded = Worded {what :: Text, why :: Text, fixes :: NonEmpty Text}
+data Worded = Worded {what :: Text, why :: Text, fixes :: NonEmpty Fix}
     deriving stock (Eq, Show)
+
+data Fix
+    = Do Text
+    | -- | What the agent of this session runs in its run, stopped so, while it is reopened.
+      WhileReopened RunId SessionId (Stop StopCause) [Text]
+    deriving stock (Eq, Show)
+
+{- | The fixes line by line, each once. All that one stopped run needs goes between
+one reopen and one stop: a second fix would find it stopped again.
+-}
+fixLines :: NonEmpty Fix -> NonEmpty Text
+fixLines fixes = sconcat (printed <$> NonEmpty.nub (whole <$> fixes))
+  where
+    whole = \case
+        Do line -> Do line
+        WhileReopened run session stop _ ->
+            WhileReopened
+                run
+                session
+                stop
+                (concat [steps | WhileReopened other _ _ steps <- toList fixes, other == run])
+    printed = \case
+        Do line -> pure line
+        WhileReopened run session stop steps ->
+            (reopenLine run `commented` (inIts session <> ", then"))
+                :| steps
+                <> [stopLine stop `commented` (inIts session <> ", last")]
 
 worded :: Refusal -> Worded
 worded = \case
@@ -605,7 +637,7 @@ worded = \case
             )
     UnknownPr pr why -> ofPr pr ("GitHub did not say where it stands: " <> why) (pure again)
     UnsafePlace path why ->
-        Worded ("worktree " <> pathText path) (unsafeText why) $ case why of
+        Worded ("worktree " <> pathText path) (unsafeText why) . fmap Do $ case why of
             HoldsWork _ ->
                 pure
                     ( ("git -C " <> shellWord (pathText path) <> " status")
@@ -614,11 +646,12 @@ worded = \case
             NowhereToPush -> "add a remote and push the work, then archive again" :| [byHand]
             CannotCheck _ -> pure again
   where
-    ofRun run = Worded ("run " <> runIdText run)
+    ofRun run why = Worded ("run " <> runIdText run) why . fmap Do
     ofPr pr why =
         Worded
             ("PR " <> urlText pr.url)
             (why <> ", held by run " <> runIdText pr.holder)
+            . fmap Do
     again = "archive again once it can be read"
 
 byHand :: Text
@@ -628,21 +661,21 @@ byHand = "ask the user to end the session by hand"
 over takes the answer to a question it forwarded, but forwards none: a stopped
 one is reopened first and stopped again after, and a finished one never settles it.
 -}
-settle :: RunId -> SessionId -> Question -> Waits -> Standing -> NonEmpty Text
+settle :: RunId -> SessionId -> Question -> Waits -> Standing -> NonEmpty Fix
 settle run session question waits standing = case (waits, standing) of
-    (ForAnswer, _) -> pure answer
-    (ForLater _, _) -> pure answer
-    (ForTriage, RunActive) -> forward :| [answer]
-    (ForTriage, RunStopped stop) ->
-        (reopenLine run `commented` ("in " <> its <> ", then"))
-            :| [forward, answer, stopLine stop `commented` ("in " <> its <> ", last")]
-    (ForTriage, RunFinished) -> pure byHand
+    (ForAnswer, _) -> pure (Do answer)
+    (ForLater _, _) -> pure (Do answer)
+    (ForTriage, RunActive) -> Do forward :| [Do answer]
+    (ForTriage, RunStopped stop) -> pure (WhileReopened run session stop [forward, answer])
+    (ForTriage, RunFinished) -> pure (Do byHand)
   where
-    forward = forwardCommand question.qid `commented` ("in " <> its <> ", then")
-    its = "session " <> sessionText session
+    forward = forwardCommand question.qid `commented` (inIts session <> ", then")
     answer =
         answerCommand question.qid
-            `commented` ("in " <> its <> ", with the user's answer")
+            `commented` (inIts session <> ", with the user's answer")
+
+inIts :: SessionId -> Text
+inIts session = "in session " <> sessionText session
 
 -- | A stopped run takes a repair only between these two: it is reopened, then stopped again.
 reopenLine :: RunId -> Text
@@ -676,7 +709,7 @@ passJson pass =
 atWorkText :: Map RunId Release -> NonEmpty (RunId, AtWork) -> Text
 atWorkText releasable working =
     "still at work: "
-        <> Text.intercalate "; " (map (uncurry one) (toList working))
+        <> Text.intercalate "; " (map (uncurry one) (toList working) <> repairs)
         <> ". Then archive again, or ask the user to end the session by hand"
   where
     one root = \case
@@ -690,7 +723,6 @@ atWorkText releasable working =
                     <> ") of run "
                     <> runIdText run
                     <> " has not handed back: wait for it"
-                    <> foldMap (released run child) (Map.lookup child releasable)
             SpanChild (SpanId n) ->
                 "agent "
                     <> roleText open.family
@@ -699,16 +731,28 @@ atWorkText releasable working =
                     <> ") of run "
                     <> runIdText run
                     <> " has not ended: wait for it"
-                    <> ifGone run (voidCommand (tshow n))
-    released run child release =
-        ifGone run $ case release of
-            AsItGoesOn -> gone
-            Reopened stop ->
-                Text.intercalate ", then " [reopenLine run, gone, stopLine stop]
-      where
-        gone = goneCommand (runIdText child)
-    ifGone run repair =
-        ", or if its agent is gone, in run " <> runIdText run <> ": " <> repair
+                    <> ", or if its agent is gone, in run "
+                    <> runIdText run
+                    <> ": "
+                    <> voidCommand (tshow n)
+    -- One entry a run: a stopped one is reopened and stopped again once for all its children.
+    repairs =
+        [ "for each child whose agent is gone, in run "
+            <> runIdText run
+            <> ": "
+            <> Text.intercalate ", then " (released run release gone)
+        | (run, (release, gone)) <- Map.toList lost
+        ]
+    lost =
+        Map.fromListWith
+            (\(_, later) (release, sooner) -> (release, sooner <> later))
+            [ (run, (release, [goneCommand (runIdText child)]))
+            | (_, OpenChild run Open {child = RunChild child}) <- toList working
+            , Just release <- [Map.lookup child releasable]
+            ]
+    released run release gone = case release of
+        AsItGoesOn -> gone
+        Reopened stop -> reopenLine run : gone <> [stopLine stop]
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool

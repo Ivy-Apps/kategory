@@ -23,7 +23,7 @@ module State.Protocol.Pull.Reads (
     -- * Who may be at work
     holdInLogs,
     leadsOf,
-    UnreadRoot (run),
+    UnreadRoot (run, leads),
     unreadRoot,
     ledNow,
     unloggedOn,
