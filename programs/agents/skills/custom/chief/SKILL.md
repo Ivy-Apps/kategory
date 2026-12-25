@@ -93,8 +93,8 @@ it.
   above 0: do Dead runs, then run `chief open` once more. Show only that last
   list, as the sweep closes questions the first one held.
 - Show each question with its code, as `answers.md` says. An `asks:` or `waits:`
-  cell has no code: name its session. The user answers there, or you do an
-  `asks:` on proof if you launched it.
+  cell has no code: name its session. The user answers there. If you launched
+  the agent of an `asks:`, tell it to ask with `state ask` instead.
 - Then the agents at work and the open PRs, one short line each.
 - Exit 1: say what the `error` row could not read. The other rows hold.
 - Run it once after a resume or a handover too.

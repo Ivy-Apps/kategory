@@ -23,7 +23,7 @@ what the item's first line says.
 | an agent stopped before it was done | show the user. Only the user reopens it. `chief archive` takes only an architect's |
 
 - A PR that waits for its checks, a draft, a closed or `held` one and an epic's
-  child PR give no item. A check with no result an hour after the push does. An epic's child PRs are its 10x lead's to merge.
+  child PR give no item. A check with no result an hour after it started does. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
   agent works on it. `chief tell --item` hides one until the agent rests. New
   words or a new head make a new item.

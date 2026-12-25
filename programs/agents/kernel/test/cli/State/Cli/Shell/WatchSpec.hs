@@ -52,7 +52,7 @@ import State.Run.Ask (
     QId (..),
     Reply (Chose),
  )
-import State.Run.ChiefEvent (Act (Seen), ChiefEvent (..), Shown (..))
+import State.Run.ChiefEvent (ChiefEvent (..))
 import State.Run.Event (
     Asker (Itself),
     Decider (UserSaid),
@@ -294,8 +294,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
     it "offers to revive an agent chief launched once its session is gone" $ \world -> do
         _ <- chiefOf world
         approverSet world
-        _ <-
-            succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser"))
+        launchedS2 world
         addWorktree world "/other"
         run' <- byOthersSession world "/other" $ do
             started <- startedIn world ["--notes", Text.pack otherNotes]
@@ -529,16 +528,6 @@ workedOn world =
 rested :: IORef World -> IO Text
 rested world =
     handedOver world <* besideChief world [LineageGen.live "s2" Resting]
-
--- | Chief acted for good on all it was ever shown.
-sawAll :: IORef World -> IO ()
-sawAll world = do
-    chief <- parsedRunId =<< runOf world
-    shown <- map (.event) <$> logged world
-    inWorld world $
-        for_
-            [(.item) <$> items | Chief (ItemsShown items) <- shown]
-            (appendsIn chief . const . pure . Chief . Acted Seen)
 
 conflicted :: GitHub -> GitHub
 conflicted = onOpen (\o -> o {mergeability = Conflicted})

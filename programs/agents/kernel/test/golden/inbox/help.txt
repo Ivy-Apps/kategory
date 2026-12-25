@@ -1,5 +1,6 @@
 an agent asks a question: answer it if it is small and you have proof, else show the user
-an agent asks in its last text: answer it if it is small and you have proof, else show the user
+an agent asks in its last text: show the user, then `chief seen <handle>`
+an agent you started asks only in its last text: tell it to ask the user with `state ask`
 an agent waits at a dialog: show the user, then `chief seen <handle>`
 an agent did not use its answer: tell the agent again
 the session of an agent you started is gone: revive it

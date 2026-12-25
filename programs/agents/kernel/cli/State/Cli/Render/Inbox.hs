@@ -126,8 +126,10 @@ data Offer = Offer
 
 offerOf :: ItemKey -> Item -> Offer
 offerOf key item = case item of
-    QuestionItem open answerer -> plain {onProof = proven answerer (answer open)}
-    AgentItem _ _ answerer -> plain {onProof = proven answerer plain.tell}
+    QuestionItem open answerer -> case answerer of
+        ChiefOnProof -> plain {onProof = Just (answer open.question.qid)}
+        UserAlone -> plain
+    AgentItem {} -> plain
     LostLead _ _ may -> case may of
         OnChiefsWord -> plain {revive = Just revive}
         OnUsersWord -> plain {onWord = Just reviveIt}
@@ -164,13 +166,8 @@ offerOf key item = case item of
     revive = reviveForm run handle
     reviveIt = "revive it: " <> revive
     archiveIf archivable = if archivable then Just ("chief archive " <> run) else Nothing
-    proven answerer command = case answerer of
-        ChiefOnProof -> Just command
-        UserAlone -> Nothing
-    answer open =
-        "chief answer '"
-            <> codeText (questionCode open.root open.question.qid)
-            <> " <option>' --quote '<line>'"
+    -- By the full id: another agent's open question may share its code.
+    answer qid = "chief answer '" <> qidText qid <> " <option>' --quote '<line>'"
     -- A run that is over takes no more work, whether its session lives or not.
     ofPull row seen may = case (row.ending, seen, may) of
         (Just EndFinished, _, _) ->
@@ -207,7 +204,7 @@ handleText (ItemKey (Digest key)) = key
 factsOf :: Item -> [Text]
 factsOf = \case
     QuestionItem open _ ->
-        question open.root open.lead open.question
+        questionOf open.root open.lead open.question
             <> ["asked: " <> timeText open.askedAt]
     AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
@@ -216,11 +213,12 @@ factsOf = \case
             Resting -> []
             Working _ -> []
     UnmovedItem answer ->
-        question answer.root answer.lead answer.question
+        questionOf answer.root answer.lead answer.question
             <> ["answered: " <> timeText answer.decidedAt]
     LostLead root _ _ -> ofRoot root
     QuietLead root _ -> ofRoot root
-    OverItem over _ _ _ -> ofRoot over.root <> ofSession over.session
+    OverItem over _ _ _ ->
+        map (question over.root) over.asks <> ofRoot over.root <> ofSession over.session
     ErroredItem root _ _ detail -> ofRoot root <> ["error: " <> detail]
     QuietItem root (SessionId session) _ progress _ _ ->
         ofRoot root
@@ -235,8 +233,10 @@ factsOf = \case
     SessionsUnread _ why -> ["why: " <> why]
     GitHubUnread _ why -> ["why: " <> why]
   where
-    question root lead asked =
-        [ "question "
+    questionOf root lead asked =
+        question root asked : ofRoot root <> ofSession ((.session) <$> lead)
+    question root asked =
+        "question "
             <> codeText (questionCode root asked.qid)
             <> " ("
             <> qidText asked.qid
@@ -244,9 +244,6 @@ factsOf = \case
             <> kindName asked.kind
             <> "): "
             <> oneLineText asked.text
-        ]
-            <> ofRoot root
-            <> ofSession ((.session) <$> lead)
     pull row =
         [ "pr: " <> urlText row.url
         , "state: " <> pullStateText row.state

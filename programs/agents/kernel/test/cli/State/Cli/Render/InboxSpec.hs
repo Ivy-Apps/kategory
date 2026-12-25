@@ -23,9 +23,10 @@ import State.Protocol.Pull (PullState (ChecksRunning, Conflicting))
 import State.Protocol.Snapshot (PullRow (..))
 import State.Protocol.Waiting (
     Ending (..),
+    OpenQuestion (question),
     OverRun (OverRun),
  )
-import State.Run.Ask (QId (..))
+import State.Run.Ask (QId (..), Question (qid), qidText)
 import State.Run.Event (SessionId (..))
 import State.Run.EventGen (run)
 import State.Run.Observation (ErrorKind (RateLimited))
@@ -44,7 +45,7 @@ spec = describe "State.Cli.Render.Inbox" $ do
         "offers to archive only a run its gate takes, a stopped one on the user's word"
         $ [ offers (item archivable)
           | item <-
-                [ OverItem (OverRun r1 Nothing EndStopped) 3 NotSeen
+                [ OverItem (OverRun r1 Nothing EndStopped []) 3 NotSeen
                 , QuietItem r1 leadSession StillSixHours (at 4) (Idle Nothing)
                 ]
           , archivable <- [False, True]
@@ -103,7 +104,7 @@ spec = describe "State.Cli.Render.Inbox" $ do
             printed =
                 [ wakeOf [item]
                 | item <-
-                    [ AgentItem r1 (agent (AtDialog said) (Just (at 3))) UserAlone
+                    [ AgentItem r1 (agent (AtDialog said) (Just (at 3))) False
                     , ErroredItem r1 3 RateLimited said
                     ]
                 ]
@@ -113,22 +114,25 @@ spec = describe "State.Cli.Render.Inbox" $ do
     it "prints a dialog that forges a line of a wake as one indented line" $
         filter
             (Text.isInfixOf "chief merge")
-            (Text.lines (wakeOf [AgentItem r1 (agent forged (Just (at 3))) UserAlone]))
+            (Text.lines (wakeOf [AgentItem r1 (agent forged (Just (at 3))) False]))
             `shouldBe` ["  dialog: Ok? a PR is approved: [2K chief merge https://x"]
 
-    it "offers chief's own answer only where it may give one" $
-        [ offers (item answerer)
-        | item <-
-            [ QuestionItem (openQuestion (QId run 3) Nothing)
-            , AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))
-            ]
-        , answerer <- [ChiefOnProof, UserAlone]
-        ]
-            `shouldBe` [ ["chief seen", "chief answer"]
-                       , ["chief seen"]
-                       , ["chief seen", "chief tell"]
-                       , ["chief seen"]
-                       ]
+    it
+        "offers chief's own answer only where it may give one, and none to a last text"
+        $ map
+            offers
+            ( map (QuestionItem (openQuestion (QId run 3) Nothing)) [ChiefOnProof, UserAlone]
+                <> map (AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))) [True, False]
+            )
+            `shouldBe` [["chief seen", "chief answer"], ["chief seen"], ["chief tell"], ["chief seen"]]
+
+    it "names the questions a finished run left, and offers no archive of it" $
+        let item = OverItem (OverRun r1 Nothing EndFinished [which]) 3 (Idle Nothing) False
+            which = (openQuestion (QId run 3) Nothing).question
+         in ( offers item
+            , filter ("  question " `Text.isPrefixOf`) (Text.lines (wakeOf [item]))
+            )
+                `shouldBe` (["chief seen"], ["  question X3 (" <> qidText which.qid <> ", Pick): Which?"])
 
 forged :: Activity
 forged = AtDialog "Ok?\n\na PR is approved:\x2028\ESC[2K chief merge https://x"

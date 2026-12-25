@@ -203,22 +203,22 @@ spec = describe "State.Protocol.Waiting" $ do
             map
                 (overRuns . pure . led "r1" start)
                 [finished, [stopped], [], finished <> [sessionEnd]]
-                `shouldBe` [ [OverRun r1 (Just leader.session) EndFinished]
-                           , [OverRun r1 (Just leader.session) EndStopped]
+                `shouldBe` [ [OverRun r1 (Just leader.session) EndFinished []]
+                           , [OverRun r1 (Just leader.session) EndStopped []]
                            , []
                            , []
                            ]
 
         it "lists one that no session leads" $
             overRuns [onRound "r2" one [stopped]]
-                `shouldBe` [OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped]
+                `shouldBe` [OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped []]
 
         it "lists none whose session leads a run that goes on" $
             overRuns [led "r1" start [stopped], led "r2" start []] `shouldBe` []
 
         it "still lists one that left a child run of the same session unfinished" $
             overRuns [holding [led "c1" childLead []] (led "r1" start [stopped])]
-                `shouldBe` [OverRun r1 (Just leader.session) EndStopped]
+                `shouldBe` [OverRun r1 (Just leader.session) EndStopped []]
 
         it "lists none whose session leads a child that a run of another session left" $
             map

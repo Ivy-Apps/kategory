@@ -3,6 +3,7 @@ module State.Cli.Shell.ChiefWorld where
 
 import Control.Monad (void, when, (<=<))
 import Data.Aeson (Value (Null))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
@@ -25,8 +26,8 @@ import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
 import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..))
-import State.Run.ChiefEvent (ChiefEvent (Acted))
-import State.Run.ChiefEvent qualified as ChiefEvent (Act)
+import State.Run.ChiefEvent (ChiefEvent (Acted, ItemsShown), Shown (..))
+import State.Run.ChiefEvent qualified as ChiefEvent (Act (Seen))
 import State.Run.Event (
     Asker (Itself),
     Envelope (..),
@@ -67,6 +68,20 @@ otherRun :: IORef World -> IO RunId
 otherRun world =
     maybe (fail "no other run") (pure . (.run)) . listToMaybe
         =<< loggedIn world otherNotes
+
+-- | A @/clear@ in the run at @/other@ started this session there.
+clearedTo :: IORef World -> Text -> IO ()
+clearedTo world session =
+    void
+        ( succeeded
+            =<< hook
+                world
+                "resume"
+                ( editedEvent
+                    (KeyMap.insert "source" "clear")
+                    (asSession session (sessionStartIn "/other"))
+                )
+        )
 
 -- | Chief launched session @s9@ on this branch of this repository.
 launchedOnto :: IORef World -> Text -> Text -> IO ()
@@ -144,6 +159,16 @@ consumed world =
     )
         . map (.event)
         <$> logged world
+
+-- | Chief acted for good on all it was ever shown.
+sawAll :: IORef World -> IO ()
+sawAll world = do
+    chief <- parsedRunId =<< runOf world
+    shown <- map (.event) <$> logged world
+    inWorld world $
+        for_
+            [(.item) <$> items | Chief (ItemsShown items) <- shown]
+            (appendsIn chief . const . pure . Chief . Acted ChiefEvent.Seen)
 
 -- | How chief acted, one for each act logged.
 acts :: IORef World -> IO [ChiefEvent.Act]
