@@ -24,6 +24,7 @@ import State.Cli.Shell.ChiefWorld (
     allAfter,
     approverSet,
     consumed,
+    deeds,
     firstAfter,
     headings,
  )
@@ -31,7 +32,7 @@ import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
-import State.Run.ChiefEvent (Act (Archived))
+import State.Run.ChiefEvent (ActCase (ArchivedCase), Deed (Archived))
 import State.Run.Event (
     AgentRole (..),
     Envelope (..),
@@ -43,7 +44,7 @@ import State.Run.Event (
     parseRunId,
     runIdText,
  )
-import State.Run.EventGen (titled)
+import State.Run.EventGen (runId, titled)
 import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
@@ -512,6 +513,10 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                                ]
                 (length (allAfter "item " woken), Set.fromList (foldMap snd archived))
                     `shouldBe` (2, Set.fromList (allAfter "item " woken))
+                deeds world
+                    >>= ( `shouldBe`
+                            [Archived (runId closed) (SessionId "s9") | closed <- [agent, second]]
+                        )
 
         it "consumes the item of the run it archived, and none of one it refused" $ \world -> do
             agent <- finishedAgent world
@@ -528,7 +533,8 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             _ <- succeeded =<< state world (ended agent)
             archived <- consumed world
 
-            (refused, archived) `shouldBe` ([], [(Archived, [handle])])
+            (refused, archived) `shouldBe` ([], [(ArchivedCase, [handle])])
+            deeds world >>= (`shouldBe` [Archived (runId agent) (SessionId "s9")])
 
         it "refuses once another session leads the run, logging and unlocking nothing" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]

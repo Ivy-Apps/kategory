@@ -33,7 +33,8 @@ flowchart LR
   red), a question's kind and ruling. `state next` advises each.
 - **Fail open and tell.** A hook that fails, or a `state` refusal, lets the
   call go on and adds the error or the refusal's `fix:` line to the agent's
-  context. No hook rewrites a call.
+  context. No hook rewrites a call. The `sent` hook says nothing when it
+  fails: chief never asked for that record and has nothing to fix.
 - **Three hooks deny, each to prevent a wrong or missing record.** The
   deny's reason says what to do instead.
   - `route`: a `state` call aimed at another run than the agent's; one of a

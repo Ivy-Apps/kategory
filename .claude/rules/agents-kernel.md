@@ -12,6 +12,8 @@ long-term design.**
 - Event logs replay forever. Each event carries its own `schema_version`. A
   new optional key is no bump. A removed, renamed or re-typed key bumps the
   type's version and adds one total upcaster. A renamed type adds an alias.
+  Only a type that never reached main and has no row in a real store may
+  change its v1 in place.
   A line the binary cannot read decodes to `Unknown`: dump, reports and SQL
   still read it, while append and resume refuse. Never edit or delete a
   stored event: a void is a new event.

@@ -4,7 +4,7 @@ module State.Cli.Shell.ChiefWorld where
 import Control.Monad (void, when, (<=<))
 import Data.Aeson (Value (Null))
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Foldable (for_, toList)
+import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -26,8 +26,18 @@ import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
 import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..))
-import State.Run.ChiefEvent (ChiefEvent (Acted, ItemsShown), Shown (..))
-import State.Run.ChiefEvent qualified as ChiefEvent (Act (Seen))
+import State.Run.ChiefEvent (
+    Act (..),
+    ActCase,
+    Address (..),
+    ChiefEvent (Acted, ItemsShown),
+    Deed (Told),
+    Mark (Seen),
+    Receiver (LeadOf),
+    Shown (..),
+    actCase,
+    actItems,
+ )
 import State.Run.Event (
     Asker (Itself),
     Envelope (..),
@@ -37,7 +47,8 @@ import State.Run.Event (
     Source (Cli),
     runIdText,
  )
-import State.Run.EventGen (asksText)
+import State.Run.EventGen (asksText, verbatim)
+import State.Show (tshow)
 import State.Step.Artifact (Sha)
 import System.Exit (ExitCode)
 
@@ -153,9 +164,9 @@ allAfter start' ran =
     ]
 
 -- | Each act logged, with the handles of its items.
-consumed :: IORef World -> IO [(ChiefEvent.Act, [Text])]
+consumed :: IORef World -> IO [(ActCase, [Text])]
 consumed world =
-    ( \events -> [(act, map handleText (toList keys)) | Chief (Acted act keys) <- events]
+    ( \events -> [(actCase act, map handleText (actItems act)) | Chief (Acted act) <- events]
     )
         . map (.event)
         <$> logged world
@@ -168,11 +179,27 @@ sawAll world = do
     inWorld world $
         for_
             [(.item) <$> items | Chief (ItemsShown items) <- shown]
-            (appendsIn chief . const . pure . Chief . Acted ChiefEvent.Seen)
+            (appendsIn chief . const . pure . Chief . Acted . Marked Seen)
+
+-- | The last line of chief's log is voided.
+lastVoided :: IORef World -> IO ()
+lastVoided world = do
+    newest <- (.seq) . last <$> logged world
+    void (succeeded =<< state world ["void", tshow newest, "logged in error"])
 
 -- | How chief acted, one for each act logged.
-acts :: IORef World -> IO [ChiefEvent.Act]
+acts :: IORef World -> IO [ActCase]
 acts world = map fst <$> consumed world
+
+-- | Each deed logged, with its own data.
+deeds :: IORef World -> IO [Deed]
+deeds world = do
+    events <- map (.event) <$> logged world
+    pure [deed | Chief (Acted (Did deed _)) <- events]
+
+-- | A command told the lead of this run so, at session @s2@'s address.
+toldS2 :: RunId -> Text -> Deed
+toldS2 run = Told (LeadOf run (Address "uds:/s2")) . verbatim
 
 -- | A watch, its store failing from this long on.
 ranFor ::

@@ -20,6 +20,7 @@ module State.Protocol.LineageGen (
     finished,
     stopped,
     stoppedShort,
+    logsFile,
     note,
     ready,
     spawned,
@@ -36,7 +37,15 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Numeric.Natural (Natural)
-import State.Artifact (AbsPath)
+import State.Artifact (
+    AbsPath,
+    Artifact (File),
+    FileArtifact (..),
+    FileKind,
+    FileRef (..),
+    Size (..),
+    sha256Of,
+ )
 import State.Category.Fuel (Fuel (Balanced))
 import State.Protocol.Lineage (Lineage (..), Member (..), leaderOf)
 import State.Protocol.LiveSessions (
@@ -186,6 +195,18 @@ stoppedShort = EndStopped enough
 
 enough :: Stop StopCause
 enough = Stop (Gave Blocked) "enough"
+
+-- | The run logs its file of this kind at this path.
+logsFile :: FileKind -> FilePath -> Event
+logsFile kind path =
+    ArtifactLogged
+        ( File
+            (FileArtifact kind (FileRef (absolutePath path) (sha256Of "the file") (Size 8)))
+        )
+        Nothing
+        Nothing
+        mempty
+        Useful
 
 note :: Event
 note = Noted "topic" "text" mempty Useful

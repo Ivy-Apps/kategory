@@ -13,21 +13,18 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import State.Artifact (
     AbsPath,
-    Artifact (File),
-    FileArtifact (..),
     FileKind (Notes, Plan),
-    FileRef (..),
     Sha256,
-    Size (..),
     sha256Of,
  )
 import State.Protocol.Lineage (Lineage (..), Member (..))
-import State.Protocol.LineageGen (led, rootOf)
+import State.Protocol.LineageGen (led, logsFile, rootOf)
 import State.Protocol.ProvenAnswer
 import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (Quote (..))
 import State.Run.Ask (Above (..), Kind (..), QId (..), Question (..))
+import State.Run.ChiefEvent (PlanFile (..))
 import State.Run.Event hiding (Parked, Proof (..), Task (..))
 import State.Run.Event qualified as Event (
     Proof (..),
@@ -48,7 +45,6 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.RunGen (childLead, leadSpawn)
-import State.Run.Tier (Tier (Useful))
 import State.Step.Plan (Outcome (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -258,7 +254,8 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
             judged proven {searched = source} === Left QuoteNotFound
 
         it "is not found in a brief chief wrote, only in the user's lines" $
-            prove proven qid pick (Quote (titled "Which?")) `shouldBe` Left QuoteNotFound
+            prove proven qid pick (Quote (titled "Which?")) Nothing
+                `shouldBe` Left QuoteNotFound
 
         it "is refused once the user replaced the instruction it quotes" $
             judged
@@ -280,7 +277,10 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
             broken <- forAll Gen.enumBounded
             for_ [minBound ..] $ \part -> cover 1 (fromString (show part)) (broken == part)
             evidence <- breaking broken
-            confirmed evidence === Left (refusalOf broken)
+            confirmedReading
+                evidence
+                (if broken == DigestMissing then Nothing else Just planSha)
+                === Left (refusalOf broken)
 
         it "rests on its permission whatever else the user said in the same words"
             . hedgehog
@@ -293,7 +293,7 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 confirmed planned {chief = permitting given}
                     === Right
                         ( Proven
-                            (Event.Proof (runId "f1") (PermittedPlan at planSha) smallPlans 4)
+                            (Event.Proof (runId "f1") (PermittedPlan at planRead) smallPlans 4)
                             permission
                         )
                 confirmed planned {chief = permitting (given <> [insteadOf at RuleInstruction])}
@@ -302,27 +302,32 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
         it "is of the plan file its run logged last" $
             map
                 (planPath . rootWith)
-                [[], [logs Plan "/w/a.md", logs Plan "/w/b.md", logs Notes "/w/c.md"]]
+                [ []
+                , [logsFile Plan "/w/a.md", logsFile Plan "/w/b.md", logsFile Notes "/w/c.md"]
+                ]
                 `shouldBe` [Nothing, Just (absolutePath "/w/b.md")]
 
         it "is of the plan file logged before, once its run voids the last" $
             map
-                (planPath . rootWith . ([logs Plan "/w/a.md", logs Plan "/w/b.md"] <>))
+                (planPath . rootWith . ([logsFile Plan "/w/a.md", logsFile Plan "/w/b.md"] <>))
                 [[Voided 3 "a slip"], [Voided 3 "a slip", Voided 2 "a slip"]]
                 `shouldBe` [Just (absolutePath "/w/a.md"), Nothing]
 
     describe "another question an engineer asks at its confirm" $ do
         it "stays the user's where it is stuck, though a permission is quoted" $
-            confirmed (askedAtConfirm Stuck)
+            confirmedReading (askedAtConfirm Stuck) Nothing
                 `shouldBe` Left (UsersKind (runId "r1") Stuck)
 
         it "takes the ordinary proof where it is a design, with no plan in it" $
-            confirmed (askedAtConfirm Design)
+            confirmedReading (askedAtConfirm Design) Nothing
                 `shouldBe` Right
                     ( Proven
                         (Event.Proof (runId "f1") (InstructedLine 5) smallPlans 4)
                         permission
                     )
+
+        it "takes no digest of a plan where it is a design" $
+            confirmed (askedAtConfirm Design) `shouldBe` Left NoPlanConfirm
 
 -- | One part of 'planned' that does not hold.
 data Broken
@@ -339,6 +344,8 @@ data Broken
     | InFile
     | PlanNotLogged
     | PlanGone
+    | PlanEdited
+    | DigestMissing
     deriving stock (Bounded, Enum, Eq, Show)
 
 refusalOf :: Broken -> Refusal
@@ -356,6 +363,8 @@ refusalOf = \case
     InFile -> FileForPlan
     PlanNotLogged -> PlanNotRead NotRegistered
     PlanGone -> PlanNotRead (Unreadable planFile)
+    PlanEdited -> PlanNotAsRead (Just planSha) edited
+    DigestMissing -> PlanNotAsRead Nothing planRead
   where
     usersOwn = UsersKind (runId "r1") Confirm
 
@@ -407,11 +416,17 @@ breaking = \case
         pure planned {searched = source}
     PlanNotLogged -> pure planned {plan = Left NotRegistered}
     PlanGone -> pure planned {plan = Left (Unreadable planFile)}
+    PlanEdited -> pure planned {plan = Right edited}
+    DigestMissing -> pure planned
   where
     asking = rootWith . atConfirm . (asksPlan Itself :)
 
 confirmed :: Evidence () -> Either Refusal Proven
-confirmed evidence = prove evidence qid pick smallPlans
+confirmed evidence = confirmedReading evidence (Just planSha)
+
+-- | Proven on the permission, by a chief that read the plan with this digest.
+confirmedReading :: Evidence () -> Maybe Sha256 -> Either Refusal Proven
+confirmedReading evidence = prove evidence qid pick smallPlans
 
 -- | Everything holds to confirm the plan of the root, an engineer at its confirm.
 planned :: Evidence ()
@@ -419,7 +434,7 @@ planned =
     proven
         { chief = permitting [saying PermissionInstruction]
         , root = rootWith (atConfirm [asksPlan Itself, sent])
-        , plan = Right planSha
+        , plan = Right planRead
         }
 
 -- | 'planned', but the engineer's question at its confirm is of this kind.
@@ -475,23 +490,22 @@ asksPlan = asksWhich qid Confirm
 sent :: Event
 sent = Forwarded qid TheUser
 
-logs :: FileKind -> FilePath -> Event
-logs kind at =
-    ArtifactLogged
-        (File (FileArtifact kind (FileRef (absolutePath at) planSha (Size 8))))
-        Nothing
-        Nothing
-        mempty
-        Useful
-
 planFile :: AbsPath
 planFile = absolutePath "/w/plan.md"
+
+-- | The plan as chief and the second opinion read it.
+planRead :: PlanFile
+planRead = PlanFile planFile planSha
 
 planSha :: Sha256
 planSha = sha256Of "the plan"
 
+-- | The plan, changed after its digest was read.
+edited :: PlanFile
+edited = PlanFile planFile (sha256Of "the plan, edited since")
+
 judged :: Evidence () -> Either Refusal Proven
-judged evidence = prove evidence qid pick cut
+judged evidence = prove evidence qid pick cut Nothing
 
 -- | Everything holds: each test breaks one part.
 proven :: Evidence ()

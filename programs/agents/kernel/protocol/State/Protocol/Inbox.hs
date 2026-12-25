@@ -32,6 +32,7 @@ module State.Protocol.Inbox (
     shownAs,
     Showing (..),
     openAt,
+    plansIn,
     printsForChief,
 
     -- * What an act names
@@ -44,7 +45,6 @@ module State.Protocol.Inbox (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Either (isRight)
 import Data.Foldable (find, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -57,7 +57,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime)
 import Numeric.Natural (Natural)
+import State.Artifact (AbsPath)
 import State.FlowName (LedFlow (Fleet))
+import State.Protocol.Acts (stillWithin)
 import State.Protocol.ChiefArchive (mayArchive)
 import State.Protocol.ChiefStart (revivable)
 import State.Protocol.DeadRuns (
@@ -93,7 +95,7 @@ import State.Protocol.LiveSessions (
     tellOf,
  )
 import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
-import State.Protocol.ProvenAnswer (answerable)
+import State.Protocol.ProvenAnswer (Needs (..), answerable, planPath)
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -140,6 +142,7 @@ import State.Run.ChiefEvent (
     ItemKey (..),
     Settling (..),
     Shown (..),
+    actItems,
     settles,
  )
 import State.Run.Event (
@@ -221,8 +224,10 @@ data Presence
 data Answerer
     = -- | Chief's own too, on proof.
       ChiefOnProof
+    | -- | Chief's own too, on a permission: it confirms the plan at this path.
+      ChiefOnPlan AbsPath
     | UserAlone
-    deriving stock (Bounded, Enum, Eq, Show)
+    deriving stock (Eq, Show)
 
 -- | On whose word chief may start a new session for a run, once its own is gone.
 data MayRevive
@@ -277,9 +282,7 @@ itemsOf :: UTCTime -> Facts -> [Item]
 itemsOf now facts = exact <> concatMap quiet leads
   where
     exact =
-        [ QuestionItem
-            open
-            (answererOf root (isRight (answerable root open.question.qid)))
+        [ QuestionItem open (answererOf root open.question.qid)
         | root <- leads
         , open <- openQuestions root
         ]
@@ -305,9 +308,13 @@ itemsOf now facts = exact <> concatMap quiet leads
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
-    answererOf root provable
-        | provable && startedHere root = ChiefOnProof
-        | otherwise = UserAlone
+    answererOf root qid = case answerable root qid of
+        Right (_, needs) | startedHere root -> case needs of
+            AnyLine -> ChiefOnProof
+            -- With no plan logged, no proof confirms it.
+            PermissionLine -> maybe UserAlone ChiefOnPlan (planPath root)
+        Right _ -> UserAlone
+        Left _ -> UserAlone
     startedHere root = root.state.run `Set.member` facts.launchedHere
     mayRevive root = case revivable facts.chiefRun root.state root.logged of
         Left _ -> NoRevive
@@ -1039,8 +1046,8 @@ newestActs logged =
     Map.fromList
         [ (key, (settles act, line))
         | line <- logged
-        , Chief (Acted act keys) <- [line.event]
-        , key <- NonEmpty.toList keys
+        , Chief (Acted act) <- [line.event]
+        , key <- actItems act
         ]
 
 -- | Items chief handles with one act: one item, but for the dead runs one command closes.
@@ -1079,7 +1086,15 @@ openAt now session logged items =
         HidesFor wait -> within wait || (agentWorks item && within hungAfter)
         ClaimsFor wait -> line.session == Just session && within wait
       where
-        within wait = now < addUTCTime wait line.ts
+        within wait = stillWithin now wait line
+
+-- | The plans chief may confirm among these: whoever prints them reads each file.
+plansIn :: [Showing] -> [AbsPath]
+plansIn showings =
+    [ path
+    | showing <- showings
+    , (_, QuestionItem _ (ChiefOnPlan path)) <- NonEmpty.toList showing.items
+    ]
 
 -- | How many times a watch prints an item for chief to act on, before it is for the user.
 printsForChief :: Int

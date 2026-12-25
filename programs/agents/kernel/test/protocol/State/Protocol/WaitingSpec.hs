@@ -44,6 +44,7 @@ import State.Run.Event qualified as Event (
  )
 import State.Run.EventGen (
     absolutePath,
+    actOn,
     inSession,
     lineOf,
     oneLine,
@@ -414,7 +415,7 @@ spec = describe "State.Protocol.Waiting" $ do
             )
         ,
             ( "chief's act on another agent"
-            , by' Cli (Chief (Chief.Acted Chief.Told inboxItems))
+            , by' Cli (Chief (Chief.Acted (actOn inboxItems Chief.ToldCase)))
             )
         , ("a reopen", by' Cli (Reopened "go on"))
         ,

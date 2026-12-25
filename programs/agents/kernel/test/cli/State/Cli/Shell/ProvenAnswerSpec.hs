@@ -2,18 +2,21 @@
 module State.Cli.Shell.ProvenAnswerSpec (spec) where
 
 import Control.Monad (void)
+import Data.Aeson (Value (Null))
 import Data.Entity.Event (EventRow (..))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromJust)
+import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Doubles.Log (Access (Writable), withAccess)
+import Effects.Sessions (SessionState (Idle))
 import Numeric.Natural (Natural)
-import State.Artifact (sha256Of)
+import State.Artifact (sha256Of, sha256Text)
+import State.Cli.Shell.ChiefWorld (deeds)
 import State.Cli.Shell.World
 import State.Review.Finding (lineFrom)
 import State.Review.Fixtures (path)
@@ -26,6 +29,12 @@ import State.Run.Ask (
     Reply (Chose),
     parseQId,
  )
+import State.Run.ChiefEvent (
+    AnswerBy (PlanPermission),
+    AnswerGiven (by),
+    PlanFile (..),
+ )
+import State.Run.ChiefEvent qualified as ChiefEvent (Deed (Answered))
 import State.Run.Event (
     Asker (ChildRun),
     Asking (..),
@@ -35,10 +44,11 @@ import State.Run.Event (
     Event (Answered, Asked, Instructed, SpanEnded),
     Proof (..),
     ProofSource (..),
+    SessionId (..),
     StateName (..),
     parseRunId,
  )
-import State.Run.EventGen (answeredHere, oneLine)
+import State.Run.EventGen (absolutePath, answeredHere, oneLine)
 import State.Step.Artifact (parseNonBlank, parseRepo)
 import Test.Hspec (
     Spec,
@@ -138,21 +148,86 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
     describe "a plan's confirm" $ do
         it
-            "is recorded on the user's permission, with the plan file's sha as it is by then"
+            "is recorded on the user's permission, with the plan file as chief read it"
             $ \world -> do
                 qid <- confirmingPlan world
                 agreedOn world qid
-                putFile world planFile "the plan, edited since"
 
                 ran <- state world (onPermission qid)
 
                 source <-
-                    flip PermittedPlan (sha256Of "the plan, edited since")
+                    flip PermittedPlan planRead
                         <$> lastSeq world isInstructed
                 proof <- proofOf world source "small plans"
                 (ran.code, ran.err) `shouldBe` (0, [])
                 ran.out `shouldSatisfy` any (Text.isInfixOf userPermission)
                 answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
+
+        it "is refused once the plan changed after chief read it, naming how to go on" $ \world -> do
+            qid <- confirmingPlan world
+            agreedOn world qid
+            putFile world planFile "the plan, edited since"
+
+            refusesAll
+                world
+                ( Text.unlines
+                    [ "fix: read the plan again: /other/plan.md"
+                    , "fix: get a new second opinion on it"
+                    , "fix: run the same command with --plan-sha256 "
+                        <> sha256Text (sha256Of "the plan, edited since")
+                    ]
+                )
+                (byPermission qid)
+
+        it
+            "is logged by chief with the plan, printed the same by a rerun that logs nothing"
+            $ \world -> do
+                qid <- confirmingPlan world
+                agreedOn world qid
+                takenOverBy world "s2" Null (Text.takeWhile (/= ':') qid)
+                modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
+                let answering = "chief" : onPermission qid
+
+                ran <- state world answering
+                before' <- rowsOfBoth world
+                again <- state world answering
+
+                after' <- rowsOfBoth world
+                (ran.code, ran.err) `shouldBe` (0, [])
+                for_ ["address: uds:/s2", "text:", "plan: /other/plan.md"] $ \line ->
+                    ran.out `shouldSatisfy` elem line
+                givers <-
+                    mapMaybe (\case ChiefEvent.Answered given -> Just given.by; _ -> Nothing)
+                        <$> deeds world
+                givers `shouldBe` [PlanPermission planRead]
+                (again.code, filter ("plan: " `Text.isPrefixOf`) again.out, after' == before')
+                    `shouldBe` (0, ["plan: /other/plan.md"], True)
+
+        it
+            "is offered by the watch with the digest of the plan as it is then, on the same item"
+            $ \world -> do
+                qid <- confirmingPlan world
+
+                first' <- state world ["chief", "watch"]
+                putFile world planFile "the plan, edited since"
+                second <- state world ["chief", "watch"]
+
+                for_ [(first', "the plan"), (second, "the plan, edited since")] $
+                    \(ran, text) -> do
+                        let digest = sha256Text (sha256Of text)
+                        ran.out `shouldSatisfy` elem "  plan: /other/plan.md"
+                        ran.out `shouldSatisfy` elem ("  plan sha256: " <> digest)
+                        take 1 ran.out
+                            `shouldSatisfy` any
+                                ( Text.isInfixOf
+                                    ( "chief answer '"
+                                        <> qid
+                                        <> " <option>' --quote '<line>' --plan-sha256 "
+                                        <> digest
+                                    )
+                                )
+                let itemsIn ran = filter ("item " `Text.isPrefixOf`) ran.out
+                itemsIn second `shouldBe` itemsIn first'
 
         for_ unpermitted $ \(name, why, given, claim) ->
             it ("is refused " <> name) $ \world -> do
@@ -367,10 +442,22 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             , (`removeFile` planFile)
             , ["--quote", "small plans"]
             )
+        ,
+            ( "with no digest of the plan chief read"
+            , "it confirms a plan, and no --plan-sha256 says which text of it you read"
+            , \_ -> pure ()
+            , ["--quote", "small plans"]
+            )
         ]
 
     quotes =
         [
+            ( "a plan's digest, as it confirms none"
+            , "it confirms no plan, so --plan-sha256 does not fit it"
+            , \_ -> pure ()
+            , ["--quote", "sqlite", "--plan-sha256", sha256Text (sha256Of "the plan")]
+            )
+        ,
             ( "a quote the user never said"
             , "among the user's own words in chief's run"
             , \_ -> pure ()
@@ -514,7 +601,17 @@ userPermission = "You may confirm small plans yourself."
 
 onPermission, byPermission :: Text -> [Text]
 onPermission qid = "answer" : byPermission qid
-byPermission qid = [qid <> " A", "--quote", "small plans"]
+byPermission qid =
+    [ qid <> " A"
+    , "--quote"
+    , "small plans"
+    , "--plan-sha256"
+    , sha256Text planRead.sha256
+    ]
+
+-- | The plan as 'confirmingPlan' registers it.
+planRead :: PlanFile
+planRead = PlanFile (absolutePath planFile) (sha256Of "the plan")
 
 widgetUrl, rulesOnMain :: Text
 widgetUrl = "https://github.com/acme/widget"

@@ -1344,7 +1344,7 @@ eventDecoders =
     , ("items_shown", fmap (Chief . Chief.ItemsShown) . shownAt)
     ,
         ( "chief_acted"
-        , \obj -> fmap Chief $ Chief.Acted <$> actOf obj <*> itemKeysAt obj
+        , fmap (Chief . Chief.Acted) . actOf
         )
     ]
 
@@ -1597,40 +1597,92 @@ selfResumeData = \case
 chiefEventData :: Chief.ChiefEvent -> Series
 chiefEventData = \case
     Chief.ItemsShown items -> pair "items" (list shownData (toList items))
-    Chief.Acted act items -> actData act <> itemKeysData items
+    Chief.Acted act -> actData act
 
--- | An act: its name under @act@, any data of its own beside it.
+-- | An act: its name under @act@, its items under @items@, a deed's own data beside them.
 actData :: Chief.Act -> Series
 actData act =
-    "act" .= Chief.actCaseText (Chief.actCase act) <> case act of
-        Chief.Answered -> mempty
-        Chief.Merged -> mempty
-        Chief.Archived -> mempty
-        Chief.Seen -> mempty
-        Chief.Told -> mempty
-        Chief.Revived -> mempty
-        Chief.RoundStarted -> mempty
-        Chief.Taken -> mempty
+    "act" .= Chief.actCaseText (Chief.actCase act)
+        <> "items"
+            .= map (\(Chief.ItemKey key) -> Field.encode Field.digest key) (Chief.actItems act)
+        <> case act of
+            Chief.Marked _ _ -> mempty
+            Chief.Did deed _ -> deedData deed
+
+deedData :: Chief.Deed -> Series
+deedData = \case
+    Chief.Answered given ->
+        qidData given.qid
+            <> "question" .= oneLineText given.question
+            <> replyData given.reply
+            <> "line" .= eventRefText given.line
+            <> pair "by" (answerByEncoding given.by)
+    Chief.Told to text -> receiverData to <> "text" .= verbatimText text
+    Chief.Merged url sha -> "pr_url" .= urlText url <> "sha" .= Field.encode Field.sha sha
+    Chief.Archived run session -> runSessionData run session
+    Chief.Revived run session -> runSessionData run session
+    Chief.IssueClosed url -> "issue_url" .= urlText url
+  where
+    runSessionData run session =
+        "run" .= runIdText run <> "session_id" .= Field.encode Field.session session
+    receiverData = \case
+        Chief.LeadOf run address -> "run" .= runIdText run <> "address" .= address.addressText
+        Chief.SentTo to -> "to" .= to.recipientText
+    answerByEncoding =
+        pairs . \case
+            Chief.UsersWords -> tag "user"
+            Chief.ChiefsProof -> tag "proof"
+            Chief.PlanPermission plan ->
+                tag "plan_permission"
+                    <> "path" .= absPathText plan.path
+                    <> "sha256" .= sha256Text plan.sha256
 
 actOf :: Object -> Parser Chief.Act
 actOf obj =
     obj .: "act" >>= named "act" (parseByName Chief.actCaseText) >>= \case
-        Chief.AnsweredCase -> pure Chief.Answered
-        Chief.MergedCase -> pure Chief.Merged
-        Chief.ArchivedCase -> pure Chief.Archived
-        Chief.SeenCase -> pure Chief.Seen
-        Chief.ToldCase -> pure Chief.Told
-        Chief.RevivedCase -> pure Chief.Revived
-        Chief.RoundStartedCase -> pure Chief.RoundStarted
-        Chief.TakenCase -> pure Chief.Taken
+        Chief.SeenCase -> marked Chief.Seen
+        Chief.TakenCase -> marked Chief.Taken
+        Chief.RoundStartedCase -> marked Chief.RoundStarted
+        Chief.AnsweredCase -> did (Chief.Answered <$> answerGiven)
+        Chief.ToldCase -> did (Chief.Told <$> receiver <*> verbatimAt "text" obj)
+        Chief.MergedCase ->
+            did
+                ( Chief.Merged
+                    <$> url "pr_url"
+                    <*> (obj .: "sha" >>= named "sha" (Field.decode Field.sha))
+                )
+        Chief.ArchivedCase -> did (Chief.Archived <$> run <*> session)
+        Chief.RevivedCase -> did (Chief.Revived <$> run <*> session)
+        Chief.IssueClosedCase -> did (Chief.IssueClosed <$> url "issue_url")
+  where
+    marked mark = Chief.Marked mark <$> (obj .: "items" >>= traverse itemKeyOf)
+    did deed = Chief.Did <$> deed <*> (obj .: "items" >>= traverse itemKeyOf)
+    run = obj .: "run" >>= runIdOf
+    session = obj .: "session_id" >>= named "session" (Field.decode Field.session)
+    url key = Url <$> obj .: key
+    receiver =
+        obj .:? "to"
+            >>= maybe
+                (Chief.LeadOf <$> run <*> (Chief.Address <$> obj .: "address"))
+                (pure . Chief.SentTo . Chief.Recipient)
+    answerGiven =
+        Chief.AnswerGiven
+            <$> qidOf obj
+            <*> oneLineAt "question" obj
+            <*> replyOf obj
+            <*> (obj .: "line" >>= named "line, <run>:<seq>" parseEventRef)
+            <*> (obj .: "by" >>= answerBy)
+    answerBy = tagged "answer's giver" $ \by -> \case
+        "user" -> pure Chief.UsersWords
+        "proof" -> pure Chief.ChiefsProof
+        "plan_permission" -> Chief.PlanPermission <$> planFileAt "path" "sha256" by
+        other -> unknownCase "answer's giver" other
 
--- | The keys of an inbox's items, one at least, under @items@.
-itemKeysData :: NonEmpty Chief.ItemKey -> Series
-itemKeysData items =
-    "items" .= fmap (\(Chief.ItemKey key) -> Field.encode Field.digest key) items
-
-itemKeysAt :: Object -> Parser (NonEmpty Chief.ItemKey)
-itemKeysAt obj = obj .: "items" >>= traverse itemKeyOf
+planFileAt :: Aeson.Key -> Aeson.Key -> Object -> Parser Chief.PlanFile
+planFileAt path sha obj =
+    Chief.PlanFile
+        <$> (obj .: path >>= pathOf)
+        <*> (obj .: sha >>= named "sha256" parseSha256)
 
 itemKeyOf :: Text -> Parser Chief.ItemKey
 itemKeyOf = fmap Chief.ItemKey . named "item key" (Field.decode Field.digest)
@@ -2632,14 +2684,17 @@ deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
                     <*> (by .: "opinion" >>= ijsonNatural)
         other -> unknownCase "decider" other
 
-{- | Where a quote stands. @plan_sha256@ is an optional key: only a plan's
-confirm has it, and an older kernel ignores it.
+{- | Where a quote stands. @plan_sha256@ and @plan_path@ are optional keys, both
+or neither: only a plan's confirm has them, and an older kernel ignores them.
 -}
 proofSourceEncoding :: ProofSource -> Encoding
 proofSourceEncoding =
     pairs . \case
         InstructedLine n -> instructed n
-        PermittedPlan n plan -> instructed n <> "plan_sha256" .= sha256Text plan
+        PermittedPlan n plan ->
+            instructed n
+                <> "plan_path" .= absPathText plan.path
+                <> "plan_sha256" .= sha256Text plan.sha256
         RepoFile repo revision path at ->
             tag "repo_file"
                 <> "repo" .= repoText repo
@@ -2651,9 +2706,10 @@ proofSourceEncoding =
 
 proofSourceOf :: Value -> Parser ProofSource
 proofSourceOf = tagged "proof source" $ \obj -> \case
-    "instructed" ->
+    "instructed" -> do
+        sha <- obj .:? "plan_sha256" :: Parser (Maybe Text)
         maybe InstructedLine (flip PermittedPlan)
-            <$> (obj .:? "plan_sha256" >>= traverse (named "sha256" parseSha256))
+            <$> traverse (const (planFileAt "plan_path" "plan_sha256" obj)) sha
             <*> (obj .: "seq" >>= ijsonNatural)
     "repo_file" ->
         RepoFile

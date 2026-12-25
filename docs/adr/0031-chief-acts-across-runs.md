@@ -25,7 +25,7 @@ and waits for the user when chief is unsure.**
 |---|---|---|
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
-| Confirm a small plan | chief started the engineer that asks, and it still waits at its plan confirm; the quote is a permission of the user in force; every second opinion agrees; the plan file can be read | that the plan is small, fits the user's intent and is not one that is always the user's |
+| Confirm a small plan | chief started the engineer that asks, and it still waits at its plan confirm; the quote is a permission of the user in force; every second opinion agrees; the plan file is still the one chief read, by its SHA-256 | that the plan is small, fits the user's intent and is not one that is always the user's |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
 | End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open, no work is only local | that no work is left for it |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
@@ -36,11 +36,17 @@ and waits for the user when chief is unsure.**
 
 - **Only chief acts.** Every command first checks that its session leads a
   live `fleet` run. A hook stops a subagent (ADR 0016).
-- **An answer names its decider.** It is stored in the run that asked, never
-  copied into chief's. It holds the user's words, or chief's proof: the
-  quote, where it stands and the second opinion. For a plan confirm it also
-  holds the SHA-256 of the plan file as it was when the answer was recorded.
-  The user's answer wins over chief's, never the reverse.
+- **An answer names its decider.** The run that asked stores it, and only that
+  one counts. It holds the user's words, or chief's proof: the quote, where it
+  stands and the second opinion. The user's answer wins over chief's, never the
+  reverse.
+- **Chief's log describes each act by itself.** An act (`chief_acted`) is a
+  mark on an item, or a deed with its own data. An answer's line there holds the
+  question, the reply and who decided. It is a description to read later. No
+  code reads an answer back from chief's log to decide anything.
+- **A plan is confirmed as it was read.** Chief names the SHA-256 of the plan it
+  read. A plan edited since then refuses the confirm. Chief then reads it again
+  and gets a new second opinion. The answer keeps the path and the SHA-256.
 - **A small plan needs no wait.** Chief confirms it only by a permission the
   user gave, and taking that permission back stops it. A plan of a 10x or an
   architect, a risky or complex one and an unsure case stay the user's. The
@@ -104,8 +110,6 @@ setting and never dismisses a review.
   answer are the net.
 - Chief can take a plan for small when it is not. The kernel cannot see that.
   The net is the second opinion and the user's review of the PR.
-- The kernel does not know which text of the plan was judged. An edit between
-  the second opinion and the answer goes unseen.
 - The checks stop mistakes, not a hostile session: all sessions run as one
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.
@@ -115,12 +119,13 @@ setting and never dismisses a review.
 - The admin session holds the account's login in a folder that is no
   repository. The net is the user's logged line, one session at a time and one
   folder, set at build.
-- What waits for chief is derived, never stored: chief's run logs only what a
-  wake printed (`items_shown`, each item with the words its key hashes) and each
-  act on an item (`chief_acted`), and an item stays open until an act hides it. A new act is one case of `Act`, its
-  codec and its `settles` row.
-- Every act can be read later: in the log of the run that asked, in chief's
-  run or on GitHub.
+- What waits for chief is derived, never stored. Chief's run logs what a wake
+  printed (`items_shown`, each item with the words its key hashes) and each act
+  (`chief_acted`). An item stays open until an act hides it.
+- A new act is one case of `Mark` or `Deed`, its codec and its `settles` row.
+- Every act can be read later in chief's own run: `chief acts` lists the
+  newest, and the same log gives the same list. An answer's proof is in the run that asked.
+- A hook logs a message chief sent that no command logged. It is best effort.
 
 ## Considered options
 

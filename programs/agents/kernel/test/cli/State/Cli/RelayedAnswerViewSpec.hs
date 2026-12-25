@@ -22,8 +22,10 @@ import State.Run.Ask (
     QId (..),
     replyWords,
  )
+import State.Run.ChiefEvent (PlanFile (..))
 import State.Run.Event
 import State.Run.EventGen (
+    absolutePath,
     answeredHere,
     asksWhich,
     fuelSet,
@@ -61,7 +63,8 @@ spec = describe "an answer chief relayed" $ do
                     (Review.path "docs/x.md")
                     (Review.line 12)
                 )
-            , proven (PermittedPlan 3 (sha256Of "the plan"))
+            , proven
+                (PermittedPlan 3 (PlanFile (absolutePath "/w/plan.md") (sha256Of "the plan")))
             ]
             `shouldBe` [ ["r7f2:1 Design: Which? - B"]
                        , ["r7f2:1 Design: Which? - \"B\" (the user, through chief: \"K52 B\")"]

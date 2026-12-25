@@ -2,7 +2,8 @@
 @test/golden/events/<type>/v<N>.json@ for every type and version the kernel
 reads, so a row an old run wrote keeps reading. The catalogue is derived from
 the decoder, never hand-listed, so a new type or a version bump without its
-fixture fails here. Fixtures are never regenerated: a missing one fails.
+fixture fails here. Fixtures are never regenerated: a missing one fails. Only a
+type that never reached main and has no row in a real store may change its v1.
 -}
 module Data.Payload.SnapshotSpec (spec) where
 

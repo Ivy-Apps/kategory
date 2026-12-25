@@ -106,6 +106,8 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
   `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
+  One narrow exception: a type that never reached main and has no row in a
+  real store may change its v1 in place, fixture included. Both must hold.
   An optional key that changes what an older kernel's fold makes of the
   event is safe only beside a type that kernel cannot read. So
   `span_started`'s `continues` (an OpenTelemetry span Link to the span a

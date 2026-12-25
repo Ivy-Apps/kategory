@@ -207,6 +207,7 @@ import State.Run.Event (
 import State.Run.EventGen (
     aWait,
     absolutePath,
+    actOn,
     answeredHere,
     bareGap,
     causeId,
@@ -1884,6 +1885,10 @@ payloadValue raw =
 jsonText :: Value -> Text
 jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
 
+-- | A plan chief confirmed, as it read it.
+confirmedPlan :: Chief.PlanFile
+confirmedPlan = Chief.PlanFile (absolutePath "/w/plan.md") (sha256Of "abc")
+
 inboxItem :: Text -> Chief.ItemKey
 inboxItem = Chief.ItemKey . Digest
 
@@ -2114,7 +2119,7 @@ eventGoldens =
                 qid
                 (Chose "v1")
                 TheUser
-                (provenBy "small plans" (PermittedPlan 3 (sha256Of "abc")))
+                (provenBy "small plans" (PermittedPlan 3 confirmedPlan))
            ]
     , QuestionParked qid (oneLine "waits on the user") :| []
     , Spawning t1 :| []
@@ -2489,20 +2494,38 @@ eventGoldens =
         :| []
     , Chief
         ( Chief.Acted
-            Chief.Answered
-            (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"])
+            ( actOn
+                (inboxItem "0123456789abcdef" :| [inboxItem "00000000000000ff"])
+                Chief.AnsweredCase
+            )
         )
-        :| [ Chief (Chief.Acted act (inboxItem "0123456789abcdef" :| []))
-           | act <-
-                [ Chief.Merged
-                , Chief.Archived
-                , Chief.Seen
-                , Chief.Told
-                , Chief.Revived
-                , Chief.RoundStarted
-                , Chief.Taken
-                ]
-           ]
+        :| map
+            (Chief . Chief.Acted)
+            ( map
+                (actOn (inboxItem "0123456789abcdef" :| []))
+                (filter (/= Chief.AnsweredCase) [minBound ..])
+                <> [ Chief.Did
+                        ( Chief.Answered
+                            ( Chief.AnswerGiven
+                                qid
+                                (oneLine "Confirm the plan?")
+                                reply
+                                (EventRef (runId "a1") 9)
+                                giver
+                            )
+                        )
+                        []
+                   | (reply, giver) <-
+                        [ (Chose "v1", Chief.ChiefsProof)
+                        , (Chose "v1", Chief.PlanPermission confirmedPlan)
+                        , (Other "neither", Chief.UsersWords)
+                        ]
+                   ]
+                <> [ Chief.Did
+                        (Chief.Told (Chief.SentTo (Chief.Recipient "worker")) (verbatim "go\non"))
+                        []
+                   ]
+            )
     , ReviewGathered
         Log.Gathered
         ( Log.DiffIndex

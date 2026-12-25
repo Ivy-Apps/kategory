@@ -685,7 +685,7 @@ showsOf = \case
     Chief event -> case event of
         -- A watch prints while its chief is at rest.
         ItemsShown _ -> Observes
-        Acted _ _ -> Elsewhere
+        Acted _ -> Elsewhere
     Gapped _ -> Moves
     GapMoved _ _ -> Elsewhere
     GapSourced _ _ -> Elsewhere

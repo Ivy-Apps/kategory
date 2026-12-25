@@ -1,10 +1,13 @@
-{- | What chief's own run logs of its inbox: which items a wake printed, and
-how chief acted on them. An item is its key and the words that key hashes, so
-what an item is may change with no change to the log. When and by which session a line was
-written is its envelope's.
+{- | What chief's own run logs of its inbox and of what it did: which items a
+wake printed, how chief marked them, and each deed it did for the user. An item
+is its key and the words that key hashes, so what an item is may change with no
+change to the log. When and by which session a line was written is its
+envelope's.
 
 The fold takes each as a no-op ("State.Run.Fold"): what is open is derived
-from the log. Its names are short, so import it qualified.
+from the log. A deed describes what was done, and no code decides by it but to
+hide an item or to skip a repeat: an answer's authority is the run that asked.
+Its names are short, so import it qualified.
 -}
 module State.Run.ChiefEvent (
     ChiefEvent (..),
@@ -13,25 +16,37 @@ module State.Run.ChiefEvent (
     ItemKey (..),
     Handle (..),
     Act (..),
+    actItems,
+    Mark (..),
+    Deed (..),
+    AnswerGiven (..),
+    AnswerBy (..),
+    PlanFile (..),
+    Receiver (..),
+    Recipient (..),
+    Address (..),
     ActCase (..),
     actCase,
     actCaseText,
+    markText,
     Settling (..),
     settles,
     claimFor,
 ) where
 
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
-import State.Run.Id (Digest, RunId)
-import State.Step.Artifact (NonBlank, Url)
+import State.Artifact (AbsPath, Sha256)
+import State.Run.Ask (OneLine, QId, Reply, Verbatim)
+import State.Run.Id (Digest, EventRef, RunId, SessionId)
+import State.Step.Artifact (NonBlank, Sha, Url)
 
 data ChiefEvent
     = -- | A wake printed these items: it settles none of them.
       ItemsShown (NonEmpty Shown)
-    | -- | Chief acted on these items.
-      Acted Act (NonEmpty ItemKey)
+    | Acted Act
     deriving stock (Eq, Show)
 
 {- | An event's type, as the log and @state sql@'s @events.type@ spell it:
@@ -40,7 +55,7 @@ data ChiefEvent
 chiefEventType :: ChiefEvent -> Text
 chiefEventType = \case
     ItemsShown _ -> "items_shown"
-    Acted _ _ -> "chief_acted"
+    Acted _ -> "chief_acted"
 
 {- | A printed item, the words its key hashes, which tell what it was, and the root
 run and the PR it is about, if any: a red main branch is about neither. The key is
@@ -62,24 +77,77 @@ newtype ItemKey = ItemKey Digest
 newtype Handle = Handle NonBlank
     deriving stock (Eq, Show)
 
--- | What chief did about an item.
 data Act
-    = -- | It passed on the answer to a question.
-      Answered
-    | -- | It merged the PR.
-      Merged
-    | -- | It archived the agent.
-      Archived
-    | -- | It showed the item to the user, who needs no reminder.
+    = -- | Chief's own note on these items.
+      Marked Mark (NonEmpty ItemKey)
+    | -- | What chief did for the user, and the items it settles, if any.
+      Did Deed [ItemKey]
+    deriving stock (Eq, Show)
+
+actItems :: Act -> [ItemKey]
+actItems = \case
+    Marked _ items -> toList items
+    Did _ items -> items
+
+data Mark
+    = -- | It showed the item to the user, who needs no reminder.
       Seen
-    | -- | It sent the agent a message, which may not have arrived.
-      Told
-    | -- | It started a new session for a dead agent, which may never bind.
-      Revived
-    | -- | It started a round on the PR, whose run may never start.
-      RoundStarted
     | -- | It works on the item now.
       Taken
+    | -- | It started a round on the PR, whose run may never start. The round itself is a @launched@ line.
+      RoundStarted
+    deriving stock (Bounded, Enum, Eq, Show)
+
+data Deed
+    = -- | It passed on or gave the answer to a question.
+      Answered AnswerGiven
+    | -- | It sent a message, which may not have arrived.
+      Told Receiver Verbatim
+    | -- | It merged the PR at this head.
+      Merged Url Sha
+    | -- | It archived the agent: the run, and the session it ended.
+      Archived RunId SessionId
+    | -- | It started this new session for a dead agent's run, which may never bind.
+      Revived RunId SessionId
+    | IssueClosed Url
+    deriving stock (Eq, Show)
+
+-- | An answer as chief gave it, to read later: the one that counts is at its line.
+data AnswerGiven = AnswerGiven
+    { qid :: QId
+    , question :: OneLine
+    , reply :: Reply
+    , line :: EventRef
+    -- ^ In the root run that took the answer: not the asker's when a child asked.
+    , by :: AnswerBy
+    }
+    deriving stock (Eq, Show)
+
+data AnswerBy
+    = UsersWords
+    | ChiefsProof
+    | -- | A permission of the user's to confirm small plans, on this one.
+      PlanPermission PlanFile
+    deriving stock (Eq, Show)
+
+-- | A plan as it was read once: its path and what it held.
+data PlanFile = PlanFile {path :: AbsPath, sha256 :: Sha256}
+    deriving stock (Eq, Show)
+
+-- | Whom a message went to.
+data Receiver
+    = -- | The session that leads this run, where it took messages then.
+      LeadOf RunId Address
+    | -- | The @to@ of a send no command made.
+      SentTo Recipient
+    deriving stock (Eq, Show)
+
+-- | What a send names in its @to@: an address, or a name.
+newtype Recipient = Recipient {recipientText :: Text}
+    deriving stock (Eq, Show)
+
+-- | Where a session takes messages.
+newtype Address = Address {addressText :: Text}
     deriving stock (Eq, Show)
 
 -- | An act without its data: the log's @act@.
@@ -92,18 +160,28 @@ data ActCase
     | RevivedCase
     | RoundStartedCase
     | TakenCase
+    | IssueClosedCase
     deriving stock (Bounded, Enum, Eq, Show)
 
 actCase :: Act -> ActCase
 actCase = \case
-    Answered -> AnsweredCase
-    Merged -> MergedCase
-    Archived -> ArchivedCase
+    Marked mark _ -> markCase mark
+    Did deed _ -> case deed of
+        Answered _ -> AnsweredCase
+        Told _ _ -> ToldCase
+        Merged _ _ -> MergedCase
+        Archived _ _ -> ArchivedCase
+        Revived _ _ -> RevivedCase
+        IssueClosed _ -> IssueClosedCase
+
+markCase :: Mark -> ActCase
+markCase = \case
     Seen -> SeenCase
-    Told -> ToldCase
-    Revived -> RevivedCase
-    RoundStarted -> RoundStartedCase
     Taken -> TakenCase
+    RoundStarted -> RoundStartedCase
+
+markText :: Mark -> Text
+markText = actCaseText . markCase
 
 actCaseText :: ActCase -> Text
 actCaseText = \case
@@ -115,8 +193,9 @@ actCaseText = \case
     RevivedCase -> "revived"
     RoundStartedCase -> "round_started"
     TakenCase -> "taken"
+    IssueClosedCase -> "issue_closed"
 
--- | How long an act hides its item, from the time it was logged.
+-- | How long an act hides its items, from the time it was logged.
 data Settling
     = ForGood
     | -- | From every session: the item shows again if its cause still holds then.
@@ -126,15 +205,16 @@ data Settling
     deriving stock (Eq, Show)
 
 settles :: Act -> Settling
-settles = \case
-    Answered -> ForGood
-    Merged -> ForGood
-    Archived -> ForGood
-    Seen -> ForGood
-    Told -> HidesFor (minutes 15)
-    Revived -> HidesFor (minutes 15)
-    RoundStarted -> HidesFor (minutes 15)
-    Taken -> ClaimsFor claimFor
+settles act = case actCase act of
+    AnsweredCase -> ForGood
+    MergedCase -> ForGood
+    ArchivedCase -> ForGood
+    SeenCase -> ForGood
+    IssueClosedCase -> ForGood
+    ToldCase -> HidesFor (minutes 15)
+    RevivedCase -> HidesFor (minutes 15)
+    RoundStartedCase -> HidesFor (minutes 15)
+    TakenCase -> ClaimsFor claimFor
   where
     minutes = (* 60)
 
