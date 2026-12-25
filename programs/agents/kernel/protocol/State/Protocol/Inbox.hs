@@ -71,7 +71,7 @@ import State.Protocol.DeadRuns (
 import State.Protocol.Lineage (
     HeldPr (..),
     Lineage (..),
-    Member (Read),
+    Member (Read, Unread),
     Past (..),
     PrClaim (..),
     endClosedIn,
@@ -90,6 +90,7 @@ import State.Protocol.LiveSessions (
     Activity (..),
     LiveSession (..),
     LiveSessions (..),
+    tellOf,
  )
 import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
 import State.Protocol.ProvenAnswer (answerable)
@@ -101,7 +102,7 @@ import State.Protocol.Pull (
     WhyNoApprover (..),
     lastTouched,
  )
-import State.Protocol.Pull.Reads (UnreadRoot)
+import State.Protocol.Pull.Reads (UnreadRoot (..))
 import State.Protocol.Snapshot (
     Found (..),
     PullRead (..),
@@ -320,13 +321,22 @@ itemsOf now facts = exact <> concatMap quiet leads
             && all ((== leaderOf root.logged) . Just . (.id)) (leading root.logged sessions)
             && mayArchive
                 facts.chief
-                (`elem` map (.id) sessions)
-                facts.members
+                (\session -> [one.activity | one <- sessions, one.id == session])
+                wouldShow
+                mayBeLedBy
                 (any (`Set.member` settledPrs) . prKey)
                 root
-    (sessions, whenGone) = case facts.listing of
-        AllTold live -> (live.sessions, NotSeen)
-        NotAllTold _ _ told -> (told, Unsure)
+    mayBeLedBy session =
+        [one | one@(Read _) <- facts.members]
+            <> [Unread root.run | root <- facts.unreadRoots, session `elem` root.leads]
+    (sessions, whenGone, wouldShow) = case facts.listing of
+        AllTold live -> (live.sessions, NotSeen, tellOf live)
+        NotAllTold _ _ told -> (told, Unsure, const False)
+    -- The archive refuses while any session is in doubt, and chief is told of a run over
+    -- once: it waits for a whole list. 'SessionsUnread' tells of one that stays partial.
+    allTold = case facts.listing of
+        AllTold _ -> True
+        NotAllTold {} -> False
     agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
     presence root = presenceOf whenGone (leading root.logged sessions)
     goingOn = sessionsGoingOn [root | Read root <- facts.members]
@@ -334,7 +344,8 @@ itemsOf now facts = exact <> concatMap quiet leads
     ofLead root = case (endingOf root.state, presence root) of
         (Just _, seen) ->
             [ OverItem over (settlesSince over root) seen (archivable root seen)
-            | Just over <- [overRun (`Set.member` goingOn) root]
+            | allTold
+            , Just over <- [overRun (`Set.member` goingOn) root]
             , toSettle root seen over
             ]
         (Nothing, Idle since) ->
@@ -353,7 +364,10 @@ itemsOf now facts = exact <> concatMap quiet leads
             NotSeen -> not (null over.asks) && isRecent root
             AtWork -> False
             Unsure -> False
-        EndStopped -> not (closedByChief root) && (isThere seen || isRecent root)
+        -- Only once nobody is, or may be, at work: chief is told of it once, and that
+        -- is when the archive is offered.
+        EndStopped _ ->
+            not (closedByChief root) && isRested seen && (isThere seen || isRecent root)
     isRecent root = not (past stoppedFor (lastMove root.logged).ts)
     -- One handed over counts as open until a log or GitHub says it is not. GitHub
     -- is asked for no other, so one never handed over, or set aside, holds nothing.
@@ -644,13 +658,13 @@ settlesSince :: OverRun -> Lineage -> Natural
 settlesSince over root = case (over.ending, over.asks) of
     (EndFinished, []) -> maybe id max (leadBegan root) ended
     (EndFinished, _ : _) -> ended
-    (EndStopped, _) -> ended
+    (EndStopped _, _) -> ended
   where
     ended = heldSince (endedAlike . (.state)) root
     endedAlike state =
         endingOf state == Just over.ending && case over.ending of
             EndFinished -> map (.qid) (leftAsked state) == map (.qid) over.asks
-            EndStopped -> True
+            EndStopped _ -> True
 
 {- | The newest failure since the run did anything that is no retry: a turn the
 run's own wake started after a failure, and that failed too, is one.
@@ -724,7 +738,7 @@ kindOf = \case
     QuietLead _ _ -> LostQuiet
     OverItem over _ _ _ -> case over.ending of
         EndFinished -> RunDone
-        EndStopped -> RunStoppedEarly
+        EndStopped _ -> RunStoppedEarly
     ErroredItem {} -> TurnFailed
     QuietItem _ _ silence _ _ _ -> case silence of
         NoPlanQuestion -> QuietUnasked
@@ -789,7 +803,7 @@ described = \case
     LostLaunched -> ("the session of an agent you started is gone", Revive)
     LostOther -> ("the session of an agent you did not start is gone", ShowUser)
     LostQuiet -> ("agents gone and quiet for " <> graceText, ArchiveDead)
-    RunStoppedEarly -> ("an agent stopped before it was done", ShowUser)
+    RunStoppedEarly -> ("an agent stopped before it was done", Archive)
     TurnFailed -> ("an agent's last turn failed", SolveAndTell)
     QuietUnasked -> ("an agent rests at its plan's confirm and asked nothing", TellToAsk)
     QuietAgent -> ("an agent went quiet", FindCause)
@@ -873,7 +887,7 @@ textsOf item = case item of
     QuietLead root line -> lostLead root line
     OverItem over line _ _ -> case over.ending of
         EndFinished -> ["done", ofRun over.root, tshow line]
-        EndStopped -> ["stopped", ofRun over.root, tshow line]
+        EndStopped _ -> ["stopped", ofRun over.root, tshow line]
     ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
     QuietItem root _ silence progress _ _ ->
         "quiet" : ofRun root : case silence of

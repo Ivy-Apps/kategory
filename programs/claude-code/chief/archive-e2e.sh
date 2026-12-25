@@ -19,13 +19,11 @@ fail() {
 }
 
 chief_session=11111111-aaaa-4aaa-8aaa-111111111111
-agent_session=22222222-bbbb-4bbb-8bbb-222222222222
 
 # Given: a repository with an origin.
 git init -q --bare origin.git
 git init -q -b main repo
 main=$(cd repo && pwd -P)
-work=$main/.claude/worktrees/agent
 git -C "$main" commit -q --allow-empty -m init
 git -C "$main" remote add origin "$root/origin.git"
 git -C "$main" push -q origin main
@@ -55,24 +53,30 @@ store=$XDG_STATE_HOME/state/kernel-v2.db
 two_days_ago=$(date -u -d '2 days ago' +%F)
 LC_ALL=C sed -Ei "s/[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9:]{8}\.[0-9]{3}Z)/$two_days_ago\1/g" "$store"
 
-# And: chief's fleet run, and an agent's architect run in a worktree chief
-# locked, its branch pushed.
-git -C "$main" worktree add -q -b agent "$work"
-git -C "$main" worktree lock --reason chief "$work"
-git -C "$main" push -q origin agent
-led_by "$chief_session" "$main" fleet
-led_by "$agent_session" "$work" architect
+# agent_works <session> <branch> <flow>: an agent's run of <flow> in a worktree
+# chief locked, its branch pushed, and its session, idle, as Claude Code
+# registers it. Sets `run`, `work`, `process`, `agent_session` and `branch`.
+agent_works() {
+  local started
+  agent_session=$1 branch=$2 work=$main/.claude/worktrees/$2
+  git -C "$main" worktree add -q -b "$branch" "$work"
+  git -C "$main" worktree lock --reason chief "$work"
+  git -C "$main" push -q origin "$branch"
+  led_by "$agent_session" "$work" "$3"
+  # Job control, so the background process does not ignore SIGINT.
+  set -m
+  sleep 600 &
+  process=$!
+  set +m
+  started=$(cut -d ' ' -f 22 "/proc/$process/stat")
+  jq -n --arg started "$started" --arg session "$agent_session" --arg cwd "$work" \
+    '{procStart: $started, sessionId: $session, cwd: $cwd, status: "idle"}' >"$CLAUDE_CONFIG_DIR/sessions/$process.json"
+}
+trap 'kill -KILL "${process-}" 2>/dev/null || true' EXIT
 
-# And: the agent's session, idle, as Claude Code registers it. Job control, so
-# the background process does not ignore SIGINT.
-set -m
-sleep 600 &
-process=$!
-set +m
-trap 'kill -KILL "$process" 2>/dev/null || true' EXIT
-started=$(cut -d ' ' -f 22 "/proc/$process/stat")
-jq -n --arg started "$started" --arg session "$agent_session" --arg cwd "$work" \
-  '{procStart: $started, sessionId: $session, cwd: $cwd, status: "idle"}' >"$CLAUDE_CONFIG_DIR/sessions/$process.json"
+# And: chief's fleet run, and an architect.
+led_by "$chief_session" "$main" fleet
+agent_works 22222222-bbbb-4bbb-8bbb-222222222222 agent architect
 
 # refused <session> <words> <chief argument...>: chief, called by <session>,
 # exits 2 with <words>, and nothing was done.
@@ -86,19 +90,21 @@ refused() {
   worktrees=$(git -C "$main" worktree list --porcelain)
   grep -qx 'locked chief' <<<"$worktrees" || fail "chief $1 unlocked the worktree, though refused"
 }
-# archived <words>: chief's archive of the run exits 0 and prints one line with
-# <words>. The session is gone, its end logged once. The worktree is unlocked,
-# and it, its branch and the run stand.
+# archived <how it ended> <words>: chief's archive of the run exits 0 and prints
+# one line, with the run's end, <words> and the way back. The session is gone,
+# its end logged once. The worktree is unlocked, and it, its branch and the run
+# stand.
 archived() {
   local said worktrees logged ends
   said=$(STATE_SESSION=$chief_session "$chief" archive "$run") || fail "chief archive failed: $said"
-  [ "$said" = "archived $run: session $agent_session $1" ] || fail "chief archive printed: $said"
+  [ "$said" = "archived $run $1: session $agent_session $2; to open the session again, in its folder: claude --resume $agent_session" ] ||
+    fail "chief archive printed: $said"
   ! kill -0 "$process" 2>/dev/null || fail "the session still runs"
   worktrees=$(git -C "$main" worktree list --porcelain)
   grep -qxF "worktree $work" <<<"$worktrees" || fail "the worktree is gone: $worktrees"
   ! grep -q '^locked' <<<"$worktrees" || fail "the worktree is still locked: $worktrees"
   [ -e "$work/.git" ] || fail "the worktree's directory is gone"
-  git -C "$main" rev-parse -q --verify refs/heads/agent >/dev/null || fail "the branch is gone"
+  git -C "$main" rev-parse -q --verify refs/heads/"$branch" >/dev/null || fail "the branch is gone"
   logged=$(state dump "$run") || fail "the run is gone"
   ends=$(jq -s 'map(select(.type == "session_ended")) | length' <<<"$logged")
   [ "$ends" -eq 1 ] || fail "$ends session_ended in the run's log: $logged"
@@ -124,11 +130,18 @@ CLAUDE_CONFIG_DIR=$root/config-other \
   refused "$chief_session" "session $agent_session belongs to another Claude setup" archive "$run"
 
 # When nothing is open: archived, and again, the session gone already.
-archived "ended"
-archived "was already gone"
+archived "architect, not finished" "ended"
+archived "architect, not finished" "was already gone"
 
-# Given: chief's lock on the dead run's worktree. The run archived above is
-# unfinished too, but dead for less.
+# When an engineer stopped before its end: archived without a word to the user
+# first, the line telling why it stopped and how to go on with it.
+agent_works 44444444-dddd-4ddd-8ddd-444444444444 stopped engineer
+(cd "$work" && STATE_SESSION=$agent_session state stop blocked "another agent has it" >/dev/null)
+archived "engineer, stopped: blocked another agent has it" \
+  "ended; to go on with it, in that session: state init --resume $run --reopen \"<why>\""
+
+# Given: chief's lock on the dead run's worktree. The architect's run above
+# is unfinished too, but dead for less.
 git -C "$main" worktree lock --reason chief "$dead"
 
 # swept <line...>: chief's sweep exits 0 and prints these lines. The dead run's

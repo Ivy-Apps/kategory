@@ -62,17 +62,16 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Protocol.ChiefArchive" $ do
     describe "target" $ do
-        it "takes a finished run, and an architect that goes on or stopped" $
-            map
+        it
+            "takes a run that is over, finished or stopped, and an architect that goes on"
+            $ map
                 refusedTarget
-                [finishedEngineer [], architect [], architect [stopped]]
-                `shouldBe` [Nothing, Nothing, Nothing]
+                [finishedEngineer [], stoppedEngineer [], architect [], architect [stopped]]
+                `shouldBe` [Nothing, Nothing, Nothing, Nothing]
 
-        it "refuses a run that goes on, and one stopped short of its end" $
-            map (refusedTarget . inLead . engineer "e1") [[bind], [bind, stopped]]
-                `shouldBe` [ Just (GoesOn (runId "e1") EngineerFlow)
-                           , Just (StoppedShort (runId "e1") (Stop (Gave Blocked) "enough"))
-                           ]
+        it "refuses a run that goes on, also once it is reopened after a stop" $
+            map (refusedTarget . inLead . engineer "e1") [[bind], [bind, stopped, reopened]]
+                `shouldBe` replicate 2 (Just (GoesOn (runId "e1") EngineerFlow))
 
         it "refuses a run whose log names no session" $
             refusedTarget (engineer "e1" (fuelSet Balanced : finished))
@@ -110,11 +109,13 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             $ do
                 bads <- forAll (Set.fromList <$> Gen.list (Range.constant 0 4) Gen.enumBounded)
                 settled <- forAll (Gen.element [PrMerged sha, PrClosed])
+                ending <- forAll (Gen.element [finished, [stopped]])
+                cover 20 "stopped runs" (ending == [stopped])
                 cover 5 "nothing bad" (Set.null bads)
                 cover 20 "several bad" (Set.size bads > 1)
                 for_ [minBound .. maxBound] $ \bad ->
                     cover 5 (fromString (show bad)) (bad `Set.member` bads)
-                let result = gateOf (worldOf settled bads)
+                let result = gateOf (worldOf settled ending bads)
                 annotateShow result
                 either (Set.fromList . map badOf . toList) (const Set.empty) result
                     === Set.map Just bads
@@ -128,26 +129,30 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             annotateShow refused
             fmap (/= Null) refused === Just (isJust worker)
 
-        it "tells the wrapper the session, whether a run goes on and who is at work" $ do
-            jsonOf (alone (finishedEngineer []))
-                `shouldBe` Map.fromList
-                    [ ("session", "a")
-                    , ("harness", "claude-code")
-                    , ("transcript", "/t/a.jsonl")
-                    , ("unfinished", Bool False)
-                    , ("refuse_if_live", Null)
-                    ]
-            jsonOf (alone (architect (atWorkBy (Just InTurn))))
-                `shouldBe` Map.fromList
-                    [ ("session", "a")
-                    , ("harness", "claude-code")
-                    , ("transcript", "/t/a.jsonl")
-                    , ("unfinished", Bool True)
-                    ,
-                        ( "refuse_if_live"
-                        , "still at work: run a1 is in its turn: wait until the turn ends. Then archive again, or ask the user to end the session by hand"
-                        )
-                    ]
+        it
+            "tells the wrapper the session, whether a run fell short of its end and who is at work"
+            $ do
+                jsonOf (alone (finishedEngineer []))
+                    `shouldBe` Map.fromList
+                        [ ("session", "a")
+                        , ("harness", "claude-code")
+                        , ("transcript", "/t/a.jsonl")
+                        , ("unfinished", Bool False)
+                        , ("refuse_if_live", Null)
+                        ]
+                Map.lookup "unfinished" (jsonOf (alone (stoppedEngineer [])))
+                    `shouldBe` Just (Bool True)
+                jsonOf (alone (architect (atWorkBy (Just InTurn))))
+                    `shouldBe` Map.fromList
+                        [ ("session", "a")
+                        , ("harness", "claude-code")
+                        , ("transcript", "/t/a.jsonl")
+                        , ("unfinished", Bool True)
+                        ,
+                            ( "refuse_if_live"
+                            , "still at work: run a1 is in its turn: wait until the turn ends. Then archive again, or ask the user to end the session by hand"
+                            )
+                        ]
 
         it "refuses each fact that was not gathered" $
             either
@@ -207,20 +212,22 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` Worded
                     "run e1"
                     "this engineer run goes on"
-                    ( "wait until it finishes, then archive again"
-                        :| ["ask the user to end the session by hand"]
+                    ( Do
+                        <$> "wait until it finishes, then archive again"
+                            :| [ "only when the user's words cancel or move the work, or another agent has it: chief tell e1 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                               ]
                     )
             worded (OpenPr (HeldPr one PrReady (runId "e1")))
                 `shouldBe` Worded
                     "PR https://github.com/acme/api/pull/1"
                     "it is open, held by run e1"
-                    ( pure
+                    ( (pure . Do)
                         "gh pr view https://github.com/acme/api/pull/1  # merge or close it, then archive again"
                     )
 
         it "has a question in triage forwarded before it is answered" $
             map
-                ((.fixes) . worded . asksIn RunActive)
+                (fixLines . (.fixes) . worded . asksIn RunActive)
                 [ForTriage, ForAnswer, ForLater (oneLine "later")]
                 `shouldBe` [ "state forward r7f2:2  # in session a, then" :| [answered]
                            , answered :| []
@@ -228,13 +235,14 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                            ]
 
         it
-            "has a stopped run reopened before it forwards, and a finished one ended by hand"
+            "has a stopped run reopened before it forwards and stopped again after, and a finished one ended by hand"
             $ map
-                (\standing -> (.fixes) (worded (asksIn standing ForTriage)))
+                (\standing -> fixLines (worded (asksIn standing ForTriage)).fixes)
                 [RunStopped (Stop (Gave Blocked) "enough"), RunFinished]
                 `shouldBe` [ "state init --resume r7f2 --reopen \"<why>\"  # in session a, then"
                                 :| [ "state forward r7f2:2  # in session a, then"
                                    , answered
+                                   , "state stop blocked \"<why>\"  # in session a, last"
                                    ]
                            , "ask the user to end the session by hand" :| []
                            ]
@@ -405,12 +413,23 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
     describe "outputLine" $ do
         it "says how the session went, and each worktree that stays locked" $ do
-            said EndedByInterrupt [] `shouldBe` "archived e1: session a ended"
-            said WasGone [] `shouldBe` "archived e1: session a was already gone"
+            said EndedByInterrupt []
+                `shouldBe` "archived e1 engineer, finished: session a ended"
+            said WasGone []
+                `shouldBe` "archived e1 engineer, finished: session a was already gone"
             said EndedByTerm [(workDir, KeptUnsafe (HoldsWork "1 file"))]
-                `shouldBe` "archived e1: session a ended; worktree /work stays locked: it holds work that is nowhere else: 1 file"
+                `shouldBe` "archived e1 engineer, finished: session a ended; worktree /work stays locked: it holds work that is nowhere else: 1 file"
             said WasGone [(workDir, Unsaved (HoldsWork "1 file"))]
-                `shouldBe` "archived e1: session a was already gone; worktree /work: it holds work that is nowhere else: 1 file"
+                `shouldBe` "archived e1 engineer, finished: session a was already gone; worktree /work: it holds work that is nowhere else: 1 file"
+
+        it "names each run it closed, why one had stopped and how that one goes on" $
+            outputLine
+                ( scopeIn
+                    (alone (stoppedEngineer [])) {bound = [stoppedEngineer [], finishedTenX [] []]}
+                )
+                EndedByInterrupt
+                []
+                `shouldBe` "archived e1 engineer, stopped: blocked enough and r7f2 10x, finished: session a ended; to go on with it, in that session: state init --resume e1 --reopen \"<why>\""
 
         it "is one line, whatever git said" . hedgehog $ do
             text <- forAll genText
@@ -483,16 +502,18 @@ data Bad
     | HasUncheckedPlace
     deriving stock (Bounded, Enum, Eq, Ord, Show)
 
-{- | A finished engineer with a PR beside a finished 10x whose child was left
-unfinished and has a PR too, and a finished run its session never bound: it
-passes but for these.
+{- | An engineer with a PR beside a 10x whose child was left unfinished and has a PR
+too, and a run its session never bound, each over by this ending: it passes but for
+these.
 -}
-worldOf :: PrState -> Set Bad -> World
-worldOf settled bads =
+worldOf :: PrState -> [Event] -> Set Bad -> World
+worldOf settled ending bads =
     World
         { named = root
         , bound =
-            [root, finishedTenX [spawned, saidReady two] (child : unreadChild)]
+            [ root
+            , inLead (tenX (bind : spawned : saidReady two : ending) (child : unreadChild))
+            ]
                 <> [Unread (runId "u1") | has HasUnreadRoot]
                 <> [inLead (engineer "e2" [bind]) | has HasRootGoingOn]
                 <> [inLead (engineer "e3" []) | has HasUnboundGoingOn]
@@ -501,7 +522,7 @@ worldOf settled bads =
                             "e4"
                             ( [asks (runId "e4") 1 | has AsksInUnbound]
                                 <> [fuelSet Balanced]
-                                <> finished
+                                <> ending
                             )
                         )
                    ]
@@ -528,7 +549,7 @@ worldOf settled bads =
                 ( [bind]
                     <> [asks (runId "e1") 2 | has AsksInOverRoot]
                     <> ready one
-                    <> finished
+                    <> ending
                 )
             )
     child =
@@ -576,6 +597,10 @@ atWorkBy = \case
 
 finishedEngineer :: [Event] -> Member
 finishedEngineer events = inLead (engineer "e1" (bind : events <> finished))
+
+-- | Stopped as blocked, short of its end.
+stoppedEngineer :: [Event] -> Member
+stoppedEngineer events = inLead (engineer "e1" (bind : events <> [stopped]))
 
 finishedTenX :: [Event] -> [Member] -> Member
 finishedTenX events = inLead . tenX (bind : events <> finished)
@@ -629,6 +654,9 @@ startedUnder harness transcript dir =
 -- | The lead ends its turn.
 armed :: Event
 armed = Observed (WakeArmed (Quiet 1800))
+
+reopened :: Event
+reopened = Reopened "go on"
 
 handover :: Event
 handover =

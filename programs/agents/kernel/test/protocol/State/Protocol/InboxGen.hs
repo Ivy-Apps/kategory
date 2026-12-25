@@ -47,7 +47,8 @@ samples =
     , LostLead r1 3 OnUsersWord
     , QuietLead r1 3
     , OverItem (OverRun r1 Nothing EndFinished []) 3 NotSeen True
-    , OverItem (OverRun r1 Nothing EndStopped []) 3 NotSeen False
+    , OverItem (OverRun r1 Nothing stoppedShort []) 3 NotSeen True
+    , OverItem (OverRun r1 Nothing stoppedShort []) 3 NotSeen False
     , ErroredItem r1 3 RateLimited "limit"
     , QuietItem r1 leadSession NoPlanQuestion (at 3) (Idle Nothing) False
     , QuietItem r1 leadSession Still (at 4) (Idle Nothing) False

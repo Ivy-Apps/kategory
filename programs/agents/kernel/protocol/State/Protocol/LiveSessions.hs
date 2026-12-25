@@ -4,12 +4,15 @@ module State.Protocol.LiveSessions (
     LiveSessions (..),
     LiveSession (..),
     Activity (..),
+    tellOf,
 ) where
 
+import Data.List (isPrefixOf)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import State.Artifact (AbsPath)
+import State.Artifact (AbsPath, absPathText)
 import State.Run.Event (SessionId)
+import System.FilePath (splitDirectories)
 
 -- | What the program could tell. Only a 'Whole' one proves that a session does not run.
 data Listing
@@ -49,3 +52,18 @@ data Activity
     | -- | Anything else it does: the kind the program gave, as @busy@.
       Working Text
     deriving stock (Eq, Show)
+
+{- | Whether these would show a session with this transcript if it ran: not one of
+another setup or harness, whose transcript lies elsewhere, or that has none.
+-}
+tellOf :: LiveSessions -> Maybe AbsPath -> Bool
+tellOf live = maybe False (`isBelow` live.root)
+
+{- | By their names alone: a path that reaches the directory through a symlink
+is not below it here.
+-}
+isBelow :: AbsPath -> AbsPath -> Bool
+isBelow path dir =
+    ".." `notElem` parts && splitDirectories (absPathText dir) `isPrefixOf` parts
+  where
+    parts = splitDirectories (absPathText path)

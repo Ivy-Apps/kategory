@@ -40,9 +40,15 @@ an agent is done: chief archive r1
 item 232d63ddcfea5f63
   run: r1 engineer
 
+an agent stopped before it was done: chief archive r1
+item 6241b67a18404336
+  run: r1 engineer
+  stopped: blocked enough
+
 an agent stopped before it was done: show the user, then chief seen 6241b67a18404336
 item 6241b67a18404336
   run: r1 engineer
+  stopped: blocked enough
 
 an agent's last turn failed: solve it, then tell the agent: chief tell r1 --item 1f527761e7f9434a '<text>', or show the user, then chief seen 1f527761e7f9434a
 item 1f527761e7f9434a
@@ -61,7 +67,7 @@ item 80982b15c19be2d2
   last progress: 2025-11-21T00:00:04.000Z
   last text: chief sessions last-text a
 
-an agent is quiet for 6 h: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
+an agent is quiet for 6 h: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, only when the user's words cancel or move the work, or another agent has it: chief tell r1 --item 4acb8ad5f1c801d8 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user
 item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z

@@ -20,12 +20,12 @@ module State.Protocol.DeadRuns (
 
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
-import Data.List (isPrefixOf, partition)
+import Data.List (partition)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
-import State.Artifact (AbsPath, absPathText)
+import State.Artifact (AbsPath)
 import State.FlowName (LedFlow (Fleet))
 import State.Protocol.ChiefArchive (
     Kept,
@@ -39,7 +39,7 @@ import State.Protocol.Lineage (
     endedFor,
     sinceBound,
  )
-import State.Protocol.LiveSessions (LiveSession (..), LiveSessions (..))
+import State.Protocol.LiveSessions (LiveSession (..), LiveSessions (..), tellOf)
 import State.Protocol.Waiting (
     Lead (..),
     OpenQuestion (..),
@@ -64,7 +64,6 @@ import State.Run.Fold qualified as Fold
 import State.Run.Id (runIdText)
 import State.Show (onOneLine, spanText, timeText)
 import State.Step.Artifact (RunFlow (..), Url, urlText)
-import System.FilePath (splitDirectories)
 
 data DeadRuns = DeadRuns
     { closable :: [DeadRun]
@@ -108,7 +107,7 @@ session, which binds nothing.
 -}
 isGone :: LiveSessions -> NonEmpty Envelope -> Lead -> Bool
 isGone live logged lead =
-    maybe False (`isBelow` live.root) lead.transcript
+    tellOf live lead.transcript
         && null (leading logged live.sessions)
 
 -- | Those of these sessions that lead the log's run.
@@ -135,15 +134,6 @@ leadsToTell :: NonEmpty Envelope -> [SessionId]
 leadsToTell logged = case nubOrd (leadSessions logged) of
     [] -> []
     bound : since -> bound : reverse since
-
-{- | By their names alone: a path that reaches the directory through a symlink
-is not below it here.
--}
-isBelow :: AbsPath -> AbsPath -> Bool
-isBelow path dir =
-    ".." `notElem` parts && splitDirectories (absPathText dir) `isPrefixOf` parts
-  where
-    parts = splitDirectories (absPathText path)
 
 {- | Whether the run, read again, is as the sweep judged it: the same session
 leads it, and nothing was done since in it or in a run below it.

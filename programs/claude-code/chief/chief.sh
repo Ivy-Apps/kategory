@@ -16,8 +16,8 @@
 #
 # On macOS nothing starts: the last two steps are a command to paste.
 #
-# chief archive <run>: ends the session of an agent that finished, and unlocks
-# its worktree (archive.sh).
+# chief archive <run>: ends the session of an agent that finished or stopped, and
+# unlocks its worktree (archive.sh).
 # chief archive --dead: closes every run whose session is gone and that is quiet
 # for 24 h, and prints a line for each. Exit 1: some failed, the rest are closed.
 # chief close-issue <flags>: closes one GitHub issue, whole in the kernel.

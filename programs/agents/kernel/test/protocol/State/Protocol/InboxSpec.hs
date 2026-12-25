@@ -37,6 +37,7 @@ import State.Protocol.Pull (
     Said (..),
     WhyNoApprover (..),
  )
+import State.Protocol.Pull.Reads (UnreadRoot, unreadRoot)
 import State.Protocol.PullGen (headSha)
 import State.Protocol.Snapshot (Found (..), PullRead (..), PullRow (..))
 import State.Protocol.Waiting (
@@ -84,6 +85,7 @@ import State.Run.Event (
         Overridden,
         QuestionParked,
         Reopened,
+        SessionStarted,
         Stopped,
         TaskDropped,
         TaskMoved,
@@ -91,10 +93,12 @@ import State.Run.Event (
     ),
     Handover (..),
     HandoverReason (Context),
+    Harness (..),
     Instruction (..),
     InstructionKind (RuleInstruction),
     Principal (ByCaller),
     Said (Awaits),
+    Session (..),
     SessionId (..),
     StateName (..),
     Stop (..),
@@ -107,6 +111,7 @@ import State.Run.Event qualified as Event (
     Waiting (..),
  )
 import State.Run.EventGen (
+    absolutePath,
     asksWhich,
     bareGap,
     inSession,
@@ -278,19 +283,77 @@ spec = describe "State.Protocol.Inbox" $ do
             [ archivables
                 (itemsOf (hours 7) (facts [(live "a" activity) {since = Just (at 0)}] [run'] []))
             | (flow, events) <-
-                [(Engineer, finished), (Architect, [note, armed]), (Architect, [stopped])]
+                [(Engineer, finished), (Architect, [note, armed]), (Engineer, [stopped])]
             , let run' = led (runId "r1") start {Event.flow = Leads flow} ((leadSession,) <$> events)
             , activity <- [Resting, Working "busy"]
             ]
-                `shouldBe` [[True], [], [True], [False], [True], [False]]
+                `shouldBe` [[True], [], [True], [False], [True], []]
 
-        it "lets chief archive an architect's run that goes on or stopped, and no other" $
+        it "tells of a stopped run only once nobody is at work in its session" $
+            [ kinds'
+            | listing <-
+                [ AllTold (running "/t" (alive (Working "busy")))
+                , AllTold (running "/t" (alive (AtDialog "permission")))
+                , NotAllTold (at 0) "why" []
+                , AllTold (running "/t" (alive Resting))
+                , AllTold (running "/t" [])
+                ]
+            , let kinds' =
+                    filter
+                        (== RunStoppedEarly)
+                        (map kindOf (itemsOf (at 9) (facts [] [owner [stopped]] []) {listing}))
+            ]
+                `shouldBe` [[], [], [], [RunStoppedEarly], [RunStoppedEarly]]
+
+        it "holds a run over with an idle session back until the sessions are all told" $
+            [ [ archivable
+              | OverItem _ _ _ archivable <-
+                    itemsOf (hours 1) (facts [] [owner events] []) {listing}
+              ]
+            | events <- [finished, asked <> finished, [stopped]]
+            , listing <-
+                [ NotAllTold (at 0) "why" (alive Resting)
+                , AllTold (running "/t" (alive Resting))
+                ]
+            ]
+                `shouldBe` [[], [True], [], [False], [], [True]]
+
+        it
+            "offers no archive of a gone session that chief's own sessions do not tell of"
+            $ [ archivables (itemsOf (at 9) (facts [] [startedAs harness transcript] []))
+              | (harness, transcript) <-
+                    [ ("claude-code", Just "/t/a.jsonl")
+                    , ("claude-code", Just "/other/a.jsonl")
+                    , ("opencode", Nothing)
+                    ]
+              ]
+                `shouldBe` [[True], [False], [False]]
+
+        it "offers no archive of a session that led a run this kernel cannot read" $
+            [ archivables
+                ( itemsOf
+                    (at 9)
+                    (facts sessions [owner [stopped]] []) {unreadRoots = [unreadBy session]}
+                )
+            | sessions <- [alive Resting, []]
+            , session <- ["a", "b"]
+            ]
+                `shouldBe` [[False], [True], [False], [True]]
+
+        it "lets chief archive any stopped run, and an architect's that goes on" $
             [ archivables (itemsOf (hours 7) (facts (alive Resting) [run'] []))
             | flow <- [Engineer, Architect]
             , events <- [[note, armed], [stopped]]
             , let run' = led (runId "r1") start {Event.flow = Leads flow} (map (leadSession,) events)
             ]
-                `shouldBe` [[False], [False], [True], [True]]
+                `shouldBe` [[False], [True], [True], [True]]
+
+        it
+            "offers no archive of a stopped run whose session asks, as nobody took its question"
+            $ [ archivables (itemsOf (at 9) (facts (alive activity) [owner [stopped]] []))
+              | activity <- [Resting, Asking "Ok?", AtDialog "permission"]
+              ]
+                `shouldBe` [[True], [False], []]
 
         it
             "offers no archive while a session after a /clear leads the run, as it ends the one before"
@@ -987,6 +1050,7 @@ spec = describe "State.Protocol.Inbox" $ do
                            , (LostQuiet, "a33b4539160b16d1")
                            , (RunDone, "232d63ddcfea5f63")
                            , (RunStoppedEarly, "6241b67a18404336")
+                           , (RunStoppedEarly, "6241b67a18404336")
                            , (TurnFailed, "1f527761e7f9434a")
                            , (QuietUnasked, "7164f723ba523d15")
                            , (QuietAgent, "80982b15c19be2d2")
@@ -1415,7 +1479,7 @@ what moment item = (kindOf item,) $ case item of
     ErroredItem {} -> tshow moment.failure
     OverItem over _ _ _ -> case over.ending of
         EndFinished -> foldMap (qidText . (.qid)) over.asks
-        EndStopped -> ""
+        EndStopped _ -> ""
     AgentItem {} -> ""
     LostLead {} -> ""
     QuietLead _ _ -> ""
@@ -1475,6 +1539,27 @@ pullOf root state = PullNow (PullRead (rootOf root) one (Found headSha state)) N
 
 owner :: [Event] -> Member
 owner = led (runId "r1") start . map (leadSession,)
+
+-- | A stopped run whose session runs under this harness, with this transcript.
+startedAs :: Text -> Maybe FilePath -> Member
+startedAs harness transcript = Read lineage {logged = rebound <$> lineage.logged}
+  where
+    lineage = rootOf (owner [stopped])
+    rebound line = case line.event of
+        SessionStarted (Session _ _ dir trigger model) ->
+            line
+                { event =
+                    SessionStarted
+                        (Session (Harness harness) (absolutePath <$> transcript) dir trigger model)
+                }
+        _ -> line
+
+-- | A run this kernel does not read, which this session led.
+unreadBy :: Text -> UnreadRoot
+unreadBy session =
+    unreadRoot
+        (runId "u1")
+        ["{\"type\":\"session_started\",\"session_id\":\"" <> session <> "\"}"]
 
 by10x :: [Event] -> Member
 by10x = led (runId "r1") start {Event.flow = Leads TenX} . map (leadSession,)

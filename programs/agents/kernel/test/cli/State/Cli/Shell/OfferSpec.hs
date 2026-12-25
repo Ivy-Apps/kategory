@@ -67,8 +67,13 @@ spec = describe "a wake of each scene"
 -- | Whether nothing in the scene is chief's to do.
 isCalm :: Scene -> Bool
 isCalm scene = case (scene.standing, scene.cause) of
-    (StoppedShort, _) -> False
     (_, MainIsRed) -> False
+    -- That it stopped shows once nobody may be at work in its session.
+    (StoppedShort, HoldsPr IsMerged) -> scene.sessions `elem` [Busy, Unlisted]
+    (StoppedShort, HoldsPr _) -> False
+    -- The other agent still asks.
+    (StoppedShort, SharesCode) -> False
+    (StoppedShort, _) -> scene.sessions `elem` [Busy, Unlisted]
     -- It is merged once its run is over.
     (GoesOn, HoldsPr IsApproved) -> scene.sessions /= Gone
     (Finished, HoldsPr IsMerged) -> scene.sessions /= Alive

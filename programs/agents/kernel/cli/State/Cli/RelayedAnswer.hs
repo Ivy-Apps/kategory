@@ -20,8 +20,8 @@ import Control.Monad (unless)
 import Data.Bifunctor (first)
 import Data.Char (isAlphaNum)
 import Data.Either (isRight)
-import Data.Foldable (fold, for_, toList)
-import Data.List (find, genericLength)
+import Data.Foldable (for_, toList)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
@@ -30,7 +30,6 @@ import Data.Text qualified as Text
 import State.Cli.Command (
     Exit (BadInput),
     Failure (..),
-    mayAskIt,
     questionInRun,
     relayForm,
     relayOtherForm,
@@ -77,7 +76,8 @@ data Relay = Relay {root :: RunId, question :: Question, reply :: Reply}
     deriving stock (Eq, Show)
 
 {- | Where each answer goes, or why one of them goes nowhere: then none is
-written. Each question takes one answer.
+written. Each question takes one answer. A run this kernel cannot read is as
+none: its questions are not seen, so it never blocks a code.
 -}
 resolve ::
     [Member] -> NonEmpty (Typed, Reply) -> Either Failure (NonEmpty Relay)
@@ -107,37 +107,31 @@ resolve members answers = do
                     failure.fixes
                     [relayOtherForm (Waiting.typedText to) | Just to <- [before]]
             }
-    byCode code reply = case (Waiting.named code asked, mayAskToo) of
-        ([one], Nothing) -> Right (Relay one.root.run one.question reply)
-        ([], unread) ->
+    byCode code reply = case Waiting.named code asked of
+        [one] -> Right (Relay one.root.run one.question reply)
+        [] ->
             Left
                 ( refused
                     (Waiting.codeText code)
-                    ("no question open or answered through chief has this code" <> fold unread)
+                    "no question open or answered through chief has this code"
                     ( "chief open"
                         :| [ relayForm "<qid>"
                                 `commented` "a question closed otherwise, as by a ruling, takes its full qid"
                            ]
                     )
                 )
-        (one : others, unread) ->
+        one : others ->
             Left
                 ( refused
                     (Waiting.codeText code)
-                    ( case others of
-                        [] -> "it may not be the only one with this code" <> fold unread
-                        _ : _ ->
-                            "several questions share this code: "
-                                <> Text.intercalate ", " (map inRun (one : others))
+                    ( "several questions share this code: "
+                        <> Text.intercalate ", " (map inRun (one : others))
                     )
                     ( fmap
                         (\each -> relayForm (qidText each.question.qid) `commented` inRun each)
                         (one :| others)
                     )
                 )
-    mayAskToo =
-        (\unread -> ": " <> unread <> " too")
-            <$> mayAskIt (genericLength (Waiting.unreadRuns members))
     inRun one = questionInRun one.question.qid one.root.run
     -- @K52 A and N7 3@ must not give the first question both answers.
     holdsNoOther relay = \case

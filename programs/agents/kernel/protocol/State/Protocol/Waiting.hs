@@ -34,7 +34,6 @@ module State.Protocol.Waiting (
     Askable (..),
     askable,
     unmoved,
-    unreadRuns,
 
     -- * The root runs
     Root (..),
@@ -91,7 +90,6 @@ import State.Protocol.Lineage (
     leadBegan,
     movedSince,
     runsGoingOn,
-    unread,
  )
 import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (
@@ -121,6 +119,8 @@ import State.Run.Event (
     Session (..),
     SessionId,
     Start (..),
+    Stop,
+    StopCause,
     Verbatim,
     Waiting (Merge),
     parseVerbatim,
@@ -393,8 +393,8 @@ data Root = Root {run :: RunId, flow :: FlowName, repo :: Maybe Repo}
 data Lead = Lead {session :: SessionId, transcript :: Maybe AbsPath}
     deriving stock (Eq, Show)
 
-data Ending = EndFinished | EndStopped
-    deriving stock (Bounded, Enum, Eq, Show)
+data Ending = EndFinished | EndStopped (Stop StopCause)
+    deriving stock (Eq, Show)
 
 {- | A run over whose session is still open, to archive, the session that leads
 it, and the questions it left with no answer.
@@ -406,12 +406,6 @@ data OverRun = OverRun
     , asks :: [Question]
     }
     deriving stock (Eq, Show)
-
--- | The roots, and the runs below a user's root, that this kernel cannot read.
-unreadRuns :: [Member] -> [RunId]
-unreadRuns members =
-    [run | Unread run <- members]
-        <> concat [unread root | Read root <- members, usersOwn root]
 
 {- | The PRs the user's root runs hold, one each, for the root 'heldAcross'
 gives it to: a merge any root logged holds.
@@ -563,4 +557,4 @@ endingOf :: RunState -> Maybe Ending
 endingOf state = case Fold.standingOf state of
     RunActive -> Nothing
     RunFinished -> Just EndFinished
-    RunStopped _ -> Just EndStopped
+    RunStopped stop -> Just (EndStopped stop)

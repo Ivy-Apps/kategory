@@ -137,6 +137,7 @@ import State.Run.EventGen (
     genQuestion,
     genReading,
     genReply,
+    genRunFlow,
     genSaid,
     genSource,
     genSourceOf,
@@ -4102,7 +4103,7 @@ userFacts = describe "the user's instructions and needs" $ do
 
     it "refuses a retier of a seq that logged no live note or artifact unknown_item" $
         map
-            ( either (\case UnknownItem _ n -> Just n; _ -> Nothing) (const Nothing)
+            ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
                 . replayed
             )
             [ [Retiered 1 Core]
@@ -4147,7 +4148,53 @@ userFacts = describe "the user's instructions and needs" $ do
                     (Gen.filter (`Map.notMember` state.tiers) (Gen.integral (Range.linear 0 200)))
             tier <- forAll Gen.enumBounded
             append g state (line ((NonEmpty.last logged).seq + 1) (Retiered n tier))
-                === Left (UnknownItem state.run n)
+                === Left (UnknownItem state.run n NotesAndArtifacts)
+
+    it
+        "retier_takes_only_a_fleet_goal_to_archive: every other instruction, flow and first tier is refused, and an archived goal stays in force"
+        . hedgehog
+        $ do
+            flow <- forAll (Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)])
+            told <- forAll (Gen.nonEmpty (Range.linear 1 6) genInstruction)
+            (n, instruction) <- forAll (Gen.element (NonEmpty.zip (1 :| [2 ..]) told))
+            tier <- forAll (Gen.frequency [(1, pure Archive), (1, Gen.enumBounded)])
+            let taken = (flow, instruction.kind, tier) == (Leads Fleet, GoalInstruction, Archive)
+            cover 3 "a fleet goal archived" taken
+            cover
+                1
+                "another flow's goal"
+                (flow /= Leads Fleet && instruction.kind == GoalInstruction)
+            before <- evalEither (replayedAs flow [Instructed i Nothing | i <- toList told])
+            let after =
+                    replayedAs flow ([Instructed i Nothing | i <- toList told] <> [Retiered n tier])
+            fmap (\state -> (state.tiers, state.instructions)) after
+                === if taken
+                    then Right (Map.singleton n Archive, before.instructions)
+                    else
+                        Left
+                            ( UnknownItem
+                                before.run
+                                n
+                                ( if flow == Leads Fleet
+                                    then
+                                        GoalsToo
+                                            ( reverse
+                                                [ seq'
+                                                | (seq', i) <- zip [1 ..] (toList told)
+                                                , i.kind == GoalInstruction
+                                                ]
+                                            )
+                                    else NotesAndArtifacts
+                                )
+                            )
+
+    it "moves an archived goal back, and drops a replaced one's tier" $
+        map
+            (fmap (.tiers) . replayedAs (Leads Fleet))
+            [ [Instructed goal Nothing, Retiered 1 Archive, Retiered 1 Core]
+            , [Instructed goal Nothing, Retiered 1 Archive, Instructed goal (Just 1)]
+            ]
+            `shouldBe` [Right (Map.singleton 1 Core), Right Map.empty]
 
     it
         "reads_untiered_items_as_useful: a log written before tiers folds each item it never retiered to useful"
@@ -4172,6 +4219,9 @@ userFacts = describe "the user's instructions and needs" $ do
   where
     -- A run of these events after its start, at seq 0.
     replayed events = replay g (logOf (started :| events))
+    -- The same for a run of this flow: no event here moves the graph.
+    replayedAs flow events =
+        replay g (logOf (Started (startOfAny flow (ByUser OwnPr)) :| events))
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     need = Need (titled "add the deploy key") Set.empty Nothing
@@ -4306,11 +4356,15 @@ rounds open them at lines of their own seqs.
 problems :: RunState -> Map.Map Name (NonEmpty (Set Problem))
 problems s = Map.map (fmap (.found)) s.rounds
 
--- | A run of this flow under this principal, with no ops.
+-- | A run of this led flow under this principal, with no ops.
 startOf :: LedFlow -> Principal -> Start
-startOf flow principal =
+startOf = startOfAny . Leads
+
+-- | A run of this flow, a review's too, under this principal, with no ops.
+startOfAny :: RunFlow -> Principal -> Start
+startOfAny flow principal =
     Start
-        (Leads flow)
+        flow
         "notes"
         principal
         Set.empty

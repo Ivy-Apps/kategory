@@ -42,23 +42,23 @@ spec = describe "State.Cli.Render.Inbox" $ do
         golden "inbox/help.txt" (Text.unlines help)
 
     it
-        "offers to archive only a run its gate takes, a stopped one on the user's word"
+        "offers to archive only a run its gate takes, a stopped one too"
         $ [ offers (item archivable)
           | item <-
-                [ OverItem (OverRun r1 Nothing EndStopped []) 3 NotSeen
+                [ OverItem (OverRun r1 Nothing stoppedShort []) 3 NotSeen
                 , QuietItem r1 leadSession (StillSixHours (at 4)) (at 4) (Idle Nothing)
                 ]
           , archivable <- [False, True]
           ]
             `shouldBe` [ ["chief seen"]
-                       , ["chief seen", "chief archive"]
-                       , ["chief seen", "chief tell"]
+                       , ["chief archive"]
+                       , ["chief tell"]
                        , ["chief tell", "chief archive"]
                        ]
 
     it "says how a PR goes on: a message, a revive, a round, or the user" $
         [ (ending, seen, offers (item seen OnChiefsWord), offers (item seen OnUsersWord))
-        | ending <- [Nothing, Just EndFinished, Just EndStopped]
+        | ending <- [Nothing, Just EndFinished, Just stoppedShort]
         , seen <- [Idle Nothing, NotSeen]
         , item <-
             [PullItem (row Conflicting) {ending}, SlowCheck (row ChecksRunning) {ending}]
@@ -79,8 +79,8 @@ spec = describe "State.Cli.Render.Inbox" $ do
                                 , ["chief start round"]
                                 )
                             , (Just EndFinished, NotSeen, ["chief start round"], ["chief start round"])
-                            , (Just EndStopped, Idle Nothing, ["chief seen"], ["chief seen"])
-                            , (Just EndStopped, NotSeen, ["chief seen"], ["chief seen"])
+                            , (Just stoppedShort, Idle Nothing, ["chief seen"], ["chief seen"])
+                            , (Just stoppedShort, NotSeen, ["chief seen"], ["chief seen"])
                             ]
                        , _ <- [PullItem, SlowCheck]
                        ]

@@ -20,7 +20,7 @@ what the item's first line says.
 | the main branch is red | Main is red |
 | `merged` | After a merge |
 | an agent is done | Archive |
-| an agent stopped before it was done | show the user. Only the user reopens it. `chief archive` takes only an architect's |
+| an agent stopped before it was done | Archive, without asking. The item says to show the user: do that |
 
 - A PR that waits for its checks, a draft, a closed or `held` one and an epic's
   child PR give no item. A check with no result an hour after it started does. An epic's child PRs are its 10x lead's to merge.
@@ -102,10 +102,18 @@ nothing, and the user can resume the session while Claude Code keeps it.
 | engineer | its PR merged: its run finished at ready |
 | 10x-engineer | its run finished. Until then let it work |
 | architect | its last PR merged and it asks nothing. It never had a PR: ask the user |
+| any, stopped before it was done | at once. Ask nobody first |
 
 Archive by default. Keep one only for a good reason, such as the user still
 writing in it. A refusal says what is open: settle that, or show the user. Kept
 or shown: `chief seen <handle>`. Never drop work for it.
+
+- **A stopped run**: tell the user what you closed and why it had stopped. Add
+  the way back that the command prints. Only the user reopens the run.
+- **An agent that still works**: let it finish. Stop it only when the user's
+  words cancel or move the work, or another agent has it. Then send the message
+  the refusal prints, so that the agent stops itself. Once it stopped, archive
+  it and tell the user.
 
 ## Main is red
 
