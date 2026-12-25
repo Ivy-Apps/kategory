@@ -229,17 +229,22 @@ done'
   refused "session $session is not idle but busy"
 }
 
-@test "a session that is busy, starting or has a background shell is refused" {
-  local activity
-  for activity in busy starting shell; do
-    # Its own set of processes, so the case before it leaves none.
-    export PROCESSES="$WORK/$activity"
-    mkdir "$PROCESSES"
-    runs "{\"kind\":\"$activity\"}"
+@test "a session that is busy, starting or has a background shell is refused, its run finished or not" {
+  local unfinished activity
+  # Unfinished: a run that stopped, and someone works in its session again.
+  for unfinished in false true; do
+    decides ".unfinished = $unfinished"
+    for activity in busy starting shell; do
+      # Its own set of processes, so the case before it leaves none.
+      export PROCESSES="$WORK/$unfinished-$activity"
+      mkdir "$PROCESSES"
+      runs "{\"kind\":\"$activity\"}"
+      is_live "$session" "{\"activity\":{\"kind\":\"$activity\"}}"
 
-    run --separate-stderr chief archive abc123
+      run --separate-stderr chief archive abc123
 
-    refused "session $session is not idle but $activity"
+      refused "session $session is not idle but $activity"
+    done
   done
 }
 
@@ -369,23 +374,6 @@ done'
   run --separate-stderr chief archive abc123
 
   refused "session $session waits on an answer: input needed"
-}
-
-@test "an unfinished run's session that asks nothing but works again is refused" {
-  decides '.unfinished = true'
-  local activity
-  # A turn, then a background shell.
-  for activity in busy shell; do
-    # Its own set of processes, so the case before it leaves none.
-    export PROCESSES="$WORK/$activity"
-    mkdir "$PROCESSES"
-    runs "{\"kind\":\"$activity\"}"
-    is_live "$session" "{\"activity\":{\"kind\":\"$activity\"}}"
-
-    run --separate-stderr chief archive abc123
-
-    refused "session $session is not idle but $activity"
-  done
 }
 
 @test "an unfinished run's session that asks is refused, whatever else cannot be told" {
