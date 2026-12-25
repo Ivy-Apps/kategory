@@ -16,7 +16,7 @@ item 6f3f4b1cc77dfe56
   session: a
   dialog: permission
 
-an agent did not use its answer: tell the agent again: chief tell r1 --item da2a629d9dc09ce3 '<text>'
+an agent did not use its answer: tell the agent again: chief tell r1 --item da2a629d9dc09ce3 'Your question r7f2:3 is answered through chief, the session the user runs agents with. The answer is recorded in your run. Run state show, act on it, then state next.'
 item da2a629d9dc09ce3
   question X3 (r7f2:3, Pick): Which?
   run: r1 engineer

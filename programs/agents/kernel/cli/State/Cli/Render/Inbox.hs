@@ -1,7 +1,7 @@
 {- | What a wake of @state chief watch@ prints: all chief needs to act on each
 item, one block per item, in the order they come.
 -}
-module State.Cli.Render.Inbox (wake, help, handleText) where
+module State.Cli.Render.Inbox (wake, help, handleText, answerMessage) where
 
 import Data.Char (isControl)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -26,7 +26,7 @@ import State.Protocol.Inbox (
  )
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open (Agent (..))
-import State.Protocol.Record (itemFlag, reviveForm, tellForm)
+import State.Protocol.Record (itemFlag, reviveForm, tellForm, tellLine)
 import State.Protocol.Snapshot (PullRow (..))
 import State.Protocol.Waiting (
     Ending (..),
@@ -38,7 +38,7 @@ import State.Protocol.Waiting (
     codeText,
     questionCode,
  )
-import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
+import State.Run.Ask (QId, Question (..), kindName, oneLineText, qidText)
 import State.Run.ChiefEvent (ItemKey (..))
 import State.Run.Event (SessionId (..))
 import State.Run.Id (Digest (..), runIdText)
@@ -139,7 +139,8 @@ offerOf key item = case item of
     QuietItem _ _ _ _ _ archivable -> plain {archive = archiveIf archivable}
     PullItem row seen may -> (ofPull row seen may) {merge = Just ("chief merge " <> urlText row.url)}
     SlowCheck row seen may -> ofPull row seen may
-    UnmovedItem _ -> plain
+    UnmovedItem relayed ->
+        plain {tell = tellLine run handle (answerMessage relayed.question.qid)}
     QuietLead _ _ -> plain
     ErroredItem {} -> plain
     MainRed _ _ -> plain
@@ -191,6 +192,13 @@ offerOf key item = case item of
         (Nothing, AtWork, _) -> told
         (Nothing, Idle _, _) -> told
     told = plain {goOn = Just plain.tell}
+
+-- | What chief sends the agent whose question was answered. Other wordings were ignored in tests.
+answerMessage :: QId -> Text
+answerMessage qid =
+    "Your question "
+        <> qidText qid
+        <> " is answered through chief, the session the user runs agents with. The answer is recorded in your run. Run state show, act on it, then state next."
 
 -- | What chief types to name an item.
 handleText :: ItemKey -> Text

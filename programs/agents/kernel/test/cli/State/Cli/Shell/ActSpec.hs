@@ -6,6 +6,7 @@ import Data.Aeson (Value (Null))
 import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime)
 import Effectful (Eff, (:>))
@@ -16,6 +17,8 @@ import Effects.Sessions (SessionState (CannotTell, Dead))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
+import State.Protocol.LineageGen (live)
+import State.Protocol.LiveSessions (Activity (Resting))
 import State.Protocol.Pull (Outcome (Failed), Stage (InDraft))
 import State.Protocol.PullGen (approvedSha, blocked, check)
 import State.Run.ChiefEvent (
@@ -219,6 +222,23 @@ spec = before newWorld . describe "chief's acts" $ do
         (answered.code, filter ("address: " `Text.isPrefixOf`) answered.out)
             `shouldBe` (0, ["address: uds:/s2"])
         acts world >>= (`shouldBe` [Answered, Told])
+
+    it "prints a command for an unused answer that sends what the answer sent" $ \world -> do
+        code <- asking' world
+        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+        besideChief world [live "s2" Resting]
+        modifyIORef' world $ \w -> w {clock = addUTCTime 1200 w.clock}
+
+        woken <- state world ["chief", "watch"]
+        told <- case Text.splitOn "'"
+            <$> mapMaybe
+                (Text.stripPrefix "an agent did not use its answer: tell the agent again: ")
+                woken.out of
+            [[command, text, ""]] -> state world (Text.words command <> [text])
+            lines' -> fail ("not one whole command: " <> show lines')
+
+        told.code `shouldBe` 0
+        told.out `shouldBe` dropWhile (not . Text.isPrefixOf "address: ") answered.out
 
     it "stores the answer of a dead session, and names the revive" $ \world -> do
         code <- asking' world
