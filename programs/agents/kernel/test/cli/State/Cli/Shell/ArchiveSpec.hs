@@ -20,7 +20,13 @@ import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
-import State.Cli.Shell.ChiefWorld (allAfter, approverSet, consumed, firstAfter, headings)
+import State.Cli.Shell.ChiefWorld (
+    allAfter,
+    approverSet,
+    consumed,
+    firstAfter,
+    headings,
+ )
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
@@ -102,15 +108,15 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             [goesOn, again]
                 `shouldBe` replicate
-                               2
-                               ( "state chief: run " <> agent <> " - this engineer run goes on"
-                               ,
-                                   [ "wait until it finishes, then archive again"
-                                   , "only when the user's words cancel or move the work, or another agent has it: chief tell "
-                                        <> agent
-                                        <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
-                                   ]
-                               )
+                    2
+                    ( "state chief: run " <> agent <> " - this engineer run goes on"
+                    ,
+                        [ "wait until it finishes, then archive again"
+                        , "only when the user's words cancel or move the work, or another agent has it: chief tell "
+                            <> agent
+                            <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                        ]
+                    )
 
         it "a handover in flight, after the end too" $ \world -> do
             agent <- finishedAgent world
@@ -393,34 +399,36 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             (length repairs, passed) `shouldBe` (1, passJson Null True)
 
     describe "--ended" $ do
-        it "names each run of the session, consumes both items and says how the stopped one goes on" $ \world -> do
-            agent <- agentOf world []
-            stoppedIn world
-            addWorktree world "/more"
-            second <- asAgent world $ do
-                atWorktree world "/more"
-                second <- boundHere world "s9" "/more-notes"
-                second <$ records world finishing
-            approverSet world
-            live <- (.live) <$> readIORef world
-            besideChief world [LineageGen.live "s9" Resting]
-            woken <- state world ["chief", "watch"]
-            modifyIORef' world (\w -> w {live})
+        it
+            "names each run of the session, consumes both items and says how the stopped one goes on"
+            $ \world -> do
+                agent <- agentOf world []
+                stoppedIn world
+                addWorktree world "/more"
+                second <- asAgent world $ do
+                    atWorktree world "/more"
+                    second <- boundHere world "s9" "/more-notes"
+                    second <$ records world finishing
+                approverSet world
+                live <- (.live) <$> readIORef world
+                besideChief world [LineageGen.live "s9" Resting]
+                woken <- state world ["chief", "watch"]
+                modifyIORef' world (\w -> w {live})
 
-            out <- succeeded =<< state world (ended agent)
+                out <- succeeded =<< state world (ended agent)
 
-            archived <- consumed world
-            out
-                `shouldBe` [ "archived "
-                                <> agent
-                                <> " engineer, stopped: failed no access and "
-                                <> second
-                                <> " engineer, finished: session s9 was already gone; to go on with it, in that session: state init --resume "
-                                <> agent
-                                <> " --reopen \"<why>\""
-                           ]
-            (length (allAfter "item " woken), Set.fromList (foldMap snd archived))
-                `shouldBe` (2, Set.fromList (allAfter "item " woken))
+                archived <- consumed world
+                out
+                    `shouldBe` [ "archived "
+                                    <> agent
+                                    <> " engineer, stopped: failed no access and "
+                                    <> second
+                                    <> " engineer, finished: session s9 was already gone; to go on with it, in that session: state init --resume "
+                                    <> agent
+                                    <> " --reopen \"<why>\""
+                               ]
+                (length (allAfter "item " woken), Set.fromList (foldMap snd archived))
+                    `shouldBe` (2, Set.fromList (allAfter "item " woken))
 
         it "consumes the item of the run it archived, and none of one it refused" $ \world -> do
             agent <- finishedAgent world
@@ -594,7 +602,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             locks <- locksOf world
             (out, locks)
-                `shouldBe` (["archived " <> agent <> " engineer, finished: session s9 was already gone"], Map.empty)
+                `shouldBe` ( ["archived " <> agent <> " engineer, finished: session s9 was already gone"]
+                           , Map.empty
+                           )
 
         it
             "unlocks where chief launched the run's first session, once a later one led it"
@@ -605,7 +615,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
                 locks <- locksOf world
                 (out, locks)
-                    `shouldBe` (["archived " <> agent <> " engineer, finished: session s7 was already gone"], Map.empty)
+                    `shouldBe` ( ["archived " <> agent <> " engineer, finished: session s7 was already gone"]
+                               , Map.empty
+                               )
 
         it "names where chief launched the run's first session, when it stays locked" $ \world -> do
             agent <- relayedAgent world
@@ -1070,7 +1082,7 @@ keptFor :: Text -> Text -> Text -> Text
 keptFor agent user session =
     "archived "
         <> agent
-        <> ": session s9 was already gone; "
+        <> " engineer, finished: session s9 was already gone; "
         <> staysFor agentWorktree user session
 
 -- | This worktree stays locked for a run of this session.
@@ -1277,7 +1289,9 @@ finishing =
 -- | The agent's run stopped short of its end.
 stoppedIn :: IORef World -> IO ()
 stoppedIn world =
-    asAgent world (void (succeeded =<< state world ["stop", "failed", "no", "access"]))
+    asAgent
+        world
+        (void (succeeded =<< state world ["stop", "failed", "no", "access"]))
 
 {- | The commands the pass of this run gives, in order, for an agent of it that is
 gone.

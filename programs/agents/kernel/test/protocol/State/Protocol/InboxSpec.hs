@@ -292,10 +292,11 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` [[False], [True], [True], [True]]
 
-        it "offers no archive of a stopped run whose session asks, as nobody took its question" $
-            [ archivables (itemsOf (at 9) (facts (alive activity) [owner [stopped]] []))
-            | activity <- [Resting, Asking "Ok?", AtDialog "permission"]
-            ]
+        it
+            "offers no archive of a stopped run whose session asks, as nobody took its question"
+            $ [ archivables (itemsOf (at 9) (facts (alive activity) [owner [stopped]] []))
+              | activity <- [Resting, Asking "Ok?", AtDialog "permission"]
+              ]
                 `shouldBe` [[True], [False], [False]]
 
         it

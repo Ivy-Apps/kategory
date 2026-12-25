@@ -142,6 +142,7 @@ import State.Run.Lifecycle (Standing (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched))
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
+import State.Run.Work.Task qualified as Task
 import State.Show (jsonText, onOneLine, tshow)
 import State.Step.Artifact (
     PrAddress (..),
@@ -417,7 +418,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             , harness = lastSaid (Just . (.harness)) scope
             , transcript = lastSaid (.transcript) scope
             , unfinished = any ((/= RunFinished) . Fold.standingOf . (.state)) scope.roots
-            , working = [(root.state.run, one) | root <- scope.roots, one <- atWork root]
+            , working = [(root.state.run, one) | root <- scope.roots, one <- stillAtWork root]
             , releasable = foldMap (releases . (.state)) (runsOf scope)
             }
     refusals =
@@ -461,11 +462,16 @@ closed. A worktree is taken as safe: only git can tell, when chief archives.
 What the session does, none when it is gone, holds it as the wrapper does: with an
 agent at work, or an unfinished run and a question in its text or a dialog.
 
-Known gap: an agent that died with no end logged counts as at work for good, so
-its finished run gives no item while the session lives.
+Known gap: an agent that died with no end logged counts as at work until its
+line is voided, so its run may not be archived while the session lives.
 -}
 mayArchive ::
-    SessionId -> (SessionId -> [Activity]) -> [Member] -> (Url -> Bool) -> Lineage -> Bool
+    SessionId ->
+    (SessionId -> [Activity]) ->
+    [Member] ->
+    (Url -> Bool) ->
+    Lineage ->
+    Bool
 mayArchive chief activitiesOf members isSettled root = case target chief root of
     Left _ -> False
     Right aim ->
@@ -497,6 +503,22 @@ lastSaid saidIn scope =
             , SessionStarted begun <- [line.event]
             , Just said <- [saidIn begun]
             ]
+
+{- | Who works for this root run, without the child runs whose agent is recorded as
+gone: such a run waits on its lead to resume it, so nobody works in it.
+-}
+stillAtWork :: Lineage -> [AtWork]
+stillAtWork root = filter works (atWork root)
+  where
+    works = \case
+        Turn -> True
+        OpenChild _ open -> open.child `notElem` left
+    left =
+        [ RunChild child.child.run
+        | lineage <- everyRun root
+        , fan <- Map.elems lineage.state.fans
+        , child <- Work.waiting Task.kind fan
+        ]
 
 -- | How the lead of a run records that the agent of its child is gone.
 data Release

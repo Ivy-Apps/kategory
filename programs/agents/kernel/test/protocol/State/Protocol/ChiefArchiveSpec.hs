@@ -62,8 +62,9 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Protocol.ChiefArchive" $ do
     describe "target" $ do
-        it "takes a run that is over, finished or stopped, and an architect that goes on" $
-            map
+        it
+            "takes a run that is over, finished or stopped, and an architect that goes on"
+            $ map
                 refusedTarget
                 [finishedEngineer [], stoppedEngineer [], architect [], architect [stopped]]
                 `shouldBe` [Nothing, Nothing, Nothing, Nothing]
@@ -128,28 +129,30 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             annotateShow refused
             fmap (/= Null) refused === Just (isJust worker)
 
-        it "tells the wrapper the session, whether a run fell short of its end and who is at work" $ do
-            jsonOf (alone (finishedEngineer []))
-                `shouldBe` Map.fromList
-                    [ ("session", "a")
-                    , ("harness", "claude-code")
-                    , ("transcript", "/t/a.jsonl")
-                    , ("unfinished", Bool False)
-                    , ("refuse_if_live", Null)
-                    ]
-            Map.lookup "unfinished" (jsonOf (alone (stoppedEngineer [])))
-                `shouldBe` Just (Bool True)
-            jsonOf (alone (architect (atWorkBy (Just InTurn))))
-                `shouldBe` Map.fromList
-                    [ ("session", "a")
-                    , ("harness", "claude-code")
-                    , ("transcript", "/t/a.jsonl")
-                    , ("unfinished", Bool True)
-                    ,
-                        ( "refuse_if_live"
-                        , "still at work: run a1 is in its turn: wait until the turn ends. Then archive again, or ask the user to end the session by hand"
-                        )
-                    ]
+        it
+            "tells the wrapper the session, whether a run fell short of its end and who is at work"
+            $ do
+                jsonOf (alone (finishedEngineer []))
+                    `shouldBe` Map.fromList
+                        [ ("session", "a")
+                        , ("harness", "claude-code")
+                        , ("transcript", "/t/a.jsonl")
+                        , ("unfinished", Bool False)
+                        , ("refuse_if_live", Null)
+                        ]
+                Map.lookup "unfinished" (jsonOf (alone (stoppedEngineer [])))
+                    `shouldBe` Just (Bool True)
+                jsonOf (alone (architect (atWorkBy (Just InTurn))))
+                    `shouldBe` Map.fromList
+                        [ ("session", "a")
+                        , ("harness", "claude-code")
+                        , ("transcript", "/t/a.jsonl")
+                        , ("unfinished", Bool True)
+                        ,
+                            ( "refuse_if_live"
+                            , "still at work: run a1 is in its turn: wait until the turn ends. Then archive again, or ask the user to end the session by hand"
+                            )
+                        ]
 
         it "refuses each fact that was not gathered" $
             either
@@ -409,8 +412,10 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
     describe "outputLine" $ do
         it "says how the session went, and each worktree that stays locked" $ do
-            said EndedByInterrupt [] `shouldBe` "archived e1 engineer, finished: session a ended"
-            said WasGone [] `shouldBe` "archived e1 engineer, finished: session a was already gone"
+            said EndedByInterrupt []
+                `shouldBe` "archived e1 engineer, finished: session a ended"
+            said WasGone []
+                `shouldBe` "archived e1 engineer, finished: session a was already gone"
             said EndedByTerm [(workDir, KeptUnsafe (HoldsWork "1 file"))]
                 `shouldBe` "archived e1 engineer, finished: session a ended; worktree /work stays locked: it holds work that is nowhere else: 1 file"
             said WasGone [(workDir, Unsaved (HoldsWork "1 file"))]
@@ -418,7 +423,9 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
         it "names each run it closed, why one had stopped and how that one goes on" $
             outputLine
-                (scopeIn (alone (stoppedEngineer [])) {bound = [stoppedEngineer [], finishedTenX [] []]})
+                ( scopeIn
+                    (alone (stoppedEngineer [])) {bound = [stoppedEngineer [], finishedTenX [] []]}
+                )
                 EndedByInterrupt
                 []
                 `shouldBe` "archived e1 engineer, stopped: blocked enough and r7f2 10x, finished: session a ended; to go on with it, in that session: state init --resume e1 --reopen \"<why>\""
