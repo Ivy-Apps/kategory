@@ -72,11 +72,13 @@ spec = describe "State.Protocol.ActsView" $ do
     steppedBack logged =
         or [one.seq < two.seq && one.ts > two.ts | one <- logged, two <- logged]
 
--- | A log of up to so many of these events, numbered from 1, at any times.
+{- | A log of up to so many of these events, numbered from 1, at any times. A
+failure shrinks the number of lines, not each event: that takes minutes.
+-}
 genLog :: Int -> Gen Event -> Gen [Envelope]
 genLog most event =
-    traverse (uncurry lineAt) . zip [1 ..]
-        =<< Gen.list (Range.constant 0 most) event
+    traverse (Gen.prune . uncurry lineAt) . zip [1 ..]
+        =<< Gen.list (Range.constant 0 most) (Gen.prune event)
 
 -- | Merges, each PR's url the seq of its line.
 mergesInOrder :: Gen [Envelope]
