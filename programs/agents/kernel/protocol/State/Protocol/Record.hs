@@ -24,6 +24,7 @@ module State.Protocol.Record (
     tellForm,
     tellLine,
     tellToStop,
+    hungAfter,
     failedHandback,
     failedPipe,
     failedCommand,
@@ -80,6 +81,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import State.Artifact (FileKind, parseUri, uriRule)
@@ -186,6 +188,7 @@ import State.Run.IJson (IJsonRefusal (..), ijsonCap, parseIJson)
 import State.Run.Id (EventRef (..), parseEventRef, parseSeq)
 import State.Run.Stopgap (StopgapAt (..), parseStopgapKey, stopgapKeyRule)
 import State.Run.Strictness (Strictness (..), byHand)
+import State.Show (spanText)
 import State.Step.Artifact (
     NonBlank,
     nonBlankText,
@@ -573,12 +576,18 @@ ground this names. The message fills in its why.
 -}
 tellToStop :: Text -> Maybe Text -> Text
 tellToStop run item =
-    "only when the user's words cancel or move the work, another agent has it, or it is still quiet 6 h on, after your message: "
+    "only when the user's words cancel or move the work, another agent has it, or it made no progress for "
+        <> spanText hungAfter
+        <> " since your message (chief acts shows when you sent it): "
         <> tellLine
             run
             item
             "This work ends here: <why>. Stop your run with state stop and say why. Then end your turn."
         <> ", then archive it once it stopped, and tell the user"
+
+-- | How long an agent makes no progress, at work too, before it counts as hung.
+hungAfter :: NominalDiffTime
+hungAfter = 6 * 60 * 60
 
 tellStart :: Text -> Maybe Text -> Text
 tellStart run item = "chief tell " <> run <> foldMap itemFlag item <> " "

@@ -24,8 +24,9 @@ The 6 h item, or a refused `chief archive <run>`, prints the only grounds to sto
 one that still goes on. It prints the text to send too.
 
 - Never stop one that waits for the user.
-- Still quiet after your message: the user set this rule, so ask nobody. No
-  message sent since its last progress: send that one first.
+- No progress for 6 h since your message: the user set this rule, so ask nobody.
+  Count from the time `chief acts` shows, not from the item. `SKILL.md`, Quiet,
+  says what to do before that.
 - The agent stops itself and shows up as stopped: archive it and tell the user.
   It does not stop: show the user, with its session's name.
 

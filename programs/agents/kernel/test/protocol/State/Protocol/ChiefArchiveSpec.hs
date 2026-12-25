@@ -214,7 +214,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     "this engineer run goes on"
                     ( Do
                         <$> "wait until it finishes, then archive again"
-                            :| [ "only when the user's words cancel or move the work, another agent has it, or it is still quiet 6 h on, after your message: chief tell e1 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                            :| [ "only when the user's words cancel or move the work, another agent has it, or it made no progress for 6 h since your message (chief acts shows when you sent it): chief tell e1 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
                                ]
                     )
             worded (OpenPr (HeldPr one PrReady (runId "e1")))
