@@ -31,7 +31,7 @@ an agent's last text come after it.
 
 ## Every lead run
 
-One row per active lead run, the newest act first.
+The summary query: one row per active lead run, the newest act first.
 
 ```bash
 state sql "WITH l AS (SELECT (SELECT s.run_id FROM events s JOIN runs o ON o.id = s.run_id WHERE s.type = 'started' AND s.session_id = e.data ->> '$.session_id' AND s.data ->> '$.principal.kind' = 'user' ORDER BY o.rowid LIMIT 1) AS run_id, max(e.data ->> '$.title') AS title FROM events e JOIN runs f ON f.id = e.run_id WHERE f.flow = 'fleet' AND e.type = 'launched' AND NOT EXISTS (SELECT 1 FROM events v WHERE v.run_id = e.run_id AND v.type = 'voided' AND v.data ->> '$.seq' = e.seq) GROUP BY 1), t AS (SELECT coalesce(p.parent_run_id, c.parent_run_id, c.id) AS root, max(e.time) AS last_act FROM events e JOIN runs c ON c.id = e.run_id LEFT JOIN runs p ON p.id = c.parent_run_id WHERE e.type NOT IN ('wake_armed', 'wake_checked', 'session_started', 'session_ended') GROUP BY 1) SELECT r.id AS run, r.flow, CASE WHEN l.run_id IS NULL THEN 'no' ELSE 'yes' END AS by_chief, l.title, coalesce(s.repo, (SELECT group_concat(DISTINCT t.repo) FROM tasks t WHERE t.run_id = r.id)) AS repo, s.step, coalesce(s.pr_url, (SELECT group_concat(p.pr_url, ' ') FROM epics p WHERE p.run_id = r.id)) AS pr, (SELECT group_concat(q.origin_run_id || ':' || q.origin_question_id || ' ' || substr(q.text, 1, 120), ' / ') FROM questions q WHERE q.run_id = r.id AND q.status = 'awaiting_answer') AS question, (SELECT b.session_id FROM events b WHERE b.run_id = r.id AND b.type = 'session_started' ORDER BY b.seq DESC LIMIT 1) AS session, t.last_act, (SELECT substr(e.data ->> '$.text', 1, 160) FROM events e WHERE e.run_id = r.id AND e.type = 'instructed' AND e.data ->> '$.instruction_kind' = 'goal' ORDER BY e.seq LIMIT 1) AS goal FROM runs r JOIN run_states s ON s.run_id = r.id JOIN t ON t.root = r.id LEFT JOIN l ON l.run_id = r.id WHERE r.parent_run_id IS NULL AND r.flow <> 'fleet' AND s.status = 'active' ORDER BY t.last_act DESC"
@@ -65,9 +65,8 @@ dropped slice is left out. Read the plan's file for the details.
    instructions give.
 2. Run "Every lead run". A cut run has a `last_act` before that time. One that
    was silent for days before it was not cut by it.
-3. Check its `session` twice with `chief sessions alive`. Only exit 1 both times
-   means it is gone.
-4. Leave out a run that `chief acts` shows as revived since the restart.
+3. Go on as `agents.md` says, After a restart or a reboot: it checks each
+   `session` and revives the dead ones.
 
 ## Reports that exist already
 
