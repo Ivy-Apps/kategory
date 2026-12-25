@@ -17,10 +17,11 @@ module State.Protocol.Lineage (
     lastMove,
     lastMoved,
     movedSince,
-    voids,
-    goingSince,
-    overSince,
-    ledSince,
+    heldSince,
+    history,
+    isActive,
+    leadBegan,
+    sinceBound,
     acts,
     AtWork (..),
     atWork,
@@ -39,7 +40,7 @@ module State.Protocol.Lineage (
 
 import Data.Foldable (find, toList)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -52,6 +53,7 @@ import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
+import State.List (lastMaybe)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Hook qualified as Hook (claims)
 import State.Role (graphOf)
@@ -76,6 +78,7 @@ import State.Run.Event (
     TaskRef (..),
     TaskState (..),
     artifactsOf,
+    isObservation,
  )
 import State.Run.Fold (ChildId (..), Open (..), RunState (..))
 import State.Run.Fold qualified as Fold
@@ -86,7 +89,7 @@ import State.Run.Observation (
     SessionEndReason (..),
  )
 import State.Run.Trigger (Trigger (..))
-import State.Run.Trigger qualified as Trigger (StartSource (Resumed))
+import State.Run.Trigger qualified as Trigger (StartSource (Compact))
 import State.Run.Wake (sinceArmed)
 import State.Run.Work (ChildRun (..))
 import State.Run.Work qualified as Work
@@ -280,60 +283,71 @@ lastMove logged =
         Logs -> False
         Reopens -> False
 
--- | Each void of the log, and the line it takes back.
-voids :: [Envelope] -> [(Envelope, Envelope)]
-voids logged =
-    [ (void, named)
-    | void <- logged
-    , Voided n _ <- [void.event]
-    , named <- logged
-    , named.seq == n
-    ]
+{- | The seq of the line since which this holds of the run as its log told it, or
+held last: 0 when it never did. What an item's cause is keyed by: one that ended
+and began again has another line, whatever ended it. Each prefix of the log is
+folded as the kernel folds any, so a void, a reopen or a retired instruction
+needs no word here. Two causes that hold now both do since the later of their lines.
 
-{- | The seq of the line since which the run goes on: its start, a reopen, or the
-void of the line that ended it.
-
-The log alone does not tell a step out of the flow from another, so the void of
-a last step counts too: an item shown once more costs less than one never shown.
+The runs below are as they are now in each: read nothing of them.
 -}
-goingSince :: [Envelope] -> Natural
-goingSince logged =
-    maximum
-        ( 0
-            : [line.seq | line <- logged, Reopened _ <- [line.event]]
-                <> [ void.seq
-                   | (void, named) <- voids logged
-                   , mayEnd named.event
-                   , Just before <- [nonEmpty (takeWhile ((< void.seq) . (.seq)) logged)]
-                   , (lastMove before).seq == named.seq
-                   ]
-        )
+heldSince :: (Lineage -> Bool) -> Lineage -> Natural
+heldSince holds =
+    maybe 0 ((.seq) . NonEmpty.last . (.logged))
+        . lastMaybe
+        . takeWhile holds
+        . dropWhile (not . holds)
+        . history
+
+{- | The run after each line of its log that is no observation, which changes
+nothing of it, the newest first. It ends early at a prefix this kernel does not
+replay.
+
+A fold gives the run after each line it keeps, so one fold serves every prefix
+back to the newest void, and only a void costs another.
+-}
+history :: Lineage -> [Lineage]
+history lineage = refolded (NonEmpty.reverse lineage.logged)
   where
-    mayEnd = \case
-        Stopped _ -> True
-        Took _ _ -> True
-        _ -> False
+    refolded newestFirst =
+        case Fold.trace graph (NonEmpty.reverse newestFirst) of
+            Left _ -> []
+            Right kept -> back (reverse (toList kept)) newestFirst
+    back kept newestFirst@(line :| older) =
+        case dropWhile ((> line.seq) . (.seq) . fst) kept of
+            [] -> []
+            now@((_, state) : _) ->
+                [ lineage {logged = NonEmpty.reverse newestFirst, state}
+                | not (isObservation line.event)
+                ]
+                    <> maybe [] (earlier line now) (nonEmpty older)
+    earlier line now = case line.event of
+        Voided _ _ -> refolded
+        _ -> back now
+    graph = graphOf (runFlowName lineage.state.start.flow)
 
--- | The seq of the line since which a run over is so: the one that ended it, or the void of its reopen.
-overSince :: NonEmpty Envelope -> Natural
-overSince logged =
-    maximum
-        ( (lastMove logged).seq
-            : [void.seq | (void, named) <- voids (toList logged), Reopened _ <- [named.event]]
-        )
+-- | Whether the run is not over.
+isActive :: Lineage -> Bool
+isActive = not . Fold.over . (.state)
 
-{- | The seq of the line since which its lead leads the run: the newest bind,
-handover, or resume of a session. None for a run nobody bound.
+{- | The seq of the line by which the lead leads the run, which tells one from the
+next: the newest start of a session that leads it, however it started, or its
+handover. None for a run nobody bound. A compaction starts no other session.
 -}
-ledSince :: [Envelope] -> Maybe Natural
-ledSince logged = maximum <$> nonEmpty [line.seq | line <- logged, begins line.event]
+leadBegan :: Lineage -> Maybe Natural
+leadBegan lineage =
+    lastMaybe [line.seq | line <- sinceBound lineage.logged, begins line.event]
   where
     begins = \case
         HandedOver _ -> True
-        SessionStarted session -> case session.trigger of
-            ByInit _ -> True
-            ByHarness source -> source == Trigger.Resumed
+        SessionStarted session -> session.trigger /= ByHarness Trigger.Compact
         _ -> False
+
+-- | The log from the bind of the session that leads the run on: empty when none did.
+sinceBound :: NonEmpty Envelope -> [Envelope]
+sinceBound logged = case latestClaim logged of
+    Just claim -> NonEmpty.dropWhile ((< claim.seq) . (.seq)) logged
+    Nothing -> []
 
 -- | A PR's address, whatever the case of its URL: every 'HeldPr' has one.
 type PrKey = (RepoKey, Natural)

@@ -43,7 +43,9 @@ module State.Protocol.Inbox (
     resolved,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.Either (isRight)
+import Data.Foldable (find, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -72,11 +74,12 @@ import State.Protocol.Lineage (
     PrClaim (..),
     endClosedIn,
     everyRun,
-    goingSince,
     heldPrs,
+    heldSince,
+    history,
+    isActive,
     lastMove,
-    ledSince,
-    overSince,
+    leadBegan,
     prKey,
     unread,
  )
@@ -125,7 +128,7 @@ import State.Protocol.Waiting (
     waitsForMerge,
     wokeSince,
  )
-import State.Run.Ask (QId, Question (qid))
+import State.Run.Ask (QId, Question (qid), qidText)
 import State.Run.ChiefEvent (
     ChiefEvent (..),
     Handle (..),
@@ -146,7 +149,11 @@ import State.Run.Event (
 import State.Run.Fold (RunState (..), Standing (..))
 import State.Run.Fold qualified as Fold
 import State.Run.Id (Digest (..), Key (Main), RunId, digestOf, runIdText)
-import State.Run.Observation (ErrorKind, Observation (AgentErrored))
+import State.Run.Observation (
+    ErrorKind,
+    Observation (AgentErrored, WakeChecked),
+    WakeDecision (..),
+ )
 import State.Run.Stall (lastActivity)
 import State.Show (spanText, timeText, tshow)
 import State.Step.Artifact (
@@ -232,7 +239,7 @@ data Item
       QuietLead Root Natural
     | -- | With the seq of 'settlesSince', and whether chief may archive it.
       OverItem OverRun Natural Presence Bool
-    | -- | Its last turn failed: the seq of the first failure since it did anything.
+    | -- | Its last turn failed: the seq of the failure 'errored' names.
       ErroredItem Root Natural ErrorKind Text
     | -- | An active run whose whole tree made no progress since then, the session that leads it, what its sessions show, and whether chief may archive it.
       QuietItem Root SessionId Silence UTCTime Presence Bool
@@ -309,7 +316,7 @@ itemsOf now facts = exact <> concatMap quiet leads
 
     ofLead root = case (endingOf root.state, presence root) of
         (Just _, seen) ->
-            [ OverItem over (settlesSince over.ending root.logged) seen (archivable root)
+            [ OverItem over (settlesSince over.ending root) seen (archivable root)
             | Just over <- [overRun (`Set.member` goingOn) root]
             , toSettle root seen over.ending
             ]
@@ -418,7 +425,7 @@ itemsOf now facts = exact <> concatMap quiet leads
         | run <- runs
         , isNothing (endingOf run.named.state)
         , past lostAfter (NonEmpty.last run.named.logged).ts
-        , Just line <- [lostSince (NonEmpty.toList run.named.logged)]
+        , Just line <- [lostSince run.named]
         ]
 
     ofPull pull = case pull.read.found of
@@ -486,6 +493,25 @@ rootIn = \case
     SessionsUnread _ _ -> Nothing
     GitHubUnread _ _ -> Nothing
 
+-- | The PR an item is about, if it is about one.
+prIn :: Item -> Maybe Url
+prIn = \case
+    PullItem row _ _ -> Just row.url
+    SlowCheck row _ _ -> Just row.url
+    PrNotFound url -> Just url
+    QuestionItem _ _ -> Nothing
+    AgentItem {} -> Nothing
+    UnmovedItem _ -> Nothing
+    LostLead {} -> Nothing
+    QuietLead _ _ -> Nothing
+    OverItem {} -> Nothing
+    ErroredItem {} -> Nothing
+    QuietItem {} -> Nothing
+    MainRed _ _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
+
 rowOf :: PullRead -> Sha -> PullState -> PullRow
 rowOf pull head' state =
     PullRow
@@ -495,7 +521,7 @@ rowOf pull head' state =
         , ending = endingOf pull.owner.state
         , url = pull.url
         , head = head'
-        , going = goingSince (NonEmpty.toList pull.owner.logged)
+        , going = heldSince isActive pull.owner
         }
 
 lostAfter, untoldAfter, unmovedAfter, blindAfter :: NominalDiffTime
@@ -571,27 +597,34 @@ closedByChief root =
             RunFinished -> False
 
 -- | What a lost lead is keyed by: another lead, or a run that went on again, is another cause.
-lostSince :: [Envelope] -> Maybe Natural
-lostSince logged = max (goingSince logged) <$> ledSince logged
+lostSince :: Lineage -> Maybe Natural
+lostSince root = max (heldSince isActive root) <$> leadBegan root
 
--- | What a run over is keyed by. A finished one is there for its open session, so a resume is another cause.
-settlesSince :: Ending -> NonEmpty Envelope -> Natural
-settlesSince ending logged = case ending of
-    EndFinished -> maybe id max (ledSince (NonEmpty.toList logged)) (overSince logged)
-    EndStopped -> overSince logged
+-- | What a run over is keyed by. A finished one is there for its open session, so another start is another cause.
+settlesSince :: Ending -> Lineage -> Natural
+settlesSince ending root = case ending of
+    EndFinished -> maybe id max (leadBegan root) over
+    EndStopped -> over
+  where
+    over = heldSince ((== Just ending) . endingOf . (.state)) root
 
-{- | Known gap: a later turn that went well but logged nothing does not show, so
-the failure stays until chief acts on it.
+{- | The newest failure since the run did anything that is no retry: a turn the
+run's own wake started after a failure, and that failed too, is one.
+
+Known gaps: a later turn that went well but logged nothing does not show, so the
+failure stays until chief acts on it. After a wake it hides the next failure too.
 -}
 errored :: Lineage -> [Item]
-errored root =
-    take
-        1
-        [ ErroredItem (rootOf root) line.seq kind detail
-        | line <- NonEmpty.toList root.logged
-        , line.ts > lastActivity root.logged
-        , Observed (AgentErrored Main kind detail) <- [line.event]
-        ]
+errored root = toList (fst (foldl' next (Nothing, False) since))
+  where
+    since = NonEmpty.filter ((> lastActivity root.logged) . (.ts)) root.logged
+    -- The failure that counts so far, and whether a wake came after the last one.
+    next (failure, woken) line = case line.event of
+        Observed (WakeChecked (Woke _) _) -> (failure, True)
+        Observed (AgentErrored Main kind detail) ->
+            let new = Just (ErroredItem (rootOf root) line.seq kind detail)
+             in (if woken then failure <|> new else new, False)
+        _ -> (failure, woken)
 
 -- * What to do about it
 
@@ -757,7 +790,13 @@ keyOf = ItemKey . digestOf . textsOf
 
 -- | The item as chief's log keeps it once a watch printed it.
 shownAs :: Item -> Shown
-shownAs item = Shown {item = keyOf item, about = textsOf item, run = (.run) <$> rootIn item}
+shownAs item =
+    Shown
+        { item = keyOf item
+        , about = textsOf item
+        , run = (.run) <$> rootIn item
+        , pr = prIn item
+        }
 
 {- | What makes it the same item, its kind first. Stored for good, by their
 digest too: a change to one opens every item of its kind again. A cause that
@@ -769,13 +808,18 @@ are the same item: GitHub and the setting tell no time of it.
 -}
 textsOf :: Item -> [Text]
 textsOf item = case item of
-    QuestionItem open _ -> questionTexts open.root.run open.line
+    QuestionItem open _ -> questionTexts open.root.run open.question.qid open.line
     AgentItem root agent _ -> case agent.activity of
         Asking line -> "asked_in_text" : ofAgent root agent line
         AtDialog dialog -> "dialog" : ofAgent root agent dialog
         Resting -> "agent_at_work" : ofAgent root agent ""
         Working _ -> "agent_at_work" : ofAgent root agent ""
-    UnmovedItem answer -> ["answer_unused", ofRun answer.root, tshow answer.unusedSince]
+    UnmovedItem answer ->
+        [ "answer_unused"
+        , ofRun answer.root
+        , tshow answer.line
+        , tshow answer.unusedSince
+        ]
     -- One item, however old it gets.
     LostLead root line _ -> lostLead root line
     QuietLead root line -> lostLead root line
@@ -824,13 +868,13 @@ textsOf item = case item of
     -- With no time recorded, the words tell one wait from the next.
     ofAgent root agent words' = [ofRun root, sessionText agent.session, maybe words' timeText agent.since]
 
-questionTexts :: RunId -> Natural -> [Text]
-questionTexts run line = ["question", runIdText run, tshow line]
+questionTexts :: RunId -> QId -> Natural -> [Text]
+questionTexts run qid line = ["question", runIdText run, qidText qid, tshow line]
 
 -- | The items of an answer just logged in this root run: its question, and the answer its agent did not use yet.
 answerKeys :: QId -> Lineage -> ([ItemKey], [ItemKey])
 answerKeys qid root =
-    ( [ItemKey (digestOf (questionTexts root.state.run (openedAt root qid)))]
+    ( [ItemKey (digestOf (questionTexts root.state.run qid (openedAt root qid)))]
     , [ keyOf (UnmovedItem answer) | answer <- unmoved root, answer.question.qid == qid
       ]
     )
@@ -848,23 +892,27 @@ runKeys root = map keyOf $ case endingOf root.state of
     Just ending ->
         [ OverItem
             (OverRun (rootOf root) Nothing ending)
-            (settlesSince ending root.logged)
+            (settlesSince ending root)
             NotSeen
             False
         ]
-    Nothing -> lostIn root (NonEmpty.toList root.logged) <> errored root
+    Nothing -> lostIn root <> errored root
 
 {- | The item of the lost session this new one was started for. The new one may
-have claimed the run by now, which makes another cause: its lines are left out.
+have claimed the run by now, which makes another cause: the run is read as it was
+before the new one's first line.
 -}
 revivedKeys :: SessionId -> Lineage -> [ItemKey]
 revivedKeys session root =
-    map keyOf . lostIn root $
-        NonEmpty.filter ((/= Just session) . (.session)) root.logged
+    map
+        keyOf
+        ( foldMap
+            lostIn
+            (find (all ((/= Just session) . (.session)) . (.logged)) (history root))
+        )
 
-lostIn :: Lineage -> [Envelope] -> [Item]
-lostIn root logged =
-    [LostLead (rootOf root) line NoRevive | Just line <- [lostSince logged]]
+lostIn :: Lineage -> [Item]
+lostIn root = [LostLead (rootOf root) line NoRevive | Just line <- [lostSince root]]
 
 -- | Why a handle names no one item: the items it may mean.
 data Unresolved
@@ -898,7 +946,7 @@ printsOf logged =
         [ (key, 1)
         | line <- logged
         , Chief (ItemsShown items) <- [line.event]
-        , Shown key _ _ <- NonEmpty.toList items
+        , Shown key _ _ _ <- NonEmpty.toList items
         ]
 
 -- | The root run a watch printed the item for: none for one about no agent.
@@ -908,7 +956,7 @@ runShownFor logged key =
         [ run
         | line <- reverse logged
         , Chief (ItemsShown items) <- [line.event]
-        , Shown one _ (Just run) <- NonEmpty.toList items
+        , Shown one _ (Just run) _ <- NonEmpty.toList items
         , one == key
         ]
 
@@ -916,12 +964,11 @@ runShownFor logged key =
 shownForPr :: [Envelope] -> Url -> ItemKey -> Bool
 shownForPr logged url key =
     or
-        [ prKey (Url text) == prKey url
+        [ prKey about == prKey url
         | line <- logged
         , Chief (ItemsShown items) <- [line.event]
-        , Shown one about _ <- NonEmpty.toList items
+        , Shown one _ _ (Just about) <- NonEmpty.toList items
         , one == key
-        , text <- about
         ]
 
 {- | How long the newest act on each item hides it, and that act's line. It alone

@@ -64,7 +64,7 @@ import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isNothing, listToMaybe, mapMaybe)
+import Data.Maybe (isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -82,14 +82,14 @@ import State.Protocol.Lineage (
     PrClaim (..),
     acts,
     everyRun,
-    goingSince,
     heldAcross,
+    heldSince,
+    isActive,
     keptLines,
-    ledSince,
+    leadBegan,
     movedSince,
     runsGoingOn,
     unread,
-    voids,
  )
 import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (
@@ -101,28 +101,21 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Event (
-    About (..),
     Asking (..),
     Decider (..),
     Envelope (..),
     Event (
-        Answered,
         Asked,
         Chief,
-        Forwarded,
-        Instructed,
         Observed,
         Overridden,
         SessionStarted,
-        TaskMoved,
         Took
     ),
-    Instruction (..),
     Said (Awaits),
     Session (..),
     SessionId,
     Start (..),
-    TaskState (Parked),
     Verbatim,
     Waiting (Merge),
     parseVerbatim,
@@ -262,7 +255,7 @@ yet to rule on or forward. A question voided and asked again is as asked last.
 -}
 openQuestions :: Lineage -> [OpenQuestion]
 openQuestions lineage
-    | usersOwn lineage && not (Fold.over lineage.state) =
+    | usersOwn lineage =
         [ OpenQuestion
             (rootOf lineage)
             (leadOf lineage.logged)
@@ -272,32 +265,21 @@ openQuestions lineage
             line.ts
         | line <- keptLines lineage
         , Asked asking _ <- [line.event]
-        , Just pending <- [pendingAt lineage.state asking.question.qid]
-        , Just due <- [dueOf pending.waits]
+        , Just (pending, due) <- [waitsOn lineage asking.question.qid]
         ]
     | otherwise = []
 
-{- | The seq of the line since which this question is open, or was when it was
-answered: its forward, or what took its end back since. The void of any park
-counts, as the log does not tell whose question it closed.
--}
+-- | The seq of the line since which this question is open, or was when it was answered.
 openedAt :: Lineage -> QId -> Natural
-openedAt lineage qid =
-    maximum
-        ( goingSince logged
-            : [ line.seq
-              | line <- keptLines lineage
-              , Forwarded asked _ <- [line.event]
-              , asked == qid
-              ]
-                <> [void.seq | (void, undone) <- voids logged, mayClose undone.event]
-        )
-  where
-    logged = toList lineage.logged
-    mayClose = \case
-        Answered asked _ _ _ -> asked == qid
-        TaskMoved _ (Parked _ _) -> True
-        _ -> False
+openedAt lineage qid = heldSince (\past -> isJust (waitsOn past qid)) lineage
+
+-- | How the run, still going on, waits on the user for this question, if it does.
+waitsOn :: Lineage -> QId -> Maybe (Pending, Due)
+waitsOn lineage qid
+    | isActive lineage = do
+        pending <- pendingAt lineage.state qid
+        (pending,) <$> dueOf pending.waits
+    | otherwise = Nothing
 
 dueOf :: Waits -> Maybe Due
 dueOf = \case
@@ -316,7 +298,7 @@ data Relayed = Relayed
     -- ^ The seq of the decision in the root's log.
     , decidedAt :: UTCTime
     , unusedSince :: Natural
-    -- ^ The seq of the line since which this decision, this session and this run stand.
+    -- ^ The seq of the line since which its lead has it, not used.
     }
     deriving stock (Eq, Show)
 
@@ -331,44 +313,44 @@ throughChief = \case
 its agent goes on no more. A question open again is an 'OpenQuestion' alone.
 -}
 relayedAnswers :: Lineage -> [Relayed]
-relayedAnswers lineage
-    | usersOwn lineage && not (Fold.over lineage.state) =
-        [ Relayed
-            (rootOf lineage)
-            (leadOf lineage.logged)
-            asking.question
-            newest.line
-            at
-            (standsSince newest)
-        | newest <-
-            sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
-        , isNothing (pendingAt lineage.state newest.qid)
-        , throughChief newest.decider
-        , Just asking <- [askingOf (keptLines lineage) newest.qid]
-        , Just at <- [Map.lookup newest.line times]
-        ]
-    | otherwise = []
+relayedAnswers lineage =
+    [ Relayed
+        (rootOf lineage)
+        (leadOf lineage.logged)
+        asking.question
+        newest.line
+        at
+        (unusedSince newest lineage)
+    | usersOwn lineage
+    , newest <- relayedNow lineage
+    , Just asking <- [askingOf (keptLines lineage) newest.qid]
+    , Just at <- [Map.lookup newest.line times]
+    ]
   where
-    logged = toList lineage.logged
-    times = Map.fromList [(line.seq, line.ts) | line <- logged]
-    -- An older decision stands again once a newer one is voided or retired.
-    standsSince newest =
-        maximum
-            ( [newest.line, goingSince logged]
-                <> toList (ledSince logged)
-                <> [void.seq | (void, undone) <- voids logged, decides newest.qid undone.event]
-                <> [ line.seq
-                   | line <- logged
-                   , Instructed _ (Just old) <- [line.event]
-                   , retired <- logged
-                   , retired.seq == old
-                   , decides newest.qid retired.event
-                   ]
-            )
-    decides qid = \case
-        Answered asked _ _ _ -> asked == qid
-        Instructed words' _ -> any ((== qid) . (.question)) words'.about
-        _ -> False
+    times = Map.fromList [(line.seq, line.ts) | line <- toList lineage.logged]
+
+-- | The decisions that came through chief and stand, oldest first, while the run goes on.
+relayedNow :: Lineage -> [Decided]
+relayedNow lineage =
+    [ newest
+    | isActive lineage
+    , newest <-
+        sortOn (.line) (Map.elems (newestDecided lineage.state lineage.logged))
+    , isNothing (pendingAt lineage.state newest.qid)
+    , throughChief newest.decider
+    ]
+
+{- | The seq of the line since which this decision stands and this lead has it: an
+older decision stands again once a newer one is taken back. An agent that did not
+use it now never did, so that needs no look back.
+-}
+unusedSince :: Decided -> Lineage -> Natural
+unusedSince decision lineage =
+    maybe
+        id
+        max
+        (leadBegan lineage)
+        (heldSince (elem decision . relayedNow) lineage)
 
 -- | The relayed answers whose agent did nothing in the run since.
 unmoved :: Lineage -> [Relayed]

@@ -25,7 +25,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
 import State.Run.Id (Digest, RunId)
-import State.Step.Artifact (NonBlank)
+import State.Step.Artifact (NonBlank, Url)
 
 data ChiefEvent
     = -- | A wake printed these items: it settles none of them.
@@ -43,10 +43,15 @@ chiefEventType = \case
     Acted _ _ -> "chief_acted"
 
 {- | A printed item, the words its key hashes, which tell what it was, and the root
-run it is about: none for one about no agent, as a red main branch. The key is
+run and the PR it is about, if any: a red main branch is about neither. The key is
 stored too, as an act names its items by it and SQL cannot hash.
 -}
-data Shown = Shown {item :: ItemKey, about :: [Text], run :: Maybe RunId}
+data Shown = Shown
+    { item :: ItemKey
+    , about :: [Text]
+    , run :: Maybe RunId
+    , pr :: Maybe Url
+    }
     deriving stock (Eq, Show)
 
 -- | An inbox item's identity: the digest of what makes it the same item.

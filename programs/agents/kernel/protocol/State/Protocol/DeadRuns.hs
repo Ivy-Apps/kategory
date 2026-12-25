@@ -18,7 +18,6 @@ module State.Protocol.DeadRuns (
 ) where
 
 import Data.Either (isRight)
-import Data.Foldable (toList)
 import Data.List (isPrefixOf, partition)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
@@ -32,11 +31,11 @@ import State.Protocol.ChiefArchive (
     keptLine,
  )
 import State.Protocol.ChiefStart (revivedFlow)
-import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Lineage (
     Lineage (..),
     Member (Read),
     endedFor,
+    sinceBound,
  )
 import State.Protocol.LiveSessions (LiveSession (..), LiveSessions (..))
 import State.Protocol.Waiting (
@@ -119,9 +118,7 @@ leading logged = filter ((`elem` startedSince) . (.id))
     -- The bind is itself such a start.
     startedSince =
         [ session
-        | Just claim <- [latestClaim logged]
-        , line <- toList logged
-        , line.seq >= claim.seq
+        | line <- sinceBound logged
         , SessionStarted _ <- [line.event]
         , Just session <- [line.session]
         ]

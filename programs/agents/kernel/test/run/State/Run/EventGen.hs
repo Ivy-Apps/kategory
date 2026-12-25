@@ -545,6 +545,7 @@ genShown =
         <$> genItemKey
         <*> Gen.list (Range.linear 1 3) genText
         <*> Gen.maybe genRunId
+        <*> Gen.maybe (Url <$> genText)
 
 genItemKey :: Gen Chief.ItemKey
 genItemKey = Chief.ItemKey <$> genDigest

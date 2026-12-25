@@ -2472,10 +2472,17 @@ eventGoldens =
                 (inboxItem "0123456789abcdef")
                 ["question", "r1", "3"]
                 (Just (runId "r1"))
+                Nothing
                 :| [ Chief.Shown
                         (inboxItem "00000000000000ff")
                         ["main_red", "acme/api", "0a1b"]
                         Nothing
+                        Nothing
+                   , Chief.Shown
+                        (inboxItem "00000000000000fe")
+                        ["pr_red", "https://github.com/acme/api/pull/1", "0a1b"]
+                        (Just (runId "r1"))
+                        (Just (Url "https://github.com/acme/api/pull/1"))
                    ]
             )
         )
