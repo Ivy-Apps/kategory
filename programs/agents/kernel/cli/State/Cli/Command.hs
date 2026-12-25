@@ -191,7 +191,7 @@ import State.Protocol.CloseIssue (
  )
 import State.Protocol.DeadRuns (graceText)
 import State.Protocol.Hook (HookName, hookName, hookPurpose)
-import State.Protocol.Inbox (kindText)
+import State.Protocol.Inbox (kindText, printsForChief)
 import State.Protocol.Inbox qualified as Kind (Kind (PrMissing))
 import State.Protocol.ProvenAnswer (
     Claim (..),
@@ -2435,7 +2435,9 @@ commandInfo steps scope argv =
     watchFooter =
         "What is open, and what to do about it:"
             : map ("- " <>) Inbox.help
-                <> [ "An item is printed again by each watch until chief acted on it. The third time it is for the user."
+                <> [ "An item is printed again by each watch until chief acted on it. After "
+                        <> tshow printsForChief
+                        <> " prints it is for the user."
                    , "A question shows within 30 seconds. What GitHub tells shows once two reads "
                         <> spanText pollGap
                         <> " apart agree."

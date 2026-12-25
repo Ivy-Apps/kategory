@@ -42,7 +42,6 @@ module State.Protocol.Waiting (
     Ending (..),
     endingOf,
     OverRun (..),
-    overRuns,
     overRun,
     sessionsGoingOn,
     usersPrs,
@@ -82,7 +81,6 @@ import State.Protocol.Lineage (
     Member (..),
     PrClaim (..),
     acts,
-    endedFor,
     everyRun,
     goingSince,
     heldAcross,
@@ -417,18 +415,6 @@ leads it.
 -}
 data OverRun = OverRun {root :: Root, session :: Maybe SessionId, ending :: Ending}
     deriving stock (Eq, Show)
-
--- | Those of the user's root runs, in their order.
-overRuns :: [Member] -> [OverRun]
-overRuns members =
-    mapMaybe
-        ( \root -> overRun (\session -> session `Set.member` going || ended root session) root
-        )
-        (usersRoots members)
-  where
-    going = sessionsGoingOn roots
-    ended = endedFor roots
-    roots = [root | Read root <- members]
 
 -- | The roots, and the runs below a user's root, that this kernel cannot read.
 unreadRuns :: [Member] -> [RunId]

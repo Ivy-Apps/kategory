@@ -19,7 +19,6 @@ import State.Protocol.LineageGen (
     engineerFrom,
     finished,
     holding,
-    inSessionOf,
     later,
     leadSession,
     leadTranscript,
@@ -198,57 +197,6 @@ spec = describe "State.Protocol.Waiting" $ do
               ]
                 === [QId run (fromIntegral n) | n <- [1 .. own]]
 
-    describe "overRuns" $ do
-        it "lists a run over whose session is open, and how it ended" $
-            map
-                (overRuns . pure . led "r1" start)
-                [finished, [stopped], [], finished <> [sessionEnd]]
-                `shouldBe` [ [OverRun r1 (Just leader.session) EndFinished]
-                           , [OverRun r1 (Just leader.session) EndStopped]
-                           , []
-                           , []
-                           ]
-
-        it "lists one that no session leads" $
-            overRuns [onRound "r2" one [stopped]]
-                `shouldBe` [OverRun (Root (runId "r2") EngineerFlow Nothing) Nothing EndStopped]
-
-        it "lists none whose session leads a run that goes on" $
-            overRuns [led "r1" start [stopped], led "r2" start []] `shouldBe` []
-
-        it "still lists one that left a child run of the same session unfinished" $
-            overRuns [holding [led "c1" childLead []] (led "r1" start [stopped])]
-                `shouldBe` [OverRun r1 (Just leader.session) EndStopped]
-
-        it "lists none whose session leads a child that a run of another session left" $
-            map
-                (.root.run)
-                ( overRuns
-                    [ led "r1" start [stopped]
-                    , holding
-                        [led "c1" childLead []]
-                        (inSessionOf (SessionId "b") (led "r2" start [stopped]))
-                    ]
-                )
-                `shouldBe` [runId "r2"]
-
-        it "lists none whose session ended in another run, unless it was resumed since" $
-            [ [ over.root.run
-              | over <- overRuns [led "r1" start first, led "r2" start (stopped : next)]
-              ]
-            | (first, next) <-
-                [ ([stopped], [sessionEnd])
-                , ([stopped, sessionEnd], [note, note])
-                ]
-            ]
-                `shouldBe` [[], [runId "r1", runId "r2"]]
-
-        it "still lists one once chief closed another run of its session" $
-            map
-                (.root.run)
-                (overRuns [closedByChief (led "r1" start [stopped]), led "r2" start [stopped]])
-                `shouldBe` [runId "r2"]
-
     describe "readyPrs" $ do
         it "lists a PR handed over, also once its run is over and its session ended" $
             map
@@ -319,7 +267,6 @@ spec = describe "State.Protocol.Waiting" $ do
     it "tells nothing of a run its caller started" $ do
         let members =
                 [holding [Unread (runId "c1")] (led "r1" byCaller (ready one <> finished))]
-        overRuns members `shouldBe` []
         readyIn members `shouldBe` []
         unreadRuns members `shouldBe` []
 
@@ -437,7 +384,6 @@ spec = describe "State.Protocol.Waiting" $ do
                 === Right (toList typed)
   where
     readyIn members = [(root.state.run, pr.url) | (root, pr) <- readyPrs members]
-    r1 = Root (runId "r1") EngineerFlow Nothing
     inRepo = start {Event.repo = Just repo}
     byCaller = start {Event.principal = ByCaller OwnPr}
     childIn place = engineerFrom childLead {Event.repo = Just place} "c1" []

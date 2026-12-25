@@ -32,6 +32,7 @@ module State.Protocol.Inbox (
     shownAs,
     Showing (..),
     openAt,
+    printsForChief,
 
     -- * What an act names
     answerKeys,
@@ -251,7 +252,7 @@ data Silence
     = -- | At the confirm of its plan, with no question to the user.
       NoPlanQuestion
     | Still
-    | -- | For 'hungAfter', whatever its sessions show.
+    | -- | For 'hungAfter', and any session at work did the same for as long.
       StillSixHours
     deriving stock (Bounded, Enum, Eq, Show)
 
@@ -365,13 +366,17 @@ itemsOf now facts = exact <> concatMap quiet leads
             , session <- take 1 (leading root.logged sessions)
             ]
         silenceNow
-            | past hungAfter progress = Just StillSixHours
+            | any (past hungAfter) sameWork = Just StillSixHours
             | any (past quietAfter) idle
                 || (any (past wokenAfter) idle && wokeSince progress root) =
                 Just (if unaskedConfirm root then NoPlanQuestion else Still)
             | otherwise = Nothing
         progress = lastProgress root
         inTree = concatMap (\run -> leading run.logged sessions) (everyRun root)
+        -- Since when nothing went on and those at work do the same: none when a start is not known.
+        sameWork =
+            maximum . (progress :)
+                <$> traverse (.since) (filter (isBusy . (.activity)) inTree)
         -- Since when all rest and nothing went on: none when one works, or its start is not known.
         idle = case presenceOf NotSeen inTree of
             Idle _ -> maximum . (progress :) <$> traverse (.since) inTree
@@ -516,11 +521,14 @@ presenceOf whenGone = maybe whenGone among . NonEmpty.nonEmpty
     among found
         | any (isBusy . (.activity)) found = AtWork
         | otherwise = Idle (maximum (NonEmpty.map (.since) found))
-    isBusy = \case
-        Resting -> False
-        Asking _ -> False
-        AtDialog _ -> True
-        Working _ -> True
+
+-- | Whether it works, or is at a dialog.
+isBusy :: Activity -> Bool
+isBusy = \case
+    Resting -> False
+    Asking _ -> False
+    AtDialog _ -> True
+    Working _ -> True
 
 isThere :: Presence -> Bool
 isThere = \case
@@ -687,7 +695,7 @@ data Todo
       LeaveAlone
     deriving stock (Bounded, Enum, Eq, Ord, Show)
 
--- | What chief does about an item of this kind, until it was printed twice for nothing.
+-- | What chief does about an item of this kind, until it was printed 'printsForChief' times for nothing.
 actOf :: Kind -> Todo
 actOf = snd . described
 
@@ -933,8 +941,8 @@ data Showing = Showing {todo :: Todo, items :: NonEmpty (ItemKey, Item)}
     deriving stock (Eq, Show)
 
 {- | What to print now, for the chief of this session with this log, in the
-order of the items. An item printed twice before goes to the user: chief alone
-does not get it done.
+order of the items. One printed 'printsForChief' times before goes to the user:
+chief alone does not get it done.
 -}
 openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
@@ -949,7 +957,7 @@ openAt now session logged items =
                 [Showing todo' (pure one) | (todo', one) <- NonEmpty.toList group]
     isLostQuiet (_, item) = kindOf item == LostQuiet
     open =
-        [ (if printed key >= 2 then ShowUser else actOf kind, (key, item))
+        [ (if printed key >= printsForChief then ShowUser else actOf kind, (key, item))
         | item <- items
         , let kind = kindOf item
         , actOf kind /= LeaveAlone
@@ -961,10 +969,16 @@ openAt now session logged items =
     acts = newestActs logged
     hides item (settling, line) = case settling of
         ForGood -> True
-        HidesFor wait -> now < addUTCTime wait line.ts || agentWorks item
-        ClaimsFor wait -> line.session == Just session && now < addUTCTime wait line.ts
+        HidesFor wait -> within wait || (agentWorks item && within hungAfter)
+        ClaimsFor wait -> line.session == Just session && within wait
+      where
+        within wait = now < addUTCTime wait line.ts
 
--- | Whether the agent to act on it works now, or may: one told is left alone until it rests.
+-- | How many times a watch prints an item for chief to act on, before it is for the user.
+printsForChief :: Int
+printsForChief = 2
+
+-- | Whether the agent to act on it works now, or may: one told is left alone until it rests, or hangs.
 agentWorks :: Item -> Bool
 agentWorks = \case
     PullItem _ seen _ -> mayWork seen

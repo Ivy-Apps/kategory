@@ -4,6 +4,7 @@ module State.E2E.ChiefSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (object, (.=))
 import Data.Aeson qualified as Aeson
+import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -31,6 +32,7 @@ import State.Protocol.Pull.Query (PullsQuery (..), pullsQueries)
 import State.Protocol.PullGen qualified as PullGen
 import State.Step.Artifact (Sha (..))
 import State.Step.Artifact qualified as Artifact
+import System.Directory (findExecutable)
 import System.FilePath ((</>))
 import System.Posix.Files (fileMode, getFileStatus, intersectFileModes)
 import System.Timeout (timeout)
@@ -86,6 +88,28 @@ spec = stateSpec $ \bin hookBin ->
                     notes
                     `shouldBe` [True]
                 watched bin chief >>= (`shouldBe` ["an agent is done"])
+
+        it
+            "starts no child with a descriptor it was started with, as the watch lock is one"
+            $ \repo -> do
+                realGit <- maybe (fail "no git on PATH") pure =<< findExecutable "git"
+                let told = repo.root </> "told"
+                writeExecutable (repo.root </> "bin" </> "git") . unlines $
+                    [ "#!/bin/sh"
+                    , "if [ -e /dev/fd/9 ]; then echo held; else echo free; fi >> '" <> told <> "'"
+                    , "exec '" <> realGit <> "' \"$@\""
+                    ]
+
+                _ <-
+                    succeeded
+                        =<< shellLine
+                            bin
+                            repo
+                            ("exec 9> ../lock; git --version; state init --notes " <> Text.pack repo.notes)
+
+                -- The shell's own git holds it, so the look at it can tell.
+                (byShell, byState) <- splitAt 1 . Text.lines <$> Text.readFile told
+                (byShell, nub byState) `shouldBe` (["held"], ["free"])
 
 -- | On GitHub's @o/r@: chief's fleet run, led by session @s1@, and a worktree for an engineer.
 fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)

@@ -86,6 +86,7 @@ import State.Run.Event (
     HandoverReason (Context),
     Instruction (..),
     InstructionKind (RuleInstruction),
+    Principal (ByCaller),
     Said (Awaits),
     SessionId (..),
     StateName (..),
@@ -117,10 +118,15 @@ import State.Run.Observation (
     WakeDecision (Woke),
     WakeReason (Silent),
  )
-import State.Run.RunGen (flowGraph, plainTask, refTo, tenXLog)
+import State.Run.RunGen (childLead, flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Trigger (StartSource (Clear, Resumed), Trigger (..))
 import State.Show (tshow)
-import State.Step.Artifact (RunFlow (Leads), Url (..), knownNonBlank)
+import State.Step.Artifact (
+    RunFlow (Leads),
+    Shape (OwnPr),
+    Url (..),
+    knownNonBlank,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -277,6 +283,35 @@ spec = describe "State.Protocol.Inbox" $ do
         it "tells nothing of a run chief closed" $
             shown (hours 1) [] [closedByChief (owner [])] `shouldBe` []
 
+        it "tells of a run over unless the session that leads it leads one that goes on" $
+            [ [ root.run
+              | item <- items (hours 1) (alive Resting) members []
+              , kindOf item == RunStoppedEarly
+              , Just root <- [rootIn item]
+              ]
+            | let child = led (runId "c1") childLead []
+                  inSessionB = inSessionOf (SessionId "b")
+            , members <-
+                [ [ledRun "r1" [stopped], ledRun "r2" []]
+                , [ledRun "r1" [stopped], holding [child] (inSessionB (ledRun "r2" [stopped]))]
+                , [holding [child] (ledRun "r1" [stopped])]
+                , [onRound "r2" one [stopped]]
+                , [closedByChief (ledRun "r1" [stopped]), ledRun "r2" [stopped]]
+                ]
+            ]
+                `shouldBe` map (map runId) [[], ["r2"], ["r1"], ["r2"], ["r2"]]
+
+        it "tells nothing of a run its caller started" $
+            shown
+                (hours 1)
+                []
+                [ led
+                    (runId "r1")
+                    start {Event.principal = ByCaller OwnPr}
+                    [(leadSession, stopped)]
+                ]
+                `shouldBe` []
+
         it "has one line for the agents gone for a day, who used their answers or not" $
             [ (kindShown showing, showing.todo, length showing.items)
             | showing <-
@@ -396,8 +431,8 @@ spec = describe "State.Protocol.Inbox" $ do
                     , (note : wakeTurn, Resting, Just (at 9), at 309)
                     , (wakeTurn <> [note], Resting, Just (at 9), at 309)
                     , (helped, Resting, Just (at 9), at 309)
-                    , ([note], Working "busy", Just (at 9), at 21601)
-                    , ([note], Working "busy", Just (at 9), at 21602)
+                    , ([note], Working "busy", Just (at 9), at 21608)
+                    , ([note], Working "busy", Just (at 9), at 21609)
                     ]
               ]
                 `shouldBe` [ []
@@ -462,6 +497,29 @@ spec = describe "State.Protocol.Inbox" $ do
                 [live "a" (Working "busy")]
                 [ledRun "r1" [note], later 25000 (ledRun "r2" [note])]
                 `shouldBe` []
+
+        it
+            "calls no agent at work quiet before 6 hours of that same work, whatever went before"
+            $ hedgehog
+            $ do
+                logged <- forAll genLines
+                began <-
+                    forAll . Gen.list (Range.singleton 2) . Gen.maybe $
+                        Gen.int (Range.constant 0 12)
+                hour <- forAll (Gen.int (Range.constant 1 20))
+                let sessions =
+                        [ (live name (Working "busy")) {since = hours . fromIntegral <$> since}
+                        | (name, since) <- zip ["a", "b"] began
+                        ]
+                    child = inSessionOf (SessionId "b") (ledRun "r2" [])
+                    allForSix = all (any (<= hour - 6)) began
+                cover 10 "6 hours of it" allForSix
+                cover 10 "6 hours of the run, not of the work" (hour > 6 && not allForSix)
+                quiets
+                    (addUTCTime 60 (hours (fromIntegral hour)))
+                    sessions
+                    [holding [child] (owner logged)]
+                    === [QuietSixHours | allForSix]
 
         it "gives one live session at most one quiet item" $ hedgehog $ do
             logs <-
@@ -610,14 +668,16 @@ spec = describe "State.Protocol.Inbox" $ do
             ]
                 `shouldBe` (map (fmap pure) wakes <> map (,[]) silent)
 
-        it "hides one told for 15 minutes, then until its agent rests" $ hedgehog $ do
+        it "hides one told for 15 minutes, then until its agent rests, 6 hours at most" $ hedgehog $ do
             seen <- forAll (Gen.element [NotSeen, Unsure, AtWork, Idle Nothing])
             wait <- forAll genWait
             act <- forAll (Gen.element [Told, Revived, RoundStarted])
             let item = PullItem (row Conflicting) seen OnUsersWord
-            cover 10 "again" (wait >= 900 && seen `notElem` [AtWork, Unsure])
-            visible wait [by chief' (Acted act (pure (keyOf item)))] item
-                === (wait >= 900 && seen `notElem` [AtWork, Unsure])
+                mayWork = seen `elem` [AtWork, Unsure]
+                again = wait >= (if mayWork then 21600 else 900)
+            cover 10 "again at rest" (again && not mayWork)
+            cover 2 "again at work" (again && mayWork)
+            visible wait [by chief' (Acted act (pure (keyOf item)))] item === again
 
         it
             "hides one told while its agent may only be missing from a list 5 minutes partial"
@@ -1200,4 +1260,4 @@ visible :: NominalDiffTime -> [Envelope] -> Item -> Bool
 visible wait logged item = not (null (openAt (addUTCTime wait (at 0)) chief' logged [item]))
 
 genWait :: Gen NominalDiffTime
-genWait = Gen.element [0, 899, 900, 1799, 1800, 90000]
+genWait = Gen.element [0, 899, 900, 1799, 1800, 21599, 21600, 90000]
