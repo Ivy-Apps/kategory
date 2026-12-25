@@ -49,6 +49,7 @@ import State.Cli.Shell.World (
     initRan,
     logRows,
     newWorld,
+    onGitHub,
     prUrl,
     putFile,
     removeFile,
@@ -203,6 +204,22 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             _ <- startedRun world
             ran <- state world ["resume"]
             pure (golden "resume/fresh.txt" (decodeUtf8Lenient ran.stdout))
+
+    for_
+        [ ("upgrader", [])
+        , ("review", ["--pr", prUrl])
+        , ("pr-review", ["--pr", prUrl])
+        ]
+        $ \(flow, target) ->
+            it ("prints a fresh " <> Text.unpack flow <> " run's packet") $ \world -> do
+                modifyIORef' world onGitHub
+                _ <- startedIn world (["--flow", flow] <> target)
+                ran <- state world ["resume"]
+                pure
+                    ( golden
+                        ("resume/fresh-" <> Text.unpack flow <> ".txt")
+                        (decodeUtf8Lenient ran.stdout)
+                    )
 
     it
         "prints the handover's summary in full, then each step, override and open question since it, its next steps marked stale"
@@ -506,6 +523,41 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         out <- succeeded =<< state world ["resume"]
         take 3 (dropWhile (not . Text.isPrefixOf "goal: ") out)
             `shouldBe` ["goal: second", "instructions (1, newest first):", "  2 goal \"first\""]
+
+    it "leaves a fleet run's archived goals out, until one moves back" $ \world -> do
+        _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
+        for_
+            [["goal", "second"], ["rule", "ask first"], ["goal", "third"]]
+            (\said -> succeeded =<< state world (["record", "instructed"] <> said))
+        let asked = do
+                out <- succeeded =<< state world ["resume"]
+                pure (takeWhile (/= "where:") (dropWhile (not . Text.isPrefixOf "goal: ") out))
+            retier seq' tier = succeeded =<< state world ["retier", seq', "--tier", tier]
+
+        _ <- retier "2" "archive"
+        olderArchived <- asked
+        _ <- retier "5" "archive"
+        newestArchived <- asked
+        _ <- retier "3" "archive"
+        allArchived <- asked
+        _ <- retier "2" "core"
+        movedBack <- asked
+
+        [olderArchived, newestArchived, allArchived, movedBack]
+            `shouldBe` [
+                           [ "goal: third"
+                           , "instructions (2, newest first):"
+                           , "  4 rule \"ask first\""
+                           , "  3 goal \"second\""
+                           ]
+                       , ["goal: second", "instructions (1, newest first):", "  4 rule \"ask first\""]
+                       ,
+                           [ "goal: none open, each is archived"
+                           , "instructions (1, newest first):"
+                           , "  4 rule \"ask first\""
+                           ]
+                       , ["goal: first", "instructions (1, newest first):", "  4 rule \"ask first\""]
+                       ]
 
     it "prints a task an agent took as running, and a parked one taken again too" $ \world -> do
         _ <- tenXAtFanOutBy world [] [plainTask "t1" [], plainTask "t2" []]

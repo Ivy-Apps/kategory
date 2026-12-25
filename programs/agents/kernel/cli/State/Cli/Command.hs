@@ -58,7 +58,6 @@ module State.Cli.Command (
     anyEvent,
     openQid,
     questionInRun,
-    mayAskIt,
     relayForm,
     relayOtherForm,
     notOpenYet,
@@ -403,7 +402,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, parsePositive, spanText, sqlLoad, sqlText, tshow)
+import State.Show (parsePositive, spanText, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -1303,9 +1302,11 @@ commandInfo steps scope argv =
                         "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
-            , sub "retier" "Move a note or artifact, by its seq, to another tier" $
-                ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
-                )
+            , sub
+                "retier"
+                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
+                $ ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
+                  )
                     <$> textArgument "<seq>"
                     <*> tierOption
             , Optparse.command
@@ -5505,17 +5506,6 @@ openQid state raw = case parseQId raw of
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
 questionInRun qid root = qidText qid <> " in run " <> runIdText root
-
--- | Why a look-up by code may miss a question: this many runs do not read. None for no run.
-mayAskIt :: Natural -> Maybe Text
-mayAskIt = \case
-    0 -> Nothing
-    unread ->
-        Just
-            ( "this kernel cannot read "
-                <> counted (fromIntegral unread) "run" "runs"
-                <> ", which may ask it"
-            )
 
 -- | An answer through chief to the question named so, as a fix line shows it.
 relayForm :: Text -> Text
