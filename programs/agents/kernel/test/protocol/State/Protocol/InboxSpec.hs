@@ -56,13 +56,12 @@ import State.Run.Ask (
  )
 import State.Run.Ask qualified as Ask (Kind (Design, Fact, Pick, Scope))
 import State.Run.ChiefEvent (
-    Act (Answered, Archived, Revived, RoundStarted, Seen, Taken, Told),
+    ActCase (..),
     ChiefEvent (..),
     Handle (..),
     ItemKey (..),
     Shown (..),
  )
-import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (
     About (..),
     Asker (ChildRun, Itself),
@@ -107,6 +106,7 @@ import State.Run.Event qualified as Event (
     Waiting (..),
  )
 import State.Run.EventGen (
+    actOn,
     asksWhich,
     bareGap,
     inSession,
@@ -787,9 +787,9 @@ spec = describe "State.Protocol.Inbox" $ do
         it "shows an item until an act consumes it, for good" $ hedgehog $ do
             item <- forAll genItem
             wait <- forAll genWait
-            act <- forAll (Gen.element [Answered, ChiefEvent.Merged, Archived, Seen])
+            act <- forAll (Gen.element [AnsweredCase, MergedCase, ArchivedCase, SeenCase])
             visible wait [] item === True
-            visible wait [by chief' (Acted act (pure (keyOf item)))] item === False
+            visible wait [by chief' (acted act (keyOf item))] item === False
 
         it "wakes for a PR someone is to act on, not for one that waits or is gone" $
             [ ( state
@@ -809,13 +809,13 @@ spec = describe "State.Protocol.Inbox" $ do
         it "hides one told for 15 minutes, then until its agent rests, 6 hours at most" $ hedgehog $ do
             seen <- forAll (Gen.element [NotSeen, Unsure, AtWork, Idle Nothing])
             wait <- forAll genWait
-            act <- forAll (Gen.element [Told, Revived, RoundStarted])
+            act <- forAll (Gen.element [ToldCase, RevivedCase, RoundStartedCase])
             let item = PullItem (row Conflicting) seen OnUsersWord
                 mayWork = seen `elem` [AtWork, Unsure]
                 again = wait >= (if mayWork then 21600 else 900)
             cover 10 "again at rest" (again && not mayWork)
             cover 2 "again at work" (again && mayWork)
-            visible wait [by chief' (Acted act (pure (keyOf item)))] item === again
+            visible wait [by chief' (acted act (keyOf item))] item === again
 
         it
             "hides one told while its agent may only be missing from a list that is not whole"
@@ -826,7 +826,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         chief'
                         [ by
                             chief'
-                            (Acted Told (pure (keyOf (PullItem (row Conflicting) NotSeen OnUsersWord))))
+                            (acted ToldCase (keyOf (PullItem (row Conflicting) NotSeen OnUsersWord)))
                         ]
                         ( itemsOf
                             (hours 1)
@@ -845,7 +845,7 @@ spec = describe "State.Protocol.Inbox" $ do
             , let lost = (facts [] [owner []] []) {launched}
             , logged <-
                 [ []
-                , [ by chief' (Acted Seen (pure (keyOf item)))
+                , [ by chief' (acted SeenCase (keyOf item))
                   | item <- itemsOf (hours 1) lost
                   ]
                 ]
@@ -854,8 +854,8 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it
             "lets the newest act on an item decide, so one revived after it was seen shows again"
-            $ [ visible 900 [by chief' (Acted act (pure (keyOf lead))) | act <- acts] lead
-              | acts <- [[Seen], [Seen, Revived], [Revived, Seen]]
+            $ [ visible 900 [by chief' (acted act (keyOf lead)) | act <- acts] lead
+              | acts <- [[SeenCase], [SeenCase, RevivedCase], [RevivedCase, SeenCase]]
               ]
                 `shouldBe` [False, True, False]
 
@@ -867,27 +867,17 @@ spec = describe "State.Protocol.Inbox" $ do
             $ do
                 act <-
                     forAll
-                        ( Gen.element
-                            [ Answered
-                            , ChiefEvent.Merged
-                            , Archived
-                            , Seen
-                            , Told
-                            , Revived
-                            , RoundStarted
-                            , Taken
-                            ]
-                        )
+                        Gen.enumBounded
                 moments <- momentsOf <$> forAllWith stepsText genLife
                 let there = map (\moment -> map (what moment) (itemsIn moment)) moments
-                    actedOn earlier = [Acted act (pure (keyOf item)) | item <- concatMap itemsIn earlier]
+                    actedOn earlier = [acted act (keyOf item) | item <- concatMap itemsIn earlier]
                     open earlier moment =
                         [ what moment item
                         | showing <-
                             openAt
                                 (nowIn moment)
                                 chief'
-                                [(by chief' acted) {ts = nowIn moment} | acted <- actedOn earlier]
+                                [(by chief' done) {ts = nowIn moment} | done <- actedOn earlier]
                                 (itemsIn moment)
                         , (_, item) <- NonEmpty.toList showing.items
                         ]
@@ -941,7 +931,7 @@ spec = describe "State.Protocol.Inbox" $ do
             wait <- forAll genWait
             session <- forAll (Gen.element [chief', SessionId "older"])
             cover 10 "held" (wait < 1800 && session == chief')
-            visible wait [by session (Acted Taken (pure (keyOf item)))] item
+            visible wait [by session (acted TakenCase (keyOf item))] item
                 === (wait >= 1800 || session /= chief')
 
         it "sends an item to the user from its third print on" $ hedgehog $ do
@@ -1113,7 +1103,7 @@ spec = describe "State.Protocol.Inbox" $ do
     describe "resolved" $ do
         it "takes a start only one shown item has, and names the choices of any other" $
             map
-                (resolved (map (by chief') [shownKeys, Acted Seen (pure two)]) . handle)
+                (resolved (map (by chief') [shownKeys, acted SeenCase two]) . handle)
                 ["ab0", "ab", "c"]
                 `shouldBe` [ Right one'
                            , Left (Ambiguous (one' :| [two]))
@@ -1122,7 +1112,7 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it "names an item again once a later act reopened it" $
             resolved
-                (map (by chief') [shownKeys, Acted Seen (pure two), Acted Revived (pure two)])
+                (map (by chief') [shownKeys, acted SeenCase two, acted RevivedCase two])
                 (handle "c")
                 `shouldBe` Left (Unknown [one', two])
   where
@@ -1513,6 +1503,10 @@ shown now sessions members = kinds now sessions members []
 hours, days :: NominalDiffTime -> UTCTime
 hours n = addUTCTime (n * 3600) (at 0)
 days = hours . (* 24)
+
+-- | Chief acted so on this item.
+acted :: ActCase -> ItemKey -> ChiefEvent
+acted act item = Acted (actOn (pure item) act)
 
 -- | A line of chief's run, logged at the start by this session.
 by :: SessionId -> ChiefEvent -> Envelope

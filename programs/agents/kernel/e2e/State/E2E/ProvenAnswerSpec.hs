@@ -105,37 +105,45 @@ onMain = stateSpec $ \bin hookBin -> describe "chief's answer on a line of origi
 
 onPermission :: Spec
 onPermission = stateSpec $ \bin hookBin -> describe "chief's confirm of an engineer's plan" $ do
-    it "stands on the user's permission, until the user takes it back" $ \repo -> do
-        asked <- launchedAtConfirm bin hookBin repo
-        permission <- instructed bin asked ["You may confirm small plans."]
-        writeFile (asked.at.notes </> "plan.md") "the plan, edited since"
+    it
+        "stands on the user's permission and the plan as read, until the user takes it back"
+        $ \repo -> do
+            asked <- launchedAtConfirm bin hookBin repo
+            permission <- instructed bin asked ["You may confirm small plans."]
+            let plan = asked.at.notes </> "plan.md"
+            writeFile plan "the plan, edited since"
 
-        _ <- succeeded =<< onSmallPlans bin asked asked.qid
+            refusesAlone
+                asked
+                "its plan is not the one you read"
+                (onSmallPlans bin asked asked.qid (Text.replicate 64 "0"))
+            _ <- succeeded =<< onSmallPlans bin asked asked.qid editedSha
 
-        eventsOf ["answered"] asked.at asked.run >>= \case
-            [(_, answered)] ->
-                (field "source" =<< field "decided_by" answered)
-                    `shouldBe` Just
-                        ( object
-                            [ "kind" .= ("instructed" :: Text)
-                            , "seq" .= permission
-                            , "plan_sha256" .= editedSha
-                            ]
-                        )
-            other -> expectationFailure ("not one answer: " <> show other)
-        shown <- succeeded =<< state bin asked.at ["show"]
-        shown `shouldSatisfy` mentions "(chief, on its own: \"small plans\""
+            eventsOf ["answered"] asked.at asked.run >>= \case
+                [(_, answered)] ->
+                    (field "source" =<< field "decided_by" answered)
+                        `shouldBe` Just
+                            ( object
+                                [ "kind" .= ("instructed" :: Text)
+                                , "seq" .= permission
+                                , "plan_path" .= plan
+                                , "plan_sha256" .= editedSha
+                                ]
+                            )
+                other -> expectationFailure ("not one answer: " <> show other)
+            shown <- succeeded =<< state bin asked.at ["show"]
+            shown `shouldSatisfy` mentions "(chief, on its own: \"small plans\""
 
-        -- The engineer asks again, and the user takes the permission back.
-        again <- askedQid bin asked.at "Confirm" ["--to", "user", "and now?"]
-        agreed hookBin asked.chief "o2" again "and now?"
-        _ <-
-            instructed bin asked ["Ask me about each plan.", "--replaces", show permission]
+            -- The engineer asks again, and the user takes the permission back.
+            again <- askedQid bin asked.at "Confirm" ["--to", "user", "and now?"]
+            agreed hookBin asked.chief "o2" again "and now?"
+            _ <-
+                instructed bin asked ["Ask me about each plan.", "--replaces", show permission]
 
-        refusesAlone
-            asked
-            "no line of a permission of the user's in force holds the quote"
-            (onSmallPlans bin asked again)
+            refusesAlone
+                asked
+                "no line of a permission of the user's in force holds the quote"
+                (onSmallPlans bin asked again editedSha)
   where
     -- The SHA-256 of "the plan, edited since".
     editedSha :: Text
@@ -273,10 +281,20 @@ onSqlite bin asked =
             <> ["--quote", "use sqlite", "--file", "docs/rules.md"]
         )
 
--- | Chief answers A to this question, by a permission for small plans.
-onSmallPlans :: FilePath -> Asked -> Text -> IO Ran
-onSmallPlans bin asked qid =
-    state bin asked.chief ["answer", Text.unpack qid, "A", "--quote", "small plans"]
+-- | Chief answers A to this question, by a permission for small plans, having read a plan of this digest.
+onSmallPlans :: FilePath -> Asked -> Text -> Text -> IO Ran
+onSmallPlans bin asked qid sha =
+    state
+        bin
+        asked.chief
+        [ "answer"
+        , Text.unpack qid
+        , "A"
+        , "--quote"
+        , "small plans"
+        , "--plan-sha256"
+        , Text.unpack sha
+        ]
 
 -- | Chief logs a permission of the user's, by these arguments: its seq.
 instructed :: FilePath -> Asked -> [String] -> IO Int

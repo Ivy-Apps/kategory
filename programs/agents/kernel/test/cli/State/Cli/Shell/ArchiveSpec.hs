@@ -24,7 +24,7 @@ import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
-import State.Run.ChiefEvent (Act (Archived))
+import State.Run.ChiefEvent (ActCase (ArchivedCase))
 import State.Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Stopped),
@@ -374,7 +374,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             _ <- succeeded =<< state world (ended agent)
             archived <- consumed world
 
-            (refused, archived) `shouldBe` ([], [(Archived, [handle])])
+            (refused, archived) `shouldBe` ([], [(ArchivedCase, [handle])])
 
         it "refuses once another session leads the run, logging and unlocking nothing" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]

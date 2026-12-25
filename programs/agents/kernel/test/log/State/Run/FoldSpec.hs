@@ -2386,7 +2386,7 @@ spec = describe "State.Run.Fold" $ do
                 inbox =
                     [ Chief
                         (Chief.ItemsShown ((\key -> Chief.Shown key [] Nothing Nothing) <$> items))
-                    , Chief (Chief.Acted act items)
+                    , Chief (Chief.Acted act)
                     ]
             plain <- evalEither (replay g (logOf (started :| logged)))
             after <- evalEither (replay g (logOf (started :| logged <> inbox)))

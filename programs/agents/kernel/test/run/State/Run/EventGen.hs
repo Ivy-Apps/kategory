@@ -122,6 +122,7 @@ module State.Run.EventGen (
     aWait,
     genSelfResume,
     genAct,
+    actOn,
     genItemKey,
     genGap,
     genGapLine,
@@ -142,6 +143,7 @@ module State.Run.EventGen (
 import Data.Aeson (Object, Value (..), toJSON)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Foldable (toList)
 import Data.List (intercalate)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -540,6 +542,36 @@ genAct =
     marked mark = Chief.Marked mark <$> Gen.nonEmpty (Range.linear 1 3) genItemKey
     did deed = Chief.Did <$> deed <*> Gen.list (Range.linear 0 3) genItemKey
     genChiefSession = SessionId <$> Gen.text (Range.linear 1 8) Gen.alphaNum
+
+-- | One act of this case on these items, its own data fixed.
+actOn :: NonEmpty Chief.ItemKey -> Chief.ActCase -> Chief.Act
+actOn items = \case
+    Chief.SeenCase -> Chief.Marked Chief.Seen items
+    Chief.TakenCase -> Chief.Marked Chief.Taken items
+    Chief.RoundStartedCase -> Chief.Marked Chief.RoundStarted items
+    Chief.AnsweredCase ->
+        did
+            ( Chief.Answered
+                ( Chief.AnswerGiven
+                    (QId other 3)
+                    (oneLine "Which?")
+                    (Chose "A")
+                    5
+                    Chief.UsersWords
+                )
+            )
+    Chief.ToldCase ->
+        did
+            (Chief.Told (Chief.LeadOf other (Chief.Address "uds:/s2")) (verbatim "go on"))
+    Chief.MergedCase -> did (Chief.Merged url sha)
+    Chief.ArchivedCase -> did (Chief.Archived other (SessionId "s2"))
+    Chief.RevivedCase -> did (Chief.Revived other (SessionId "s3"))
+    Chief.IssueClosedCase -> did (Chief.IssueClosed (Url "https://github.com/o/r/issues/7"))
+  where
+    did deed = Chief.Did deed (toList items)
+    other = runId "z9"
+    url = Url "https://github.com/o/r/pull/1"
+    sha = Sha "0123456789abcdef0123456789abcdef01234567"
 
 genAnswerGiven :: Gen Chief.AnswerGiven
 genAnswerGiven =
