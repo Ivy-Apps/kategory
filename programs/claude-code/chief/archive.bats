@@ -120,10 +120,11 @@ chief() {
   timeout 60 bash -euo pipefail "$WORK/chief" "$@"
 }
 
-# archived <how>: exit 0 with the kernel's one line, told how the session ended.
+# archived <how>: exit 0 with one line: the kernel's, told how the session ended,
+# then the way back to it.
 archived() {
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
-  [ "$output" = "archived, $1" ] || fail "stdout: $output"
+  [ "$output" = "archived, $1; to open the session again, in its folder: claude --resume $session" ] || fail "stdout: $output"
 }
 
 # stopped <exit> <words>: that exit, with the words and a fix, nothing unlocked.
@@ -368,6 +369,23 @@ done'
   run --separate-stderr chief archive abc123
 
   refused "session $session waits on an answer: input needed"
+}
+
+@test "an unfinished run's session that asks nothing but works again is refused" {
+  decides '.unfinished = true'
+  local activity
+  # A turn, then a background shell.
+  for activity in busy shell; do
+    # Its own set of processes, so the case before it leaves none.
+    export PROCESSES="$WORK/$activity"
+    mkdir "$PROCESSES"
+    runs "{\"kind\":\"$activity\"}"
+    is_live "$session" "{\"activity\":{\"kind\":\"$activity\"}}"
+
+    run --separate-stderr chief archive abc123
+
+    refused "session $session is not idle but $activity"
+  done
 }
 
 @test "an unfinished run's session that asks is refused, whatever else cannot be told" {
