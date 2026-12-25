@@ -93,6 +93,7 @@ import State.Review.Gather (
     repoVariables,
  )
 import State.Run.Ask (Parent (..), Principal (..))
+import State.Run.ChiefEvent (ItemKey (..))
 import State.Run.Epic (OpenEpic (..))
 import State.Run.Epic qualified as Epic (Epic (..))
 import State.Run.Event (
@@ -114,7 +115,7 @@ import State.Run.Event (
  )
 import State.Run.Fold (RunState (..), Standing (..), standingOf)
 import State.Run.Fold qualified as Fold
-import State.Run.Id (EventRef, eventRefText, runIdText)
+import State.Run.Id (Digest (..), EventRef, eventRefText, runIdText)
 import State.Run.Place (claudeWorktreeIn)
 import State.Run.SelfResume qualified as SelfResume
 import State.Step.Artifact (
@@ -143,6 +144,8 @@ data Starting = Starting
     , prompt :: Prompt
     , dead :: [SessionId]
     -- ^ The sessions that may still hold the work: the launcher starts nothing unless each is over.
+    , item :: Maybe ItemKey
+    -- ^ The item of chief's inbox it is for, logged as acted on once the session runs.
     , kind :: Case
     }
     deriving stock (Eq, Show)
@@ -168,6 +171,7 @@ startingJson start =
         , "prompt" .= promptText start.prompt
         , "dead" .= map sessionText start.dead
         , "tmux_gone" .= tmuxGone
+        , "item" .= ((\(ItemKey (Digest key)) -> key) <$> start.item)
         , "case" .= caseJson
         ]
   where
@@ -200,7 +204,13 @@ data NewAgent = NewAgent {ask :: Ask, base :: Text, branch :: Text, lead :: Lead
     deriving stock (Eq, Show)
 
 -- | An engineer's round on a PR, and the Fuel its run is given, if any. No other lead takes a round.
-data Round = Round {ask :: Ask, pr :: PrAddress, fuel :: Maybe Fuel}
+data Round = Round
+    { ask :: Ask
+    , pr :: PrAddress
+    , fuel :: Maybe Fuel
+    , item :: Maybe Text
+    -- ^ The handle of the item it is for, as typed.
+    }
     deriving stock (Eq, Show)
 
 -- | A lead chief starts for the user.
@@ -503,8 +513,8 @@ placeRound path there found working = case found of
         Recorded -> Left PlaceTaken
         Occupied -> Left PlaceTaken
 
--- | A revive as typed and parsed: the run, and a directory of its repository, which only a gone worktree needs.
-data Revive = Revive {run :: RunId, dir :: Maybe AbsPath}
+-- | A revive as typed and parsed: the run, a directory of its repository, which only a gone worktree needs, and the handle of the item it is for.
+data Revive = Revive {run :: RunId, dir :: Maybe AbsPath, item :: Maybe Text}
     deriving stock (Eq, Show)
 
 -- | What a run that may be revived says of its next session.

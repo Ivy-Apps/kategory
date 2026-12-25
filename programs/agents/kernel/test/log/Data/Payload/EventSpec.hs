@@ -2492,6 +2492,7 @@ eventGoldens =
                 , Chief.Seen
                 , Chief.Told
                 , Chief.Revived
+                , Chief.RoundStarted
                 , Chief.Taken
                 ]
            ]

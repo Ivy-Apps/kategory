@@ -53,7 +53,7 @@ import State.Run.Ask (
  )
 import State.Run.Ask qualified as Ask (Kind (Design, Fact, Pick, Scope))
 import State.Run.ChiefEvent (
-    Act (Answered, Archived, Revived, Seen, Taken, Told),
+    Act (Answered, Archived, Revived, RoundStarted, Seen, Taken, Told),
     ChiefEvent (..),
     ItemKey (..),
     Shown (..),
@@ -119,7 +119,7 @@ import State.Run.Observation (
 import State.Run.RunGen (flowGraph, plainTask, refTo, tenXLog)
 import State.Run.Trigger (StartSource (Clear, Resumed), Trigger (..))
 import State.Show (tshow)
-import State.Step.Artifact (RunFlow (Leads))
+import State.Step.Artifact (RunFlow (Leads), Url (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -219,7 +219,7 @@ spec = describe "State.Protocol.Inbox" $ do
             [ [ archivable
               | item <- itemsOf (hours 7) (facts (alive Resting) [run'] [])
               , archivable <- case item of
-                    QuietItem _ _ _ _ may -> [may]
+                    QuietItem _ _ _ _ _ may -> [may]
                     OverItem _ _ _ may -> [may]
                     _ -> []
               ]
@@ -277,7 +277,7 @@ spec = describe "State.Protocol.Inbox" $ do
             shown (hours 1) [] [closedByChief (owner [])] `shouldBe` []
 
         it "has one line for the agents gone for a day, who used their answers or not" $
-            [ (showing.kind, showing.todo, length showing.items)
+            [ (kindShown showing, showing.todo, length showing.items)
             | showing <-
                 openAt
                     (days 2)
@@ -422,7 +422,8 @@ spec = describe "State.Protocol.Inbox" $ do
         it
             "counts what an agent did in a wake turn as progress, the wake's own lines as none"
             $ [ [ progress
-                | QuietItem _ _ progress _ _ <- items (hours 9) (alive Resting) [owner events] []
+                | QuietItem _ _ _ progress _ _ <-
+                    items (hours 9) (alive Resting) [owner events] []
                 ]
               | events <- [note : wakeTurn, helped]
               ]
@@ -596,7 +597,7 @@ spec = describe "State.Protocol.Inbox" $ do
         it "wakes for a PR someone is to act on, not for one that waits or is gone" $
             [ ( state
               , map
-                    (.kind)
+                    kindShown
                     ( openAt
                         (at 30)
                         chief'
@@ -611,7 +612,7 @@ spec = describe "State.Protocol.Inbox" $ do
         it "hides one told for 15 minutes, then until its agent rests" $ hedgehog $ do
             seen <- forAll (Gen.element [NotSeen, Unsure, AtWork, Idle Nothing])
             wait <- forAll genWait
-            act <- forAll (Gen.element [Told, Revived])
+            act <- forAll (Gen.element [Told, Revived, RoundStarted])
             let item = PullItem (row Conflicting) seen OnUsersWord
             cover 10 "again" (wait >= 900 && seen `notElem` [AtWork, Unsure])
             visible wait [by chief' (Acted act (pure (keyOf item)))] item
@@ -620,7 +621,7 @@ spec = describe "State.Protocol.Inbox" $ do
         it
             "hides one told while its agent may only be missing from a list 5 minutes partial"
             $ [ map
-                    (.kind)
+                    kindShown
                     ( openAt
                         (hours 1)
                         chief'
@@ -640,7 +641,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [[], [PrConflict, SessionsBlind]]
 
         it "keeps a lost lead chief acted on away once it is quiet for a day" $
-            [ map (.kind) (openAt (days 2) chief' logged (itemsOf (days 2) lost))
+            [ map kindShown (openAt (days 2) chief' logged (itemsOf (days 2) lost))
             | launched <- [mempty, Set.singleton (runId "r1")]
             , let lost = (facts [] [owner []] []) {launched}
             , logged <-
@@ -665,7 +666,17 @@ spec = describe "State.Protocol.Inbox" $ do
             $ do
                 act <-
                     forAll
-                        (Gen.element [Answered, ChiefEvent.Merged, Archived, Seen, Told, Revived, Taken])
+                        ( Gen.element
+                            [ Answered
+                            , ChiefEvent.Merged
+                            , Archived
+                            , Seen
+                            , Told
+                            , Revived
+                            , RoundStarted
+                            , Taken
+                            ]
+                        )
                 moments <- momentsOf <$> forAllWith stepsText genLife
                 let there = map (map what . itemsIn) moments
                     actedOn earlier = [Acted act (pure (keyOf item)) | item <- concatMap itemsIn earlier]
@@ -799,10 +810,10 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it "tells a 10x's merged PR from the same once the run went on again" $
             [ [ keyOf item
-              | item@(PullItem _ _ _) <-
+              | item@PullItem {} <-
                     items (hours 1) (alive Resting) [root] [pullOf root (Merged (at 20))]
               ]
-                == [keyOf item | item@(PullItem _ _ _) <- itemsOfMerged (by10x [])]
+                == [keyOf item | item@PullItem {} <- itemsOfMerged (by10x [])]
             | root <- [by10x [note], by10x [stopped, Reopened "go on"]]
             ]
                 `shouldBe` [True, False]
@@ -838,6 +849,21 @@ spec = describe "State.Protocol.Inbox" $ do
         filter ((== LeaveAlone) . actOf) [minBound ..]
             `shouldBe` [AgentAtWork, PrWaiting]
 
+    describe "shownForPr" $
+        it "tells an item about a PR, however its URL is written, from any other" $
+            [ shownForPr [by chief' (ItemsShown (pure (shownAs item)))] url (keyOf item)
+            | item <-
+                [ PullItem (row Conflicting) NotSeen NoRevive
+                , SlowCheck (row ChecksRunning) NotSeen NoRevive
+                , LostLead r1 3 NoRevive
+                ]
+            , url <-
+                map
+                    Url
+                    ["https://github.com/Acme/API/pull/1", "https://github.com/acme/api/pull/2"]
+            ]
+                `shouldBe` [True, False, True, False, False, False]
+
     describe "resolved" $ do
         it "takes a start only one shown item has, and names the choices of any other" $
             map
@@ -856,6 +882,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` Left (Unknown [one', two])
   where
     lead = LostLead r1 3 OnUsersWord
+    kindShown showing = kindOf (snd (NonEmpty.head showing.items))
     itemsOfMerged root = items (hours 1) (alive Resting) [root] [pullOf root (Merged (at 20))]
     one' = ItemKey (Digest "ab00000000000000")
     two = ItemKey (Digest "ab10000000000000")
@@ -875,7 +902,7 @@ spec = describe "State.Protocol.Inbox" $ do
             (sessionBy (ByInit Nothing) : finished)
     atConfirm = [Overridden (StateName "confirm") "a test's plan"]
     quietRuns sessions members =
-        [root.run | QuietItem root _ _ _ _ <- items (hours 7) sessions members []]
+        [root.run | QuietItem root _ _ _ _ _ <- items (hours 7) sessions members []]
     ledRun name = led (runId name) start . map (leadSession,)
     -- The lead's session after a /clear: it leads the run, and binds nothing.
     cleared' = (SessionId "b", sessionBy (ByHarness Clear))

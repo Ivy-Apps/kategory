@@ -100,6 +100,7 @@ spec = describe "state chief start over the doubles" $ do
                                                    )
                                             , "dead" .= ([] :: [Text])
                                             , "tmux_gone" .= ([] :: [Text])
+                                            , "item" .= Null
                                             , "case"
                                                 .= object
                                                     [ "kind" .= ("launch" :: Text)
@@ -622,6 +623,7 @@ spec = describe "state chief start over the doubles" $ do
                                             , "prompt" .= ("/engineer resume " <> run)
                                             , "dead" .= ["s7" :: Text]
                                             , "tmux_gone" .= ([] :: [Text])
+                                            , "item" .= Null
                                             , "case" .= object ["kind" .= ("revive" :: Text), "run" .= run]
                                             ]
                                         )

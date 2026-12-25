@@ -18,7 +18,7 @@ import Data.Traversable (for)
 import Doubles.GitHubPulls (GitHub (..))
 import Effects.Sessions (SessionState (Dead, Idle))
 import State.Cli.Shell qualified as Shell
-import State.Cli.Shell.ChiefWorld
+import State.Cli.Shell.ChiefWorld hiding (acts)
 import State.Cli.Shell.World
 import State.Cli.Shell.World qualified as World (World (..))
 import State.Protocol.ChiefArchive (prStateQuery)
@@ -65,6 +65,7 @@ verbs =
         , ["archive"]
         , ["start", "revive"]
         , ["start", "round"]
+        , ["sessions", "last-text"]
         ]
 
 data Scene = Scene
@@ -130,15 +131,25 @@ offered scene = do
     woken <- ranFor 300 world (Shell.main ["chief", "watch"])
     printed <- readIORef world
     for (concatMap (commandsIn run' brief) woken.out) $ \argv -> do
-        ran <- newIORef printed >>= (`state` argv)
+        ran <- newIORef printed >>= (`state` throughWrapper argv)
         pure (scene, argv, ran.code, ran.err)
+
+{- | What the kernel is asked for this command: the wrapper runs @sessions@ itself,
+for the agent's session here, once the kernel says that the caller is chief.
+-}
+throughWrapper :: [Text] -> [Text]
+throughWrapper = \case
+    ["chief", "sessions", "last-text", "s2"] -> ["chief", "check"]
+    argv -> argv
 
 {- | The commands of a wake's line, as chief fills them in: a round's other flags
 as its help lists them.
 -}
 commandsIn :: Text -> Text -> Text -> [[Text]]
 commandsIn run' brief line
-    | any (`Text.isPrefixOf` line) ["item ", "  "] = []
+    | any (`Text.isPrefixOf` line) ["item ", "  "]
+    , not ("  last text: " `Text.isPrefixOf` line) =
+        []
     | otherwise =
         [ withFlags (typed (Text.strip (upToEnd (filled ("chief " <> rest)))))
         | rest <- drop 1 (Text.splitOn "chief " (Text.takeWhile (/= '(') line))

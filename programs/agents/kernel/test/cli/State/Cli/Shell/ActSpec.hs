@@ -6,19 +6,21 @@ import Data.Aeson (Value (Null))
 import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime)
-import Effects.Sessions (SessionState (Dead))
-import State.Cli.Render.Inbox (handleText)
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (throwIO)
+import Effects.Log (Log (Locked))
+import Effects.Sessions (SessionState (CannotTell, Dead))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
-import State.Protocol.Pull (Stage (InDraft))
-import State.Protocol.PullGen (approvedSha)
+import State.Protocol.Pull (Outcome (Failed), Stage (InDraft))
+import State.Protocol.PullGen (approvedSha, blocked, check)
 import State.Run.ChiefEvent (
-    Act (Answered, Archived, Revived, Taken, Told),
-    ChiefEvent (Acted, ItemsShown),
+    Act (Answered, Archived, Revived, RoundStarted, Taken, Told),
+    ChiefEvent (ItemsShown),
     ItemKey (..),
     Shown (..),
  )
@@ -26,7 +28,16 @@ import State.Run.ChiefEvent qualified as ChiefEvent (Act (Merged))
 import State.Run.Event (Envelope (..), Event (Chief), SessionId (..), runIdText)
 import State.Run.EventGen (runId)
 import State.Run.Id (Digest (..))
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldContain)
+import State.Run.RunGen (breakdownArgs, plainTask)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = before newWorld . describe "chief's acts" $ do
@@ -107,17 +118,7 @@ spec = before newWorld . describe "chief's acts" $ do
     it "refuses to tell a run about another run's item, and consumes none" $ \world -> do
         _ <- printed world
         run' <- runIdText <$> otherRun world
-        chief <- runId <$> runOf world
-        inWorld world $
-            appendsIn
-                chief
-                ( const
-                    [ Chief
-                        ( ItemsShown
-                            (pure (Shown (ItemKey (Digest "ab00000000000000")) [] (Just (runId "z9"))))
-                        )
-                    ]
-                )
+        othersItem world
 
         told <- state world ["chief", "tell", run', "--item", "ab00", "go on"]
 
@@ -176,6 +177,19 @@ spec = before newWorld . describe "chief's acts" $ do
         seen.code `shouldBe` 2
         acts world >>= (`shouldBe` [])
 
+    it "consumes the question it answered, and no other of the same run" $ \world -> do
+        _ <- handedOverThen world []
+        asker <- otherRun world
+        inWorld world (asksTextIn "First?" asker *> asksTextIn "Second?" asker)
+        woken <- state world ["chief", "watch"]
+        [(code, handle), _] <-
+            pure (zip (allAfter "  question " woken) (allAfter "item " woken))
+
+        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+
+        answered.code `shouldBe` 0
+        consumed world >>= (`shouldBe` [(Answered, [handle])]) . take 1
+
     it "stores an answer, consumes its question and prints what to send" $ \world -> do
         code <- asking' world
 
@@ -199,6 +213,108 @@ spec = before newWorld . describe "chief's acts" $ do
                             <> "  # chief did not start it: show the user first, and run this on their word"
                        ]
         acts world >>= (`shouldBe` [Answered])
+
+    it "tells a session it cannot reach nothing, and consumes no item" $ \world -> do
+        handle <- printed world
+        run' <- runIdText <$> otherRun world
+        unreachable world
+
+        told <- state world ["chief", "tell", run', "--item", handle, "go on"]
+
+        (told.code, told.out) `shouldBe` (1, [])
+        Text.unlines told.err `contains` "where it takes messages is not known"
+        acts world >>= (`shouldBe` [])
+
+    it "stores the answer of a session it cannot reach, its message not told" $ \world -> do
+        code <- asking' world
+        unreachable world
+
+        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+
+        answered.code `shouldBe` 0
+        Text.unlines answered.out `contains` "the answer is stored, but where run"
+        acts world >>= (`shouldBe` [Answered])
+
+    it "refuses to tell a run that another run's lead leads" $ \world -> do
+        _ <- handedOver world
+        exported world "STATE_SESSION" "s2"
+        addWorktree world "/ten-x"
+        atWorktree world "/ten-x"
+        tenX <- startedIn world ["--flow", "10x", "--notes", "/ten-x-notes"]
+        for_ (breakdownArgs [plainTask "t1" []]) (succeeded <=< state world)
+        addWorktree world childWorktree
+        child <- childRun world tenX "/child" "t1"
+        atWorktree world "/work"
+        sessionExported world
+
+        told <- state world ["chief", "tell", child, "go on"]
+
+        (told.code, told.out) `shouldBe` (2, [])
+        Text.unlines told.err `contains` "no session of the user's leads it"
+        acts world >>= (`shouldBe` [])
+
+    it "consumes the PR a revive was for, with the lost session" $ \world -> do
+        (run', handle) <- redWithNoSession world
+
+        revived <-
+            state world ["chief", "revived", run', "--session", "s7", "--item", handle]
+        again <- watchedAWhile world
+
+        (revived.code, revived.err) `shouldBe` (0, [])
+        consumed world
+            >>= (`shouldBe` [(Revived, [handle])]) . map (fmap (filter (== handle)))
+        again.out `shouldBe` []
+
+    it "refuses a revive for another run's item, naming that run's" $ \world -> do
+        (run', _) <- redWithNoSession world
+        othersItem world
+
+        refused' <- state world ["chief", "start", "revive", run', "--item", "ab00"]
+
+        (refused'.code, refused'.out) `shouldBe` (2, [])
+        fixOf refused'.err
+            `shouldBe` ["fix: chief start revive z9 --item ab00000000000000"]
+
+    it "names the item in the revive, when the session it would tell is gone" $ \world -> do
+        (run', handle) <- redWithNoSession world
+
+        told <- state world ["chief", "tell", run', "--item", handle, "go on"]
+
+        Text.unlines (fixOf told.err)
+            `contains` ("chief start revive " <> run' <> " --item " <> handle)
+
+    it "hides the PR a round started for" $ \world -> do
+        handle <- printed world
+
+        started <- state world ["chief", "round-started", handle]
+        again <- watchedAWhile world
+
+        (started.code, started.out) `shouldBe` (0, ["round_started " <> handle])
+        consumed world >>= (`shouldBe` [(RoundStarted, [handle])])
+        again.out `shouldBe` []
+
+    it "refuses a round for an item that is not about its PR" $ \world -> do
+        _ <- printed world
+        othersItem world
+
+        refused' <-
+            state world $
+                ["chief", "start", "round", "--repo", "/work", "--pr", prUrl, "--item", "ab00"]
+                    <> ["--title", "t", "--brief", "z9:1", "--goal", "go"]
+
+        (refused'.code, refused'.out) `shouldBe` (2, [])
+        Text.unlines refused'.err
+            `contains` ("item ab00000000000000 - it is not about " <> prUrl)
+
+    it "merges though the act cannot be logged, and says why" $ \world -> do
+        _ <- printed world
+
+        merged <- ranProgram world (unwritten (Shell.main ["chief", "merge", prUrl]))
+
+        merged.code `shouldBe` 0
+        Text.unlines merged.out `contains` ("merged " <> prUrl)
+        Text.unlines merged.err `contains` "disk I/O error"
+        acts world >>= (`shouldBe` [])
 
     it "consumes the approved PR it merged, as the watch showed it" $ \world -> do
         handle <- printed world
@@ -250,7 +366,24 @@ spec = before newWorld . describe "chief's acts" $ do
             takenOverBy world "s2" Null own
             for_ (["record", "fuel.set", "max"] : calls) (succeeded <=< state world)
             pure own
-    contains text part = Text.isInfixOf part text `shouldBe` True
+    contains text part = text `shouldSatisfy` Text.isInfixOf part
+    unreachable world =
+        modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", CannotTell "no answer")]}
+    -- A watch printed an item about run z9.
+    othersItem world = do
+        chief <- runId <$> runOf world
+        let one = Shown (ItemKey (Digest "ab00000000000000")) [] (Just (runId "z9"))
+        inWorld world (appendsIn chief (const [Chief (ItemsShown (pure one))]))
+    -- A run that goes on, its session gone, and the handle of its red PR a watch printed.
+    redWithNoSession world = do
+        _ <- handedOverThen world []
+        change world (onOpen (blocked [check "ci-ok" Failed]))
+        besideChief world []
+        gone world
+        run' <- runIdText <$> otherRun world
+        woken <- state world ["chief", "watch"]
+        headings woken.out `shouldBe` ["a check of a PR failed"]
+        (run',) <$> firstAfter "item " woken
     -- The handle of the approved PR a watch printed.
     printed world = do
         _ <- handedOver world
@@ -263,28 +396,11 @@ spec = before newWorld . describe "chief's acts" $ do
         inWorld world (asksIn asker)
         firstAfter "  question " =<< state world ["chief", "watch"]
 
-firstAfter :: Text -> Ran -> IO Text
-firstAfter start' ran =
-    case [ word
-         | Just rest <- map (Text.stripPrefix start') ran.out
-         , word : _ <- [Text.words rest]
-         ] of
-        word : _ -> pure word
-        [] -> fail ("no line starts so: " <> show ran.out)
-
 gone :: IORef World -> IO ()
 gone world = modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
 
--- | Each act logged, with the handles of its items.
-consumed :: IORef World -> IO [(ChiefEvent.Act, [Text])]
-consumed world =
-    ( \events -> [(act, map handleText (toList keys)) | Chief (Acted act keys) <- events]
-    )
-        . map (.event)
-        <$> logged world
-
--- | How chief acted, one for each act logged.
-acts :: IORef World -> IO [ChiefEvent.Act]
-acts world =
-    (\events -> [act | Chief (Acted act _) <- events]) . map (.event)
-        <$> logged world
+-- | The disk fails each write to a log.
+unwritten :: (Log :> es) => Eff es a -> Eff es a
+unwritten = interpose $ \env -> \case
+    Locked _ _ -> throwIO (userError "disk I/O error")
+    other -> passthrough env other

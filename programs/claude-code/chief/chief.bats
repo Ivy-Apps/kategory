@@ -75,7 +75,7 @@ teardown() {
 plan() {
   jq -n --arg session "$new_id" --arg worktree "$WORK/worktree" --arg prompt "$prompt" '{
     session: $session, title: "fix the parser", worktree: $worktree,
-    prompt: $prompt, dead: [], tmux_gone: [],
+    prompt: $prompt, dead: [], tmux_gone: [], item: null,
     case: {kind: "launch", repo: "Owner/name", branch: "b"}
   } | '"$1" >"$PLANNED"
 }
@@ -131,7 +131,36 @@ END
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
   [ -e "$TMUX_SESSIONS/chief-abc123" ] || fail_showing "$CALLS" "no session of that name"
   ! grep -q '^state chief launched' "$CALLS" || fail_showing "$CALLS" "a launch was recorded"
-  grep -q '^state chief revived abc123 --session ' "$CALLS" || fail_showing "$CALLS" "the revive was not logged"
+  grep -qx "state chief revived abc123 --session $new_id" "$CALLS" || fail_showing "$CALLS" "the revive was not logged"
+}
+
+@test "a start for an item of the watch logs it as acted on, once the session runs" {
+  local start logged
+  while IFS='|' read -r start logged; do
+    : >"$CALLS"
+    rm -f "$ALIVE"/* "$TMUX_SESSIONS"/*
+    case "$start" in
+      revive) plan "$revive | .item = \"ab00\"" ;;
+      *) plan '.item = "ab00"' ;;
+    esac
+
+    run --separate-stderr chief start "$start" --item ab00
+
+    [ "$status" -eq 0 ] || fail "$start: exit $status: $stderr"
+    [ "$(tail -n 1 "$CALLS")" = "$logged" ] || fail_showing "$CALLS" "$start: the item was not logged last"
+  done <<END
+revive|state chief revived abc123 --session $new_id --item ab00
+round|state chief round-started ab00
+END
+}
+
+@test "a round that exits at once consumes no item" {
+  plan '.item = "ab00"'
+
+  CLAUDE=exits run --separate-stderr chief start round --item ab00
+
+  [ "$status" -eq 1 ] || fail "exit $status: $stderr"
+  ! grep -q '^state chief round-started' "$CALLS" || fail_showing "$CALLS" "the item was logged"
 }
 
 @test "the worktree is trusted when its repository is" {

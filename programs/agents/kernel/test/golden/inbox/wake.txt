@@ -22,11 +22,11 @@ item da2a629d9dc09ce3
   run: r1 engineer
   answered: 2025-11-21T00:00:04.000Z
 
-the session of an agent you started is gone: chief start revive r1
+the session of an agent you started is gone: chief start revive r1 --item a33b4539160b16d1
 item a33b4539160b16d1
   run: r1 engineer
 
-the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1, or on their word revive it: chief start revive r1
+the session of an agent you did not start is gone: show the user, then chief seen a33b4539160b16d1, or on their word revive it: chief start revive r1 --item a33b4539160b16d1
 item a33b4539160b16d1
   run: r1 engineer
 
@@ -47,16 +47,19 @@ an agent rests at its plan's confirm and asked nothing: tell it to ask the user 
 item 7164f723ba523d15
   run: r1 engineer
   last progress: 2025-11-21T00:00:03.000Z
+  last text: chief sessions last-text a
 
 an agent went quiet: find the cause, then send one message on how to go on: chief tell r1 --item 80982b15c19be2d2 '<text>'
 item 80982b15c19be2d2
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
+  last text: chief sessions last-text a
 
 an agent is quiet for 6 hours: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, ask the user to end its session, then chief seen 4acb8ad5f1c801d8
 item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z
+  last text: chief sessions last-text a
 
 a PR is merged and its agent does not know: chief tell r1 --item f03d89731e21c7b1 '<text>'
 item f03d89731e21c7b1

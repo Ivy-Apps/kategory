@@ -558,7 +558,9 @@ data ChiefStep
     = CheckChief
     | LogLaunch AgentLaunch
     | -- | The run, and the session started for it.
-      LogRevive RunId Event.SessionId
+      LogRevive RunId Event.SessionId (Maybe Text)
+    | -- | The handle of the item the round is for.
+      LogRound Text
     | OpenChief [Repo]
     | WatchChief
     | -- | By the handles a watch printed, as typed: chief's log tells which items they name.
@@ -1879,6 +1881,7 @@ commandInfo steps scope argv =
                     <> chiefAdmin
                     <> chiefLaunched
                     <> chiefRevived
+                    <> chiefRoundStarted
                     <> chiefOpen
                     <> chiefWatch
                     <> chiefSeen
@@ -1921,7 +1924,7 @@ commandInfo steps scope argv =
         sub
             "round"
             "An engineer's round on an open PR, in the worktree of its head branch"
-            ( ( \ask pr fuel ->
+            ( ( \ask pr fuel item ->
                     helpedBy
                         "chief start round --help"
                         ( Chief . StartRound
@@ -1929,21 +1932,25 @@ commandInfo steps scope argv =
                                     <$> ask
                                     <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
                                     <*> fuelAt fuel
+                                    <*> pure item
                                 )
                         )
               )
                 <$> askOptions
                 <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
                 <*> runFuel
+                <*> itemOption "this round"
             )
     chiefStartRevive =
         sub
             "revive"
             "A new session for a run whose own is dead, in the run's worktree"
-            ( ( \run dir ->
+            ( ( \run dir item ->
                     helpedBy
                         "chief start revive --help"
-                        (Chief . StartRevive <$> (Revive <$> runId run <*> traverse repoDir dir))
+                        ( Chief . StartRevive
+                            <$> (Revive <$> runId run <*> traverse repoDir dir <*> pure item)
+                        )
               )
                 <$> textArgument "<run>"
                 <*> optional
@@ -1952,6 +1959,7 @@ commandInfo steps scope argv =
                         "<dir>"
                         "a directory of the run's repository, absolute: needed when its worktree is gone"
                     )
+                <*> itemOption "this revive"
             )
     chiefAdmin =
         sub
@@ -2061,10 +2069,18 @@ commandInfo steps scope argv =
         sub
             "revived"
             "Log in chief's run that a session started for a run whose own was gone, once it runs"
-            ( (\run session -> fmap Chief (LogRevive <$> runId run <*> sessionIdOf session))
+            ( ( \run session item ->
+                    fmap Chief (LogRevive <$> runId run <*> sessionIdOf session <*> pure item)
+              )
                 <$> textArgument "<run>"
                 <*> textOption "session" "<id>" "the new session's id"
+                <*> itemOption "the revive"
             )
+    chiefRoundStarted =
+        sub
+            "round-started"
+            "Log in chief's run that a round started for an item of `chief watch`, once its session runs"
+            (Right . Chief . LogRound <$> textArgument "<handle>")
     sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
     chiefOpen =
         Optparse.command
@@ -2114,9 +2130,15 @@ commandInfo steps scope argv =
                             <*> parsedOr "the text" "a message is not blank" (parseVerbatim words')
               )
                 <$> textArgument "<run>"
-                <*> optional
-                    (textOption "item" "<handle>" "the item of `chief watch` this message is about")
+                <*> itemOption "this message"
                 <*> textArgument "<text>"
+            )
+    itemOption what =
+        optional
+            ( textOption
+                "item"
+                "<handle>"
+                ("the item of `chief watch` " <> what <> " is about")
             )
     chiefAnswer =
         freeText

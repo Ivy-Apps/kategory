@@ -3,6 +3,7 @@ item, one block per item, in the order they come.
 -}
 module State.Cli.Render.Inbox (wake, help, handleText) where
 
+import Data.Char (isControl)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -18,13 +19,14 @@ import State.Protocol.Inbox (
     Showing (..),
     Todo (..),
     actOf,
+    kindOf,
     kindText,
     rootIn,
     todoText,
  )
 import State.Protocol.LiveSessions (Activity (..))
 import State.Protocol.Open (Agent (..))
-import State.Protocol.Record (reviveForm, tellForm)
+import State.Protocol.Record (itemFlag, reviveForm, tellForm)
 import State.Protocol.Snapshot (PullRow (..))
 import State.Protocol.Waiting (
     Ending (..),
@@ -40,7 +42,7 @@ import State.Run.Ask (Question (..), kindName, oneLineText, qidText)
 import State.Run.ChiefEvent (ItemKey (..))
 import State.Run.Event (SessionId (..))
 import State.Run.Id (Digest (..), runIdText)
-import State.Show (timeText)
+import State.Show (onOneLine, timeText)
 import State.Step.Artifact (repoText, shaText, urlText)
 
 wake :: [Showing] -> Text
@@ -57,17 +59,17 @@ help =
 block :: Showing -> Text
 block showing =
     Text.unlines $
-        (kindText showing.kind <> ": " <> actText showing)
+        (kindText (kindOf (snd (NonEmpty.head showing.items))) <> ": " <> actText showing)
             : concat
                 [ ("item " <> handleText key) : map (("  " <>) . oneLine) (factsOf item)
                 | (key, item) <- NonEmpty.toList showing.items
                 ]
   where
-    -- A text an agent or GitHub wrote must not read as a line of its own.
-    oneLine = Text.unwords . Text.words
+    -- A text an agent or GitHub wrote must not read as a line of its own, or drive the terminal.
+    oneLine = onOneLine . Text.map (\c -> if isControl c then ' ' else c)
 
-{- | The act, with its whole command where there is one. This is the one place
-that names commands: each must exist, and the kernel must take it for that item.
+{- | The act, with its whole command where there is one. Of the facts only a quiet
+agent's names one more. Each must exist, and the kernel must take it for that item.
 -}
 actText :: Showing -> Text
 actText showing = case showing.todo of
@@ -134,7 +136,7 @@ offerOf key item = case item of
         EndFinished -> plain {archive = archiveIf archivable}
         -- Only the user reopens a stopped run.
         EndStopped -> plain {onWord = ("close it: " <>) <$> archiveIf archivable}
-    QuietItem _ _ _ _ archivable -> plain {archive = archiveIf archivable}
+    QuietItem _ _ _ _ _ archivable -> plain {archive = archiveIf archivable}
     PullItem row seen may -> (ofPull row seen may) {merge = Just ("chief merge " <> urlText row.url)}
     SlowCheck row seen may -> ofPull row seen may
     UnmovedItem _ -> plain
@@ -148,7 +150,7 @@ offerOf key item = case item of
   where
     plain =
         Offer
-            { tell = tellForm run (Just (handleText key))
+            { tell = tellForm run handle
             , onProof = Nothing
             , goOn = Nothing
             , revive = Nothing
@@ -157,7 +159,8 @@ offerOf key item = case item of
             , merge = Nothing
             }
     run = maybe "<run>" (runIdText . (.run)) (rootIn item)
-    revive = reviveForm run
+    handle = Just (handleText key)
+    revive = reviveForm run handle
     reviveIt = "revive it: " <> revive
     archiveIf archivable = if archivable then Just ("chief archive " <> run) else Nothing
     proven answerer command = case answerer of
@@ -175,6 +178,7 @@ offerOf key item = case item of
                     Just
                         ( "its run is done, start a round: chief start round --pr "
                             <> urlText row.url
+                            <> foldMap itemFlag handle
                             <> " (chief start round --help lists its other flags)"
                         )
                 }
@@ -210,8 +214,11 @@ factsOf = \case
     QuietLead root _ -> ofRoot root
     OverItem over _ _ _ -> ofRoot over.root <> ofSession over.session
     ErroredItem root _ _ detail -> ofRoot root <> ["error: " <> detail]
-    QuietItem root _ progress _ _ ->
-        ofRoot root <> ["last progress: " <> timeText progress]
+    QuietItem root (SessionId session) _ progress _ _ ->
+        ofRoot root
+            <> [ "last progress: " <> timeText progress
+               , "last text: chief sessions last-text " <> session
+               ]
     PullItem row _ _ -> pull row
     SlowCheck row _ _ -> pull row
     MainRed repo head' -> ["repo: " <> repoText repo, "head: " <> shaText head']

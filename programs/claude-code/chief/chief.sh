@@ -8,7 +8,8 @@
 #   guard    no session that may still hold the run or the branch is running
 #   trust    the worktree, or fail with what the user has to trust
 #   record   `state chief launched`, for a launch, before its start; `state chief
-#            revived`, for a revive, once it is confirmed
+#            revived`, for a revive, and `state chief round-started`, for a round
+#            on an item of the watch, once it is confirmed
 #   start    the session, with the id the kernel picked
 #   confirm  until claude-sessions sees it: tmux starts even when Claude Code
 #            exits at once
@@ -190,11 +191,12 @@ start() {
   planned=$(state chief start "$@" 9>&-) || exit
   check_planned "$planned"
 
-  local session title worktree prompt kind run repo branch tmux_name platform
+  local session title worktree prompt item kind run repo branch tmux_name platform
   session=$(jq -r .session <<<"$planned")
   title=$(jq -r .title <<<"$planned")
   worktree=$(jq -r .worktree <<<"$planned")
   prompt=$(jq -r .prompt <<<"$planned")
+  item=$(jq -r '.item // empty' <<<"$planned")
   kind=$(jq -r .case.kind <<<"$planned")
   platform=$(platform_of)
 
@@ -229,7 +231,9 @@ start() {
     start_or_fail "$worktree" "$tmux_name" "$platform" "$title" "$prompt" "$session"
     confirm "$session" "$tmux_name"
     if [ "$kind" = revive ]; then
-      record_revive "$run" "$session"
+      record_revive "$run" "$session" "$item"
+    elif [ -n "$item" ]; then
+      record_round "$item"
     fi
     printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
   fi
@@ -276,6 +280,7 @@ check_planned() {
     (.session | id) and (.title | text)
       and (.worktree | text) and (.prompt | text)
       and (.dead | ids) and (.tmux_gone | ids)
+      and (.item | . == null or id)
       and (.case
         | (.kind == "launch" and (.repo | text) and (.branch | text))
           or (.kind == "revive" and (.run | id)))
@@ -328,11 +333,17 @@ record_launch() {
     --title "$4" --session "$5" >&2
 }
 
-# record_revive <run> <session id>: the session runs, so a record that fails is
+# record_revive <run> <session id> <item, empty for none>: the session runs, so a record that fails is
 # told and fails nothing: the watch then shows the item again.
 record_revive() {
-  state chief revived "$1" --session "$2" >&2 9>&- ||
+  state chief revived "$1" --session "$2" ${3:+--item "$3"} >&2 9>&- ||
     echo "chief: the revive is not in chief's log, so chief watch may show the run again" >&2
+}
+
+# record_round <item>: as record_revive, for the item a round was started for.
+record_round() {
+  state chief round-started "$1" >&2 9>&- ||
+    echo "chief: the round is not in chief's log, so chief watch may show the PR again" >&2
 }
 
 # print_command <dir> <title> <prompt> <session id>: one line that starts the

@@ -19,14 +19,15 @@ import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
 import Effects.Git (Git (..), LockReason (..))
 import State.Cli.Shell qualified as Shell
+import State.Cli.Shell.ChiefWorld (approverSet, consumed, firstAfter, headings)
 import State.Cli.Shell.World
 import State.Protocol.ChiefArchive (prStateQuery)
 import State.Protocol.LineageGen qualified as LineageGen (live)
 import State.Protocol.LiveSessions (Activity (Resting), Listing (Partial))
-import State.Run.ChiefEvent (Act (Archived), ChiefEvent (Acted))
+import State.Run.ChiefEvent (Act (Archived))
 import State.Run.Event (
     Envelope (..),
-    Event (Chief, Observed, SelfResumed, SessionStarted, Stopped),
+    Event (Observed, SelfResumed, SessionStarted, Stopped),
     SessionId (..),
     Sha (..),
     Stop (..),
@@ -360,16 +361,20 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
     describe "--ended" $ do
         it "consumes the item of the run it archived, and none of one it refused" $ \world -> do
             agent <- finishedAgent world
-            let acts =
-                    (\events -> [act | Chief (Acted act _) <- events]) . map (.event)
-                        <$> logged world
+            approverSet world
+            live <- (.live) <$> readIORef world
+            besideChief world [LineageGen.live "s9" Resting]
+            woken <- state world ["chief", "watch"]
+            headings woken.out `shouldBe` ["an agent is done"]
+            handle <- firstAfter "item " woken
+            modifyIORef' world (\w -> w {live})
 
             _ <- state world (endedAs "s7" "gone" agent)
-            refused <- acts
+            refused <- consumed world
             _ <- succeeded =<< state world (ended agent)
-            archived <- acts
+            archived <- consumed world
 
-            (refused, archived) `shouldBe` ([], [Archived])
+            (refused, archived) `shouldBe` ([], [(Archived, [handle])])
 
         it "refuses once another session leads the run, logging and unlocking nothing" $ \world -> do
             agent <- agentOf world ["--flow", "architect"]

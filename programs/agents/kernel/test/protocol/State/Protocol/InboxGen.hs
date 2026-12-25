@@ -48,9 +48,9 @@ samples =
     , OverItem (OverRun r1 Nothing EndFinished) 3 NotSeen True
     , OverItem (OverRun r1 Nothing EndStopped) 3 NotSeen False
     , ErroredItem r1 3 RateLimited "limit"
-    , QuietItem r1 NoPlanQuestion (at 3) (Idle Nothing) False
-    , QuietItem r1 Still (at 4) (Idle Nothing) False
-    , QuietItem r1 StillSixHours (at 4) (Idle Nothing) False
+    , QuietItem r1 leadSession NoPlanQuestion (at 3) (Idle Nothing) False
+    , QuietItem r1 leadSession Still (at 4) (Idle Nothing) False
+    , QuietItem r1 leadSession StillSixHours (at 4) (Idle Nothing) False
     ]
         <> [ PullItem (row state) (Idle Nothing) OnChiefsWord
            | state <-

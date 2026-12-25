@@ -258,7 +258,7 @@ notRecorded relay run failure =
                         )
                 ClosedByChief ->
                     pure
-                        ( reviveForm (runIdText relay.root)
+                        ( reviveForm (runIdText relay.root) Nothing
                             `commented` "it opens the run again; then run the same state answer again"
                         )
             Just RunActive -> failure.fixes

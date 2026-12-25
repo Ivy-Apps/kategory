@@ -533,6 +533,7 @@ genAct =
         Chief.SeenCase -> pure Chief.Seen
         Chief.ToldCase -> pure Chief.Told
         Chief.RevivedCase -> pure Chief.Revived
+        Chief.RoundStartedCase -> pure Chief.RoundStarted
         Chief.TakenCase -> pure Chief.Taken
 
 genItemKeys :: Gen (NonEmpty Chief.ItemKey)

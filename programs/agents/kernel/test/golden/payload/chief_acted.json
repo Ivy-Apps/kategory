@@ -5,5 +5,6 @@
 {"act":"seen","items":["0123456789abcdef"]},
 {"act":"told","items":["0123456789abcdef"]},
 {"act":"revived","items":["0123456789abcdef"]},
+{"act":"round_started","items":["0123456789abcdef"]},
 {"act":"taken","items":["0123456789abcdef"]}
 ]

@@ -64,6 +64,8 @@ data Act
       Told
     | -- | It started a new session for a dead agent, which may never bind.
       Revived
+    | -- | It started a round on the PR, whose run may never start.
+      RoundStarted
     | -- | It works on the item now.
       Taken
     deriving stock (Eq, Show)
@@ -76,6 +78,7 @@ data ActCase
     | SeenCase
     | ToldCase
     | RevivedCase
+    | RoundStartedCase
     | TakenCase
     deriving stock (Bounded, Enum, Eq, Show)
 
@@ -87,6 +90,7 @@ actCase = \case
     Seen -> SeenCase
     Told -> ToldCase
     Revived -> RevivedCase
+    RoundStarted -> RoundStartedCase
     Taken -> TakenCase
 
 actCaseText :: ActCase -> Text
@@ -97,6 +101,7 @@ actCaseText = \case
     SeenCase -> "seen"
     ToldCase -> "told"
     RevivedCase -> "revived"
+    RoundStartedCase -> "round_started"
     TakenCase -> "taken"
 
 -- | How long an act hides its item, from the time it was logged.
@@ -116,6 +121,7 @@ settles = \case
     Seen -> ForGood
     Told -> HidesFor (minutes 15)
     Revived -> HidesFor (minutes 15)
+    RoundStarted -> HidesFor (minutes 15)
     Taken -> ClaimsFor (minutes 30)
   where
     minutes = (* 60)

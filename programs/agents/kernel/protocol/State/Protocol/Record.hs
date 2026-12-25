@@ -18,6 +18,7 @@ module State.Protocol.Record (
     forwardCommand,
     resumeInit,
     reopenInit,
+    itemFlag,
     reviveForm,
     tellForm,
     failedHandback,
@@ -544,17 +545,22 @@ reopenInit :: RunId -> Text -> Text
 reopenInit run why = resumeInit run <> " --reopen " <> why
 
 {- | Chief's command that starts a new session for a run whose own is dead, or
-that chief closed: by its id, or a placeholder for one.
+that chief closed: by its id, or a placeholder for one. About an item by its
+handle if there is one.
 -}
-reviveForm :: Text -> Text
-reviveForm run = "chief start revive " <> run
+reviveForm :: Text -> Maybe Text -> Text
+reviveForm run item = "chief start revive " <> run <> foldMap itemFlag item
 
 {- | Chief's command that passes a message to a run's agent, about an item by its
 handle if there is one. In double quotes the shell would run a backtick of the text.
 -}
 tellForm :: Text -> Maybe Text -> Text
 tellForm run item =
-    "chief tell " <> run <> foldMap (" --item " <>) item <> " '<text>'"
+    "chief tell " <> run <> foldMap itemFlag item <> " '<text>'"
+
+-- | What names the item of the watch a command of chief's is about.
+itemFlag :: Text -> Text
+itemFlag = (" --item " <>)
 
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's

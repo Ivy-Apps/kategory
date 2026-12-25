@@ -17,6 +17,7 @@ module State.Protocol.Inbox (
     Silence (..),
     rootIn,
     runShownFor,
+    shownForPr,
 
     -- * What to do about it
     Kind (..),
@@ -144,7 +145,7 @@ import State.Step.Artifact (
     Repo,
     RunFlow (Leads),
     Sha,
-    Url,
+    Url (..),
     repoText,
     shaText,
     urlText,
@@ -224,8 +225,8 @@ data Item
       OverItem OverRun Natural Presence Bool
     | -- | Its last turn failed: the seq of the first failure since it did anything.
       ErroredItem Root Natural ErrorKind Text
-    | -- | An active run whose whole tree made no progress since then, what its sessions show, and whether chief may archive it.
-      QuietItem Root Silence UTCTime Presence Bool
+    | -- | An active run whose whole tree made no progress since then, the session that leads it, what its sessions show, and whether chief may archive it.
+      QuietItem Root SessionId Silence UTCTime Presence Bool
     | PullItem PullRow Presence MayRevive
     | -- | A required check that runs, or did not report, for long.
       SlowCheck PullRow Presence MayRevive
@@ -342,6 +343,7 @@ itemsOf now facts = exact <> concatMap quiet leads
         silent =
             [ QuietItem
                 (rootOf root)
+                session.id
                 silence
                 progress
                 (presenceOf NotSeen inTree)
@@ -352,6 +354,7 @@ itemsOf now facts = exact <> concatMap quiet leads
             , not (any isOpen (heldPrs root))
             , not (waitsForMerge root)
             , Just silence <- [silenceNow]
+            , session <- take 1 (leading root.logged sessions)
             ]
         silenceNow
             | past hungAfter progress = Just StillSixHours
@@ -461,7 +464,7 @@ rootIn = \case
     QuietLead root _ -> Just root
     OverItem over _ _ _ -> Just over.root
     ErroredItem root _ _ _ -> Just root
-    QuietItem root _ _ _ _ -> Just root
+    QuietItem root _ _ _ _ _ -> Just root
     PullItem row _ _ -> Just row.root
     SlowCheck row _ _ -> Just row.root
     MainRed _ _ -> Nothing
@@ -627,7 +630,7 @@ kindOf = \case
         EndFinished -> RunDone
         EndStopped -> RunStoppedEarly
     ErroredItem {} -> TurnFailed
-    QuietItem _ silence _ _ _ -> case silence of
+    QuietItem _ _ silence _ _ _ -> case silence of
         NoPlanQuestion -> QuietUnasked
         Still -> QuietAgent
         StillSixHours -> QuietSixHours
@@ -764,7 +767,7 @@ textsOf item = case item of
         EndFinished -> ["done", ofRun over.root, tshow line]
         EndStopped -> ["stopped", ofRun over.root, tshow line]
     ErroredItem root line _ _ -> ["turn_failed", ofRun root, tshow line]
-    QuietItem root silence progress _ _ ->
+    QuietItem root _ silence progress _ _ ->
         ["quiet", ofRun root, timeText progress] <> case silence of
             NoPlanQuestion -> []
             Still -> []
@@ -893,6 +896,18 @@ runShownFor logged key =
         , one == key
         ]
 
+-- | Whether a watch printed the item for this PR.
+shownForPr :: [Envelope] -> Url -> ItemKey -> Bool
+shownForPr logged url key =
+    or
+        [ prKey (Url text) == prKey url
+        | line <- logged
+        , Chief (ItemsShown items) <- [line.event]
+        , Shown one about _ <- NonEmpty.toList items
+        , one == key
+        , text <- about
+        ]
+
 {- | How long the newest act on each item hides it, and that act's line. It alone
 decides: a lost lead revived after it was seen shows again if no session binds.
 -}
@@ -906,7 +921,7 @@ newestActs logged =
         ]
 
 -- | Items chief handles with one act: one item, but for the dead runs one command closes.
-data Showing = Showing {kind :: Kind, todo :: Todo, items :: NonEmpty (ItemKey, Item)}
+data Showing = Showing {todo :: Todo, items :: NonEmpty (ItemKey, Item)}
     deriving stock (Eq, Show)
 
 {- | What to print now, for the chief of this session with this log, in the
@@ -917,15 +932,16 @@ openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
     concatMap
         grouped
-        (NonEmpty.groupAllWith (\(kind, todo, _) -> [todo | kind == LostQuiet]) open)
+        (NonEmpty.groupAllWith (\(todo, item) -> [todo | isLostQuiet item]) open)
   where
     grouped group = case NonEmpty.head group of
-        (LostQuiet, todo, _) -> [Showing LostQuiet todo (third <$> group)]
-        _ ->
-            [Showing kind todo (pure item) | (kind, todo, item) <- NonEmpty.toList group]
-    third (_, _, item) = item
+        (todo, item)
+            | isLostQuiet item -> [Showing todo (snd <$> group)]
+            | otherwise ->
+                [Showing todo' (pure one) | (todo', one) <- NonEmpty.toList group]
+    isLostQuiet (_, item) = kindOf item == LostQuiet
     open =
-        [ (kind, if printed key >= 2 then ShowUser else actOf kind, (key, item))
+        [ (if printed key >= 2 then ShowUser else actOf kind, (key, item))
         | item <- items
         , let kind = kindOf item
         , actOf kind /= LeaveAlone
@@ -946,7 +962,7 @@ agentWorks = \case
     PullItem _ seen _ -> mayWork seen
     SlowCheck _ seen _ -> mayWork seen
     OverItem _ _ seen _ -> mayWork seen
-    QuietItem _ _ _ seen _ -> mayWork seen
+    QuietItem _ _ _ _ seen _ -> mayWork seen
     QuestionItem _ _ -> False
     AgentItem {} -> False
     UnmovedItem _ -> False

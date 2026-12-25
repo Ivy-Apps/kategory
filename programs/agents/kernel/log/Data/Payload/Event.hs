@@ -1609,6 +1609,7 @@ actData act =
         Chief.Seen -> mempty
         Chief.Told -> mempty
         Chief.Revived -> mempty
+        Chief.RoundStarted -> mempty
         Chief.Taken -> mempty
 
 actOf :: Object -> Parser Chief.Act
@@ -1620,6 +1621,7 @@ actOf obj =
         Chief.SeenCase -> pure Chief.Seen
         Chief.ToldCase -> pure Chief.Told
         Chief.RevivedCase -> pure Chief.Revived
+        Chief.RoundStartedCase -> pure Chief.RoundStarted
         Chief.TakenCase -> pure Chief.Taken
 
 -- | The keys of an inbox's items, one at least, under @items@.

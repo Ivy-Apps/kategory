@@ -2908,7 +2908,8 @@ execute steps = \case
     AwaitResumes -> awaitResumes steps
     Command.Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     Command.Chief (LogLaunch launch) -> saying $ chiefLaunched launch
-    Command.Chief (LogRevive run session) -> saying $ chiefRevived run session
+    Command.Chief (LogRevive run session item) -> saying $ chiefRevived run session item
+    Command.Chief (LogRound handle) -> saying $ chiefActs ChiefEvent.RoundStarted (pure handle)
     Command.Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
     Command.Chief WatchChief -> Right <$> chiefWatch
     Command.Chief (SeeItems handles) -> saying $ chiefActs ChiefEvent.Seen handles
@@ -4417,13 +4418,19 @@ chiefLaunched launch =
             <> "\n"
 
 {- | @state chief revived@: the item of the run's lost session, told as revived.
-Called once the new session runs, so a start that fails consumes nothing.
+So is the item the revive was for, such as its PR's. Called once the new session
+runs, so a start that fails consumes nothing.
 -}
-chiefRevived :: (Shell es) => RunId -> SessionId -> Eff es (Either Failure Text)
-chiefRevived run session = runErrorNoCallStack $ do
+chiefRevived ::
+    (Shell es) => RunId -> SessionId -> Maybe Text -> Eff es (Either Failure Text)
+chiefRevived run session handle = runErrorNoCallStack $ do
     _ <- orStop =<< chiefHere
     root <- orStop =<< lineageOf run
-    "" <$ noteActed ChiefEvent.Revived (Inbox.revivedKeys session root)
+    item <- traverse (orStop <=< itemOfRun reviveForm run) handle
+    ""
+        <$ noteActed
+            ChiefEvent.Revived
+            (nubOrd (Inbox.revivedKeys session root <> toList item))
 
 {- | On the log of the run this session leads as chief, found without the lock
 and decided again under it.
@@ -5096,7 +5103,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                 noteActed ChiefEvent.Told untold
                 pure (messageText address (answerMessage qid))
             Reach.Gone -> do
-                fix' <- reviveFixOf root
+                fix' <- reviveFixOf root Nothing
                 pure
                     ( "the session of run "
                         <> run
@@ -5121,7 +5128,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
 
 {- | @state chief tell@: the address and the message for the session that leads
 the run, read just now, its item logged as told first. Without an item there is
-none to log.
+none to log. A session that is gone consumes none: the revive named is for it.
 -}
 chiefTell ::
     (Shell es) => RunId -> Maybe Text -> Verbatim -> Eff es (Either Failure Text)
@@ -5131,12 +5138,13 @@ chiefTell run handle text = runErrorNoCallStack $ do
     Monad.when (null (Waiting.usersRoots [Lineage.Read root])) $
         throwError
             (Failure BadInput what "no session of the user's leads it" (pure "chief open"))
+    item <- traverse (orStop <=< itemOfRun Record.tellForm root.state.run) handle
     leadReach root >>= \case
         Reach.ReachedAt address -> do
-            for_ handle $ \one -> orStop =<< actedOnFor root.state.run ChiefEvent.Told (pure one)
+            for_ item $ \key -> orStop =<< onChiefInbox (Acted ChiefEvent.Told (pure key))
             pure (messageText address (verbatimText text))
         Reach.Gone -> do
-            fix' <- reviveFixOf root
+            fix' <- reviveFixOf root (InboxText.handleText <$> item)
             throwError
                 ( Failure
                     BadInput
@@ -5157,10 +5165,12 @@ chiefTell run handle text = runErrorNoCallStack $ do
 
 {- | How the run's work goes on once its session is gone: a revive if its gate
 takes one, on chief's own word only if chief started it, else what that gate says.
+The revive is for the item of this handle, if there is one.
 -}
 reviveFixOf ::
-    (Environment :> es, Error Failure :> es, Log :> es) => Lineage -> Eff es Text
-reviveFixOf root = do
+    (Environment :> es, Error Failure :> es, Log :> es) =>
+    Lineage -> Maybe Text -> Eff es Text
+reviveFixOf root item = do
     own <- orStop =<< chiefRunHere
     case ChiefStart.revivable own root.state root.logged of
         Left refusal ->
@@ -5179,7 +5189,7 @@ reviveFixOf root = do
                     command
                         `commented` "chief did not start it: show the user first, and run this on their word"
   where
-    command = reviveForm (runIdText root.state.run)
+    command = reviveForm (runIdText root.state.run) item
 
 -- | Where the session that leads the run takes messages just now.
 leadReach :: (Sessions :> es) => Lineage -> Eff es Reach.Reach
@@ -5206,13 +5216,18 @@ chiefActs act handles =
 
 actedOn ::
     (Shell es) => Act -> NonEmpty Text -> Eff es (Either Failure (NonEmpty ItemKey))
-actedOn = actedOnWhere (\_ _ -> Right ())
+actedOn act handles = onChiefLog $ \stamp run _ ->
+    case traverse (itemNamed (toList run.logged)) handles of
+        Left failure -> ([], Left failure)
+        Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted act keys))
 
--- | 'actedOn' for a message to this run: refused for an item about another one, which would hide it.
-actedOnFor ::
+{- | The item a command to this run is for, read only: refused for an item about
+another run, which the act would hide, naming the same command to that one.
+-}
+itemOfRun ::
     (Shell es) =>
-    RunId -> Act -> NonEmpty Text -> Eff es (Either Failure (NonEmpty ItemKey))
-actedOnFor to = actedOnWhere $ \logged key -> case Inbox.runShownFor logged key of
+    (Text -> Maybe Text -> Text) -> RunId -> Text -> Eff es (Either Failure ItemKey)
+itemOfRun form to = itemWhere $ \logged key -> case Inbox.runShownFor logged key of
     Just run
         | run /= to ->
             Left
@@ -5220,31 +5235,47 @@ actedOnFor to = actedOnWhere $ \logged key -> case Inbox.runShownFor logged key 
                     BadInput
                     ("item " <> InboxText.handleText key)
                     ("it is about run " <> runIdText run <> ", so nothing was logged")
-                    ( pure
-                        (Record.tellForm (runIdText run) (Just (InboxText.handleText key)))
-                    )
+                    (pure (form (runIdText run) (Just (InboxText.handleText key))))
                 )
     _ -> Right ()
 
-actedOnWhere ::
+-- | The item a round on this PR is for, read only: refused for one that is not about it.
+itemOfPr :: (Shell es) => PrAddress -> Text -> Eff es (Either Failure ItemKey)
+itemOfPr pr = itemWhere $ \logged key ->
+    if Inbox.shownForPr logged url key
+        then Right ()
+        else
+            Left
+                ( Failure
+                    BadInput
+                    ("item " <> InboxText.handleText key)
+                    ("it is not about " <> Artifact.urlText url <> ", so nothing was started")
+                    (pure "name the item of that PR, or leave --item out")
+                )
+  where
+    url = Artifact.prUrl pr
+
+itemWhere ::
     (Shell es) =>
     ([Envelope] -> ItemKey -> Either Failure ()) ->
-    Act ->
-    NonEmpty Text ->
-    Eff es (Either Failure (NonEmpty ItemKey))
-actedOnWhere allowed act handles = onChiefLog $ \stamp run _ ->
+    Text ->
+    Eff es (Either Failure ItemKey)
+itemWhere allowed handle = onChiefLog $ \_ run _ ->
     let logged = toList run.logged
-        meant one = do
-            key <- Bifunctor.first (unresolved one) (Inbox.resolved logged one)
+     in ( []
+        , do
+            key <- itemNamed logged handle
             key <$ allowed logged key
-     in case traverse meant handles of
-            Left failure -> ([], Left failure)
-            Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted act keys))
+        )
+
+-- | The item this handle names in chief's log, or why it names none.
+itemNamed :: [Envelope] -> Text -> Either Failure ItemKey
+itemNamed logged one = Bifunctor.first unresolved (Inbox.resolved logged one)
   where
-    unresolved one = \case
-        Inbox.Unknown known -> refused one "chief watch printed no such item" known
-        Inbox.Ambiguous meant -> refused one "it is the start of several items" (toList meant)
-    refused one why known =
+    unresolved = \case
+        Inbox.Unknown known -> refused "chief watch printed no such item" known
+        Inbox.Ambiguous meant -> refused "it is the start of several items" (toList meant)
+    refused why known =
         Failure
             BadInput
             ("item " <> onOneLine one)
@@ -5486,7 +5517,7 @@ chiefArchiveDead = runErrorNoCallStack $ do
                 )
     reviveFix revivable
         | or revivable =
-            "fix: to bring one back: " <> reviveForm "<run>" <> "\n"
+            "fix: to bring one back: " <> reviveForm "<run>" Nothing <> "\n"
         | otherwise = ""
 
 {- | One dead run closed, as 'Outcome' says, and its line. Its worktrees, and
@@ -5933,7 +5964,7 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
         ChiefStart.ReusesLeftover -> Git.worktreeLock byChief at
-    pure (launchText session ask.title repo path prompt earlier branch)
+    pure (launchText session ask.title repo path prompt earlier branch Nothing)
   where
     ask = agent.ask
     asking = "chief start new --help"
@@ -5966,6 +5997,7 @@ a round can start on a PR it has.
 chiefStartsRound :: (Shell es) => Round -> Eff es (Either Failure Text)
 chiefStartsRound asked = runErrorNoCallStack $ do
     _ <- orStop =<< chiefRunHere
+    item <- traverse (orStop <=< itemOfPr asked.pr) asked.item
     _ <- orStop =<< storedArtifact ask.brief
     (mainCheckout, repo) <- orStop =<< repositoryAt asking ask.dir
     allowed (ChiefStart.ofRepository repo asked.pr)
@@ -6004,7 +6036,7 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                 )
             )
     worktree <- inRepo (place placing path branch)
-    pure (launchText session ask.title repo worktree prompt earlier branch)
+    pure (launchText session ask.title repo worktree prompt earlier branch item)
   where
     ask = asked.ask
     asking = "chief start round --help"
@@ -6040,6 +6072,7 @@ worktree stays locked, or made anew, until an archive unlocks it.
 chiefStartsRevive :: (Shell es) => Revive -> Eff es (Either Failure Text)
 chiefStartsRevive asked = runErrorNoCallStack $ do
     own <- orStop =<< chiefRunHere
+    item <- traverse (orStop <=< itemOfRun reviveForm asked.run) asked.item
     logged <- orStop =<< wholeLog asked.run
     (_, state) <- orStop (replayed asked.run logged)
     revival <- allowed (ChiefStart.revivable own state logged)
@@ -6110,6 +6143,7 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 , worktree
                 , prompt = ChiefStart.revivePrompt revival.flow asked.run
                 , dead = [revival.leader]
+                , item
                 , kind = ChiefStart.TakesOver asked.run revival.successors
                 }
         )
@@ -6213,7 +6247,7 @@ reviveRefused asking run = \case
                     <> runIdText root
                     <> ", whose lead resumes it: revive that"
                 )
-                (reviveForm (runIdText root))
+                (reviveForm (runIdText root) Nothing)
             )
     ChiefStart.HasStopped stop ->
         pure
@@ -6280,7 +6314,7 @@ reviveRefused asking run = \case
 
 -- | The fix for a run whose session may live.
 reviveOnceDead :: RunId -> Text
-reviveOnceDead run = reviveForm (runIdText run) `commented` "when its session is dead"
+reviveOnceDead run = reviveForm (runIdText run) Nothing `commented` "when its session is dead"
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
@@ -6394,8 +6428,9 @@ launchText ::
     ChiefStart.Prompt ->
     [ChiefStart.Launched] ->
     Branch ->
+    Maybe ItemKey ->
     Text
-launchText session title repo worktree prompt earlier branch =
+launchText session title repo worktree prompt earlier branch item =
     startText
         ChiefStart.Starting
             { session
@@ -6403,6 +6438,7 @@ launchText session title repo worktree prompt earlier branch =
             , worktree
             , prompt
             , dead = ChiefStart.maybeLive earlier
+            , item
             , kind = ChiefStart.Launch repo branch
             }
 

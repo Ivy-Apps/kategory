@@ -3,7 +3,7 @@ module State.Cli.Shell.ChiefWorld where
 
 import Control.Monad (void, when, (<=<))
 import Data.Aeson (Value (Null))
-import Data.Foldable (for_)
+import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -19,15 +19,18 @@ import Effects.Log (Log (LastPosition))
 import Effects.Log qualified as RunLog
 import Effects.Sessions (SessionState (..))
 import Numeric.Natural (Natural)
+import State.Cli.Render.Inbox (handleText)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
 import State.Protocol.Pull
 import State.Protocol.PullGen (approvable, pull)
 import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..))
+import State.Run.ChiefEvent (ChiefEvent (Acted))
+import State.Run.ChiefEvent qualified as ChiefEvent (Act)
 import State.Run.Event (
     Asker (Itself),
     Envelope (..),
-    Event (Forwarded),
+    Event (Chief, Forwarded),
     RunId,
     SessionId (..),
     Source (Cli),
@@ -86,9 +89,15 @@ inLaunchedRun world calls = do
 
 -- | Chief launched session @s2@.
 launchedS2 :: IORef World -> IO ()
-launchedS2 world =
+launchedS2 = launchedSession "s2"
+
+-- | Chief launched this session.
+launchedSession :: Text -> IORef World -> IO ()
+launchedSession session world =
     void
-        (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
+        ( succeeded
+            =<< state world (replacing "--session" session (launchOf "the parser"))
+        )
 
 approverFile :: FilePath
 approverFile = "/etc/approver"
@@ -113,6 +122,32 @@ headings out =
     , not (Text.null line)
     , not (any (`Text.isPrefixOf` line) ["item ", "  "])
     ]
+
+-- | The first word of the first line printed that starts so, after that start.
+firstAfter :: Text -> Ran -> IO Text
+firstAfter start' ran = case allAfter start' ran of
+    word : _ -> pure word
+    [] -> fail ("no line starts so: " <> show ran.out)
+
+-- | 'firstAfter' of every such line.
+allAfter :: Text -> Ran -> [Text]
+allAfter start' ran =
+    [ word
+    | Just rest <- map (Text.stripPrefix start') ran.out
+    , word : _ <- [Text.words rest]
+    ]
+
+-- | Each act logged, with the handles of its items.
+consumed :: IORef World -> IO [(ChiefEvent.Act, [Text])]
+consumed world =
+    ( \events -> [(act, map handleText (toList keys)) | Chief (Acted act keys) <- events]
+    )
+        . map (.event)
+        <$> logged world
+
+-- | How chief acted, one for each act logged.
+acts :: IORef World -> IO [ChiefEvent.Act]
+acts world = map fst <$> consumed world
 
 -- | A watch, its store failing from this long on.
 ranFor ::

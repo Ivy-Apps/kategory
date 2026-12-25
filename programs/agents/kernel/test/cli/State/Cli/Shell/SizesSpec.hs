@@ -35,14 +35,14 @@ import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
 spec = describe "chief beside 64 agents" $ before newWorld $ do
-    it "wakes for one new question with that item alone, in 385 bytes" $ \world -> do
+    it "wakes for one new question with that item alone, in 470 bytes" $ \world -> do
         asker <- oneAgent world
         othersAtWork world
 
         woken <- askedWhileItWatches world asker
 
         (woken.code, headings woken.out) `shouldBe` (0, ["an agent asks a question"])
-        BS.length woken.stdout `shouldBe` 385
+        BS.length woken.stdout `shouldBe` 470
 
     it "prints for that question what it prints with no other agent" $ \world -> do
         asker <- oneAgent world
@@ -77,7 +77,7 @@ spec = describe "chief beside 64 agents" $ before newWorld $ do
                 maximum (0 : [BS.length (encodeUtf8 q) | q <- sent, name `Text.isPrefixOf` q])
         (largest "query OpenPrs(", largest "query Pulls(") `shouldBe` (338, 2654)
 
--- | A chief and one agent at work, session @a0@: the agent's run.
+-- | A chief and one agent at work it launched, session @a0@: the agent's run.
 oneAgent :: IORef World -> IO RunId
 oneAgent world = do
     -- The world's own bytes come round after 256, and then a new run gets an id again.
@@ -88,9 +88,12 @@ oneAgent world = do
     _ <- chiefOf world
     approverSet world
     besideChief world [atWork 0 (Working "busy")]
-    inRunAt world "/a0" "/a0-notes" $ \run -> do
+    exported world "STATE_SESSION" "a0"
+    asker <- inRunAt world "/a0" "/a0-notes" $ \run -> do
         takenOverBy world "a0" Null run
         parsedRunId run
+    sessionExported world
+    asker <$ launchedSession "a0" world
 
 {- | 63 more agents, none with anything for chief: they work, rest, wait on a
 background command, or hold a PR that is a draft, has checks running, or is
