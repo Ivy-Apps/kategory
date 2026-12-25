@@ -313,7 +313,7 @@ import State.Run.Lifecycle (
     transition,
  )
 import State.Run.Stopgap (Stopgap (..), StopgapAt)
-import State.Run.Tier (Tier)
+import State.Run.Tier (Tier (Archive))
 import State.Run.Work (Breakdown (..), Stamp (..), Work (..))
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer (ReviewerWork)
@@ -477,6 +477,7 @@ data RunState = RunState
     , tiers :: Map Natural Tier
     {- ^ Each live note's and artifact's tier, by its line's seq: the latest
     @retiered@ naming it, else the one it was logged at. A voided one is absent.
+    A fleet run's goal has one from its first @retiered@, to 'Archive', on.
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
@@ -707,7 +708,7 @@ data Refusal
       -}
       NoOpenNeed Natural [EventRef]
     | {- | A @retiered@ naming a seq of this run that logged no live note or
-      artifact: none, or one voided.
+      artifact: none, or one voided. Nor is it a goal a fleet run archives.
       -}
       UnknownItem RunId Natural
     deriving stock (Eq, Show)
@@ -1403,6 +1404,7 @@ applyArm g state n = \case
                 Right
                     state
                         { instructions = Map.insert n instruction (Map.delete old state.instructions)
+                        , tiers = Map.delete old state.tiers
                         }
             Nothing ->
                 Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
@@ -1412,9 +1414,17 @@ applyArm g state n = \case
         Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
         Nothing -> Left (NoOpenNeed target (openNeeds state))
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
-    Retiered target tier -> case Map.lookup target state.tiers of
-        Just _ -> Right state {tiers = Map.insert target tier state.tiers, refused = Nothing}
-        Nothing -> Left (UnknownItem state.run target)
+    Retiered target tier
+        | Map.member target state.tiers || archivesGoal ->
+            Right state {tiers = Map.insert target tier state.tiers, refused = Nothing}
+        | otherwise -> Left (UnknownItem state.run target)
+      where
+        {- Only a fleet run outlives its goals. The goal stays in
+        'instructions', which proves what the user said. -}
+        archivesGoal =
+            state.start.flow == Leads Fleet
+                && tier == Archive
+                && ((.kind) <$> Map.lookup target state.instructions) == Just GoalInstruction
     {- No refusal is cleared and nothing joins: what the run decides never
     reads a stopgap, so @state next@ is the same with or without one. -}
     StopgapSet at value reason ->

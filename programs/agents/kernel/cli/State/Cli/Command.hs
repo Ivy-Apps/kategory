@@ -1303,9 +1303,11 @@ commandInfo steps scope argv =
                         "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
                     )
                 )
-            , sub "retier" "Move a note or artifact, by its seq, to another tier" $
-                ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
-                )
+            , sub
+                "retier"
+                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
+                $ ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
+                  )
                     <$> textArgument "<seq>"
                     <*> tierOption
             , Optparse.command
