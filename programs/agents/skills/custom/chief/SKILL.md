@@ -163,7 +163,7 @@ You have news for the agent that owns a question or a PR. Run
 | its run finished, its session live or not | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
 | live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
 | live, exit 0 | `chief tell <run> --item <handle> '<text>'`, no `--item` when no item asked for it. Send the text it prints to the address it prints |
-| dead, or its run closed by chief | `chief start revive <run>`: only on the user's word if chief closed it or did not launch it. Then `alive` on the session it prints and the same message. An answer stored before needs none |
+| dead, or its run closed by `chief archive --dead` | `chief start revive <run>`: only on the user's word if chief closed it or did not launch it. Then `alive` on the session it prints and the same message. An answer stored before needs none |
 
 - Exit 1 once is not dead: a session just launched or handing over looks the
   same. Run `chief open`, then `alive` again, on the session the run's `agent`
@@ -186,8 +186,8 @@ with state ask --kind Design."
 ## What you decide alone
 
 - Your own proven answers, a merge of a head the user did not approve, closing
-  an issue, an archive, also of dead runs, and an agent for a red main. The
-  references say when.
+  an issue, an archive, also of stopped and dead runs, and an agent for a red
+  main. The references say when.
 - Unsure: ask the user.
 - "Stop acting alone" is an `instructed` rule. It turns each of these into a
   question until the user lifts it. What the user asked for or approved still
