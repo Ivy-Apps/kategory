@@ -15,6 +15,7 @@ import Hedgehog (Gen, cover, diff, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import State.Artifact (FileKind (Plan))
 import State.Category.Flow (AgentRole (..))
 import State.FlowName (
     FlowName (EngineerFlow, TenXFlow),
@@ -54,7 +55,9 @@ import State.Run.Ask (
     Reply (Chose),
     qidText,
  )
-import State.Run.Ask qualified as Ask (Kind (Design, Fact, Pick, Scope))
+import State.Run.Ask qualified as Ask (
+    Kind (Confirm, Design, Fact, Pick, Scope),
+ )
 import State.Run.ChiefEvent (
     ActCase (..),
     ChiefEvent (..),
@@ -106,6 +109,7 @@ import State.Run.Event qualified as Event (
     Waiting (..),
  )
 import State.Run.EventGen (
+    absolutePath,
     actOn,
     asksWhich,
     bareGap,
@@ -330,6 +334,29 @@ spec = describe "State.Protocol.Inbox" $ do
                             }
               ]
                 `shouldBe` [(True, Ask.Pick), (True, Ask.Design), (True, Ask.Scope)]
+
+        it
+            "takes chief's word on a plan only at the path its run logged, and keys the item without it"
+            $ do
+                let asksConfirm =
+                        [ Overridden (StateName "confirm") "a test"
+                        , asksWhich question Ask.Confirm Itself
+                        , Forwarded question TheUser
+                        ]
+                    onConfirm launchedHere before' =
+                        [ (answerer, keyOf item == keyOf (QuestionItem open UserAlone))
+                        | item@(QuestionItem open answerer) <-
+                            itemsOf
+                                (at 9)
+                                (facts [] [owner (before' <> asksConfirm)] []) {launchedHere}
+                        ]
+                    here = Set.singleton (runId "r1")
+                    planned = [logsFile Plan "/w/plan.md"]
+                [onConfirm here planned, onConfirm here [], onConfirm mempty planned]
+                    `shouldBe` [ [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
+                               , [(UserAlone, True)]
+                               , [(UserAlone, True)]
+                               ]
 
         it
             "has an agent log what its last text asks only if it launched it and its run goes on"

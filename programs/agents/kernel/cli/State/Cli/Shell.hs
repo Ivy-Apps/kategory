@@ -4738,9 +4738,13 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
                     Nothing -> Right . (runs,blindSince sessions,) <$> gitHubAsked at prs pace
                     -- Logged first: it settles no item, so one killed before the print shows it again.
                     Just showings ->
-                        logShown showings
-                            <&> Left
-                                . either notChiefNow (const (Said (InboxText.wake (toList showings))))
+                        Left
+                            <$> ( logShown showings
+                                    >>= either (pure . notChiefNow) (const (wakeFor (toList showings)))
+                                )
+    wakeFor showings = do
+        plans <- traverse planNow (Inbox.plansIn showings)
+        pure (Said (InboxText.wake (rights plans) showings))
     sessionsTold at blind = \case
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
@@ -5471,10 +5475,15 @@ provenFor chief claim picked relay = do
                         | otherwise -> pure (Right ProvenAnswer.FileUnread)
   where
     qid = relay.question.qid
-    planNow path =
-        FileSystem.readContents path <&> \case
-            Readable bytes -> Right (ChiefEvent.PlanFile path (sha256Of bytes))
-            Unreadable -> Left (ProvenAnswer.Unreadable path)
+
+-- | The plan file as it is now.
+planNow ::
+    (RoFileSystem :> es) =>
+    AbsPath -> Eff es (Either ProvenAnswer.PlanUnread ChiefEvent.PlanFile)
+planNow path =
+    FileSystem.readContents path <&> \case
+        Readable bytes -> Right (ChiefEvent.PlanFile path (sha256Of bytes))
+        Unreadable -> Left (ProvenAnswer.Unreadable path)
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
 Origin itself names the commit, so no local ref is trusted. One that does not
