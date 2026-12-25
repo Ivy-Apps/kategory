@@ -204,7 +204,7 @@ data PullNow = PullNow {read :: PullRead, awaited :: Maybe UTCTime}
 -- | The sessions that lead a run now, as far as the listing tells.
 data Presence
     = NotSeen
-    | -- | Not among those told, but the list only just stopped being whole, as with a file caught mid-write.
+    | -- | Not among those told, but the list is not whole.
       Unsure
     | -- | One of them works, or is at a dialog.
       AtWork
@@ -230,8 +230,10 @@ data MayRevive
 
 data Item
     = QuestionItem OpenQuestion Answerer
-    | -- | A session of a run, the only place its last question or a dialog shows.
-      AgentItem Root Agent Answerer
+    | {- | A session of a run, the only place its last question or a dialog shows,
+      and whether chief may tell it to log what it asks.
+      -}
+      AgentItem Root Agent Bool
     | UnmovedItem Relayed
     | -- | Its session is gone. With the seq of 'lostSince'.
       LostLead Root Natural MayRevive
@@ -276,7 +278,7 @@ itemsOf now facts = exact <> concatMap quiet leads
         | root <- leads
         , open <- openQuestions root
         ]
-            <> [ AgentItem root agent (answererOf lead True)
+            <> [ AgentItem root agent (startedHere lead && not (Fold.over lead.state))
                | agent <- agents
                , InRun root _ <- [agent.run]
                , Just lead <- [Map.lookup root.run ledRuns]
@@ -299,26 +301,34 @@ itemsOf now facts = exact <> concatMap quiet leads
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
     answererOf root provable
-        | provable && root.state.run `Set.member` facts.launchedHere = ChiefOnProof
+        | provable && startedHere root = ChiefOnProof
         | otherwise = UserAlone
+    startedHere root = root.state.run `Set.member` facts.launchedHere
     mayRevive root = case revivable facts.chiefRun root.state root.logged of
         Left _ -> NoRevive
         Right _
             | root.state.run `Set.member` facts.launched -> OnChiefsWord
             | otherwise -> OnUsersWord
-    archivable = mayArchive facts.chief facts.members (any (`Set.member` settledPrs) . prKey)
+    -- Its wrapper ends no session at work.
+    archivable root seen =
+        isRested seen
+            && mayArchive
+                facts.chief
+                facts.members
+                (any (`Set.member` settledPrs) . prKey)
+                root
     (sessions, whenGone) = case facts.listing of
         AllTold live -> (live.sessions, NotSeen)
-        NotAllTold since _ told -> (told, if past untoldAfter since then NotSeen else Unsure)
+        NotAllTold _ _ told -> (told, Unsure)
     agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
     presence root = presenceOf whenGone (leading root.logged sessions)
     goingOn = sessionsGoingOn [root | Read root <- facts.members]
 
     ofLead root = case (endingOf root.state, presence root) of
         (Just _, seen) ->
-            [ OverItem over (settlesSince over.ending root) seen (archivable root)
+            [ OverItem over (settlesSince over root) seen (archivable root seen)
             | Just over <- [overRun (`Set.member` goingOn) root]
-            , toSettle root seen over.ending
+            , toSettle root seen over
             ]
         (Nothing, Idle since) ->
             [ UnmovedItem answer
@@ -329,11 +339,15 @@ itemsOf now facts = exact <> concatMap quiet leads
         (Nothing, AtWork) -> []
         (Nothing, NotSeen) -> []
         (Nothing, Unsure) -> []
-    toSettle root seen = \case
-        EndFinished -> isThere seen && archivable root
-        EndStopped ->
-            not (closedByChief root)
-                && (isThere seen || not (past stoppedFor (lastMove root.logged).ts))
+    toSettle root seen over = case over.ending of
+        -- One that left a question is told of too, as nobody else will.
+        EndFinished -> case seen of
+            Idle _ -> archivable root seen || not (null over.asks)
+            NotSeen -> not (null over.asks) && isRecent root
+            AtWork -> False
+            Unsure -> False
+        EndStopped -> not (closedByChief root) && (isThere seen || isRecent root)
+    isRecent root = not (past stoppedFor (lastMove root.logged).ts)
     -- One handed over counts as open until a log or GitHub says it is not. GitHub
     -- is asked for no other, so one never handed over, or set aside, holds nothing.
     isOpen pr = case pr.claim of
@@ -362,8 +376,8 @@ itemsOf now facts = exact <> concatMap quiet leads
                 session.id
                 silence
                 progress
-                (presenceOf NotSeen inTree)
-                (archivable root)
+                seen
+                (archivable root seen)
             | root.state.run `Set.member` ledNow
             , not (root.state.run `Set.member` toldOf)
             , null (unread root)
@@ -373,19 +387,22 @@ itemsOf now facts = exact <> concatMap quiet leads
             , session <- take 1 (leading root.logged sessions)
             ]
         silenceNow
-            | any (past hungAfter) sameWork = Just StillSixHours
-            | any (past quietAfter) idle
-                || (any (past wokenAfter) idle && wokeSince progress root) =
-                Just (if unaskedConfirm root then NoPlanQuestion else Still)
+            -- One that came to rest just now is not hung, however old its last progress.
+            | any (past hungAfter) sameWork, isStill || isNothing idle = Just StillSixHours
+            | isStill = Just (if unaskedConfirm root then NoPlanQuestion else Still)
             | otherwise = Nothing
+        isStill =
+            any (past quietAfter) idle
+                || (any (past wokenAfter) idle && wokeSince progress root)
         progress = lastProgress root
+        seen = presenceOf NotSeen inTree
         inTree = concatMap (\run -> leading run.logged sessions) (everyRun root)
         -- Since when nothing went on and those at work do the same: none when a start is not known.
         sameWork =
             maximum . (progress :)
                 <$> traverse (.since) (filter (isBusy . (.activity)) inTree)
         -- Since when all rest and nothing went on: none when one works, or its start is not known.
-        idle = case presenceOf NotSeen inTree of
+        idle = case seen of
             Idle _ -> maximum . (progress :) <$> traverse (.since) inTree
             AtWork -> Nothing
             NotSeen -> Nothing
@@ -556,6 +573,14 @@ isBusy = \case
     AtDialog _ -> True
     Working _ -> True
 
+-- | Whether none of its sessions is, or may be, at work.
+isRested :: Presence -> Bool
+isRested = \case
+    NotSeen -> True
+    Unsure -> False
+    AtWork -> False
+    Idle _ -> True
+
 isThere :: Presence -> Bool
 isThere = \case
     NotSeen -> False
@@ -600,13 +625,21 @@ closedByChief root =
 lostSince :: Lineage -> Maybe Natural
 lostSince root = max (heldSince isActive root) <$> leadBegan root
 
--- | What a run over is keyed by. A finished one is there for its open session, so another start is another cause.
-settlesSince :: Ending -> Lineage -> Natural
-settlesSince ending root = case ending of
-    EndFinished -> maybe id max (leadBegan root) over
-    EndStopped -> over
+{- | What a run over is keyed by. A finished one is there for its open session, so
+another start is another cause, but not for one there for the questions it left:
+those are its cause.
+-}
+settlesSince :: OverRun -> Lineage -> Natural
+settlesSince over root = case (over.ending, over.asks) of
+    (EndFinished, []) -> maybe id max (leadBegan root) ended
+    (EndFinished, _ : _) -> ended
+    (EndStopped, _) -> ended
   where
-    over = heldSince ((== Just ending) . endingOf . (.state)) root
+    ended = heldSince (any endedAlike . overRun (const False)) root
+    endedAlike other =
+        other.ending == over.ending && case over.ending of
+            EndFinished -> map (.qid) other.asks == map (.qid) over.asks
+            EndStopped -> True
 
 {- | The newest failure since the run did anything that is no retry: a turn the
 run's own wake started after a failure, and that failed too, is one.
@@ -631,6 +664,8 @@ errored root = toList (fst (foldl' next (Nothing, False) since))
 data Kind
     = Question
     | AskedInText
+    | -- | The same, by an agent chief may tell to log it.
+      AskedUnlogged
     | Dialog
     | AnswerUnused
     | LostLaunched
@@ -663,8 +698,8 @@ data Kind
 kindOf :: Item -> Kind
 kindOf = \case
     QuestionItem _ _ -> Question
-    AgentItem _ agent _ -> case agent.activity of
-        Asking _ -> AskedInText
+    AgentItem _ agent mayLog -> case agent.activity of
+        Asking _ -> if mayLog then AskedUnlogged else AskedInText
         AtDialog _ -> Dialog
         Resting -> AgentAtWork
         Working _ -> AgentAtWork
@@ -735,7 +770,8 @@ actOf = snd . described
 described :: Kind -> (Text, Todo)
 described = \case
     Question -> ("an agent asks a question", AnswerOrShow)
-    AskedInText -> ("an agent asks in its last text", AnswerOrShow)
+    AskedInText -> ("an agent asks in its last text", ShowUser)
+    AskedUnlogged -> ("an agent you started asks only in its last text", TellToAsk)
     Dialog -> ("an agent waits at a dialog", ShowUser)
     AnswerUnused -> ("an agent did not use its answer", TellAgain)
     LostLaunched -> ("the session of an agent you started is gone", Revive)
@@ -888,14 +924,8 @@ pullKeys pull =
 
 -- | The items a root run may have by its log alone: how it got over, else its lost session and its failed turn.
 runKeys :: Lineage -> [ItemKey]
-runKeys root = map keyOf $ case endingOf root.state of
-    Just ending ->
-        [ OverItem
-            (OverRun (rootOf root) Nothing ending)
-            (settlesSince ending root)
-            NotSeen
-            False
-        ]
+runKeys root = map keyOf $ case overRun (const False) root of
+    Just over -> [OverItem over (settlesSince over root) NotSeen False]
     Nothing -> lostIn root <> errored root
 
 {- | The item of the lost session this new one was started for. The new one may

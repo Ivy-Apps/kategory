@@ -7,6 +7,7 @@ module State.Protocol.DeadRuns (
     DeadRun (named, session),
     deadRuns,
     leading,
+    leadSessions,
     graceText,
 
     -- * Closing one
@@ -109,19 +110,21 @@ isGone live logged lead =
     maybe False (`isBelow` live.root) lead.transcript
         && null (leading logged live.sessions)
 
-{- | Those of these sessions that lead the log's run: the one that bound it
-last, and each that started in it since.
--}
+-- | Those of these sessions that lead the log's run.
 leading :: NonEmpty Envelope -> [LiveSession] -> [LiveSession]
-leading logged = filter ((`elem` startedSince) . (.id))
-  where
-    -- The bind is itself such a start.
-    startedSince =
-        [ session
-        | line <- sinceBound logged
-        , SessionStarted _ <- [line.event]
-        , Just session <- [line.session]
-        ]
+leading logged = filter ((`elem` leadSessions logged) . (.id))
+
+{- | The sessions that may lead the log's run, oldest first: the one that bound
+it last, and each that started in it since.
+-}
+leadSessions :: NonEmpty Envelope -> [SessionId]
+leadSessions logged =
+    [ session
+    | line <- sinceBound logged
+    , -- The bind is itself such a start.
+    SessionStarted _ <- [line.event]
+    , Just session <- [line.session]
+    ]
 
 {- | By their names alone: a path that reaches the directory through a symlink
 is not below it here.

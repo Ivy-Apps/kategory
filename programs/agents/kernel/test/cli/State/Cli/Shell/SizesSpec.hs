@@ -35,14 +35,14 @@ import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
 spec = describe "chief beside 64 agents" $ before newWorld $ do
-    it "wakes for one new question with that item alone, in 470 bytes" $ \world -> do
+    it "wakes for one new question with that item alone, in 478 bytes" $ \world -> do
         asker <- oneAgent world
         othersAtWork world
 
         woken <- askedWhileItWatches world asker
 
         (woken.code, headings woken.out) `shouldBe` (0, ["an agent asks a question"])
-        BS.length woken.stdout `shouldBe` 470
+        BS.length woken.stdout `shouldBe` 478
 
     it "prints for that question what it prints with no other agent" $ \world -> do
         asker <- oneAgent world

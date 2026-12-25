@@ -38,15 +38,16 @@ import State.Step.Artifact (Repo (..))
 samples :: [Item]
 samples =
     [ QuestionItem (openQuestion (QId run 3) Nothing) ChiefOnProof
-    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3))) ChiefOnProof
-    , AgentItem r1 (agent (AtDialog "permission") (Just (at 3))) ChiefOnProof
+    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3))) True
+    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3))) False
+    , AgentItem r1 (agent (AtDialog "permission") (Just (at 3))) False
     , UnmovedItem
         (Relayed r1 Nothing (openQuestion (QId run 3) Nothing).question 4 (at 4) 4)
     , LostLead r1 3 OnChiefsWord
     , LostLead r1 3 OnUsersWord
     , QuietLead r1 3
-    , OverItem (OverRun r1 Nothing EndFinished) 3 NotSeen True
-    , OverItem (OverRun r1 Nothing EndStopped) 3 NotSeen False
+    , OverItem (OverRun r1 Nothing EndFinished []) 3 NotSeen True
+    , OverItem (OverRun r1 Nothing EndStopped []) 3 NotSeen False
     , ErroredItem r1 3 RateLimited "limit"
     , QuietItem r1 leadSession NoPlanQuestion (at 3) (Idle Nothing) False
     , QuietItem r1 leadSession Still (at 4) (Idle Nothing) False

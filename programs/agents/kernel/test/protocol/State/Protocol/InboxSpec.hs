@@ -39,7 +39,9 @@ import State.Protocol.Pull (
 import State.Protocol.PullGen (headSha)
 import State.Protocol.Snapshot (Found (..), PullRead (..), PullRow (..))
 import State.Protocol.Waiting (
+    Ending (EndFinished),
     OpenQuestion (..),
+    OverRun (..),
     Relayed (..),
     Root (..),
     openQuestions,
@@ -225,16 +227,59 @@ spec = describe "State.Protocol.Inbox" $ do
                            , [AgentAtWork, PrWaiting]
                            ]
 
-        it "asks to archive no finished run with a PR or a question its gate may refuse" $
+        it "asks to archive no finished run with a PR its gate may refuse" $
             [ shown (hours 1) (alive Resting) [root]
             | root <-
                 [ owner finished
                 , with10x []
                 , with10x [TaskDropped (refTo "t1")]
-                , owner (asked <> finished)
                 ]
             ]
-                `shouldBe` [[AgentAtWork, RunDone], [AgentAtWork], [AgentAtWork], [AgentAtWork]]
+                `shouldBe` [[AgentAtWork, RunDone], [AgentAtWork], [AgentAtWork]]
+
+        it
+            "tells of the question a finished run left, once no session is at work and for 24 hours after one is gone"
+            $ [ [ (map (.qid) over.asks, archivable)
+                | OverItem over _ _ archivable <-
+                    itemsOf now' (facts [] [owner (asked <> finished)] []) {listing}
+                ]
+              | (now', listing) <-
+                    [ (hours 1, AllTold (running "/t" (alive Resting)))
+                    , (hours 1, AllTold (running "/t" (alive (Working "busy"))))
+                    , (hours 1, AllTold (running "/t" []))
+                    , (days 3, AllTold (running "/t" []))
+                    , (hours 1, NotAllTold (at 0) "why" [])
+                    ]
+              ]
+                `shouldBe` [[([QId (runId "r1") 2], False)], [], [([QId (runId "r1") 2], False)], [], []]
+
+        it
+            "calls no agent quiet that came to rest just now, however old its last progress"
+            $ [ quiets (hours 7) [(live "a" Resting) {since = Just since}] [owner [note]]
+              | since <- [hours 7, hours 6]
+              ]
+                `shouldBe` [[], [QuietSixHours]]
+
+        it "offers to archive no session at work, whichever way its run stands" $
+            [ [ archivable
+              | item <-
+                    itemsOf
+                        (hours 7)
+                        ( facts
+                            [(live "a" activity) {since = Just (at 0)}]
+                            [led (runId "r1") start {Event.flow = Leads flow} ((leadSession,) <$> events)]
+                            []
+                        )
+              , archivable <- case item of
+                    QuietItem _ _ _ _ _ may -> [may]
+                    OverItem _ _ _ may -> [may]
+                    _ -> []
+              ]
+            | (flow, events) <-
+                [(Engineer, finished), (Architect, [note]), (Architect, [stopped])]
+            , activity <- [Resting, Working "busy"]
+            ]
+                `shouldBe` [[True], [], [True], [False], [True], [False]]
 
         it "lets chief archive an architect's run that goes on or stopped, and no other" $
             [ [ archivable
@@ -268,13 +313,27 @@ spec = describe "State.Protocol.Inbox" $ do
               ]
                 `shouldBe` [(True, Ask.Pick), (True, Ask.Design), (True, Ask.Scope)]
 
-        it "takes chief's own answer to a last text only of an agent it launched" $
-            [ answerer
-            | launchedHere <- [mempty, Set.singleton (runId "r1")]
-            , AgentItem _ _ answerer <-
-                itemsOf (at 9) (facts (alive (Asking "Ok?")) [owner []] []) {launchedHere}
-            ]
-                `shouldBe` [UserAlone, ChiefOnProof]
+        it
+            "has an agent log what its last text asks only if it launched it and its run goes on"
+            $ [ map kindOf . filter ((/= RunDone) . kindOf) $
+                    itemsOf (at 9) (facts (alive (Asking "Ok?")) [owner events] []) {launchedHere}
+              | launchedHere <- [mempty, Set.singleton (runId "r1")]
+              , events <- [[], finished]
+              ]
+                `shouldBe` [[AskedInText], [AskedInText], [AskedUnlogged], [AskedInText]]
+
+        it
+            "has a PR's agent told, not revived, while the list of the sessions is not whole"
+            $ [ (seen, may)
+              | PullItem _ seen may <-
+                    itemsOf
+                        (hours 1)
+                        (facts [] [owner []] [pullOf (owner (ready one)) Conflicting])
+                            { launched = Set.singleton (runId "r1")
+                            , listing = NotAllTold (at 0) "why" []
+                            }
+              ]
+                `shouldBe` [(Unsure, OnChiefsWord)]
 
         it
             "revives a PR's agent on chief's word only if a chief launched it, and no run done"
@@ -711,7 +770,7 @@ spec = describe "State.Protocol.Inbox" $ do
             visible wait [by chief' (Acted act (pure (keyOf item)))] item === again
 
         it
-            "hides one told while its agent may only be missing from a list 5 minutes partial"
+            "hides one told while its agent may only be missing from a list that is not whole"
             $ [ map
                     kindShown
                     ( openAt
@@ -730,7 +789,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     )
               | lasted <- [299, 300]
               ]
-                `shouldBe` [[], [PrConflict, SessionsBlind]]
+                `shouldBe` [[], [SessionsBlind]]
 
         it "keeps a lost lead chief acted on away once it is quiet for a day" $
             [ map kindShown (openAt (days 2) chief' logged (itemsOf (days 2) lost))
@@ -854,6 +913,7 @@ spec = describe "State.Protocol.Inbox" $ do
             [ (kindOf item, digest) | item <- samples, ItemKey (Digest digest) <- [keyOf item]
             ]
                 `shouldBe` [ (Question, "7ba1b6bd7df4d025")
+                           , (AskedUnlogged, "8ea00f63347da34c")
                            , (AskedInText, "8ea00f63347da34c")
                            , (Dialog, "6f3f4b1cc77dfe56")
                            , (AnswerUnused, "e0a20fa148bc1e97")
@@ -1010,7 +1070,7 @@ spec = describe "State.Protocol.Inbox" $ do
     shownKeys = ItemsShown ((\key -> Shown key [] Nothing Nothing) <$> one' :| [two])
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
-    waits said since = AgentItem r1 (agent (Asking said) since) UserAlone
+    waits said since = AgentItem r1 (agent (Asking said) since) False
     quiets now' sessions members =
         [ kind
         | kind <- shown now' sessions members
@@ -1267,6 +1327,7 @@ what moment item = (kindOf item,) $ case item of
     QuestionItem open _ -> qidText open.question.qid
     UnmovedItem answer -> qidText answer.question.qid <> " " <> tshow answer.line
     ErroredItem {} -> tshow moment.failure
+    OverItem over _ _ _ | over.ending == EndFinished -> foldMap (qidText . (.qid)) over.asks
     _ -> ""
 
 -- | Each state of a PR that wakes chief, and as what.

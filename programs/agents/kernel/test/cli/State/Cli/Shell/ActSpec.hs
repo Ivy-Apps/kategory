@@ -9,11 +9,12 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import Data.Text qualified as Text
 import Data.Time (addUTCTime)
+import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Effects.Log (Log (Locked))
-import Effects.Sessions (SessionState (CannotTell, Dead))
+import Effects.Sessions (SessionState (CannotTell, Dead, Idle))
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
@@ -221,6 +222,18 @@ spec = before newWorld . describe "chief's acts" $ do
 
         answered.code `shouldBe` 0
         consumed world >>= (`shouldBe` [(Answered, [handle])]) . take 1
+
+    it "calls a run's session gone after a /clear only once the new one is gone too" $ \_ -> do
+        told <- for [Idle, CannotTell "why", Dead] $ \newest -> do
+            world <- newWorld
+            run' <- launchedAgent world []
+            clearedTo world "s3"
+            modifyIORef' world $ \w ->
+                w {sessions = [(SessionId "s2", Dead), (SessionId "s3", newest)]}
+            ran <- state world ["chief", "tell", run', "go on"]
+            pure (ran.code, take 1 ran.out)
+
+        told `shouldBe` [(0, ["address: uds:/s3"]), (1, []), (2, [])]
 
     it "stores an answer, consumes its question and prints what to send" $ \world -> do
         code <- asking' world

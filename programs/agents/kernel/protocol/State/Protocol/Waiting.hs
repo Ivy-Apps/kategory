@@ -392,10 +392,15 @@ data Lead = Lead {session :: SessionId, transcript :: Maybe AbsPath}
 data Ending = EndFinished | EndStopped
     deriving stock (Bounded, Enum, Eq, Show)
 
-{- | A run over whose session is still open, to archive, and the session that
-leads it.
+{- | A run over whose session is still open, to archive, the session that leads
+it, and the questions it left with no answer.
 -}
-data OverRun = OverRun {root :: Root, session :: Maybe SessionId, ending :: Ending}
+data OverRun = OverRun
+    { root :: Root
+    , session :: Maybe SessionId
+    , ending :: Ending
+    , asks :: [Question]
+    }
     deriving stock (Eq, Show)
 
 -- | The roots, and the runs below a user's root, that this kernel cannot read.
@@ -418,8 +423,11 @@ readyPrs = filter ((== PrReady) . (.claim) . snd) . usersPrs
 overRun :: (SessionId -> Bool) -> Lineage -> Maybe OverRun
 overRun isKept lineage
     | any isKept session = Nothing
-    | otherwise = OverRun (rootOf lineage) session <$> endingOf lineage.state
+    | otherwise =
+        (\ending -> OverRun {root = rootOf lineage, session, ending, asks})
+            <$> endingOf lineage.state
   where
+    asks = map (.asking.question) lineage.state.pending
     session = (.session) <$> leadOf lineage.logged
 
 -- | The sessions that lead a run of 'runsGoingOn', whoever started it.

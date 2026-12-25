@@ -1,10 +1,16 @@
-an agent asks a question: if it is small and you have proof: chief answer 'X3 <option>' --quote '<line>', else show the user, then chief seen 7ba1b6bd7df4d025
+an agent asks a question: if it is small and you have proof: chief answer 'r7f2:3 <option>' --quote '<line>', else show the user, then chief seen 7ba1b6bd7df4d025
 item 7ba1b6bd7df4d025
   question X3 (r7f2:3, Pick): Which?
   run: r7f2 engineer
   asked: 2025-11-21T00:00:03.000Z
 
-an agent asks in its last text: if it is small and you have proof: chief tell r1 --item 8ea00f63347da34c '<text>', else show the user, then chief seen 8ea00f63347da34c
+an agent you started asks only in its last text: tell it to ask the user with `state ask`: chief tell r1 --item 8ea00f63347da34c '<text>'
+item 8ea00f63347da34c
+  run: r1 engineer
+  session: a
+  asks: Ok?
+
+an agent asks in its last text: show the user, then chief seen 8ea00f63347da34c
 item 8ea00f63347da34c
   run: r1 engineer
   session: a
