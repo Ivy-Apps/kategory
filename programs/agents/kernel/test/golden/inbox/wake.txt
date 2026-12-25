@@ -160,6 +160,14 @@ GitHub gives no answer: show the user, then chief seen 207def02c3c0e0b8
 item 207def02c3c0e0b8
   why: why
 
+an agent asks a question: if it is small and you have proof: chief answer 'r7f2:4 <option>' --quote '<line>' --plan-sha256 aab8f06fecd1c041e9a3d5a86114f9e522b546918db8503a045fe4a423b3642a, else show the user, then chief seen 72f89cbd790d764d
+item 72f89cbd790d764d
+  question X4 (r7f2:4, Pick): Which?
+  run: r7f2 engineer
+  asked: 2025-11-21T00:00:04.000Z
+  plan: /w/plan.md
+  plan sha256: aab8f06fecd1c041e9a3d5a86114f9e522b546918db8503a045fe4a423b3642a
+
 agents gone and quiet for 24 h: chief archive --dead
 item a33b4539160b16d1
   run: r1 engineer
