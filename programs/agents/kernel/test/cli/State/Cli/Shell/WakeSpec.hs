@@ -3,10 +3,13 @@ fixed: a sleeper armed as the lead's turn ends, and its check.
 -}
 module State.Cli.Shell.WakeSpec (spec) where
 
+import Control.Monad (replicateM_)
 import Data.Foldable (for_)
 import Data.IORef (modifyIORef')
 import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8Lenient)
 import State.Cli.Shell.World
+import State.Golden (golden)
 import State.Run.Event (Event (Observed))
 import State.Run.Id (Key (..))
 import State.Run.Observation (ErrorKind (..), Observation (..))
@@ -153,7 +156,18 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
 
             filter (`elem` wakeLines) (map (Text.dropWhile (/= 'w')) shown)
                 `shouldBe` wakeLines
+
+        it "lists every arming in an engineer run's state show" $ \world -> do
+            _ <- startedRun world
+            armedTwice world
+
+            shown <- state world ["show"]
+
+            pure (golden "show/engineer-armed-twice.txt" (decodeUtf8Lenient shown.stdout))
   where
+    armedTwice world = replicateM_ 2 $ do
+        _ <- succeeded =<< state world ["wake", "arm"]
+        later world (31 * 60)
     -- The lead spawns a researcher, as its hooks record it; its span's seq, counted from 1.
     spawnedResearcher world = do
         _ <- succeeded =<< hook world "spawn" (spawned "researcher")

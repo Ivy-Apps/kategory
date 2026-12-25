@@ -49,6 +49,7 @@ import State.Cli.Shell.World (
     initRan,
     logRows,
     newWorld,
+    onGitHub,
     prUrl,
     putFile,
     removeFile,
@@ -203,6 +204,22 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             _ <- startedRun world
             ran <- state world ["resume"]
             pure (golden "resume/fresh.txt" (decodeUtf8Lenient ran.stdout))
+
+    for_
+        [ ("upgrader", [])
+        , ("review", ["--pr", prUrl])
+        , ("pr-review", ["--pr", prUrl])
+        ]
+        $ \(flow, target) ->
+            it ("prints a fresh " <> Text.unpack flow <> " run's packet") $ \world -> do
+                modifyIORef' world onGitHub
+                _ <- startedIn world (["--flow", flow] <> target)
+                ran <- state world ["resume"]
+                pure
+                    ( golden
+                        ("resume/fresh-" <> Text.unpack flow <> ".txt")
+                        (decodeUtf8Lenient ran.stdout)
+                    )
 
     it
         "prints the handover's summary in full, then each step, override and open question since it, its next steps marked stale"
