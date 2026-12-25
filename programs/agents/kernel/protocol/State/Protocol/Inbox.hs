@@ -105,6 +105,7 @@ import State.Protocol.Pull (
     lastTouched,
  )
 import State.Protocol.Pull.Reads (UnreadRoot (..))
+import State.Protocol.Record (hungAfter)
 import State.Protocol.Snapshot (
     Found (..),
     PullRead (..),
@@ -579,11 +580,10 @@ untoldAfter = 5 * 60
 unmovedAfter = 15 * 60
 blindAfter = 30 * 60
 
--- | How long an agent rests before it is quiet: once its own wake did not help, else at all, and at work too.
-wokenAfter, quietAfter, hungAfter :: NominalDiffTime
+-- | How long an agent rests before it is quiet: once its own wake did not help, else at all.
+wokenAfter, quietAfter :: NominalDiffTime
 wokenAfter = 5 * 60
 quietAfter = 45 * 60
-hungAfter = 6 * 60 * 60
 
 slowAfter, stoppedFor :: NominalDiffTime
 slowAfter = 60 * 60

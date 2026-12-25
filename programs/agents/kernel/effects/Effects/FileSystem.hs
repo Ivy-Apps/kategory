@@ -28,7 +28,7 @@ module Effects.FileSystem (
 ) where
 
 import Control.Exception (bracket, bracketOnError, catchJust)
-import Control.Monad (filterM, guard, unless)
+import Control.Monad (guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.Maybe (mapMaybe)
@@ -45,6 +45,8 @@ import Effectful (
  )
 import Effectful.Dispatch.Dynamic (interpret, localSeqUnlift, reinterpret, send)
 import Effectful.Reader.Static (ask, local, runReader)
+import Foreign.C.Error (Errno (Errno), eBADF)
+import GHC.IO.Exception (IOException (ioe_errno))
 import State.Artifact (AbsPath, Contents (..), absPath, absPathText)
 import System.Directory (
     createDirectoryIfMissing,
@@ -150,11 +152,14 @@ Once, at the start: 'close_fds' tries each number up to the limit, 50 ms a child
 keepDescriptors :: IO ()
 keepDescriptors =
     orIfAbsent [] (Directory.listDirectory "/dev/fd")
-        -- The listing's own is closed by now.
-        >>= filterM (Directory.doesPathExist . ("/dev/fd" </>))
-        >>= mapM_ (\fd -> setFdOption fd CloseOnExec True)
-            . filter (> 2)
-            . mapMaybe readMaybe
+        >>= mapM_ keep . filter (> 2) . mapMaybe readMaybe
+  where
+    -- One closed since the listing, as the listing's own always is, reaches no child.
+    keep fd =
+        catchJust
+            (\e -> guard (fmap Errno (ioe_errno e) == Just eBADF))
+            (setFdOption fd CloseOnExec True)
+            pure
 
 -- | Replace a file's text, in the locale's encoding.
 writeText :: (WrFileSystem :> es) => FilePath -> Text -> Eff es ()

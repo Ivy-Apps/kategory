@@ -347,6 +347,7 @@ let
     vocabulary = ./hooks/vocabulary.json;
     contextLimits = ./hooks/context.json;
     upgraderSkill = ./skills/custom/upgrader;
+    chiefSkill = ./skills/custom/chief;
   };
   # The kernel's non-test Haskell: its feature libraries' dirs and app/.
   kernelCode = map (dir: ./kernel + "/${dir}") (state.libraryDirs ++ [ "app" ]);

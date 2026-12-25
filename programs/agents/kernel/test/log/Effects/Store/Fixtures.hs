@@ -6,6 +6,7 @@ module Effects.Store.Fixtures (
     raw,
     atStore,
     atStoreWith,
+    writeLogs,
     appended,
     appendedAll,
     shippedProjections,
@@ -17,6 +18,7 @@ module Effects.Store.Fixtures (
     column,
 ) where
 
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -30,7 +32,7 @@ import Database.SQLite.Simple qualified as SQLite
 import Doubles.Environment (runEnvironmentGiven)
 import Effectful (Eff, runEff, (:>))
 import Effectful.Error.Static (runErrorNoCallStack)
-import Effects.Log (Log, projected, runLogIO)
+import Effects.Log (Log, locked, projected, runLogIO)
 import Effects.Store.Connection (
     Durability (Full, Unsynced),
     OnStale (Refresh),
@@ -436,6 +438,12 @@ atStoreWith upcasts dir program =
             $ program
         )
         >>= either (fail . show) pure
+
+-- | Appends each run's whole log to the store, under that run's lock.
+writeLogs :: (Log :> es) => [NonEmpty Envelope] -> Eff es ()
+writeLogs logs =
+    for_ logs $ \logged ->
+        locked (NonEmpty.head logged).run (const (toList logged, ()))
 
 -- | A report's lines, each split into its cells: no cell holds a raw tab.
 cellsOf :: Text -> [[Text]]
