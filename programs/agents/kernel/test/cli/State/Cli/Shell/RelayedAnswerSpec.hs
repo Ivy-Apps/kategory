@@ -372,16 +372,24 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             (after' == before', answered.code) `shouldBe` (True, 0)
             filter (== "answered") own `shouldBe` ["answered"]
 
-    it "refuses a code while a run does not read, and takes the full qid" $ \world -> do
-        (fleet, _) <- asked world
+    it "takes a code while another run does not read, even one that shares it" $ \world -> do
+        (fleet, _) <- sharingCode world
         editLogIn world otherNotes appendUnread
 
-        (why, fixes) <- refusal world "" ["answer", codeOf fleet <> " A", "--said", "A"]
-        answered <- state world ["answer", fleet <> " A", "--said", "A"]
+        answered <- state world ["answer", codeOf fleet <> " A", "--said", "A"]
 
-        why `shouldSatisfy` Text.isInfixOf "cannot read 1 run"
-        map (Text.isInfixOf fleet) fixes `shouldBe` [True]
-        answered.code `shouldBe` 0
+        own <- loggedEvents world
+        (answered.code, answered.err, last own) `shouldBe` (0, [], "answered")
+
+    it "refuses an unknown code with no word of a run that does not read" $ \world -> do
+        _ <- asked world
+        editLogIn world otherNotes appendUnread
+
+        (why, _) <- refusal world "" ["answer", "X999 A", "--said", "A"]
+
+        why
+            `shouldSatisfy` Text.isSuffixOf
+                "question X999 - no question open or answered through chief has this code"
 
     for_ [("fan-out", threeLevels), ("direct", directLevels)] $ \(name, levels) ->
         it ("replaces chief's own answer in every " <> name <> " child below") $ \world -> do

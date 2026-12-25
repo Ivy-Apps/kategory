@@ -58,7 +58,6 @@ module State.Cli.Command (
     anyEvent,
     openQid,
     questionInRun,
-    mayAskIt,
     relayForm,
     relayOtherForm,
     notOpenYet,
@@ -403,7 +402,7 @@ import State.Run.Work.Reviewer qualified as Reviewer
 import State.Run.Work.Slice qualified as Slice
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
-import State.Show (counted, parsePositive, spanText, sqlLoad, sqlText, tshow)
+import State.Show (parsePositive, spanText, sqlLoad, sqlText, tshow)
 import State.Step.Artifact (
     Base,
     Branch (..),
@@ -5505,17 +5504,6 @@ openQid state raw = case parseQId raw of
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
 questionInRun qid root = qidText qid <> " in run " <> runIdText root
-
--- | Why a look-up by code may miss a question: this many runs do not read. None for no run.
-mayAskIt :: Natural -> Maybe Text
-mayAskIt = \case
-    0 -> Nothing
-    unread ->
-        Just
-            ( "this kernel cannot read "
-                <> counted (fromIntegral unread) "run" "runs"
-                <> ", which may ask it"
-            )
 
 -- | An answer through chief to the question named so, as a fix line shows it.
 relayForm :: Text -> Text
