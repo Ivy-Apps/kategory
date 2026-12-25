@@ -61,8 +61,9 @@ and waits for the user when chief is unsure.**
   open PR, unsaved work, or a session someone works in again keeps it open.
   Chief tells the user what it closed, why it had stopped and the way back.
 - **Chief never stops an agent at work by itself.** Only when the user's words
-  cancel or move the work, or another agent has it, chief tells the agent to
-  stop itself. Then it archives the run and tells the user.
+  cancel or move the work, another agent has it, or it is still quiet 6 hours
+  on, after chief's message, chief tells the agent to stop itself. Then it
+  archives the run and tells the user.
 - **A dead run is closed without asking**, open questions included, so it never
   comes back to a list. Closing deletes nothing. Its line names each question,
   unused answer, open PR and unsaved worktree left behind.

@@ -725,6 +725,7 @@ library log-testlib
     Data.ReportSpec
     Data.TsvSpec
     Effects.LogSpec
+    Effects.Store.ChiefQueriesSpec
     Effects.Store.Fixtures
     Effects.Store.MigrationSpec
     Effects.Store.ProjectionSpec
@@ -738,6 +739,7 @@ library log-testlib
     , aeson
     , bytestring
     , containers
+    , directory
     , effectful
     , filepath
     , hedgehog

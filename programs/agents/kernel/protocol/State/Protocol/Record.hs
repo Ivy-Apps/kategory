@@ -573,7 +573,7 @@ ground this names. The message fills in its why.
 -}
 tellToStop :: Text -> Maybe Text -> Text
 tellToStop run item =
-    "only when the user's words cancel or move the work, or another agent has it: "
+    "only when the user's words cancel or move the work, another agent has it, or it is still quiet 6 h on, after your message: "
         <> tellLine
             run
             item

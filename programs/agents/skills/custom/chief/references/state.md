@@ -1,0 +1,78 @@
+# What the kernel records, and how to look it up
+
+Read this when the watch and `chief open` do not tell you enough:
+
+- before a launch
+- when the user asks what every agent does
+- when you look into one agent
+- after a restart cut sessions.
+
+The kernel's log is your first source for the state of things. Your memory and
+an agent's last text come after it.
+
+## What is there
+
+| Word | What it is |
+|---|---|
+| run | One piece of work under a flow: engineer, 10x, architect and so on. Your own run has the flow `fleet`. |
+| root run, child run | A root run is a lead's. A child run belongs to the run that started it. A 10x has one per task. |
+| event | One line of a run's log, numbered by `seq`. Only added, never edited. A `voided` event takes back an earlier line. |
+| question | A run's question and where it stands. `awaiting_answer` waits for the user. |
+| task | One unit of a 10x's breakdown, with its repository and PR. |
+| artifact | A file or link a run logged. The plan is one, by its path. |
+
+- `active` means not finished and not stopped. It does not mean that the agent
+  lives. `chief sessions alive <session>` tells: exit 0 it lives, 1 it is gone,
+  2 it cannot tell.
+- Look at every lead run, whoever started it. Answer, confirm and approve only
+  for the runs you launched: `by_chief` is `yes`. A launch by an earlier chief
+  counts too, and a revived run keeps its mark.
+- A run this kernel cannot read is left out, with no line.
+
+## Every lead run
+
+One row per active lead run, the newest act first.
+
+```bash
+state sql "WITH l AS (SELECT (SELECT s.run_id FROM events s JOIN runs o ON o.id = s.run_id WHERE s.type = 'started' AND s.session_id = e.data ->> '$.session_id' AND s.data ->> '$.principal.kind' = 'user' ORDER BY o.rowid LIMIT 1) AS run_id, max(e.data ->> '$.title') AS title FROM events e JOIN runs f ON f.id = e.run_id WHERE f.flow = 'fleet' AND e.type = 'launched' AND NOT EXISTS (SELECT 1 FROM events v WHERE v.run_id = e.run_id AND v.type = 'voided' AND v.data ->> '$.seq' = e.seq) GROUP BY 1), t AS (SELECT coalesce(p.parent_run_id, c.parent_run_id, c.id) AS root, max(e.time) AS last_act FROM events e JOIN runs c ON c.id = e.run_id LEFT JOIN runs p ON p.id = c.parent_run_id WHERE e.type NOT IN ('wake_armed', 'wake_checked', 'session_started', 'session_ended') GROUP BY 1) SELECT r.id AS run, r.flow, CASE WHEN l.run_id IS NULL THEN 'no' ELSE 'yes' END AS by_chief, l.title, coalesce(s.repo, (SELECT group_concat(DISTINCT t.repo) FROM tasks t WHERE t.run_id = r.id)) AS repo, s.step, coalesce(s.pr_url, (SELECT group_concat(p.pr_url, ' ') FROM epics p WHERE p.run_id = r.id)) AS pr, (SELECT group_concat(q.origin_run_id || ':' || q.origin_question_id || ' ' || substr(q.text, 1, 120), ' / ') FROM questions q WHERE q.run_id = r.id AND q.status = 'awaiting_answer') AS question, (SELECT b.session_id FROM events b WHERE b.run_id = r.id AND b.type = 'session_started' ORDER BY b.seq DESC LIMIT 1) AS session, t.last_act, (SELECT substr(e.data ->> '$.text', 1, 160) FROM events e WHERE e.run_id = r.id AND e.type = 'instructed' AND e.data ->> '$.instruction_kind' = 'goal' ORDER BY e.seq LIMIT 1) AS goal FROM runs r JOIN run_states s ON s.run_id = r.id JOIN t ON t.root = r.id LEFT JOIN l ON l.run_id = r.id WHERE r.parent_run_id IS NULL AND r.flow <> 'fleet' AND s.status = 'active' ORDER BY t.last_act DESC"
+```
+
+- `title` is there only for a run you launched.
+- `repo` and `pr` of a 10x come from its tasks and epics, so there may be several.
+- `question` starts with the id to answer: `<run>:<number>`.
+- `session` is the newest session that led the run.
+- `last_act` is UTC and counts the child runs. Session starts, session ends and
+  wakes do not count.
+- `goal` is the first goal, cut at 160 characters.
+
+## One agent in depth
+
+Put the full run id in place of `<agent>`, everywhere in the line.
+
+```bash
+state sql "SELECT 'run' AS kind, r.flow || ' ' || s.status || ' at ' || s.step AS at, concat_ws(' ', s.repo, s.worktree, s.head_branch, s.pr_url) AS text FROM runs r JOIN run_states s ON s.run_id = r.id WHERE r.id = '<agent>' UNION ALL SELECT * FROM (SELECT e.data ->> '$.instruction_kind', e.seq, substr(e.data ->> '$.text', 1, 300) FROM events e WHERE e.run_id = '<agent>' AND e.type = 'instructed' AND NOT EXISTS (SELECT 1 FROM events v WHERE v.run_id = e.run_id AND (v.type = 'voided' AND v.data ->> '$.seq' = e.seq OR v.type = 'instructed' AND v.data ->> '$.replaces' = e.seq)) ORDER BY e.seq) UNION ALL SELECT * FROM (SELECT 'plan', a.id, a.path FROM artifacts a WHERE a.run_id = '<agent>' AND a.kind = 'plan' ORDER BY a.id DESC LIMIT 1) UNION ALL SELECT 'epic', p.name, p.pr_url FROM epics p WHERE p.run_id = '<agent>' UNION ALL SELECT 'task', t.id || ' ' || t.status, concat_ws(' ', t.title, t.pr_url) FROM tasks t WHERE t.run_id = '<agent>' AND t.breakdown_id = (SELECT max(b.id) FROM breakdowns b WHERE b.run_id = t.run_id) UNION ALL SELECT 'slice', e.data ->> '$.slice' || CASE WHEN EXISTS (SELECT 1 FROM events m WHERE m.run_id = e.run_id AND m.type = 'slice_merged' AND m.data ->> '$.slice' = e.data ->> '$.slice') THEN ' merged' ELSE ' open' END, substr(e.data ->> '$.brief', 1, 120) FROM events e WHERE e.run_id = '<agent>' AND e.type = 'slice_added' AND NOT EXISTS (SELECT 1 FROM events d WHERE d.run_id = e.run_id AND d.type = 'slice_dropped' AND d.data ->> '$.slice' = e.data ->> '$.slice') UNION ALL SELECT 'question', q.origin_run_id || ':' || q.origin_question_id || ' ' || q.status, q.text FROM questions q WHERE q.run_id = '<agent>' AND q.status IN ('in_triage', 'awaiting_answer', 'parked') UNION ALL SELECT * FROM (SELECT 'event', e.time || ' ' || e.type, substr(e.data, 1, 160) FROM events e WHERE e.run_id = '<agent>' AND e.type NOT IN ('wake_armed', 'wake_checked') ORDER BY e.seq DESC LIMIT 10)"
+```
+
+Each row has a `kind`: the run, its instructions in force, its newest plan,
+epics, tasks, slices, open questions, then its last 10 events, newest first. A
+dropped slice is left out. Read the plan's file for the details.
+
+## Runs cut by a restart
+
+1. Get the time of the restart, in UTC. For a reboot on Linux:
+   `date -u -d "@$(awk '/^btime/{print $2}' /proc/stat)" +%FT%T.000Z`. A restart
+   of the sessions alone leaves no time: use the one the user or your folder's
+   instructions give.
+2. Run "Every lead run". A cut run has a `last_act` before that time. One that
+   was silent for days before it was not cut by it.
+3. Check its `session` twice with `chief sessions alive`. Only exit 1 both times
+   means it is gone.
+4. Leave out a run that `chief acts` shows as revived since the restart.
+
+## Reports that exist already
+
+| Command | What it gives |
+|---|---|
+| `state report runs --run <run>` | One row: status, counts, tokens, open gaps. No goal and no plan. |
+| `state resume <run>` | All that a fresh agent needs to go on. Large: about 50 KB for a 10x. Use the query above first. |
+| `state report --help` | The other reports: steps, waits, signals, gaps, usage. |

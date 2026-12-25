@@ -38,6 +38,8 @@
   # skills/custom/upgrader: the suite holds each detector stack to its
   # reference table there, and each table to its stack.
   upgraderSkill,
+  # skills/custom/chief: the suite runs each `state sql` line of its files.
+  chiefSkill,
 }:
 let
   inherit (pkgs) lib;
@@ -50,6 +52,7 @@ let
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
       UPGRADER_SKILL = upgraderSkill;
+      CHIEF_SKILL = chiefSkill;
     };
     bins = {
       STATE_BIN = "state";
