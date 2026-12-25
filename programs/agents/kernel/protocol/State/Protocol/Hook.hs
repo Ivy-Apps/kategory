@@ -22,6 +22,7 @@ stop      agentStop             records span_ended with no hand-back, and a chil
           afterTool stopAgent   records the stopped agent's span and child run ended so, and its slice's worker stopped
           agentError            records agent_error in the runs the session is bound to, and a subagent's span and child run ended as at its stop
           sessionEnded          records session_ended in the runs the session is bound to
+sent      afterTool continueAgent  records chief_acted for a message chief sent to a session that no command logged; tells nothing
 context   afterTool             records drain_started and hard_stop_crossed as a lead's context crosses its limits
 @
 
@@ -69,6 +70,7 @@ module State.Protocol.Hook (
     Bind (..),
     Begin (..),
     End (..),
+    Send (..),
     Requests (..),
     LeadSkill (..),
     Typed (..),
@@ -103,6 +105,7 @@ module State.Protocol.Hook (
     sliceSentSource,
     selfResumeSource,
     observedSource,
+    chiefSentSource,
     handbackRefusedSource,
     HandbackVerdict (..),
     handbackVerdict,
@@ -256,6 +259,7 @@ data HookName
     | RouteHook
     | BeginHook
     | StopHook
+    | SentHook
     | ContextHook
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -269,6 +273,7 @@ hookName = \case
     RouteHook -> "route"
     BeginHook -> "begin"
     StopHook -> "stop"
+    SentHook -> "sent"
     ContextHook -> "context"
 
 -- | What the hook does, as @state-hook --help@ lists it.
@@ -281,6 +286,7 @@ hookPurpose = \case
     RouteHook -> "Denies a state call off its run, a write before init"
     BeginHook -> "At a spawn or a lead skill: how its work begins"
     StopHook -> "At a stop, error or session end: records what ended"
+    SentHook -> "After a send to a session: records it in chief's run"
     ContextHook ->
         "After a tool: shows a lead its context under a state call, records it past its limits"
 
@@ -688,9 +694,15 @@ toolName = \case
     Other -> "other"
 
 {- | What a hook does: ask the caller's run, bind an agent to its run, route
-a call to the agent's run, or tell how work begins.
+a call to the agent's run, tell how work begins, end an agent, or record a send.
 -}
-data Job = Asks Want | Binds Bind | Routes Gate | Begins Begin | Ends End
+data Job
+    = Asks Want
+    | Binds Bind
+    | Routes Gate
+    | Begins Begin
+    | Ends End
+    | Sends Send
     deriving stock (Eq, Show)
 
 {- | A call @route@ weighs: a shell command (its text), or a write no run may
@@ -786,6 +798,12 @@ data End
       Fails Key ErrorKind Text
     | -- | The caller's session ended, and why, with its main agent's context peak.
       EndsSession SessionEndReason (Maybe Natural)
+    deriving stock (Eq, Show)
+
+{- | A message the session's lead sent to another session, which took it: the
+call, the address or name it went to, and its text.
+-}
+data Send = Send {toolCall :: ToolCallId, to :: Text, message :: Verbatim}
     deriving stock (Eq, Show)
 
 {- | The model requests an agent's stop reported, and how many of its items
@@ -912,6 +930,18 @@ wants steps hook event = case hook of
         BeforeTool {} -> undeclared
         AgentStart _ -> undeclared
         PromptExpansion {} -> undeclared
+    -- Only chief's own sends count, and a subagent is never chief.
+    SentHook -> case event of
+        AfterTool call tool toolCall input output _ -> Right $ case call.agent of
+            Nothing -> Sends <$> (guard (tool == ContinueAgent) *> sendOf toolCall input output)
+            Just _ -> Nothing
+        SessionStart {} -> undeclared
+        BeforeTool {} -> undeclared
+        AgentStart _ -> undeclared
+        PromptExpansion {} -> undeclared
+        AgentStop {} -> undeclared
+        AgentError {} -> undeclared
+        SessionEnded {} -> undeclared
     ContextHook -> case event of
         AfterTool call tool toolCall input _ size ->
             Right (lead call . ContextGrew toolCall (calledOf call tool input) =<< size)
@@ -934,6 +964,21 @@ wants steps hook event = case hook of
         AgentStop {} -> "agentStop"
         AgentError {} -> "agentError"
         SessionEnded {} -> "sessionEnded"
+
+{- | The message a session took: its @msg_id@ alone tells so, as a refused send
+and a resumed subagent have none. A call with no id is none: a hook run twice
+would log it twice.
+-}
+sendOf :: Maybe ToolCallId -> Object -> Value -> Maybe Send
+sendOf toolCall input = \case
+    Object output ->
+        textAt "msg_id" output
+            *> ( Send
+                    <$> toolCall
+                    <*> textAt "to" input
+                    <*> (textAt "message" input >>= parseVerbatim)
+               )
+    _ -> Nothing
 
 {- | How a spawned agent begins: a role that leads a flow runs its own
 run, a step runner or a member of its family its steps; any other agent is
@@ -1456,6 +1501,11 @@ observedSource run toolCall seen = case toolCall of
             (digestOf [runIdText run, made, observationType seen, observationLine seen])
     Nothing -> Cli
 
+-- | The id of a message chief's call sent: logged once, however often its hook fires.
+chiefSentSource :: RunId -> ToolCallId -> Source
+chiefSentSource run (ToolCallId toolCall) =
+    Hook (digestOf [runIdText run, toolCall, "chief_acted"])
+
 -- | The id of a slice's worker sent by a spawn call: logged once, however often the spawn hook fires.
 sliceSentSource :: RunId -> ToolCallId -> Source
 sliceSentSource run (ToolCallId toolCall) =
@@ -1553,6 +1603,8 @@ toldOf job said = case job of
     -- The harness drops what a hook says at an error or a session's end.
     Ends (Fails {}) -> Quiet
     Ends (EndsSession {}) -> Quiet
+    -- A record chief never asked for: it is best effort, and its failure is no news.
+    Sends _ -> Quiet
 
 -- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
 encodeReply :: Reply -> Maybe LBS.ByteString

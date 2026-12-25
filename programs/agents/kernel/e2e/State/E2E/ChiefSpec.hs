@@ -2,7 +2,7 @@
 module State.E2E.ChiefSpec (spec) where
 
 import Control.Monad ((<=<))
-import Data.Aeson (object, (.=))
+import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -16,6 +16,7 @@ import Data.Time (UTCTime (..), fromGregorian)
 import Doubles.GitHubPulls (GitHub (..), answer, noPulls, openAnswer)
 import Effects.Gh (RateLimit (..))
 import State.Cli.Shell.ChiefWorld (headings)
+import State.Cli.Shell.World (sentFields)
 import State.E2E.Harness
 import State.Protocol.LineageGen (live, running)
 import State.Protocol.LiveSessions (Activity (Resting))
@@ -88,6 +89,40 @@ spec = stateSpec $ \bin hookBin ->
                     notes
                     `shouldBe` [True]
                 watched bin chief >>= (`shouldBe` ["an agent is done"])
+
+        it
+            "logs each message chief sent once, by its command or by the hook that sees it sent"
+            $ \repo -> do
+                (run, engineer) <- fleetAndEngineer bin hookBin repo
+                handedOverBy "s2" bin hookBin engineer
+                head' <- committed engineer
+                chief <- approvedOnGitHub repo head' head'
+                Aeson.encodeFile
+                    (repo.root </> "idle.json")
+                    ( object
+                        [ "activity" .= object ["kind" .= ("idle" :: Text)]
+                        , "address" .= ("uds:/s2" :: Text)
+                        ]
+                    )
+                asked <- runOf bin engineer
+                _ <- succeeded =<< state bin chief ["chief", "tell", Text.unpack asked, "go on"]
+
+                said <-
+                    traverse
+                        ( \(call, text) ->
+                            hook
+                                hookBin
+                                chief
+                                "sent"
+                                (hookEvent chief Null (sentFields call "uds:/s2" text))
+                        )
+                        [("c1", "go on"), ("c2", "stop"), ("c2", "stop")]
+
+                [(ran.code, ran.out) | ran <- said] `shouldBe` replicate 3 (0, [])
+                lines' <- filter (mentions "chief_acted" . pure) <$> dumpOf bin chief run
+                [ [text | text <- ["go on", "stop"], text `Text.isInfixOf` line] | line <- lines'
+                  ]
+                    `shouldBe` [["go on"], ["stop"]]
 
         it
             "starts no child with a descriptor it was started with, as the watch lock is one"

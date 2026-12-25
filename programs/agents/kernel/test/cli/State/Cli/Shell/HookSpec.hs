@@ -6,6 +6,7 @@ module State.Cli.Shell.HookSpec (spec) where
 
 import Control.Monad (replicateM, replicateM_, void)
 import Data.Aeson (Value (Null, String), object, (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_)
 import Data.Functor ((<&>))
@@ -16,6 +17,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Doubles.FileSystem (Disk (..))
+import Effects.Sessions (SessionState (Dead, Idle))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -24,9 +26,11 @@ import State.Category.Flow (scopePath)
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Step (StateName (..))
 import State.Cli.Render qualified as Render
+import State.Cli.Shell.ChiefWorld (clearedTo, deeds, handedOverThen, otherRun)
 import State.Cli.Shell.World
 import State.Protocol.Advice (Readiness (..))
 import State.Role (FlowName (EngineerFlow), leadOf)
+import State.Run.ChiefEvent qualified as ChiefEvent
 import State.Run.Event (
     AgentId (..),
     AgentRole (..),
@@ -50,6 +54,7 @@ import State.Run.Event (
     Provider (..),
     Response (..),
     Session (..),
+    SessionId (..),
     Sha,
     SpanEnding (WithHandback),
     SpanId (..),
@@ -57,9 +62,12 @@ import State.Run.Event (
     SpanStart (..),
     TokenWord (ReadyWord),
     Told (Told),
+    runIdText,
     tookIn,
     verbatimText,
  )
+import State.Run.Event qualified as Event
+import State.Run.EventGen (verbatim)
 import State.Run.Gap (Gap (..), gapTextText)
 import State.Run.HandbackRefusal (Refusal (NoArea, NoToken, Why))
 import State.Run.Id (Key (AgentKey))
@@ -2020,6 +2028,78 @@ spec = describe "state-hook over the doubles" $ do
                 filter (== "agent_ended") <$> loggedEventsIn world "/child"
                     `shouldReturn` ["agent_ended"]
 
+        describe "sent" $ do
+            it "logs a message chief sent itself, by its own session, and says nothing" $ \world -> do
+                _ <- chiefOf world
+                exported world "STATE_SESSION" "s8"
+
+                said <- hook world "sent" (sentTo "c1" "uds:/s2" "go on")
+
+                (said.code, said.out, said.err) `shouldBe` (0, [], [])
+                deeds world `shouldReturn` [rawTo "uds:/s2" "go on"]
+                lines' <- logged world
+                [line.session | line@Envelope {event = Event.Chief _} <- lines']
+                    `shouldBe` [Just (SessionId "s1")]
+
+            it "logs no message a command logged, but the same text to another agent" $ \world -> do
+                told <- toldGoOn world
+
+                _ <- hook world "sent" (sentTo "c1" "uds:/s2" "go on\n")
+                once <- deeds world
+                _ <- hook world "sent" (sentTo "c2" "uds:/s4" "go on")
+
+                once `shouldBe` [told]
+                deeds world `shouldReturn` [told, rawTo "uds:/s4" "go on"]
+
+            it "logs no message told again once its agent takes them elsewhere" $ \world -> do
+                told <- toldGoOn world
+                clearedTo world "s3"
+                modifyIORef' world $ \w ->
+                    w {sessions = [(SessionId "s2", Dead), (SessionId "s3", Idle)]}
+                again <- tellGoOn world
+
+                _ <- hook world "sent" (sentTo "c1" "uds:/s3" "go on")
+
+                take 1 again `shouldBe` ["address: uds:/s3"]
+                deeds world `shouldReturn` [told]
+
+            it "logs a send once however often its hook runs, and each send of one text" $ \world -> do
+                _ <- chiefOf world
+
+                for_ ["c1", "c1", "c2"] $ \toolCall ->
+                    hook world "sent" (sentTo toolCall "uds:/s2" "go on")
+
+                deeds world `shouldReturn` replicate 2 (rawTo "uds:/s2" "go on")
+
+            it
+                "logs nothing for a session that is not chief's, though it is at chief's worktree"
+                $ \world -> do
+                    _ <- chiefOf world
+
+                    said <- hook world "sent" (asSession "s2" (sentTo "c1" "uds:/s3" "go on"))
+
+                    (said.code, said.out, said.err) `shouldBe` (0, [], [])
+                    deeds world `shouldReturn` []
+
+            it
+                "logs nothing for a subagent, a refused send, an output that is text or no message"
+                $ \world -> do
+                    _ <- chiefOf world
+                    let sent = sentTo "c1" "uds:/s2" "go on"
+                        with key value = editedEvent (KeyMap.insert key value) sent
+
+                    said <-
+                        traverse
+                            (hook world "sent")
+                            [ with "agent" (subagentOf "researcher" "a1")
+                            , with "output" (object ["success" .= False, "message" .= String "refused"])
+                            , with "output" (String "sent")
+                            , with "input" (object ["to" .= String "uds:/s2"])
+                            ]
+
+                    [(ran.code, ran.out, ran.err) | ran <- said] `shouldBe` replicate 4 (0, [], [])
+                    deeds world `shouldReturn` []
+
         describe "usage" $ do
             it "exits 2 on stdin that is no hook event" $ \world -> do
                 said <- hook world "resume" "not json"
@@ -2047,6 +2127,27 @@ spec = describe "state-hook over the doubles" $ do
 
                 after <- logRows world
                 after `shouldBe` before'
+
+-- | A message chief sent there with no command.
+rawTo :: Text -> Text -> ChiefEvent.Deed
+rawTo to = ChiefEvent.Told (ChiefEvent.SentTo to) . verbatim
+
+-- | Chief told the run of session @s2@ to go on: what that logged.
+toldGoOn :: IORef World -> IO ChiefEvent.Deed
+toldGoOn world = do
+    _ <- handedOverThen world []
+    _ <- tellGoOn world
+    run' <- otherRun world
+    pure
+        ( ChiefEvent.Told
+            (ChiefEvent.LeadOf run' (ChiefEvent.Address "uds:/s2"))
+            (verbatim "go on")
+        )
+
+tellGoOn :: IORef World -> IO [Text]
+tellGoOn world = do
+    run' <- otherRun world
+    succeeded =<< state world ["chief", "tell", runIdText run', "go on"]
 
 -- | Calls that change code: a commit, a push, a PR opened.
 writing :: [Text]

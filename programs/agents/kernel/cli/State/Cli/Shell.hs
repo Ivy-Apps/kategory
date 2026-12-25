@@ -1018,6 +1018,8 @@ jobReply steps name input call job = case job of
             replyOf job
                 <$> telling name bound (bindAnswer steps name call bind slot bound)
     Ends end -> replyOf job <$> agentsEnded steps input call end
+    -- Another session than chief's refuses it: the usual case, and told to nobody.
+    Sends sent -> Quiet <$ chiefSent call.session sent
 
 {- | Why the gate denies a call of a caller bound to no run ('Route.gate'):
 none for an agent that leads nothing.
@@ -2370,6 +2372,7 @@ unreadByHook name unread = case name of
     RouteHook -> ""
     BeginHook -> ""
     StopHook -> ""
+    SentHook -> ""
     ContextHook -> ""
   where
     byHand =
@@ -4449,13 +4452,28 @@ onChiefLog ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
     (Stamp -> Loaded -> RunId -> ([Envelope], Either Failure a)) ->
     Eff es (Either Failure a)
-onChiefLog act = chiefRunHere >>= either (pure . Left) (onLog leading)
+onChiefLog act = stateSession >>= (`onChiefLogOf` act)
+
+-- | 'onChiefLog' for this session, which its lines are stamped with.
+onChiefLogOf ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    Maybe SessionId ->
+    (Stamp -> Loaded -> RunId -> ([Envelope], Either Failure a)) ->
+    Eff es (Either Failure a)
+onChiefLogOf session act = chiefRunOf session >>= either (pure . Left) (onLog leading)
   where
-    leading stamp run = either (([],) . Left) (act stamp run) (stillChief stamp run)
+    leading (Stamp ts head' _) run =
+        let stamp = Stamp ts head' session
+         in either (([],) . Left) (act stamp run) (stillChief stamp run)
 
 -- | The event for the run's log, or why the run refuses it.
 loggedOnRun :: Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
-loggedOnRun stamp run event = case commit stamp run [(Cli, event)] of
+loggedOnRun = loggedAs Cli
+
+-- | 'loggedOnRun', from this source.
+loggedAs ::
+    Source -> Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
+loggedAs source stamp run event = case commit stamp run [(source, event)] of
     Left refusal -> ([], Left (explainIn run.g run.state refusal))
     Right (written, _) -> (map (.envelope) written, Right ())
 
@@ -5186,6 +5204,40 @@ chiefTell run handle text = runErrorNoCallStack $ do
                 )
   where
     what = "run " <> runIdText run
+
+{- | A message this session sent, logged in the run it leads as chief unless a
+command logged it. Where the leads take messages is asked before the lock. A
+lead whose place is not known is not there: a message logged twice is better
+than one lost.
+-}
+chiefSent ::
+    (Shell es) => Maybe SessionId -> Hook.Send -> Eff es (Either Failure ())
+chiefSent session sent = runErrorNoCallStack $ do
+    run <- orStop =<< chiefRunOf session
+    logged <- orStop =<< wholeLog run
+    at <- Clock.now
+    let told = Acts.toldByCommand at (toList logged) sent.message
+    ledThere <-
+        if Acts.isSendOf sent.to [] told
+            then pure []
+            else Monad.filterM takesItNow (nubOrd [to | ChiefEvent.LeadOf to _ <- told])
+    orStop =<< onChiefLogOf session (unlessTold ledThere)
+  where
+    takesItNow run =
+        lineageOf run >>= either (const (pure False)) (fmap isThere . leadReach)
+    isThere = \case
+        Reach.ReachedAt address -> address.addressText == sent.to
+        Reach.Gone -> False
+        Reach.Unreached _ -> False
+    unlessTold ledThere stamp run chief
+        | loggedAlready run.logged [source] || byCommand = ([], Right ())
+        | otherwise = loggedAs source stamp run (Event.Chief (Acted (Did deed [])))
+      where
+        source = Hook.chiefSentSource chief sent.toolCall
+        byCommand =
+            Acts.isSendOf sent.to ledThere $
+                Acts.toldByCommand stamp.ts (toList run.logged) sent.message
+    deed = ChiefEvent.Told (ChiefEvent.SentTo sent.to) sent.message
 
 {- | How the run's work goes on once its session is gone: a revive if its gate
 takes one, on chief's own word only if chief started it, else what that gate says.
@@ -6665,8 +6717,11 @@ loaded whole, and one whose first event does not read.
 -}
 chiefRunHere ::
     (Environment :> es, Log :> es) => Eff es (Either Failure RunId)
-chiefRunHere = do
-    session <- stateSession
+chiefRunHere = chiefRunOf =<< stateSession
+
+-- | 'chiefRunHere' for this session.
+chiefRunOf :: (Log :> es) => Maybe SessionId -> Eff es (Either Failure RunId)
+chiefRunOf session = do
     candidates <- traverse candidate =<< maybe (pure []) Log.ofSession session
     pure (Bifunctor.first notChief (Caller.chiefRun session candidates))
   where

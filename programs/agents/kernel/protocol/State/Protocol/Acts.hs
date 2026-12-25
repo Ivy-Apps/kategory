@@ -6,10 +6,12 @@ module State.Protocol.Acts (
     stillWithin,
     isRepeat,
     toldByCommand,
+    isSendOf,
     answerGiven,
 ) where
 
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import State.Protocol.Lineage (Lineage (..), keptLines)
@@ -17,6 +19,7 @@ import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (QId, Question (..), Verbatim, verbatimText)
 import State.Run.ChiefEvent (
     Act (Did),
+    Address (..),
     AnswerBy (..),
     AnswerGiven (..),
     ChiefEvent (Acted),
@@ -35,6 +38,7 @@ import State.Run.Event (
     ProofSource (..),
     Source (Cli),
  )
+import State.Run.Id (RunId)
 
 -- | Whether a line logged then is younger than this now.
 stillWithin :: UTCTime -> NominalDiffTime -> Envelope -> Bool
@@ -80,6 +84,14 @@ toldByCommand now logged sent =
     ]
   where
     trimmed = Text.strip . verbatimText
+
+{- | Whether a send to this address is the message told to one of these
+receivers: at that address, or the lead of a run that takes messages there now.
+-}
+isSendOf :: Text -> [RunId] -> [Receiver] -> Bool
+isSendOf to ledThere = any $ \case
+    LeadOf run (Address told) -> told == to || run `elem` ledThere
+    SentTo told -> told == to
 
 {- | The answer chief gave to a question, as the root run that asked holds it.
 None when its newest answer did not come through chief.

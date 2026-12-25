@@ -180,6 +180,9 @@ module State.Cli.Shell.World (
     agentStopRequesting,
     leadStop,
     stopCall,
+    sentTo,
+    sentFields,
+    acceptedSend,
     Act (..),
     drive,
     driveOut,
@@ -1992,6 +1995,31 @@ stopCall agent =
         , "input" .= object ["task_id" .= agent]
         , "output" .= object ["message" .= String "stopped"]
         , "context" .= Null
+        ]
+
+-- | The lead's message to a session at this address, by this call, taken there.
+sentTo :: Text -> Text -> Text -> LBS.ByteString
+sentTo toolCall address = hookEvent Null . sentFields toolCall address
+
+-- | A message to a session at this address, by this call, taken there.
+sentFields :: Text -> Text -> Text -> [Pair]
+sentFields toolCall address message =
+    [ "event" .= String "afterTool"
+    , "tool" .= String "continueAgent"
+    , "call" .= toolCall
+    , "input" .= object ["to" .= address, "message" .= message]
+    , "output" .= acceptedSend
+    , "context" .= Null
+    ]
+
+-- | What Claude Code's SendMessage gives back once another session took the message.
+acceptedSend :: Value
+acceptedSend =
+    object
+        [ "success" .= True
+        , "message" .= String "Message sent to the session"
+        , "display" .= String "Sent"
+        , "msg_id" .= String "m1"
         ]
 
 -- | What a scenario does between two @state next@ calls.
