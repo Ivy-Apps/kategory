@@ -14,7 +14,7 @@ spec = describe "state chief acts over the doubles" $ before newWorld $ do
         _ <- handedOver world
         launchedS2 world
         run <- runIdText <$> otherRun world
-        _ <- succeeded =<< state world ["chief", "tell", run, "go", "on"]
+        _ <- succeeded =<< state world ["chief", "tell", run, "go on"]
         before' <- logged world
 
         listed <- state world ["chief", "acts"]

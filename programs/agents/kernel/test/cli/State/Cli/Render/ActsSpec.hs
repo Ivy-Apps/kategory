@@ -42,7 +42,7 @@ spec = describe "State.Cli.Render.Acts" $ do
             `shouldBe` [ "told: time, run or receiver, text. The message was printed or sent. That does not say it arrived."
                        ]
   where
-    time = "2026-01-01T00:00:00.000Z"
+    time = "2025-11-21T00:00:00.000Z"
     head' = "0123456789abcdef0123456789abcdef01234567"
     launch = launchIn (SessionId "s2")
 

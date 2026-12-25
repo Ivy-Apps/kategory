@@ -143,6 +143,7 @@ state artifact <path> --kind research --tier useful
 - Before you ask your own question, note it with its options. Log the reply
   word for word, and what it means in a note.
 - Note each open request until its agent is launched.
+- "What did you do?": `chief acts`.
 - Register each researcher's notes file at its hand-back. Read it with
   `state artifact show <run>:<seq>`, never from `/tmp`.
 
@@ -162,13 +163,16 @@ You have news for the agent that owns a question or a PR. Run
 |---|---|
 | its run finished, its session live or not | the news is "merged": `chief archive <run>`. Else a round whose brief holds the news and the PR link (`launch.md`) |
 | live, but it did not move after your message | show the user. Never revive it: two sessions on one run is worse |
-| live, exit 0 | `chief tell <run> --item <handle> '<text>'`, no `--item` when no item asked for it. Send the text it prints to the address it prints |
+| live, exit 0 | `chief tell <run> --item <handle> '<text>'`, no `--item` when no item asked for it |
 | dead, or its run closed by chief | `chief start revive <run>`: only on the user's word if chief closed it or did not launch it. Then `alive` on the session it prints and the same message. An answer stored before needs none |
 
 - Exit 1 once is not dead: a session just launched or handing over looks the
   same. Run `chief open`, then `alive` again, on the session the run's `agent`
   row names now, if it has one. Dead is exit 1 twice. Exit 2 is "cannot tell",
   never dead: run it once more, then show the user.
+- Every message to an agent goes through `chief tell`, but an answer's:
+  `chief answer` prints that. Send each printed block once, word for word. The
+  hook that logs a send is only the net.
 - Load SendMessage with ToolSearch. `to` is the whole address, `uds:...`. No
   address: show the user. A stale socket: run the command again for the new one.
 - `success` means queued, not read: a dialog there may hold it. Tell a returned
@@ -211,9 +215,6 @@ no helper at the spawn cap or near a handover: one at work blocks it.
 - The `context` line under a `state` call shows your size. No such line: run
   `state sql "SELECT input_tokens + output_tokens AS size FROM v_usage WHERE run_id = '<run>' AND lead ORDER BY time DESC LIMIT 1"`.
 - Let the helpers at work hand back first.
-- Just before it, write one note of what you told whom, one per line:
-  `<kind> <run, or user> <qid, or url, head and detail>`. A message repeated
-  after a crash is harmless.
 - When it is refused for a missing goal, run its fix line with the user's words,
   then rerun it.
 - It is first refused with the index your successor loads. Promote what it must
