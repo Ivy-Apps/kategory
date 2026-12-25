@@ -43,6 +43,7 @@ import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
 import State.Protocol.Usage (Reported (..))
 import State.Protocol.Usage qualified as Usage
+import State.Run.ChiefEvent (Recipient (..))
 import State.Run.Event (
     AgentRole (..),
     Branch (..),
@@ -853,7 +854,7 @@ spec = describe "the hooks" $ do
                 call = Just (ToolCallId "c1")
             sent Nothing ContinueAgent call input taken
                 `shouldBe` Right
-                    (Sends . Send (ToolCallId "c1") "uds:/s2" <$> parseVerbatim "go on")
+                    (Sends . Send (ToolCallId "c1") (Recipient "uds:/s2") <$> parseVerbatim "go on")
             [ sent (Just reviewLead) ContinueAgent call input taken
                 , sent Nothing Shell call input taken
                 , sent Nothing ContinueAgent Nothing input taken
@@ -1393,7 +1394,8 @@ spec = describe "the hooks" $ do
                     )
 
         it "tells nothing of a message chief sent, not even a failure to log it" $
-            [ encodeReply (said (Sends (Send (ToolCallId "c1") "uds:/s2" text)) "disk full")
+            [ encodeReply
+                (said (Sends (Send (ToolCallId "c1") (Recipient "uds:/s2") text)) "disk full")
             | said <- [replyOf, toldOf]
             , Just text <- [parseVerbatim "go on"]
             ]

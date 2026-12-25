@@ -4793,7 +4793,7 @@ openNow at runs listing prs pace = do
         ( Inbox.openAt
             at
             runs.chief
-            (toList runs.chiefLog)
+            (keptOf runs.chiefLog)
             (Inbox.itemsToldTwice at facts (gitHub before))
         )
   where
@@ -4865,7 +4865,7 @@ chiefDid = runErrorNoCallStack $ do
     logged <- orStop =<< wholeLog run
     pure
         ( Log.terminalLines
-            (map ActsText.row (actsDone (fst (Fold.unvoided (toList logged)))))
+            (map ActsText.row (actsDone (keptOf logged)))
         )
 
 -- | What GitHub tells of the open PRs of these repositories.
@@ -5233,7 +5233,7 @@ chiefSent session sent = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunOf session
     logged <- orStop =<< wholeLog run
     at <- Clock.now
-    let told = Acts.toldByCommand at (toList logged) sent.message
+    let told = Acts.toldByCommand at (keptOf logged) sent.message
     ledThere <-
         if Acts.isSendOf sent.to [] told
             then pure []
@@ -5243,7 +5243,7 @@ chiefSent session sent = runErrorNoCallStack $ do
     takesItNow run =
         lineageOf run >>= either (const (pure False)) (fmap isThere . leadReach)
     isThere = \case
-        Reach.ReachedAt address -> address.addressText == sent.to
+        Reach.ReachedAt address -> ChiefEvent.Recipient address.addressText == sent.to
         Reach.Gone -> False
         Reach.Unreached _ -> False
     unlessTold ledThere stamp run chief
@@ -5257,7 +5257,7 @@ chiefSent session sent = runErrorNoCallStack $ do
       where
         byCommand =
             Acts.isSendOf sent.to ledThere $
-                Acts.toldByCommand stamp.ts (toList run.logged) sent.message
+                Acts.toldByCommand stamp.ts (keptLines run) sent.message
     deed = ChiefEvent.Told (ChiefEvent.SentTo sent.to) sent.message
 
 {- | How the run's work goes on once its session is gone: a revive if its gate
@@ -5403,14 +5403,14 @@ onChiefInbox ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
     ChiefEvent -> Eff es (Either Failure ())
 onChiefInbox event = onChiefLog $ \stamp run _ ->
-    if held stamp.ts (toList run.logged)
+    if held stamp.ts (keptLines run)
         then ([], Right ())
         else loggedOnRun stamp run (Event.Chief event)
   where
-    held at logged = case event of
+    held at kept = case event of
         ItemsShown _ -> False
         Acted (Marked _ _) -> False
-        Acted (Did deed items) -> Acts.isRepeat at logged deed items
+        Acted (Did deed items) -> Acts.isRepeat at kept deed items
 
 {- | The relayed answer, written into the child that asked the question of the
 run above, then on down to the run that asked it first. What goes down is the
@@ -8990,7 +8990,10 @@ keptEvents = map (.event) . keptLines
 
 -- | The run's log, voided lines left out.
 keptLines :: Loaded -> [Envelope]
-keptLines run = fst (Fold.unvoided (toList run.logged))
+keptLines = keptOf . (.logged)
+
+keptOf :: NonEmpty Envelope -> [Envelope]
+keptOf = fst . Fold.unvoided . toList
 
 {- | The lines for these events, each written by its source, in order, and the
 run they reach, or the first refusal. An id already logged appends nothing.

@@ -30,6 +30,7 @@ import State.Cli.Shell.ChiefWorld (
     clearedTo,
     deeds,
     handedOverThen,
+    lastVoided,
     otherRun,
     toldS2,
  )
@@ -2057,6 +2058,14 @@ spec = describe "state-hook over the doubles" $ do
                 once `shouldBe` [told]
                 deeds world `shouldReturn` [told, rawTo "uds:/s4" "go on"]
 
+            it "logs a message whose command's line was voided" $ \world -> do
+                told <- toldGoOn world
+                lastVoided world
+
+                _ <- hook world "sent" (sentTo "c1" "uds:/s2" "go on")
+
+                deeds world `shouldReturn` [told, rawTo "uds:/s2" "go on"]
+
             it "logs no message told again once its agent takes them elsewhere" $ \world -> do
                 told <- toldGoOn world
                 clearedTo world "s3"
@@ -2136,7 +2145,7 @@ spec = describe "state-hook over the doubles" $ do
 
 -- | A message chief sent there with no command.
 rawTo :: Text -> Text -> ChiefEvent.Deed
-rawTo to = ChiefEvent.Told (ChiefEvent.SentTo to) . verbatim
+rawTo to = ChiefEvent.Told (ChiefEvent.SentTo (ChiefEvent.Recipient to)) . verbatim
 
 -- | Chief told the run of session @s2@ to go on: what that logged.
 toldGoOn :: IORef World -> IO ChiefEvent.Deed

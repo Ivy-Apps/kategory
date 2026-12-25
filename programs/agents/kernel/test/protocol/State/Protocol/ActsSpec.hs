@@ -18,7 +18,7 @@ import State.Protocol.LineageGen (engineer, rootOf)
 import State.Run.Ask (Above (TheUser), Kind (Pick), QId (..), Reply (Chose))
 import State.Run.ChiefEvent hiding (Answered)
 import State.Run.Event (
-    Asker (Itself),
+    Asker (ChildRun),
     Decider (..),
     Envelope (..),
     Event (Answered, Chief, Forwarded),
@@ -28,6 +28,7 @@ import State.Run.Event (
 import State.Run.Event qualified as Event (SessionId (..))
 import State.Run.EventGen (
     absolutePath,
+    actOn,
     asksWhich,
     genDeed,
     lineOf,
@@ -36,7 +37,7 @@ import State.Run.EventGen (
     runId,
     verbatim,
  )
-import State.Run.Id (Digest (..))
+import State.Run.Id (Digest (..), EventRef (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -79,16 +80,34 @@ spec = describe "State.Protocol.Acts" $ do
                 ]
                 `shouldBe` [True, False, False]
 
-        it "never calls a resend a repeat once the watch shows its item again"
+        it
+            "stays one done for good after a later act on its item, unlike one that hides it for a time"
+            $ [ actCase act
+              | act@(Did deed items) <- map (actOn (pure one)) [minBound ..]
+              , let logged = [did 0 deed items, acted 1 chief (Marked Seen (pure one))]
+              , isRepeat (after 2) logged deed items
+              ]
+                `shouldBe` [AnsweredCase, MergedCase, ArchivedCase]
+
+        it
+            "never calls a resend a repeat once the watch shows its item again, whoever acted since"
             . hedgehog
             $ do
                 wait <- forAll genWait
                 let item = LostLead r1 3 NoRevive
-                    logged = [did 0 told [keyOf item]]
-                    shows' = not (null (openAt (after wait) chief logged [item]))
+                    key' = keyOf item
+                logged <- forAll (genActsOn key')
+                let shows' = not (null (openAt (after wait) chief logged [item]))
+                    toldLately =
+                        or
+                            [ stillWithin (after wait) 900 line
+                            | line <- logged
+                            , Chief (Acted (Did _ _)) <- [line.event]
+                            ]
+                cover 3 "shown again, though told lately" (shows' && toldLately)
                 cover 10 "shown again" shows'
                 cover 10 "hidden" (not shows')
-                (shows' && isRepeat (after wait) logged told [keyOf item]) === False
+                (shows' && isRepeat (after wait) logged told [key']) === False
 
     describe "toldByCommand" $ do
         it "finds whom a command told these words, blanks at the ends aside" $
@@ -107,7 +126,7 @@ spec = describe "State.Protocol.Acts" $ do
 
     describe "answerGiven"
         $ it
-            "reads the answer and who gave it from the run that asked, none given in its own session"
+            "reads the answer and who gave it from the root run, though its child asked, none given in its own session"
         $ map
             (\decider -> answerGiven (answeredBy decider) qid)
             [ UserSaid (verbatim "A")
@@ -116,7 +135,7 @@ spec = describe "State.Protocol.Acts" $ do
             , InAgentSession
             ]
             `shouldBe` ( map
-                            (Just . AnswerGiven qid (oneLine "Which?") (Chose "A") 3)
+                            (Just . AnswerGiven qid (oneLine "Which?") (Chose "A") (EventRef (runId "a") 3))
                             [UsersWords, ChiefsProof, PlanPermission plan]
                             <> [Nothing]
                        )
@@ -126,14 +145,20 @@ spec = describe "State.Protocol.Acts" $ do
     three = key "ab20000000000000"
     key = ItemKey . Digest
     told = tellTo "z9" "uds:/s2" "go on"
+    genActsOn item =
+        Gen.list (Range.linear 1 4) $
+            acted
+                <$> Gen.element [0, 1, 600]
+                <*> Gen.element [chief, Event.SessionId "other"]
+                <*> Gen.element [Did told [item], Marked Taken (pure item)]
     tellTo to address = Told (LeadOf (runId to) (Address address)) . verbatim
-    qid = QId (runId "a") 1
+    qid = QId (runId "kid") 1
     plan = PlanFile (absolutePath "/w/plan.md") (sha256Of "the plan")
     answeredBy decider =
         rootOf
             ( engineer
                 "a"
-                [ asksWhich qid Pick Itself
+                [ asksWhich qid Pick (ChildRun (runId "kid"))
                 , Forwarded qid TheUser
                 , Answered qid (Chose "A") TheUser decider
                 ]
@@ -141,11 +166,15 @@ spec = describe "State.Protocol.Acts" $ do
 
 -- | Chief logged this deed so long after 'start'.
 did :: NominalDiffTime -> Deed -> [ItemKey] -> Envelope
-did wait deed items =
-    (lineOf (runId "f1") 2 (Chief (Acted (Did deed items))))
+did wait deed = acted wait chief . Did deed
+
+-- | This session of chief's logged this act so long after 'start'.
+acted :: NominalDiffTime -> Event.SessionId -> Act -> Envelope
+acted wait session act =
+    (lineOf (runId "f1") 2 (Chief (Acted act)))
         { ts = after wait
         , source = Cli
-        , session = Just chief
+        , session = Just session
         }
 
 chief :: Event.SessionId

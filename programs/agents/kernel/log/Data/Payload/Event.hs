@@ -1615,7 +1615,7 @@ deedData = \case
         qidData given.qid
             <> "question" .= oneLineText given.question
             <> replyData given.reply
-            <> "line" .= given.line
+            <> "line" .= eventRefText given.line
             <> pair "by" (answerByEncoding given.by)
     Chief.Told to text -> receiverData to <> "text" .= verbatimText text
     Chief.Merged url sha -> "pr_url" .= urlText url <> "sha" .= Field.encode Field.sha sha
@@ -1627,7 +1627,7 @@ deedData = \case
         "run" .= runIdText run <> "session_id" .= Field.encode Field.session session
     receiverData = \case
         Chief.LeadOf run address -> "run" .= runIdText run <> "address" .= address.addressText
-        Chief.SentTo to -> "to" .= to
+        Chief.SentTo to -> "to" .= to.recipientText
     answerByEncoding =
         pairs . \case
             Chief.UsersWords -> tag "user"
@@ -1664,13 +1664,13 @@ actOf obj =
         obj .:? "to"
             >>= maybe
                 (Chief.LeadOf <$> run <*> (Chief.Address <$> obj .: "address"))
-                (pure . Chief.SentTo)
+                (pure . Chief.SentTo . Chief.Recipient)
     answerGiven =
         Chief.AnswerGiven
             <$> qidOf obj
             <*> oneLineAt "question" obj
             <*> replyOf obj
-            <*> (obj .: "line" >>= ijsonNatural)
+            <*> (obj .: "line" >>= named "line, <run>:<seq>" parseEventRef)
             <*> (obj .: "by" >>= answerBy)
     answerBy = tagged "answer's giver" $ \by -> \case
         "user" -> pure Chief.UsersWords

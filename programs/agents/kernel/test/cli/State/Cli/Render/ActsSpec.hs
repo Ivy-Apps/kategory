@@ -20,7 +20,7 @@ import State.Run.EventGen (
     runId,
     verbatim,
  )
-import State.Run.Id (Digest (..))
+import State.Run.Id (Digest (..), EventRef (..))
 import State.Step.Artifact (branchText, nonBlankText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -61,12 +61,19 @@ spec = describe "State.Cli.Render.Acts" $ do
               , DeedRow (at 0) (answer 4 "Tabs?" (Other "no, spaces") ChiefsProof)
               , DeedRow (at 0) (answer 5 "Plan?" (Chose "approve") (PlanPermission plan))
               , sample ToldCase
-              , DeedRow (at 0) (Told (SentTo "uds:/s7") (verbatim "one\ntwo"))
+              , DeedRow (at 0) (Told (SentTo (Recipient "uds:/s7")) (verbatim "one\ntwo"))
               ]
                 <> map sample [MergedCase, ArchivedCase, RevivedCase, IssueClosedCase]
                 <> [LaunchRow (at 0) launch, MoreRow 12]
     answer line question reply by =
-        Answered (AnswerGiven (QId (runId "z9") line) (oneLine question) reply 6 by)
+        Answered
+            ( AnswerGiven
+                (QId (runId "z9") line)
+                (oneLine question)
+                reply
+                (EventRef (runId "z9") 6)
+                by
+            )
     plan = PlanFile (absolutePath "/w/plan.md") (sha256Of "the plan")
     sample act = case actOn (ItemKey (Digest "ab00000000000000") :| []) act of
         Did deed _ -> DeedRow (at 0) deed

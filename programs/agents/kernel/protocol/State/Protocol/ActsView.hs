@@ -11,7 +11,7 @@ import Data.List (genericLength, genericSplitAt, sortOn)
 import Data.Ord (Down (..))
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
-import State.Run.ChiefEvent (Act (Did), ChiefEvent (Acted), Deed)
+import State.Run.ChiefEvent (Act (..), ChiefEvent (..), Deed)
 import State.Run.Event (AgentLaunch, Envelope (..), Event (Chief, Launched))
 
 data Row
@@ -33,6 +33,8 @@ actsDone kept =
         genericSplitAt newestShown (concatMap rowOf (sortOn (Down . (.seq)) kept))
     rowOf line = case line.event of
         Chief (Acted (Did deed _)) -> [DeedRow line.ts deed]
+        Chief (Acted (Marked _ _)) -> []
+        Chief (ItemsShown _) -> []
         Launched launch -> [LaunchRow line.ts launch]
         _ -> []
 

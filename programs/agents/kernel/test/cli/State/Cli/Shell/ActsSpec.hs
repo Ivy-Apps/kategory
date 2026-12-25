@@ -4,8 +4,7 @@ module State.Cli.Shell.ActsSpec (spec) where
 import Data.Text qualified as Text
 import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
-import State.Run.Event (Envelope (..), runIdText)
-import State.Show (tshow)
+import State.Run.Event (runIdText)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -32,8 +31,7 @@ spec = describe "state chief acts over the doubles" $ before newWorld $ do
     it "leaves out a line that was voided" $ \world -> do
         _ <- handedOver world
         launchedS2 world
-        launch <- (.seq) . last <$> logged world
-        _ <- succeeded =<< state world ["void", tshow launch, "logged in error"]
+        lastVoided world
 
         listed <- state world ["chief", "acts"]
 

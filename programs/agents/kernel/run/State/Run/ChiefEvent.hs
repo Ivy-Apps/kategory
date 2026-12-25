@@ -23,6 +23,7 @@ module State.Run.ChiefEvent (
     AnswerBy (..),
     PlanFile (..),
     Receiver (..),
+    Recipient (..),
     Address (..),
     ActCase (..),
     actCase,
@@ -37,10 +38,9 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
-import Numeric.Natural (Natural)
 import State.Artifact (AbsPath, Sha256)
 import State.Run.Ask (OneLine, QId, Reply, Verbatim)
-import State.Run.Id (Digest, RunId, SessionId)
+import State.Run.Id (Digest, EventRef, RunId, SessionId)
 import State.Step.Artifact (NonBlank, Sha, Url)
 
 data ChiefEvent
@@ -112,13 +112,13 @@ data Deed
     | IssueClosed Url
     deriving stock (Eq, Show)
 
--- | An answer as chief gave it, to read later: the run that asked holds the one that counts.
+-- | An answer as chief gave it, to read later: the one that counts is at its line.
 data AnswerGiven = AnswerGiven
     { qid :: QId
     , question :: OneLine
     , reply :: Reply
-    , line :: Natural
-    -- ^ The seq of the answer in the run that asked.
+    , line :: EventRef
+    -- ^ In the root run that took the answer: not the asker's when a child asked.
     , by :: AnswerBy
     }
     deriving stock (Eq, Show)
@@ -138,8 +138,12 @@ data PlanFile = PlanFile {path :: AbsPath, sha256 :: Sha256}
 data Receiver
     = -- | The session that leads this run, where it took messages then.
       LeadOf RunId Address
-    | -- | The bare @to@ of a send no command made: an address, or a name.
-      SentTo Text
+    | -- | The @to@ of a send no command made.
+      SentTo Recipient
+    deriving stock (Eq, Show)
+
+-- | What a send names in its @to@: an address, or a name.
+newtype Recipient = Recipient {recipientText :: Text}
     deriving stock (Eq, Show)
 
 -- | Where a session takes messages.

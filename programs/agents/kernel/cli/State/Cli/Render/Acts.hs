@@ -20,6 +20,7 @@ import State.Run.ChiefEvent (
     Deed (..),
     PlanFile (..),
     Receiver (..),
+    Recipient (..),
     actCaseText,
  )
 import State.Run.Event (AgentLaunch (..))
@@ -106,7 +107,7 @@ toldColumns =
   where
     receiverText = \case
         LeadOf run _ -> runIdText run
-        SentTo to -> to
+        SentTo to -> to.recipientText
 
 mergedColumns :: [Column (UTCTime, (Url, Sha))]
 mergedColumns =

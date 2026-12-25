@@ -181,6 +181,7 @@ import State.Protocol.Relay (AtWork (..), Drain (..), childLeadTasks)
 import State.Protocol.Usage (Reported (..))
 import State.Protocol.Usage qualified as Usage
 import State.Role (drawnOutcomes, leads)
+import State.Run.ChiefEvent (Recipient (..))
 import State.Run.Codec (
     ijsonNatural,
     modelOf,
@@ -803,7 +804,7 @@ data End
 {- | A message the session's lead sent to another session, which took it: the
 call, the address or name it went to, and its text.
 -}
-data Send = Send {toolCall :: ToolCallId, to :: Text, message :: Verbatim}
+data Send = Send {toolCall :: ToolCallId, to :: Recipient, message :: Verbatim}
     deriving stock (Eq, Show)
 
 {- | The model requests an agent's stop reported, and how many of its items
@@ -975,7 +976,7 @@ sendOf toolCall input = \case
         textAt "msg_id" output
             *> ( Send
                     <$> toolCall
-                    <*> textAt "to" input
+                    <*> (Recipient <$> textAt "to" input)
                     <*> (textAt "message" input >>= parseVerbatim)
                )
     _ -> Nothing

@@ -42,7 +42,7 @@ import State.Run.Event (
  )
 import State.Run.Event qualified as Event (Event (Answered))
 import State.Run.EventGen (oneLine, runId)
-import State.Run.Id (Digest (..))
+import State.Run.Id (Digest (..), EventRef (..))
 import State.Run.RunGen (breakdownArgs, plainTask)
 import Test.Hspec (
     Spec,
@@ -133,7 +133,7 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", run', "--item", handle, "go\non"]
 
         (told.code, told.out) `shouldBe` (0, ["address: uds:/s2", "text:", "go", "on"])
-        acts world >>= (`shouldBe` [ToldCase])
+        consumed world >>= (`shouldBe` [(ToldCase, [handle])])
 
     it "logs what each printed item was, and the run it is about" $ \world -> do
         handle <- printed world
@@ -493,7 +493,7 @@ spec = before newWorld . describe "chief's acts" $ do
                                     { qid
                                     , question = oneLine "Which?"
                                     , reply = Chose "A"
-                                    , line = row.seq
+                                    , line = EventRef asker row.seq
                                     , by = UsersWords
                                     }
                            | row <- stored
@@ -511,6 +511,26 @@ spec = before newWorld . describe "chief's acts" $ do
 
         again `shouldBe` once
         deeds world >>= (`shouldBe` [toldS2 run' "go on"])
+
+    it "logs a message told again once the line that held it was voided" $ \world -> do
+        _ <- printed world
+        run' <- otherRun world
+        let telling = ["chief", "tell", runIdText run', "go on"]
+        _ <- succeeded =<< state world telling
+        lastVoided world
+
+        _ <- succeeded =<< state world telling
+
+        deeds world >>= (`shouldBe` replicate 2 (toldS2 run' "go on"))
+
+    it "wakes chief again for an item once the act that hid it was voided" $ \world -> do
+        handle <- printed world
+        _ <- succeeded =<< state world ["chief", "seen", handle]
+        lastVoided world
+
+        again <- watchedAWhile world
+
+        allAfter "item " again `shouldBe` [handle]
   where
     -- The handle of the lost lead a watch printed, its log this many seconds old.
     lostAfter seconds world = do

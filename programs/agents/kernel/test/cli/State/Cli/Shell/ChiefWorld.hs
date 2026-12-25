@@ -48,6 +48,7 @@ import State.Run.Event (
     runIdText,
  )
 import State.Run.EventGen (asksText, verbatim)
+import State.Show (tshow)
 import State.Step.Artifact (Sha)
 import System.Exit (ExitCode)
 
@@ -179,6 +180,12 @@ sawAll world = do
         for_
             [(.item) <$> items | Chief (ItemsShown items) <- shown]
             (appendsIn chief . const . pure . Chief . Acted . Marked Seen)
+
+-- | The last line of chief's log is voided.
+lastVoided :: IORef World -> IO ()
+lastVoided world = do
+    newest <- (.seq) . last <$> logged world
+    void (succeeded =<< state world ["void", tshow newest, "logged in error"])
 
 -- | How chief acted, one for each act logged.
 acts :: IORef World -> IO [ActCase]

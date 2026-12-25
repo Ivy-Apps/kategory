@@ -3,7 +3,7 @@ module State.Protocol.ActsViewSpec (spec) where
 
 import Data.Payload.Event (Decoded (..), decodeRow, eventRow)
 import Data.Payload.Upcast (shipped)
-import Hedgehog (Gen, assert, cover, forAll, (===))
+import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -55,13 +55,11 @@ spec = describe "State.Protocol.ActsView" $ do
     it "shows 50 acts at most, and counts the rest" . hedgehog $ do
         logged <- forAll (genLog 120 genDone)
         let rows = actsDone logged
-            shown = length [() | row <- rows, not (isMore row)]
-            more = [count | MoreRow count <- rows]
-        cover 20 "more" (not (null more))
-        cover 20 "all shown" (null more)
-        assert (shown <= 50)
-        assert (0 `notElem` more)
-        shown + fromIntegral (sum more) === length logged
+            done = length logged
+        cover 20 "above the cap" (done > 50)
+        cover 20 "all shown" (done <= 50)
+        length [() | row <- rows, not (isMore row)] === min 50 done
+        [count | MoreRow count <- rows] === [fromIntegral (done - 50) | done > 50]
   where
     known = \case
         Known line -> Just line

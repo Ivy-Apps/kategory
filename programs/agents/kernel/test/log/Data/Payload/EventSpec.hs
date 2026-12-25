@@ -2506,7 +2506,13 @@ eventGoldens =
                 (filter (/= Chief.AnsweredCase) [minBound ..])
                 <> [ Chief.Did
                         ( Chief.Answered
-                            (Chief.AnswerGiven qid (oneLine "Confirm the plan?") reply 9 giver)
+                            ( Chief.AnswerGiven
+                                qid
+                                (oneLine "Confirm the plan?")
+                                reply
+                                (EventRef (runId "a1") 9)
+                                giver
+                            )
                         )
                         []
                    | (reply, giver) <-
@@ -2515,7 +2521,10 @@ eventGoldens =
                         , (Other "neither", Chief.UsersWords)
                         ]
                    ]
-                <> [Chief.Did (Chief.Told (Chief.SentTo "worker") (verbatim "go\non")) []]
+                <> [ Chief.Did
+                        (Chief.Told (Chief.SentTo (Chief.Recipient "worker")) (verbatim "go\non"))
+                        []
+                   ]
             )
     , ReviewGathered
         Log.Gathered

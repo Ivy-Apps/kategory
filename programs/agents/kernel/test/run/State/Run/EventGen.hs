@@ -572,7 +572,7 @@ actOn items = \case
                     (QId other 3)
                     (oneLine "Which?")
                     (Chose "A")
-                    5
+                    (EventRef other 5)
                     Chief.UsersWords
                 )
             )
@@ -595,7 +595,7 @@ genAnswerGiven =
         <$> genQId
         <*> genOneLine
         <*> genReply
-        <*> genSeq
+        <*> genEventRef
         <*> Gen.choice
             [ pure Chief.UsersWords
             , pure Chief.ChiefsProof
@@ -606,7 +606,7 @@ genReceiver :: Gen Chief.Receiver
 genReceiver =
     Gen.choice
         [ Chief.LeadOf <$> genRunId <*> (Chief.Address <$> genText)
-        , Chief.SentTo <$> genText
+        , Chief.SentTo . Chief.Recipient <$> genText
         ]
 
 genPlanFile :: Gen Chief.PlanFile
