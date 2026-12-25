@@ -19,6 +19,7 @@ module State.Protocol.LineageGen (
     later,
     finished,
     stopped,
+    stoppedShort,
     note,
     ready,
     spawned,
@@ -43,7 +44,7 @@ import State.Protocol.LiveSessions (
     LiveSession (..),
     LiveSessions (..),
  )
-import State.Protocol.Waiting (Due (DueNow), OpenQuestion (..), Root (..))
+import State.Protocol.Waiting (Due (DueNow), Ending (EndStopped), OpenQuestion (..), Root (..))
 import State.Run.Ask (Kind (Pick), QId (..), Question (..), Weight (Important))
 import State.Run.Event hiding (Url)
 import State.Run.Event qualified as Event (Start (..), Url (..))
@@ -172,7 +173,14 @@ finished :: [Event]
 finished = [Overridden (StateName "gaps") "a test's end", stepTook GapsDone]
 
 stopped :: Event
-stopped = Stopped (Stop (Gave Blocked) "enough")
+stopped = Stopped enough
+
+-- | How a run ended by 'stopped'.
+stoppedShort :: Ending
+stoppedShort = EndStopped enough
+
+enough :: Stop StopCause
+enough = Stop (Gave Blocked) "enough"
 
 note :: Event
 note = Noted "topic" "text" mempty Useful

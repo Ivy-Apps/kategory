@@ -278,19 +278,26 @@ spec = describe "State.Protocol.Inbox" $ do
             [ archivables
                 (itemsOf (hours 7) (facts [(live "a" activity) {since = Just (at 0)}] [run'] []))
             | (flow, events) <-
-                [(Engineer, finished), (Architect, [note, armed]), (Architect, [stopped])]
+                [(Engineer, finished), (Architect, [note, armed]), (Engineer, [stopped])]
             , let run' = led (runId "r1") start {Event.flow = Leads flow} ((leadSession,) <$> events)
             , activity <- [Resting, Working "busy"]
             ]
                 `shouldBe` [[True], [], [True], [False], [True], [False]]
 
-        it "lets chief archive an architect's run that goes on or stopped, and no other" $
+        it "lets chief archive any stopped run, and an architect's that goes on" $
             [ archivables (itemsOf (hours 7) (facts (alive Resting) [run'] []))
             | flow <- [Engineer, Architect]
             , events <- [[note, armed], [stopped]]
             , let run' = led (runId "r1") start {Event.flow = Leads flow} (map (leadSession,) events)
             ]
-                `shouldBe` [[False], [False], [True], [True]]
+                `shouldBe` [[False], [True], [True], [True]]
+
+        it "offers no archive of a stopped run whose session asks, as nobody took its question" $
+            [ archivables (itemsOf (at 9) (facts (alive activity) [owner events] []))
+            | events <- [finished, [stopped]]
+            , activity <- [Resting, Asking "Ok?", AtDialog "permission"]
+            ]
+                `shouldBe` [[True], [True], [True], [True], [False], [False]]
 
         it
             "offers no archive while a session after a /clear leads the run, as it ends the one before"
@@ -1415,7 +1422,7 @@ what moment item = (kindOf item,) $ case item of
     ErroredItem {} -> tshow moment.failure
     OverItem over _ _ _ -> case over.ending of
         EndFinished -> foldMap (qidText . (.qid)) over.asks
-        EndStopped -> ""
+        EndStopped _ -> ""
     AgentItem {} -> ""
     LostLead {} -> ""
     QuietLead _ _ -> ""
