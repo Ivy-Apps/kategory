@@ -34,7 +34,6 @@ module State.Protocol.Waiting (
     Askable (..),
     askable,
     unmoved,
-    unreadRuns,
 
     -- * The root runs
     Root (..),
@@ -91,7 +90,6 @@ import State.Protocol.Lineage (
     leadBegan,
     movedSince,
     runsGoingOn,
-    unread,
  )
 import State.Protocol.RelayedAnswer (Decided (..), askingOf, newestDecided)
 import State.Run.Ask (
@@ -406,12 +404,6 @@ data OverRun = OverRun
     , asks :: [Question]
     }
     deriving stock (Eq, Show)
-
--- | The roots, and the runs below a user's root, that this kernel cannot read.
-unreadRuns :: [Member] -> [RunId]
-unreadRuns members =
-    [run | Unread run <- members]
-        <> concat [unread root | Read root <- members, usersOwn root]
 
 {- | The PRs the user's root runs hold, one each, for the root 'heldAcross'
 gives it to: a merge any root logged holds.
