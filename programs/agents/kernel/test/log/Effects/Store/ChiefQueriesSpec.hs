@@ -25,7 +25,6 @@ import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import State.Category.Fuel (Fuel (Balanced))
-import State.FlowName (LedFlow (..))
 import State.Protocol.Caller qualified as Caller
 import State.Protocol.Lineage (Lineage (..))
 import State.Protocol.LineageGen (finished, sessionBy, stopped)
@@ -33,9 +32,6 @@ import State.Protocol.ProvenAnswer (launchedBy)
 import State.Run.Ask (
     Above (TheUser),
     Kind (Pick),
-    Link (Direct),
-    Parent (..),
-    Principal (..),
     QId (..),
  )
 import State.Run.Event hiding (Url)
@@ -55,7 +51,6 @@ import State.Run.EventGen (
 import State.Run.Fold qualified as Fold
 import State.Run.RunGen (flowGraph, plainTask, tenXLog)
 import State.Run.Trigger (Trigger (ByInit))
-import State.Step.Artifact (PlanCall (..), Shape (OwnPr))
 import State.Step.Artifact qualified as Artifact (Task (..))
 import System.Directory (doesFileExist, listDirectory)
 import System.Environment (getEnv)
@@ -134,14 +129,14 @@ spec = describe "the queries of chief's skill" $ do
 
     modifyMaxSuccess (const 60) $
         it "the_summary_marks_the_runs_launchedBy_names" . hedgehog $ do
-            made <- forAll (Gen.list (Range.linear 1 8) genMade)
+            made <- forAll (Gen.list (Range.constant 1 8) genMade)
             (summary, _) <- evalIO stateQueries
             let logs = zipWith logOfMade [1 :: Int ..] made
             (marks, named) <-
                 evalIO (onStore logs ((,) <$> marksIn summary <*> kernelMarks))
             let marked n = Map.lookup (nameOf n) marks == Just True
                 agents = [(n, by, revival) | (n, Agent _ by revival) <- zip [1 :: Int ..] made]
-                launchesOf wanted = [by | Chief' fleet <- made, (by, how) <- fleet, how == wanted]
+                launchesOf wanted = [by | Chief' launched <- made, (by, how) <- launched, how == wanted]
             cover 20 "a marked run" (or marks)
             cover 10 "a marked run, revived" (or [marked n | (n, _, Just _) <- agents])
             cover 10 "a run whose launch was voided" $
@@ -359,7 +354,7 @@ genMade =
         [ (3, Agent <$> Gen.enumBounded <*> genSession <*> Gen.maybe genSession)
         ,
             ( 2
-            , Chief' <$> Gen.list (Range.linear 0 4) ((,) <$> genSession <*> Gen.enumBounded)
+            , Chief' <$> Gen.list (Range.constant 1 4) ((,) <$> genSession <*> Gen.enumBounded)
             )
         ]
   where

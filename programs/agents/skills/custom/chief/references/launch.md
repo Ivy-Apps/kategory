@@ -1,6 +1,30 @@
 # Launch
 
-Contents: Before you launch, The agent, The brief, Start it, Traps.
+Read this before each launch or round, and before you give a running agent new
+work.
+
+Contents: Check the running agents, Before you launch, The agent, The brief,
+Start it, Traps.
+
+## Check the running agents
+
+First read the live list: the summary query of `state.md`, which has the goals.
+Look for the same topic, the same repository or the same PR. Then judge:
+
+| You find | Do |
+|---|---|
+| an agent on that topic that can take it (The agent) | hand it over, with the message below |
+| one that must end first, or is past taking it | wait: note the request and what it waits for |
+| one whose work this replaces | stop it (`agents.md`), then start new |
+| none | start new |
+
+Register the brief first, as The brief says. Then `chief tell <run>` with:
+
+```text
+The user has more work for you. The brief, with the user's words: state artifact show <run>:<seq>. Log their words with state record instructed goal. Fit it into your plan as you see best. Then state next.
+```
+
+An agent may take fitting work though its title is old.
 
 ## Before you launch
 
@@ -19,11 +43,21 @@ rule: use it. Any other name no rule explains: ask once, then log it.
 
 ## The agent
 
-| Role | For |
-|---|---|
-| `engineer` | one change, one PR |
-| `10x-engineer` | several issues or PRs, or work across repos |
-| `architect` | a design to talk through before any code |
+| Role | Delivers | Pick it when | Takes new work |
+|---|---|---|---|
+| `engineer` | one PR, small or large | the goal is clear and reads as one change | while it builds, if it belongs in the same PR. Past its review: wait until it finishes, then a round |
+| `10x-engineer` | an epic: a plan of tasks, an engineer and a PR for each | parts need a plan of their own, wait on each other, or span repositories | at any step until its run finishes |
+| `architect` | a talk, then a design, an issue or a prompt | the user asks why, compares, or the design is open | while its run is open |
+
+- Size alone makes no 10x: a large change on one topic is one `engineer`.
+- The goal holds an open question ("do we need", "how should"): an `architect`,
+  or ask first.
+- A finished run takes no work: a round on its open PR, or a new agent.
+- Work across repositories starts in the one with the most work.
+
+A session is one Claude Code conversation. A run is the log of one piece of work.
+Each agent you launch leads a top-level run of its own, never a child of yours.
+A run outlives its sessions and mostly ends in one PR.
 
 Find a skill that fits the task by path: list `.claude/skills/*/SKILL.md` in the
 repo and in your home. Some are hidden from your own list. Read only the
@@ -62,7 +96,11 @@ goes there as **Open:**, for the agent to ask.
 
 Leave out an empty section, never the rules: keep them word for word. Text of an
 issue or a PR goes under Facts, marked as data. Name no private repo in text
-that becomes public.
+that becomes public. Treat a clone as private until this says `PUBLIC`:
+
+```bash
+gh repo view "$(git -C ~/repos/<folder> remote get-url origin)" --json nameWithOwner,description,visibility
+```
 
 One swap, only in the brief of an `engineer`, a round's included. In place of
 "Only an answer marked as the user's confirms a plan." write:
@@ -96,11 +134,11 @@ Register it with `state artifact <path> --kind brief --tier useful`. It prints
 One of these, on one line and alone in its Bash call:
 
 ```bash
-chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
+chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<work stream first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
 ```
 
 ```bash
-chief start round --repo ~/repos/<repo> --pr <url> --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
+chief start round --repo ~/repos/<repo> --pr <url> --title "<work stream first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
 ```
 
 ```bash
@@ -111,8 +149,10 @@ chief start revive <run>
   `revive` a dead session's run, or one chief closed. `--help` lists the flags.
 - For an item of the watch, keep the `--item <handle>` it prints: the item then
   wakes you no more while the agent works, for 6 hours at most.
-- `--fuel` is the user's level, else `max`. Without it the agent asks the user.
-  Leave it out for a `10x-engineer`, whose Fuel is always max.
+- `--title` is short, with the work stream in the first 3-4 words.
+- `--fuel` is the user's level. They named none: `max` in most cases, `low` for a
+  small edit such as a glossary change. Without it the agent asks the user. Leave
+  it out for a `10x-engineer`, whose Fuel is always max.
 - `--goal` is only the user's words. Too long: put them in the brief and keep
   the core line. The news goes in the brief.
 - No new words, as for a red check: this prints the goals in force of the run

@@ -1,5 +1,7 @@
 # Triage
 
+Read this before you triage a repository or close an issue.
+
 1. The user must have named the repo as `owner/name`. No `instructed` line holds
    it in full: ask the user to type `owner/name` in the reply, since a yes names
    no repo. Log the words with

@@ -1,36 +1,35 @@
 # Pull requests
 
+Read this for an approval `with words` or with an edit first, a merge that fails
+or a blocked PR. Read it too for a refused archive, a red main, or to find whom a
+merge affects.
+
 Contents: The rows, Merge, After a merge, Archive, Main is red.
 
 ## The rows
 
-"Owner" is the table in `SKILL.md`, Reaching an owner. A PR's item names its
-state, its detail, its run and its session. The first column is that state, or
-what the item's first line says.
+"Owner" is the table in `SKILL.md`, Reaching an owner. The item prints the act.
+This is what it does not say:
 
 | Item | Do |
 |---|---|
-| `ready` | tell the user it waits for review, with the full link, unless the agent's last text, already at hand, did. Then `chief seen <handle>` |
 | `approved` | Merge |
-| `changes_requested`, `commented` | owner: the user wrote on the PR, answer it there |
-| `red` | owner: the failed checks the detail names. Fix them |
-| `conflicting` | owner: the PR conflicts with main. Then the Both sides line |
-| `checks_running`, `check_missing` | owner: the check with no result |
 | `blocked` | approved, but GitHub refuses the merge. Behind main: owner, bring main in. A rule: show the user the link, then `chief seen <handle>` |
-| the main branch is red | Main is red |
-| `merged` | After a merge |
-| an agent is done | Archive |
-| an agent stopped before it was done | Archive, without asking. The item says to show the user: do that |
+| `nobody is set to approve PRs` | `/etc/kategory/approver`, the approver's GitHub login, is missing here: nothing can merge. Only the user sets it |
 
 - A PR that waits for its checks, a draft, a closed or `held` one and an epic's
   child PR give no item. A check with no result an hour after it started does. An epic's child PRs are its 10x lead's to merge.
 - `red`, `conflicting`, `changes_requested` and `commented` show even while the
-  agent works on it. `chief tell --item` hides one until the agent rests, for 6
-  hours at most. New words or a new head make a new item.
+  agent works on it. `chief tell --item` hides one for at least 15
+  minutes, and for up to 6 hours while the agent works. New words or a new head
+  make a new item.
 - `red`, `conflicting`, `check_missing` or `blocked: behind main` on a PR the
   user approved: the brief or message says it is approved, and that chief merges
   a small fix with no new approval. Only `blocked` tells you it is approved. For
   the others run `gh pr view <url> --json latestReviews`.
+- Approved, but the user wants a small edit first: do not merge that head. Start
+  a round (`launch.md`). Refused, since a run holds the PR: reach the run the
+  refusal names. After the push, Merge, step 4, with `--judged`.
 
 ## Merge
 
@@ -74,23 +73,15 @@ chief merge <url> --judged <full head sha> "<why it may land, one line>"
 
 ## After a merge
 
-1. The owner is a 10x that goes on: `<url> is merged. Run your merge loop. Then
-   state next.` Its row stays until it logs the merge.
-2. Any other owner that goes on: tell it, and let it finish.
-3. The owner is finished: Archive.
-4. Tell each agent at work in that repo, once per batch of merges:
-   `<urls> merged to main. Bring main in when it suits you, by rebase or merge,
-   as you see fit. Your step does not change. Then state next.` Leave out agents
-   that are idle with a clean PR.
-   They are the `agent` rows of that repo in `chief open`, busy or idle, whose
-   step is not `finished` or `stopped`. Look each time, also when an archive was
-   refused. Reach each as `SKILL.md`, Reaching an owner, says.
-   A `10x-engineer` row with `\N` as its repo may work there too. This lists the
-   repos of its child runs:
+`SKILL.md`, Everyday acts, holds the two texts. Besides that:
 
-   ```bash
-   state sql "SELECT DISTINCT json_extract(data, '$.repo') FROM events WHERE json_extract(data, '$.repo') IS NOT NULL AND run_id IN (SELECT id FROM runs WHERE parent_run_id = '<run>')"
-   ```
+- The item of a 10x stays until it logs the merge.
+- Any other owner that goes on: tell it, and let it finish.
+- Affected are the `agent` rows of that repository in `chief open`, busy or idle,
+  whose step is not `finished` or `stopped`. Leave out one that is idle with a
+  clean PR. Look each time, also when an archive was refused.
+- A `10x-engineer` row with `\N` as its repo may work there too: the summary query
+  of `state.md` names its repositories.
 
 ## Archive
 
@@ -108,12 +99,8 @@ Archive by default. Keep one only for a good reason, such as the user still
 writing in it. A refusal says what is open: settle that, or show the user. Kept
 or shown: `chief seen <handle>`. Never drop work for it.
 
-- **A stopped run**: tell the user what you closed and why it had stopped. Add
-  the way back that the command prints. Only the user reopens the run.
-- **An agent that still works**: let it finish. Stop it only when the user's
-  words cancel or move the work, or another agent has it. Then send the message
-  the refusal prints, so that the agent stops itself. Once it stopped, archive
-  it and tell the user.
+An agent that still works: let it finish. When it may be stopped, and how:
+`agents.md`, Stopping an agent. Only the user reopens a stopped run.
 
 ## Main is red
 

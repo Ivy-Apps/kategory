@@ -67,7 +67,7 @@ item 80982b15c19be2d2
   last progress: 2025-11-21T00:00:04.000Z
   last text: chief sessions last-text a
 
-an agent is quiet for 6 h: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, only when the user's words cancel or move the work, another agent has it, or it is still quiet 6 h on, after your message:chief tell r1 --item 4acb8ad5f1c801d8 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user
+an agent is quiet for 6 h: find the cause, then send one message on how to go on: chief tell r1 --item 4acb8ad5f1c801d8 '<text>', or to stop it, only when the user's words cancel or move the work, another agent has it, or it is still quiet 6 h on, after your message: chief tell r1 --item 4acb8ad5f1c801d8 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user
 item 4acb8ad5f1c801d8
   run: r1 engineer
   last progress: 2025-11-21T00:00:04.000Z

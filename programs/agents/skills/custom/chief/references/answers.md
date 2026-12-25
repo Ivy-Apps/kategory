@@ -1,46 +1,20 @@
 # Answers
 
-Contents: Explain a question, The user's answer, Tell the agent, Your own
-answer, A plan confirm.
+Read this before you answer or confirm a plan by yourself, and when `chief
+answer` prints anything but `answered:`.
 
-## Explain a question
+Contents: Odd results, Your own answer, A plan confirm.
 
-The item's `question` line is the question, often with its options. Not enough: run
-`chief sessions last-text <session>`. Spawn a researcher only when that text
-leans on a plan or a rule it does not quote. Then write, simply:
+## Odd results
 
-```markdown
-**K52 · <repo> · <the question in plain words>**
-<why it matters, 1-2 lines. An example of what each choice leads to.>
-- **A) <option>** (my advice: <why>)
-- **B) <option>**
-```
-
-End the list with `Reply like: K52 A, N7 3`. A `parked` question blocks nothing:
-say so.
-
-## The user's answer
-
-Store first, then message. A run chief closed takes no answer: revive it first,
-as the table says.
-
-```bash
-chief answer "K52 A, N7 3" --said '<the user's words>'
-chief answer K52 --other '<the whole answer>' --said '<the user's words>'
-```
-
-- Put a comma before each code. `--other` takes one question and never splits
-  the text.
-- Codes are used again once a question closes. So show the user each line the
-  command prints: it names the question that was answered.
 - A code several questions share, and a question that was parked or ruled on,
   take the full qid in place of the code.
 - Some lines may land while others fail. Fix those and run it again: that is
   safe.
+- `state show` there says `tell run <child>`: its lead tells the child.
 
 | It prints | Do |
 |---|---|
-| `answered:` | tell the agent |
 | `recorded already:` | nothing new: tell the agent only if you never did |
 | `told the agent:` | despite the name nobody told it: only the words were logged, beside work built on the older answer. Tell the agent |
 | `child <run>: the answer is NOT recorded there` | run the command again if it says so, else tell that agent |
@@ -53,21 +27,13 @@ chief answer K52 --other '<the whole answer>' --said '<the user's words>'
 A correction the user types in the agent's own session does not replace your
 answer. Ask the user to give it to you.
 
-## Tell the agent
-
-`chief answer` prints, for each answer it stored, the address of the agent and
-the text to send. Send that text as it is: other wordings were ignored in tests.
-The session is gone: it prints the revive command, and the answer waits in the
-run. An answer the agent did not use comes back as an item of the watch, with
-the whole command to send it again.
-
-When `state show` there says `tell run <child>`, its lead tells the child.
-
 ## Your own answer
 
 Answer alone only when all of this holds. Else the user answers.
 
 - You launched the agent. The kernel refuses any other.
+- The item prints a question id and a kind. A question only in a last text has
+  neither: show the user.
 - The kind is `Pick`, `Design` or `Scope`, and the question is not parked. A
   small plan's `Confirm` has its own rules: A plan confirm.
 - An exact quote settles this very question: a line of the user in your
