@@ -1196,7 +1196,7 @@ spec = describe "State.Cli.Command" $ do
                 , ["K52 A", "--quote", "x", "--file", "/etc/passwd"]
                 , ["K52 A", "--quote", "x", "--file", "docs/../../rules.md"]
                 , ["K52 A", "--plan-sha256", sha256Text (sha256Of "the plan")]
-                , ["K52 A", "--quote", "x", "--plan-sha256", "BA78"]
+                , ["K52 A", "--quote", "x", "--plan-sha256", "AB78"]
                 ]
             , Right (_, Left failure) <- [parseCommand steps ("answer" : argv)]
             ]
@@ -1219,7 +1219,7 @@ spec = describe "State.Cli.Command" $ do
                                 , "--file /etc/passwd"
                                 , "--file docs/../../rules.md"
                                 , "--plan-sha256"
-                                , "--plan-sha256 BA78"
+                                , "--plan-sha256 AB78"
                                 ]
                            ]
 
