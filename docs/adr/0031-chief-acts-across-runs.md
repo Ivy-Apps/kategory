@@ -117,8 +117,9 @@ setting and never dismisses a review.
   printed (`items_shown`, each item with the words its key hashes) and each act
   (`chief_acted`). An item stays open until an act hides it.
 - A new act is one case of `Mark` or `Deed`, its codec and its `settles` row.
-- Every act can be read later in chief's own run. An answer's proof is in the
-  run that asked.
+- Every act can be read later in chief's own run: `chief acts` lists the
+  newest, and the same log gives the same list. An answer's proof is in the run that asked.
+- A hook logs a message chief sent that no command logged. It is best effort.
 
 ## Considered options
 

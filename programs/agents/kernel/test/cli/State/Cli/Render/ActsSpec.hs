@@ -1,0 +1,73 @@
+module State.Cli.Render.ActsSpec (spec) where
+
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Effects.Log (terminalLines)
+import State.Artifact (sha256Of)
+import State.Cli.Render.Acts
+import State.Cli.Render.HelpColumns (linesUnlikeHelp)
+import State.Protocol.ActsView (Row (..))
+import State.Protocol.LineageGen (at)
+import State.Run.Ask (QId (..), Reply (..))
+import State.Run.ChiefEvent
+import State.Run.Event (AgentLaunch (..), SessionId (..))
+import State.Run.EventGen (
+    absolutePath,
+    actOn,
+    launchIn,
+    oneLine,
+    runId,
+    verbatim,
+ )
+import State.Run.Id (Digest (..))
+import State.Step.Artifact (branchText, nonBlankText)
+import Test.Hspec (Spec, describe, it, shouldBe)
+
+spec :: Spec
+spec = describe "State.Cli.Render.Acts" $ do
+    it "prints one line per act, the act first" $
+        [Text.splitOn "\t" line | line <- Text.lines printed]
+            `shouldBe` [ ["answered", time, "z9:3", "Which?", "A", "the user's words"]
+                       , ["answered", time, "z9:4", "Tabs?", "no, spaces", "chief's proof"]
+                       , ["plan_approved", time, "z9:5", "approve", "/w/plan.md"]
+                       , ["told", time, "z9", "go on"]
+                       , ["told", time, "uds:/s7", "one\\ntwo"]
+                       , ["merged", time, "https://github.com/o/r/pull/1", head']
+                       , ["archived", time, "z9"]
+                       , ["revived", time, "z9"]
+                       , ["issue_closed", time, "https://github.com/o/r/issues/7"]
+                       , ["launched", time, nonBlankText launch.title, branchText launch.branch]
+                       , ["more", "12"]
+                       ]
+
+    it "names in its help the act and a column for each cell of a line" $
+        linesUnlikeHelp help printed `shouldBe` []
+
+    it "says in its help that a told message may not have arrived" $
+        [said | said <- help, "told: " `Text.isPrefixOf` said]
+            `shouldBe` [ "told: time, run or receiver, text. The message was printed or sent. That does not say it arrived."
+                       ]
+  where
+    time = "2025-11-21T00:00:00.000Z"
+    head' = "0123456789abcdef0123456789abcdef01234567"
+    launch = launchIn (SessionId "s2")
+
+    printed :: Text
+    printed =
+        terminalLines
+            . map row
+            $ [ sample AnsweredCase
+              , DeedRow (at 0) (answer 4 "Tabs?" (Other "no, spaces") ChiefsProof)
+              , DeedRow (at 0) (answer 5 "Plan?" (Chose "approve") (PlanPermission plan))
+              , sample ToldCase
+              , DeedRow (at 0) (Told (SentTo "uds:/s7") (verbatim "one\ntwo"))
+              ]
+                <> map sample [MergedCase, ArchivedCase, RevivedCase, IssueClosedCase]
+                <> [LaunchRow (at 0) launch, MoreRow 12]
+    answer line question reply by =
+        Answered (AnswerGiven (QId (runId "z9") line) (oneLine question) reply 6 by)
+    plan = PlanFile (absolutePath "/w/plan.md") (sha256Of "the plan")
+    sample act = case actOn (ItemKey (Digest "ab00000000000000") :| []) act of
+        Did deed _ -> DeedRow (at 0) deed
+        Marked _ _ -> error "a mark is no row"

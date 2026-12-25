@@ -163,6 +163,7 @@ import State.Cli.Query (
     reportName,
  )
 import State.Cli.Render (FuelRole, fuelRoleName, fuelRoles)
+import State.Cli.Render.Acts qualified as Acts (help)
 import State.Cli.Render.Inbox qualified as Inbox (help)
 import State.Cli.Render.Open qualified as Open (help)
 import State.FlowName (
@@ -565,6 +566,8 @@ data ChiefStep
     | -- | The item the round is for.
       LogRound Handle
     | OpenChief [Repo]
+    | -- | What chief did for the user.
+      ListActs
     | WatchChief
     | -- | By the handles a watch printed: chief's log tells which items they name.
       SeeItems (NonEmpty Handle)
@@ -1886,6 +1889,7 @@ commandInfo steps scope argv =
                     <> chiefRevived
                     <> chiefRoundStarted
                     <> chiefOpen
+                    <> chiefActs
                     <> chiefWatch
                     <> chiefSeen
                     <> chiefTake
@@ -2095,6 +2099,16 @@ commandInfo steps scope argv =
                 ( Optparse.progDesc
                     "What is open now, read only: the questions that wait, the agents that run and the PRs not merged, of these repositories and of each one a run handed a PR over in"
                     <> Optparse.footerDoc (Just (vsep (map paragraph openFooter)))
+                )
+            )
+    chiefActs =
+        Optparse.command
+            "acts"
+            ( Optparse.info
+                (pure (Right (Chief ListActs)))
+                ( Optparse.progDesc
+                    "What chief did for the user, newest first, read only, from its own run's log alone"
+                    <> Optparse.footerDoc (Just (vsep (map paragraph actsFooter)))
                 )
             )
     chiefWatch =
@@ -2433,6 +2447,9 @@ commandInfo steps scope argv =
                     <> "."
                , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
                ]
+    actsFooter =
+        rowsFooter Acts.help
+            <> ["No line: chief did nothing yet. Exit 2: this session is not chief."]
     watchFooter =
         "What is open, and what to do about it:"
             : map ("- " <>) Inbox.help

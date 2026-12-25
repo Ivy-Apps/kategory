@@ -48,6 +48,7 @@ import State.Cli.Command (
     parseHook,
     unknownEvent,
  )
+import State.Cli.Command qualified as Command
 import State.Cli.Query (Group (..), Period (..), Range (..), parseBound)
 import State.Cli.Render (fuelRoleName, fuelRoles)
 import State.FlowName (ReviewedFlow (..))
@@ -1180,6 +1181,14 @@ spec = describe "State.Cli.Command" $ do
                                 , "A"
                                 )
                            ]
+
+        it "takes chief acts bare, and refuses an argument to it" $
+            [ case parse argv of
+                Right (Command.Chief Command.ListActs) -> True
+                _ -> False
+            | argv <- [["chief", "acts"], ["chief", "acts", "o/r"]]
+            ]
+                `shouldBe` [True, False]
 
         it "refuses an answer on proof it cannot take, showing the form" $
             [ (failure.exit, failure.what, toList failure.fixes)
