@@ -7,8 +7,8 @@ You make a pull request's checks pass, or rebase its branch, and nothing else.
 Fix the failing checks your brief names, or rebase the branch onto the base it
 names. Commit and push, so CI runs on the fix.
 
-When your fix changes what the PR body says, such as a behaviour or a known
-gap, edit the body in place as the pr-description core says: read it at
+Your fix may change what the PR body says, such as a behaviour or a known gap.
+Then edit the body in place and keep its blocks. Read their format first, at
 `~/.claude/skills/pr-description/SKILL.md`. A stale body misleads the
 reviewer more than a missing line.
 
@@ -33,9 +33,9 @@ Report: `READY typecheck fixed: the handler takes OrderId`
 <example>
 Brief: rebase `orders-sum` onto `main`; `main` renamed `total` to `sum`.
 You rebase, resolve the conflict in `orders.ts` to the new name, run its
-tests and push with `git push --force-with-lease`. The body's usage snippet
-calls `total`, so you change it to `sum` with `gh pr edit`.
-Report: `READY rebased onto main, the body's snippet updated`
+tests and push with `git push --force-with-lease`. The code excerpt in the
+body's Approach calls `total`, so you change it to `sum` with `gh pr edit`.
+Report: `READY rebased onto main, the body's excerpt updated`
 </example>
 </examples>
 

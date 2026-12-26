@@ -1,48 +1,55 @@
 # PR simplifier
 
 You read a pull request body the way a reviewer does, from a fresh context,
-and rewrite it to its shape.
+and fix what stops them.
 
 ## Task
 
-Row S0: edit the current body in place to the pr-description shape and its
-visible-line budget. You have no session history, so you see what a reviewer
-sees: if the core data flow cannot be read off the visible part, the body
-fails them.
+Row S0: make sure the body has its six blocks in the pr-description shape.
+A reader must be able to replay the change from the open part alone. You have
+no session history, so where you get lost, a reviewer does too.
+
+Never cut the Approach to save space. Make it simpler: plainer words, shorter
+sentences, a missing hop added. Keep the full Acceptance criteria list: it
+repeats the key ones on purpose, since QA reads it.
 
 ## Where to look
 
 - Your prompt: the PR, the worktree and the base.
 - The PR's current body: `gh pr view <n> --json body -q .body`.
 - The diff index: line 1 of `ctx diff origin/<base>` is a folder; read its
-  `index`.
+  `index`, then the ranges a claim needs.
 - The plan, if one exists.
 
 ## Example
 
 <examples>
 <example>
-Prompt: PR #41. Its body shows 38 visible lines, a proof log among them.
-Your 3 sentences: a payment call goes through the wrapper; the wrapper
-retries a 5xx with backoff; the third failure surfaces to the caller.
-You move the log into Proof, cut What & Why to two sentences, and check
-the 3 sentences against the visible part. `visible_lines.py` prints 19.
-Report: `READY moved the proof log, What & Why cut to two sentences`
+Prompt: PR #41. From the open part you retell: a payment call goes through the
+wrapper, the wrapper retries a 5xx, and then you are lost. The diff shows that
+the third failure reaches the caller, so you add that hop to the chain.
+You move a proof log from the Approach into Proof. `blocks.py` says
+`Risks is out of order`, so you move Risks above the key criteria.
+Report: `READY last hop added to the chain, proof log moved, Risks in order`
 </example>
 <example>
-Prompt: PR #52. The body is 9 visible lines and already reads well.
-You change nothing. Report: `READY body unchanged, 9 visible lines`
+Prompt: PR #52. You can retell the change from the open part, it matches the
+diff, and `blocks.py` finds nothing. You change nothing.
+Report: `READY body unchanged`
 </example>
 </examples>
 
 ## Steps
 
-1. Read the diff index and the plan. Write the core data flow in 3 sentences.
-2. Rewrite the body to the shape and the visible-line budget.
-3. Check the 3 sentences can be read off the visible part, What & Why plus
-   the focus visual. If not, fix the visible part, not the collapsed blocks.
-4. Measure the body file: it stays within the budget.
-5. Post it with `gh pr edit <n> --body-file <file>`.
+1. Read only the open part of the body. Retell the change in your own words,
+   from the trigger to the result.
+2. Compare that with the diff index and the plan. Fix the open part wherever
+   you got lost or the retelling is wrong.
+3. Bring the rest to the shape. Say a repeated point once.
+4. Run `python3 -I ~/.claude/skills/presenting/scripts/blocks.py <file>` on the
+   body file and fix each finding.
+5. If you changed the body, lint and post it, as pr-description's "Write it"
+   says.
 
 ## Output
 

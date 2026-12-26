@@ -1,13 +1,13 @@
 ---
 name: pr-description
-description: The pull request body format - what and why with an optional focus visual, and everything else (how, proof, decisions made without the user, known gaps, QA) in collapsed sections, within a visible-line budget a script measures. Simple words, short sentences, no file-by-file walkthrough. Fills the repository's own PR template or written PR format when it has one. Use when writing or editing a PR body, before `gh pr create` or `gh pr edit`.
+description: The pull request body format - the shared presentation blocks in the PR's shape, the first four open and the rest collapsed, then the extras only a PR has (proof, full acceptance criteria, decisions made without the user, follow-ups, QA). Fills the repository's own PR template or written PR format when it has one. Use when writing or editing a PR body, before `gh pr create` or `gh pr edit`.
 ---
 
 # PR description
 
-A PR description helps the reviewer understand the change at a high level.
-The diff already lists the files: the description explains what they cannot
-see there. Write it from facts and never claim proof that was not run.
+`~/.claude/skills/presenting/SKILL.md` holds the blocks, their rules and the
+check. Read it first, unless it is already in your context. This skill adds
+only what is special to a PR body.
 
 ## Gather the facts
 
@@ -23,169 +23,100 @@ set. Your instructions' Repo rules list those rules. Look for a PR template:
 same names at the repository root or in `docs/`, or a
 `PULL_REQUEST_TEMPLATE/` directory.
 
-If the repository has a format, fill in its sections in its order and ignore
-the default format below. Map our parts into it: the How paragraph and the
-focus visual open its "how" section if it has one. The collapsed blocks and
-the bottom line close the body. The Style rules and the budget still apply
-inside it. A section may ask for secrets, credentials, tokens or what CI
-already shows. Leave it as the format has it: the body is public, and CI
-shows its own results.
+If the repository has a format, fill in its sections in its order. Put each
+of our blocks into the section that fits it. The Approach goes into its "how"
+section, or under the section that names the change. Blocks with no section
+close the body, in the shape below. Leave a section empty when it asks for
+secrets, credentials, tokens or CI results: the body is public.
 
-## Otherwise, the default format
-
-Only `## What & Why` and its focus visual are visible. Everything else sits
-in a collapsed `<details>` block whose summary says what is inside, or is
-dropped.
+## Otherwise, the PR shape
 
 ````markdown
-## What & Why
+## 🎯 What
 
-<2-3 short sentences: what it adds and why.> Closes #N
+<the block> Closes #N
 
-<focus visual: a diagram, code or a table>
+## 🧭 Approach
 
-<details><summary>How</summary>
+<the block>
 
-<One paragraph: what happens under the hood, in the order it happens.>
-1. **<path A>** - <when it acts>
-2. **<path B>** - <when it acts>
+## 🔴 Risks
 
-<other visuals>
+<the block>
 
-```<lang>
-// usage: short, made-up content that shows the API's range
-```
+## ✅ Key acceptance criteria
 
-- <at most 3 bullets for what the visuals cannot show: fallbacks, overrides>
+<the block>
 
-</details>
+<details><summary>⚖️ Trade-offs</summary>
 
-<details><summary>Proof</summary>
-
-<commands run, output seen, screenshots>
+<the block>
 
 </details>
 
-<details><summary>Acceptance criteria</summary>
+<details><summary>🕳️ Known gaps</summary>
 
-<the plan's acceptance criteria as they stand>
-
-</details>
-
-<details><summary>Decided without you</summary>
-
-<each ruling made without asking the user, one why each, IMPORTANT ones first, each in bold>
+<the block>
 
 </details>
 
-<details><summary>Known gaps</summary>
-
-<each known gap, with why it is accepted>
-
-</details>
-
-<details><summary>Out of scope</summary>
-
-<each item the plan leaves out, with why>
-
-</details>
-
-<details><summary>After merge</summary>
-
-<steps to take once it lands>
-
-</details>
-
-<details><summary>Follow-ups</summary>
-
-<each follow-up, with its reason and its issue link if any>
-
-</details>
-
-<details><summary>QA: <verdict> ...</summary>
-
-<written by qa>
-
-</details>
+<the extras, each in its own <details>: Proof, Acceptance criteria,
+Decided without you, After merge, Follow-ups, QA>
 
 Security-sensitive: <topics>
 ````
 
-- **What & Why** - one plain sentence per idea, with no comma chains and no
-  `Label: a, "x" vs "y"` fragments. Concise beats friendly.
+- **Title** - no `#` title in the body: the PR has its own.
 - **Closes #N** - only on a PR to the repository's default branch. A PR to
   another base writes `Part of #N`, because GitHub ignores closing keywords
   there.
-- **How** - the numbered paths only when there are several. The snippet only
-  when there is an API or a call site to show, with no internal constants the
-  reader must look up. Omit How when What & Why already covers it.
+- **Approach** - a long part may sit in its own `<details>` under its bold
+  lead. The key idea and the end-to-end chain always stay open.
+- **Known gaps** - each with why it is accepted. An item the plan leaves out
+  starts with `Out of scope:`.
+- **Bottom line** - `Security-sensitive: <topics>` only when set.
+
+### Extras
+
+Leave out an extra with no content.
+
 - **Proof** - only what was driven and observed that CI cannot show: the
-  commands run, their trimmed output, screenshots. Omit when there is none.
-- **Acceptance criteria** - the plan's list as it stands, so QA and the
-  reviewer check the change against it. Omit when there is no plan.
+  commands run, their trimmed output, before and after screenshots of a UI.
+  Never claim proof that was not run.
+- **Acceptance criteria** - the plan's full list as it stands. It repeats the
+  key ones on purpose: QA and the reviewer check the change against it.
 - **Decided without you** - only the rulings the agent made without asking
   the user, one "why" each. An IMPORTANT ruling (`state rule --important`)
-  goes first, its whole line bold: `**IMPORTANT: <answer> - <why>**`. Omit
-  when there are none.
-- **Known gaps** - what will not work or will not be done once merged, in the
-  diff or the feature: an unhandled edge case or unhappy path, a risk, a known
-  bug, a trade-off, a shortcut. Each with why it is accepted. Unhappy paths
-  are handled by default. Only an edge case whose fix needs complexity, where
-  risk, effort and ROI say skip, is left and listed. Omit when there are none.
-- **Out of scope** - the plan's Out of scope list as it stands, one line each
-  with why. Omit when it is `None`.
-- **After merge**, **Follow-ups** (only fixes planned for later, each with its
-  reason and its issue link if any: a won't-fix is a known gap), **QA** - only
-  when they have content. QA stays last: `qa` writes it. QA on an older head
-  says so in its summary: `(on <short sha>, before <change>)`.
-- **Bottom line** - `Security-sensitive: <topics>` only when set. Otherwise
-  no bottom line.
-- **Drop** - rename tables, considered options (they live in the plan), test
-  lists, "found in review / QA" lists, internal ids (projects, deployments,
-  dashboards), file names.
+  goes first, its whole line bold: `**IMPORTANT: <answer> - <why>**`.
+- **After merge** - steps to take once it lands.
+- **Follow-ups** - only fixes planned for later, each with its reason and its
+  issue link if any. A won't-fix is a known gap.
+- **QA** - always last: `qa` writes it. QA on an older head says so in its
+  summary: `(on <short sha>, before <change>)`.
 
-### Budget
-
-At most 25 non-empty visible lines, each collapsed `<details>` counting as its
-summary. Measure it, never guess:
-`python3 -I ~/.claude/skills/presenting/scripts/blocks.py <body.md>`.
+Drop considered options, test lists, review findings and internal ids
+(projects, deployments, dashboards).
 
 ## Style
 
-The "Writing for people" rules in your instructions apply. On top:
-
-- The visuals carry the explanation; prose only fills the gaps.
-- Start with the change itself and stop when it is told: the reader has the
-  title, so a preamble or a closing summary only repeats it.
-- The user's domain language - the terms in the code and in `GLOSSARY.md` if
-  the repository has one - not generic words.
-- No proof means say so. An empty claim is worse than an honest "not run".
-- Leave out what CI already shows: local `just` runs, "lint passes", "tests
-  pass", "it compiles", CI run links. The reviewer sees the checks, and a
-  copied result goes stale.
+- Use the user's domain language: the terms in the code, and in `GLOSSARY.md`
+  if the repository has one.
 - A PR or issue in another repository is its full URL,
   `https://github.com/<owner>/<repo>/pull/<n>`, since `#<n>` resolves to this
   repository and `owner/repo#<n>` shorthand does not render everywhere.
+- A `<details>` block needs a blank line after `</summary>` and before
+  `</details>`. Without them the markdown inside renders raw (CommonMark
+  0.31.2, section 4.6).
 
-### Visuals
+### Mermaid
 
-"Writing for people" in your instructions says which visual to pick. In a PR,
-keep each under about 10 nodes, top-down, readable on a phone.
-
-- Mermaid renders on GitHub. Any type fits where it shows the change best,
-  such as `flowchart TD`, `sequenceDiagram` or `stateDiagram-v2`.
-- UI changes: before/after screenshots, in Proof.
+Mermaid renders on GitHub, so a PR may use it beside text diagrams: any type
+that shows the change best, top-down, under about 10 nodes.
 
 Quote mermaid labels that contain `()[]:;#` - `A["parse(x)"]` - since a syntax
 error renders as an error box, not a diagram. A label like `"<Component />"`,
 raw or `&lt;`-escaped, renders as an empty node on GitHub: write a plain label
 such as `"Slot component"`.
-
-### Collapsed blocks
-
-A `<details>` block needs a blank line after `</summary>` and before
-`</details>`. Without them the markdown inside renders raw (CommonMark 0.31.2,
-section 4.6).
 
 ## Write it
 
@@ -193,15 +124,15 @@ Pass the body through a file so the shell does not mangle it: `gh pr create
 --body-file <file>` for a new PR, `gh pr edit <n> --body-file <file>` for an
 existing one. Write the file outside the repository, so it is never committed.
 
-Before posting, run `vale-house <file>` to lint it against the house style.
+Before posting, run the check `presenting` names, then `vale-house <file>`.
 Fix each error. Judge each warning: fix it, or keep the line for a reason.
 In a rewrite, fix only the lines you changed. Verbatim text, such as a quoted
 log, stays as it is.
 Pass the real file: vale lints a missing path as text, so a typo passes
 silently.
 
-A rewrite keeps the shape, the budget and the bottom line. It keeps each
-visual, except one that repeats another or shows nothing new. The focus
-visual stays visible. Every open Follow-up, the Known gaps and the QA block
-stay collapsed, never dropped. An old body's visible `## Follow-ups` or
-`## QA` moves into its `<details>` block.
+A rewrite keeps every fact that still holds, each visual that shows something
+new, the open Follow-ups, the QA block and the bottom line. A body in an older
+shape is a source of facts. Its How goes into the Approach, its Out of scope
+into Known gaps. A visible `## Follow-ups` or `## QA` moves into its
+`<details>` block.
