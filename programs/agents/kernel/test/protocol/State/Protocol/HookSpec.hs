@@ -117,7 +117,7 @@ import State.Run.RunGen (
     spawnedIn,
     tenXAt,
  )
-import State.Run.SelfResume (SelfResume (DrainFinished))
+import State.Run.SelfResume (SelfResume (DrainFinished), Tokens (..))
 import State.Run.Trigger (Trigger (..))
 import State.Step.Build (Outcome (..), Sing (Refactor))
 import State.Step.Review (Outcome (..))
@@ -896,6 +896,59 @@ spec = describe "the hooks" $ do
                 (SessionStart (called Nothing) (claudeOpened Startup))
                 `shouldBe` Left "state-hook spawn does not run at sessionStart"
 
+        it "refuses every hook at each event it is not declared on, naming both" $
+            [ refusal
+            | hook <- [minBound .. maxBound]
+            , given <- oneOfEach
+            , Left refusal <- [wants steps hook given]
+            ]
+                `shouldBe` [ "state-hook " <> hook <> " does not run at " <> name
+                           | (hook, names) <- undeclaredAt
+                           , name <- names
+                           ]
+
+        it "records no hand-back of the lead's, nor one with no message" $
+            [ wants
+                steps
+                HandbackHook
+                ( BeforeTool
+                    (called agent)
+                    HandbackTool
+                    Nothing
+                    input
+                    Nothing
+                    tokens
+                    ByAgentCall
+                    EarlierAllowed
+                )
+            | (agent, input) <-
+                [(Nothing, message "READY"), (Just reviewLead, KeyMap.empty)]
+            ]
+                `shouldBe` replicate 2 (Right Nothing)
+
+        describe "of a context after a tool" $ do
+            let grew agent tool input =
+                    wants
+                        steps
+                        ContextHook
+                        . AfterTool (called agent) tool (Just spawnCall) (KeyMap.fromList input) Null
+                noted = Right . Just . Asks . flip (ContextGrew (Just spawnCall)) (Tokens 7)
+            it "notes the lead's, with the command, the file or the tool its call ran" $
+                [ grew Nothing Shell [("command", "state next")] (Just (Tokens 7))
+                , grew Nothing Read [("file_path", "a.md")] (Just (Tokens 7))
+                , grew Nothing Web [] (Just (Tokens 7))
+                ]
+                    `shouldBe` [ noted (CalledShell "state next")
+                               , noted (maybe (CalledTool Read) CalledRead (absPath "/w/a.md"))
+                               , noted (CalledTool Web)
+                               ]
+
+            it "notes no subagent's, nor one of no known size" $
+                [ grew (Just reviewLead) Web [] (Just (Tokens 7))
+                , grew Nothing Web [] Nothing
+                ]
+                    `shouldBe` replicate 2 (Right Nothing)
+
     describe "what a call routes" $ do
         let shell agent tool command =
                 wants
@@ -945,6 +998,12 @@ spec = describe "the hooks" $ do
         it "routes no read, research or other call" $
             map (\tool -> shell Nothing tool "state next") [Read, Web, Skill, Other]
                 `shouldBe` replicate 4 (Right Nothing)
+
+        it "routes no hand-back, stop or message to an agent" $
+            map
+                (\tool -> shell Nothing tool "state next")
+                [HandbackTool, StopAgent, ContinueAgent]
+                `shouldBe` replicate 3 (Right Nothing)
 
     describe "how work begins" $ do
         let startOf role =
@@ -1511,6 +1570,48 @@ called agent =
         , transcript = absPath transcriptFile
         , launchDir = absPath "/w"
         }
+
+-- | One event of each kind, the lead's, in 'HookEvent''s order.
+oneOfEach :: [HookEvent]
+oneOfEach =
+    [ SessionStart lead (claudeOpened Startup)
+    , BeforeTool
+        lead
+        Other
+        Nothing
+        KeyMap.empty
+        Nothing
+        unreported
+        ByAgentCall
+        EarlierAllowed
+    , AfterTool lead Other Nothing KeyMap.empty Null Nothing
+    , AgentStart lead
+    , PromptExpansion lead "qa" Nothing
+    , AgentStop lead [] unreported Nothing [] noRequests
+    , AgentError lead UnknownError ""
+    , SessionEnded lead EndedByExit Nothing
+    ]
+  where
+    lead = called Nothing
+
+-- | Each hook, by name, and the events it refuses, both in their types' order.
+undeclaredAt :: [(Text, [Text])]
+undeclaredAt =
+    [ ("resume", ["beforeTool", "afterTool"] <> agentEvents)
+    , ("spawn", ["sessionStart", "afterTool"] <> agentEvents)
+    , ("handback", ["sessionStart", "afterTool"] <> agentEvents)
+    , ("bind", ["sessionStart", "beforeTool"] <> agentEvents)
+    , ("route", ["sessionStart", "afterTool"] <> agentEvents)
+    ,
+        ( "begin"
+        , ["sessionStart", "afterTool", "agentStop", "agentError", "sessionEnded"]
+        )
+    , ("stop", ["sessionStart", "beforeTool", "agentStart", "promptExpansion"])
+    , ("sent", ["sessionStart", "beforeTool"] <> agentEvents)
+    , ("context", ["sessionStart", "beforeTool"] <> agentEvents)
+    ]
+  where
+    agentEvents = ["agentStart", "promptExpansion", "agentStop", "agentError", "sessionEnded"]
 
 spawnCall :: ToolCallId
 spawnCall = ToolCallId "toolu_1"
