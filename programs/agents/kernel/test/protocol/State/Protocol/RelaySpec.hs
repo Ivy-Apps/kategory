@@ -256,11 +256,11 @@ spec = describe "State.Protocol.Relay" $ do
     describe "draining" $ do
         it "drains from a drain_started until the next handover" . hedgehog $ do
             events <- forAll genLog
-            tokens <- forAll (Tokens <$> Gen.integral (Range.linear 0 1000000))
+            tokens <- forAll genTokens
             handover <- forAll genHandover
             let started = events <> [SelfResumed (DrainStarted tokens)]
             assert (draining started)
-            assert (not (draining (started <> [handover])))
+            assert . not . draining $ started <> [handover]
 
     describe "handover mode" $ do
         it "drains, then stays handed over in the session that drained until it ends"
@@ -268,29 +268,24 @@ spec = describe "State.Protocol.Relay" $ do
             $ do
                 events <- forAll genLog
                 handover <- forAll genHandover
-                let drain = events <> [SelfResumed (DrainStarted (Tokens 1))]
-                    drained = numbered drain
-                    handedOver = numbered (drain <> [handover])
-                    by session = map (\envelope -> envelope {session = Just session})
-                modeOf Nothing drained === HandsOver Drains
-                modeOf (Just predecessor) (by predecessor handedOver) === HandsOver HandedOn
-                modeOf (Just successorSession) (by predecessor handedOver) === Leads
-                modeOf Nothing (by predecessor handedOver) === Leads
+                let drained = events <> [drainStarted]
+                    handedOver = inSession predecessor . numbered $ drained <> [handover]
+                modeOf Nothing (numbered drained) === HandsOver Drains
+                modeOf (Just predecessor) handedOver === HandsOver HandedOn
+                modeOf (Just successorSession) handedOver === Leads
+                modeOf Nothing handedOver === Leads
 
         it "leaves a later session leading after a drain with no handover"
             . hedgehog
             $ do
                 events <- forAll genLog
-                let drained = events <> [SelfResumed (DrainStarted (Tokens 1))]
-                    by session = map (\envelope -> envelope {session = Just session})
-                modeOf (Just predecessor) (by predecessor (numbered drained))
-                    === HandsOver Drains
-                modeOf (Just successorSession) (by predecessor (numbered drained))
-                    === Leads
+                let drained = inSession predecessor . numbered $ events <> [drainStarted]
+                modeOf (Just predecessor) drained === HandsOver Drains
+                modeOf (Just successorSession) drained === Leads
 
         it "starts at the warn limit and lasts past the hard stop" . hedgehog $ do
             events <- forAll genLog
-            tokens <- forAll (Tokens <$> Gen.integral (Range.linear 0 1000000))
+            tokens <- forAll genTokens
             let logged = map (SelfResumed . crossedStep tokens)
                 warned = events <> logged [WarnCrossed]
             modeOf Nothing (numbered warned) === HandsOver Drains
@@ -310,7 +305,7 @@ spec = describe "State.Protocol.Relay" $ do
         it "lets a drain that owes a spawn spawn any role, below the cap" . hedgehog $ do
             leadsAtWork <- forAll (Gen.integral (Range.linear 0 9))
             role <- forAll (Gen.maybe genRole)
-            owed <- forAll (Owes <$> Gen.nonEmpty (Range.linear 1 3) genTaskId)
+            owed <- forAll genOwes
             spawnRefusal (HandsOver Drains) owed leadsAtWork role === Nothing
             spawnRefusal (HandsOver HandedOn) owed leadsAtWork role
                 === if role == Just researcher then Nothing else Just Draining
@@ -326,29 +321,24 @@ spec = describe "State.Protocol.Relay" $ do
                 recordedSince <- forAll (Gen.int (Range.linear 0 4))
                 spawnedSince <- forAll (Gen.int (Range.linear 0 4))
                 task <- forAll genTaskRef
-                role <- forAll (Gen.filter (/= researcher) genRole)
-                let drain = SelfResumed (DrainStarted (Tokens 1))
-                    records = map Spawning
+                role <- forAll genOtherRole
+                let records = map Spawning
                     spawns n = replicate n (leadSpawn role)
                     logged =
                         events
                             <> records recorded
                             <> spawns spawnedBefore
-                            <> [drain]
+                            <> [drainStarted]
                             <> records (replicate recordedSince task)
                             <> spawns spawnedSince
                     unpaid = drop (spawnedBefore + spawnedSince) (map (.task) recorded)
                 cover 10 "owes" (not (null unpaid))
-                owing Nothing (numbered logged)
-                    === maybe OwesNone Owes (NonEmpty.nonEmpty unpaid)
+                owedIn logged === maybe OwesNone Owes (NonEmpty.nonEmpty unpaid)
 
         it "still owes a spawn after a researcher's spawn: it pays no debt" . hedgehog $ do
             events <- forAll genLog
             task <- forAll genTaskRef
-            let drain = SelfResumed (DrainStarted (Tokens 1))
-            owing
-                Nothing
-                (numbered (events <> [Spawning task, drain, leadSpawn researcher]))
+            owedIn (events <> [Spawning task, drainStarted, leadSpawn researcher])
                 === Owes (task.task :| [])
 
         it "still owes a spawn after a continuation of the lead's span: it is no spawn"
@@ -356,32 +346,23 @@ spec = describe "State.Protocol.Relay" $ do
             $ do
                 events <- forAll genLog
                 task <- forAll genTaskRef
-                role <- forAll (Gen.filter (/= researcher) genRole)
-                let drain = SelfResumed (DrainStarted (Tokens 1))
-                owing
-                    Nothing
-                    ( numbered
-                        (events <> [Spawning task, drain, leadSpan (Continues (SpanId 1)) role])
-                    )
+                role <- forAll genOtherRole
+                let continuation = leadSpan (Continues (SpanId 1)) role
+                owedIn (events <> [Spawning task, drainStarted, continuation])
                     === Owes (task.task :| [])
 
         it "owes nothing once a restart freed the tasks" . hedgehog $ do
             events <- forAll genLog
             task <- forAll genTaskRef
-            let drain = SelfResumed (DrainStarted (Tokens 1))
-            owing Nothing (numbered (events <> [Spawning task, Restarted, drain]))
-                === OwesNone
+            owedIn (events <> [Spawning task, Restarted, drainStarted]) === OwesNone
 
     describe "the 10x cap" $ do
         it "refuses a child lead past 10 at work, and no other role" . hedgehog $ do
             leadsAtWork <- forAll (Gen.integral (Range.linear 0 20))
             role <- forAll genRole
-            owed <-
-                forAll
-                    (Gen.choice [Owes <$> Gen.nonEmpty (Range.linear 1 3) genTaskId, pure OwesNone])
-            let refused = spawnRefusal Leads owed leadsAtWork (Just role)
+            owed <- forAll (Gen.choice [genOwes, pure OwesNone])
             cover 10 "at the cap" (leadsAtWork >= maxChildLeads)
-            refused
+            spawnRefusal Leads owed leadsAtWork (Just role)
                 === if role == AgentRole "engineer" && leadsAtWork >= maxChildLeads
                     then Just AtCap
                     else Nothing
@@ -392,16 +373,9 @@ spec = describe "State.Protocol.Relay" $ do
             calls session = foldl (call session) ([], [])
             call session (said, logged) now =
                 let crossed = crossings limits (Tokens now) (Just session) logged
-                    by = map (\envelope -> envelope {session = Just session})
-                 in ( said <> [crossed]
-                    , logged
-                        <> by
-                            ( zipWith
-                                line
-                                [fromIntegral (length logged) + 1 ..]
-                                (map (SelfResumed . crossedStep (Tokens now)) crossed)
-                            )
-                    )
+                    steps = map (SelfResumed . crossedStep (Tokens now)) crossed
+                    lines' = zipWith line [fromIntegral (length logged) + 1 ..] steps
+                 in (said <> [crossed], logged <> inSession session lines')
         it "crosses each limit once, at the first call at or past it" $
             fst (calls predecessor [90, 150, 180, 210, 260])
                 `shouldBe` [[], [WarnCrossed], [], [StopCrossed], []]
@@ -553,6 +527,24 @@ spec = describe "State.Protocol.Relay" $ do
         NothingToRelay -> False
     launched event = not (null [() | SelfResumed (SuccessorLaunched _) <- [event]])
     isLaunch step = not (null [() | SuccessorLaunched _ <- [step]])
+    drainStarted = SelfResumed (DrainStarted (Tokens 1))
+    owedIn = owing Nothing . numbered
+
+-- | The size of a context, up to a million tokens.
+genTokens :: Gen Tokens
+genTokens = Tokens <$> Gen.integral (Range.linear 0 1000000)
+
+-- | A drain that owes one to three spawns.
+genOwes :: Gen Owing
+genOwes = Owes <$> Gen.nonEmpty (Range.linear 1 3) genTaskId
+
+-- | Any role but a researcher, whose spawn pays no debt.
+genOtherRole :: Gen AgentRole
+genOtherRole = Gen.filter (/= researcher) genRole
+
+-- | These lines, all logged by this session.
+inSession :: SessionId -> [Envelope] -> [Envelope]
+inSession session = map (\envelope -> envelope {session = Just session})
 
 -- | A log of sessions, some naming where they were launched, among other events.
 genSessions :: Gen [Event]
@@ -673,10 +665,10 @@ bind = (line 1 (startedIn Nothing)) {session = Just successorSession}
 
 -- | The predecessor revived by hand, its harness's own resume.
 resumedSession :: Envelope
-resumedSession =
-    ( line
-        1
-        ( SessionStarted
+resumedSession = (line 1 resumed) {session = Just predecessor}
+  where
+    resumed =
+        SessionStarted
             ( Session
                 (Harness "claude-code")
                 Nothing
@@ -684,10 +676,6 @@ resumedSession =
                 (ByHarness Trigger.Resumed)
                 Nothing
             )
-        )
-    )
-        { session = Just predecessor
-        }
 
 -- | This session's turn ended: its Stop hook armed the wake.
 armedBy :: SessionId -> Envelope
@@ -719,13 +707,10 @@ genUnrelated :: Gen Envelope
 genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
   where
     related event =
-        not
-            ( null
-                ( [() | SelfResumed (SuccessorLaunched _) <- [event]]
-                    <> [() | SessionStarted Session {trigger = ByInit _} <- [event]]
-                    <> [() | Observed (WakeArmed _) <- [event]]
-                )
-            )
+        not . null $
+            [() | SelfResumed (SuccessorLaunched _) <- [event]]
+                <> [() | SessionStarted Session {trigger = ByInit _} <- [event]]
+                <> [() | Observed (WakeArmed _) <- [event]]
 
 -- | A dir as init logs it, with no slash at its end.
 dropTrailing :: Text -> FilePath
