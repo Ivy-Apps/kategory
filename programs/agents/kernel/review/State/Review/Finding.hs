@@ -140,7 +140,7 @@ module State.Review.Finding (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
+import Control.Monad (guard, (<=<))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.List (elemIndex, genericDrop)
@@ -478,13 +478,8 @@ readPlace endsBefore words' = case words' of
     asCited written location
         | citedPlace written == Just location = PlaceAsWritten
         | otherwise = PlaceSlipped written
-    linesWritten first =
-        or
-            [ Text.any
-                isAlphaNum
-                (Text.drop (Text.length mark) (snd (Text.breakOn mark (unwrapped first))))
-            | mark <- [":", "#L"]
-            ]
+    linesWritten first = any (Text.any isAlphaNum . pastMark (unwrapped first)) [":", "#L"]
+    pastMark place mark = Text.drop (Text.length mark) . snd . Text.breakOn mark $ place
     wholeFile = citedPlace . unwrapped . fst . Text.breakOn ":" . unwrapped
 
 {- | A place with lines, a reviewer's slips read past, given its first word
@@ -1266,49 +1261,49 @@ renderMarker marker =
 else on it. A marker inside the reviewer's text above it is never read.
 -}
 parseMarker :: Text -> Maybe Marker
-parseMarker body = case reverse (filter (not . Text.all isSpace) (Text.lines body)) of
-    final : _ -> do
-        inner <- Text.stripPrefix "<!-- review:" final >>= Text.stripSuffix " -->"
-        case Text.splitOn " round:" inner of
-            [subject, after] -> case Text.stripPrefix "F" subject of
-                Just fid -> do
-                    -- The exposure follows the round: split it off before reading the round.
-                    let (posted, exposure) = Text.breakOn exposureToken after
-                    FindingMarker
-                        <$> parseFindingId fid
-                        <*> parseRound posted
-                        <*> pure (statedIn exposure)
-                Nothing
-                    | subject == "summary" -> SummaryMarker <$> parseRound after
-                    | otherwise -> parseRound after >>= (`parsePart` subject)
-            _ -> Nothing
-    [] -> Nothing
+parseMarker body = do
+    final <-
+        listToMaybe . reverse . filter (not . Text.all isSpace) . Text.lines $ body
+    inner <- Text.stripPrefix "<!-- review:" final >>= Text.stripSuffix " -->"
+    case Text.splitOn " round:" inner of
+        [subject, after] -> case Text.stripPrefix "F" subject of
+            Just fid -> do
+                -- The exposure follows the round: split it off before reading the round.
+                let (posted, exposure) = Text.breakOn exposureToken after
+                FindingMarker
+                    <$> parseFindingId fid
+                    <*> parseRound posted
+                    <*> pure (statedIn exposure)
+            Nothing
+                | subject == "summary" -> SummaryMarker <$> parseRound after
+                | otherwise -> parseRound after >>= (`parsePartMarker` subject)
+        _ -> Nothing
   where
     -- Lenient: a marker posted before it carried one, or an unknown word, reads as 'Unstated'.
-    statedIn exposure =
-        maybe Unstated Stated (Text.stripPrefix exposureToken exposure >>= exposureOf)
-    -- Split on single spaces, not 'Text.words': exactly the text 'renderMarker' writes.
-    parsePart round' subject = case Text.splitOn " " subject of
-        ["part", sha, progress, index] -> partOf sha progress index (Just Uncounted)
-        ["part", sha, progress, index, comments] ->
-            partOf
-                sha
-                progress
-                index
-                (Counted <$> (Text.stripPrefix "comments:" comments >>= parseCount))
-        _ -> Nothing
-      where
-        partOf sha progress index comments =
-            PartMarker
-                <$> (Text.stripPrefix "sha:" sha >>= parseSha)
-                <*> pure round'
-                <*> (Text.stripPrefix "progress:" progress >>= parseProgress)
-                <*> (Text.stripPrefix "part:" index >>= parsePartIndex)
-                <*> comments
-        -- A count from 0, one spelling each, as 'tshow' prints it.
-        parseCount = \case
-            "0" -> Just 0
-            raw -> parsePositive raw
+    statedIn = maybe Unstated Stated . (exposureOf <=< Text.stripPrefix exposureToken)
+
+{- | A part's marker of this round, from its subject. Split on single spaces,
+not 'Text.words': exactly the text 'renderMarker' writes.
+-}
+parsePartMarker :: Round -> Text -> Maybe Marker
+parsePartMarker round' subject = case Text.splitOn " " subject of
+    ["part", sha, progress, index] -> partOf sha progress index (Just Uncounted)
+    ["part", sha, progress, index, comments] ->
+        partOf sha progress index $
+            Counted <$> (Text.stripPrefix "comments:" comments >>= parseCount)
+    _ -> Nothing
+  where
+    partOf sha progress index comments =
+        PartMarker
+            <$> (Text.stripPrefix "sha:" sha >>= parseSha)
+            <*> pure round'
+            <*> (Text.stripPrefix "progress:" progress >>= parseProgress)
+            <*> (Text.stripPrefix "part:" index >>= parsePartIndex)
+            <*> comments
+    -- A count from 0, one spelling each, as 'tshow' prints it.
+    parseCount = \case
+        "0" -> Just 0
+        raw -> parsePositive raw
 
 -- | What precedes a finding marker's 'Exposure', after its round.
 exposureToken :: Text

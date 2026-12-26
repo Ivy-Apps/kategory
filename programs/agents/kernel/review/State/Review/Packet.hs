@@ -298,12 +298,12 @@ cutTo = \case
 
 -- | The text the round gathered of this kind, once it has, every comment of its conversation in.
 gatheredText :: ReviewLog -> BodyKind -> Maybe Text
-gatheredText log' kind = case Map.lookup (BodyOf kind) log'.sources of
-    Just (_, Body _ text) -> Just text
-    Just (_, Conversation conversation) -> Just (render conversation)
-    Just (_, Description _ _ text) -> Just text
-    Just (_, DiffIndex _) -> Nothing
-    Nothing -> Nothing
+gatheredText log' kind =
+    Map.lookup (BodyOf kind) log'.sources >>= \case
+        (_, Body _ text) -> Just text
+        (_, Conversation conversation) -> Just (render conversation)
+        (_, Description _ _ text) -> Just text
+        (_, DiffIndex _) -> Nothing
 
 {- | The text of this kind a verifier of findings on these files reads: the
 conversation as 'forVerifier' leaves it, fitted to its share by 'fitView' so
@@ -312,22 +312,22 @@ lets its author through, ours quoted by 'descriptionText'. An older log's conver
 our findings in it, and its description, logged with no author, not at all.
 -}
 verifierText :: Set Path -> ReviewLog -> BodyKind -> Maybe Text
-verifierText own log' kind = case Map.lookup (BodyOf kind) log'.sources of
-    Just (_, Conversation conversation) ->
-        Just (renderView (fitted (forVerifier own conversation)))
-    Just (_, Description author association text) ->
-        descriptionText author . trustedValue <$> trustedBy author association text
-    Just (_, Body _ text) -> case kind of
-        EarlierThreads -> Nothing
-        PrBody -> Nothing
-        Risk -> Just text
-        RepoRules -> Just text
-        CodeContext -> Just text
-        LinkedIssue -> Just text
-        SimilarPrs -> Just text
-        AdrIndex -> Just text
-    Just (_, DiffIndex _) -> Nothing
-    Nothing -> Nothing
+verifierText own log' kind =
+    Map.lookup (BodyOf kind) log'.sources >>= \case
+        (_, Conversation conversation) ->
+            Just . renderView . fitted . forVerifier own $ conversation
+        (_, Description author association text) ->
+            descriptionText author . trustedValue <$> trustedBy author association text
+        (_, Body _ text) -> case kind of
+            EarlierThreads -> Nothing
+            PrBody -> Nothing
+            Risk -> Just text
+            RepoRules -> Just text
+            CodeContext -> Just text
+            LinkedIssue -> Just text
+            SimilarPrs -> Just text
+            AdrIndex -> Just text
+        (_, DiffIndex _) -> Nothing
   where
     fitted = case kindBudget Verifier EarlierThreads of
         Capped chars -> fitView chars
