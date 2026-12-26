@@ -5,15 +5,23 @@ module State.Cli.Shell.ChiefSpec (spec) where
 
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, traverse_)
+import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Route (stateCalls)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
-import State.Run.Event (parseRunId)
 import State.Run.RunGen (loadSteps)
 import System.Exit (ExitCode (..))
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (
+    HasCallStack,
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldReturn,
+ )
 
 spec :: Spec
 spec = describe "state chief over the doubles" $ before newWorld $ do
@@ -22,20 +30,17 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             "prints the run its session leads, alone, from any directory, logging nothing"
             $ \world -> do
                 run <- chiefOf world
-                before' <- loggedEvents world
                 addWorktree world "/other"
                 cdInto world "/other"
 
-                checked <- state world ["chief", "check"]
+                checked <- loggingNothing world $ state world ["chief", "check"]
 
-                after' <- loggedEvents world
-                ((checked.code, checked.out, checked.err), after')
-                    `shouldBe` ((0, [run], []), before')
+                (checked.code, checked.out, checked.err) `shouldBe` (0, [run], [])
 
         it "refuses a call that names no session" $ \world -> do
             _ <- startedFleet world
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: no session - STATE_SESSION names none, so no run is known to be this session's"
@@ -44,10 +49,10 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
         it "refuses a session of no fleet run, naming the runs it has" $ \world -> do
             sessionExported world
-            none <- refusal world "" ["chief", "check"]
+            none <- checkRefusal world
             run <- boundRun world
 
-            other <- refusal world "" ["chief", "check"]
+            other <- checkRefusal world
 
             let fixes =
                     [ "state init --resume \"<run>\"  # run alone, when this session was cleared while it led one: "
@@ -68,7 +73,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             sessionExported world
             run <- startedIn world ["--flow", "fleet", "--child"]
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: run "
@@ -81,7 +86,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             run <- chiefOf world
             succeeds world ["stop", "failed", "no", "access"]
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: run " <> run <> " - it stopped: failed no access"
@@ -94,7 +99,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 (\event -> called world ("record" : event))
                 [["fuel.set", "max"], ["fleet.enough"], ["fleet/notes.done"]]
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: run " <> run <> " - it finished"
@@ -105,7 +110,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             sessionExported world
             run <- startedFleet world
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: run " <> run <> " - no session took it over"
@@ -116,7 +121,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             run <- chiefOf world
             takenOverBy world "s2" Null run
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: run " <> run <> " - session s2 leads it"
@@ -132,7 +137,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             run <- startedFleet world
             takenOverBy world "s1" (subagentOf "researcher" "a9") run
 
-            refused <- refusal world "" ["chief", "check"]
+            refused <- checkRefusal world
 
             refused
                 `shouldBe` ( "state chief: run " <> run <> " - subagent a9 of this session took it over"
@@ -147,7 +152,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             run <- chiefOf world
             editLog world appendUnread
 
-            (said, fixes) <- refusal world "" ["chief", "check"]
+            (said, fixes) <- checkRefusal world
 
             (Text.takeWhile (/= '-') said, fixes)
                 `shouldBe` ( "state chief: run " <> run <> " has an event this state cannot read "
@@ -178,39 +183,29 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
         it "refuses other facts for a session already launched, logging nothing" $ \world -> do
             run <- chiefOf world
             succeeds world (launchOf "main work")
-            before' <- loggedEvents world
 
-            refused <- refusal world "" (launchOf "other work")
+            refused <- loggingNothing world $ refusal world "" (launchOf "other work")
 
-            after' <- loggedEvents world
-            (refused, after')
-                `shouldBe` (
-                               ( "state chief: session s9 - run " <> run <> " logged its launch with other facts"
-                               ,
-                                   [ "state dump "
-                                        <> run
-                                        <> "  # its launched line: repeat those facts, or name the session launched now"
-                                   ]
-                               )
-                           , before'
+            refused
+                `shouldBe` ( "state chief: session s9 - run " <> run <> " logged its launch with other facts"
+                           ,
+                               [ "state dump "
+                                    <> run
+                                    <> "  # its launched line: repeat those facts, or name the session launched now"
+                               ]
                            )
 
         it "refuses chief's own session as the launched one, logging nothing" $ \world -> do
             _ <- chiefOf world
-            before' <- loggedEvents world
 
-            refused <- refusal world "" ownLaunch
+            refused <- loggingNothing world $ refusal world "" ownLaunch
 
-            after' <- loggedEvents world
-            (refused, after')
-                `shouldBe` (
-                               ( "state chief: session s1 - it is this session, chief's own, not the launched agent's"
-                               ,
-                                   [ "state chief launched --repo acme/widget --worktree '/wt/a' --branch feat-a "
-                                        <> "--title 'chief'\\''s work' --session \"<id>\"  # the launched agent's session id"
-                                   ]
-                               )
-                           , before'
+            refused
+                `shouldBe` ( "state chief: session s1 - it is this session, chief's own, not the launched agent's"
+                           ,
+                               [ "state chief launched --repo acme/widget --worktree '/wt/a' --branch feat-a "
+                                    <> "--title 'chief'\\''s work' --session \"<id>\"  # the launched agent's session id"
+                               ]
                            )
 
         it "logs the launch as the refusal of chief's own session says to" $ \world -> do
@@ -226,16 +221,15 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
         it "refuses what check refuses, logging nothing" $ \world -> do
             run <- chiefOf world
             takenOverBy world "s2" Null run
-            before' <- loggedEvents world
 
-            checked <- refusal world "" ["chief", "check"]
-            refused <- refusal world "" (launchOf "main work")
+            (checked, refused) <-
+                loggingNothing world $
+                    (,) <$> checkRefusal world <*> refusal world "" (launchOf "main work")
 
-            after' <- loggedEvents world
-            (refused, after') `shouldBe` (checked, before')
+            refused `shouldBe` checked
 
         it "logs nothing once another session takes the run over before the lock" $ \world -> do
-            run <- maybe (fail "no run id") pure . parseRunId =<< chiefOf world
+            run <- parsedRunId =<< chiefOf world
 
             code <- inWorld world (takenOverFirst run (Shell.main (launchOf "main work")))
 
@@ -244,7 +238,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
     describe "state chief close-issue" $
         it "refuses once another session takes the run over before the lock" $ \world -> do
-            run <- maybe (fail "no run id") pure . parseRunId =<< chiefOf world
+            run <- parsedRunId =<< chiefOf world
             succeeds world ["record", "instructed", "permission", "acme/widget"]
 
             code <- inWorld world (takenOverFirst run (Shell.main closeCall))
@@ -276,16 +270,15 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             $ \(option, bad, said) ->
                 it ("refuses " <> Text.unpack option <> " " <> show bad <> ", logging nothing") $ \world -> do
                     _ <- chiefOf world
-                    before' <- loggedEvents world
 
-                    ran <- state world (replacing option bad (launchOf "main work"))
+                    ran <-
+                        loggingNothing world . state world . replacing option bad $
+                            launchOf "main work"
 
-                    after' <- loggedEvents world
-                    (ran.code, ran.err, after')
-                        `shouldBe` ( 2
-                                   , Text.lines ("state chief: " <> said) <> ["fix: state chief launched --help"]
-                                   , before'
-                                   )
+                    ran
+                        `shouldRefuseWith` ( Text.lines ("state chief: " <> said)
+                                                <> ["fix: state chief launched --help"]
+                                           )
 
         it "prints its own usage on a bad call" $ \world -> do
             bad <-
@@ -305,6 +298,18 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 (stateCalls steps "/work")
                 ["state chief check", Text.unwords ("state" : launchOf "t")]
                 `shouldBe` []
+
+-- | How @state chief check@ refuses this session.
+checkRefusal :: IORef World -> IO (Text, [Text])
+checkRefusal world = refusal world "" ["chief", "check"]
+
+-- | What this gives, chief's log holding the same events after it as before.
+loggingNothing :: (HasCallStack) => IORef World -> IO a -> IO a
+loggingNothing world act = do
+    before' <- loggedEvents world
+    done <- act
+    loggedEvents world `shouldReturn` before'
+    pure done
 
 closeCall :: [Text]
 closeCall =
