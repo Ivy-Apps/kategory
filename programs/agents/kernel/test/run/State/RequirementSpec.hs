@@ -5,11 +5,13 @@ a text change as the next version, a drop as a tombstone, and the file
 module State.RequirementSpec (spec) where
 
 import Control.Monad (foldM)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, isRight)
 import Data.Foldable (for_, toList)
-import Data.List (genericLength, nub, sort)
+import Data.List (genericLength, mapAccumL, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Hedgehog (Gen, PropertyT, cover, forAll, (===))
@@ -144,33 +146,26 @@ spec = describe "requirements" $ do
                 `shouldBe` Left (r 2 :| [r 3])
 
     describe "over the run's log" $ do
+        let markdownOf =
+                fmap (Requirement.markdown . (.requirements))
+                    . replay g
+                    . logOf
+                    . (Started start :|)
         it "folds adds, changes and drops into the run's requirements" $
-            Requirement.markdown . (.requirements)
-                <$> replay
-                    g
-                    ( logOf
-                        ( Started start
-                            :| [ RequirementAdded (r 1) (plan "a")
-                               , RequirementAdded (r 2) (plan "b")
-                               , RequirementChanged (r 2) (titled "b2")
-                               , RequirementDropped (r 1)
-                               ]
-                        )
-                    )
+            markdownOf
+                [ RequirementAdded (r 1) (plan "a")
+                , RequirementAdded (r 2) (plan "b")
+                , RequirementChanged (r 2) (titled "b2")
+                , RequirementDropped (r 1)
+                ]
                 `shouldBe` Right "- R2 (v2): b2\n"
 
         it "refuses a change of a dropped requirement" $
-            Requirement.markdown . (.requirements)
-                <$> replay
-                    g
-                    ( logOf
-                        ( Started start
-                            :| [ RequirementAdded (r 1) (plan "a")
-                               , RequirementDropped (r 1)
-                               , RequirementChanged (r 1) (titled "b")
-                               ]
-                        )
-                    )
+            markdownOf
+                [ RequirementAdded (r 1) (plan "a")
+                , RequirementDropped (r 1)
+                , RequirementChanged (r 1) (titled "b")
+                ]
                 `shouldBe` Left (RequirementRefused (Dropped (r 1)))
 
     describe "laws" $ do
@@ -178,7 +173,7 @@ spec = describe "requirements" $ do
             edits <- forAll (Gen.list (Range.linear 1 30) genEdit)
             let ids = addedIds edits
             cover 20 "an add after a drop" (addsAfterDrop edits)
-            nub ids === ids
+            nubOrd ids === ids
 
         it "version: a change bumps the version exactly when the text differs"
             . hedgehog
@@ -194,10 +189,11 @@ spec = describe "requirements" $ do
                         cover 10 "the same text" same
                         cover 10 "a new text" (not same)
                         (lookup rid . Requirement.live <$> Requirement.changed rid text before)
-                            === if same
-                                then Right (Just (Versioned (Version n) requirement))
-                                else
-                                    Right (Just (Versioned (Version (n + 1)) (Requirement requirement.source text)))
+                            === (Right . Just)
+                                ( if same
+                                    then Versioned (Version n) requirement
+                                    else Versioned (Version (n + 1)) (Requirement requirement.source text)
+                                )
 
         it
             "totality: a pick lacks exactly the live requirements it judges at no version now; stale and legacy verdicts never count"
@@ -300,12 +296,7 @@ partitionLaw :: (Ord k, Show k) => Gen [k] -> Gen k -> PropertyT IO ()
 partitionLaw genWhole genMember = do
     whole <- Set.fromList <$> forAll genWhole
     groups <-
-        forAll
-            ( Gen.choice
-                [ Gen.shuffle (Set.toList whole) >>= chunks
-                , Gen.list (Range.linear 0 4) (Gen.nonEmpty (Range.linear 1 3) genMember)
-                ]
-            )
+        forAll (Gen.choice [chunks =<< Gen.shuffle (Set.toList whole), strayGroups])
     cap <- forAll (Gen.integral (Range.linear 0 5))
     let exact = sort (foldMap toList groups) == Set.toAscList whole
         fits = genericLength groups <= cap
@@ -315,6 +306,7 @@ partitionLaw genWhole genMember = do
     isRight (Requirement.cappedPartition cap whole groups) === (exact && fits)
     isRight (Requirement.partition whole groups) === exact
   where
+    strayGroups = Gen.list (Range.linear 0 4) (Gen.nonEmpty (Range.linear 1 3) genMember)
     -- The members split, in order, into non-empty groups of any size.
     chunks = \case
         [] -> pure []
@@ -359,23 +351,24 @@ apply requirements = \case
 
 -- | The id each add took, in order, its refused edits skipped.
 addedIds :: [Edit] -> [RequirementId]
-addedIds = reverse . snd . foldl step (Requirement.empty, [])
-  where
-    step (requirements, ids) edit = case (edit, apply requirements edit) of
-        (Add _, Right after) -> (after, Requirement.nextId requirements : ids)
-        (_, Right after) -> (after, ids)
-        (_, Left _) -> (requirements, ids)
+addedIds edits = [next | (Add _, next) <- taken edits]
 
 -- | Whether an add follows a drop that was taken.
 addsAfterDrop :: [Edit] -> Bool
-addsAfterDrop = go False Requirement.empty
+addsAfterDrop edits = or [True | Add _ <- dropWhile (not . isDrop) (map fst (taken edits))]
   where
-    go _ _ [] = False
-    go dropped requirements (edit : rest) = case (edit, apply requirements edit) of
-        (Add _, Right after) -> dropped || go dropped after rest
-        (Drop _, Right after) -> go True after rest
-        (_, Right after) -> go dropped after rest
-        (_, Left _) -> go dropped requirements rest
+    isDrop = \case
+        Drop _ -> True
+        Add _ -> False
+        Change _ _ -> False
+
+-- | The edits taken, in order, each with the id free before it: a refused one is skipped.
+taken :: [Edit] -> [(Edit, RequirementId)]
+taken = catMaybes . snd . mapAccumL step Requirement.empty
+  where
+    step requirements edit = case apply requirements edit of
+        Right after -> (after, Just (edit, Requirement.nextId requirements))
+        Left _ -> (requirements, Nothing)
 
 -- | Adds, changes and drops over ids R1 to R6, some never taken, some dropped.
 genEdit :: Gen Edit
