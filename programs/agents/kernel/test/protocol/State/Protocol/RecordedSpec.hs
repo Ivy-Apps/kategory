@@ -1,5 +1,6 @@
 module State.Protocol.RecordedSpec (spec) where
 
+import Data.Function (on)
 import Data.List (mapAccumL)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -56,11 +57,8 @@ spec = describe "State.Protocol.Recorded" $ do
             recordedText written === foldMap (recordedText . pure) written
   where
     slice = StateName "slice"
-    hasAlike written =
-        or
-            [ (a.event, a.reached) == (b.event, b.reached)
-            | (a, b) <- zip written (drop 1 written)
-            ]
+    hasAlike written = or (zipWith alike written (drop 1 written))
+    alike = (==) `on` \moved -> (moved.event, moved.reached)
 
 {- | Events numbered upward from a start, mostly one apart, from a few names
 and states so neighbours often match.
@@ -69,7 +67,7 @@ genWritten :: Gen [Moved]
 genWritten = do
     start <- Gen.integral (Range.linear 1 100)
     steps <- Gen.list (Range.linear 0 30) genStep
-    pure (snd (mapAccumL place start steps))
+    pure . snd . mapAccumL place start $ steps
   where
     place :: Natural -> (Natural, Natural -> Moved) -> (Natural, Moved)
     place at (gap, movedAt) = (at + gap, movedAt at)

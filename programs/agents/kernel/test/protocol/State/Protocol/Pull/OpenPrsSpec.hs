@@ -85,7 +85,6 @@ spec = describe "State.Protocol.Pull.OpenPrs" $ do
             repos <-
                 forAll . Gen.nonEmpty (Range.linear 1 5) $
                     (,) <$> genRepo <*> Gen.list (Range.linear 0 5) genPr
-            let shown prs = Shown (length prs) (map nodeOf prs)
             answers <- evalEither (answersTo (fmap shown <$> repos))
             answers === [Right (OpenPrs (length prs) prs) | (_, prs) <- toList repos]
 
@@ -130,12 +129,9 @@ spec = describe "State.Protocol.Pull.OpenPrs" $ do
                 forAll (Gen.element ["url", "title", "isDraft", "author", "statusCheckRollup"])
             json <- forAll genJson
             answers <-
-                evalEither
-                    ( answersTo
-                        ( (api, Shown 1 [prNode [Key.fromText field .= json]])
-                            :| [(web, Shown 1 [prNode []])]
-                        )
-                    )
+                evalEither . answersTo $
+                    (api, Shown 1 [prNode [Key.fromText field .= json]])
+                        :| [(web, Shown 1 [prNode []])]
             cover 10 "refused" (any isLeft answers)
             drop 1 answers === [Right (OpenPrs 1 [pr])]
 
@@ -158,6 +154,10 @@ repositoriesOf one other =
         ]
   where
     query = openPrsQuery (api :| [web])
+
+-- | A repository that has these open PRs and no more.
+shown :: [OpenPr] -> Answer
+shown prs = Shown (length prs) (map nodeOf prs)
 
 -- | The one PR of a repository that has this node alone.
 onePr :: Value -> Either String OpenPr
@@ -200,8 +200,7 @@ genPr =
 genAnswer :: Gen Answer
 genAnswer =
     Gen.choice
-        [ (\prs -> Shown (length prs) (map nodeOf prs))
-            <$> Gen.list (Range.linear 0 3) genPr
+        [ shown <$> Gen.list (Range.linear 0 3) genPr
         , Fails
             <$> Gen.element ["NOT_FOUND", "FORBIDDEN"]
             <*> Gen.element [[], ["pullRequests"], ["pullRequests", "nodes"]]

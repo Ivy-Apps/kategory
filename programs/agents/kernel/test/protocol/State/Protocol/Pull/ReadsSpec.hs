@@ -2,6 +2,7 @@
 module State.Protocol.Pull.ReadsSpec (spec) where
 
 import Data.List (unfoldr)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
@@ -115,15 +116,16 @@ callsIn long answers prs =
                     )
                 )
             Just (AskPulls key asked _) ->
-                let (reset', told) = case left of
-                        Fails spentUntil : _ -> (spentUntil, Left ("HTTP 502" :: Text))
-                        Tells : _ -> (at 0, Right (PullsRead repo []))
-                        [] -> (at 0, Right (PullsRead repo []))
+                let (reset', told) = replyOf (fromMaybe Tells (listToMaybe left))
                  in ( (after, Just (Pulls asked))
                     , (after + 10, reset', drop 1 left, answered now key told pace)
                     )
       where
         now = addUTCTime after (at 0)
+    -- The limit's reset that the answer leaves, and what the watch is told.
+    replyOf = \case
+        Fails spentUntil -> (spentUntil, Left ("HTTP 502" :: Text))
+        Tells -> (at 0, Right (PullsRead repo []))
 
 genAnswer :: Gen Answer
 genAnswer =
