@@ -15,6 +15,7 @@ module State.Run.EventGen (
     ruleAbout,
     asksWhich,
     asksText,
+    asksAt,
     yesOn,
     genStopgapEvent,
     genStopgapAt,
@@ -714,10 +715,12 @@ asksWhich = asksText "Which?"
 
 -- | A question of this text, asked at @implement@.
 asksText :: Text -> QId -> Kind -> Asker -> Event
-asksText text qid kind from =
-    Asked
-        (Asking (Question qid kind (oneLine text)) (StateName "implement") from)
-        mempty
+asksText = asksAt (StateName "implement")
+
+-- | A question of this text, asked at this step.
+asksAt :: StateName -> Text -> QId -> Kind -> Asker -> Event
+asksAt step text qid kind from =
+    Asked (Asking (Question qid kind (oneLine text)) step from) mempty
 
 -- | A routine ruling "yes", resting on this basis.
 yesOn :: Maybe Basis -> Proposal

@@ -44,10 +44,9 @@ import State.Run.Fold (
     Refusal (..),
     RunState (..),
     appendTo,
-    replay,
  )
 import State.Run.Fold qualified as Fold
-import State.Run.RunGen (childLead, flowGraph)
+import State.Run.RunGen (childLead, flowGraph, replayedOn)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -391,7 +390,7 @@ ran :: Start -> [Event] -> Ran
 ran from events = orFail (commit begun (fuelSet Balanced : events))
   where
     first = logOf (pure (Started from))
-    begun = Ran (orFail (replay (flowGraph EngineerFlow) first)) first
+    begun = Ran (replayedOn (flowGraph EngineerFlow) first) first
 
 orFail :: Either Refusal a -> a
 orFail = either (error . show) id

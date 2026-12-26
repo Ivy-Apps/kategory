@@ -41,7 +41,7 @@ listedBy query prs = case argument "first" >>= readMaybe . Text.unpack of
     Nothing -> Fails "MISSING_PAGINATION_BOUNDARIES" ["pullRequests"]
     Just limit
         | limit > 100 -> Fails "EXCESSIVE_PAGINATION" ["pullRequests"]
-        | otherwise -> Shown (length asked) (map nodeOf (take limit (ordered asked)))
+        | otherwise -> Shown (length asked) . map nodeOf . take limit . ordered $ asked
   where
     asked = [pr | (state, pr) <- prs, all (== state) (argument "states")]
     ordered
@@ -51,17 +51,14 @@ listedBy query prs = case argument "first" >>= readMaybe . Text.unpack of
     argument name = case Text.breakOn (name <> ": ") arguments of
         (_, "") -> Nothing
         (_, found) ->
-            Just
-                ( Text.takeWhile
-                    (`notElem` [',', '}'])
-                    (Text.drop (Text.length name + 2) found)
-                )
+            Just . Text.takeWhile (`notElem` [',', '}']) . Text.drop (Text.length name + 2) $
+                found
     arguments =
-        Text.takeWhile (/= ')') (snd (Text.breakOn "pullRequests(" query.document))
+        Text.takeWhile (/= ')') . snd . Text.breakOn "pullRequests(" $ query.document
 
 -- | These answers, one for each repository in order. Only the fields the query asks for are in it.
 openPrsReply :: GraphQl -> [Answer] -> Value
-openPrsReply query answers = object (("data" .= shown) : errors)
+openPrsReply query answers = object $ "data" .= shown : errors
   where
     aliased = zip (aliasesIn query) answers
     shown =
@@ -72,11 +69,8 @@ openPrsReply query answers = object (("data" .= shown) : errors)
         Shown total nodes ->
             object ["pullRequests" .= object ["totalCount" .= total, "nodes" .= nodes]]
         Fails _ _ -> Null
-    errors =
-        [ "errors" .= failures
-        | let failures = [failure kind (alias : below) | (alias, Fails kind below) <- aliased]
-        , not (null failures)
-        ]
+    errors = ["errors" .= failures | not (null failures)]
+    failures = [failure kind (alias : below) | (alias, Fails kind below) <- aliased]
     failure "NOT_FOUND" path = notFound path
     failure kind path =
         object ["type" .= kind, "path" .= path, "message" .= ("No." :: Text)]

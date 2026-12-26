@@ -72,13 +72,20 @@ import State.Run.EventGen (
     runId,
     start,
  )
-import State.Run.Fold (RunState (..), replay)
+import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold (over)
 import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
-import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, tenXLog)
+import State.Run.RunGen (
+    childOf,
+    flowGraph,
+    plainTask,
+    refTo,
+    replayedOn,
+    tenXLog,
+ )
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (..))
 import State.Step.Artifact (urlText)
@@ -96,9 +103,7 @@ member of' from events =
         (NonEmpty.zipWith (lineOf of') (0 :| [1 ..]) (Started from :| events))
 
 readFrom :: FlowName -> NonEmpty Envelope -> [Member] -> Member
-readFrom flow logged =
-    Read
-        . Lineage logged (either (error . show) id (replay (flowGraph flow) logged))
+readFrom flow logged = Read . Lineage logged (replayedOn (flowGraph flow) logged)
 
 -- | The run with these children in place of its own.
 holding :: [Member] -> Member -> Member
@@ -200,13 +205,13 @@ enough = Stop (Gave Blocked) "enough"
 logsFile :: FileKind -> FilePath -> Event
 logsFile kind path =
     ArtifactLogged
-        ( File
-            (FileArtifact kind (FileRef (absolutePath path) (sha256Of "the file") (Size 8)))
-        )
+        (File (FileArtifact kind ref))
         Nothing
         Nothing
         mempty
         Useful
+  where
+    ref = FileRef (absolutePath path) (sha256Of "the file") (Size 8)
 
 note :: Event
 note = Noted "topic" "text" mempty Useful

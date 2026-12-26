@@ -45,6 +45,7 @@ import State.Run.Event qualified as Event (
 import State.Run.EventGen (
     absolutePath,
     actOn,
+    asksAt,
     inSession,
     lineOf,
     oneLine,
@@ -139,13 +140,12 @@ spec = describe "State.Protocol.Waiting" $ do
                         ( led
                             "r1"
                             start
-                            [ Asked
-                                ( Asking
-                                    (questionOf (QId (runId "c1") 9) "Which?")
-                                    (StateName "context")
-                                    (ChildRun (runId "c1"))
-                                )
-                                mempty
+                            [ asksAt
+                                (StateName "context")
+                                "Which?"
+                                (QId (runId "c1") 9)
+                                Pick
+                                (ChildRun (runId "c1"))
                             , Forwarded (QId (runId "c1") 9) TheUser
                             ]
                         )
@@ -380,7 +380,7 @@ spec = describe "State.Protocol.Waiting" $ do
         led
             "r1"
             inRepo
-            [ Asked (Asking (questionOf qid "Which?") (StateName "context") Itself) mempty
+            [ asksAt (StateName "context") "Which?" qid Pick Itself
             , Forwarded qid TheUser
             , answerOf qid decider
             ]
@@ -462,8 +462,7 @@ questionOf :: QId -> Text -> Question
 questionOf qid = Question qid Pick . oneLine
 
 asks :: Natural -> Text -> Event
-asks n text =
-    Asked (Asking (questionOf (QId run n) text) (StateName "context") Itself) mempty
+asks n text = asksAt (StateName "context") text (QId run n) Pick Itself
 
 forwardedTo :: Above -> Natural -> Text -> [Event]
 forwardedTo above n text = [asks n text, Forwarded (QId run n) above]
