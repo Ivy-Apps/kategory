@@ -241,7 +241,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                    [ "state slice drop s1 && state slice add \"<id>\" --row A \"<brief>\"  # a new slice takes the new job"
                                    ]
                                )
-                filter (== "slice_changed") . drop (length before') <$> loggedEvents world
+                filter (== "slice_changed") <$> loggedEvents world `gainedSince` before'
                     `shouldReturn` []
                 traverse_ (ranAsWritten world) fixes
                 map (.job) . slicesLogged <$> logged world

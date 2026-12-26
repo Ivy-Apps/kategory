@@ -21,6 +21,7 @@ module State.Cli.Shell.World (
     shouldRefuseWith,
     shouldRefuseSaying,
     shouldSucceedCleanly,
+    gainedSince,
     saysAll,
     sectionOf,
     askedQId,
@@ -648,6 +649,10 @@ shouldRefuseSaying ran said = (ran.code, take 1 ran.err) `shouldBe` (2, [said])
 -- | The call succeeds with nothing on stderr: its output is not looked at.
 shouldSucceedCleanly :: (HasCallStack) => Ran -> Expectation
 shouldSucceedCleanly ran = (ran.code, ran.err) `shouldBe` (0, [])
+
+-- | What a run's log, listed so, gained after this earlier listing of it: @loggedEvents world `gainedSince` before'@.
+gainedSince :: IO [a] -> [a] -> IO [a]
+gainedSince listed earlier = drop (length earlier) <$> listed
 
 -- | A text that says each of these phrases.
 saysAll :: [Text] -> Text -> Bool

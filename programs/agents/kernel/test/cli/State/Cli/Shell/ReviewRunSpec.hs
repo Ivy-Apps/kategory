@@ -1077,10 +1077,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeded =<< stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
             before' <- logRows world
             again <- stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
-            after' <- logRows world
+            gained <- logRows world `gainedSince` before'
 
             again.code `shouldBe` 2
-            map (.eventType) (drop (length before') after') `shouldBe` ["refused"]
+            map (.eventType) gained `shouldBe` ["refused"]
 
         it "refuses a raise with no finding block, or from a concern no hand-back left" $ \world -> do
             atConcern world
@@ -2001,7 +2001,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         "spawn"
                         (inputClaimingSpawner (spawnedWith "house-rules-reviewer" "a1" houseRulesBrief))
-                events <- drop (length planned) <$> loggedEvents world
+                events <- loggedEvents world `gainedSince` planned
 
                 map (fmap ("spawner tool alone" `Text.isInfixOf`) . denialOf) [own, claimed]
                     `shouldBe` [Just True, Just True]
@@ -2020,7 +2020,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         "spawn"
                         (bySpawner (spawnedWith "house-rules-reviewer" "a9" houseRulesBrief))
-                events <- drop (length planned) <$> loggedEvents world
+                events <- loggedEvents world `gainedSince` planned
 
                 (denialOf started, fmap ("ready list" `Text.isInfixOf`) (denialOf again))
                     `shouldBe` (Nothing, Just True)
@@ -2035,7 +2035,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 traverse (const (hook world "spawn" (bySpawner houseRules))) [1 :: Int, 2]
 
             map denialOf fired `shouldBe` [Nothing, Nothing]
-            counted "span_started" . drop (length planned) <$> loggedEvents world
+            counted "span_started" <$> loggedEvents world `gainedSince` planned
                 `shouldReturn` 1
 
         it
@@ -2046,7 +2046,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 planned <- loggedEvents world
                 denied <- hook world "spawn" (deniedEarlier (bySpawner houseRules))
                 own <- hook world "spawn" (deniedEarlier houseRules)
-                events <- drop (length planned) <$> loggedEvents world
+                events <- loggedEvents world `gainedSince` planned
 
                 map (fmap ("spawner tool alone" `Text.isInfixOf`) . denialOf) [denied, own]
                     `shouldBe` [Nothing, Just True]
@@ -2067,7 +2067,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 spawned' <- hook world "spawn" houseRules
 
                 denialOf spawned' `shouldBe` Nothing
-                counted "span_started" . drop (length planned) <$> loggedEvents world
+                counted "span_started" <$> loggedEvents world `gainedSince` planned
                     `shouldReturn` 1
 
     describe "a strict run's lost hand-back" $ do

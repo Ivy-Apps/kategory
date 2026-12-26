@@ -74,8 +74,8 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             answered <-
                 state world ["answer", codeOf other <> " " <> reply, "--said", reply]
 
-            after' <- loggedEventsIn world otherNotes
-            (answered.code, drop (length before') after')
+            gained <- loggedEventsIn world otherNotes `gainedSince` before'
+            (answered.code, gained)
                 `shouldBe` (0, ["voided", "answered"])
             answered.out
                 `shouldSatisfy` any (Text.isInfixOf ", replacing chief's own answer")
@@ -110,9 +110,9 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
         ran <- state world ["answer", other <> " C", "--said", "newer words"]
 
-        after' <- loggedEventsIn world otherNotes
+        gained <- loggedEventsIn world otherNotes `gainedSince` before'
         shown <- byOthersAgent world ["show"]
-        (ran.code, drop (length before') after')
+        (ran.code, gained)
             `shouldBe` (0, ["instructed", "answered"])
         length (filter (Text.isInfixOf "newer words") shown) `shouldBe` 1
         shown `shouldSatisfy` (not . any (Text.isInfixOf "older words"))

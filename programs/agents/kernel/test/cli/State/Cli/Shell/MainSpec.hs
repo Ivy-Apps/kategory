@@ -950,7 +950,7 @@ spec = describe "state over the doubles" $ do
                     after <- called world ["next"]
 
                     take 1 resumed `shouldBe` ["resumed " <> run]
-                    drop (length stopped) <$> loggedEvents world
+                    loggedEvents world `gainedSince` stopped
                         `shouldReturn` ["reopened"]
                     take 1 after `shouldBe` take 1 going
 
@@ -1176,7 +1176,7 @@ spec = describe "state over the doubles" $ do
                 parked <- state world ["answer", qid, "--park", "after", "the", "release"]
 
                 parked.code `shouldBe` 2
-                drop (length triaged) <$> loggedEvents world `shouldReturn` ["refused"]
+                loggedEvents world `gainedSince` triaged `shouldReturn` ["refused"]
 
         it "forwards a question in triage before it parks it" $ \world -> do
             _ <- startedRun world
@@ -1185,7 +1185,7 @@ spec = describe "state over the doubles" $ do
 
             succeeds world ["answer", qid, "--park", "after", "the", "release"]
 
-            drop (length triaged) <$> loggedEvents world
+            loggedEvents world `gainedSince` triaged
                 `shouldReturn` ["forwarded", "parked"]
 
         it "shows a forwarded question with the answer that came down for it" $ \world -> do
@@ -1760,10 +1760,10 @@ spec = describe "state over the doubles" $ do
                         triaging <- loggedEvents world
 
                         answered <- called world ["answer", qid, "postgres"]
-                        closed <- loggedEvents world
+                        gained <- loggedEvents world `gainedSince` triaging
 
                         answered `shouldBe` ["answered " <> qid]
-                        drop (length triaging) closed `shouldBe` ["forwarded", "answered"]
+                        gained `shouldBe` ["forwarded", "answered"]
                         answersIn world `shouldReturn` [1, 1, 1]
 
                 it

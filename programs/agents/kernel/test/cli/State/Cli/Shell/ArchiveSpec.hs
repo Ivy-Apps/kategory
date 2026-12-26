@@ -580,9 +580,9 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
                 out <- traverse (called world) (replicate 2 (endedBy how agent))
 
-                after' <- loggedEventsIn world agentNotes
+                gained <- loggedEventsIn world agentNotes `gainedSince` before'
                 locks <- locksOf world
-                (out, drop (length before') after', locks)
+                (out, gained, locks)
                     `shouldBe` ( replicate 2 ["archived " <> agent <> " engineer, finished: session s9" <> said]
                                , ["session_ended"]
                                , Map.empty
@@ -780,7 +780,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             done <- sweeps world
             done `shouldBe` ["closed " <> agent, reviveFix]
             locksOf world `shouldReturn` Map.empty
-            written <- drop (length before') <$> loggedIn world agentNotes
+            written <- loggedIn world agentNotes `gainedSince` before'
             map (.event) written `shouldSatisfy` \case
                 [Stopped stop] -> stop.reason == ClosedByChief
                 _ -> False
@@ -1020,7 +1020,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             done <- sweeps world
 
             done `shouldBe` ["closed " <> agent <> ": it was over"]
-            written <- drop (length before') <$> loggedIn world agentNotes
+            written <- loggedIn world agentNotes `gainedSince` before'
             map (.event) written
                 `shouldBe` [Observed (SessionEnded EndedByChiefsClose Nothing)]
 
@@ -1199,7 +1199,7 @@ sweptAsResumed world dir resumed asked = do
     swept <-
         succeeded
             =<< ranProgram world (asGitIsAsked asked (resumedAt now run) (Shell.main sweep))
-    written <- drop (length before') <$> loggedIn world dir
+    written <- loggedIn world dir `gainedSince` before'
     pure (swept, map (.event) written)
 
 -- | The process killed as git is asked for the lock of this worktree.

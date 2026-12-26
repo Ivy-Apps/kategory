@@ -1236,7 +1236,7 @@ otherOn at = (["/other"], Just at, Just (LockReason "chief"))
 
 -- | The events the run at @/other@ logged after these.
 theirsGained :: IORef World -> [Text] -> IO [Text]
-theirsGained world earlier = drop (length earlier) <$> loggedEventsIn world "/theirs"
+theirsGained world earlier = loggedEventsIn world "/theirs" `gainedSince` earlier
 
 -- | The run revived from @/work@: what it printed, git's worktrees, and what @/other@ is on and locked by.
 revived ::

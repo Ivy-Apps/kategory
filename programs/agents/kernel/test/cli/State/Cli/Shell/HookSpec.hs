@@ -396,7 +396,7 @@ spec = describe "state-hook over the doubles" $ do
                         back <- hook world "handback" (handedBackBy role agent "READY fixed\n")
                         hookSucceeds world "stop" (agentStop role agent running)
                         pure (back.code, denialOf back)
-                    events <- map (.event) . drop (length before') <$> logged world
+                    events <- map (.event) <$> logged world `gainedSince` before'
 
                     said `shouldBe` [(0, Nothing), (0, Nothing)]
                     [seen | Observed seen@HandbackRefused {} <- events] `shouldBe` []
@@ -411,7 +411,7 @@ spec = describe "state-hook over the doubles" $ do
                     before' <- logged world
 
                     piped <- stateIn world "READY fixed\n" ["handback", "ci-fixer"]
-                    events <- map (.event) . drop (length before') <$> logged world
+                    events <- map (.event) <$> logged world `gainedSince` before'
 
                     piped.code `shouldBe` 0
                     [ending | SpanEnded _ ending _ _ <- events]
@@ -435,7 +435,7 @@ spec = describe "state-hook over the doubles" $ do
                         before' <- logged world
 
                         _ <- succeeded =<< handBack world
-                        events <- map (.event) . drop (length before') <$> logged world
+                        events <- map (.event) <$> logged world `gainedSince` before'
 
                         [(gap.reporter, gapTextText gap.text) | Gapped gap <- events]
                             `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
@@ -482,12 +482,12 @@ spec = describe "state-hook over the doubles" $ do
                         said <-
                             hook world "handback" (handedBackBy "review-lead" "a1" "READY\nReviewed.\n")
 
-                        after <- loggedEvents world
+                        gained <- loggedEvents world `gainedSince` before'
                         shown <- called world ["show"]
                         said.code `shouldBe` 0
                         contextOf said
                             `shouldSatisfy` all (not . Text.isInfixOf "state handback:")
-                        drop (length before') after `shouldBe` ["span_ended"]
+                        gained `shouldBe` ["span_ended"]
                         shown `shouldContain` ["step: pick"]
 
                 it "waits at the review's await on the child run alone, not its lead's span too" $ \world -> do
@@ -521,9 +521,9 @@ spec = describe "state-hook over the doubles" $ do
                         before' <- logged world
                         _ <- childReviewed world engineer
 
-                        events <- logged world
+                        gained <- logged world `gainedSince` before'
                         shown <- called world ["show"]
-                        [() | SpanEnded {} <- map (.event) (drop (length before') events)]
+                        [() | SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
@@ -550,9 +550,9 @@ spec = describe "state-hook over the doubles" $ do
                         before' <- logged world
                         _ <- childReviewed world engineer
 
-                        events <- logged world
+                        gained <- logged world `gainedSince` before'
                         shown <- called world ["show"]
-                        [() | SpanEnded {} <- map (.event) (drop (length before') events)]
+                        [() | SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
@@ -572,7 +572,7 @@ spec = describe "state-hook over the doubles" $ do
                             "stop"
                             (agentStopAnsweredBy "review-lead" "a2" "claude-opus-4-5" [])
 
-                    events <- drop (length finished) <$> logged world
+                    events <- logged world `gainedSince` finished
                     -- a2's own end keeps its model; a1, no longer running, ends with none.
                     ( stopped.code
                         , [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
@@ -915,9 +915,9 @@ spec = describe "state-hook over the doubles" $ do
 
                     spans <- spanStarts world
                     origins <- spanOrigins world
-                    bound <- spanBinds world
+                    gained <- spanBinds world `gainedSince` before'
                     let newest = length spans - 1
-                    (drop newest origins, drop (length before') bound)
+                    (drop newest origins, gained)
                         `shouldBe` ( [Continues span' | (span', AgentId "e1") <- before']
                                    , [(span', AgentId "e1") | span' <- drop newest spans]
                                    )
@@ -1157,7 +1157,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said <- hook world "spawn" (editedEvent byWorker (spawnedAs "explorer" "a2"))
 
-                new <- drop (length before') <$> logged world
+                new <- logged world `gainedSince` before'
                 (said.code, said.out) `shouldBe` (0, [])
                 [(started.role, started.parent) | SpanStarted started <- map (.event) new]
                     `shouldBe` [ (AgentRole "explorer", Just (SpanId e.seq))
