@@ -761,6 +761,24 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldBe` [ "  a reviewer that reads two shards needs the files and causes of both in its prompt: house-rules@ui (shards ui and api)"
                            ]
 
+        it "drops a dropped shard again as held already, logging nothing" $ \world -> do
+            atShards world
+            _ <- succeeded =<< state world ["shard", "drop", "ui"]
+            before' <- loggedEvents world
+
+            again <- succeeded =<< state world ["shard", "drop", "ui"]
+
+            after <- loggedEvents world
+            (again, after)
+                `shouldBe` (["shard ui dropped already: nothing written", "next: state next"], before')
+
+        it "refuses a shard drop outside the review's plan step" $ \world -> do
+            _ <- startedRun world
+
+            refused <- state world ["shard", "drop", "ui"]
+
+            (refused.code, take 1 refused.err) `shouldBe` (2, ["PIN"])
+
         it "refuses a plan leaving a file of the diff in no shard, naming it" $ \world -> do
             atShards world
             _ <- succeeded =<< state world ["shard", "drop", "ui"]

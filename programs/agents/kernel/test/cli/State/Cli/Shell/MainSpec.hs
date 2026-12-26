@@ -13,6 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
+import Effects.Store.Connection (Foreign (..), OpenRefusal (..))
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -2513,6 +2514,63 @@ spec = describe "state over the doubles" $ do
                                    , "fix: state brief reviewer --section <step>"
                                    ]
                                )
+
+            it "refuses a section of a role that runs no step" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "explorer", "--section", "implement"]
+
+                (refused.code, refused.err) `shouldBe` (2, ["PIN"])
+
+            it "refuses the brief of a role that runs no step" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "explorer"]
+
+                (refused.code, refused.err) `shouldBe` (2, ["PIN"])
+
+            it "refuses the brief of a verifier group the run planted none of" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "verifier", "--verifier", "V9"]
+
+                (refused.code, refused.err) `shouldBe` (2, ["PIN"])
+
+        describe "ask" $ do
+            it "refuses --to user on a kind the run answers itself, logging no question" $ \world -> do
+                _ <- startedRun world
+
+                refused <- state world ["ask", "--kind", "Fact", "--to", "user", "which", "driver?"]
+
+                events <- loggedEvents world
+                (refused.code, refused.err, events) `shouldBe` (2, ["PIN"], ["started"])
+
+        describe "a run store it cannot open" $ do
+            for_
+                [ (NotAStateStore "/s.db" (ApplicationId 42), "PIN", "PIN")
+                , (NotAStateStore "/s.db" NotSQLite, "PIN", "PIN")
+                , (NewerSchema "/s.db" 9 2, "PIN", "PIN")
+                , (StaleProjections "/s.db", "PIN", "PIN")
+                ]
+                $ \(why, said, fix) -> do
+                    it ("is refused by a command, exit 2 with its fix: " <> show why) $ \world -> do
+                        modifyIORef' world (\w -> w {storeRefuses = Just why})
+
+                        refused <- state world ["show"]
+
+                        (refused.code, refused.out, refused.err)
+                            `shouldBe` (2, [], ["state show: " <> said, "fix: " <> fix])
+
+                    it ("is told by a hook as context, exit 0: " <> show why) $ \world -> do
+                        modifyIORef' world (\w -> w {storeRefuses = Just why})
+
+                        told <- hook world "resume" sessionStart
+
+                        (told.code, contextOf told)
+                            `shouldBe` ( 0
+                                       , Just
+                                            ("state hook resume: " <> said <> "\nfix: " <> fix <> "\n")
+                                       )
 
         describe "render" $ do
             it "prints a block of the flow without a run" $ \world -> do

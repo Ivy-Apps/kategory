@@ -5,7 +5,7 @@ binary.
 module State.Cli.Shell.HookSpec (spec) where
 
 import Control.Monad (replicateM, replicateM_, void)
-import Data.Aeson (Value (Null, String), object, (.=))
+import Data.Aeson (Value (Null, String), encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_)
@@ -1341,6 +1341,74 @@ spec = describe "state-hook over the doubles" $ do
 
                 loggedEvents world `shouldReturn` ["started", "fuel.set", "span_started"]
 
+            it "records a subagent's own spawn under its span, telling nothing" $ \world -> do
+                _ <- drive world [Record ["fuel.set", "balanced"]]
+                _ <- hook world "spawn" (spawned "implementer")
+                _ <- hook world "bind" (spawnResult "implementer")
+                before' <- logged world
+                let byWorker = KeyMap.insert "agent" (subagentOf "implementer" "a1")
+
+                said <- hook world "spawn" (editedEvent byWorker (spawnedAs "explorer" "a2"))
+
+                new <- drop (length before') <$> logged world
+                (said.code, said.out) `shouldBe` (0, [])
+                [(started.role, started.parent) | SpanStarted started <- map (.event) new]
+                    `shouldBe` [ (AgentRole "explorer", Just (SpanId e.seq))
+                               | e@Envelope {event = SpanStarted _} <- before'
+                               ]
+
+            it "sends a slice's worker at the live version when its brief names none" $ \world -> do
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                _ <- succeeded =<< state world ["slice", "change", "s1", "Build more"]
+
+                said <-
+                    hook world "spawn" (spawnedWith "implementer" "a1" "Slice: s1\n\nBuild it.\n")
+
+                shown <- succeeded =<< state world ["show"]
+                (contextOf said, filter ("s1" `Text.isInfixOf`) shown) `shouldBe` (Just "PIN", [])
+
+            it
+                "leaves a child's hand-back at a fan-out with no child running"
+                $ \world -> do
+                    _ <- tenXAtFanOutOf world [plainTask "t1" []]
+                    before' <- loggedEvents world
+                    let unnamed = KeyMap.insert "agent" (object ["id" .= Null, "role" .= String "engineer"])
+
+                    said <- hook world "handback" (editedEvent unnamed (handedBack "engineer"))
+
+                    after <- loggedEvents world
+                    (said.code, said.out, after) `shouldBe` (0, [], before')
+
+        describe "context" $ do
+            it "tells limits it cannot read, logging nothing" $ \world -> do
+                _ <- startedRun world
+                exported world "AGENT_CONTEXT_LIMITS" "/etc/none.json"
+
+                said <- hook world "context" (contextAt 90 150)
+
+                events <- loggedEvents world
+                (said.code, contextOf said, events) `shouldBe` (0, Just "PIN", ["started"])
+
+            it "holds a lead subagent to its own role's limits" $ \world -> do
+                _ <- startedRun world
+                let own warn stop = object ["warn" .= (warn :: Int), "stop" .= (stop :: Int)]
+                    limits =
+                        object
+                            [ "main" .= own 1000 2000
+                            , "roles" .= object ["engineer" .= own 100 200]
+                            , "other" .= own 1000 2000
+                            ]
+                putBytes world "/etc/limits.json" (LBS.toStrict (encode limits))
+                exported world "AGENT_CONTEXT_LIMITS" "/etc/limits.json"
+                let calledBy agent =
+                        calledAt agent "read" (object ["file_path" .= String "/work/a.hs"]) 90 150
+
+                lead <- hook world "context" (calledBy Null)
+                engineer <- hook world "context" (calledBy (subagentOf "engineer" "e1"))
+
+                (contextOf lead, contextOf engineer) `shouldBe` (Nothing, Just "PIN")
+
+        describe "a researcher off the gather" $ do
             it
                 "leaves a researcher's hand-back off the gather to the lead, logging only its span"
                 $ \world -> do
