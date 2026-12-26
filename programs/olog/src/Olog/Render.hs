@@ -4,6 +4,7 @@
 module Olog.Render (Failure (..), readOlog, render) where
 
 import Control.Exception (IOException, try)
+import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -31,7 +32,7 @@ readOlog file =
         Left problem -> pure (Left (Unreadable problem))
         Right bytes -> pure $ case decodeUtf8' bytes of
             Left _ -> Left (NotUtf8 file)
-            Right source -> either (Left . Refused file) Right (parseOlog source)
+            Right source -> first (Refused file) (parseOlog source)
 
 {- | Only an olog 'parseOlog' accepts reaches d2: d2 inlines the file or URL
 an @icon@ names into the SVG, which the user is shown and may commit.

@@ -138,7 +138,7 @@ codeLines = filter (not . comment) . Text.lines
 
 -- | The globs of the files whose content some marker reads.
 linesRead :: [Marker] -> [Glob]
-linesRead = concatMap $ \case
+linesRead = foldMap $ \case
     Path _ -> []
     Line glob _ -> [glob]
     Files glob _ -> [glob]
@@ -233,7 +233,7 @@ recipe name line = case Text.stripPrefix name (unquiet line) of
     Nothing -> False
   where
     unquiet text = fromMaybe text (Text.stripPrefix "@" text)
-    separated = maybe False ((`elem` [':', ' ', '\t']) . fst) . Text.uncons
+    separated = any ((`elem` [':', ' ', '\t']) . fst) . Text.uncons
     header rest =
         let colon = snd (Text.breakOn ":" rest)
          in not (Text.null colon) && not (":=" `Text.isPrefixOf` colon)
@@ -247,8 +247,8 @@ command phrase line = any bounded (Text.breakOnAll phrase line)
     bounded (before, match) =
         not (endsInName before)
             && not (startsWithName (Text.drop (Text.length phrase) match))
-    endsInName = maybe False (nameChar . snd) . Text.unsnoc
-    startsWithName = maybe False (nameChar . fst) . Text.uncons
+    endsInName = any (nameChar . snd) . Text.unsnoc
+    startsWithName = any (nameChar . fst) . Text.uncons
     nameChar c = isAlphaNum c || c == '-' || c == '_'
 
 -- | The text appears anywhere in the line.

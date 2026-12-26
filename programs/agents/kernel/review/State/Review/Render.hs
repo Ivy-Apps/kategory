@@ -1386,7 +1386,7 @@ howItRan round' fuel ran coverage funnel =
            ]
   where
     bySpender = Map.toAscList ran.spent
-    spawns = concatMap (toList . (.models) . snd) bySpender
+    spawns = foldMap (toList . (.models) . snd) bySpender
     tokenLines =
         [ "- " <> spenderCount spender (length spent.models) <> ": " <> tokensText tokens
         | (spender, spent) <- bySpender
@@ -1509,7 +1509,7 @@ partItems parts = concat [items | Section {items} <- parts]
 
 -- | A part's comments, a 'ProvenFinding' item's first, else in summary order.
 partComments :: [Part] -> [Comment]
-partComments = concatMap (.comments) . sortOn (.priority) . partItems
+partComments = foldMap (.comments) . sortOn (.priority) . partItems
 
 -- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
 partInline :: [Part] -> [InlineComment]
@@ -1529,7 +1529,7 @@ section fold texts =
 
 -- | The parts as Markdown, a blank line between each: a section with no item is left out.
 partsText :: [Part] -> Text
-partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
+partsText parts = Text.intercalate "\n\n" (foldMap partText parts)
   where
     partText = \case
         Stays text -> [text]

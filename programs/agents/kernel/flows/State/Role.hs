@@ -219,7 +219,7 @@ drawnSteps =
 
 -- | Each drawn step's outcomes, in the flows' order.
 drawnOutcomes :: [AnyOutcome]
-drawnOutcomes = concatMap flowOutcomes drawnSteps
+drawnOutcomes = foldMap flowOutcomes drawnSteps
 
 {- | A reader per drawn outcome, and per historical pick's, keyed by its
 event as 'State.Step.Catalog.outcomeDecoders' are: an old log's pick still
@@ -228,7 +228,7 @@ reads, while 'drawnOutcomes' keeps it unrecordable.
 drawnDecoders :: [(EventName, Object -> Parser AnyOutcome)]
 drawnDecoders =
     [ (outcomeEvent o, const (pure o))
-    | o <- drawnOutcomes <> concatMap flowOutcomes historicalSteps
+    | o <- drawnOutcomes <> foldMap flowOutcomes historicalSteps
     ]
 
 -- | A skip step: the levels that skip its block, and its two outcomes.

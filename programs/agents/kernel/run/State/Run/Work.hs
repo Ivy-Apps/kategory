@@ -756,7 +756,7 @@ enabled kind work node = case kind.releases of
     OnDone -> done
     OnDoneOrDrop -> done || finished kind work node || Set.member node work.dropped
   where
-    done = maybe False kind.enables (statusOf work node)
+    done = any kind.enables (statusOf work node)
 
 {- | A node added as 'edit' adds it, refused past the span kind's cap of
 live nodes at this Fuel. A span kind adds through it.

@@ -452,7 +452,7 @@ itemsOf input = Packet.index input.state.tiers (kept input)
 
 -- | The kernel's facts, the first of core.
 factsOf :: Input -> [Text]
-factsOf input = concatMap ($ input) kernelFacts
+factsOf input = foldMap ($ input) kernelFacts
 
 factsTokens :: Input -> Tokens
 factsTokens = Packet.textCost . Text.unlines . factsOf
@@ -497,7 +497,7 @@ coreTier input items facts factsCost =
         <> " tok"
     ]
         <> facts
-        <> concatMap (coreItem input) [item | item <- items, item.tier == Core]
+        <> foldMap (coreItem input) [item | item <- items, item.tier == Core]
         <> case overBudget factsCost items of
             [] -> []
             demoted ->
@@ -592,7 +592,7 @@ archiveTier input items =
     ]
   where
     archived = [item | item <- items, item.tier == Archive]
-    digests = concatMap (.digests) archived
+    digests = foldMap (.digests) archived
     logCost = (Packet.cost input.logBytes).tokenCount
 
 -- | How to load the tiers, with this run's core cost, budget and BIG cutoff.
@@ -848,7 +848,7 @@ sinceHandover input = case lastHandover input of
             )
             (newestOnes ("state dump " <> runIdText input.state.run) (moved n))
   where
-    moved n = concatMap movedBy [line | line <- kept input, line.seq > n]
+    moved n = foldMap movedBy [line | line <- kept input, line.seq > n]
     movedBy line =
         map
             (\what -> here input line.seq <> " " <> what)
@@ -1009,7 +1009,7 @@ decisions noteOn state logged =
         reverse
             ( mapMaybe
                 (`Map.lookup` lines')
-                (dedupe (reverse (concatMap decidedBy (fst (unvoided (toList logged))))))
+                (dedupe (reverse (foldMap decidedBy (fst (unvoided (toList logged))))))
             )
     later = laterWords state logged
     lines' =

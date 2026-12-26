@@ -26,6 +26,7 @@ module Effects.Store.Connection (
 ) where
 
 import Control.Exception (throwIO, try)
+import Data.Foldable (traverse_)
 import Data.Projection (Projections)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -182,7 +183,7 @@ opened onStale durability path projections act =
         check path conn >>= \case
             Left refusal -> pure (Left refusal)
             Right _ -> do
-                mapM_
+                traverse_
                     (execute_ conn)
                     [ "PRAGMA journal_mode = WAL"
                     , synchronous

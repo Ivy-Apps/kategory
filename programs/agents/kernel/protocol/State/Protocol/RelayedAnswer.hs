@@ -63,7 +63,7 @@ decided :: RunState -> NonEmpty Envelope -> [Decided]
 decided state logged =
     sortOn
         (.line)
-        ( concatMap answerIn (fst (Fold.unvoided (toList logged)))
+        ( foldMap answerIn (fst (Fold.unvoided (toList logged)))
             <> [ Decided about.question about.reply (UserSaid instruction.text) n
                | (n, instruction) <- Map.toList state.instructions
                , Just about <- [instruction.about]
@@ -75,10 +75,10 @@ with another reply. None while the question holds no answer.
 -}
 replacedBefore :: NonEmpty Envelope -> QId -> Maybe Decided
 replacedBefore logged qid = do
-    inForce <- find ((== qid) . (.qid)) (concatMap answerIn kept)
+    inForce <- find ((== qid) . (.qid)) (foldMap answerIn kept)
     lastMaybe
         [ old
-        | old <- concatMap answerIn dropped
+        | old <- foldMap answerIn dropped
         , old.qid == qid
         , isChiefs old
         , old.reply /= inForce.reply

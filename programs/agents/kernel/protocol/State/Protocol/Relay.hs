@@ -453,7 +453,7 @@ modeOf session logged = case session of
 -- | The envelope is a @drain_started@ of this session; with none, of any.
 drainedBy :: Maybe SessionId -> Envelope -> Bool
 drainedBy session envelope =
-    maybe True ((== envelope.session) . Just) session
+    all ((== envelope.session) . Just) session
         && not (null [() | SelfResumed (DrainStarted _) <- [envelope.event]])
 
 {- | Whether the session's drain still owes a spawn, and to which tasks,

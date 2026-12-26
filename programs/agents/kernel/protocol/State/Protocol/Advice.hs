@@ -1163,7 +1163,7 @@ meterHere :: OpenGraph -> Node -> Place -> Bool
 meterHere g node capped = case node of
     At place ->
         place == capped
-            || maybe False (\loop -> innermost g place == Just loop) (innermost g capped)
+            || any (\loop -> innermost g place == Just loop) (innermost g capped)
     Out -> False
     Exit -> False
 
@@ -1242,7 +1242,7 @@ atFan at ended state =
                 ( maybe
                     PrUnknown
                     PrsKnown
-                    (NonEmpty.nonEmpty (concatMap (mapMaybe Task.prWord . Text.words) refs))
+                    (NonEmpty.nonEmpty (foldMap (mapMaybe Task.prWord . Text.words) refs))
                 )
         Merge -> MergeOf (Text.unwords (toList refs))
     awaitChildren = AwaitChildren <$> NonEmpty.nonEmpty (Set.toList here.atWork)
@@ -2033,7 +2033,7 @@ taskLine fan open task =
     atWork =
         [ "agent at work"
         | Set.member task.id fan.atWork
-        , maybe True (isJust . Work.latest) latestChild
+        , all (isJust . Work.latest) latestChild
         ]
     held =
         [ "held " <> urlText url | (heldTask, url) <- fan.notes.held, heldTask == task.id
@@ -3007,14 +3007,14 @@ triageLines review =
                 <> concernDropFlag (slotName IdSlot) (slotName DropReasonSlot)
                 <> " drops it"
             )
-                : concatMap concernLines concerns
+                : foldMap concernLines concerns
   where
     findingLines = case Log.untriaged review of
         [] -> ["no finding is left to decide"]
         findings ->
             "decide each finding below with --decide <finding-id>=<decision>"
                 : decisionUsage
-                    <> concatMap (renderFinding findingIdText) findings
+                    <> foldMap (renderFinding findingIdText) findings
     concernLines (cid, logged) =
         (concernIdText cid <> " from " <> slotText logged.slot <> ":")
             : map ("  " <>) (toList (concernItems logged.concern))

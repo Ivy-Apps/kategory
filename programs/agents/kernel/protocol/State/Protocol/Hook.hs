@@ -149,6 +149,7 @@ import Data.Aeson (
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Either (partitionEithers)
 import Data.Foldable qualified as Foldable
@@ -536,7 +537,7 @@ awaitsTakeOver caller logged = case (caller, latestClaim logged) of
 
 -- | The event on stdin; an unknown event, tool or source is an error, as in @agent_hook.py@.
 parseHookEvent :: LBS.ByteString -> Either Text HookEvent
-parseHookEvent input = either (Left . Text.pack) Right $ do
+parseHookEvent input = first Text.pack $ do
     value <- eitherDecode input
     flip parseEither value $ withObject "hook event" $ \o -> do
         call <-
@@ -1192,7 +1193,7 @@ worker.
 isLead :: Steps -> Maybe Agent -> Bool
 isLead steps = \case
     Nothing -> True
-    Just agent -> maybe True (not . inFlows steps) agent.role
+    Just agent -> all (not . inFlows steps) agent.role
 
 -- | Whether a flow spawns this role's family: a step's runner, or one spawned beside the advice.
 inFlows :: Steps -> AgentRole -> Bool
@@ -1343,8 +1344,7 @@ silent ::
     Maybe Branch -> Maybe Readiness -> NonEmpty Envelope -> RunState -> Bool
 silent headBranch readiness envelopes state =
     over state
-        || maybe
-            False
+        || any
             (\bound -> Just bound /= headBranch || prOver)
             (boundBranch envelopes)
   where
@@ -1650,7 +1650,7 @@ hook then records nothing, not even a refusal of the step it moved past.
 -}
 loggedAlready :: NonEmpty Envelope -> [Source] -> Bool
 loggedAlready envelopes = \case
-    first : _ -> any (\envelope -> envelope.source == first) envelopes
+    source : _ -> any (\envelope -> envelope.source == source) envelopes
     [] -> False
 
 -- | What a hook prints: nothing, or the result of its event.

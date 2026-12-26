@@ -1630,7 +1630,7 @@ commandInfo steps scope argv =
         sub "change" "Change a task at any step: each option given replaces its field" $
             ( \raw title base branch fuel edits ->
                 OnRun . Record . ChangesTask (TaskId raw) . foldr (.) id
-                    <$> sequence
+                    <$> sequenceA
                         [ setting titleOf (\t task -> task {title = t}) title
                         , setting baseOf (\b task -> task {base = b}) base
                         , setting (Right . Branch) (\b task -> task {branch = b}) branch
@@ -2746,7 +2746,7 @@ is not unset: a task's next breakdown names it afresh.
 -}
 taskOptions :: Absent -> Optparse.Parser (Either Failure (Task -> Task))
 taskOptions absent =
-    fmap (foldr (.) id) . sequence
+    fmap (foldr (.) id) . sequenceA
         <$> sequenceA
             [ setting afterOf (\deps task -> task {deps})
                 <$> optional
@@ -3948,7 +3948,7 @@ fixSlicingRefused = \case
             loop
                 ( tshow count
                     <> " fix slices for "
-                    <> problemsText (concatMap (toList . snd) live)
+                    <> problemsText (foldMap (toList . snd) live)
                     <> ": "
                     <> tshow Fold.oneFixerUpTo
                     <> " problems or fewer take one, as a fixer's start costs more than the split saves"
@@ -3992,7 +3992,7 @@ merged :: [(SliceId, NonEmpty Problem)] -> Text
 merged live =
     Text.intercalate
         " && "
-        (zipWith sliceEdit (map fst live) (concatMap (toList . snd) live : repeat []))
+        (zipWith sliceEdit (map fst live) (foldMap (toList . snd) live : repeat []))
 
 -- | The slice holds these problems from now on: a drop when none.
 sliceEdit :: SliceId -> [Problem] -> Text
@@ -4009,7 +4009,7 @@ jobProblems = \case
 
 -- | The @--row@ and @--unmet@ flags that name these problems to a fix slice.
 problemFlags :: [Problem] -> [Text]
-problemFlags = concatMap $ \case
+problemFlags = foldMap $ \case
     Event.Row (Label label) -> ["--row", Artifact.shellWord label]
     Event.Unmet (Artifact.Keyed rid _) -> ["--unmet", Requirement.requirementIdText rid]
     -- A legacy verdict or a failing check: no pick picks one, no fix slice holds one.

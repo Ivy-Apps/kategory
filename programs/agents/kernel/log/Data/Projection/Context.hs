@@ -89,7 +89,7 @@ projection =
 -- | The run's rows in every table of this projection, from its trace.
 rows :: NonEmpty (Envelope, RunState) -> [Insert]
 rows trace =
-    concatMap (\e -> lineRows e <> labelRows e) lines'
+    foldMap (\e -> lineRows e <> labelRows e) lines'
         <> [ stopgapInsert (StopgapRow final.run at stopgap)
            | (at, stopgap) <- Map.toList final.stopgaps
            ]

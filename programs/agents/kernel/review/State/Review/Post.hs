@@ -312,7 +312,7 @@ postPlanOf = withObject "post plan" $ \obj -> do
         <$> (obj .: "headSha" >>= named "sha" parseSha)
         <*> (obj .: "round" >>= maybe (fail "a round counts from 1") pure . roundFrom)
         <*> (obj .: "progress" >>= progressOf)
-        <*> (obj .: "parts" >>= mapM partOf >>= maybe (fail "no parts") pure . nonEmpty)
+        <*> (obj .: "parts" >>= traverse partOf >>= maybe (fail "no parts") pure . nonEmpty)
 
 progressOf :: Value -> Parser Progress
 progressOf = tagged "progress" $ \obj -> \case
@@ -323,8 +323,8 @@ progressOf = tagged "progress" $ \obj -> \case
 partOf :: Value -> Parser PostPart
 partOf = withObject "part" $ \obj -> do
     summary <- obj .: "summary" >>= bodyOf
-    inline <- obj .: "inline" >>= mapM (withObject "inline comment" inlineOf)
-    fileLevel <- obj .: "fileLevel" >>= mapM (withObject "file comment" fileOf)
+    inline <- obj .: "inline" >>= traverse (withObject "inline comment" inlineOf)
+    fileLevel <- obj .: "fileLevel" >>= traverse (withObject "file comment" fileOf)
     maybe
         (fail ("more than " <> show commentsPerReview <> " inline comments"))
         pure

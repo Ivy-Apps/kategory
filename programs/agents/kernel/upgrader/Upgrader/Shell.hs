@@ -241,7 +241,7 @@ scrubBody :: ScrubArgs -> IO (Either Text Scrubbed)
 scrubBody opts = do
     input <- decodeUtf8' <$> ByteString.getContents
     deny <- traverse readDenyFile opts.denyFile
-    case (input, sequence deny) of
+    case (input, sequenceA deny) of
         (Left _, _) -> pure (Left "stdin is not UTF-8")
         (_, Left failure) -> pure (Left failure)
         (Right body, Right denyWords) -> do
@@ -254,7 +254,7 @@ scrubBody opts = do
                         traverse
                             (\name -> fmap (name,) <$> askGh name)
                             (Set.toList (repoCandidates secrets body))
-                    pure $ case sequence answers of
+                    pure $ case sequenceA answers of
                         Left failure -> Left failure
                         Right visibility ->
                             Right

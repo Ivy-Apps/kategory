@@ -740,7 +740,7 @@ numbered letter line = case Text.uncons (fst (word line)) of
     Nothing -> False
 
 indented :: Text -> Bool
-indented = maybe False (isSpace . fst) . Text.uncons
+indented = any (isSpace . fst) . Text.uncons
 
 -- | A CommonMark code fence line, opening or closing: three backticks or tildes.
 fence :: Text -> Bool
@@ -791,7 +791,7 @@ renderBlock block =
   where
     findingLines = case block.findings of
         [] -> ["none"]
-        findings -> concatMap (renderFinding localId . foundFinding) findings
+        findings -> foldMap (renderFinding localId . foundFinding) findings
     requirementLines
         | Map.null block.requirements = []
         | otherwise =
@@ -1219,7 +1219,7 @@ closings marked = case Text.uncons marked of
             [ (inner, after)
             | (inner, closing) <- Text.breakOnAll (Text.singleton closer) inside
             , let after = Text.drop 1 closing
-            , maybe True (isSpace . fst) (Text.uncons after)
+            , all (isSpace . fst) (Text.uncons after)
             ]
     _ -> []
 
@@ -1296,7 +1296,7 @@ reachRead tokens' = case break isQuoted tokens' of
     isReachWord written =
         Text.toLower (fromMaybe written (Text.stripSuffix ":" written))
             `elem` [reachKeyword, "assumption"]
-    unquoted = concatMap $ \case
+    unquoted = foldMap $ \case
         Quoted inner -> Word <$> placesIn inner
         Word written -> Word <$> placesIn written
     -- A comma splits places too, so a path holding one is cut: no repo seen names one.

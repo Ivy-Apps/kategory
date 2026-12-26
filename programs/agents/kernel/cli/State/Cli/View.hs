@@ -284,8 +284,8 @@ showRun steps g state logged =
                 ]
             <> section "reviewers:" (reviewerLines state)
             <> section "pending:" (pendingLines state)
-            <> section "rulings:" (concatMap ruled (byWeight state.rulings))
-            <> section "answered:" (concatMap answered state.answers <> map snd later.alone)
+            <> section "rulings:" (foldMap ruled (byWeight state.rulings))
+            <> section "answered:" (foldMap answered state.answers <> map snd later.alone)
             <> section
                 "labels:"
                 [ runLabelText label
@@ -740,7 +740,7 @@ verifierBrief steps g state agent group = do
                    , -- A verdict line has no Exposure slot: an extra word there fails its parse.
                      "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                    ]
-                <> concatMap
+                <> foldMap
                     findingLines
                     ( filter
                         ((`Map.notMember` state.review.verifications) . (.finding.id))

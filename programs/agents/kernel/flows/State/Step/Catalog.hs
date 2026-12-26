@@ -173,7 +173,7 @@ outcomeData (AnyOutcome _ o) = payload o
 a flow's picks and skips are read where the flows are known ("State.Role").
 -}
 outcomeDecoders :: [(EventName, Object -> Parser AnyOutcome)]
-outcomeDecoders = concatMap readers layers
+outcomeDecoders = foldMap readers layers
   where
     readers (SomeLayer l) = map (reader l) decoders
     reader ::
@@ -187,7 +187,7 @@ data AnyStep where
 
 -- | Every step 'State.Category.Flow.Do' draws, layer by layer, in the order the flows run them.
 allSteps :: [AnyStep]
-allSteps = concatMap stepsOf layers
+allSteps = foldMap stepsOf layers
   where
     stepsOf (SomeLayer l) = map (AnyStep l) layerSteps
 

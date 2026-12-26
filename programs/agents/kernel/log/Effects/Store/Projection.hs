@@ -15,7 +15,7 @@ module Effects.Store.Projection (
 
 import Control.Monad (void)
 import Data.Entity.Event (EventRow)
-import Data.Foldable (for_, toList)
+import Data.Foldable (for_, toList, traverse_)
 import Data.Int (Int64)
 import Data.Projection (
     Insert (..),
@@ -128,7 +128,7 @@ rebuild ps conn = do
         "INSERT INTO projection_versions (name, version) VALUES (?, ?)"
         [(p.name, fromIntegral p.version :: Int64) | p <- ps.projections]
     runs <- query_ conn "SELECT id FROM runs ORDER BY rowid"
-    for_ runs $ \(Only run) -> selectRows conn run >>= mapM_ (insert conn) . ps.refold
+    for_ runs $ \(Only run) -> selectRows conn run >>= traverse_ (insert conn) . ps.refold
   where
     names :: Text -> IO [Text]
     names kind =

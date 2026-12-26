@@ -3057,7 +3057,7 @@ execute steps = \case
                     file <- traverse readAt (fileOf command)
                     unknown <- Monad.filterM unstored (evidenceOf command)
                     -- The gaps a filed gap may repeat: read before it is logged, never itself.
-                    roots <- concat <$> sequence [Log.openGaps | Record (Filing _) <- [command]]
+                    roots <- concat <$> sequenceA [Log.openGaps | Record (Filing _) <- [command]]
                     absent <- portsAbsent command
                     again <- rereadable
                     handingBack
@@ -3497,7 +3497,7 @@ childJudgement parent = do
         [] -> pure (Right Nothing)
         latest : _ -> fmap (.judgement) <$> replayedRun latest
   where
-    reviews child = maybe False (isReview . (.flow)) <$> startedAs child
+    reviews child = any (isReview . (.flow)) <$> startedAs child
     isReview = \case
         Reviews _ _ -> True
         Leads _ -> False
@@ -4357,7 +4357,7 @@ drainsWhileAtWork state agents =
             <> "; rerun state handover once these agents hand back: "
             <> agentsNamed agents
         )
-        (concatMap released agents)
+        (foldMap released agents)
   where
     released = \case
         Relay.WorkerAtWork worker ->
@@ -4533,7 +4533,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                 . Bifunctor.first
                     (mergeFailed url . ("GitHub did not tell where it stands: " <>))
     -- As the watch showed it: once merged, GitHub tells another state.
-    approvedIn pulls = concatMap (Inbox.pullKeys . (.read)) pulls.pulls
+    approvedIn pulls = foldMap (Inbox.pullKeys . (.read)) pulls.pulls
     foundIn pulls = maybe NotFound (.read.found) (listToMaybe pulls.pulls)
     mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
     changeOf runs mains commits =
@@ -4646,7 +4646,7 @@ wordsText = foldMap $ \said ->
     "the approver wrote at "
         <> tshow (Pull.lastTouched said)
         <> ":\n"
-        <> Text.unlines (map ("> " <>) (concatMap Text.lines said.texts))
+        <> Text.unlines (map ("> " <>) (foldMap Text.lines said.texts))
 
 mergeRefusedText :: ChiefMerge.Refused -> Text
 mergeRefusedText = \case
@@ -5501,7 +5501,7 @@ fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root
             Nothing -> pure (Left (Proven.worktreeGone qid top))
             Just _ -> FileSystem.inDirectory (absPathText top) $ do
                 origin <- originRepoHere
-                if maybe False (Artifact.sameRepo repo) origin
+                if any (Artifact.sameRepo repo) origin
                     then
                         tipHere >>= \case
                             Left why -> pure (Left (Proven.notFetched qid why))
@@ -6606,9 +6606,9 @@ read is passed over, as one old broken log would else block every start.
 fleetLaunches :: (Log :> es) => Eff es [AgentLaunch]
 fleetLaunches = do
     fleets <- Monad.filterM isFleet =<< Log.roots
-    concatMap (launchesIn . toList) . rights <$> traverse wholeLog fleets
+    foldMap (launchesIn . toList) . rights <$> traverse wholeLog fleets
   where
-    isFleet run = maybe False ((== Leads Fleet) . (.flow)) <$> startedAs run
+    isFleet run = any ((== Leads Fleet) . (.flow)) <$> startedAs run
 
 launchesIn :: [Envelope] -> [AgentLaunch]
 launchesIn = launches . map (.event) . fst . Fold.unvoided
@@ -7608,7 +7608,7 @@ raisedFrom flow review cid input = case findingBlocks diffPaths input of
             )
     Right findings -> case ReviewLog.raiseFrom cid findings review of
         Left refusal -> Left (Refusing (FoldRefused (Fold.ReviewRefused refusal)))
-        Right raises -> Right (Plan (concatMap logged raises) (const recorded))
+        Right raises -> Right (Plan (foldMap logged raises) (const recorded))
   where
     logged (raise, finding) =
         FindingRaised raise finding

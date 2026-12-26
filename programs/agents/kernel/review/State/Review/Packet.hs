@@ -176,7 +176,7 @@ yourShards ports = \case
         ( "## Your shards: "
             <> Text.intercalate ", " (map (shardIdText . (.id)) (toList shards))
         )
-            : concatMap
+            : foldMap
                 (\shard -> ["", "### " <> shardIdText shard.id, ""] <> shardLines shard)
                 shards
   where
@@ -272,7 +272,7 @@ back. A kind with no text shows nothing.
 framedSources ::
     Budget -> [BodyKind] -> (BodyKind -> Maybe Text) -> ([Text], [BodyKind])
 framedSources budget kinds textOf = case budget of
-    Unbounded -> (concatMap (uncurry framed) texts, [])
+    Unbounded -> (foldMap (uncurry framed) texts, [])
     Capped chars -> go chars texts
   where
     texts = [(kind, escapeClosing text) | kind <- kinds, Just text <- [textOf kind]]

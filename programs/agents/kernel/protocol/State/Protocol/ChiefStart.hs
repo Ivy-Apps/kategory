@@ -462,7 +462,7 @@ notHeld pr head' roots =
     mayHold =
         [ MaybeHeldBy root.state.run child
         | root <- atWork
-        , maybe True (sameRepo pr.repo) (repoOf root)
+        , all (sameRepo pr.repo) (repoOf root)
         , child <- Lineage.unread root
         ]
     atWork =
@@ -583,7 +583,7 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
     successors =
         [ launch.successor.tmux
         | line <- toList logged
-        , maybe True ((line.seq >) . (.seq)) claim
+        , all ((line.seq >) . (.seq)) claim
         , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
         ]
 

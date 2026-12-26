@@ -62,7 +62,7 @@ row = \case
 
 -- | What to do about these rows, each thing once.
 fixes :: [Row] -> [Text]
-fixes = nub . concatMap fix
+fixes = nub . foldMap fix
   where
     fix = \case
         NoRepoRow -> ["name the repositories: chief open <owner/name>..."]

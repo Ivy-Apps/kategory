@@ -310,7 +310,7 @@ stateCommands steps cwd command = maybe [] (walk cwd) (segments command)
 
 -- | Whether a command calls @state@ at all, one that does not parse included.
 callsState :: Text -> Bool
-callsState = maybe False (any (isJust . stateArgv)) . segments
+callsState = any (any (isJust . stateArgv)) . segments
 
 -- | A simple command's arguments to @state@, when it calls @state@.
 stateArgv :: Segment -> Maybe [Text]
@@ -331,7 +331,7 @@ route bound at calls =
     listToMaybe
         [ denial call ((.top) <$> target)
         | (call, target) <- calls
-        , not (maybe False reaches target)
+        , not (any reaches target)
         ]
   where
     reaches target = target.top == at || target.parent == Just bound

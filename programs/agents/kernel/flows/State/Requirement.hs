@@ -279,7 +279,7 @@ partition whole groups =
         (Nothing, Nothing, Just left) -> Left (Ungrouped left)
         (Nothing, Nothing, Nothing) -> Right ()
   where
-    grouped = concatMap toList groups
+    grouped = foldMap toList groups
 
 liveAt :: RequirementId -> Requirements -> Either Refusal Versioned
 liveAt rid (Requirements entries) = case Map.lookup rid entries of
