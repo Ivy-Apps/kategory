@@ -326,7 +326,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         sessionExported world
         exported world "AGENT_RELAY" "fake-relay"
 
-        handedOver <- succeeded =<< state world handover
+        handedOver <- called world handover
         advised <- adviceOf world
 
         (take 1 (reverse handedOver), take 1 advised)
@@ -497,7 +497,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "prints a tasked child's hand-back after its handover, which its parent takes as held, still resuming it"
         $ \world -> do
             child <- spawnedChild world
-            said <- succeeded =<< state world userHandover
+            said <- called world userHandover
             atWorktree world "/work"
             let handback =
                     take 2 (drop 1 (dropWhile (not . Text.isPrefixOf "hand back these lines") said))
@@ -534,7 +534,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         succeeds world ["stop", "failed", "the", "plan", "is", "wrong"]
         atWorktree world childWorktree
 
-        said <- succeeded =<< state world userHandover
+        said <- called world userHandover
 
         said
             `shouldSatisfy` any
@@ -573,7 +573,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         succeeds world goal
         succeeds world userHandover
 
-        relayed <- succeeded =<< state world relaySuccessor
+        relayed <- called world relaySuccessor
 
         shown <- shownOf world
         take 1 (drop 1 relayed) `shouldBe` ["session name: relay-title · restart 1"]
@@ -590,7 +590,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         succeeds world goal
         succeeds world userHandover
 
-        relayed <- succeeded =<< state world relaySuccessor
+        relayed <- called world relaySuccessor
 
         shown <- shownOf world
         take 1 (drop 1 relayed)
@@ -673,7 +673,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 withOrigin world "git@github.com:o/r.git"
                 run <- bridgeLead world
 
-                relayed <- succeeded =<< state world relaySuccessor
+                relayed <- called world relaySuccessor
 
                 filter (relayDir run `Text.isInfixOf`) relayed
                     `shouldBe` ["successor dir: " <> relayDir run]
@@ -683,7 +683,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 $ \world -> do
                     run <- bridgeLead world
 
-                    relayed <- succeeded =<< state world relaySuccessor
+                    relayed <- called world relaySuccessor
 
                     filter (relayDir run `Text.isInfixOf`) relayed
                         `shouldBe` [ "relay worktree "
@@ -704,7 +704,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 -- Gone, so a second fetch would fail and say so.
                 modifyIORef' world (\w -> w {origin = Nothing})
 
-                relayed <- succeeded =<< state world relaySuccessor
+                relayed <- called world relaySuccessor
 
                 filter (relayDir run `Text.isInfixOf`) relayed
                     `shouldBe` ["successor dir: " <> relayDir run]
@@ -737,7 +737,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 exported world "STATE_SESSION" "s2"
                 takenOverBy world "s2" Null run
 
-                awaited <- succeeded =<< state world (awaitFor "bound" 60)
+                awaited <- called world (awaitFor "bound" 60)
 
                 awaited `shouldBe` ["the successor bound the run"]
 
@@ -746,19 +746,19 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 $ \world -> do
                     _ <- relayLaunched world
                     hookSucceeds world "resume" (asSession "s1" sessionStart)
-                    called <- (.clock) <$> readIORef world
+                    begun <- (.clock) <$> readIORef world
 
                     awaited <- state world (awaitFor "bound" 5)
 
                     returned <- (.clock) <$> readIORef world
-                    (awaited.code, awaited.err, diffUTCTime returned called)
+                    (awaited.code, awaited.err, diffUTCTime returned begun)
                         `shouldBe` (1, ["the successor did not bind the run in 5s"], 5)
 
             it "exits 0 for idle once the predecessor's turn end armed its wake" $ \world -> do
                 _ <- relayLaunched world
                 succeeds world ["wake", "arm"]
 
-                awaited <- succeeded =<< state world (awaitFor "idle" 30)
+                awaited <- called world (awaitFor "idle" 30)
 
                 awaited `shouldBe` ["the predecessor's turn ended"]
 
@@ -823,7 +823,7 @@ boundLead world = do
 -- | The lead's session bound to the run its @state init@ with these arguments starts.
 leadStarted :: IORef World -> [Text] -> IO ()
 leadStarted world arguments = do
-    started <- succeeded =<< state world ("init" : arguments)
+    started <- called world ("init" : arguments)
     hookSucceeds world "bind" . leadInitRan . Text.unlines $ started
 
 -- | The lead's context past its handover limit, and its run handed over for it.
@@ -891,11 +891,11 @@ spawnedChild world = do
 
 -- | What @state next@ prints, which must succeed.
 adviceOf :: IORef World -> IO [Text]
-adviceOf world = succeeded =<< state world ["next"]
+adviceOf world = called world ["next"]
 
 -- | What @state show@ prints, which must succeed.
 shownOf :: IORef World -> IO [Text]
-shownOf world = succeeded =<< state world ["show"]
+shownOf world = called world ["show"]
 
 -- | The advice to resume this child run, handed over for this reason, by a fresh engineer.
 resumeLine :: Text -> Text -> Text

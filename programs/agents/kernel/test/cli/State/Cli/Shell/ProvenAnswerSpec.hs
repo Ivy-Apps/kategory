@@ -71,7 +71,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
             source <- InstructedLine <$> lastSeq world isInstructed
             proof <- proofOf world source "sqlite"
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             ran.out `shouldSatisfy` any (Text.isInfixOf userRule)
             answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
 
@@ -91,7 +91,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                     (fromJust (lineFrom 2))
                 )
                 "use sqlite"
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
         ran.out `shouldSatisfy` any (Text.isInfixOf "We use sqlite, always.")
         answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
 
@@ -159,7 +159,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                     flip PermittedPlan planRead
                         <$> lastSeq world isInstructed
                 proof <- proofOf world source "small plans"
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
                 ran.out `shouldSatisfy` any (Text.isInfixOf userPermission)
                 answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
 
@@ -193,7 +193,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 again <- state world answering
 
                 after' <- rowsOfBoth world
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
                 for_ ["address: uds:/s2", "text:", "plan: /other/plan.md"] $ \line ->
                     ran.out `shouldSatisfy` elem line
                 givers <-
@@ -248,14 +248,14 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
             ran <- state world ["answer", qid <> " B", "--said", "B, not that plan"]
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             map fst <$> answersIn world otherNotes `shouldReturn` [Chose "A", Chose "B"]
 
     it "refuses a question its run raised to security" $ \world -> do
         _ <- launchedAsking world "Design"
         qid <- inChild world $ do
             fact <- askedQId world ["--kind", "Fact", "which", "store?"]
-            fact <$ (succeeded =<< state world ["forward", fact, "--raise", "security"])
+            fact <$ called world ["forward", fact, "--raise", "security"]
         _ <- byOthersAgent world ["forward", qid]
         agreedOn world qid
         refusesAll
@@ -270,7 +270,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         _ <- byOthersAgent world ["forward", qid]
         _ <-
             asChildAgent world $
-                succeeded =<< state world ["forward", qid, "--raise", "security"]
+                called world ["forward", qid, "--raise", "security"]
         editLogIn
             world
             midNotes
@@ -336,7 +336,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
         ran <- state world (onUsersWords qid)
 
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
 
     it
         "takes the user's own answer though chief piped in an opinion that asks the question"
@@ -351,7 +351,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
             ran <- state world ["answer", qid <> " B", "--said", "B"]
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             map fst <$> answersIn world otherNotes `shouldReturn` [Chose "B"]
 
     for_ quotes $ \(name, why, given, claim) ->
@@ -585,8 +585,7 @@ confirmingAfter world planned = do
     qid <$ launched world
   where
     atConfirm =
-        void
-            (succeeded =<< state world ["override", "confirm", "the", "test", "asks", "here"])
+        succeeds world ["override", "confirm", "the", "test", "asks", "here"]
 
 planFile :: FilePath
 planFile = "/other/plan.md"
@@ -620,8 +619,7 @@ chiefSaysRule world = do
 
 launched :: IORef World -> IO ()
 launched world =
-    void
-        (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
+    succeeds world (replacing "--session" "s2" (launchOf "the parser"))
 
 -- | Origin's main holds this rules file. The repo's own HEAD, ahead of it, holds another.
 mainHolds :: IORef World -> Text -> IO ()

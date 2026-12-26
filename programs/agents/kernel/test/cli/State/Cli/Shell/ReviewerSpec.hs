@@ -22,7 +22,7 @@ spec :: Spec
 spec = describe "a run's reviewers over the doubles" $ before newWorld $ do
     it "state show lists each live reviewer under reviewers" $ \world -> do
         planted world
-        shown <- succeeded =<< state world ["show"]
+        shown <- called world ["show"]
         sectionOf "reviewers:" shown
             `shouldBe` [ "reviewers:"
                        , "  blockers (locked, deep): planned"
@@ -32,7 +32,7 @@ spec = describe "a run's reviewers over the doubles" $ before newWorld $ do
 
     it "state tasks lists each live reviewer after the notes" $ \world -> do
         planted world
-        listed <- succeeded =<< state world ["tasks"]
+        listed <- called world ["tasks"]
         filter ("reviewer " `Text.isPrefixOf`) listed
             `shouldBe` [ "reviewer blockers (locked, deep): planned"
                        , "reviewer tests (locked): planned"
@@ -41,7 +41,7 @@ spec = describe "a run's reviewers over the doubles" $ before newWorld $ do
 
     it "lists no reviewers for a run that has none" $ \world -> do
         _ <- startedRun world
-        shown <- succeeded =<< state world ["show"]
+        shown <- called world ["show"]
         shown `shouldNotContain` ["reviewers:"]
 
 -- | A started run whose log planted two locked reviewers and two groups, then dropped G1.

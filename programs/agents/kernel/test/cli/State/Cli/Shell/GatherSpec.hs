@@ -3,7 +3,6 @@ doubles: every source a read gives, or an outage and no source.
 -}
 module State.Cli.Shell.GatherSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Aeson (Value (Object), object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bifunctor (bimap, first)
@@ -225,7 +224,7 @@ spec = describe "State.Cli.Shell gather" $ do
         $ do
             world <- newWorld
             modifyIORef' world (withEarlier . onGitHub)
-            let ran = World.succeeded <=< World.state world
+            let ran = World.called world
             _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
             World.addRequirements world
             fuel <- ran ["record", "fuel.set", "balanced"]
@@ -278,7 +277,7 @@ spec = describe "State.Cli.Shell gather" $ do
         $ do
             world <- newWorld
             modifyIORef' world (withBody injection . onGitHub)
-            let ran = World.succeeded <=< World.state world
+            let ran = World.called world
             _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
             _ <- ran ["record", "fuel.set", "balanced"]
             _ <- ran ["next"]
@@ -318,7 +317,7 @@ spec = describe "State.Cli.Shell gather" $ do
         $ do
             world <- newWorld
             modifyIORef' world onGitHub
-            let ran = World.succeeded <=< World.state world
+            let ran = World.called world
             _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
             World.addRequirements world
             _ <- ran ["record", "fuel.set", "max"]
@@ -340,7 +339,7 @@ spec = describe "State.Cli.Shell gather" $ do
             world <- newWorld
             modifyIORef' world (\w -> (onGitHub w) {pr = World.prOn "gone" IsReady})
             _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
-            advice <- World.succeeded =<< World.state world ["next"]
+            advice <- World.called world ["next"]
             map Text.strip (filter (Text.isInfixOf "changed lines") advice)
                 `shouldBe` ["changed lines: 0"]
     it

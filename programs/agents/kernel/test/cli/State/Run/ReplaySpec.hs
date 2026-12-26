@@ -466,7 +466,7 @@ oldFlowSpec old current = describe "a log of the flow before derisk" $ do
                              )
                            | command <- ["show", "next"]
                            ]
-            dumped <- World.succeeded =<< World.state world ["dump", run]
+            dumped <- World.called world ["dump", run]
             length dumped `shouldBe` length (Text.lines old)
             afresh <- World.startedRun world
             afresh `shouldNotBe` run
@@ -579,7 +579,7 @@ oldReviewSpec awaited judged = describe "a review run of the tier, group and jud
                              )
                            | command <- ["show", "next", "resume"]
                            ]
-            dumped <- World.succeeded =<< World.state world ["dump", run]
+            dumped <- World.called world ["dump", run]
             length dumped `shouldBe` length (Text.lines judged)
 
 {- | A review whose blockers lane was the scream lane, retired since: its

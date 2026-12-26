@@ -74,8 +74,8 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             answered <-
                 state world ["answer", codeOf other <> " " <> reply, "--said", reply]
 
-            after' <- loggedEventsIn world otherNotes
-            (answered.code, drop (length before') after')
+            gained <- loggedEventsIn world otherNotes `gainedSince` before'
+            (answered.code, gained)
                 `shouldBe` (0, ["voided", "answered"])
             answered.out
                 `shouldSatisfy` any (Text.isInfixOf ", replacing chief's own answer")
@@ -110,9 +110,9 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
         ran <- state world ["answer", other <> " C", "--said", "newer words"]
 
-        after' <- loggedEventsIn world otherNotes
+        gained <- loggedEventsIn world otherNotes `gainedSince` before'
         shown <- byOthersAgent world ["show"]
-        (ran.code, drop (length before') after')
+        (ran.code, gained)
             `shouldBe` (0, ["instructed", "answered"])
         length (filter (Text.isInfixOf "newer words") shown) `shouldBe` 1
         shown `shouldSatisfy` (not . any (Text.isInfixOf "older words"))
@@ -212,7 +212,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
             events <- loggedEventsIn world otherNotes
             atWorktree world "/other"
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
             (ran.code, last events, filter (== "voided") events)
                 `shouldBe` (0, "instructed", [])
             ran.out
@@ -435,7 +435,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
 
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
         drop 1 ran.out `shouldSatisfy` \case
             [why, fix] ->
                 ("child " <> mid <> ": the answer is NOT recorded there: ")
@@ -452,7 +452,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
 
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
         loggedEventsIn world grandNotes `shouldReturn` before'
         map (Text.isPrefixOf ("child " <> grand <> ": ")) (drop 1 ran.out)
             `shouldBe` [True]
@@ -547,7 +547,7 @@ restingOnLast world top dir = do
             , "--basis"
             , row.runId <> ":" <> Text.pack (show row.seq)
             ]
-    (ruled.code, ruled.err) `shouldBe` (0, [])
+    shouldSucceedCleanly ruled
 
 {- | Chief elsewhere, and three runs in line, as this makes them: the lowest's
 question went up to the user. The runs' ids, top first, and its qid.

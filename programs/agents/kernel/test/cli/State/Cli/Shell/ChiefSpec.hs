@@ -91,7 +91,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
         it "refuses a finished run" $ \world -> do
             run <- chiefOf world
             traverse_
-                (\event -> succeeded =<< state world ("record" : event))
+                (\event -> called world ("record" : event))
                 [["fuel.set", "max"], ["fleet.enough"], ["fleet/notes.done"]]
 
             refused <- refusal world "" ["chief", "check"]
@@ -167,10 +167,10 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                     others <- loggedEventsIn world otherNotes
                     pure (first', again, others)
 
-                after' <- loggedEvents world
+                gained <- loggedEvents world `gainedSince` before'
                 let said = (0, ["launch of session s9 is in run " <> run])
                 ( [(ran.code, ran.out) | ran <- [first', again]]
-                    , drop (length before') after'
+                    , gained
                     , others
                     )
                     `shouldBe` ([said, said], ["launched"], ["started"])
@@ -220,8 +220,8 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
             for_ fixes (ranAsWritten world)
 
-            after' <- loggedEvents world
-            drop (length before') after' `shouldBe` ["launched"]
+            gained <- loggedEvents world `gainedSince` before'
+            gained `shouldBe` ["launched"]
 
         it "refuses what check refuses, logging nothing" $ \world -> do
             run <- chiefOf world
@@ -295,7 +295,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 `shouldBe` replicate 3 (2, True)
 
         it "is left out of state help" $ \world -> do
-            help <- succeeded =<< state world ["help"]
+            help <- called world ["help"]
 
             filter ("chief " `Text.isInfixOf`) help `shouldBe` []
 

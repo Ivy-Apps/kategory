@@ -3,7 +3,7 @@ argument parser and its gate, over the doubles, as chief would type it.
 -}
 module State.Cli.Shell.OfferSpec (spec) where
 
-import Control.Monad (replicateM_, when, (<=<))
+import Control.Monad (replicateM_, when)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (find, for_)
@@ -301,8 +301,7 @@ set world scene = do
         [["record", "instructed", kind, "use sqlite"] | kind <- ["rule", "permission"]]
     putFile world "/work/brief.md" "the brief\n"
     stored <-
-        succeeded
-            =<< state world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+        called world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
     brief <- case Text.words (Text.unlines stored) of
         "artifact" : one : _ -> pure one
         _ -> fail ("no artifact line: " <> show stored)
@@ -384,7 +383,7 @@ set world scene = do
         Busy -> Just "s2"
         Unlisted -> Just "s2"
         LongUnlisted -> Just "s2"
-    does calls = for_ calls (succeeded <=< state world)
+    does calls = for_ calls (called world)
     flow = case scene.cause of
         ArchitectQuiet -> ["--flow", "architect"]
         _ -> []

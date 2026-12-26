@@ -96,12 +96,8 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
     it "refuses an id spelled other than R<n> before reading the run" $ \world -> do
         _ <- startedRun world
         ran <- state world ["requirement", "drop", "R01"]
-        (ran.code, take 1 ran.err)
-            `shouldBe` ( 2
-                       ,
-                           [ "state requirement: requirement R01 - a requirement's id is R<number>, as state requirements prints it"
-                           ]
-                       )
+        ran
+            `shouldRefuseSaying` "state requirement: requirement R01 - a requirement's id is R<number>, as state requirements prints it"
 
     describe "verdicts by id at a pick" $ do
         it
@@ -111,7 +107,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
                 _ <- requirement world ["change", "R1", "One", "again"]
                 _ <- requirement world ["drop", "R2"]
                 picked <-
-                    succeeded =<< state world ["record", "pick.final", "--verdict", "R1=met"]
+                    called world ["record", "pick.final", "--verdict", "R1=met"]
                 events <- map (.event) <$> logged world
                 recorded picked `shouldBe` ["pick.final -> describe"]
                 drop (length events - 1) events
@@ -133,7 +129,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
 
         it "refuses a verdict on an id the run never took" $ \world -> do
             atPick world ["One"]
-            refusedPick world [] ["--verdict", "R1=met", "--verdict", "R2=met"]
+            refusedPick world [] bothMet
                 `shouldReturn` ( 2
                                ,
                                    [ "state record: R2 - the run has no requirement of this id"
@@ -144,7 +140,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
         it "refuses a verdict on a dropped requirement" $ \world -> do
             atPick world ["One", "Two"]
             _ <- requirement world ["drop", "R2"]
-            refusedPick world [] ["--verdict", "R1=met", "--verdict", "R2=met"]
+            refusedPick world [] bothMet
                 `shouldReturn` ( 2
                                ,
                                    [ "state record: R2 - it was dropped: a dropped requirement takes no change and no verdict"
@@ -155,10 +151,8 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
         it "refuses a verdict keyed by text, as logs before ids held them" $ \world -> do
             atPick world []
             ran <- state world ["record", "pick.final", "--verdict", "tests pass=met"]
-            (ran.code, take 1 ran.err)
-                `shouldBe` ( 2
-                           , ["state record: record pick.final - tests pass=met is not R<number>=<verdict>"]
-                           )
+            ran
+                `shouldRefuseSaying` "state record: record pick.final - tests pass=met is not R<number>=<verdict>"
 
 {- | At the review's second pick, past a child review that judged none, a
 fix and a re-review: its verdicts are the lead's, the first pick's the
@@ -193,11 +187,11 @@ refusedPick world written argv = do
 
 -- | One @state requirement@ call that must succeed: its output.
 requirement :: IORef World -> [Text] -> IO [Text]
-requirement world argv = succeeded =<< state world ("requirement" : argv)
+requirement world argv = called world ("requirement" : argv)
 
 -- | @state requirements@, which must succeed: the file's lines.
 requirementsFile :: IORef World -> IO [Text]
-requirementsFile world = succeeded =<< state world ["requirements"]
+requirementsFile world = called world ["requirements"]
 
 -- | A @state requirement@ call that succeeds and logs nothing: its output.
 unwritten :: IORef World -> [Text] -> IO [Text]

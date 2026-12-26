@@ -110,7 +110,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said <- hook world "resume" sessionStart
 
-                (said.code, said.err) `shouldBe` (0, [])
+                shouldSucceedCleanly said
                 contextOf said `shouldSatisfy` any ("step: gather" `Text.isInfixOf`)
 
             it "tells a resumed session its lead's Fuel rows at the run's level" $ \world -> do
@@ -262,7 +262,7 @@ spec = describe "state-hook over the doubles" $ do
                     first <- hook world "handback" (handedBackBy "implementer" "a1" report)
                     _ <- hook world "handback" (handedBackBy "implementer" "a1" report)
                     envelopes <- logged world
-                    shown <- succeeded =<< state world ["show"]
+                    shown <- called world ["show"]
                     started <- take 1 . reverse <$> spanStarts world
 
                     Text.unlines first.out
@@ -396,7 +396,7 @@ spec = describe "state-hook over the doubles" $ do
                         back <- hook world "handback" (handedBackBy role agent "READY fixed\n")
                         hookSucceeds world "stop" (agentStop role agent running)
                         pure (back.code, denialOf back)
-                    events <- map (.event) . drop (length before') <$> logged world
+                    events <- map (.event) <$> logged world `gainedSince` before'
 
                     said `shouldBe` [(0, Nothing), (0, Nothing)]
                     [seen | Observed seen@HandbackRefused {} <- events] `shouldBe` []
@@ -411,7 +411,7 @@ spec = describe "state-hook over the doubles" $ do
                     before' <- logged world
 
                     piped <- stateIn world "READY fixed\n" ["handback", "ci-fixer"]
-                    events <- map (.event) . drop (length before') <$> logged world
+                    events <- map (.event) <$> logged world `gainedSince` before'
 
                     piped.code `shouldBe` 0
                     [ending | SpanEnded _ ending _ _ <- events]
@@ -435,7 +435,7 @@ spec = describe "state-hook over the doubles" $ do
                         before' <- logged world
 
                         _ <- succeeded =<< handBack world
-                        events <- map (.event) . drop (length before') <$> logged world
+                        events <- map (.event) <$> logged world `gainedSince` before'
 
                         [(gap.reporter, gapTextText gap.text) | Gapped gap <- events]
                             `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
@@ -482,19 +482,19 @@ spec = describe "state-hook over the doubles" $ do
                         said <-
                             hook world "handback" (handedBackBy "review-lead" "a1" "READY\nReviewed.\n")
 
-                        after <- loggedEvents world
-                        shown <- succeeded =<< state world ["show"]
+                        gained <- loggedEvents world `gainedSince` before'
+                        shown <- called world ["show"]
                         said.code `shouldBe` 0
                         contextOf said
                             `shouldSatisfy` all (not . Text.isInfixOf "state handback:")
-                        drop (length before') after `shouldBe` ["span_ended"]
+                        gained `shouldBe` ["span_ended"]
                         shown `shouldContain` ["step: pick"]
 
                 it "waits at the review's await on the child run alone, not its lead's span too" $ \world -> do
                     engineer <- reviewSpawned world
                     _ <- childUnreturned world engineer
 
-                    advice <- succeeded =<< state world ["next"]
+                    advice <- called world ["next"]
 
                     advice `shouldSatisfy` any ("until the 1 open hand back" `Text.isInfixOf`)
 
@@ -508,7 +508,7 @@ spec = describe "state-hook over the doubles" $ do
                             hook world "handback" (handedBackBy "review-lead" "a1" "READY\nReviewed.\n")
 
                         events <- loggedEvents world
-                        shown <- succeeded =<< state world ["show"]
+                        shown <- called world ["show"]
                         said.code `shouldBe` 0
                         drop (length events - 3) events
                             `shouldBe` ["spawned", "handed_back", "span_ended"]
@@ -521,9 +521,9 @@ spec = describe "state-hook over the doubles" $ do
                         before' <- logged world
                         _ <- childReviewed world engineer
 
-                        events <- logged world
-                        shown <- succeeded =<< state world ["show"]
-                        [() | SpanEnded {} <- map (.event) (drop (length before') events)]
+                        gained <- logged world `gainedSince` before'
+                        shown <- called world ["show"]
+                        [() | SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
@@ -550,16 +550,16 @@ spec = describe "state-hook over the doubles" $ do
                         before' <- logged world
                         _ <- childReviewed world engineer
 
-                        events <- logged world
-                        shown <- succeeded =<< state world ["show"]
-                        [() | SpanEnded {} <- map (.event) (drop (length before') events)]
+                        gained <- logged world `gainedSince` before'
+                        shown <- called world ["show"]
+                        [() | SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
                 it "hands a finished run back READY past a review-lead span left open" $ \world -> do
                     finishedPastLeads world
 
-                    done <- succeeded =<< state world ["next"]
+                    done <- called world ["next"]
                     take 1 done `shouldBe` ["HANDBACK READY " <> prUrl]
 
                 it "keeps the review-leads' span ends after the run finished" $ \world -> do
@@ -572,7 +572,7 @@ spec = describe "state-hook over the doubles" $ do
                             "stop"
                             (agentStopAnsweredBy "review-lead" "a2" "claude-opus-4-5" [])
 
-                    events <- drop (length finished) <$> logged world
+                    events <- logged world `gainedSince` finished
                     -- a2's own end keeps its model; a1, no longer running, ends with none.
                     ( stopped.code
                         , [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
@@ -632,7 +632,7 @@ spec = describe "state-hook over the doubles" $ do
                         _ <- succeeded =<< reviewPiped world child "READY\nReviewed.\n"
 
                         events <- loggedEvents world
-                        shown <- succeeded =<< state world ["show"]
+                        shown <- called world ["show"]
                         drop (length events - 2) events
                             `shouldBe` ["spawned", "handed_back"]
                         shown `shouldContain` ["step: pick"]
@@ -646,9 +646,9 @@ spec = describe "state-hook over the doubles" $ do
                         second' <- childOf world tenX "t2"
 
                         handedUp world first' "1"
-                        between <- succeeded =<< state world ["show"]
+                        between <- called world ["show"]
                         handedUp world second' "2"
-                        after <- succeeded =<< state world ["show"]
+                        after <- called world ["show"]
 
                         between `shouldContain` ["step: engineers"]
                         after `shouldContain` ["step: merge"]
@@ -658,10 +658,10 @@ spec = describe "state-hook over the doubles" $ do
                     first' <- childOf world tenX "t1"
                     handedUp world first' "1"
 
-                    gap <- succeeded =<< state world ["show"]
+                    gap <- called world ["show"]
                     second' <- childOf world tenX "t2"
                     handedUp world second' "2"
-                    after <- succeeded =<< state world ["show"]
+                    after <- called world ["show"]
 
                     gap `shouldContain` ["step: engineers"]
                     after `shouldContain` ["step: merge"]
@@ -673,9 +673,9 @@ spec = describe "state-hook over the doubles" $ do
                     handedUp world first' "1"
 
                     hookSucceeds world "stop" (agentStop "engineer" "e1" [])
-                    between <- succeeded =<< state world ["show"]
+                    between <- called world ["show"]
                     handedUp world second' "2"
-                    after <- succeeded =<< state world ["show"]
+                    after <- called world ["show"]
 
                     between `shouldContain` ["step: engineers"]
                     after `shouldContain` ["step: merge"]
@@ -691,9 +691,9 @@ spec = describe "state-hook over the doubles" $ do
 
                         handedUp world first' "1"
                         again <- logged world
-                        between <- succeeded =<< state world ["show"]
+                        between <- called world ["show"]
                         handedUp world second' "2"
-                        after <- succeeded =<< state world ["show"]
+                        after <- called world ["show"]
 
                         length again `shouldBe` length before'
                         between `shouldContain` ["step: engineers"]
@@ -716,7 +716,7 @@ spec = describe "state-hook over the doubles" $ do
         describe "begin" $ do
             let sliceBrief world slice =
                     Text.unlines
-                        <$> (succeeded =<< state world ["brief", "implementer", "--slice", slice])
+                        <$> called world ["brief", "implementer", "--slice", slice]
                 startedBy world agent prompt =
                     hook world "begin" (withPrompt prompt (agentStartedAs "implementer" agent))
 
@@ -915,9 +915,9 @@ spec = describe "state-hook over the doubles" $ do
 
                     spans <- spanStarts world
                     origins <- spanOrigins world
-                    bound <- spanBinds world
+                    gained <- spanBinds world `gainedSince` before'
                     let newest = length spans - 1
-                    (drop newest origins, drop (length before') bound)
+                    (drop newest origins, gained)
                         `shouldBe` ( [Continues span' | (span', AgentId "e1") <- before']
                                    , [(span', AgentId "e1") | span' <- drop newest spans]
                                    )
@@ -1012,7 +1012,7 @@ spec = describe "state-hook over the doubles" $ do
                     _ <- drive world atResearch
                     _ <- hook world "spawn" (spawned "researcher")
                     section <-
-                        succeeded =<< state world ["brief", "researcher", "--section", "research"]
+                        called world ["brief", "researcher", "--section", "research"]
 
                     said <- hook world "begin" (agentStarted "researcher")
 
@@ -1157,7 +1157,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said <- hook world "spawn" (editedEvent byWorker (spawnedAs "explorer" "a2"))
 
-                new <- drop (length before') <$> logged world
+                new <- logged world `gainedSince` before'
                 (said.code, said.out) `shouldBe` (0, [])
                 [(started.role, started.parent) | SpanStarted started <- map (.event) new]
                     `shouldBe` [ (AgentRole "explorer", Just (SpanId e.seq))
@@ -1171,7 +1171,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <-
                     hook world "spawn" (spawnedWith "implementer" "a1" "Slice: s1\n\nBuild it.\n")
 
-                shown <- succeeded =<< state world ["show"]
+                shown <- called world ["show"]
                 (contextOf said, filter ("slice s1" `Text.isInfixOf`) shown)
                     `shouldBe` ( Just
                                     "run 00010203: recorded 25 span_started -> implementers\nrecorded 26 slice_spawned -> implementers\n"
@@ -1218,7 +1218,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "holds a subagent no flow runs to its own role's limits, not the main session's"
                 $ \world -> do
-                    started <- succeeded =<< state world ["init", "--notes", "/notes"]
+                    started <- called world ["init", "--notes", "/notes"]
                     let other = subagentOf "general-purpose" "e1"
                     _ <- hook world "bind" (initRanBy other (Text.unlines started))
                     let own warn stop = object ["warn" .= (warn :: Int), "stop" .= (stop :: Int)]
@@ -1321,7 +1321,7 @@ spec = describe "state-hook over the doubles" $ do
 
             it "binds a take-over whose output a tail cut to its last line" $ \world -> do
                 run <- startedRun world
-                resumed <- succeeded =<< state world ["init", "--resume", run]
+                resumed <- called world ["init", "--resume", run]
 
                 hookSucceeds
                     world
@@ -1359,7 +1359,7 @@ spec = describe "state-hook over the doubles" $ do
                     hookSucceeds world "stop" (agentStop "implementer" "a1" [])
 
                     hookSucceeds world "bind" (spawnResult "implementer")
-                    said <- succeeded =<< state world ["next"]
+                    said <- called world ["next"]
 
                     take 1 said `shouldBe` ["RUN state slice merged s1 <sha>"]
                     filter ("no hand-back recorded" `Text.isInfixOf`) said `shouldBe` []
@@ -1514,7 +1514,7 @@ spec = describe "state-hook over the doubles" $ do
                             world
                             "route"
                             (stateCallFrom (subagentOf "refactorer" "a1") "state requirements")
-                    listed <- succeeded =<< state world ["requirements"]
+                    listed <- called world ["requirements"]
 
                     (routed.code, routed.out, listed)
                         `shouldBe` (0, [], ["- R1 (v1): One", "- R2 (v1): Two"])
@@ -1537,14 +1537,14 @@ spec = describe "state-hook over the doubles" $ do
                     parent <- startedRun world
                     _ <- directChildAt world parent
                     succeeds world ["override", "await_ci", "the", "test", "starts", "here"]
-                    handback <- succeeded =<< state world ["next"]
+                    handback <- called world ["next"]
                     let green = "cd " <> Text.pack childWorktree <> " && state record await_ci.green"
                     boundTo world "main" parent
                     cdInto world "/work"
 
                     said <- hook world "route" (stateCall green)
                     cdInto world childWorktree
-                    recordedThere <- succeeded =<< state world ["record", "await_ci.green"]
+                    recordedThere <- called world ["record", "await_ci.green"]
 
                     handback
                         `shouldContain` [ "Parent runs: " <> green
@@ -1733,9 +1733,9 @@ spec = describe "state-hook over the doubles" $ do
                     _ <- engineerAtWork world
 
                     stopped <- hook world "stop" (agentStop "engineer" "e1" ["e1"])
-                    called <- hook world "stop" (stopCall "e1")
+                    byTool <- hook world "stop" (stopCall "e1")
 
-                    (stopped.code, stopped.out, called.code, called.out) `shouldBe` (0, [], 0, [])
+                    (stopped.code, stopped.out, byTool.code, byTool.out) `shouldBe` (0, [], 0, [])
                     agentEnds world `shouldReturn` ["agent_ended"]
 
             it "lists a child whose agent stopped with no hand-back, with its resume step" $ \world -> do
@@ -1743,7 +1743,7 @@ spec = describe "state-hook over the doubles" $ do
                 _ <- hook world "stop" (agentStop "engineer" "e1" ["e1"])
                 atWorktree world "/work"
 
-                listed <- succeeded =<< state world ["tasks"]
+                listed <- called world ["tasks"]
                 listed
                     `shouldSatisfy` any
                         (Text.isPrefixOf ("child " <> child <> " engineer stopped, no hand-back at "))
@@ -1787,7 +1787,7 @@ spec = describe "state-hook over the doubles" $ do
                 child <- engineerAtWork world
                 atWorktree world "/work"
 
-                listed <- succeeded =<< state world ["tasks"]
+                listed <- called world ["tasks"]
 
                 listed
                     `shouldSatisfy` any (Text.isPrefixOf ("child " <> child <> " engineer at "))
@@ -1946,7 +1946,7 @@ spec = describe "state-hook over the doubles" $ do
             it "exits 2 on a hook name it does not know, printing its help" $ \world -> do
                 said <- hook world "nowhere" sessionStart
 
-                (said.code, take 1 said.err) `shouldBe` (2, ["Invalid argument `nowhere'"])
+                said `shouldRefuseSaying` "Invalid argument `nowhere'"
                 said.err `shouldSatisfy` elem "Usage: state-hook COMMAND"
 
             it "exits 2 at an event its hook does not run at" $ \world -> do
@@ -1988,7 +1988,7 @@ agentBound world role agent = do
 -- | A run started with these init arguments, and bound by its lead's init.
 leadBound :: IORef World -> [Text] -> IO ()
 leadBound world argv = do
-    printed <- succeeded =<< state world ("init" : argv)
+    printed <- called world ("init" : argv)
     void $ succeeded =<< hook world "bind" (leadInitRan (Text.unlines printed))
 
 -- | Binds session @s1@'s agent, @main@ for the session itself, to this run.
@@ -2037,18 +2037,11 @@ gatherMovedOn = \case
             && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
     _ -> False
 
--- | The child review run of this engineer, both requirements met, handed back by its own lead; its id.
-childReviewed :: IORef World -> Text -> IO Text
-childReviewed world engineer = childReview world engineer ["R1,R2"] 0 bothMet
-
 -- | 'childReviewed', but its own hand-back never comes.
 childUnreturned :: IORef World -> Text -> IO Text
 childUnreturned world engineer = do
     child <- childJudged world engineer ["R1,R2"] 0 bothMet
     child <$ atWorktree world "/work"
-
-bothMet :: [Text]
-bothMet = ["--verdict", "R1=met", "--verdict", "R2=met"]
 
 -- | The lead's fallback for its child review run: this report piped in with no hook.
 reviewPiped :: IORef World -> Text -> ByteString -> IO Ran
@@ -2092,7 +2085,7 @@ toldGoOn world = do
 tellGoOn :: IORef World -> IO [Text]
 tellGoOn world = do
     run' <- otherRun world
-    succeeded =<< state world ["chief", "tell", runIdText run', "go on"]
+    called world ["chief", "tell", runIdText run', "go on"]
 
 -- | Calls that change code: a commit, a push, a PR opened.
 writing :: [Text]
