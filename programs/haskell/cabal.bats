@@ -65,6 +65,43 @@ write_sources() {
   grep -qx /built/state "$log"
 }
 
+@test "coverage runs the examples the pattern selects, built in its own dir" {
+  coverage_world
+  run_coverage unit-test State Table
+  grep -qx -- 'cabal build -v1 --builddir=dist-coverage --enable-coverage -O0 unit-test' "$log"
+  grep -qx -- 'suite --no-color --format=failed-examples --seed=351 --match State Table --fail-on=empty' "$log"
+  [ ! -e dist-newstyle ]
+}
+
+@test "coverage prints hpc's report of the libraries, no test module, and lists the code no example ran" {
+  coverage_world
+  run run_coverage unit-test
+  [ "$status" -eq 0 ]
+  local lib=dist-coverage/build/l/run/vanilla/mix testlib=dist-coverage/build/l/testlib/vanilla/mix
+  local suite=dist-coverage/build/t/unit-test/vanilla/mix
+  local flags="--hpcdir=$lib --hpcdir=$testlib --hpcdir=$suite --include=State.Run"
+  [[ "$output" == *"hpc report dist-coverage/unit.tix --per-module $flags"* ]]
+  [ "${lines[-1]}" = "code no example ran: $PWD/dist-coverage/unrun.txt" ]
+  [ "$(<dist-coverage/unrun.txt)" = "hpc draft dist-coverage/unit.tix --srcdir=. $flags" ]
+}
+
+@test "coverage counts only its own run" {
+  coverage_world
+  mkdir dist-coverage
+  echo old >dist-coverage/unit.tix
+  run_coverage unit-test
+  [ "$(<dist-coverage/unit.tix)" = ran ]
+}
+
+@test "coverage of a red suite prints the report, then fails" {
+  coverage_world
+  stub suite 'echo ran >>"$HPCTIXFILE"; echo "1 example, 1 failure"; exit 3'
+  run run_coverage unit-test
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"1 example, 1 failure"*"hpc report "* ]]
+  [ "${lines[-1]}" = 'the suite failed: its log is above the report' ]
+}
+
 @test "lint runs every linter and fails when one fails" {
   write_sources
   stub hlint 'echo "hlint $*" >>"$log"; exit 1'
@@ -307,6 +344,23 @@ write_sources() {
   run run_accept
   [ "$status" -eq 0 ]
   grep -qx golden test/golden/a.txt
+}
+
+# A cabal whose coverage build leaves the mix files of a library, its testlib
+# and the suite, a suite that adds to its tix file, and an hpc that prints its
+# arguments.
+coverage_world() {
+  stub cabal 'echo "cabal $*" >>"$log"
+    case "$1" in
+      build)
+        for mix in l/run/vanilla/mix/run/State.Run l/testlib/vanilla/mix/testlib/RunSpecs t/unit-test/vanilla/mix/unit-test/Main; do
+          mkdir -p "dist-coverage/build/${mix%/*}"
+          touch "dist-coverage/build/$mix.mix"
+        done ;;
+      list-bin) command -v suite ;;
+    esac'
+  stub suite 'echo "suite $*" >>"$log"; echo ran >>"$HPCTIXFILE"'
+  stub hpc 'echo "hpc $*"'
 }
 
 # The golden $1 holding `golden`, last written at $2, and its `.actual`

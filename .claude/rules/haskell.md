@@ -18,6 +18,7 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | `nix run .#kernel-e2e [-- <pattern>]` | `cabal test state-e2e`, the E2E suite, fixed seed |
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
 | `nix run .#kernel-accept` | Not a check: after a test run, moves each `.actual` newer than its golden over it and deletes the rest |
+| `nix run .#kernel-coverage [-- <pattern>]` | Not a check, and in no CI job: `hpc report --per-module` after the unit suite, or the examples the pattern selects |
 | `nix develop -c just tech haskell` | One Nix build of every suite and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
@@ -38,6 +39,13 @@ rebuilds cold.
 as `"(a -> f b) -> [a] -> f ()"`, or a name, offline. It covers the packages
 GHC ships and every direct dependency of the kernel and olog, not our own
 modules. A dependency you add joins by itself.
+
+`kernel-coverage` lists the code no example ran, by module, function and line,
+in the kernel's gitignored `dist-coverage/unrun.txt`. It builds there without
+optimization, about 5 minutes cold, and leaves `dist-newstyle` alone. A module
+no spec links is in neither the report nor the list. A red suite is reported
+too, then fails the run: `Upgrader.Scrub` has a time limit the slow build
+misses.
 
 hlint's rules for every package are the root `.hlint.yaml`. The lint runners
 and checks add the language and extensions of the package's `.cabal` file, so

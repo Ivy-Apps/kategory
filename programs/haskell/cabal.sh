@@ -33,12 +33,64 @@ run_test_bins() {
 test_run() {
   local how=$1 suite=$2
   shift 2
-  local -a options=(--no-color --format=failed-examples "${test_flags[@]}")
+  local -a options
+  hspec_options "$@"
+  seed_dist
+  run_logged "$how" "$suite" "${options[@]}"
+}
+
+# Fills the caller's options with a suite's hspec options. Any words are one
+# pattern, which must match an example.
+hspec_options() {
+  options=(--no-color --format=failed-examples "${test_flags[@]}")
   if [ "$#" -gt 0 ]; then
     options+=(--match "$*" --fail-on=empty)
   fi
-  seed_dist
-  run_logged "$how" "$suite" "${options[@]}"
+}
+
+# hpc's report on the library modules after the unit suite $1, or the examples
+# of it the words after it select, and a file of the code no example ran. A
+# module no spec links is in neither. Unoptimized and in its own build dir, so
+# dist-newstyle stays warm. A red suite is reported too, and fails the run.
+run_coverage() {
+  local suite=$1 dir=dist-coverage status=0 binary
+  local -a options hpc_flags build=(-v1 "--builddir=$dir" --enable-coverage -O0)
+  shift
+  hspec_options "$@"
+  run_logged cabal build "${build[@]}" "$suite"
+  binary=$(cabal list-bin "${build[@]}" -v0 "$suite")
+  # A run adds its counts to a tix file it finds.
+  rm -f "$dir/unit.tix"
+  # shellcheck disable=SC2310 # run_logged returns the suite's status
+  HPCTIXFILE=$PWD/$dir/unit.tix run_logged "$binary" "${options[@]}" || status=$?
+  hpc_flags "$dir"
+  hpc report "$dir/unit.tix" --per-module "${hpc_flags[@]}"
+  hpc draft "$dir/unit.tix" --srcdir=. "${hpc_flags[@]}" >"$dir/unrun.txt"
+  echo "code no example ran: $PWD/$dir/unrun.txt"
+  [ "$status" -eq 0 ] || echo "the suite failed: its log is above the report" >&2
+  return "$status"
+}
+
+# Fills the caller's hpc_flags with the mix dirs in the build dir $1 and the
+# modules of its libraries, no test's: `hpc draft` fails on a module
+# hspec-discover generates.
+hpc_flags() {
+  local mix module
+  local -a dirs mixes
+  shopt -s globstar nullglob
+  dirs=("$1"/build/**/vanilla/mix)
+  mixes=("$1"/build/**/vanilla/mix/**/*.mix)
+  shopt -u globstar nullglob
+  hpc_flags=("${dirs[@]/#/--hpcdir=}")
+  for mix in "${mixes[@]}"; do
+    case "$mix" in
+      */t/* | *testlib/*) ;;
+      *)
+        module=${mix##*/}
+        hpc_flags+=("--include=${module%.mix}")
+        ;;
+    esac
+  done
 }
 
 # The test suite $1 with the hspec options after it.

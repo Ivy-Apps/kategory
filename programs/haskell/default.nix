@@ -309,7 +309,7 @@ in
       );
       toolchain = shell.nativeBuildInputs;
 
-      # `run` is cabal.sh's run_test (a unit suite) or run_test_bins.
+      # `run` is cabal.sh's run_test (a unit suite), run_test_bins or run_coverage.
       testRunner =
         run: call: suite:
         cabalRunner toolchain {
@@ -328,6 +328,7 @@ in
           quick-typecheck = ghcidRunner "quick-typecheck";
           quick-test = ghcidRunner "quick-test";
           build = cabalRunner toolchain { call = "build"; };
+          coverage = testRunner "run_coverage" "coverage" testSuites.test;
           # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
           lint = cabalRunner (lib.attrValues tools) { call = "lint"; };
           format = cabalRunner (lib.attrValues tools) { call = "format"; };
