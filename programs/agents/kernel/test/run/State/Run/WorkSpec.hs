@@ -172,6 +172,7 @@ spec = describe "State.Run.Work" $ do
             other <- forAll genTaskNotes
             third <- forAll genTaskNotes
             let both = one <> other
+                none = mempty
                 shared = Map.intersectionWith (,) one.heads other.heads
             cover 10 "a task seen at two commits" (any (uncurry (/=)) shared)
             cover 10 "one draft open" (one.draft /= other.draft)
@@ -182,7 +183,7 @@ spec = describe "State.Run.Work" $ do
             (both.draft == Task.Drafting)
                 === (Task.Drafting `elem` [one.draft, other.draft])
             both <> third === one <> (other <> third)
-            (mempty <> one, one <> mempty) === (one, one)
+            (none <> one, one <> none) === (one, one)
 
     it
         "the verifiers' notes: the capped findings add up, the left rejection of a group wins, and the empty notes change nothing"
@@ -192,6 +193,7 @@ spec = describe "State.Run.Work" $ do
             other <- forAll genVerifierNotes
             third <- forAll genVerifierNotes
             let both = one <> other
+                none = mempty
                 shared = Map.intersectionWith (,) one.rejected other.rejected
             cover 10 "a group rejected twice" (any (uncurry (/=)) shared)
             both.pastCap === Set.union one.pastCap other.pastCap
@@ -199,7 +201,7 @@ spec = describe "State.Run.Work" $ do
             Map.withoutKeys both.rejected (Map.keysSet one.rejected)
                 === Map.withoutKeys other.rejected (Map.keysSet one.rejected)
             both <> third === one <> (other <> third)
-            (mempty <> one, one <> mempty) === (one, one)
+            (none <> one, one <> none) === (one, one)
 
     describe "a dropped node" $ do
         let dropped1 = applied [added 1 [], added 2 [], Drop 1]
