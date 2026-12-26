@@ -30,14 +30,7 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "record a hand-back seen twice once, appending what they recorded" $ \repo -> do
             _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
-            brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
-            _ <-
-                hooked
-                    hookBin
-                    repo
-                    "spawn"
-                    (spawnedWith repo "implementer" "i1" (Text.unlines brief))
-            _ <- hooked hookBin repo "bind" (spawnResult repo Null "implementer" "i1")
+            implementerBound bin hookBin repo
             before <- logLines bin repo
             first <- hooked hookBin repo "handback" (implementerBack repo)
             once <- logLines bin repo
@@ -53,22 +46,9 @@ spec = stateSpec $ \bin hookBin -> do
                 -- The lead records s1's spawn as it draws it ('atImplement').
                 _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
                 drove <- length <$> loggedTypes bin repo
-                brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "spawn"
-                        (spawnedWith repo "implementer" "i1" (Text.unlines brief))
-                _ <- hooked hookBin repo "bind" (spawnResult repo Null "implementer" "i1")
+                implementerBound bin hookBin repo
                 _ <- hooked hookBin repo "handback" (implementerBack repo)
-                piped <-
-                    succeeded
-                        =<< stateIn
-                            bin
-                            repo
-                            (Text.unpack (ready ""))
-                            ["handback", "implementer", "--slice", "s1"]
+                piped <- pipedBack bin repo ["implementer", "--slice", "s1"] (ready "")
                 types <- loggedTypes bin repo
                 (piped, drop drove types, length (filter (== "slice_spawned") types))
                     `shouldBe` ( ["slice s1 handed back v1 done already: nothing written", "next: state next"]
@@ -80,20 +60,11 @@ spec = stateSpec $ \bin hookBin -> do
             "record a worker's commits in its slice's worktree, and the slice's size at its merge"
             $ \repo -> do
                 _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
-                git repo ["worktree", "add", "-q", "-b", "s1", repo.root </> "s1"]
-                tree <- canonicalizePath (repo.root </> "s1")
+                tree <- sliceWorktree bin repo
                 let inTree = repo {work = tree}
                     headOf = fmap (takeWhile (/= '\n')) (gitOut inTree ["rev-parse", "HEAD"])
                 base <- headOf
-                _ <- called bin repo ["slice", "worktree", "s1", tree]
-                brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "spawn"
-                        (spawnedWith repo "implementer" "i1" (Text.unlines brief))
-                _ <- hooked hookBin repo "bind" (spawnResult repo Null "implementer" "i1")
+                implementerBound bin hookBin repo
                 commitLine inTree
                 commitLine inTree
                 head' <- headOf
@@ -124,14 +95,7 @@ spec = stateSpec $ \bin hookBin -> do
         it "record no checkout for a worker whose worktree is gone" $ \repo -> do
             _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
             _ <- called bin repo ["slice", "worktree", "s1", repo.root </> "gone"]
-            brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
-            _ <-
-                hooked
-                    hookBin
-                    repo
-                    "spawn"
-                    (spawnedWith repo "implementer" "i1" (Text.unlines brief))
-            _ <- hooked hookBin repo "bind" (spawnResult repo Null "implementer" "i1")
+            implementerBound bin hookBin repo
             _ <- hooked hookBin repo "handback" (implementerBack repo)
             _ <- called bin repo ["slice", "merged", "s1", replicate 40 'a']
             called
@@ -144,17 +108,8 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "record no head for a worker whose worktree is removed before it ends" $ \repo -> do
             _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
-            git repo ["worktree", "add", "-q", "-b", "s1", repo.root </> "s1"]
-            tree <- canonicalizePath (repo.root </> "s1")
-            _ <- called bin repo ["slice", "worktree", "s1", tree]
-            brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
-            _ <-
-                hooked
-                    hookBin
-                    repo
-                    "spawn"
-                    (spawnedWith repo "implementer" "i1" (Text.unlines brief))
-            _ <- hooked hookBin repo "bind" (spawnResult repo Null "implementer" "i1")
+            tree <- sliceWorktree bin repo
+            implementerBound bin hookBin repo
             git repo ["worktree", "remove", "--force", tree]
             _ <- hooked hookBin repo "handback" (implementerBack repo)
             called
@@ -202,11 +157,7 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "show a lead its context under a state call" $ \repo -> do
             _ <- drive bin repo [Record ["fuel.set", "balanced"]]
-            let limitsFile = repo.root </> "context.json"
-                limited = exporting "AGENT_CONTEXT_LIMITS" limitsFile repo
-            writeFile
-                limitsFile
-                "{\"main\":{\"warn\":300000,\"stop\":400000},\"roles\":{},\"other\":{\"warn\":300000,\"stop\":400000}}"
+            limited <- withLimits repo
             said <-
                 hooked
                     hookBin
@@ -226,24 +177,8 @@ spec = stateSpec $ \bin hookBin -> do
                 run <- goalRun bin repo
                 seq' <- (+ 1) <$> logLines bin repo
                 appendByHand repo run seq' olderEvent
-                let limitsFile = repo.root </> "context.json"
-                    limited = exporting "AGENT_CONTEXT_LIMITS" limitsFile repo
-                writeFile
-                    limitsFile
-                    "{\"main\":{\"warn\":300000,\"stop\":400000},\"roles\":{},\"other\":{\"warn\":300000,\"stop\":400000}}"
-                said <-
-                    hooked
-                        hookBin
-                        limited
-                        "context"
-                        ( leadCalled
-                            "s1"
-                            repo
-                            "h1"
-                            "shell"
-                            (commandInput "state handover --reason context --summary s --next \"go on\"")
-                            410000
-                        )
+                limited <- withLimits repo
+                said <- shellTold hookBin limited "s1" "h1" handoverCall 410000
                 fmap (Text.count "cannot read") (replyField "context" said)
                     `shouldBe` Just 1
 
@@ -251,30 +186,16 @@ spec = stateSpec $ \bin hookBin -> do
             "log the lead's context at its handover and its successor's at its resume, once each, with no limits set"
             $ \repo -> do
                 run <- boundGoalRun bin hookBin repo
-                let handover = "state handover --reason context --summary s --next \"go on\""
-                    resume = "state init --resume " <> Text.unpack run
+                let resume = "state init --resume " <> Text.unpack run
                 -- As a refused handover's would: no handed_over logged yet.
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "context"
-                        (leadCalled "s1" repo "h0" "shell" (commandInput handover) 140000)
+                _ <- shellTold hookBin repo "s1" "h0" handoverCall 140000
                 _ <- called bin repo contextHandover
                 -- A call told twice, then a new call of the same command.
                 for_ ["h1", "h1", "h2"] $ \call ->
-                    hooked
-                        hookBin
-                        repo
-                        "context"
-                        (leadCalled "s1" repo call "shell" (commandInput handover) 150000)
+                    shellTold hookBin repo "s1" call handoverCall 150000
                 _ <- resumedBy "s2" bin hookBin repo run
                 for_ ["r1", "r1", "r2"] $ \call ->
-                    hooked
-                        hookBin
-                        repo
-                        "context"
-                        (leadCalled "s2" repo call "shell" (commandInput resume) 20000)
+                    shellTold hookBin repo "s2" call resume 20000
                 shown <- called bin repo ["show"]
                 rows <-
                     called
@@ -295,17 +216,11 @@ spec = stateSpec $ \bin hookBin -> do
             "log no context at a successor's handover when only its predecessor's handover logged"
             $ \repo -> do
                 run <- boundGoalRun bin hookBin repo
-                let handover = "state handover --reason context --summary s --next \"go on\""
                 -- s1 hands over, its context hook missed.
                 _ <- called bin repo contextHandover
                 _ <- resumedBy "s2" bin hookBin repo run
                 -- As s2's refused handover would: no handed_over of its own.
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "context"
-                        (leadCalled "s2" repo "h1" "shell" (commandInput handover) 90000)
+                _ <- shellTold hookBin repo "s2" "h1" handoverCall 90000
                 eventsOf ["handover_context"] repo run `shouldReturn` []
 
         it
@@ -314,12 +229,7 @@ spec = stateSpec $ \bin hookBin -> do
                 run <- boundGoalRun bin hookBin repo
                 _ <- called bin repo contextHandover
                 _ <- resumedBy "s2" bin hookBin repo run
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "context"
-                        (leadCalled "s2" repo "r1" "shell" (commandInput "state resume") 20000)
+                _ <- shellTold hookBin repo "s2" "r1" "state resume" 20000
                 eventsOf ["resume_context"] repo run
                     `shouldReturn` [("resume_context", object ["input_tokens" .= (20000 :: Int)])]
 
@@ -333,12 +243,7 @@ spec = stateSpec $ \bin hookBin -> do
                 _ <-
                     called bin repo ["artifact", plan, "--kind", "notes", "--tier", "useful"]
                 let shown = "state artifact show " <> Text.unpack run <> ":" <> show seq'
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "context"
-                        (leadCalled "s1" repo "a1" "shell" (commandInput shown) 90000)
+                _ <- shellTold hookBin repo "s1" "a1" shown 90000
                 eventsOf ["item_loaded"] repo run
                     `shouldReturn` [("item_loaded", object ["seq" .= seq', "tokens" .= (100 :: Int)])]
 
@@ -398,11 +303,7 @@ spec = stateSpec $ \bin hookBin -> do
                         (printedLoad <> ["state sql \"select text from notes\""])
                     )
                     $ \(call, command) ->
-                        hooked
-                            hookBin
-                            repo
-                            "context"
-                            (leadCalled "s1" repo call "shell" (commandInput command) 90000)
+                        shellTold hookBin repo "s1" call command 90000
                 loaded <- eventsOf ["item_loaded"] repo run
                 (length printedLoad, loaded)
                     `shouldBe` (1, [("item_loaded", object ["seq" .= seq', "tokens" .= (2 :: Int)])])
@@ -459,8 +360,7 @@ spec = stateSpec $ \bin hookBin -> do
                             )
                 parent <- tenXAtFanOut bin repo
                 _ <- resumedIn "s1"
-                w1 <- worktree repo "w1"
-                c1 <- childRun bin w1 parent "n1" "t1"
+                (_, c1) <- childOn bin repo parent 1 "t1"
                 sameSession <- resumedIn "s1"
                 newSession <- resumedIn "s2"
                 lost <- called bin repo ["next"]
@@ -486,3 +386,36 @@ spec = stateSpec $ \bin hookBin -> do
         it "exit 2 on stdin that is no hook event" $ \repo -> do
             said <- hook hookBin repo "resume" "not json"
             said.code `shouldBe` 2
+
+-- | The lead spawns slice s1's implementer @i1@ on its brief, and its result binds it.
+implementerBound :: FilePath -> FilePath -> Repo -> IO ()
+implementerBound bin hookBin repo = do
+    brief <- called bin repo ["brief", "implementer", "--slice", "s1"]
+    spawnBoundWith hookBin repo "implementer" "i1" (Text.unlines brief)
+
+-- | A worktree on a new branch @s1@, recorded as slice s1's: its path.
+sliceWorktree :: FilePath -> Repo -> IO FilePath
+sliceWorktree bin repo = do
+    git repo ["worktree", "add", "-q", "-b", "s1", repo.root </> "s1"]
+    tree <- canonicalizePath (repo.root </> "s1")
+    tree <$ called bin repo ["slice", "worktree", "s1", tree]
+
+-- | The repo with context limits exported: a warning at 300k tokens, a stop at 400k.
+withLimits :: Repo -> IO Repo
+withLimits repo = do
+    writeFile
+        limitsFile
+        "{\"main\":{\"warn\":300000,\"stop\":400000},\"roles\":{},\"other\":{\"warn\":300000,\"stop\":400000}}"
+    pure (exporting "AGENT_CONTEXT_LIMITS" limitsFile repo)
+  where
+    limitsFile = repo.root </> "context.json"
+
+-- | The context hook at this session's lead call of this shell command, at this many tokens: what it says.
+shellTold :: FilePath -> Repo -> Text -> Text -> String -> Int -> IO [Text]
+shellTold hookBin repo session call command =
+    hooked hookBin repo "context"
+        . leadCalled session repo call "shell" (commandInput command)
+
+-- | The lead's shell command that 'contextHandover' stands for.
+handoverCall :: String
+handoverCall = "state handover --reason context --summary s --next \"go on\""

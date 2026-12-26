@@ -744,7 +744,8 @@ data Subagent = Subagent {role :: Text, agent :: Text, prompt :: Text, report ::
 workedThrough :: FilePath -> Repo -> Subagent -> IO ()
 workedThrough hookBin repo Subagent {role, agent, prompt, report} = do
     spawnBoundWith hookBin repo role agent prompt
-    void $ hooked hookBin repo "handback" (reportedBy repo (worker agent role) report)
+    void $
+        hooked hookBin repo "handback" (reportedBy repo (worker agent role) report)
 
 -- | The lead spawns this child of this role with this prompt, and its result binds it.
 spawnBoundWith :: FilePath -> Repo -> Text -> Text -> Text -> IO ()
