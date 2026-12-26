@@ -1,6 +1,7 @@
 -- | The wake: whether a sleeper wakes the lead, or lets it sleep.
 module State.Run.WakeSpec (spec) where
 
+import Data.Function (applyWhen)
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Ord (Down (..))
@@ -65,7 +66,7 @@ spec = describe "State.Run.Wake" $ do
                 above <- forAll (Gen.list (Range.linear 1 3) (genPending genAbove))
                 logged <- forAll genLog
 
-                wake now stallAfter (WakeInputs RunActive above logged) === Slept AwaitingUser
+                wakeLive above logged === Slept AwaitingUser
 
         it "wakes a quiet run's lead to triage a question, whatever else waits above"
             . hedgehog
@@ -73,8 +74,7 @@ spec = describe "State.Run.Wake" $ do
                 pending <- forAll (Gen.list (Range.linear 1 3) (genPending genWaits))
                 triage <- forAll (genPending (pure ForTriage))
 
-                wake now stallAfter (WakeInputs RunActive (triage : pending) (quietLog 31))
-                    === Woke Silent
+                wakeLive (triage : pending) (quietLog 31) === Woke Silent
 
         it
             "wakes a live run's lead once it is quiet past the threshold, else lets it sleep"
@@ -82,7 +82,7 @@ spec = describe "State.Run.Wake" $ do
             $ do
                 pending <- forAll (Gen.list (Range.linear 0 2) (genPending (pure ForTriage)))
                 logged <- forAll (genLogUntil =<< Gen.integral (Range.linear 0 60))
-                let decision = wake now stallAfter (WakeInputs RunActive pending logged)
+                let decision = wakeLive pending logged
                     quiet = quietFor now logged > stallAfter
                 cover 20 "quiet past it" quiet
                 cover 20 "not quiet past it" (not quiet)
@@ -95,24 +95,16 @@ spec = describe "State.Run.Wake" $ do
             actedAfter <- forAll Gen.bool
             let limited =
                     append logged (minutesAgo (fromInteger limitAgo)) (Observed (rateLimited Main))
-                checked =
-                    if actedAfter
-                        then append limited (minutesAgo 31) (Extended "acted")
-                        else limited
+                acted limitLog = append limitLog (minutesAgo 31) (Extended "acted")
+                checked = applyWhen actedAfter acted limited
             cover 20 "acted after the limit" actedAfter
 
-            wake now stallAfter (WakeInputs RunActive [] checked)
-                === Woke (if actedAfter then Silent else UsageLimit)
+            wakeLive [] checked === Woke (if actedAfter then Silent else UsageLimit)
 
         it "names no subagent's usage limit" $
-            wake
-                now
-                stallAfter
-                ( WakeInputs
-                    RunActive
-                    []
-                    (append (quietLog 40) (minutesAgo 35) (Observed (rateLimited subagent)))
-                )
+            wakeLive
+                []
+                (append (quietLog 40) (minutesAgo 35) (Observed (rateLimited subagent)))
                 `shouldBe` Woke Silent
 
         it "never wakes the lead twice for one silence: a wake restarts the clock"
@@ -214,6 +206,7 @@ spec = describe "State.Run.Wake" $ do
             reminder (Quiet 1860) UsageLimit
                 `shouldBe` "No run event for 31m. Run state next. A usage limit stopped the last turn; if it stops again, the next wake retries."
   where
+    wakeLive pending = wake now stallAfter . WakeInputs RunActive pending
     subagent = AgentKey (AgentId "a1")
     rateLimited agent = AgentErrored agent RateLimited "You've hit your limit"
     woke = \case
