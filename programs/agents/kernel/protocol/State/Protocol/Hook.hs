@@ -537,112 +537,149 @@ awaitsTakeOver caller logged = case (caller, latestClaim logged) of
 
 -- | The event on stdin; an unknown event, tool or source is an error, as in @agent_hook.py@.
 parseHookEvent :: LBS.ByteString -> Either Text HookEvent
-parseHookEvent input = first Text.pack $ do
-    value <- eitherDecode input
-    flip parseEither value $ withObject "hook event" $ \o -> do
-        call <-
-            Call . parseSessionId
-                <$> o .: "session"
-                <*> o .: "cwd"
-                <*> (callerOf =<< ((,) <$> o .: "agent" <*> o .: "lead_role"))
-                <*> (o .: "harness" >>= harnessOf)
-                <*> (o .: "transcript_path" >>= traverse (absolute "transcript_path"))
-                <*> (o .: "launch_dir" >>= traverse (absolute "launch_dir"))
-        (o .: "event" :: Parser Text) >>= \case
-            "sessionStart" ->
-                SessionStart call
-                    <$> ( Opened
-                            <$> (o .: "source" >>= named "source" startSourceName)
-                            -- The key is required, as @agent_hook.py@ sends it; null is none.
-                            <*> ((o .: "request_model" :: Parser (Maybe Text)) *> modelOf o)
-                        )
-            "beforeTool" -> do
-                _ <- o .: "history" :: Parser [Text]
-                toolInput <- o .: "input"
-                BeforeTool call
-                    <$> tool o
-                    <*> toolCall o
-                    <*> pure toolInput
-                    <*> spawnModel o toolInput
-                    <*> response o
-                    -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
-                    <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
-                    <*> (earlierFrom <$> o .:? "denied")
-            "afterTool" ->
-                AfterTool call
-                    <$> tool o
-                    <*> toolCall o
-                    <*> o .: "input"
-                    <*> o .: "output"
-                    <*> (o .: "context" >>= traverse (withObject "context" contextSize))
-            "agentStart" -> pure (AgentStart call)
-            "promptExpansion" -> PromptExpansion call <$> o .: "skill" <*> o .: "args"
-            "agentStop" ->
-                AgentStop call . map AgentId
-                    <$> o .: "running"
-                    <*> response o
-                    <*> o .: "final_message"
-                    <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
-                    <*> requestsOf o
-            "agentError" ->
-                AgentError call
-                    <$> (o .: "error_type" >>= named "error_type" errorKindText)
-                    <*> o .: "detail"
-            "sessionEnded" ->
-                SessionEnded call
-                    <$> (o .: "reason" >>= named "reason" sessionEndReasonText >>= byHarness)
-                    <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
-            other ->
-                fail
-                    ( "no event "
-                        <> Text.unpack other
-                        <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
-                    )
+parseHookEvent input =
+    first Text.pack $
+        parseEither (withObject "hook event" eventFrom) =<< eitherDecode input
+
+{- | An event's fields, its caller's first. The first key a parser here
+cannot read is the error told, so the order of the keys is behaviour.
+-}
+eventFrom :: Object -> Parser HookEvent
+eventFrom o = do
+    call <- callFrom o
+    (o .: "event" :: Parser Text) >>= \case
+        "sessionStart" -> SessionStart call <$> openedFrom o
+        "beforeTool" -> beforeToolFrom call o
+        "afterTool" -> afterToolFrom call o
+        "agentStart" -> pure (AgentStart call)
+        "promptExpansion" -> PromptExpansion call <$> o .: "skill" <*> o .: "args"
+        "agentStop" -> agentStopFrom call o
+        "agentError" ->
+            AgentError call <$> namedAt "error_type" errorKindText o <*> o .: "detail"
+        "sessionEnded" ->
+            SessionEnded call
+                <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
+                <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
+        other ->
+            fail $
+                "no event "
+                    <> Text.unpack other
+                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
+
+callFrom :: Object -> Parser Call
+callFrom o =
+    Call . parseSessionId
+        <$> o .: "session"
+        <*> o .: "cwd"
+        <*> callerFrom o
+        <*> (o .: "harness" >>= harnessFrom)
+        <*> pathAt "transcript_path" o
+        <*> pathAt "launch_dir" o
   where
-    tool o = o .: "tool" >>= named "tool" toolName
-    contextSize c = Tokens <$> c .: "tokens"
-    toolCall o = fmap ToolCallId <$> o .: "call"
-    -- No hook event carries a summed usage: v_usage sums the agent's
-    -- requests, so a span records none, and the key an older adapter
-    -- still sends is ignored.
-    response o = Response noTokens <$> responseModelOf o
-    -- Both keys are required, as @agent_hook.py@ sends them; null is none. An agent's
-    -- prompt is optional: left out, as a harness that reads none sends it, is none.
-    callerOf = \case
-        (Null, role) -> pure (Root (AgentRole <$> role))
-        (value, Nothing) ->
-            withObject
-                "agent"
-                ( \a ->
-                    SpawnedAgent
-                        <$> ( Agent . fmap AgentId
-                                <$> a .: "id"
-                                <*> (fmap AgentRole <$> a .: "role")
-                                <*> a .:? "prompt"
-                            )
-                )
-                value
+    harnessFrom = maybe (fail "no harness: empty") pure . parseHarness
+
+-- | Both keys are required, as @agent_hook.py@ sends them; null is none.
+callerFrom :: Object -> Parser Caller
+callerFrom o = do
+    agent <- o .: "agent"
+    leadRole <- o .: "lead_role"
+    case (agent, leadRole) of
+        (Null, _) -> pure (Root (AgentRole <$> leadRole))
+        (_, Nothing) -> SpawnedAgent <$> withObject "agent" agentFrom agent
         (_, Just _) -> fail "lead_role names the lead's role: a subagent's event names none"
-    harnessOf raw = maybe (fail "no harness: empty") pure (parseHarness raw)
-    -- Not absolute is no path the contract allows: refused, as an unknown source is.
-    absolute key raw =
+
+-- | The prompt is optional: left out, as a harness that reads none sends it, is none.
+agentFrom :: Object -> Parser Agent
+agentFrom a =
+    Agent . fmap AgentId
+        <$> a .: "id"
+        <*> (fmap AgentRole <$> a .: "role")
+        <*> a .:? "prompt"
+
+openedFrom :: Object -> Parser Opened
+openedFrom o =
+    Opened
+        <$> namedAt "source" startSourceName o
+        -- The key is required, as @agent_hook.py@ sends it; null is none.
+        <*> ((o .: "request_model" :: Parser (Maybe Text)) *> modelOf o)
+
+beforeToolFrom :: Call -> Object -> Parser HookEvent
+beforeToolFrom call o = do
+    _ <- o .: "history" :: Parser [Text]
+    toolInput <- o .: "input"
+    BeforeTool call
+        <$> toolFrom o
+        <*> toolCallFrom o
+        <*> pure toolInput
+        <*> spawnModel o toolInput
+        <*> responseFrom o
+        -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
+        <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
+        <*> (earlierFrom <$> o .:? "denied")
+
+afterToolFrom :: Call -> Object -> Parser HookEvent
+afterToolFrom call o =
+    AfterTool call
+        <$> toolFrom o
+        <*> toolCallFrom o
+        <*> o .: "input"
+        <*> o .: "output"
+        <*> (o .: "context" >>= traverse (withObject "context" contextSize))
+  where
+    contextSize c = Tokens <$> c .: "tokens"
+
+agentStopFrom :: Call -> Object -> Parser HookEvent
+agentStopFrom call o =
+    AgentStop call . map AgentId
+        <$> o .: "running"
+        <*> responseFrom o
+        <*> o .: "final_message"
+        <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
+        <*> requestsOf o
+
+toolFrom :: Object -> Parser Tool
+toolFrom = namedAt "tool" toolName
+
+toolCallFrom :: Object -> Parser (Maybe ToolCallId)
+toolCallFrom o = fmap ToolCallId <$> o .: "call"
+
+{- | No hook event carries a summed usage: v_usage sums the agent's requests,
+so a span records none, and the key an older adapter still sends is ignored.
+-}
+responseFrom :: Object -> Parser Response
+responseFrom o = Response noTokens <$> responseModelOf o
+
+-- | A session's end as a harness tells it: chief's close is the kernel's own word.
+byHarness :: SessionEndReason -> Parser SessionEndReason
+byHarness reason = case reason of
+    EndedByClear -> pure reason
+    EndedByResume -> pure reason
+    EndedByLogout -> pure reason
+    EndedByExit -> pure reason
+    EndedOtherwise -> pure reason
+    EndedByChiefsClose -> fail "no harness ends a session by chief's close"
+
+-- | The path at a key, null none. Not absolute is no path the contract allows: refused, as an unknown source is.
+pathAt :: String -> Object -> Parser (Maybe AbsPath)
+pathAt key o = o .: Key.fromString key >>= traverse absolute
+  where
+    absolute raw =
         maybe
             (fail ("no absolute normalised " <> key <> " " <> raw))
             pure
             (absPath raw)
-    byHarness reason = case reason of
-        EndedByClear -> pure reason
-        EndedByResume -> pure reason
-        EndedByLogout -> pure reason
-        EndedByExit -> pure reason
-        EndedOtherwise -> pure reason
-        EndedByChiefsClose -> fail "no harness ends a session by chief's close"
-    named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
-    named what name raw =
-        maybe
-            (fail ("no " <> what <> " " <> Text.unpack raw))
-            pure
-            (lookup raw [(name x, x) | x <- [minBound .. maxBound]])
+
+-- | The value a required key names, by its own word ('named').
+namedAt :: (Enum a, Bounded a) => String -> (a -> Text) -> Object -> Parser a
+namedAt key name o = o .: Key.fromString key >>= named key name
+
+-- | The value of this name; a word that names none is an error, telling what it should name.
+named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
+named what name raw =
+    maybe
+        (fail ("no " <> what <> " " <> Text.unpack raw))
+        pure
+        (find ((== raw) . name) [minBound ..])
 
 {- | An agentStop's @requests@, a key left out or @null@ none. An item that
 is no request is counted and left out, so one bad item never fails the stop.
@@ -1376,21 +1413,23 @@ offAdvice :: Steps -> Node -> AgentRole -> AgentRole -> Maybe Text
 offAdvice steps at advised spawned
     | not (inFlows steps spawned) = Nothing
     | family == familyOf steps advised || spawnedBeside steps spawned = Nothing
-    | Set.member family Slice.kind.workers && atStep Fan.awaitsSlices = Nothing
-    | family == Fan.implementer && atStep (== stepName Build.Refactor) = Nothing
+    | Set.member family Slice.kind.workers && atStep Fan.awaitsSlices at = Nothing
+    | family == Fan.implementer && atStep (== stepName Build.Refactor) at = Nothing
     | otherwise =
-        Just
-            ( "state: the advice is SPAWN "
+        Just $
+            "state: the advice is SPAWN "
                 <> roleText advised
                 <> ", not "
                 <> roleText spawned
-            )
   where
     family = familyOf steps spawned
-    atStep named = case at of
-        At place -> named place.name
-        Out -> False
-        Exit -> False
+
+-- | Whether the node is a step whose name passes this test.
+atStep :: (StateName -> Bool) -> Node -> Bool
+atStep holds = \case
+    At place -> holds place.name
+    Out -> False
+    Exit -> False
 
 {- | What a session start records: a fresh or resumed session lost every
 agent the lead had at work, its workers too, so the advice sends them again;
