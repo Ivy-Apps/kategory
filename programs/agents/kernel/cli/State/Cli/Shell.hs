@@ -5324,54 +5324,61 @@ answersRelayed ::
     , RoFileSystem :> es
     ) =>
     Relayed -> Eff es (Either Failure [(RelayedAnswer.Relay, Either Failure Text)])
-answersRelayed relayed =
-    chiefRunHere >>= \case
-        Left failure -> pure (Left failure)
-        Right chief -> do
-            members <- traverse memberOf =<< Log.roots
-            let resolved = RelayedAnswer.resolve members
-                with relay = fmap (relay,)
-            case relayed of
-                InTheirWords said answers -> case resolved answers of
-                    Left failure -> pure (Left failure)
-                    Right relays ->
-                        Right . toList
-                            <$> traverse (\relay -> with relay (written (UserSaid said) "" relay)) relays
-                OnProof claim to picked ->
-                    case resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked))) of
-                        Left failure -> pure (Left failure)
-                        Right (relay :| _) ->
-                            outageAware (provenFor chief claim picked relay) >>= \case
-                                Left failure -> pure (Left failure)
-                                Right (proof, line) ->
-                                    Right . pure
-                                        <$> with relay (written (ByProof proof) (Proven.evidenceLine proof line) relay)
+answersRelayed relayed = runExceptT $ do
+    chief <- ExceptT chiefRunHere
+    members <- lift (traverse memberOf =<< Log.roots)
+    let resolved = except . RelayedAnswer.resolve members
+    case relayed of
+        InTheirWords said answers -> do
+            relays <- resolved answers
+            lift (toList <$> traverse (written (UserSaid said) "") relays)
+        OnProof claim to picked -> do
+            relay :| _ <- resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
+            (proof, line) <- ExceptT (outageAware (provenFor chief claim picked relay))
+            lift (pure <$> written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
-    written decider note relay =
-        outageAware (refusalAware (onLog (write decider relay) relay.root)) >>= \case
-            Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
-            Right (Left failure) -> pure (Left failure)
-            Right (Right (line, asker)) ->
-                Right . ((line <> note) <>)
-                    <$> maybe (pure "") (relayedDown decider relay) asker
-    -- A proof was judged before this lock. The fold refuses a question closed
-    -- since; only one parked since still takes the answer.
-    write decider relay stamp run =
-        either
-            (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state))
-            id
-            $ do
-                _ <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
-                (new, after) <- relayedInto decider relay stamp run
-                Right
-                    ( new
-                    , Right
-                        ( Right
-                            ( RelayedAnswer.recordedLine relay after (map (.event) new)
-                            , askerBelow run.state.run run.logged relay.question.qid
-                            )
-                        )
-                    )
+    written decider note relay = (relay,) <$> answerWritten decider note relay
+
+{- | One answer, written into the root run that asked, then on down: its line
+there with this note, then what a run below did not take.
+-}
+answerWritten ::
+    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
+    Decider -> Text -> RelayedAnswer.Relay -> Eff es (Either Failure Text)
+answerWritten decider note relay =
+    outageAware (refusalAware (onLog (writtenAtRoot decider relay) relay.root)) >>= \case
+        Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
+        Right (Left failure) -> pure (Left failure)
+        Right (Right (line, asker)) ->
+            Right . ((line <> note) <>)
+                <$> maybe (pure "") (relayedDown decider relay) asker
+
+{- | The answer as the locked root run logs it, its line and the child that
+asked it there; or, inside, why the run did not take it, told already with the
+run's state. A proof was judged before this lock. The fold refuses a question
+closed since; only one parked since still takes the answer.
+-}
+writtenAtRoot ::
+    Decider ->
+    RelayedAnswer.Relay ->
+    Stamp ->
+    Loaded ->
+    ([Envelope], Either Failure (Either Failure (Text, Maybe RunId)))
+writtenAtRoot decider relay stamp run = case landed of
+    Left failure ->
+        ([], Right (Left (RelayedAnswer.notRecorded relay (Just run.state) failure)))
+    Right (new, after) ->
+        ( new
+        , Right . Right $
+            ( RelayedAnswer.recordedLine relay after (map (.event) new)
+            , askerBelow run.state.run run.logged qid
+            )
+        )
+  where
+    qid = relay.question.qid
+    landed =
+        RelayedAnswer.takesUsers run.state run.logged qid
+            *> relayedInto decider relay stamp run
 
 -- | What was recorded, then this, and why each other answer was not.
 answersTold :: Text -> [Either Failure Text] -> Told
@@ -5707,44 +5714,52 @@ provenFor ::
     ProvenAnswer.Picked ->
     RelayedAnswer.Relay ->
     Eff es (Either Failure (Event.Proof, Maybe Text))
-provenFor chief claim picked relay = do
-    lineages <-
-        (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
-    case lineages of
-        Left failure -> pure (Left failure)
-        Right (own, root)
-            | Just Decided {reply, decider = ByProof proof} <-
-                Map.lookup qid (newestDecided root.state root.logged)
-            , reply == relay.reply ->
-                pure (Right (proof, Nothing))
-            | otherwise -> do
-                startedThere <-
-                    maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
-                plan <-
-                    maybe
+provenFor chief claim picked relay = runExceptT $ do
+    -- Both are read, even when the first does not.
+    (own, root) <-
+        ExceptT $
+            (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
+    case heldProof root of
+        Just proof -> pure (proof, Nothing)
+        Nothing -> do
+            startedThere <-
+                lift (maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session)
+            plan <-
+                lift
+                    ( maybe
                         (pure (Left ProvenAnswer.NotRegistered))
                         planNow
                         (ProvenAnswer.planPath root)
-                let judged searched =
-                        ProvenAnswer.prove
-                            Evidence {chief = own, root, startedThere, searched, plan}
-                            qid
-                            picked
-                            claim.quote
-                            claim.planRead
-                    said =
-                        Bifunctor.bimap
-                            (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
-                            (\proven -> (proven.proof, Just proven.line))
-                (>>= said . judged) <$> case claim.from of
-                    ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
-                    -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
-                    ProvenAnswer.FileOnMain path
-                        | judged ProvenAnswer.FileUnread == Left ProvenAnswer.QuoteNotFound ->
-                            fileOnMain qid root path
-                        | otherwise -> pure (Right ProvenAnswer.FileUnread)
+                    )
+            let judged searched =
+                    ProvenAnswer.prove
+                        Evidence {chief = own, root, startedThere, searched, plan}
+                        qid
+                        picked
+                        claim.quote
+                        claim.planRead
+            searched <- case claim.from of
+                ProvenAnswer.UsersOwnLine -> pure ProvenAnswer.InstructedLines
+                -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
+                ProvenAnswer.FileOnMain path
+                    | judged ProvenAnswer.FileUnread == Left ProvenAnswer.QuoteNotFound ->
+                        ExceptT (fileOnMain qid root path)
+                    | otherwise -> pure ProvenAnswer.FileUnread
+            except
+                . bimap
+                    (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
+                    (\proven -> (proven.proof, Just proven.line))
+                . judged
+                $ searched
   where
     qid = relay.question.qid
+    heldProof root =
+        listToMaybe
+            [ proof
+            | Just Decided {reply, decider = ByProof proof} <-
+                [Map.lookup qid (newestDecided root.state root.logged)]
+            , reply == relay.reply
+            ]
 
 -- | The plan file as it is now.
 planNow ::
@@ -5776,10 +5791,9 @@ fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root
                             Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
                     else pure (Left (Proven.otherRepo qid top repo))
   where
-    tipHere =
-        Git.originTip mainBranch >>= \case
-            Left why -> pure (Left why)
-            Right tip -> (tip <$) <$> Git.fetchCommit tip Git.ShaOnOrigin
+    tipHere = runExceptT $ do
+        tip <- ExceptT (Git.originTip mainBranch)
+        tip <$ ExceptT (Git.fetchCommit tip Git.ShaOnOrigin)
 
 -- | The reply, as this run logs it by who decided it, and the state it reaches.
 relayedInto ::
