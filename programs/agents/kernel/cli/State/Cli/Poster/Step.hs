@@ -307,38 +307,38 @@ of that line alone says what is left.
 -}
 giveUp :: UTCTime -> Poster -> [PartPlan] -> Stopped -> Action
 giveUp at poster parts why = case parts of
-    PartPlan {next = Commenting tasks} : rest ->
-        paced at poster.lastWrite $
-            Write
-                (Review (stoppedLine (sum (fmap taskComments tasks)) (length rest)) [])
-                gaveUp
-    PartPlan {next = Reviewing summary inline after} : rest ->
-        let try' comments =
-                Review
-                    ( bodyText
-                        ( withLine
-                            summary
-                            ( stoppedLine
-                                (length inline - length comments + sum (map taskComments after))
-                                (length rest)
-                            )
-                        )
-                    )
-                    comments
-            alone wroteAt = paced wroteAt (Just wroteAt) (Write (try' []) gaveUp)
-         in paced at poster.lastWrite $ case inline of
-                [] -> Write (try' []) gaveUp
-                _ -> Write (try' inline) $ \wroteAt _ result -> case classify result of
-                    Ok _ -> GaveUp why
-                    -- It may have landed: a second try could post the summary twice.
-                    Unknown _ -> GaveUp why
-                    RateLimited _ -> alone wroteAt
-                    Unresolvable _ -> alone wroteAt
-                    Failed _ -> alone wroteAt
     [] -> GaveUp why
+    part : rest -> paced at poster.lastWrite $ case part.next of
+        Commenting tasks -> Write (Review (stopped tasks) []) (lastTry why)
+        Reviewing summary inline after ->
+            let try' comments = Review (bodyText (withLine summary (left comments))) comments
+                left comments =
+                    stoppedLine
+                        (length inline - length comments + sum (map taskComments after))
+                        (length rest)
+             in lastReview why try' inline
+      where
+        stopped tasks = stoppedLine (sum (fmap taskComments tasks)) (length rest)
+
+-- | The last tries of a part's review, this one with the comments it is given.
+lastReview :: Stopped -> ([PartInline] -> Write) -> [PartInline] -> Action
+lastReview why try' = \case
+    [] -> alone
+    inline -> Write (try' inline) $ \wroteAt _ result ->
+        let alonePaced = paced wroteAt (Just wroteAt) alone
+         in case classify result of
+                Ok _ -> GaveUp why
+                -- It may have landed: a second try could post the summary twice.
+                Unknown _ -> GaveUp why
+                RateLimited _ -> alonePaced
+                Unresolvable _ -> alonePaced
+                Failed _ -> alonePaced
   where
-    -- A last try ends the post, whatever it got.
-    gaveUp _ _ _ = GaveUp why
+    alone = Write (try' []) (lastTry why)
+
+-- | What follows a last try: it ends the post, whatever it got.
+lastTry :: Stopped -> UTCTime -> Fraction -> RestResult -> Action
+lastTry why _ _ _ = GaveUp why
 
 -- | The comments a write after a review posts.
 taskComments :: Task -> Int
