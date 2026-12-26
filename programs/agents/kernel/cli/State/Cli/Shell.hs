@@ -7968,7 +7968,7 @@ data CommandReads = CommandReads
 -- | What a command appends and prints, from what it read and the run under its lock, or why not.
 planOf ::
     Steps -> CommandReads -> LockedRun -> RunCommand -> Either Unplanned Plan
-planOf steps reads' (LockedRun stamp run) = \case
+planOf steps reads' locked@(LockedRun _ run) = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
@@ -7981,269 +7981,315 @@ planOf steps reads' (LockedRun stamp run) = \case
         | Just refusal <- outsidePlanStep reads'.absent state recording ->
             Left (Refusing refusal)
         | Just plan <- recordedAlready state recording -> Right plan
-    Record recording -> do
-        case reads'.unstored of
-            ref : _ -> Left (Refusing (UnknownEvent ref))
-            [] -> Right ()
-        let (registered, unread) = fileRead recording reads'.file
-            -- The event's seq: the next, after the file's registration.
-            QId _ first = next
-            n = first + genericLength registered
-        event <-
-            unlogged
-                ( recordedEvent
-                    g
-                    state
-                    reviewed
-                    reads'.judged
-                    (Fold.touchedSince (Fold.roundOpened g state) kept)
-                    stamp.head
-                    n
-                    recording
-                )
-        unlogged
-            (heldInHandover (strictness state.start) (Relay.modeOf stamp.session kept) event)
-        -- A strict review plans on research: a loop's enough waits for a READY researcher with facts.
-        case (strictness state.start, Fold.unreadyResearch kept event) of
-            (Strict, Just loop) -> Left (Refusing (UnreadyResearch loop))
-            (Strict, Nothing) -> Right ()
-            (Lenient, _) -> Right ()
-        -- A review's gather that spent its misses spawns no researcher again: the run stops.
-        maybe
-            (Right ())
-            (Left . Refusing . ResearchSpent)
-            (Fold.spentResearch kept event)
-        Bifunctor.first (Refusing . FoldRefused) (Fold.skipRefused g state n event)
-        Bifunctor.first (Refusing . FoldRefused) (Fold.reviewerRefused state event)
-        -- The fold checks a run's own requirements as it appends; a parent's, the shell here.
-        case reads'.reviewing of
-            OwnLog -> Right ()
-            ParentLog parent ->
-                Bifunctor.first
-                    (Refusing . FoldRefused)
-                    (Fold.reviewHolds parent.requirements n event)
-        maybe (Right ()) (Left . Refusing . SliceJobFixed) (Fold.jobChanged state event)
-        -- The groups' cap is the command's: the fold takes any count, so a log under a looser cap replays.
-        Bifunctor.first
-            (Refusing . FoldRefused)
-            (Fold.groupsWithinCap reviewed state n event)
-        {- Only a pick the fold takes: the fold refuses, and logs, one
-        lacking a verdict. -}
-        case ( Fold.reviewHolds reviewed n event
-             , Fold.unmetWithReReviewLeft g state event
-             , Fold.fixSlicing g state event
-             ) of
-            (Right (), rid : more, _) -> Left (Refusing (ReReviewLeft (rid :| more)))
-            (Right (), [], Just unfit) -> Left (Refusing (FixSliceRefused unfit))
-            (Right (), [], Nothing) -> Right ()
-            (Left _, _, _) -> Right ()
-        let plants = Fold.plantedBy g state n event
-            planted = maybe [] (.events) plants
-            verifying = Fold.verifiersBy state n (findingDecisions recording) event
-        -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
-        maybe
-            (Right ())
-            (Left . Refusing)
-            (planRefusal reads'.reviewing state =<< plants)
-        maybe (Right ()) (Left . Refusing) (ownersRefusal state event)
-        {- The file registered first, then the reviewers the outcome plants,
-        then the outcome that names the file: the reviewers' await it leads
-        to finds them, or it would pass at once. Only @review_plan.done@
-        plants, and its event reads no seq, so @n@ stays the file's next. A
-        review's research loop's notes log its researchers' hand-backs as a
-        source first, so the gather's end finds it. A triage logs each
-        decision first, so the outcome finds every finding decided. A
-        pr-review's triage plants its verifier groups next, before it, and
-        the kernel's verify_plan.done follows it, so the verifiers' await
-        finds the groups.
-        -}
-        Right
-            ( Plan
-                ( registered
-                    <> planted
-                    <> Fold.gatheredBy state.review.sources kept n event
-                    <> decisionsOf recording
-                    <> foldMap fst verifying
-                    <> [event]
-                    <> foldMap (pure . snd) verifying
-                )
-                ( \after written ->
-                    printed unread
-                        <> recordedAs
-                            after
-                            ( \draft ->
-                                GapSimilar.similar
-                                    draft.text
-                                    draft.source
-                                    (snd (placeOf state.start kept))
-                                    reads'.roots
-                            )
-                            recording
-                            written
-                )
-            )
+        | otherwise -> recordPlan reads' locked recording
     NoteOn topic text labels tier ->
-        Right
-            ( Plan
-                [Noted topic text labels tier]
-                ( \_ written ->
-                    printed
-                        ( foldMap
-                            (\w -> "note " <> numberedText state.run w.envelope.seq <> " " <> topic <> "\n")
-                            written
-                            <> nextLine
-                        )
-                )
-            )
+        Right (Plan [Noted topic text labels tier] (const (notedAs state.run topic)))
     MoveEpic epic move ->
         Right
             (Plan [EpicMoved epic move] (\after _ -> printed (epicMoved after epic move)))
     RaiseFrom cid findings -> raisedFrom state.start.flow state.review cid findings
     Override target why -> Right (Plan [Overridden target why] (const recorded))
     Void n why -> Right (Plan [Voided n why] (const recorded))
-    AskOwn kind how text labels -> do
-        unlogged (notOpenYet state Itself text)
-        (question, events, line) <-
-            Bifunctor.first (Told . notSent kind) (ownAsk state next how kind text labels)
-        Right (Plan events (\after _ -> askedLine question <> delivered after line))
+    AskOwn kind how text labels -> askOwnPlan run kind how text labels
     AskFrom kind from text labels ->
-        unlogged (notOpenYet state from text) >> do
-            let question = Question next kind text
-                asking = Asking question (askedAt state) from
-            Right
-                ( Plan
-                    [Asked asking labels]
-                    ( \after _ ->
-                        askedLine question
-                            <> delivered
-                                after
-                                (deliver Map.empty after.start (Triage question (Fold.triaging after asking)))
-                    )
-                )
+        askFromPlan state (Asking (Question next kind text) (askedAt state) from) labels
     RecordUnknown name -> Left (Told (unknownEvent g state name))
-    RuleOn raw raise proposal ->
-        open raw >>= \qid ->
-            Right
-                ( Plan
-                    (raised raise qid <> [RuledOn qid proposal])
-                    ( \after _ -> printed ("ruled " <> qidText qid <> "\n") <> writtenDown state after qid
-                    )
-                )
+    RuleOn raw raise proposal -> rulePlan state raw raise proposal
     Retry task retrying why -> unlogged (retryPlan state next task retrying why)
-    Forward raw raise ->
-        open raw >>= \qid ->
-            (asRaised raise qid >>= (`forwardable` qid))
-                >> Right
-                    ( Plan (raised raise qid <> [Forwarded qid (Ask.deliver state.start.principal)]) $
-                        \after _ ->
-                            printed ("forwarded " <> qidText qid <> "\n")
-                                <> mconcat
-                                    [ delivered after (deliver Map.empty after.start (AwaitAnswer p.asking.question))
-                                    | p <- after.pending
-                                    , p.asking.question.qid == qid
-                                    ]
-                    )
-    Answer raw reply by ->
-        unlogged (answeredQid state raw) >>= \qid ->
-            answerEvents state qid reply by <&> \events ->
-                Plan
-                    events
-                    ( \after _ ->
-                        printed ("answered " <> qidText qid <> "\n" <> otherNote after qid)
-                            <> writtenDown state after qid
-                    )
-    Park raw why ->
-        open raw >>= \qid ->
-            forwardedFirst state qid <&> \forward ->
-                Plan
-                    (forward <> [QuestionParked qid why])
-                    ( \after _ -> printed ("parked " <> qidText qid <> "\n") <> writtenDown state after qid
-                    )
-    StopRun given ->
-        let stop = Event.Gave <$> given
-         in Right
-                ( Plan
-                    [Event.Stopped stop]
-                    ( \after _ ->
-                        printed "stopped\n"
-                            <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
-                    )
-                )
-    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state run.logged)))
-    Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
-    ListRequirements ->
-        Right (Plan [] (\_ _ -> printed (requirementsFile reads'.reviewing reviewed)))
-    Brief role part -> case briefPart steps g state (worktreeOf state.start kept) role part of
-        Right text -> Right (Plan [] (\_ _ -> printed text))
-        Left refusal -> Left (Told (briefRefused role refusal))
+    Forward raw raise -> forwardPlan state raw raise
+    Answer raw reply by -> answerPlan state raw reply by
+    Park raw why -> parkPlan state raw why
+    StopRun given -> Right (stopPlan (Event.Gave <$> given))
+    ShowRun -> printOnly (showRun steps g state run.logged)
+    Pending -> printOnly (Text.unlines (pendingLines state))
+    ListRequirements -> printOnly (requirementsFile reads'.reviewing reviewed)
+    Brief role part ->
+        printOnly
+            =<< Bifunctor.first
+                (Told . briefRefused g state role)
+                (briefPart steps g state (worktreeOf state.start (keptLines run)) role part)
+  where
+    g = run.g
+    state = run.state
+    next = nextAsk run
+    reviewed = reviewRequirements reads'.reviewing state
+    printOnly text = Right (Plan [] (\_ _ -> printed text))
+
+-- | The plan of a recording: its event, with the lines logged around it, or why the run takes none.
+recordPlan :: CommandReads -> LockedRun -> Recording -> Either Unplanned Plan
+recordPlan reads' locked@(LockedRun stamp run) recording = do
+    traverse_ (Left . Refusing . UnknownEvent) reads'.unstored
+    event <-
+        unlogged
+            ( recordedEvent
+                g
+                state
+                (reviewRequirements reads'.reviewing state)
+                reads'.judged
+                (Fold.touchedSince (Fold.roundOpened g state) kept)
+                stamp.head
+                n
+                recording
+            )
+    eventTaken reads'.reviewing locked n event
+    let plants = Fold.plantedBy g state n event
+        verifying = Fold.verifiersBy state n (findingDecisions recording) event
+    -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
+    traverse_ (Left . Refusing) (planRefusal reads'.reviewing state =<< plants)
+    traverse_ (Left . Refusing) (ownersRefusal state event)
+    {- The file registered first, then the reviewers the outcome plants,
+    then the outcome that names the file: the reviewers' await it leads
+    to finds them, or it would pass at once. Only @review_plan.done@
+    plants, and its event reads no seq, so @n@ stays the file's next. A
+    review's research loop's notes log its researchers' hand-backs as a
+    source first, so the gather's end finds it. A triage logs each
+    decision first, so the outcome finds every finding decided. A
+    pr-review's triage plants its verifier groups next, before it, and
+    the kernel's verify_plan.done follows it, so the verifiers' await
+    finds the groups.
+    -}
+    Right
+        ( Plan
+            ( registered
+                <> foldMap (.events) plants
+                <> Fold.gatheredBy state.review.sources kept n event
+                <> decisionsOf recording
+                <> foldMap fst verifying
+                <> [event]
+                <> foldMap (pure . snd) verifying
+            )
+            (\after written -> printed unread <> recordedAs after alike recording written)
+        )
   where
     g = run.g
     state = run.state
     kept = keptLines run
-    next = nextAsk run
-    reviewed = reviewRequirements reads'.reviewing state
-    sectionsText = \case
-        [] -> "the role runs no step"
-        names ->
-            "the role's sections are " <> Text.intercalate ", " (map stateNameText names)
-    briefRefused role = \case
-        NoTask unknown ->
-            Failure
-                BadInput
-                ("task " <> taskIdText unknown)
-                "the breakdown has no such task"
-                (pure "state show")
-        NoGroup unknown ->
-            Failure
-                BadInput
-                ("verifier " <> Verifier.groupText unknown)
-                "the run planted no such verifier group"
-                (pure "state show")
-        NoNode refusal -> explainIn g state refusal
-        NoSuchSection name names ->
-            Failure
-                BadInput
-                ("section " <> stateNameText name)
-                (sectionsText names)
-                (pure ("state brief " <> roleText role <> " --section <step>"))
-        NoStepHere [] ->
-            Failure
-                BadInput
-                ("brief " <> roleText role)
-                "the role runs no step: its spawner's prompt is its brief"
-                (pure "state show")
-        NoStepHere (name : names) ->
-            Failure
-                BadInput
-                ("brief " <> roleText role)
-                "the run is at no step the role runs: name the step its prompt works"
-                (fmap (briefCommand role . Section) (name :| names))
-    open = unlogged . openQid state
-    raised raise qid = case raise of
-        AsAsked -> []
-        ToSecurity -> [RetaggedSecurity qid]
-    -- The state 'raised' leaves, so a check sees the kind the question goes on as.
-    asRaised raise qid = case raise of
-        AsAsked -> Right state
-        ToSecurity -> Bifunctor.first (Refusing . FoldRefused) (Fold.retagged state qid)
-    otherNote after qid =
-        Text.unlines
-            [ note
-            | answer <- after.answers
-            , answer.about.qid == qid
-            , Just note <- [Ask.otherNote answer.about.kind answer.given]
-            ]
-    notSent kind refusal =
+    (registered, unread) = fileRead recording reads'.file
+    -- The event's seq: the next, after the file's registration.
+    n = nextSeq run + genericLength registered
+    alike :: GapDraft -> [Scored]
+    alike draft =
+        GapSimilar.similar
+            draft.text
+            draft.source
+            (snd (placeOf state.start kept))
+            reads'.roots
+
+{- | Whether the run takes the event a recording appends at seq @n@, by the
+checks a command makes before the fold's own. The first that refuses is told.
+-}
+eventTaken ::
+    RequirementsAt ParentReview ->
+    LockedRun ->
+    Natural ->
+    Event ->
+    Either Unplanned ()
+eventTaken reviewing (LockedRun stamp run) n event = do
+    unlogged (heldInHandover strict (Relay.modeOf stamp.session kept) event)
+    Bifunctor.first Refusing $ do
+        -- A strict review plans on research: a loop's enough waits for a READY researcher with facts.
+        case strict of
+            Strict -> traverse_ (Left . UnreadyResearch) (Fold.unreadyResearch kept event)
+            Lenient -> Right ()
+        -- A review's gather that spent its misses spawns no researcher again: the run stops.
+        traverse_ (Left . ResearchSpent) (Fold.spentResearch kept event)
+        byFold (Fold.skipRefused run.g state n event)
+        byFold (Fold.reviewerRefused state event)
+        -- The fold checks a run's own requirements as it appends; a parent's, the shell here.
+        case reviewing of
+            OwnLog -> Right ()
+            ParentLog parent -> byFold (Fold.reviewHolds parent.requirements n event)
+        traverse_ (Left . SliceJobFixed) (Fold.jobChanged state event)
+        -- The groups' cap is the command's: the fold takes any count, so a log under a looser cap replays.
+        byFold (Fold.groupsWithinCap reviewed state n event)
+        {- Only a pick the fold takes: the fold refuses, and logs, one
+        lacking a verdict. -}
+        case ( Fold.reviewHolds reviewed n event
+             , Fold.unmetWithReReviewLeft run.g state event
+             , Fold.fixSlicing run.g state event
+             ) of
+            (Right (), rid : more, _) -> Left (ReReviewLeft (rid :| more))
+            (Right (), [], Just unfit) -> Left (FixSliceRefused unfit)
+            (Right (), [], Nothing) -> Right ()
+            (Left _, _, _) -> Right ()
+  where
+    state = run.state
+    strict = strictness state.start
+    kept = keptLines run
+    reviewed = reviewRequirements reviewing state
+    byFold = Bifunctor.first FoldRefused
+
+-- | A line per note written under the topic, then the command to run next.
+notedAs :: RunId -> Text -> [Written] -> Output
+notedAs run topic written = printed (foldMap noted written <> nextLine)
+  where
+    noted w = "note " <> numberedText run w.envelope.seq <> " " <> topic <> "\n"
+
+-- | The run's own question, sent by its row's rules or to the user, unless one like it is open.
+askOwnPlan ::
+    Loaded ->
+    Ask.Kind ->
+    Ask.Route ->
+    OneLine ->
+    Set RunLabel ->
+    Either Unplanned Plan
+askOwnPlan run kind how text labels = do
+    unlogged (notOpenYet run.state Itself text)
+    (question, events, line) <-
+        Bifunctor.first
+            (Told . notSent)
+            (ownAsk run.state (nextAsk run) how kind text labels)
+    Right (Plan events (\after _ -> askedLine question <> delivered after line))
+  where
+    notSent refusal =
         Failure
             BadInput
             ("--to user on a " <> kindName kind <> " question")
-            (explainIn g state (Fold.NotAllowed refusal)).why
+            (explainIn run.g run.state (Fold.NotAllowed refusal)).why
             ( pure
                 ( "state ask --kind "
                     <> kindName kind
                     <> " <question>, without --to: the run answers it"
                 )
             )
+
+-- | A question a worker or a child run put to the run, for its triage, unless it is open already.
+askFromPlan :: RunState -> Asking -> Set RunLabel -> Either Unplanned Plan
+askFromPlan state asking labels =
+    Plan [Asked asking labels] say
+        <$ unlogged (notOpenYet state asking.from question.text)
+  where
+    question = asking.question
+    say after _ =
+        askedLine question
+            <> delivered
+                after
+                (deliver Map.empty after.start (Triage question (Fold.triaging after asking)))
+
+-- | The run's ruling on an open question, retagged first when it is raised to security.
+rulePlan :: RunState -> Text -> Raise -> Proposal -> Either Unplanned Plan
+rulePlan state raw raise proposal =
+    unlogged (openQid state raw) <&> \qid ->
+        Plan
+            (retagging raise qid <> [RuledOn qid proposal])
+            ( \after _ -> printed ("ruled " <> qidText qid <> "\n") <> writtenDown state after qid
+            )
+
+-- | An open question sent up, checked as the kind it goes on as.
+forwardPlan :: RunState -> Text -> Raise -> Either Unplanned Plan
+forwardPlan state raw raise = do
+    qid <- unlogged (openQid state raw)
+    raised <- case raise of
+        AsAsked -> Right state
+        ToSecurity -> Bifunctor.first (Refusing . FoldRefused) (Fold.retagged state qid)
+    forwardable raised qid
+    Right
+        ( Plan
+            (retagging raise qid <> [Forwarded qid (Ask.deliver state.start.principal)])
+            ( \after _ ->
+                printed ("forwarded " <> qidText qid <> "\n")
+                    <> mconcat
+                        [ delivered after (deliver Map.empty after.start (AwaitAnswer p.asking.question))
+                        | p <- after.pending
+                        , p.asking.question.qid == qid
+                        ]
+            )
+        )
+
+-- | The line that makes a question a security one, when it is raised to that.
+retagging :: Raise -> QId -> [Event]
+retagging raise qid = case raise of
+    AsAsked -> []
+    ToSecurity -> [RetaggedSecurity qid]
+
+-- | The answer that came down to a question, and what a reply outside its options asks for.
+answerPlan ::
+    RunState -> Text -> Ask.Reply -> Maybe Above -> Either Unplanned Plan
+answerPlan state raw reply by = do
+    qid <- unlogged (answeredQid state raw)
+    events <- answerEvents state qid reply by
+    Right
+        ( Plan
+            events
+            ( \after _ ->
+                printed
+                    ( "answered "
+                        <> qidText qid
+                        <> "\n"
+                        <> Text.unlines (otherNotes qid after.answers)
+                    )
+                    <> writtenDown state after qid
+            )
+        )
+  where
+    otherNotes qid answers =
+        [ note
+        | answer <- answers
+        , answer.about.qid == qid
+        , Just note <- [Ask.otherNote answer.about.kind answer.given]
+        ]
+
+-- | An open question left for a later answer, forwarded first when it still waits for triage.
+parkPlan :: RunState -> Text -> OneLine -> Either Unplanned Plan
+parkPlan state raw why = do
+    qid <- unlogged (openQid state raw)
+    forward <- forwardedFirst state qid
+    Right
+        ( Plan
+            (forward <> [QuestionParked qid why])
+            ( \after _ -> printed ("parked " <> qidText qid <> "\n") <> writtenDown state after qid
+            )
+        )
+
+-- | The run stopped, and what its principal is told.
+stopPlan :: Event.Stop Event.StopCause -> Plan
+stopPlan stop =
+    Plan
+        [Event.Stopped stop]
+        ( \after _ ->
+            printed "stopped\n"
+                <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
+        )
+
+-- | Why a role's brief has no such part.
+briefRefused :: OpenGraph -> RunState -> AgentRole -> BriefRefusal -> Failure
+briefRefused g state role = \case
+    NoTask unknown ->
+        Failure
+            BadInput
+            ("task " <> taskIdText unknown)
+            "the breakdown has no such task"
+            (pure "state show")
+    NoGroup unknown ->
+        Failure
+            BadInput
+            ("verifier " <> Verifier.groupText unknown)
+            "the run planted no such verifier group"
+            (pure "state show")
+    NoNode refusal -> explainIn g state refusal
+    NoSuchSection name names ->
+        Failure
+            BadInput
+            ("section " <> stateNameText name)
+            (sectionsText names)
+            (pure ("state brief " <> roleText role <> " --section <step>"))
+    NoStepHere [] ->
+        Failure
+            BadInput
+            ("brief " <> roleText role)
+            "the role runs no step: its spawner's prompt is its brief"
+            (pure "state show")
+    NoStepHere (name : names) ->
+        Failure
+            BadInput
+            ("brief " <> roleText role)
+            "the run is at no step the role runs: name the step its prompt works"
+            (fmap (briefCommand role . Section) (name :| names))
+  where
+    sectionsText = \case
+        [] -> "the role runs no step"
+        names ->
+            "the role's sections are " <> Text.intercalate ", " (map stateNameText names)
 
 -- | Why a triage is refused, of the requirements its review is checked against.
 triageRefused ::
