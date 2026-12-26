@@ -146,7 +146,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             $ \world -> do
                 engineer <- engineerAtReview world
                 advised <- called world ["next"]
-                _ <- childReview world engineer ["R1,R2"] 0 (judging "met" "met")
+                _ <- childReviewed world engineer
                 events <- loggedEvents world
                 shown <- called world ["show"]
                 picked <- called world ["record", "pick.final"]
@@ -185,7 +185,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 recorded picked `shouldBe` ["pick.loop -> fixers"]
 
         it "refuses a pick from a child's judgement lacking a requirement's verdict" $ \world -> do
-            pastChildReview world 0 (judging "met" "met")
+            pastChildReview world 0 bothMet
             succeeds world ["requirement", "add", "--source", "plan", "Three"]
             refused <- state world ["record", "pick.final"]
 
@@ -193,18 +193,18 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R3"
 
         it "refuses a typed verdict on a requirement the child never judged" $ \world -> do
-            pastChildReview world 0 (judging "met" "met")
+            pastChildReview world 0 bothMet
             succeeds world ["requirement", "add", "--source", "plan", "Three"]
             refused <-
                 state world $
-                    ["record", "pick.final"] <> judging "met" "met" <> ["--verdict", "R3=met"]
+                    ["record", "pick.final"] <> bothMet <> ["--verdict", "R3=met"]
 
             refused
                 `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R3"
 
         it "refuses a typed verdict that overrules the child's" $ \world -> do
             pastChildReview world 1 (judging "met" "not-met")
-            refused <- state world $ ["record", "pick.final"] <> judging "met" "met"
+            refused <- state world $ ["record", "pick.final"] <> bothMet
 
             refused
                 `shouldRefuseSaying` "state record: the child review's judgement - it judged R2 not-met, not met: the first pick's verdicts are the child's"
@@ -263,7 +263,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     (PickLoop (Picks (Set.singleton (Label "1.blockers.2")) (verdicts Met NotMet)))
 
         it "refuses a typed row the child did not find" $ \world -> do
-            pastChildReview world 1 (judging "met" "met")
+            pastChildReview world 1 bothMet
             refused <- state world ["record", "pick.loop", "--row", "X9"]
 
             refused
@@ -271,7 +271,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "settles the await by the parent's hand-back of a child whose own never came" $ \world -> do
             engineer <- engineerAtReview world
-            child <- childJudged world engineer ["R1,R2"] 0 (judging "met" "met")
+            child <- childJudged world engineer ["R1,R2"] 0 bothMet
             atWorktree world "/work"
             settled <-
                 succeeded
@@ -291,7 +291,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             succeeds world ["stop", "blocked", "no", "access"]
             atWorktree world "/work"
             picked <-
-                called world (["record", "pick.final"] <> judging "met" "met")
+                called world (["record", "pick.final"] <> bothMet)
 
             recorded picked `shouldBe` ["pick.final -> describe"]
             lastEvent world
@@ -904,7 +904,7 @@ own record, which removed its worktree; its id.
 -}
 reviewOver :: IORef World -> Text -> IO Text
 reviewOver world engineer = do
-    child <- childJudged world engineer ["R1,R2"] 0 (judging "met" "met")
+    child <- childJudged world engineer ["R1,R2"] 0 bothMet
     succeeds world ["record", "handback.done"]
     pure child
 

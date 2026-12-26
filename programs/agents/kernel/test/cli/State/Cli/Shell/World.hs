@@ -57,6 +57,8 @@ module State.Cli.Shell.World (
     tenXAtFanOutBy,
     childRun,
     childReview,
+    childReviewed,
+    bothMet,
     reviewerRole,
     readyReview,
     spawnReviewer,
@@ -939,6 +941,14 @@ childReview world parent groups kept judgement = do
     traverse_ (succeeds world) [["record", "handback.done"], ["next"]]
     atWorktree world "/work"
     pure child
+
+-- | The child review run of this engineer, both requirements met, handed back by its own lead; its id.
+childReviewed :: IORef World -> Text -> IO Text
+childReviewed world engineer = childReview world engineer ["R1,R2"] 0 bothMet
+
+-- | A judgement that finds R1 and R2 met.
+bothMet :: [Text]
+bothMet = ["--verdict", "R1=met", "--verdict", "R2=met"]
 
 {- | A child review run of this run, of the PR, with no hook: started in
 the parent's worktree, it works in one of its own, where later calls run,

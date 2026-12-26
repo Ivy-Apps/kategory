@@ -129,7 +129,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
 
         it "refuses a verdict on an id the run never took" $ \world -> do
             atPick world ["One"]
-            refusedPick world [] ["--verdict", "R1=met", "--verdict", "R2=met"]
+            refusedPick world [] bothMet
                 `shouldReturn` ( 2
                                ,
                                    [ "state record: R2 - the run has no requirement of this id"
@@ -140,7 +140,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
         it "refuses a verdict on a dropped requirement" $ \world -> do
             atPick world ["One", "Two"]
             _ <- requirement world ["drop", "R2"]
-            refusedPick world [] ["--verdict", "R1=met", "--verdict", "R2=met"]
+            refusedPick world [] bothMet
                 `shouldReturn` ( 2
                                ,
                                    [ "state record: R2 - it was dropped: a dropped requirement takes no change and no verdict"

@@ -2037,18 +2037,11 @@ gatherMovedOn = \case
             && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
     _ -> False
 
--- | The child review run of this engineer, both requirements met, handed back by its own lead; its id.
-childReviewed :: IORef World -> Text -> IO Text
-childReviewed world engineer = childReview world engineer ["R1,R2"] 0 bothMet
-
 -- | 'childReviewed', but its own hand-back never comes.
 childUnreturned :: IORef World -> Text -> IO Text
 childUnreturned world engineer = do
     child <- childJudged world engineer ["R1,R2"] 0 bothMet
     child <$ atWorktree world "/work"
-
-bothMet :: [Text]
-bothMet = ["--verdict", "R1=met", "--verdict", "R2=met"]
 
 -- | The lead's fallback for its child review run: this report piped in with no hook.
 reviewPiped :: IORef World -> Text -> ByteString -> IO Ran
