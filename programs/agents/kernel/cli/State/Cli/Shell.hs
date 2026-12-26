@@ -2377,36 +2377,7 @@ unreadByHook name unread = case name of
 runAnswer :: (Shell es) => Steps -> Call -> RunId -> Want -> Eff es Answer
 runAnswer steps call found want = case want of
     -- A hook reads no registered file, so a flow its advice ends re-snapshots none (a known gap).
-    ResumeRun opened -> do
-        -- Read before the lock, as @state next@ does: GitHub may take its whole timeout.
-        (facts, told) <- readFacts
-        tools <- harnessTools
-        onHook facts.pr $ \stamp run ->
-            Says <$> case commit
-                stamp
-                run
-                ( (Cli, SessionStarted (sessionOf call opened))
-                    : [(Cli, event) | event <- maybeToList (restartOf steps opened.source run.state)]
-                ) of
-                Left refusal ->
-                    ( []
-                    , failureText
-                        "resume"
-                        (explainIn run.g run.state refusal)
-                    )
-                Right (restart, after) ->
-                    let (new, _, out) = adviceOf steps id facts told Nothing tools stamp after
-                     in ( map (.envelope) restart <> new
-                        , recordedLines restart
-                            <> showRun steps after.g after.state after.logged
-                            -- A compaction dropped the rows @state next@ printed once: print them again.
-                            <> foldMap
-                                ("\n" <>)
-                                ( Render.fuelBlock (runFlowName after.state.start.flow)
-                                    =<< after.state.fuel
-                                )
-                            <> out.text
-                        )
+    ResumeRun opened -> resumeAnswer steps call found opened
     SpawnRole spawned spawn origin earlier -> do
         parent <- callerSpan call
         (facts, told) <- readFacts
@@ -2515,127 +2486,8 @@ runAnswer steps call found want = case want of
                     , failureText "spawn" (explainIn run.g run.state refusal)
                     )
                 Right (written, _) -> (map (.envelope) written, "")
-    Hook.HandedBack message agent role usage -> do
-        linked <- callerSpan call
-        head' <- maybe (pure Nothing) spanHead linked
-        ahead <-
-            maybe
-                (pure (Right NoneAhead))
-                ( \link ->
-                    readAhead link.run (\state -> Fold.spanNode state link.spanId) message
-                )
-                linked
-        case ahead of
-            -- A run that does not replay is told, logging nothing: never read as no verifier's, its verdicts dropped.
-            Left failure -> pure (Says (aboutKnown (Just found) (failureText "hook" failure)))
-            Right read' ->
-                runPr >>= \pr -> onHook pr $ \stamp run ->
-                    let sources = hookSources run.state.run agent role message
-                        said = either (failureText "handback") (.text)
-                        -- A slice worker's slice is the one its span's brief names, if its job takes it.
-                        ownLink = Monad.mfilter (\link -> link.run == run.state.run) linked
-                        -- A reviewer's hand-back is settled first ('reviewerTold'), any other's told by its token.
-                        (slice, reviewing) = case (\link -> (link.spanId,) <$> Fold.spanNode run.state link.spanId) =<< ownLink of
-                            Just (_, OnSlice worked) -> (Just worked, Nothing)
-                            Just (by, OnReviewer slot) -> (Nothing, Just (by, slot))
-                            Just (_, OnVerifier _) -> (Nothing, Nothing)
-                            Just (_, OnNoNode) -> (Nothing, Nothing)
-                            Nothing -> (Nothing, Nothing)
-                        (added, spanEnding) = case (reviewing, verifierTold run.state read' message) of
-                            (Just (by, slot), _) ->
-                                (`WithHandback` message)
-                                    <$> reviewerTold stamp run role slot (Just by) read' message
-                            (Nothing, Just verified) -> (`WithHandback` message) <$> verified
-                            (Nothing, Nothing) -> ([], endingOf message)
-                        -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
-                        ended =
-                            [ end
-                            | Just link <- [ownLink]
-                            , Just end <- [spanEnd run.state link.spanId spanEnding usage head']
-                            ]
-                        -- Its block's events only when its end moves the reviewer: the lead's pipe may have logged them.
-                        blockEvents = case commit stamp run ended of
-                            Right (_, after)
-                                | after.state.reviewers /= run.state.reviewers
-                                    || after.state.verifiers /= run.state.verifiers ->
-                                    added
-                            _ -> []
-                        told plan =
-                            record
-                                stamp
-                                run
-                                (take (length plan.events + length blockEvents) sources <> map fst ended)
-                                ( Right
-                                    plan
-                                        { events = plan.events <> blockEvents <> map snd ended
-                                        , say = childrenTold run.g plan.say
-                                        }
-                                )
-                        -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
-                        pipedFirst = any (endedWithHandback (keptLines run) . (.spanId)) ownLink
-                        {- A reviewer never comes here: its family is spawned beside the advice, and the run
-                        awaits it at review_agents, never at its own forked review_group. So its unreadable
-                        hand-back still ends its span, rejected, through 'reviewerTold' above. -}
-                        handedBackOf child =
-                            either
-                                (refusedWith child)
-                                (fmap (Says . said) . told)
-                                ( handbackPlan
-                                    steps
-                                    stamp.head
-                                    run.g
-                                    run.state
-                                    (nextAsk run)
-                                    role
-                                    agent.agentId
-                                    child
-                                    slice
-                                    message
-                                )
-                        {- A refused hand-back records nothing the flow reads: an observation keeps
-                        it, so @state sql@ shows what the stop then ends with no hand-back. -}
-                        refusedWith child refusal =
-                            let failure = failureText "handback" (handbackFailure run.state role child refusal)
-                                key = maybe Main AgentKey agent.agentId
-                                -- Read before this refusal's write: a retry of the same text logs nothing new.
-                                verdict = handbackVerdict key (map (.event) (toList run.logged)) (refusalCase refusal)
-                                seen =
-                                    Observation.HandbackRefused
-                                        key
-                                        role
-                                        ((.spanId) <$> ownLink)
-                                        refusal
-                                        message
-                             in case commit
-                                    stamp
-                                    run
-                                    [ (handbackRefusedSource run.state.run agent.agentId role message, Observed seen)
-                                    ] of
-                                    Right (written, _) ->
-                                        ( map (.envelope) written
-                                        , case verdict of
-                                            LetThrough -> Says failure
-                                            DenyOnce why -> Denies why failure
-                                        )
-                                    -- Denied only once its refusal is logged: the retry reads it.
-                                    Left refusal' ->
-                                        ( []
-                                        , Says (failure <> failureText "handback" (explainIn run.g run.state refusal'))
-                                        )
-                     in case ( loggedAlready run.logged sources || pipedFirst
-                             , Fold.childRunsAwaited run.g run.state (familyOf steps role)
-                             , followedAt steps run.g run.state role
-                             ) of
-                            (True, _, _) -> ([], Says "")
-                            {- A child run's lead, at the await of its run: its hand-back ends its span,
-                            and settles the child first when the child's own never came. -}
-                            (False, Just (child : _), _) -> handedBackOf (Just child)
-                            (False, Just [], _) -> Says . said <$> told (Plan [] (\_ _ -> mempty))
-                            (False, Nothing, True) -> handedBackOf Nothing
-                            -- A worker beside the advice, a reviewer among them, or of no step of this flow.
-                            (False, Nothing, False) ->
-                                Says . said
-                                    <$> told (returnedAlone steps run.g run.state role agent.agentId Nothing message)
+    Hook.HandedBack message agent role usage ->
+        handbackAnswer steps call found message agent role usage
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -2769,19 +2621,243 @@ runAnswer steps call found want = case want of
         parentIn = case parent of
             Just link | link.run == run.state.run -> Just link.spanId
             _ -> Nothing
-    -- A run that is over, bound to another branch or whose PR is merged or closed is
-    -- silent; the hook's session stamps its lines, and its text names the run.
-    onHook pr act = do
-        branch <- Git.headBranch
-        result <- flip onLog found $ \stamp run ->
-            if silent branch ((.readiness) <$> pr) run.logged run.state
-                then ([], Right (Says ""))
-                else
-                    Right . mapSaid (aboutRun run.state.run)
-                        <$> act (Stamp stamp.ts stamp.head call.session) run
-        pure (either (Says . aboutKnown (Just found) . failureText "hook") id result)
+    onHook = onHookRun found call.session
+
+{- | What the run found says to a hook, its log locked. A run that is over, bound
+to another branch or whose PR is merged or closed is silent; the hook's session
+stamps its lines, and its text names the run.
+-}
+onHookRun ::
+    (Shell es) =>
+    RunId ->
+    Maybe SessionId ->
+    Maybe PullRequest ->
+    (Stamp -> Loaded -> ([Envelope], Answer)) ->
+    Eff es Answer
+onHookRun found session pr act = do
+    branch <- Git.headBranch
+    result <- flip onLog found $ \stamp run ->
+        if silent branch ((.readiness) <$> pr) run.logged run.state
+            then ([], Right (Says ""))
+            else
+                Right . mapSaid (aboutRun run.state.run)
+                    <$> act (Stamp stamp.ts stamp.head session) run
+    pure (either (Says . aboutKnown (Just found) . failureText "hook") id result)
+
+-- | A session started on the run: logged, and told where the run is and what is next.
+resumeAnswer ::
+    (Shell es) => Steps -> Call -> RunId -> Hook.Opened -> Eff es Answer
+resumeAnswer steps call found opened = do
+    -- Read before the lock, as @state next@ does: GitHub may take its whole timeout.
+    (facts, told) <- readFacts
+    tools <- harnessTools
+    onHookRun found call.session facts.pr $ \stamp run ->
+        Says <$> case commit stamp run (map (Cli,) (startedOn run.state)) of
+            Left refusal -> ([], failureText "resume" (explainIn run.g run.state refusal))
+            Right (restart, after) ->
+                let (new, _, out) = adviceOf steps id facts told Nothing tools stamp after
+                 in ( map (.envelope) restart <> new
+                    , recordedLines restart
+                        <> showRun steps after.g after.state after.logged
+                        <> fuelAgain after.state
+                        <> out.text
+                    )
+  where
+    startedOn state =
+        SessionStarted (sessionOf call opened)
+            : maybeToList (restartOf steps opened.source state)
+    -- A compaction dropped the rows @state next@ printed once: print them again.
+    fuelAgain state =
+        foldMap
+            ("\n" <>)
+            (Render.fuelBlock (runFlowName state.start.flow) =<< state.fuel)
+
+-- | A step runner's hand-back ('Hook.HandedBack'), with what is read of its span before the run is locked.
+data HookHandback = HookHandback
+    { message :: Text
+    , agent :: Hook.Agent
+    , role :: AgentRole
+    , usage :: Event.Response
+    , link :: Maybe SpanLink
+    , head :: Maybe Sha
+    , ahead :: ReadAhead
+    }
+
+-- | A step runner's hand-back, recorded in the run found: its span is read first, then the run is locked.
+handbackAnswer ::
+    (Shell es) =>
+    Steps ->
+    Call ->
+    RunId ->
+    Text ->
+    Hook.Agent ->
+    AgentRole ->
+    Event.Response ->
+    Eff es Answer
+handbackAnswer steps call found message agent role usage = do
+    link <- callerSpan call
+    head' <- maybe (pure Nothing) spanHead link
+    ahead <- maybe (pure (Right NoneAhead)) spanAhead link
+    case ahead of
+        -- A run that does not replay is told, logging nothing: never read as no verifier's, its verdicts dropped.
+        Left failure -> pure (Says (aboutKnown (Just found) (failureText "hook" failure)))
+        Right read' -> do
+            pr <- runPr
+            onHookRun found call.session pr $
+                handbackSettled steps (HookHandback message agent role usage link head' read')
+  where
+    spanAhead link = readAhead link.run (\state -> Fold.spanNode state link.spanId) message
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
+
+-- | The lines a step runner's hand-back logs, and what its hook answers.
+handbackSettled ::
+    Steps -> HookHandback -> Stamp -> Loaded -> ([Envelope], Answer)
+handbackSettled steps handback stamp run =
+    case ( loggedAlready run.logged sources || pipedFirst
+         , Fold.childRunsAwaited run.g run.state (familyOf steps role)
+         , followedAt steps run.g run.state role
+         ) of
+        (True, _, _) -> ([], Says "")
+        {- A child run's lead, at the await of its run: its hand-back ends its span,
+        and settles the child first when the child's own never came. -}
+        (False, Just (child : _), _) -> planned (Just child)
+        (False, Just [], _) -> settled (Plan [] (\_ _ -> mempty))
+        (False, Nothing, True) -> planned Nothing
+        -- A worker beside the advice, a reviewer among them, or of no step of this flow.
+        (False, Nothing, False) ->
+            settled (returnedAlone steps run.g run.state role agentId Nothing message)
+  where
+    message = handback.message
+    role = handback.role
+    agentId = handback.agent.agentId
+    sources = hookSources run.state.run handback.agent role message
+    own =
+        (.spanId) <$> Monad.mfilter (\link -> link.run == run.state.run) handback.link
+    node = Fold.spanNode run.state =<< own
+    -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
+    pipedFirst = any (endedWithHandback (keptLines run)) own
+    {- A reviewer never comes here: its family is spawned beside the advice, and the run
+    awaits it at review_agents, never at its own forked review_group. So its unreadable
+    hand-back still ends its span, rejected, through 'reviewerTold'. -}
+    planned child =
+        either
+            (handbackRefused stamp run agentId role own child message)
+            settled
+            ( handbackPlan
+                steps
+                stamp.head
+                run.g
+                run.state
+                (nextAsk run)
+                role
+                agentId
+                child
+                (sliceOf =<< node)
+                message
+            )
+    settled plan =
+        Says . either (failureText "handback") (.text)
+            <$> recordEnding stamp run sources added ended plan
+    (added, spanEnding) = spanSettled stamp run role own node handback.ahead message
+    -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
+    ended = maybeToList $ do
+        spanId <- own
+        spanEnd run.state spanId spanEnding handback.usage handback.head
+
+-- | The slice a span's worker works: the one its brief names, if its job takes it.
+sliceOf :: WorkerNode -> Maybe SliceId
+sliceOf = \case
+    OnSlice slice -> Just slice
+    OnReviewer _ -> Nothing
+    OnVerifier _ -> Nothing
+    OnNoNode -> Nothing
+
+{- | What a hand-back's block adds, and how it ends its span: a reviewer's is
+settled first ('reviewerTold'), then a verifier's verdicts ('verifierTold'), and
+any other's is told by its token.
+-}
+spanSettled ::
+    Stamp ->
+    Loaded ->
+    AgentRole ->
+    Maybe SpanId ->
+    Maybe WorkerNode ->
+    ReadAhead ->
+    Text ->
+    ([Event], SpanEnding)
+spanSettled stamp run role own node ahead message = case node of
+    Just (OnReviewer slot) -> told (reviewerTold stamp run role slot own ahead message)
+    Just (OnSlice _) -> verifiedOrToken
+    Just (OnVerifier _) -> verifiedOrToken
+    Just OnNoNode -> verifiedOrToken
+    Nothing -> verifiedOrToken
+  where
+    told = fmap (`WithHandback` message)
+    verifiedOrToken = maybe ([], endingOf message) told (verifierTold run.state ahead message)
+
+{- | Records a hand-back's plan, then the events its block adds, then its span's
+end. The block's events only when that end moves the reviewer or the verifier:
+the lead's pipe may have logged them.
+-}
+recordEnding ::
+    Stamp ->
+    Loaded ->
+    [Source] ->
+    [Event] ->
+    [(Source, Event)] ->
+    Plan ->
+    ([Envelope], Either Failure Output)
+recordEnding stamp run sources added ended plan =
+    record
+        stamp
+        run
+        (take (length plan.events + length blockEvents) sources <> map fst ended)
+        ( Right
+            plan
+                { events = plan.events <> blockEvents <> map snd ended
+                , say = childrenTold run.g plan.say
+                }
+        )
+  where
+    blockEvents = case commit stamp run ended of
+        Right (_, after)
+            | after.state.reviewers /= run.state.reviewers
+                || after.state.verifiers /= run.state.verifiers ->
+                added
+            | otherwise -> []
+        Left _ -> []
+
+{- | A refused hand-back records nothing the flow reads: an observation keeps
+it, so @state sql@ shows what the stop then ends with no hand-back.
+-}
+handbackRefused ::
+    Stamp ->
+    Loaded ->
+    Maybe AgentId ->
+    AgentRole ->
+    Maybe SpanId ->
+    Maybe RunId ->
+    Text ->
+    Handback.Refusal ->
+    ([Envelope], Answer)
+handbackRefused stamp run agentId role own child message refusal =
+    case commit stamp run [(source, Observed seen)] of
+        Right (written, _) -> (map (.envelope) written, answer)
+        -- Denied only once its refusal is logged: the retry reads it.
+        Left refused' ->
+            ( []
+            , Says (failure <> failureText "handback" (explainIn run.g run.state refused'))
+            )
+  where
+    source = handbackRefusedSource run.state.run agentId role message
+    seen = Observation.HandbackRefused key role own refusal message
+    key = maybe Main AgentKey agentId
+    failure = failureText "handback" (handbackFailure run.state role child refusal)
+    -- Read before this refusal's write: a retry of the same text logs nothing new.
+    answer = case handbackVerdict key (map (.event) (toList run.logged)) (refusalCase refusal) of
+        LetThrough -> Says failure
+        DenyOnce why -> Denies why failure
 
 {- | A store that is not this kernel's, or a newer kernel's, or with other
 projections than a refusing open allows, is bad input: the user moves,
