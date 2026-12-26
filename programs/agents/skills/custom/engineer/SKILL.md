@@ -97,8 +97,8 @@ who owns each decision.
   `Pick` questions; a product, scope or design answer among them is its own
   kind.
 - **Simplicity over completeness**, as the engineering instructions say. A
-  plan's trade-offs and known gaps, a hand-back's gap or your own ruling go
-  to R0 for the PR body's `Known gaps`, with why.
+  gap from a hand-back or from your own ruling goes to R0 for the PR body's
+  `Known gaps`, with why.
 - **Protect your context window.** Subagents read, implement, verify and
   triage logs; keep only their conclusions. After launching a background
   agent, or on a wake that needs nothing, end the turn without a tool call and
@@ -226,11 +226,16 @@ each fact no one can settle now as a known unknown for the plan.
 
 ### Propose: plan, refine, present, confirm
 
-Write the plan, one `plan.md`: goals, the approach and its standards,
-decisions, trade-offs & gaps (`references/present.md`), Fuel and the tests
-per layer. It lists the files it adds or changes as a file tree. A brief or
-design issue's Goal, Decisions, Trade-offs & gaps (or an older issue's Out of
-scope) and Acceptance criteria carry over as they stand.
+Write the plan, one `plan.md`. It opens with the six blocks of
+`~/.claude/skills/presenting/SKILL.md`: read it first. Then come:
+
+- the full acceptance criteria
+- the decisions, and the standards the approach follows
+- a tree of the files it adds or changes
+- the slices, the tests per layer and Fuel
+
+Settled facts from a brief, an issue or a design go into these parts, whatever
+its headings. Copy its decisions and criteria word for word.
 
 Its `## Slices` section gives each slice an id, its `--after` ids with why,
 and its brief. The brief says exactly what the slice does, its targeted checks (never
@@ -252,10 +257,11 @@ On the user's yes at `confirm`, add the requirements as
 ### Build: draft, slice, implement, refactor
 
 **Draft.** Open it as `state next` says; `<base>` is `main` unless your
-brief names one. The draft PR's body is the agreed plan: goals, decisions,
-trade-offs & gaps, the `Fuel:` line and the **acceptance criteria** - each
-goal as a checkable statement, input to observable outcome. A plan touching auth, sessions,
-authorization, databases, secrets or CI states `Security-sensitive: <topics>`
+brief names one. The draft PR's body is the plan's six blocks in
+`pr-description`'s shape, the full **acceptance criteria** and the `Fuel:`
+line. Each criterion is a checkable statement, input to observable outcome. A
+plan touching auth, sessions, authorization, databases, secrets or CI states
+`Security-sensitive: <topics>`
 from `ci`, `auth`, `database`, `secrets`. A round (`--pr`,
 a `Round on PR:` brief) stays on the PR's branch, opens no PR:
 `state next` records the draft.
@@ -273,8 +279,9 @@ dependents' `--after`, then `state slice drop`. A respawn spends a retry,
 unless for a new brief version. Add a security-sensitive topic a worker
 reports to the plan's line.
 
-**Refactor.** Keep only the refactorer's hand-back. Its `Scope` question
-offers each bigger refactor in this PR, as a follow-up, or dropped.
+**Refactor.** Keep only the refactorer's hand-back. Ask its `Scope`
+question as the Asking rules say. It offers each bigger refactor in this PR,
+as a follow-up, or dropped.
 
 ### Review: spawn_review, review, judged, pick, fix_slice, fixers, fix, re_review
 
@@ -300,9 +307,10 @@ run with no parent, notify: the draft is complete and CI runs.
   `--org <owner>` for an org repository).
   A missing secret is a `Security` question.
 - On green, and simplified where Polish runs, `gh pr ready <n>`, then, in a run with no parent,
-  notify, pasting the body's `## What & Why` and, for a UI or runtime
-  change, the optional next step `/qa <PR>` in a fresh session. Only the
-  user runs it.
+  notify and show the PR as a short message, as
+  `~/.claude/skills/presenting/SKILL.md` says. For a UI or runtime change,
+  add the optional next step `/qa <PR>` in a fresh session. Only the user
+  runs it.
 - A round leaves its PR as is: `state` records `ready.skipped <url>`;
   never `gh pr ready`.
 - Gaps, after ready: log each gap the run hit, your review runs' included,

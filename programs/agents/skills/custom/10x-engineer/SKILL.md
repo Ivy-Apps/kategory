@@ -184,8 +184,8 @@ UX question, up front, and skip its last confirmation: `confirm` is the only
 one. An issue in the design-issue format (`## Decisions`, `## Open
 questions`), from the user or `/architect`,
 has settled its Decisions: interview only its Open questions and new gaps,
-and carry its Decisions, Trade-offs & gaps and Acceptance criteria into the
-task's brief as they stand.
+and carry its settled facts into the task's brief, its Decisions and
+Acceptance criteria as they stand.
 
 Derisk runs after the notes where your Derisk row says. It runs as the
 engineer's does: the skeptic's pre-mortem first, then researchers for what
@@ -193,7 +193,9 @@ it opens.
 
 ### Propose: plan, refine, present, confirm
 
-The plan is the breakdown, `plan.md` in the notes directory:
+The plan is the breakdown, `plan.md` in the notes directory. It opens with
+the six blocks of `~/.claude/skills/presenting/SKILL.md`, one set for the
+whole breakdown: read it first. Then each task:
 
 | Field | Value |
 |---|---|
@@ -204,7 +206,7 @@ The plan is the breakdown, `plan.md` in the notes directory:
 | QA | yes or no |
 | Heavy | Gradle or Next.js build: yes or no, for the record only |
 | Security-sensitive | topics from `ci`, `auth`, `database`, `secrets`, or none |
-| Trade-offs & gaps | the task's three lists, as `~/.claude/skills/engineer/references/present.md` says |
+| Risks and gaps | its own risks, trade-offs and known gaps, for its brief's six blocks |
 
 Add the pre-flight table: one row for every pair of tasks sharing a file or an
 interface, what one produces against what the other consumes, and what you
@@ -295,10 +297,10 @@ What the user already decided on this exact point is applied, never re-asked.
 A severity label on a finding is evidence about it, never authority to
 broaden scope. Other tasks keep moving.
 
-**Escalation format.** The user may not remember the task, so open with
-which task and repo, why it exists, what came up. Each option gives its
-consequence and the full PR URL when one exists. Never relay worker text
-verbatim.
+**Escalation format.** Ask as the Asking rules in your instructions say. The
+user may not remember the task: name the task and its repo, why it exists and
+what came up. Each option gives its consequence and the full PR URL when one
+exists. Never relay worker text verbatim.
 
 **Resume.** On `RESUME`: `SendMessage` the child, or past about an idle
 hour a fresh `engineer` with its spawn prompt, saying "Answer to `<qid>`:
@@ -366,9 +368,9 @@ with none named, `state next` prints the record. Record its branch's head,
 task is delivered when its work is done and its PR is left open for the user,
 not merged: `state record task <id> delivered <url>`. An IMPORTANT ruling
 never holds a merge: it is a bold line in the PR body. Notify as the engineer skill's Ship
-does in a run with no parent: the PR's `## What & Why` and, for a UI or
-runtime change, the optional next step `/qa <PR>` in a fresh session, ready
-to paste. Only the user runs it. Never offer to run the app. Run it only
+does in a run with no parent. Show the PR as a short message, as
+`~/.claude/skills/presenting/SKILL.md` says. For a UI or runtime change,
+add the optional next step `/qa <PR>` in a fresh session, ready to paste. Only the user runs it. Never offer to run the app. Run it only
 when the user asks, on a port in 3000-3098 (3099 is apk-serve's), and give
 the URL. A QA Fail the user reports is a comment from the user.
 
@@ -380,13 +382,13 @@ These run from the first `review` task on, during `engineers` too; the
 **Review queue.** Only PRs to the default branch join it: an epic child's PR
 merges into its epic without the user's approval.
 Send it when no engineer runs, or when no task can start.
-Merge order, safest first:
+List the PRs in merge order, safest first. Show each as a short message, as
+`~/.claude/skills/presenting/SKILL.md` says, in this frame:
 
-```text
-1. <PR URL>
-   What, why: <one line each>
-   Risk: <low/medium/high and why>
-   Rulings: <each, IMPORTANT first, or none>
+```markdown
+# <place in the merge order>. <PR title>
+<the short message>
+**Rulings:** <each, IMPORTANT first, or none>
 ```
 
 The user approves on GitHub and tells you here. Push one line saying how
@@ -404,9 +406,13 @@ to gather with fresh budgets.
 fresh-context audit, a `subagent_type: tenx-audit` agent, given the run
 directory. It reports each failed check with its fix. Fix what fails,
 then run it again. Then `state record merge.done <url>`, the epic's final PR
-or the last PR merged, kept or delivered, and send the final report: merged,
-kept, delivered, parked and why, follow-up issues, and every decision,
-yours and the children's, IMPORTANT ones first, each in bold.
+or the last PR merged, kept or delivered, and send the final report. It shows
+each PR as a short message, as `~/.claude/skills/presenting/SKILL.md` says.
+Then comes the record:
+
+- the tasks merged, kept, delivered, and parked with why
+- the follow-up issues
+- every decision, yours and the children's, IMPORTANT ones first, each in bold
 
 **Gaps.** `merge.done` leads to `gaps`, over the whole run: every child
 engineer run's gaps are in `state report gaps --run <run>`. Each child ran
@@ -421,8 +427,9 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   `git -C <clone> push origin "$(git -C <clone> commit-tree 'origin/main^{tree}' -p origin/main -m 'Draft: epic <name>')":refs/heads/epic/<name>`,
   and `state epic open <name> --repo <owner>/<repo> --branch epic/<name>`.
 - Right after, open the final PR to `main` as a draft with
-  `gh pr create --draft`. Its body leads with a task table `| Task | What | PR | Status |`. Its statuses
-  are ✅ merged, 🔨 in progress, ⏳ waiting and ⏸️ parked. Keep it current with
+  `gh pr create --draft`. Its body is the six blocks for the epic, from the
+  plan, in `pr-description`'s shape. Right after the Approach comes `## Tasks`,
+  a table `| Task | What | PR | Status |`. Its statuses are ✅ merged, 🔨 in progress, ⏳ waiting and ⏸️ parked. Keep it current with
   `gh pr edit --body-file` after each merge and Re-plan. A draft joins no queue.
 - Child PRs target `epic/<name>` and take the merge loop.
 - Children of a later wave branch from the epic.
@@ -435,7 +442,7 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   requirements files into its `reports/<epic>-requirements.md`. It then takes
   CI, the queue and the merge loop like any PR: the user reviews it and
   approves. It is never `delivered`: it waits in review until it merges.
-  Its queue entry summarises per child: PR link, what, rulings.
+  Its queue entry adds a line per child: PR link, what, rulings.
   Once its body is done, `gh pr ready <n>`, and only then
   `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
