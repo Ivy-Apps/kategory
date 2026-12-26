@@ -46,6 +46,7 @@ module State.Protocol.Inbox (
 
 import Control.Applicative ((<|>))
 import Data.Foldable (find, toList)
+import Data.List (partition)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -743,7 +744,7 @@ Known gaps: a later turn that went well but logged nothing does not show, so the
 failure stays until chief acts on it. After a wake it hides the next failure too.
 -}
 errored :: Lineage -> [Item]
-errored root = toList (fst (foldl' next (Nothing, False) since))
+errored root = toList . fst . foldl' next (Nothing, False) $ since
   where
     since = NonEmpty.filter ((> lastActivity root.logged) . (.ts)) root.logged
     -- The failure that counts so far, and whether a wake came after the last one.
@@ -1032,13 +1033,9 @@ before the new one's first line.
 -}
 revivedKeys :: SessionId -> Lineage -> [ItemKey]
 revivedKeys session root =
-    map
-        keyOf
-        ( foldMap
-            (lostIn . asPast)
-            (find (all ((/= Just session) . (.session)) . (.logged)) (history root))
-        )
+    map keyOf . foldMap (lostIn . asPast) . find isBefore . history $ root
   where
+    isBefore = all ((/= Just session) . (.session)) . (.logged)
     asPast before =
         Lineage {logged = before.logged, state = before.state, children = root.children}
 
@@ -1063,11 +1060,7 @@ resolved logged (Handle handle) = case filter starts (Set.toList shownKeys) of
   where
     starts (ItemKey (Digest key)) = nonBlankText handle `Text.isPrefixOf` key
     shownKeys = Map.keysSet (printsOf logged)
-    settled =
-        Set.fromList
-            [ key
-            | (key, (ForGood, _)) <- Map.toList (newestActs logged)
-            ]
+    settled = Map.keysSet . Map.filter ((== ForGood) . fst) $ newestActs logged
 
 -- | How many times a watch printed each item.
 printsOf :: [Envelope] -> Map ItemKey Int
@@ -1124,16 +1117,11 @@ chief alone does not get it done.
 -}
 openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
-    foldMap
-        grouped
-        (NonEmpty.groupAllWith (\(todo, item) -> [todo | isLostQuiet item]) open)
+    map alone others <> map together (NonEmpty.groupAllWith fst lostQuiet)
   where
-    grouped group = case NonEmpty.head group of
-        (todo, item)
-            | isLostQuiet item -> [Showing todo (snd <$> group)]
-            | otherwise ->
-                [Showing todo' (pure one) | (todo', one) <- NonEmpty.toList group]
-    isLostQuiet (_, item) = kindOf item == LostQuiet
+    alone (todo, one) = Showing todo (pure one)
+    together group = Showing (fst (NonEmpty.head group)) (snd <$> group)
+    (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) open
     open =
         [ (if printed key >= printsForChief then ShowUser else actOf kind, (key, item))
         | item <- items
