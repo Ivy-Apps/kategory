@@ -885,13 +885,8 @@ begin g envelope = case runStart envelope.event of
                 , at = At g.inPort
                 , fuel = Nothing
                 , rounds =
-                    Map.mapMaybe
-                        ( \loop ->
-                            if Set.member g.inPort loop.body
-                                then Just (firstRound envelope.seq)
-                                else Nothing
-                        )
-                        g.loops
+                    firstRound envelope.seq
+                        <$ Map.filter (Set.member g.inPort . (.body)) g.loops
                 , seen = Set.singleton (eventId envelope)
                 , stopped = Nothing
                 , refused = Nothing
@@ -1144,7 +1139,9 @@ pick ::
     Either Refusal RunState
 pick g state n scope some = do
     let outcome = AnyOutcome PickLayer some
-    for_ (edgeHere g state (tookEvent scope outcome)) $ \(_, edge) -> maybe (Right ()) Left (usedUpAt g state edge)
+    traverse_
+        Left
+        (usedUpAt g state . snd =<< edgeHere g state (tookEvent scope outcome))
     walked g state n scope outcome
 
 -- | A question asked from a stopped child is its stop, triaged; from a worker, its oldest hand-back.
@@ -1727,13 +1724,11 @@ isSpan ended worker = SpanId worker.spawnedAt == ended
 end moves no slot, nor logs a rejection on it.
 -}
 stoppedOn :: Slot -> ReviewerWork -> Worker -> Worker
-stoppedOn reviewer reviewers worker =
-    case ( worker.node == OnReviewer reviewer
-         , Reviewer.continues reviewers reviewer (SpanId worker.spawnedAt)
-         ) of
-        (True, True) -> worker {node = OnNoNode}
-        (True, False) -> worker
-        (False, _) -> worker
+stoppedOn reviewer reviewers worker
+    | worker.node == OnReviewer reviewer
+        && Reviewer.continues reviewers reviewer (SpanId worker.spawnedAt) =
+        worker {node = OnNoNode}
+    | otherwise = worker
 
 -- | The worker's oldest hand-back gone, once the run asked it as a question.
 triagedBy :: AgentRole -> [(AgentRole, OneLine)] -> [(AgentRole, OneLine)]
@@ -2291,13 +2286,12 @@ under a parent with this before it writes. Whether a review's groups
 partition them is 'groupsWithinCap's, as the outcome is recorded.
 -}
 reviewHolds :: Requirements -> Natural -> Event -> Either Refusal ()
-reviewHolds requirements n event = case outcomeOf event of
-    Just (scope, outcome) ->
+reviewHolds requirements n event =
+    for_ (outcomeOf event) $ \(scope, outcome) ->
         heldAgainst
             requirements
             (tookEvent scope outcome)
             (effects n scope outcome)
-    Nothing -> Right ()
 
 {- | What the outcome needs of the requirements it is checked against: a
 pick's or a triage's totality. The fold never checks that a review's groups
@@ -2316,12 +2310,11 @@ written under a looser rule still replays.
 -}
 groupsWithinCap ::
     Requirements -> RunState -> Natural -> Event -> Either Refusal ()
-groupsWithinCap requirements state n event = case outcomeOf event of
-    Just (scope, outcome) ->
+groupsWithinCap requirements state n event =
+    for_ (outcomeOf event) $ \(scope, outcome) ->
         traverse_
             (reviewed requirements state)
             (effects n scope outcome).reviewing
-    Nothing -> Right ()
 
 -- | What a review run's outcome needs of its groups and reviewers.
 reviewingBy :: Outcome (s :: ReviewRunStep) l -> Maybe Reviewing
@@ -2749,13 +2742,12 @@ researcher that qualifies, or one still running, never stops. Derived from
 the log alone, as no event counts respawns.
 -}
 researchStops :: [Envelope] -> RunState -> Bool
-researchStops logged state = case unreadyAt logged state of
-    Just loop ->
-        let researchers = researchersIn logged loop
-         in not (null researchers)
-                && all (isJust . (.ended)) researchers
-                && respawns logged >= researchRespawnCap
-    Nothing -> False
+researchStops logged = any (spent . researchersIn logged) . unreadyAt logged
+  where
+    spent researchers =
+        not (null researchers)
+            && all (isJust . (.ended)) researchers
+            && respawns logged >= researchRespawnCap
 
 {- | The respawns so far, when the event picks a research loop's @research@
 whose researchers missed already, past 'researchRespawnCap': a respawn the
@@ -2801,9 +2793,8 @@ respawns logged =
         , any (missedBefore researcher.spawnedAt) researchers
         ]
   where
-    missedBefore at other = case other.ended of
-        Just (endedAt, ending) -> endedAt < at && not (qualifies ending)
-        Nothing -> False
+    missedBefore at other =
+        any (\(endedAt, ending) -> endedAt < at && not (qualifies ending)) other.ended
 
 {- | The respawns a review's gather may still make when its research loop of
 this name spawns again: none charged while none of the loop's researchers
@@ -3126,12 +3117,10 @@ none.
 -}
 correction :: RunState -> Maybe Correction
 correction state =
-    snd
-        <$> Map.lookupMax
-            ( Map.filterWithKey
-                (\n _ -> any (any ((== n) . (.opened))) state.rounds)
-                state.corrections
-            )
+    fmap snd . Map.lookupMax . Map.filterWithKey (\n _ -> openedRound n) $
+        state.corrections
+  where
+    openedRound n = any (any ((== n) . (.opened))) state.rounds
 
 {- | A task added, a round asked, a task sent an agent or a child resumed
 at its fan-out's merge reopens that fan-out, where it is spawned, or hands
@@ -3544,18 +3533,16 @@ byRow state asking = case Ask.authority rung kind of
 -- | Whether the asker is a child whose task has no retry left.
 retrySpent :: RunState -> Asker -> Bool
 retrySpent state = \case
-    ChildRun child -> case childHolder state child of
-        Just holder ->
-            not
-                ( Work.retryLeft
-                    Task.kind
-                    (fuelOf state)
-                    (fanIn state.fans holder.fan)
-                    holder.held.id
-                )
-        Nothing -> False
+    ChildRun child -> any (not . retryLeft) (childHolder state child)
     Subagent _ -> False
     Itself -> False
+  where
+    retryLeft holder =
+        Work.retryLeft
+            Task.kind
+            (fuelOf state)
+            (fanIn state.fans holder.fan)
+            holder.held.id
 
 {- | Where a question from this asker goes when the run sends it up: once
 the plan stage it meets is confirmed, one bound for the user stays with the
@@ -3573,29 +3560,18 @@ rule still replays.
 forwardRefused :: RunState -> QId -> Either Refusal ()
 forwardRefused state qid = do
     asking <- forTriage qid state.pending
-    void
-        ( Bifunctor.first
-            NotAllowed
-            ( Ask.pass
-                (upward state asking.from)
-                (rungOf state)
-                asking.question.kind
-                asking.question
-            )
-        )
+    void . Bifunctor.first NotAllowed $
+        Ask.pass
+            (upward state asking.from)
+            (rungOf state)
+            asking.question.kind
+            asking.question
 
 forwarded :: RunState -> QId -> Above -> Either Refusal RunState
 forwarded state qid to = do
     asking <- forTriage qid state.pending
-    void
-        ( Bifunctor.first
-            NotAllowed
-            ( Ask.passOn
-                (rungOf state)
-                asking.question.kind
-                asking.question
-            )
-        )
+    void . Bifunctor.first NotAllowed $
+        Ask.passOn (rungOf state) asking.question.kind asking.question
     fromAbove state.start.principal qid to
     Right
         state
@@ -3745,7 +3721,7 @@ fromAbove principal qid named
 
 overridden ::
     OpenGraph -> Natural -> RunState -> StateName -> Either Refusal RunState
-overridden g n state target = case Set.toList (Set.filter (\place -> placeName place == target) (places g)) of
+overridden g n state target = case Set.toList . Set.filter ((== target) . placeName) $ places g of
     [place] -> Right (movedTo g n state (At place))
     _ -> Left (NoSingleState target)
 
@@ -3778,12 +3754,10 @@ enter g n back from to current = Map.mapMaybeWithKey around g.loops
         At place -> Set.member place loop.body
         Out -> False
         Exit -> False
-    restarts loop = case back of
-        Just outer ->
-            any
-                (\outerAt -> loop.body `Set.isProperSubsetOf` outerAt.body)
-                (Map.lookup outer g.loops)
-        Nothing -> False
+    restarts loop =
+        any
+            (\outer -> loop.body `Set.isProperSubsetOf` outer.body)
+            ((`Map.lookup` g.loops) =<< back)
     around name loop = case (inside loop to, Map.lookup name current) of
         (False, _) -> Nothing
         (True, Just done) | back == Just name -> Just (done <> firstRound n)
@@ -3967,11 +3941,10 @@ oneFixerUpTo = 2
 
 -- | Every live requirement has a verdict at its version now, or which lack one.
 total :: Requirements -> EventName -> Set VerdictKey -> Either Refusal ()
-total requirements event judged =
-    maybe
-        (Right ())
-        (Left . Unjudged event)
-        (NonEmpty.nonEmpty (Requirement.totality requirements judged))
+total requirements event =
+    traverse_ (Left . Unjudged event)
+        . NonEmpty.nonEmpty
+        . Requirement.totality requirements
 
 -- | The rows a pick leaves to fix and the requirements it judged not met.
 reviewProblems :: Outcome (s :: ReviewStep) l -> Set Problem
@@ -4069,9 +4042,8 @@ stuckExits g state place = case innermost g place of
         At to -> Set.member to loop.body
         Out -> False
         Exit -> False
-    awaits entry = case stepNamed entry.name of
-        Just (AnyStep _ (SomeStep s)) -> stepAwaits s
-        Nothing -> False
+    awaits entry =
+        any (\(AnyStep _ (SomeStep s)) -> stepAwaits s) (stepNamed entry.name)
 
 -- | A Stuck question was asked in this round: the loop around it may end early.
 askedStuck :: [Question] -> Bool

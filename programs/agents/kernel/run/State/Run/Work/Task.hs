@@ -268,7 +268,9 @@ found by its id alone, finds one task (#527).
 -}
 unnamed :: [TaskWork] -> TaskId -> Either Refusal ()
 unnamed fans task =
-    traverse_ (Left . Taken task) (mapMaybe (\fan -> Work.namedBy kind fan task) fans)
+    traverse_
+        (Left . Taken task)
+        (mapMaybe (\fan -> Work.namedBy kind fan task) fans)
 
 {- | The task of its id is this one from here on, at any step: refused for a
 task the plan lacks, a dependency or base it lacks, or a cycle.
