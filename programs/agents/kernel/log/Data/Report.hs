@@ -82,17 +82,14 @@ runTree root links =
 -- | Each run and step's rest over these visits, in run and step order.
 rests :: [Visit] -> [SpanTime] -> [Rest]
 rests visits spans =
-    [ Rest run step millis
-    | ((run, step), millis) <-
-        Map.toList
-            ( Map.fromListWith
-                (+)
-                [ ((visit.runId, visit.step), restOf visit (spansOf visit.runId))
-                | visit <- visits
-                ]
-            )
-    ]
+    [Rest run step millis | ((run, step), millis) <- Map.toList byStep]
   where
+    byStep =
+        Map.fromListWith
+            (+)
+            [ ((visit.runId, visit.step), restOf visit (spansOf visit.runId))
+            | visit <- visits
+            ]
     byRun = Map.fromListWith (<>) [(s.runId, [s]) | s <- spans]
     spansOf run = Map.findWithDefault [] run byRun
 

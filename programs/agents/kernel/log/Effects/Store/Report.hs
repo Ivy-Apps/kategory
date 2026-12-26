@@ -388,18 +388,16 @@ array of run ids ('runTree'), each NULL when not given.
 -}
 bound :: ReadOnly -> Filter -> IO [SQLData]
 bound ro window = do
-    tree <-
-        traverse
-            ( \run ->
-                runTree run
-                    <$> readBack
-                        ro
-                        ["SELECT json_group_array(json_array(id, parent_run_id)) FROM runs"]
-                        []
-            )
-            window.run
+    tree <- traverse treeOf window.run
     pure
         [maybe SQLNull SQLText window.since, maybe SQLNull (SQLText . jsonText) tree]
+  where
+    treeOf run =
+        runTree run
+            <$> readBack
+                ro
+                ["SELECT json_group_array(json_array(id, parent_run_id)) FROM runs"]
+                []
 
 -- | The filter's run condition on this column: any row when no run is given, else a row of the run's tree.
 inRun :: Text -> Text
