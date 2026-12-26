@@ -4670,12 +4670,15 @@ loggedAs ::
     Source -> Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
 loggedAs source stamp run event = Monad.void <$> loggedAll stamp run [(source, event)]
 
--- | These events for the run's log, each as written, or why the run refuses them.
+-- | These events for the run's log, each as written with the run they leave, or why the run refuses them.
 loggedAll ::
-    Stamp -> Loaded -> [(Source, Event)] -> ([Envelope], Either Failure [Written])
+    Stamp ->
+    Loaded ->
+    [(Source, Event)] ->
+    ([Envelope], Either Failure ([Written], Loaded))
 loggedAll stamp run events = case commit stamp run events of
     Left refusal -> ([], Left (explainIn run.g run.state refusal))
-    Right (written, _) -> (map (.envelope) written, Right written)
+    Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
 as approved then ('ChiefMerge.verdict'). A change since the approval is
@@ -7255,7 +7258,7 @@ relayEnded :: (Shell es) => RunId -> Eff es (Either Failure Text)
 relayEnded named = orNoSuchRun named <$> onRunLog end named
   where
     end stamp run =
-        fmap endedText
+        fmap (endedText . fst)
             <$> loggedAll
                 stamp
                 run
@@ -7371,7 +7374,7 @@ awaitResumes steps = Clock.now >>= saying . runExceptT . poll . addUTCTime await
         Advice.Landed -> ([], Right (Just ""))
         Advice.InWindow -> ([], Right Nothing)
         Advice.Expired slots ->
-            fmap (Just . recordedLines)
+            fmap (Just . recordedLines . fst)
                 <$> loggedAll
                     stamp
                     run
@@ -7407,11 +7410,10 @@ nextStep steps shown format = do
                     fmap (printed . (<> "\n") . jsonText) <$> readyOf steps facts stamp after
         ExceptT . fmap orNoRun . handingBack steps $ \stamp run -> case untaken stamp run of
             Just failure -> (eventsOnly [], Left failure)
-            Nothing -> case commit stamp run (map (Cli,) (stillAtGather run.state gathered)) of
-                Left refusal -> (eventsOnly [], Left (explainIn run.g run.state refusal))
-                Right (written, after) ->
-                    let (new, out) = shownAfter stamp written after
-                     in (eventsOnly (map (.envelope) written <> new), out)
+            Nothing -> case loggedAll stamp run (map (Cli,) (stillAtGather run.state gathered)) of
+                (logged, Left failure) -> (eventsOnly logged, Left failure)
+                (logged, Right (written, after)) ->
+                    Bifunctor.first (eventsOnly . (logged <>)) (shownAfter stamp written after)
 
 {- | The longest one @state await@ blocks: under a typical agent shell's
 foreground timeout, so the call returns in the foreground and the lead
@@ -9707,10 +9709,10 @@ answeredDown down =
         Replied _ _ -> Hook.answeredDownSource link down.qid
         ParkedFor why -> Hook.parkedDownSource link down.qid why
     link = ParentChild {parent = down.above, child = down.child}
-    write stamp run = case commit stamp run [(source, event)] of
-        Right (new, after) -> (map (.envelope) new, Right (run.state, after.state))
-        -- The answering run tells the refusal; the child's log does not keep it.
-        Left refusal -> ([], Left (explainIn run.g run.state refusal))
+    -- The answering run tells a refusal; the child's log does not keep it.
+    write stamp run =
+        fmap (\(_, after) -> (run.state, after.state))
+            <$> loggedAll stamp run [(source, event)]
     -- Not the fan's stored worktree: @state move@ leaves it stale.
     told why top =
         "child "
