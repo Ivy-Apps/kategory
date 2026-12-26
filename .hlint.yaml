@@ -1,0 +1,5 @@
+# The hlint rules of every Haskell package here. The lint runners and checks
+# (programs/haskell) pass this file, and the language and extensions they read
+# from each package's .cabal file, since hlint does not read one.
+- ignore: {name: "Use <&>"}
+- ignore: {name: "Redundant id"}

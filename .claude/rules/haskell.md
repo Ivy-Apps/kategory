@@ -34,6 +34,10 @@ quick runners first copy the newest one a sibling git worktree has built, and
 say so on stderr. GHC rebuilds only what changed. `rm -rf dist-newstyle`
 rebuilds cold.
 
+hlint's rules for every package are the root `.hlint.yaml`. The lint runners
+and checks add the language and extensions of the package's `.cabal` file, so
+an extension is listed there only, and a bare `hlint` lacks them.
+
 Caveats:
 
 - The test runners take the pattern bare, with no `--match` in

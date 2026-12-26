@@ -46,6 +46,23 @@ let
       lib.mapAttrsToList (var: value: "export ${var}=${lib.escapeShellArg "${value}"}") env
       ++ lib.mapAttrsToList (var: exe: "export ${var}=${binPath exe}") bins
     );
+
+  # Every default-language and default-extensions of a .cabal file's text as
+  # GHC's `-X` flags: hlint does not read that file, and without
+  # OverloadedRecordDot it calls the brackets in `(cfg m).fuel` redundant. A
+  # field's value ends at the first word with no capital, the next field's name.
+  languageFlags =
+    cabal:
+    let
+      groupsOf = regex: text: lib.filter lib.isList (builtins.split regex text);
+      valuesOf = field: lib.concatLists (groupsOf "([A-Z][A-Za-z0-9]*)" (lib.elemAt field 1));
+    in
+    lib.pipe cabal [
+      (groupsOf "default-(language|extensions):(([[:space:],]+[A-Z][A-Za-z0-9]*)+)")
+      (lib.concatMap valuesOf)
+      lib.unique
+      (map (word: "-X${word}"))
+    ];
 in
 {
   inherit tools;
@@ -114,6 +131,10 @@ in
       cabalConfig = config {
         cabal_file = "${package.pname}.cabal";
         source_dirs = sourceDirs;
+        hlint_flags = [
+          "--hint=${../../.hlint.yaml}"
+        ]
+        ++ languageFlags (builtins.readFile "${package.src}/${package.pname}.cabal");
         test_flags = testFlags;
         failure_report = failureReport;
         bins = testEnv.bins or { };

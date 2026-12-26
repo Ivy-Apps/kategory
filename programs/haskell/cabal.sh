@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2154 # Nix sets the package values first
 # The cabal runners of a Haskell package (programs/haskell), run in its
 # directory with its toolchain on PATH. Nix sets before it: cabal_file,
-# source_dirs, components, test_flags, failure_report (quick-test's, under
-# dist-newstyle) and bins, the variables the test suites read naming a built
-# executable.
+# source_dirs, components, hlint_flags, test_flags, failure_report
+# (quick-test's, under dist-newstyle) and bins, the variables the test suites
+# read naming a built executable.
 
 run_build() {
   seed_dist
@@ -88,7 +88,7 @@ run_lint() {
   lint_targets "$@" || return
   local status=0
   if [ "${#hs[@]}" -gt 0 ]; then
-    hlint -j "${hs[@]}" || status=1
+    hlint -j "${hlint_flags[@]}" "${hs[@]}" || status=1
     fourmolu -q --mode check -- "${hs[@]}" || status=1
   fi
   if [ "${#cabal[@]}" -gt 0 ]; then

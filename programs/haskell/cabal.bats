@@ -15,6 +15,7 @@ setup() {
   export GIT_CEILING_DIRECTORIES=$BATS_TEST_TMPDIR TMPDIR=$BATS_TEST_TMPDIR
   cabal_file=state.cabal
   source_dirs=(src test)
+  hlint_flags=(--hint=/hlint.yaml -XGHC2024)
   test_flags=(--seed=351)
   failure_report=dist-newstyle/hspec-failures
   declare -gA bins=([STATE_BIN]=state)
@@ -92,7 +93,7 @@ write_sources() {
 @test "full lint checks every .hs under the source dirs and the cabal file, hlint on every core" {
   write_sources
   run_lint --full
-  grep -qx -- 'hlint -j src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'hlint -j --hint=/hlint.yaml -XGHC2024 src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
   grep -qx -- 'fourmolu -q --mode check -- src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
   grep -qx 'cabal-fmt --check state.cabal' "$log"
 }
@@ -100,7 +101,7 @@ write_sources() {
 @test "outside a git checkout lint checks every file" {
   write_sources
   run_lint
-  grep -qx -- 'hlint -j src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
+  grep -qx -- 'hlint -j --hint=/hlint.yaml -XGHC2024 src/A.hs src/Deep/.B.hs test/ASpec.hs' "$log"
   grep -qx 'cabal-fmt --check state.cabal' "$log"
 }
 
@@ -111,7 +112,7 @@ write_sources() {
   echo new >notes.hs
   git rm -q src/Gone.hs
   run_lint
-  grep -qx 'hlint -j src/Kept.hs src/Deep/New.hs' "$log"
+  grep -qx 'hlint -j --hint=/hlint.yaml -XGHC2024 src/Kept.hs src/Deep/New.hs' "$log"
   grep -qx -- 'fourmolu -q --mode check -- src/Kept.hs src/Deep/New.hs' "$log"
   ! grep -q cabal-fmt "$log" || fail "cabal-fmt ran on an unchanged cabal file"
 }
@@ -121,7 +122,7 @@ write_sources() {
   echo changed >>src/Kept.hs
   git commit -q -am "change Kept"
   run_lint
-  grep -qx 'hlint -j src/Kept.hs' "$log"
+  grep -qx 'hlint -j --hint=/hlint.yaml -XGHC2024 src/Kept.hs' "$log"
   grep -qx -- 'fourmolu -q --mode check -- src/Kept.hs' "$log"
 }
 
