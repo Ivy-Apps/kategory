@@ -3755,42 +3755,35 @@ reportReview ::
     Artifact.Url ->
     Review.Format (Maybe Artifact.Sha) ->
     Eff es (Either Failure Told)
-reportReview pr format =
-    Log.latestReviewOf pr >>= \case
-        Nothing ->
-            pure
-                ( Left
-                    ( Failure
-                        NotStored
-                        ("--pr " <> urlText pr)
-                        "no review run of this PR is in the run store"
-                        (pure (reviewInitFix Review))
-                    )
-                )
-        Just run -> do
-            totals <- Log.spanTotals run
-            (>>= reportOf run totals) <$> wholeLog run
+reportReview pr format = runExceptT $ do
+    run <- ExceptT $ maybe (Left noReview) Right <$> Log.latestReviewOf pr
+    totals <- lift (Log.spanTotals run)
+    events <- ExceptT (wholeLog run)
+    except (reportOf run totals events)
   where
-    reportOf run totals events = told run totals events . snd =<< replayed run events
-    told run totals events state = case Review.reviewReport pr totals events state of
-        Left refusal ->
-            Left
-                ( Failure
-                    Outage
-                    ("run " <> runIdText run)
-                    ("its finished review does not settle: " <> tshow refusal)
-                    (pure ("state dump " <> runIdText run))
-                )
-        Right report -> case traverse (Review.reportHead report <|>) format of
-            Nothing ->
-                Left
-                    ( Failure
-                        BadInput
-                        ("run " <> runIdText run)
-                        "it stored no head its review read, so its JSON needs the head given"
-                        (pure ("state report review --pr " <> urlText pr <> " --json --sha <sha>"))
-                    )
-            Just headed -> Right (saidOf run report (Review.printed headed report))
+    reportOf run totals events = do
+        (_, state) <- replayed run events
+        report <- Bifunctor.first (unsettled run) (Review.reviewReport pr totals events state)
+        headed <- maybe (Left (headless run)) Right (traverse (Review.reportHead report <|>) format)
+        pure (saidOf run report (Review.printed headed report))
+    noReview =
+        Failure
+            NotStored
+            ("--pr " <> urlText pr)
+            "no review run of this PR is in the run store"
+            (pure (reviewInitFix Review))
+    unsettled run refusal =
+        Failure
+            Outage
+            ("run " <> runIdText run)
+            ("its finished review does not settle: " <> tshow refusal)
+            (pure ("state dump " <> runIdText run))
+    headless run =
+        Failure
+            BadInput
+            ("run " <> runIdText run)
+            "it stored no head its review read, so its JSON needs the head given"
+            (pure ("state report review --pr " <> urlText pr <> " --json --sha <sha>"))
     saidOf run report out = case report.outcome of
         Review.Finished _ _ -> Said out
         Review.Unfinished _ _ ->
@@ -3811,11 +3804,10 @@ memberOf run = either (const (Unread run)) Read <$> lineageOf run
 
 -- | The run and every run below it, or why its own log does not read or replay.
 lineageOf :: (Log :> es) => RunId -> Eff es (Either Failure Lineage)
-lineageOf run = do
-    whole <- wholeLog run
-    traverse
-        (\holding -> holding <$> (traverse memberOf =<< Log.children run))
-        (whole >>= \logged -> Lineage logged . snd <$> replayed run logged)
+lineageOf run = runExceptT $ do
+    logged <- ExceptT (wholeLog run)
+    (_, state) <- except (replayed run logged)
+    lift $ Lineage logged state <$> (traverse memberOf =<< Log.children run)
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)
@@ -3913,15 +3905,8 @@ movePlan ::
     Loaded ->
     Either Unplanned Plan
 movePlan gap move others run =
-    case GapCluster.linkedTo named gap of
-        Just _ ->
-            Left
-                ( Refusing
-                    (FoldRefused (Fold.GapLinked gap (GapCluster.rootOf named gap) (Gap.Moving move)))
-                )
-        Nothing -> Right (Plan [GapMoved gap.seq move] (const recorded))
-  where
-    named = GapCluster.linksAmong (gapsAround others run.state)
+    Plan [GapMoved gap.seq move] (const recorded)
+        <$ notLinked (GapCluster.linksAmong (gapsAround others run.state)) gap (Gap.Moving move)
 
 {- | The link of gap @dup@ to the gap @root@ names, decided across runs
 ('GapCluster.decideLink') over the dup's run and the runs beside it: its
@@ -3938,15 +3923,8 @@ linkPlan ::
     Either Unplanned Plan
 linkPlan dup root others run =
     case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
-        GapCluster.Link -> case GapCluster.linkedTo named dup of
-            Just _ ->
-                Left
-                    ( Refusing
-                        ( FoldRefused
-                            (Fold.GapLinked dup (GapCluster.rootOf named dup) (Gap.Linking root))
-                        )
-                    )
-            Nothing -> Right (Plan [GapSame dup.seq root] (const recorded))
+        GapCluster.Link ->
+            Plan [GapSame dup.seq root] (const recorded) <$ notLinked named dup (Gap.Linking root)
         GapCluster.AlreadyHolds ->
             Right
                 (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
@@ -3954,6 +3932,12 @@ linkPlan dup root others run =
   where
     statuses = gapsAround others run.state
     named = GapCluster.linksAmong statuses
+
+-- | Refuses the change of a gap linked to one that still holds it, naming its cluster's root.
+notLinked :: GapCluster.Links -> EventRef -> Gap.StatusChange -> Either Unplanned ()
+notLinked named gap change =
+    for_ (GapCluster.linkedTo named gap) $ \_ ->
+        Left . Refusing . FoldRefused $ Fold.GapLinked gap (GapCluster.rootOf named gap) change
 
 {- | Every gap of this run and the runs beside it, each replayed leniently,
 by its status. A run beside that does not read or replay holds no gap.
@@ -3984,22 +3968,19 @@ it too, is refused before any append, and only told.
 -}
 closeNeed ::
     (Shell es) => EventRef -> Maybe NonBlank -> Eff es (Either Failure Text)
-closeNeed ref note =
-    resumedRun >>= \case
-        Left failure -> pure (Left failure)
-        Right Nothing -> pure (Left noRun)
-        Right (Just caller) ->
-            ((==) <$> rootRun caller <*> rootRun ref.run) >>= \case
-                False ->
-                    replayedRun caller
-                        <&> Left . either id (outsideRunTree ref caller . Fold.openNeeds)
-                True ->
-                    inRunOf
-                        replayed
-                        ref
-                        (UserNeededDone ref.seq note)
-                        (Fold.NoOpenNeed ref.seq [])
-                        ("state resume" `commented` "it lists what is owed to the user, each as run:seq")
+closeNeed ref note = runExceptT $ do
+    caller <- except . maybe (Left noRun) Right =<< ExceptT resumedRun
+    sameTree <- lift $ (==) <$> rootRun caller <*> rootRun ref.run
+    Monad.unless sameTree $ do
+        state <- ExceptT (replayedRun caller)
+        except . Left . outsideRunTree ref caller $ Fold.openNeeds state
+    ExceptT $
+        inRunOf
+            replayed
+            ref
+            (UserNeededDone ref.seq note)
+            (Fold.NoOpenNeed ref.seq [])
+            ("state resume" `commented` "it lists what is owed to the user, each as run:seq")
 
 {- | The run a run's tree grows from: its parent's root, else itself. A run
 the store lacks, or whose first line this state cannot read, is its own root.
@@ -4048,25 +4029,18 @@ inRunWith ::
     Eff es (Either Failure Text)
 inRunWith lock replaying ref plan unknown fix = do
     stamp <- now
-    lock
-        ( \others ->
-            loadedBy
-                replaying
-                ref.run
-                ( \run ->
-                    Bifunctor.first eventsOnly (record stamp run (repeat Cli) (plan others run))
-                )
-        )
-        <&> \case
-            NoRun ->
-                Left
-                    ( Failure
-                        BadInput
-                        ((refusalCode (FoldRefused unknown)).codeText <> " " <> eventRefText ref)
-                        "no such run in the run store"
-                        (pure fix)
-                    )
-            Ran result -> (.text) <$> result
+    lock (loadedBy replaying ref.run . recording stamp) <&> \case
+        NoRun -> Left noSuchLine
+        Ran result -> (.text) <$> result
+  where
+    recording stamp others run =
+        Bifunctor.first eventsOnly (record stamp run (repeat Cli) (plan others run))
+    noSuchLine =
+        Failure
+            BadInput
+            ((refusalCode (FoldRefused unknown)).codeText <> " " <> eventRefText ref)
+            "no such run in the run store"
+            (pure fix)
 
 readAt :: (RoFileSystem :> es) => FilePath -> Eff es (AbsPath, Contents)
 readAt raw = FileSystem.absolute raw >>= \path -> (path,) <$> FileSystem.readContents path
@@ -4092,19 +4066,12 @@ registerArtifact ::
     Eff es (Either Failure Text)
 registerArtifact location from by labels tier = do
     named <- traverse readAt location
-    fmap (.text) . orNoRun
-        <$> appendingOn
-            ( \stamp run ->
-                withBlobs
-                    (readBytes (toList named))
-                    ( record
-                        stamp
-                        run
-                        (repeat Cli)
-                        ( traverse readable named >>= \found -> unlogged (registerPlan run found from by labels tier)
-                        )
-                    )
-            )
+    fmap (.text) . orNoRun <$> appendingOn (registering named)
+  where
+    registering named stamp run =
+        withBlobs (readBytes (toList named)) . record stamp run (repeat Cli) $ do
+            found <- traverse readable named
+            unlogged (registerPlan run found from by labels tier)
 
 {- | The artifact a location read gives, derived from the run's artifact of
 this seq and made by the agent of this span, if any, under these labels, at this tier. A span is any the run
@@ -4209,22 +4176,13 @@ command's own load tells why.
 -}
 rereadable :: (Shell es) => Eff es Reread
 rereadable =
-    onRun
-        ( \_ run ->
-            ( []
-            , Right
-                ( keptFiles run.logged
-                , unregistered run
-                )
-            )
-        )
-        >>= \case
-            Ran (Right (files, transcripts)) ->
-                Reread
-                    <$> traverse (\file -> (file,) <$> FileSystem.readContents file.ref.path) files
-                    <*> traverse (\path -> (path,) <$> FileSystem.readContents path) transcripts
-            Ran (Left _) -> pure (Reread [] [])
-            NoRun -> pure (Reread [] [])
+    onRun (\_ run -> ([], Right (keptFiles run.logged, unregistered run))) >>= \case
+        Ran (Right (files, transcripts)) ->
+            Reread
+                <$> traverse (\file -> (file,) <$> FileSystem.readContents file.ref.path) files
+                <*> traverse (\path -> (path,) <$> FileSystem.readContents path) transcripts
+        Ran (Left _) -> pure (Reread [] [])
+        NoRun -> pure (Reread [] [])
 
 -- | The newest file of each path these lines registered, of a kind that keeps its bytes.
 keptFiles :: (Foldable t) => t Envelope -> [FileArtifact]
@@ -4528,15 +4486,11 @@ goneUp up =
     source = Hook.goneSource up.child up.at
     append stamp run
         | loggedAlready run.logged [source] = ([], Right ())
-        | otherwise =
-            case record
-                stamp
-                run
-                [source]
-                (Right (Plan [Gone up.child (Event.HandoverBy up.reason)] mempty)) of
-                -- The child tells its refusal; the parent's log does not keep it.
-                (_, Left failure) -> ([], Left failure)
-                (written, Right _) -> (written, Right ())
+        | otherwise = case record stamp run [source] (Right (Plan [gone] mempty)) of
+            -- The child tells its refusal; the parent's log does not keep it.
+            (_, Left failure) -> ([], Left failure)
+            (written, Right _) -> (written, Right ())
+    gone = Gone up.child (Event.HandoverBy up.reason)
     told why =
         "parent: "
             <> why
@@ -4878,30 +4832,31 @@ askJudged pr mergeable change =
         FileSystem.createDirectory notes
         -- Atomic: its temp file, which only the owner can read, becomes this one.
         FileSystem.writeTextAtomic file change.patch
-        pure $
-            Showing
-                { exit = BadInput
-                , what = url
-                , why = "its head changed since the approval, so nothing was merged"
-                , shown =
-                    Text.unlines
-                        [ "change: " <> Text.pack file
-                        , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+        pure (unjudged file)
+    unjudged file =
+        Showing
+            { exit = BadInput
+            , what = url
+            , why = "its head changed since the approval, so nothing was merged"
+            , shown =
+                Text.unlines
+                    [ "change: " <> Text.pack file
+                    , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+                    ]
+                    <> change.stat
+                    <> wordsText mergeable.words
+            , fixes =
+                pure
+                    ( Text.unwords
+                        [ "chief merge"
+                        , url
+                        , "--judged"
+                        , Artifact.shaText mergeable.commits.head
+                        , Record.slot Record.WhySlot
                         ]
-                        <> change.stat
-                        <> wordsText mergeable.words
-                , fixes =
-                    pure
-                        ( Text.unwords
-                            [ "chief merge"
-                            , url
-                            , "--judged"
-                            , Artifact.shaText mergeable.commits.head
-                            , Record.slot Record.WhySlot
-                            ]
-                            `commented` "once you read the whole change"
-                        )
-                }
+                        `commented` "once you read the whole change"
+                    )
+            }
 
 -- | That chief judged the change, on its run's log: once, however often it is said.
 noteJudged ::
@@ -5051,13 +5006,8 @@ openNow at runs listing prs pace = do
                 , listing
                 , github = gitHub latest
                 }
-    pure
-        ( Inbox.openAt
-            at
-            runs.chief
-            (keptOf runs.chiefLog)
-            (Inbox.itemsToldTwice at facts (gitHub before))
-        )
+    pure . Inbox.openAt at runs.chief (keptOf runs.chiefLog) $
+        Inbox.itemsToldTwice at facts (gitHub before)
   where
     -- By the rule that lets chief answer on proof, and revive unasked.
     startedBy launches' =
@@ -5100,18 +5050,8 @@ chiefOpen named = runErrorNoCallStack $ do
             openPulls
             (nonEmpty (Open.reposAsked named (membersOf runs)))
     at <- Clock.now
-    pure
-        ( told
-            ( Open.openRows
-                at
-                session
-                named
-                (membersOf runs)
-                (unreadRootsOf runs)
-                listing
-                pulls
-            )
-        )
+    pure . told $
+        Open.openRows at session named (membersOf runs) (unreadRootsOf runs) listing pulls
   where
     told rows
         | null [() | Open.ErrorRow _ <- rows] = Said (shown rows)
@@ -5125,10 +5065,7 @@ chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
 chiefDid = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     logged <- orStop =<< wholeLog run
-    pure
-        ( Log.terminalLines
-            (map ActsText.row (actsDone (keptOf logged)))
-        )
+    pure . Log.terminalLines . map ActsText.row . actsDone $ keptOf logged
 
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
@@ -5182,27 +5119,18 @@ foldedRuns before = do
     position <- Log.lastPosition
     case before of
         Just runs | runs.position == position -> pure (Right runs)
-        _ ->
-            stateSession >>= \case
-                Nothing -> pure (Left (notChief Caller.NoSession))
-                Just chief ->
-                    chiefRunHere >>= either (pure . Left) wholeLog >>= \case
-                        Left failure -> pure (Left failure)
-                        Right chiefLog -> do
-                            launched <- traverse withOwnRun =<< fleetLaunches
-                            still <- unmovedSince before
-                            roots <-
-                                traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
-                                    =<< Log.roots
-                            pure . Right $
-                                Runs
-                                    { position
-                                    , chief
-                                    , chiefLog
-                                    , launched
-                                    , roots
-                                    }
+        _ -> readAnew position
   where
+    readAnew position = runExceptT $ do
+        chief <- ExceptT $ maybe (Left (notChief Caller.NoSession)) Right <$> stateSession
+        chiefLog <- ExceptT . wholeLog =<< ExceptT chiefRunHere
+        launched <- lift $ traverse withOwnRun =<< fleetLaunches
+        still <- lift (unmovedSince before)
+        roots <-
+            lift $
+                traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
+                    =<< Log.roots
+        pure Runs{position, chief, chiefLog, launched, roots}
     unmovedSince = \case
         Just runs | Just at <- runs.position -> do
             moved <- Log.rootsMovedSince at
