@@ -47,7 +47,8 @@ Report: `READY body unchanged`
    you got lost or the retelling is wrong.
 3. Bring the rest to the shape. Say a repeated point once.
 4. Run `python3 -I ~/.claude/skills/presenting/scripts/blocks.py <file>` on the
-   body file and fix each finding.
+   body file and fix each finding. Skip it when the repository's own format
+   sets the layout.
 5. If you changed the body, lint and post it, as pr-description's "Write it"
    says.
 
