@@ -524,7 +524,7 @@ onStore upcasts path op store = case op of
         Sql.readOnly path (\ro -> Report.gaps ro (filterOf window.since window.run))
             >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     ReportUsage bounds run groups ->
-        Sql.readOnly path $ \ro -> tsv <$> usageOf bounds run groups ro
+        Sql.readOnly path $ fmap tsv . usageOf bounds run groups
     Sql text -> Sql.readOnly path $ \ro -> bimap sqlRefusal tsv <$> Sql.select ro text []
   where
     orThrow = either (throwIO . userError) pure
