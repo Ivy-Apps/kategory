@@ -141,24 +141,24 @@ spec = do
             "lists and posts nothing when a later round's complete review of the head is posted"
             $ do
                 let later = (planOf ([], []) []) {round = round' 3}
-                    plan = planOf ([("a.hs", oneLine (line 2))], []) []
+                    plan = onePart
                     again = posting' Map.empty (posting Map.empty later).pr plan
                 again.end `shouldBe` Finished
                 again.events `shouldBe` [Listed]
         it "waits as long as a throttle asks, then posts" $ do
-            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+            let plan = onePart
                 run =
                     posting (Map.singleton 3 (Throttle (RetryAfterSeconds TooManyRequests) 30)) plan
             run.end `shouldBe` Finished
             [wait | Slept wait <- run.events] `shouldBe` [30]
             placed run.pr (findingBody 1) `shouldBe` Just Inline
         it "lists again after a server error before it writes again" $ do
-            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+            let plan = onePart
                 run = posting (Map.singleton 3 BadGateway) plan
             run.end `shouldBe` Finished
             map shape run.events `shouldBe` ["list", "write", "sleep", "list", "write"]
         it "lists again after a backoff when a list fails, then posts" $ do
-            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+            let plan = onePart
                 run = posting (Map.singleton 1 BadGateway) plan
             run.end `shouldBe` Finished
             map shape run.events `shouldBe` ["unlisted", "sleep", "list", "write"]
@@ -166,7 +166,7 @@ spec = do
             [wait | Slept wait <- run.events] `shouldSatisfy` all (>= 60)
             placed run.pr (findingBody 1) `shouldBe` Just Inline
         it "tries part 1's review, inline first, when no list answers in six tries" $ do
-            let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+            let plan = onePart
                 -- Each failed list is one request: its reviews.
                 run = posting (Map.fromList [(n, BadGateway) | n <- [1 .. 6]]) plan
             case run.end of
@@ -182,7 +182,7 @@ spec = do
         it
             "gives up on a server wait over 15 minutes after a last try of part 1's review, inline first"
             $ do
-                let plan = planOf ([("a.hs", oneLine (line 2))], []) []
+                let plan = onePart
                     inline = [inlineAt 1 "a.hs" (oneLine (line 2))]
                     run =
                         posting
@@ -202,7 +202,7 @@ spec = do
             writes run
                 `shouldBe` replicate 6 (partReview plan 1 [])
                     <> [Review ("Summary 1\n\n" <> stoppedNote 0 0) []]
-            map shape (drop (length run.events - 3) run.events)
+            map shape (lastN 3 run.events)
                 `shouldBe` ["list", "sleep", "write"]
         it "is done when the list after its last try shows that write landed" $ do
             let plan = planOf ([], []) []
@@ -228,7 +228,7 @@ spec = do
                     faults = Map.fromList [(n, BadGateway) | n <- [4, 7 .. 19]]
                     run = posting faults plan
                 run.end `shouldBe` Stopped (WaitedOut OutOfTries)
-                drop (length (writes run) - 1) (writes run)
+                lastN 1 (writes run)
                     `shouldBe` [Review (stoppedNote 1 1) []]
                 stoppedNotes run.pr `shouldBe` [(1, 1)]
         it
@@ -315,7 +315,7 @@ spec = do
                 let run = postingBy (Deadline (addUTCTime by midnight)) faults start plan
                     kept = cappedPlan (capPlan plan)
                     cut = (cappedNotPosted (capPlan plan)).droppedComments
-                    unposted = length [() | text <- commentBodies plan, isNothing (placed run.pr text)]
+                    unposted = length (filter (isNothing . placed run.pr) (commentBodies plan))
                     laterComments parts =
                         sum (map (length . partComments) (lastN parts (toList kept.parts)))
                 annotateShow run.events
@@ -425,7 +425,7 @@ writeGaps run =
         [came | Wrote {came} <- run.events]
 
 writesWithLines :: Run -> Int
-writesWithLines run = length [() | write <- writes run, carries write]
+writesWithLines = length . filter carries . writes
   where
     carries = \case
         Review _ comments -> not (null comments)
@@ -434,9 +434,9 @@ writesWithLines run = length [() | write <- writes run, carries write]
 
 -- | Whether GitHub refused the run's last write.
 lastRefused :: Run -> Bool
-lastRefused run = case reverse [result | Wrote {result} <- run.events] of
-    [] -> False
-    result : _ -> case classify result of
+lastRefused run = any (refused . classify) (lastN 1 [result | Wrote {result} <- run.events])
+  where
+    refused = \case
         Ok _ -> False
         RateLimited _ -> True
         Unresolvable _ -> True
@@ -445,9 +445,12 @@ lastRefused run = case reverse [result | Wrote {result} <- run.events] of
 
 -- | Whether the run's last write is a review naming what is not posted.
 lastIsNote :: Run -> Bool
-lastIsNote run = case reverse (writes run) of
-    Review text _ : _ -> "**Posting stopped early:** " `Text.isInfixOf` text
-    _ -> False
+lastIsNote = any isNote . lastN 1 . writes
+  where
+    isNote = \case
+        Review text _ -> "**Posting stopped early:** " `Text.isInfixOf` text
+        BareReview _ -> False
+        FileComment _ -> False
 
 -- | Each comment's body in the plan, first to last.
 commentBodies :: PostPlan -> [Text]
@@ -511,6 +514,10 @@ genFaults = do
             ]
 
 -- * Plans
+
+-- | A plan of one part whose one comment is on a.hs's line 2.
+onePart :: PostPlan
+onePart = planOf ([("a.hs", oneLine (line 2))], []) []
 
 partReview :: PostPlan -> Int -> [PartInline] -> Write
 partReview plan n = Review (partReviews plan !! (n - 1))
