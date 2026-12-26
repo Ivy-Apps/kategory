@@ -795,15 +795,18 @@ main argv =
                     (pure . Left)
                     (noRunAware argv . outageAware . refusalAware . execute steps)
                     parsed
-                    >>= \case
-                        Right (Said out) -> Console.out out $> ExitSuccess
-                        Right (Woken reminder) -> Console.err reminder $> ExitFailure 2
-                        Right (Unwatched why) -> Console.err why $> ExitFailure 1
-                        Right (Unfinished out why) -> Console.out out *> Console.err why $> ExitFailure 3
-                        Right (Partly exit out why) -> Console.out out *> Console.err why $> exitOf exit
-                        Left failure -> failed sub failure
+                    >>= either (failed sub) toldOut
   where
     failed sub failure = Console.err (failureText sub failure) $> exitOf failure.exit
+
+-- | Print what a command ended with, to its own streams, and its exit code.
+toldOut :: (Console :> es) => Told -> Eff es ExitCode
+toldOut = \case
+    Said out -> Console.out out $> ExitSuccess
+    Woken reminder -> Console.err reminder $> ExitFailure 2
+    Unwatched why -> Console.err why $> ExitFailure 1
+    Unfinished out why -> Console.out out *> Console.err why $> ExitFailure 3
+    Partly exit out why -> Console.out out *> Console.err why $> exitOf exit
 
 -- | A failure's exit code.
 exitOf :: Exit -> ExitCode
@@ -836,20 +839,21 @@ hook argv = case parseHook argv of
                         Console.err (failureText ("hook " <> hookName name) failure) $> ExitFailure 1
                     Right steps -> case wants steps name event of
                         Left why -> usage why
-                        Right Nothing -> pure ExitSuccess
-                        Right (Just job) -> do
-                            said <-
-                                try
-                                    ( refusalAware (Right <$> jobReply steps name input (callOf event) job)
-                                        <&> either (toldOf job . failureText ("hook " <> hookName name)) id
-                                    )
-                            -- aeson encodes UTF-8, so the reply decodes whole.
-                            traverse_ (Console.out . decodeUtf8 . LBS.toStrict) . encodeReply $ case said of
-                                Right reply -> reply
-                                Left e -> toldOf job (hookError name e)
-                            pure ExitSuccess
+                        Right job ->
+                            traverse_ (jobTold steps name input (callOf event)) job $> ExitSuccess
   where
     usage line = Console.err (line <> "\n") $> ExitFailure 2
+
+-- | Print a job's reply; a refusal or a disk or git error is told as the reply.
+jobTold ::
+    (Shell es) => Steps -> HookName -> BS.ByteString -> Call -> Job -> Eff es ()
+jobTold steps name input call job = do
+    said <- try (refusalAware (Right <$> jobReply steps name input call job))
+    -- aeson encodes UTF-8, so the reply decodes whole.
+    traverse_ (Console.out . decodeUtf8 . LBS.toStrict) . encodeReply $ case said of
+        Right (Right reply) -> reply
+        Right (Left failure) -> toldOf job (failureText ("hook " <> hookName name) failure)
+        Left e -> toldOf job (hookError name e)
 
 {- | @poster post@ and @poster posted@, on the pull request of the
 repository @GH_REPO@ names. Exit 0 done; 1 gave up, or GitHub did not
@@ -931,20 +935,19 @@ list them: a list that failed or timed out, or one that is no list of posts.
 -}
 listPosted ::
     (Gh :> es) => Artifact.Repo -> PrNumber -> Eff es (Either Text Ledger.Observed)
-listPosted repo number =
-    listed ReviewList (reviewsPath repo number) >>= \case
-        Left why -> pure (Left why)
-        Right reviews ->
-            fmap (Ledger.Observed reviews) <$> listed CommentList (commentsPath repo number)
+listPosted repo number = runExceptT $ do
+    reviews <- listed ReviewList (reviewsPath repo number)
+    Ledger.Observed reviews <$> listed CommentList (commentsPath repo number)
   where
     listed listing path@(ApiPath shown) =
-        Gh.restList path <&> \case
-            ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
-            ListFailed why -> Left why
-            Listed pages ->
-                Bifunctor.first
-                    (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)
-                    (decodePosted listing pages)
+        ExceptT $
+            Gh.restList path <&> \case
+                ListTimeout -> Left ("gh api " <> shown <> ": no list in time")
+                ListFailed why -> Left why
+                Listed pages ->
+                    Bifunctor.first
+                        (\why -> "gh api " <> shown <> ": not a list of posts: " <> Text.pack why)
+                        (decodePosted listing pages)
 
 {- | Why the caller's calls are denied, its bound run taken over by another
 session ('Route.takenOver'). A caller with no session, or a log that does
@@ -969,14 +972,7 @@ the caller's binding, names none, as no run is known yet.
 jobReply ::
     (Shell es) => Steps -> HookName -> BS.ByteString -> Call -> Job -> Eff es Reply
 jobReply steps name input call job = case job of
-    Begins begin -> do
-        (marked, run) <- case begin of
-            Hook.TypedSkill skill typed ->
-                (,Nothing) <$> ((<>) <$> markLead call skill <*> stashGoal call typed)
-            Hook.CalledSkill skill -> (,Nothing) <$> markLead call skill
-            Hook.SpawnedLead -> ("", Nothing) <$ leadStarted call
-            Hook.SpawnedWorker role -> ("",) <$> workerStarted steps call role
-        pure (replyOf job (beginText steps run begin <> marked))
+    Begins begin -> replyOf job <$> begunText steps call begin
     -- A subagent's parentless init is told first: its fix is a new init line.
     -- Neither subagent denial reads the binding, so one bound to no run is told too.
     Routes (RunsShell command)
@@ -986,25 +982,9 @@ jobReply steps name input call job = case job of
                 <|> Route.initNotLast command ->
             pure (Deny why)
     Routes gate ->
-        lateBind steps call *> callerBinding call >>= \(slot, bound) -> case bound of
-            Just run -> case gate of
-                RunsShell command -> case stateCalls steps call.cwd command of
-                    [] -> pure Quiet
-                    calls ->
-                        standingRun run >>= \case
-                            Just at ->
-                                takenOverOf call run calls >>= \case
-                                    Just why -> pure (Deny why)
-                                    Nothing ->
-                                        maybe Quiet Deny . route run at
-                                            <$> traverse (\c -> (c,) <$> targetAt c.dir) calls
-                            -- A removed worktree's run is done: no call strays from it.
-                            Nothing -> pure Quiet
-                Edits _ -> pure Quiet
-                Writes _ -> pure Quiet
-                Spawns spawned toolCall ->
-                    maybe Quiet Deny <$> spawnHeld call.session run spawned toolCall
-            Nothing -> maybe Quiet Deny <$> unboundGate call slot gate
+        lateBind steps call *> callerBinding call >>= \(slot, bound) ->
+            maybe Quiet Deny
+                <$> maybe (unboundGate call slot gate) (boundGate steps call gate) bound
     Asks want ->
         lateBind steps call *> callerBinding call >>= \(slot, bound) -> do
             answer <-
@@ -1026,6 +1006,40 @@ jobReply steps name input call job = case job of
     -- Another session than chief's refuses it: the usual case, and told to nobody.
     Sends sent -> Quiet <$ chiefSent call.session sent
 
+-- | What a beginning agent is told: how its work begins, after the marks it leaves.
+begunText :: (Shell es) => Steps -> Call -> Hook.Begin -> Eff es Text
+begunText steps call begin = case begin of
+    Hook.TypedSkill skill typed ->
+        (unlinked <>) <$> ((<>) <$> markLead call skill <*> stashGoal call typed)
+    Hook.CalledSkill skill -> (unlinked <>) <$> markLead call skill
+    Hook.SpawnedLead -> unlinked <$ leadStarted call
+    Hook.SpawnedWorker role ->
+        (\run -> beginText steps run begin) <$> workerStarted steps call role
+  where
+    unlinked = beginText steps Nothing begin
+
+{- | Why the gate denies a call of a caller bound to this run: its run taken
+over, a @state@ call that strays to another run, or a spawn the run holds.
+-}
+boundGate :: (Shell es) => Steps -> Call -> Gate -> RunId -> Eff es (Maybe Text)
+boundGate steps call gate run = case gate of
+    RunsShell command -> case stateCalls steps call.cwd command of
+        [] -> pure Nothing
+        -- A removed worktree's run is done: no call strays from it.
+        calls -> maybe (pure Nothing) (callsHeld call run calls) =<< standingRun run
+    Edits _ -> pure Nothing
+    Writes _ -> pure Nothing
+    Spawns spawned toolCall -> spawnHeld call.session run spawned toolCall
+
+-- | Why these @state@ calls are denied, their caller's run standing at this worktree.
+callsHeld ::
+    (Shell es) => Call -> RunId -> [StateCall] -> FilePath -> Eff es (Maybe Text)
+callsHeld call run calls at =
+    takenOverOf call run calls >>= \case
+        Just why -> pure (Just why)
+        Nothing ->
+            route run at <$> traverse (\c -> (c,) <$> targetAt c.dir) calls
+
 {- | Why the gate denies a call of a caller bound to no run ('Route.gate'):
 none for an agent that leads nothing.
 -}
@@ -1042,10 +1056,7 @@ unboundGate call slot gate = do
 
 -- | The lead skill the slot's agent began, if any ('markLead').
 skillBegun :: (RoFileSystem :> es) => Maybe Slot -> Eff es (Maybe LeadSkill)
-skillBegun =
-    maybe
-        (pure Nothing)
-        (fmap (leadSkill . Text.strip =<<) . FileSystem.readText . leadFile)
+skillBegun = slotRead leadFile (leadSkill . Text.strip)
 
 {- | The context limits @AGENT_CONTEXT_LIMITS@ names (@hooks/context.json@):
 none when it names no file, so the hook records nothing. A file that does not
@@ -1135,20 +1146,17 @@ then outlive its job.
 -}
 runDeadline :: (Environment :> es) => Eff es (Either Failure (Maybe UTCTime))
 runDeadline =
-    lookupEnv "REVIEW_DEADLINE" <&> \case
-        Nothing -> Right Nothing
-        Just raw -> case epochDeadline (Text.pack raw) of
-            Just deadline -> Right (Just deadline)
-            Nothing ->
-                Left
-                    ( Failure
-                        BadInput
-                        ("REVIEW_DEADLINE " <> Text.pack raw)
-                        "it is no whole number of seconds since the Unix epoch"
-                        ( pure
-                            "unset REVIEW_DEADLINE  # a run with no deadline; else export it as epoch seconds"
-                        )
-                    )
+    traverse (deadline . Text.pack) <$> lookupEnv "REVIEW_DEADLINE"
+  where
+    deadline raw = maybe (Left (noDeadline raw)) Right (epochDeadline raw)
+    noDeadline raw =
+        Failure
+            BadInput
+            ("REVIEW_DEADLINE " <> raw)
+            "it is no whole number of seconds since the Unix epoch"
+            ( pure
+                "unset REVIEW_DEADLINE  # a run with no deadline; else export it as epoch seconds"
+            )
 
 {- | The op of each tool the harness names ('harnessTools'): the tool's
 name, which only the harness knows, is read where it is printed.
@@ -1206,13 +1214,8 @@ spawnRefusalIn session run spawned toolCall
 -- | Marks the caller a lead of the skill it began; a disk error is told, the skill begins regardless.
 markLead :: (Shell es) => Call -> LeadSkill -> Eff es Text
 markLead call skill =
-    slotFor call.session (keyOf call.agent) >>= \case
-        Just slot ->
-            telling
-                BeginHook
-                Nothing
-                ("" <$ writeWhole (leadFile slot) (leadSkillName skill <> "\n"))
-        Nothing -> pure ""
+    inSlot BeginHook call $ \slot ->
+        writeWhole (leadFile slot) (leadSkillName skill <> "\n")
 
 {- | Keeps the goal typed with a lead skill in the caller's slot, for the
 bind of its @state init@ to log ('sessionBound'). A take-over, or no words,
@@ -1221,13 +1224,10 @@ told.
 -}
 stashGoal :: (Shell es) => Call -> Maybe Hook.Typed -> Eff es Text
 stashGoal call typed =
-    slotFor call.session (keyOf call.agent) >>= \case
-        Just slot ->
-            telling BeginHook Nothing . ("" <$) $ case typed of
-                Just (Hook.Goal goal) -> writeWhole (goalFile slot) (verbatimText goal)
-                Just Hook.Resume -> FileSystem.removeFile (goalFile slot)
-                Nothing -> FileSystem.removeFile (goalFile slot)
-        Nothing -> pure ""
+    inSlot BeginHook call $ \slot -> case typed of
+        Just (Hook.Goal goal) -> writeWhole (goalFile slot) (verbatimText goal)
+        Just Hook.Resume -> FileSystem.removeFile (goalFile slot)
+        Nothing -> FileSystem.removeFile (goalFile slot)
 
 {- | Keeps the model a session started with in the caller's slot, for the
 bind of its @state init@ to log ('sessionBound'): the session starts before
@@ -1236,12 +1236,15 @@ told.
 -}
 stashModel :: (Shell es) => HookName -> Call -> Maybe Model -> Eff es Text
 stashModel name call model =
-    slotFor call.session (keyOf call.agent) >>= \case
-        Just slot ->
-            telling name Nothing . ("" <$) $ case model of
-                Just named -> writeWhole (modelFile slot) (renderModel named)
-                Nothing -> FileSystem.removeFile (modelFile slot)
-        Nothing -> pure ""
+    inSlot name call $ \slot -> case model of
+        Just named -> writeWhole (modelFile slot) (renderModel named)
+        Nothing -> FileSystem.removeFile (modelFile slot)
+
+-- | Changes the caller's slot, if it has one: silent, but a disk error is told.
+inSlot :: (Shell es) => HookName -> Call -> (Slot -> Eff es ()) -> Eff es Text
+inSlot name call change =
+    slotFor call.session (keyOf call.agent)
+        >>= maybe (pure "") (telling name Nothing . ("" <$) . change)
 
 -- | What an act says; a disk or git error is its text too, naming the run when one is known.
 telling :: HookName -> Maybe RunId -> Eff es Text -> Eff es Text
@@ -1438,12 +1441,11 @@ wantAt steps name call want bound linked = case want of
     -- The route hook denies an unbound lead's spawn: no agent runs, so its run records none.
     SpawnRole role spawn _ _ -> case bound of
         Just _ -> atRun steps name call want bound
-        Nothing ->
-            slotFor call.session (keyOf call.agent)
-                >>= \slot ->
-                    unboundGate call slot (Spawns role ((.toolCall) <$> spawn)) >>= \case
-                        Just _ -> pure (Says "")
-                        Nothing -> atRun steps name call want bound
+        Nothing -> do
+            slot <- slotFor call.session (keyOf call.agent)
+            unboundGate call slot (Spawns role ((.toolCall) <$> spawn)) >>= \case
+                Just _ -> pure (Says "")
+                Nothing -> atRun steps name call want bound
     StartsSpan _ -> atRun steps name call want bound
     ContextGrew {} -> atRun steps name call want bound
 
@@ -1639,7 +1641,14 @@ sliceHalted state link =
 
 -- | The span a slot's agent is linked to, if any.
 slotSpan :: (RoFileSystem :> es) => Maybe Slot -> Eff es (Maybe SpanLink)
-slotSpan = maybe (pure Nothing) (fmap (>>= spanLinkIn) . FileSystem.readText . spanFile)
+slotSpan = slotRead spanFile spanLinkIn
+
+-- | What a file of the slot holds: none without a slot or the file, or when it does not parse.
+slotRead ::
+    (RoFileSystem :> es) =>
+    (Slot -> FilePath) -> (Text -> Maybe a) -> Maybe Slot -> Eff es (Maybe a)
+slotRead file parse =
+    maybe (pure Nothing) (fmap (>>= parse) . FileSystem.readText . file)
 
 -- | The span of the caller, if it is a subagent linked to one.
 callerSpan ::
@@ -1651,23 +1660,7 @@ bindAnswer ::
     (Shell es) =>
     Steps -> HookName -> Call -> Bind -> Maybe Slot -> Maybe RunId -> Eff es Text
 bindAnswer steps name call bind slot bound = case bind of
-    BindSelf run -> telling name (Just run) $ do
-        traverse_ (bindSelf run) slot
-        typed <-
-            maybe
-                (pure Nothing)
-                (fmap (>>= parseVerbatim) . FileSystem.readText . goalFile)
-                slot
-        briefed <- maybe (spawnBrief slot) (pure . Right . Just) typed
-        model <-
-            maybe
-                (pure Nothing)
-                (fmap (>>= modelIn) . FileSystem.readText . modelFile)
-                slot
-        let (told, goal) = either (\failure -> (failureText "bind" failure, Nothing)) ("",) briefed
-        sessionBound steps call model goal run >>= \case
-            Right () -> told <$ traverse_ (FileSystem.removeFile . goalFile) slot
-            Left failure -> pure (told <> failureText "bind" failure)
+    BindSelf run -> telling name (Just run) (selfBound steps call slot run)
     BindSpawned child toolCall worker -> do
         spawner <- boundOrHere call bound
         -- A removed worktree's run is done: it takes no worker.
@@ -1679,24 +1672,27 @@ bindAnswer steps name call bind slot bound = case bind of
                 linked <- maybe (pure "") (linkSpan run child at) toolCall
                 traverse_ (\_ -> writeBinding (bindingFile at) run) worker
                 stashed <- replayStash steps name at
-                pure
-                    ( aboutRun
-                        run
-                        ( foldMap
-                            ( \role ->
-                                "state: "
-                                    <> roleText role
-                                    <> " "
-                                    <> child.agentIdText
-                                    <> " works in this run\n"
-                            )
-                            worker
-                        )
-                        <> linked
-                        <> stashed
-                    )
+                pure (aboutRun run (foldMap (worksHere child) worker) <> linked <> stashed)
             (Nothing, _) -> pure ""
             (_, Nothing) -> pure ""
+  where
+    worksHere child role =
+        "state: " <> roleText role <> " " <> child.agentIdText <> " works in this run\n"
+
+{- | The caller bound to the run its own init printed, its session, model and
+goal logged there: the goal it typed, else the brief it was spawned with. What
+fails is told.
+-}
+selfBound :: (Shell es) => Steps -> Call -> Maybe Slot -> RunId -> Eff es Text
+selfBound steps call slot run = do
+    traverse_ (bindSelf run) slot
+    typed <- slotRead goalFile parseVerbatim slot
+    briefed <- maybe (spawnBrief slot) (pure . Right . Just) typed
+    model <- slotRead modelFile modelIn slot
+    let (told, goal) = either (\failure -> (failureText "bind" failure, Nothing)) ("",) briefed
+    sessionBound steps call model goal run >>= \case
+        Right () -> told <$ traverse_ (FileSystem.removeFile . goalFile) slot
+        Left failure -> pure (told <> failureText "bind" failure)
 
 {- | The subagent linked in its slot. One the run's log binds already is
 never moved: its start bound it by its prompt, and a spawn of the same
@@ -1725,11 +1721,9 @@ linkSpan run agent at toolCall =
                      in (Just link <$) <$> boundLine agent link stamp loaded
             (Nothing, Nothing) -> ([], Right Nothing)
     boundTo logged =
-        listToMaybe
-            ( reverse
-                [ spanId | e <- toList logged, SpanBound spanId bound <- [e.event], bound == agent
-                ]
-            )
+        listToMaybe . reverse $
+            [ spanId | e <- toList logged, SpanBound spanId bound <- [e.event], bound == agent
+            ]
 
 {- | The brief a spawned lead was spawned with, when its slot links it to its
 span ('linkSpan'): its run's goal, as no typed goal reaches a subagent. None
@@ -1820,35 +1814,29 @@ agentsEnded steps input call = \case
         waited <-
             maybe
                 (pure "")
-                (observedInSession input call.session . fmap Observation.WatchdogWaited)
+                (observed . fmap Observation.WatchdogWaited)
                 (NonEmpty.nonEmpty waits)
         own <- ownEnded key usage message
         stopper <- boundOrHere call . snd =<< callerBinding call
-        unseen <- case stopper of
-            Nothing -> pure []
-            Just run -> do
-                agents <- sessionAgents call.session
-                traverse
-                    (stopped (\_ _ -> []) (== run))
-                    [agent | agent <- agents, agent `notElem` running, AgentKey agent /= key]
+        unseen <- maybe (pure "") (unseenEnded key running) stopper
         -- Last: a store that refuses the counts has ended every span already.
         usageStored call.session key requests
-        pure (waited <> own <> Text.concat unseen)
+        pure (waited <> own <> unseen)
     -- Ends as a stop with no closing message would; the harness sends no running list, so no other agent ends.
-    Fails key kind detail -> do
-        observed <-
-            observedInSession
-                input
-                call.session
-                (pure (Observation.AgentErrored key kind detail))
-        own <- ownEnded key Event.unreported Nothing
-        pure (observed <> own)
-    EndsSession reason peak ->
-        observedInSession
-            input
-            call.session
-            (pure (Observation.SessionEnded reason peak))
+    Fails key kind detail ->
+        (<>)
+            <$> observed (pure (Observation.AgentErrored key kind detail))
+            <*> ownEnded key Event.unreported Nothing
+    EndsSession reason peak -> observed (pure (Observation.SessionEnded reason peak))
   where
+    observed = observedInSession input call.session
+    -- The session's other agents, no longer running: each one's span and child run in the stopper's run.
+    unseenEnded key running run = do
+        agents <- sessionAgents call.session
+        Text.concat
+            <$> traverse
+                (stopped (\_ _ -> []) (== run))
+                [agent | agent <- agents, agent `notElem` running, AgentKey agent /= key]
     stopped also under agent =
         (<>)
             <$> spanStopped also call.session under agent
@@ -1878,9 +1866,8 @@ session, is counted on stderr, so an adapter's bug never reads as no usage.
 usageStored ::
     (Console :> es, Log :> es) => Maybe SessionId -> Key -> Requests -> Eff es ()
 usageStored session key requests = do
-    let rows = case session of
-            Just known -> rights (map (parseUsageRow . Usage.normalized known key) requests.reported)
-            Nothing -> []
+    let parsed known = rights . map (parseUsageRow . Usage.normalized known key) $ requests.reported
+        rows = foldMap parsed session
         made = genericLength requests.reported + requests.unread :: Natural
         dropped = made - genericLength rows
     traverse_ Log.appendUsage (NonEmpty.nonEmpty rows)
@@ -1942,11 +1929,12 @@ spanStopped ::
     AgentId ->
     Eff es Text
 spanStopped also session under agent =
-    (slotSpan =<< slotFor session (AgentKey agent)) >>= \case
-        Just link
-            | under link.run ->
-                endLinkedWith also session (NoHandback Nothing) Event.unreported link
-        _ -> pure ""
+    slotFor session (AgentKey agent)
+        >>= slotSpan
+        >>= maybe
+            (pure "")
+            (endLinkedWith also session (NoHandback Nothing) Event.unreported)
+            . Monad.mfilter (under . (.run))
 
 -- | The subagents with a slot in the session's bindings.
 sessionAgents ::
@@ -2046,27 +2034,43 @@ replayStash steps name slot = do
                     <> "; removed\n"
                 )
     led <- ledRun slot
-    handedBack <- replayFile (stashFile slot) (told "hand-back") $ \event -> case wants steps HandbackHook event of
-        Right (Just (Asks want)) ->
-            Just
-                ( answerText
-                    <$> wantAt steps name (callOf event) want (wantRun want led bound linked) linked
-                )
-        _ -> Nothing
-    stoppedSo <- replayFile (stopFile slot) (told "stop") $ \case
-        Hook.AgentStop call _ usage message _ _ ->
-            Just
-                (maybe (pure "") (endLinked call.session (NoHandback message) usage) linked)
-        -- A failed agent's stashed error ends its span as a stop with no message.
-        Hook.AgentError call _ _ ->
-            Just
-                ( maybe
-                    (pure "")
-                    (endLinked call.session (NoHandback Nothing) Event.unreported)
-                    linked
-                )
-        _ -> Nothing
+    handedBack <- replayFile (stashFile slot) (told "hand-back") $ \event ->
+        handbackAsked steps event <&> \want ->
+            answerText
+                <$> wantAt steps name (callOf event) want (wantRun want led bound linked) linked
+    stoppedSo <- replayFile (stopFile slot) (told "stop") $ \event ->
+        stopTold event <&> \(message, usage) ->
+            maybe
+                (pure "")
+                (endLinked (callOf event).session (NoHandback message) usage)
+                linked
     pure (handedBack <> stoppedSo)
+
+-- | What a stashed hand-back asks of a run: none for an event that is no hand-back.
+handbackAsked :: Steps -> Hook.HookEvent -> Maybe Want
+handbackAsked steps event =
+    either (const Nothing) (>>= asked) (wants steps HandbackHook event)
+  where
+    asked = \case
+        Asks want -> Just want
+        Binds _ -> Nothing
+        Routes _ -> Nothing
+        Begins _ -> Nothing
+        Ends _ -> Nothing
+        Sends _ -> Nothing
+
+-- | A stashed stop's closing message and usage: none for an event that is no stop.
+stopTold :: Hook.HookEvent -> Maybe (Maybe Text, Event.Response)
+stopTold = \case
+    Hook.AgentStop _ _ usage message _ _ -> Just (message, usage)
+    -- A failed agent's stashed error ends its span as a stop with no message.
+    Hook.AgentError {} -> Just (Nothing, Event.unreported)
+    Hook.SessionStart _ _ -> Nothing
+    Hook.BeforeTool {} -> Nothing
+    Hook.AfterTool {} -> Nothing
+    Hook.AgentStart _ -> Nothing
+    Hook.PromptExpansion {} -> Nothing
+    Hook.SessionEnded {} -> Nothing
 
 -- | The hook event stashed in this file, recorded by this act, then removed; one the act takes not is told.
 replayFile ::
@@ -2165,14 +2169,14 @@ linkedStart ::
     (Shell es) =>
     Key -> Maybe Slot -> SpanLink -> (Loaded -> a) -> Eff es (Either Failure a)
 linkedStart key slot link told = case (key, slot) of
-    (AgentKey agent, Just at) -> do
-        head' <- spanHead link
-        onLog
-            (\stamp run -> fmap (,told run) <$> continuedLines agent head' link stamp run)
-            link.run
-            >>= \case
-                Right (moved, said) -> Right said <$ traverse_ (`writeLink` at) moved
-                Left failure -> pure (Left failure)
+    (AgentKey agent, Just at) -> runExceptT $ do
+        head' <- lift (spanHead link)
+        (moved, said) <-
+            ExceptT $
+                onLog
+                    (\stamp run -> fmap (,told run) <$> continuedLines agent head' link stamp run)
+                    link.run
+        said <$ lift (traverse_ (`writeLink` at) moved)
     -- No agent id or no slot: nothing to continue or link.
     (AgentKey _, Nothing) -> unmoved
     (Main, _) -> unmoved
