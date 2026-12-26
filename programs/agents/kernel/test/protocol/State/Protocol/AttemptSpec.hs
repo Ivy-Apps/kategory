@@ -138,36 +138,29 @@ spec :: Spec
 spec = describe "State.Protocol.Attempt" $ do
     it
         "takes a READY block: each file read, each finding under the next free id in F<k> order"
-        $ settle (lane NeverHandsOver) taken (twoFindings "READY")
+        $ settled (twoFindings "READY")
             `shouldBe` Accepted twoRaised ReadyWord Nothing
 
     it
         "reads a hand-back with no token as READY, its block taken and its line 1 prose"
-        $ settle (lane NeverHandsOver) taken (twoFindings "Done.")
+        $ settled (twoFindings "Done.")
             `shouldBe` Accepted
                 twoRaised
                 ReadyWord
                 (concern [renderBlockError (StrayLine "Done.")])
 
     it "reads a hand-back that opens with its block, no token above it, as READY" $
-        settle (lane NeverHandsOver) taken (Text.drop (Text.length "READY\n") clean)
-            `shouldBe` settle (lane NeverHandsOver) taken clean
+        settled (Text.drop (Text.length "READY\n") clean) `shouldBe` settled clean
 
     it "takes a finding cited as a line range" $
-        settle
-            (lane NeverHandsOver)
-            taken
-            (apiFinding "F1 src/Api.hs:72-64 Major the first")
+        settled (apiFinding "F1 src/Api.hs:72-64 Major the first")
             `shouldBe` Accepted
-                [ FileReviewed blockers (Planned api) (path "src/Api.hs")
-                , FindingRaised
-                    (At (ThisRound (Planned api) (Just raiser)))
-                    ( raised
-                        "1.blockers.4"
-                        (AtLines (path "src/Api.hs") (spanning (line 64) (line 72)))
-                        Major
-                        "the first"
-                    )
+                [ apiReviewed
+                , raisedAs
+                    "1.blockers.4"
+                    (AtLines (path "src/Api.hs") (spanning (line 64) (line 72)))
+                    Major
+                    "the first"
                 ]
                 ReadyWord
                 Nothing
@@ -178,19 +171,24 @@ spec = describe "State.Protocol.Attempt" $ do
             let raises ctx = case settle ctx taken fourPlaces of
                     Accepted events ReadyWord Nothing -> drop 1 events
                     other -> error (show other)
-                raisedAt fid location title =
-                    FindingRaised
-                        (At (ThisRound (Planned api) (Just raiser)))
-                        (raised fid location Major title)
-                inHunk = raisedAt "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) "in a hunk"
-                offHunk = raisedAt "1.blockers.5" (atLine (path "src/Api.hs") (line 40)) "off the hunk"
-                noLine = raisedAt "1.blockers.6" (InFile (path "src/Types.hs")) "no line"
+                inHunk =
+                    raisedAs "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "in a hunk"
+                offHunk =
+                    raisedAs
+                        "1.blockers.5"
+                        (atLine (path "src/Api.hs") (line 40))
+                        Major
+                        "off the hunk"
+                noLine = raisedAs "1.blockers.6" (InFile (path "src/Types.hs")) Major "no line"
                 offFile =
-                    raisedAt "1.blockers.7" (atLine (path "src/Other.hs") (line 3)) "another file"
+                    raisedAs
+                        "1.blockers.7"
+                        (atLine (path "src/Other.hs") (line 3))
+                        Major
+                        "another file"
                 dropped fid =
-                    FindingTriaged
-                        (findingId fid)
-                        (Dropped (Discarded (Discard OutsideDiff Nothing)))
+                    FindingTriaged (findingId fid) . Dropped . Discarded $
+                        Discard OutsideDiff Nothing
 
             it "is raised, then dropped as outside_diff, in a pr-review" $
                 raises (lane NeverHandsOver) {flow = prReview}
@@ -228,32 +226,24 @@ spec = describe "State.Protocol.Attempt" $ do
                     }
             sections' =
                 either error id (sectionsOf (Map.fromList [(api', LineCount 5)]) folder)
-            settled ctx =
+            settledIn ctx =
                 settle
                     ctx {hunks = Just (Map.fromList [(api', [Hunk 1 3])]), sections = sections'}
                     taken
                     . apiFindings
-            at fid n title =
-                FindingRaised
-                    (At (ThisRound (Planned api) (Just raiser)))
-                    (raised fid (atLine api' (line n)) Major title)
-            reread fid place =
-                Observed (HandbackRepaired reviewer (findingId fid) (PlaceReread place))
+            at fid n = raisedAs fid (atLine api' (line n)) Major
+            reread fid = Observed . HandbackRepaired reviewer (findingId fid) . PlaceReread
             inFlows events =
                 for_ [theReview, prReview] $ \flow ->
                     events ((lane NeverHandsOver) {flow})
-            accepted events =
-                Accepted
-                    (FileReviewed blockers (Planned api) api' : events)
-                    ReadyWord
-                    Nothing
+            accepted events = Accepted (apiReviewed : events) ReadyWord Nothing
 
         it
             "moves to its source line, one past its file's end moving the hand-back's others"
             $ inFlows
             $ \ctx ->
-                settled
-                    ctx {sections = sections'}
+                settledIn
+                    ctx
                     ["F1 src/Api.hs:27 Major past the end", "F2 src/Api.hs L25 Major deleted"]
                     `shouldBe` accepted
                         [ at "1.blockers.4" 2 "past the end"
@@ -263,7 +253,7 @@ spec = describe "State.Protocol.Attempt" $ do
                         ]
 
         it "leaves a line in a hunk where it is, whatever the others count" $
-            settled
+            settledIn
                 (lane NeverHandsOver) {flow = prReview}
                 ["F1 src/Api.hs:27 Major past the end", "F2 src/Api.hs:3 Major in a hunk"]
                 `shouldBe` accepted
@@ -273,19 +263,14 @@ spec = describe "State.Protocol.Attempt" $ do
                     ]
 
         it "stays as written past the file's end but outside its section" $
-            settled (lane NeverHandsOver) ["F1 src/Api.hs:40 Major nowhere"]
+            settledIn (lane NeverHandsOver) ["F1 src/Api.hs:40 Major nowhere"]
                 `shouldBe` accepted [at "1.blockers.4" 40 "nowhere"]
 
     it "logs a garbled Exposure word as one repair naming the finding's fresh id" $
-        settle
-            (lane NeverHandsOver)
-            taken
-            (apiFinding "F1 src/Api.hs:3 Major the first\n   Exposure: publik")
+        settled (apiFinding "F1 src/Api.hs:3 Major the first\n   Exposure: publik")
             `shouldBe` Accepted
-                [ FileReviewed blockers (Planned api) (path "src/Api.hs")
-                , FindingRaised
-                    (At (ThisRound (Planned api) (Just raiser)))
-                    (raised "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first")
+                [ apiReviewed
+                , firstRaised
                 , Observed
                     ( HandbackRepaired
                         reviewer
@@ -297,64 +282,36 @@ spec = describe "State.Protocol.Attempt" $ do
                 Nothing
 
     it "logs no repair for a finding that states no Exposure" $
-        settle
-            (lane NeverHandsOver)
-            taken
-            (apiFinding "F1 src/Api.hs:3 Major the first")
-            `shouldBe` Accepted
-                [ FileReviewed blockers (Planned api) (path "src/Api.hs")
-                , FindingRaised
-                    (At (ThisRound (Planned api) (Just raiser)))
-                    (raised "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first")
-                ]
-                ReadyWord
-                Nothing
+        settled (apiFinding "F1 src/Api.hs:3 Major the first")
+            `shouldBe` Accepted [apiReviewed, firstRaised] ReadyWord Nothing
 
     it "takes the readable findings, a bullet with no path its concern as written" $
-        settle (lane NeverHandsOver) taken (twoFindings "READY" <> noPath)
+        settled (twoFindings "READY" <> noPath)
             `shouldBe` Accepted
                 twoRaised
                 ReadyWord
                 (concern [renderBlockError (MalformedLine Findings (Text.stripEnd noPath))])
 
     it "takes a READY with no block, its concern naming what is missing" $
-        settle (lane NeverHandsOver) taken "READY\nOk.\n"
-            `shouldBe` Accepted
-                []
-                ReadyWord
-                ( concern
-                    ( map
-                        renderBlockError
-                        [StrayLine "Ok.", MissingSection Coverage, MissingSection Findings]
-                    )
-                )
+        settled "READY\nOk.\n"
+            `shouldBe` (Accepted [] ReadyWord . concern . map renderBlockError)
+                [StrayLine "Ok.", MissingSection Coverage, MissingSection Findings]
 
     it
         "takes a hand-back whose trailers do not parse, the trailer's refusal its concern"
-        $ settle (lane NeverHandsOver) taken (clean <> "Run: no:run\n")
-            `shouldBe` Accepted
-                [FileReviewed blockers (Planned api) (path "src/Api.hs")]
-                ReadyWord
-                (concern ["Run: no:run is no run id"])
+        $ settled (clean <> "Run: no:run\n")
+            `shouldBe` Accepted [apiReviewed] ReadyWord (concern ["Run: no:run is no run id"])
 
     it "reads no trailer, Gap line or ruling as prose, wherever it stands" $
-        settle
-            (lane NeverHandsOver)
-            taken
+        settled
             ( "READY\nGap: harness tool papercut slow\n"
                 <> Text.drop (Text.length "READY\n") clean
                 <> "Reviewed head: abc123\nRuling IMPORTANT kept the old name\n"
             )
-            `shouldBe` Accepted
-                [FileReviewed blockers (Planned api) (path "src/Api.hs")]
-                ReadyWord
-                Nothing
+            `shouldBe` Accepted [apiReviewed] ReadyWord Nothing
 
     it "takes prose after the block as its concern, the findings standing" $
-        settle
-            (lane NeverHandsOver)
-            taken
-            (twoFindings "READY" <> "Overall the change is sound.\n")
+        settled (twoFindings "READY" <> "Overall the change is sound.\n")
             `shouldBe` Accepted
                 twoRaised
                 ReadyWord
@@ -381,24 +338,18 @@ spec = describe "State.Protocol.Attempt" $ do
 
     it "ends READY once the slot's attempts read every file left" $
         settle (lane (Remaining (Set.fromList [path "src/Api.hs"]))) taken clean
-            `shouldBe` Accepted
-                [FileReviewed blockers (Planned api) (path "src/Api.hs")]
-                ReadyWord
-                Nothing
+            `shouldBe` Accepted [apiReviewed] ReadyWord Nothing
 
     it "takes a worker's own FAILED with no block, adding nothing and no concern" $
-        settle (lane NeverHandsOver) taken "FAILED out of calls\n"
-            `shouldBe` Accepted [] FailedWord Nothing
+        settled "FAILED out of calls\n" `shouldBe` Accepted [] FailedWord Nothing
 
     it "keeps the findings of a BLOCKED or FAILED hand-back, its token unchanged" $
-        map
-            (settle (lane NeverHandsOver) taken . twoFindings)
-            ["BLOCKED no shell", "FAILED out of calls"]
+        map (settled . twoFindings) ["BLOCKED no shell", "FAILED out of calls"]
             `shouldBe` map (\word -> Accepted twoRaised word Nothing) [BlockedWord, FailedWord]
 
     it
         "takes prose a BLOCKED hand-back wrote as its concern, never a section it left out"
-        $ settle (lane NeverHandsOver) taken "BLOCKED no shell\nI could not run git.\n"
+        $ settled "BLOCKED no shell\nI could not run git.\n"
             `shouldBe` Accepted
                 []
                 BlockedWord
@@ -406,15 +357,11 @@ spec = describe "State.Protocol.Attempt" $ do
 
     it "takes a group's verdict on each requirement it lists" $
         settle
-            AttemptCtx
+            (lane NeverHandsOver)
                 { slot = group'
-                , flow = theReview
-                , hunks = Just diffHunks
                 , listed = Set.fromList [rid "R1"]
                 , freshIds = []
-                , handover = NeverHandsOver
                 , by = Nothing
-                , sections = mempty
                 }
             taken
             (clean <> "## Requirements\nR1 Not met the store drops the id\n")
@@ -446,41 +393,23 @@ spec = describe "State.Protocol.Attempt" $ do
             unread = Set.fromList [path "src/a.hs", path "src/b.hs"]
             coverOf = cover Fuel.HandToSuccessor
         it "leaves them unread at a level that leaves them so" $
-            cover Fuel.LeaveUnread CanContinue bound [handedOver (Sent (SpanId 5))] unread
-                `shouldBe` LeaveUnread
+            cover Fuel.LeaveUnread CanContinue bound [sent 5] unread `shouldBe` LeaveUnread
         it "hands them to a successor when the harness continues no agent" $
-            coverOf CannotContinue bound [handedOver (Sent (SpanId 5))] unread
-                `shouldBe` Successor unread
+            coverOf CannotContinue bound [sent 5] unread `shouldBe` Successor unread
         it "resumes the agent of the worker sent last" $
-            coverOf CanContinue bound [handedOver (Sent (SpanId 5))] unread
+            coverOf CanContinue bound [sent 5] unread
                 `shouldBe` Resume (AgentId "a5") unread
         it "hands them to a successor once that agent was resumed" $
-            coverOf
-                CanContinue
-                bound
-                [handedOver (Sent (SpanId 5)), handedOver (Continued (SpanId 7))]
-                unread
+            coverOf CanContinue bound [sent 5, continued 7] unread
                 `shouldBe` Successor unread
         it "resumes a successor's agent after its predecessor's resume" $
-            coverOf
-                CanContinue
-                bound
-                [ handedOver (Sent (SpanId 5))
-                , handedOver (Continued (SpanId 7))
-                , handedOver (Sent (SpanId 9))
-                ]
-                unread
+            coverOf CanContinue bound [sent 5, continued 7, sent 9] unread
                 `shouldBe` Resume (AgentId "a9") unread
         it "hands them to a successor when the last worker's agent is unknown" $
-            coverOf CanContinue bound [handedOver (Sent (SpanId 6))] unread
-                `shouldBe` Successor unread
+            coverOf CanContinue bound [sent 6] unread `shouldBe` Successor unread
         it
             "hands them to a successor when the last worker was recorded by hand, with no span"
-            $ coverOf
-                CanContinue
-                bound
-                [handedOver (Sent (SpanId 5)), handedOver Recorded]
-                unread
+            $ coverOf CanContinue bound [sent 5, handedOver Recorded] unread
                 `shouldBe` Successor unread
         it "resumes no worker that ended other than handing over, nor one that runs" $
             [ coverOf CanContinue bound [Attempt (Revision 1) life (Sent (SpanId 5))] unread
@@ -528,13 +457,8 @@ spec = describe "State.Protocol.Attempt" $ do
 
         it
             "log a repair after each passed verdict whose line was reread, none for one as written"
-            $ fst
-                ( settleVerdicts
-                    (first :| [second])
-                    Map.empty
-                    ("READY\n" <> slipped <> "\n2.blockers.2 unproven \"no caller reaches it\"\n")
-                    (Checked [(first, Right unproven), (second, Right unproven)])
-                )
+            $ (fst . settleVerdicts (first :| [second]) Map.empty twoVerdicts . Checked)
+                [(first, Right unproven), (second, Right unproven)]
                 `shouldBe` [ FindingVerified first unproven
                            , Observed
                                 (HandbackRepaired (AgentRole "verifier") first (VerdictReread slipped))
@@ -542,13 +466,8 @@ spec = describe "State.Protocol.Attempt" $ do
                            ]
 
         it "log no repair for a reread verdict the shell refused" $
-            fst
-                ( settleVerdicts
-                    (first :| [])
-                    Map.empty
-                    ("READY\n" <> slipped <> "\n")
-                    (Checked [(first, Left (QuoteNotAt apiLine))])
-                )
+            (fst . settleVerdicts (first :| []) Map.empty slippedAlone . Checked)
+                [(first, Left (QuoteNotAt apiLine))]
                 `shouldBe` []
 
         it "reject a head that did not fetch, logging nothing" $
@@ -583,7 +502,15 @@ spec = describe "State.Protocol.Attempt" $ do
             `shouldBe` Rejected (text "1.blockers.1: its line does not fit the grammar: proven")
   where
     taken = const Nothing
+    slippedAlone = "READY\n" <> slipped <> "\n"
+    twoVerdicts = "READY\n" <> slipped <> "\n2.blockers.2 unproven \"no caller reaches it\"\n"
     settle ctx refusal = snd . settleAttempt ctx here reviewer refusal
+    settled = settle (lane NeverHandsOver) taken
+    apiReviewed = FileReviewed blockers (Planned api) (path "src/Api.hs")
+    firstRaised =
+        raisedAs "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first"
+    sent = handedOver . Sent . SpanId
+    continued = handedOver . Continued . SpanId
     gapsOf refusal = fst . settleAttempt (lane NeverHandsOver) here reviewer refusal
     gapLine = "Gap: harness tool papercut the diff tool truncates\n"
     truncates =
@@ -857,25 +784,24 @@ twoRaised :: [Event]
 twoRaised =
     [ FileReviewed blockers (Planned api) (path "src/Api.hs")
     , FileReviewed blockers (Planned api) (path "src/Types.hs")
-    , FindingRaised
-        (At (ThisRound (Planned api) (Just raiser)))
-        (raised "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first")
-    , FindingRaised
-        (At (ThisRound (Planned api) (Just raiser)))
-        (raised "1.blockers.5" (InFile (path "src/Types.hs")) Minor "the second")
+    , raisedAs "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first"
+    , raisedAs "1.blockers.5" (InFile (path "src/Types.hs")) Minor "the second"
     ]
 
-raised :: Text -> Location -> Severity -> Text -> Finding FindingId
-raised fid location severity title =
-    Finding
-        { id = findingId fid
-        , location
-        , severity
-        , title = text title
-        , why = text "it breaks"
-        , fix = text "mend it"
-        , exposure = Unstated
-        }
+-- | 'raiser' raised a finding of this id, place, severity and title on the api shard.
+raisedAs :: Text -> Location -> Severity -> Text -> Event
+raisedAs fid location severity title =
+    FindingRaised
+        (At (ThisRound (Planned api) (Just raiser)))
+        Finding
+            { id = findingId fid
+            , location
+            , severity
+            , title = text title
+            , why = text "it breaks"
+            , fix = text "mend it"
+            , exposure = Unstated
+            }
 
 -- | A worker of the slot's first version, which handed over as this origin tells.
 handedOver :: Origin -> Attempt
