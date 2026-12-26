@@ -110,7 +110,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said <- hook world "resume" sessionStart
 
-                (said.code, said.err) `shouldBe` (0, [])
+                shouldSucceedCleanly said
                 contextOf said `shouldSatisfy` any ("step: gather" `Text.isInfixOf`)
 
             it "tells a resumed session its lead's Fuel rows at the run's level" $ \world -> do

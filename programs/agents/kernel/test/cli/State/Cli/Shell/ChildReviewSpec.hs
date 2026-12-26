@@ -609,7 +609,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             ownedAndSettled world
             planted <- state world planDone
 
-            (planted.code, planted.err) `shouldBe` (0, [])
+            shouldSucceedCleanly planted
 
         it "refuses an owner on a shard no plant makes" $ \world -> do
             twoCausesAtPlan world
@@ -653,7 +653,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             succeeds world ["cause", "C1", "--owner", "blockers"]
             planted <- state world planDone
 
-            (planted.code, planted.err) `shouldBe` (0, [])
+            shouldSucceedCleanly planted
 
         it "refuses a cause no skeptic listed" $ \world -> do
             twoCausesAtPlan world
@@ -687,7 +687,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             -- The regroup plants G2 alone: blockers was planted before it.
             regrouped <- state world ["record", "review_plan.done", "code", "R2,R1"]
 
-            (regrouped.code, regrouped.err) `shouldBe` (0, [])
+            shouldSucceedCleanly regrouped
 
         it "keeps a cause's owner through triage.regroup, as its lane stays planted" $ \world -> do
             twoCausesAtPlan world
@@ -698,7 +698,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             succeeds world ["record", "triage.regroup"]
             regrouped <- state world ["record", "review_plan.done", "code", "R2,R1"]
 
-            (regrouped.code, regrouped.err) `shouldBe` (0, [])
+            shouldSucceedCleanly regrouped
 
         it "lists a cause in its owner's packet" $ \world -> do
             twoCausesAtPlan world

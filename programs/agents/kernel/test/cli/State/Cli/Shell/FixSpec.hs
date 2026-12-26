@@ -171,7 +171,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                                 ["R1=met", "R2=met", "R3=met", "R4=met", "R5=met", "R6=met"]
                         )
 
-                (triaged.code, triaged.err) `shouldBe` (0, [])
+                shouldSucceedCleanly triaged
 
     describe "carrying a value the run checks" $ do
         it "already_forwarded: the forwarded question answered" $ \world -> do

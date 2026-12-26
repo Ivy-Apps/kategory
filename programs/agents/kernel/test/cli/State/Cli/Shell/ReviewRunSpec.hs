@@ -297,7 +297,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 )
             ran <- state world ["show"]
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
 
         it
             "stays at review_agents while a reviewer is not done, then moves on to triage by itself"
@@ -429,7 +429,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         <> verdicts
                     )
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
 
         it "refuses a false positive when the review logged no head commit" $ \world -> do
             atTriage world
@@ -1373,7 +1373,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             map (payloadAt "from_concern") (ofType "finding" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.c1")]
             triagedAs rows `shouldBe` droppedOutside ["1.blockers.1"]
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
 
         it "stays when the lead raises it in a hunk under git's b/ prefix" $ \world -> do
             atPrReviewWith (concernReport "blockers") world
@@ -1407,7 +1407,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                    , "fix: state record triage.done --decide 1.blockers.2=dropped:outside_diff  # with the other --decide, --note and --verdict flags it had"
                                    ]
             unchanged `shouldBe` droppedOutside (drop 1 fourIds)
-            (again.code, again.err) `shouldBe` (0, [])
+            shouldSucceedCleanly again
 
         it "can be dropped as fixed in a pr-review when an earlier round posted it" $ \world -> do
             atPrReviewPlaces [] world
@@ -1418,7 +1418,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     (["record", "triage.done", "--decide", "1.tests.1=dropped:fixed"] <> verdicts)
             rows <- logRows world
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             triagedAs rows `shouldBe` [(Just "1.tests.1", Just "fixed")]
 
         it "can be kept in a review after the lead dropped it as outside_diff" $ \world -> do
@@ -1432,7 +1432,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             kept <- decide "kept:blocker:other"
             rows <- logRows world
 
-            (kept.code, kept.err) `shouldBe` (0, [])
+            shouldSucceedCleanly kept
             map (payloadAt "decision") (ofType "triaged" rows)
                 `shouldBe` [Just "dropped", Just "kept"]
 
@@ -2395,14 +2395,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             finishedReview world
             json <- state world ["report", "review", "--pr", prUrl, "--json"]
 
-            (json.code, json.err) `shouldBe` (0, [])
+            shouldSucceedCleanly json
             pure (golden "report/review-report.v3.run.json" (decodeUtf8 json.stdout))
 
         it "prints a finished review's posted summary as markdown, exit 0" $ \world -> do
             finishedReview world
             markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
 
-            (markdown.code, markdown.err) `shouldBe` (0, [])
+            shouldSucceedCleanly markdown
             pure (golden "report/review-summary.md" (decodeUtf8 markdown.stdout))
 
         it "explains a finished pr-review's verdict by the rule that gave it, exit 0" $ \world -> do
@@ -2416,7 +2416,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         . dropWhile (/= "<details><summary>Why this verdict</summary>")
                         $ Text.lines (decodeUtf8 markdown.stdout)
 
-            (markdown.code, markdown.err) `shouldBe` (0, [])
+            shouldSucceedCleanly markdown
             filter (not . Text.null) why
                 `shouldBe` [ "- No proven blocker or major. Unproven findings are listed but never count."
                            , "- Other verdicts: Don't merge needs a proven blocker. Changes needed needs a proven major. Review incomplete means data a verdict needs is missing."
@@ -2437,7 +2437,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeds world ["record", "handback.done"]
                 json <- state world ["report", "review", "--pr", prUrl, "--json"]
 
-                (json.code, json.err) `shouldBe` (0, [])
+                shouldSucceedCleanly json
                 fmap (map placesAndMarker) (postedComments json)
                     `shouldBe` Just
                         [

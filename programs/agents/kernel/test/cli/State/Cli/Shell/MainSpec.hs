@@ -572,7 +572,7 @@ spec = describe "state over the doubles" $ do
 
                 ran <- stateIn world "READY\nDone.\n" ["handback", "simplify-plan"]
 
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
                 recorded ran.out `shouldBe` ["simplify_plan.done -> generalize_plan"]
 
             it
@@ -587,7 +587,7 @@ spec = describe "state over the doubles" $ do
                             "# Plan (simplify proposal)\n## Goals\n"
                             ["handback", "simplify-plan"]
 
-                    (ran.code, ran.err) `shouldBe` (0, [])
+                    shouldSucceedCleanly ran
                     recorded ran.out `shouldBe` ["simplify_plan.done -> generalize_plan"]
 
             it "advises a worker's BLOCKED for triage until the run asks it as its own" $ \world -> do
@@ -2389,7 +2389,7 @@ spec = describe "state over the doubles" $ do
             it "exits 0 when it idles out, so its service restarts it clean" $ \world -> do
                 ran <- state world ["listener", "--port", "4319"]
 
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
 
             it "refuses a port out of range, naming the range, with exit 2" $ \world -> do
                 ran <- state world ["listener", "--port", "65536"]

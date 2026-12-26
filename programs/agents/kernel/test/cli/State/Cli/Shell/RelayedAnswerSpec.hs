@@ -435,7 +435,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
 
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
         drop 1 ran.out `shouldSatisfy` \case
             [why, fix] ->
                 ("child " <> mid <> ": the answer is NOT recorded there: ")
@@ -452,7 +452,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
 
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
         loggedEventsIn world grandNotes `shouldReturn` before'
         map (Text.isPrefixOf ("child " <> grand <> ": ")) (drop 1 ran.out)
             `shouldBe` [True]
@@ -547,7 +547,7 @@ restingOnLast world top dir = do
             , "--basis"
             , row.runId <> ":" <> Text.pack (show row.seq)
             ]
-    (ruled.code, ruled.err) `shouldBe` (0, [])
+    shouldSucceedCleanly ruled
 
 {- | Chief elsewhere, and three runs in line, as this makes them: the lowest's
 question went up to the user. The runs' ids, top first, and its qid.

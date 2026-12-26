@@ -340,7 +340,7 @@ spec = before newWorld . describe "chief's acts" $ do
             state world ["chief", "revived", run', "--session", "s7", "--item", handle]
         again <- watchedAWhile world
 
-        (revived.code, revived.err) `shouldBe` (0, [])
+        shouldSucceedCleanly revived
         consumed world
             >>= (`shouldBe` [(RevivedCase, [handle])]) . map (fmap (filter (== handle)))
         again.out `shouldBe` []
@@ -401,7 +401,7 @@ spec = before newWorld . describe "chief's acts" $ do
 
         merged <- state world ["chief", "merge", prUrl]
 
-        (merged.code, merged.err) `shouldBe` (0, [])
+        shouldSucceedCleanly merged
         consumed world >>= (`shouldBe` [(MergedCase, [handle])])
 
     it "consumes nothing when the merge is refused" $ \world -> do
@@ -428,7 +428,7 @@ spec = before newWorld . describe "chief's acts" $ do
 
         swept <- state world ["chief", "archive", "--dead"]
 
-        (swept.code, swept.err) `shouldBe` (0, [])
+        shouldSucceedCleanly swept
         consumed world >>= (`shouldBe` [(ArchivedCase, [handle])])
 
     describe "logs the deed's own data" $ do

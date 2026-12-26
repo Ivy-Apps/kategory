@@ -20,6 +20,7 @@ module State.Cli.Shell.World (
     hookSucceeds,
     shouldRefuseWith,
     shouldRefuseSaying,
+    shouldSucceedCleanly,
     saysAll,
     sectionOf,
     askedQId,
@@ -643,6 +644,10 @@ shouldRefuseWith ran printed = (ran.code, ran.err) `shouldBe` (2, printed)
 -- | The call is refused: exit 2, this first line on stderr, whatever follows it.
 shouldRefuseSaying :: (HasCallStack) => Ran -> Text -> Expectation
 shouldRefuseSaying ran said = (ran.code, take 1 ran.err) `shouldBe` (2, [said])
+
+-- | The call succeeds with nothing on stderr: its output is not looked at.
+shouldSucceedCleanly :: (HasCallStack) => Ran -> Expectation
+shouldSucceedCleanly ran = (ran.code, ran.err) `shouldBe` (0, [])
 
 -- | A text that says each of these phrases.
 saysAll :: [Text] -> Text -> Bool
