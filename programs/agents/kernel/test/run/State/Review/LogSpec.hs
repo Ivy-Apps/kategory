@@ -263,16 +263,7 @@ spec = describe "State.Review.Log" $ do
             $ do
                 names <- forAll (Gen.set (Range.linear 1 8) genSegment)
                 files <-
-                    forAll
-                        ( traverse
-                            ( \name ->
-                                diffFile (path ("src/" <> name))
-                                    <$> Gen.element [Added, Modified, Deleted]
-                                    <*> genFiltered
-                                    <*> pure []
-                            )
-                            (Set.toList names)
-                        )
+                    forAll (traverse (genFileAt . path . ("src/" <>)) (Set.toList names))
                 reads' <- forAll (Gen.list (Range.linear 0 8) (Gen.element (map (.path) files)))
                 let logs =
                         scanl
@@ -422,29 +413,21 @@ spec = describe "State.Review.Log" $ do
                 === Left (Unsettled (OnFinding undecided.id :| []))
 
         it "holds each finding with its latest decision" $
-            ( decided
-                <$> settled
-                    ( decide
-                        resets
-                        (Kept Nit Other)
-                        (decide resets (Kept Minor Other) (raise resets empty))
-                    )
+            ( fmap decided
+                . settled
+                . decide resets (Kept Nit Other)
+                . decide resets (Kept Minor Other)
+                . raise resets
+                $ empty
             )
                 `shouldBe` Right [(resets, Kept Nit Other)]
 
     describe "a reviewer's concern" $ do
-        let concernOf = Concern ("the limiter resets on restart" :| [])
-            cid reviewer k = ConcernId (round' 1) reviewer (no k)
         it
             "numbers a reviewer's concerns of the round c1, c2, ..., and the review settles none open"
-            $ let log' =
-                    concerned
-                        (Slot (GroupId 1) WholeDiff)
-                        concernOf
-                        (concerned (Slot (GroupId 1) WholeDiff) concernOf empty)
-               in settled log'
-                    `shouldBe` Left
-                        (Unsettled (OnConcern (cid (GroupId 1) 1) :| [OnConcern (cid (GroupId 1) 2)]))
+            $ (settled . concernFrom (GroupId 1) . concernFrom (GroupId 1)) empty
+                `shouldBe` Left
+                    (Unsettled (OnConcern (cid (GroupId 1) 1) :| [OnConcern (cid (GroupId 1) 2)]))
 
         it
             "law: a concern raised from or dropped is settled, and refuses another raise or drop"
@@ -455,7 +438,7 @@ spec = describe "State.Review.Log" $ do
                 reason <- forAll genDiscard
                 again <- forAll genDiscard
                 byRaise <- forAll Gen.bool
-                let open = concerned (Slot reviewer WholeDiff) concernOf empty
+                let open = concernFrom reviewer empty
                     raiseOnce log' = do
                         raises <- raiseFrom (cid reviewer 1) (finding :| []) log'
                         foldM
@@ -478,17 +461,16 @@ spec = describe "State.Review.Log" $ do
 
         it
             "raises a concern's findings in its reviewer's shard under the reviewer's next ids"
-            $ let slot = Slot (GroupId 1) WholeDiff
-               in ( raised
-                        (ThisRound WholeDiff Nothing)
-                        (findingAt "1.G1.1" (InFile api) Minor)
-                        (concerned slot concernOf empty)
-                        >>= raiseFrom (cid (GroupId 1) 1) (resets :| [resets])
-                  )
-                    `shouldBe` Right
-                        [ (FromConcern (no 1), findingAt "1.G1.2" (atLine limiter (line 42)) Major)
-                        , (FromConcern (no 1), findingAt "1.G1.3" (atLine limiter (line 42)) Major)
-                        ]
+            $ ( raised
+                    (ThisRound WholeDiff Nothing)
+                    (findingAt "1.G1.1" (InFile api) Minor)
+                    (concernFrom (GroupId 1) empty)
+                    >>= raiseFrom (cid (GroupId 1) 1) (resets :| [resets])
+              )
+                `shouldBe` Right
+                    [ (FromConcern (no 1), findingAt "1.G1.2" (atLine limiter (line 42)) Major)
+                    , (FromConcern (no 1), findingAt "1.G1.3" (atLine limiter (line 42)) Major)
+                    ]
 
         it
             "logs a finding raised from a concern in the concern's slot's shard, settling it"
@@ -664,7 +646,7 @@ spec = describe "State.Review.Log" $ do
                 orders <- forAll (traverse (const (Gen.shuffle deferrals)) [1 .. 3 :: Int])
                 let skips order =
                         (\l -> map (skip l.deferred) files)
-                            <$> foldM (\l (p, why) -> deferred p why l) (empty `withIndex` files) order
+                            <$> deferAll order (empty `withIndex` files)
                 cover 10 "a filtered file deferred too" $
                     or
                         [isJust file.filtered && any ((== file.path) . fst) deferrals | file <- files]
@@ -686,7 +668,7 @@ spec = describe "State.Review.Log" $ do
             reads' <- forAll (Gen.subsequence (map (.path) files))
             let read' l = foldM (flip (reviewed (LaneId BlockersLane) WholeDiff)) l reads'
                 before = read' (empty `withIndex` files)
-                after' = before >>= \l -> foldM (\acc (p, why) -> deferred p why acc) l deferrals
+                after' = before >>= deferAll deferrals
                 coverage l = (.filesRead) <$> (view =<< l)
             cover 10 "a deferral" (not (null deferrals))
             coverage after' === coverage before
@@ -748,18 +730,13 @@ spec = describe "State.Review.Log" $ do
 
         it
             "refuses no shard over more files to plan than one reviewer reads, naming them"
-            $ let index =
-                    [ changed ("src/F" <> tshow n <> ".hs") | n <- [1 .. maxShardFiles + 1]
-                    ]
-                  filtered' = case index of
-                    file : rest -> file {filtered = Just Vendored} : rest
-                    [] -> []
-               in ( planHolds (empty `withIndex` index)
+            $ let filtered' = onFirst (\file -> file {filtered = Just Vendored}) overCap
+               in ( planHolds (empty `withIndex` overCap)
                   , planHolds (empty `withIndex` filtered')
                   , planHolds
-                        =<< deferred (path "src/F1.hs") (titled "a fixture") (empty `withIndex` index)
+                        =<< deferred (path "src/F1.hs") (titled "a fixture") (empty `withIndex` overCap)
                   )
-                    `shouldBe` ( Left (ShardTooLarge ReadWhole (NonEmpty.fromList (map (.path) index)))
+                    `shouldBe` ( Left (ShardTooLarge ReadWhole (NonEmpty.fromList (map (.path) overCap)))
                                , Right ()
                                , Right ()
                                )
@@ -785,15 +762,8 @@ spec = describe "State.Review.Log" $ do
 
         it
             "orders the plan's shards in reverse id order, as the posted review lists them"
-            $ map
-                (.ref)
-                ( NonEmpty.toList
-                    ( shardOrder
-                        ( plannedAll
-                            [planShard "api" ["src"], planShard "seams" ["src"], planShard "ui" ["ui"]]
-                        )
-                    )
-                )
+            $ (map (.ref) . NonEmpty.toList . shardOrder . plannedAll)
+                [planShard "api" ["src"], planShard "seams" ["src"], planShard "ui" ["ui"]]
                 `shouldBe` map (Planned . shardId) ["ui", "seams", "api"]
 
         it "law: dropping any shard but seams keeps a plan that holds" . hedgehog $ do
@@ -807,12 +777,8 @@ spec = describe "State.Review.Log" $ do
                 === Right ()
 
         describe "a shard state shard add plans" $ do
-            let index =
-                    [ changed ("src/F" <> tshow n <> ".hs")
-                    | n <- [1 .. maxShardFiles + 1 :: Int]
-                    ]
-                many' =
-                    (empty `withIndex` index)
+            let many' =
+                    (empty `withIndex` overCap)
                         { plan = (plannedAll [planShard "api" ["lib"]]).plan
                         }
 
@@ -828,19 +794,17 @@ spec = describe "State.Review.Log" $ do
                     `shouldBe` Left
                         ( ShardTooLarge
                             (ReadShard (planShard "ui" ["src"]))
-                            (NonEmpty.fromList (map (.path) index))
+                            (NonEmpty.fromList (map (.path) overCap))
                         )
 
             it
                 "takes a shard at its cap, a filtered, deferred or deleted file left out of the count"
-                $ let marked change' = case index of
-                        file : rest -> change' file : rest
-                        [] -> []
-                      ui = plannable onDisk (planShard "ui" ["src"])
-                   in ( ui (empty `withIndex` marked (\file -> file {filtered = Just Generated}))
-                      , ui (empty `withIndex` marked (\file -> file {change = Deleted}))
+                $ let ui = plannable onDisk (planShard "ui" ["src"])
+                      without mark = ui (empty `withIndex` onFirst mark overCap)
+                   in ( without (\file -> file {filtered = Just Generated})
+                      , without (\file -> file {change = Deleted})
                       , ui
-                            =<< deferred (path "src/F1.hs") (titled "a fixture") (empty `withIndex` index)
+                            =<< deferred (path "src/F1.hs") (titled "a fixture") (empty `withIndex` overCap)
                       , ui empty
                       )
                         `shouldBe` (Right (), Right (), Right (), Right ())
@@ -915,16 +879,15 @@ spec = describe "State.Review.Log" $ do
     describe "the view" $ do
         it
             "shows the facts given, the commit gather read and the files each reviewer read"
-            $ view
-                ( fromRight' $
-                    readAll
-                        Sharded
-                        [ (LaneId BlockersLane, Planned (shardId "db"), limiter)
-                        , (LaneId BlockersLane, Planned (shardId "api"), api)
-                        , (GroupId 1, Planned (shardId "db"), limiter)
-                        ]
-                        >>= gathered Gathered (DiffIndex limiterDiff)
-                )
+            $ ( readAll
+                    Sharded
+                    [ (LaneId BlockersLane, Planned (shardId "db"), limiter)
+                    , (LaneId BlockersLane, Planned (shardId "api"), api)
+                    , (GroupId 1, Planned (shardId "db"), limiter)
+                    ]
+                    >>= gathered Gathered (DiffIndex limiterDiff)
+                    >>= view
+              )
                 `shouldBe` Right
                     ReviewView
                         { flow = Review
@@ -953,105 +916,65 @@ spec = describe "State.Review.Log" $ do
                         }
 
         it "shows a file read for context, outside the diff, as no file checked" $
-            fmap
-                (.checked)
-                ( view
-                    ( fromRight' $
-                        readAll
-                            Sharded
-                            [ (LaneId BlockersLane, Planned (shardId "db"), limiter)
-                            , (LaneId BlockersLane, Planned (shardId "db"), path "src/Context.hs")
-                            ]
-                            >>= gathered Gathered (DiffIndex limiterDiff)
-                    )
-                )
+            ( readAll
+                Sharded
+                [ (LaneId BlockersLane, Planned (shardId "db"), limiter)
+                , (LaneId BlockersLane, Planned (shardId "db"), path "src/Context.hs")
+                ]
+                >>= gathered Gathered (DiffIndex limiterDiff)
+                >>= view
+                <&> (.checked)
+            )
                 `shouldBe` Right (Map.singleton (LaneId BlockersLane) (Set.singleton limiter))
 
         it "shows the round after the latest that posted a finding" $
-            fmap
-                (.round)
-                (view (decide resets (Kept Major Other) (posted resets empty)))
+            (fmap (.round) . view . decide resets (Kept Major Other) . posted resets) empty
                 `shouldBe` Right (round' 3)
 
         it "shows each finding with the lead's decision" $
-            fmap
-                (.findings)
-                ( view
-                    ( decide
-                        resets
-                        (Dropped (Discarded (Discard OutsideDiff Nothing)))
-                        (raise resets empty)
-                    )
-                )
+            ( fmap (.findings)
+                . view
+                . decide resets (Dropped (Discarded (Discard OutsideDiff Nothing)))
+                . raise resets
+                $ empty
+            )
                 `shouldBe` Right [(resets, Dropped (Discarded (Discard OutsideDiff Nothing)))]
 
         it
             "shows each concern the lead discarded with its reason, none it raised or left open"
             $ do
-                let concernOf = Concern ("the limiter resets on restart" :| [])
-                    dropped = Discard (Disputed (text "the restart is planned")) Nothing
-                    cid reviewer k = ConcernId (round' 1) reviewer (no k)
+                let dropped = Discard (Disputed (text "the restart is planned")) Nothing
                     log' =
-                        fromRight' $
-                            concernDropped
-                                (cid (GroupId 1) 1)
-                                dropped
-                                ( concerned
-                                    (Slot (GroupId 2) WholeDiff)
-                                    concernOf
-                                    (concerned (Slot (GroupId 1) WholeDiff) concernOf empty)
-                                )
+                        fromRight'
+                            . concernDropped (cid (GroupId 1) 1) dropped
+                            . concernFrom (GroupId 2)
+                            . concernFrom (GroupId 1)
+                            $ empty
                 -- The open concern refuses the view, so drop it too and keep one apart.
                 fmap (.discardedConcerns) (view log')
                     `shouldBe` Left (Unsettled (OnConcern (cid (GroupId 2) 1) :| []))
-                fmap
-                    (.discardedConcerns)
-                    ( view
-                        ( fromRight' $
-                            concernDropped (cid (GroupId 2) 1) (Discard OutsideDiff Nothing) log'
-                        )
+                ( concernDropped (cid (GroupId 2) 1) (Discard OutsideDiff Nothing) log'
+                        >>= view
+                        <&> (.discardedConcerns)
                     )
                     `shouldBe` Right
                         [(concernOf, dropped), (concernOf, Discard OutsideDiff Nothing)]
 
         it
             "shows a finding demoted at triage with the reviewer's severity beside the triage's"
-            $ fmap
-                (map (\(finding, decision) -> (finding.severity, decision)) . (.findings))
-                (view (decide resets (Kept Minor Other) (raise resets empty)))
+            $ ( view (decide resets (Kept Minor Other) (raise resets empty))
+                    <&> map (\(finding, decision) -> (finding.severity, decision)) . (.findings)
+              )
                 `shouldBe` Right [(Major, Kept Minor Other)]
 
         it
             "shows each verdict with the latest reviewer's reason, alone when none judged it"
-            $ fmap
-                (.requirements)
-                ( reviewView
-                    Review
-                    prUrl
-                    Balanced
-                    bareRun
-                    Nothing
-                    (Map.fromList [(rid "R1", Met), (rid "R2", NotMet)])
-                    (staffed [])
-                    ( fromRight' $
-                        judged
-                            (Slot (GroupId 1) WholeDiff)
-                            (rid "R1")
-                            NotMet
-                            (text "a restart resets it")
-                            empty
-                            >>= judged
-                                (Slot (GroupId 2) WholeDiff)
-                                (rid "R1")
-                                Met
-                                (text "each client has its own count")
-                            >>= judged
-                                (Slot (GroupId 1) WholeDiff)
-                                (rid "R3")
-                                Met
-                                (text "no verdict asks for it")
-                    )
-                )
+            $ ( judgedBy (GroupId 1) "R1" NotMet "a restart resets it" empty
+                    >>= judgedBy (GroupId 2) "R1" Met "each client has its own count"
+                    >>= judgedBy (GroupId 1) "R3" Met "no verdict asks for it"
+                    >>= unassessed (Map.fromList [(rid "R1", Met), (rid "R2", NotMet)]) (staffed [])
+                    <&> (.requirements)
+              )
                 `shouldBe` Right
                     ( Map.fromList
                         [ (rid "R1", (Met, Just (text "each client has its own count")))
@@ -1060,37 +983,27 @@ spec = describe "State.Review.Log" $ do
                     )
 
         it "shows the files each aspect's slots left unread, no aspect that read all" $
-            fmap
-                (.uncovered)
-                ( reviewView
-                    Review
-                    prUrl
-                    Balanced
-                    bareRun
-                    Nothing
-                    Map.empty
-                    ( staffed
-                        [ Slot (LaneId TestsLane) (Planned (shardId "api"))
-                        , Slot (LaneId TestsLane) (Planned (shardId "ui"))
-                        , Slot (LaneId BlockersLane) (Planned (shardId "api"))
-                        , Slot (GroupId 1) (Planned (shardId "api"))
-                        ]
-                    )
-                    ( fromRight' $
-                        reviewed
-                            (LaneId BlockersLane)
-                            (Planned (shardId "api"))
-                            (path "src/Api.hs")
-                            twoShards
-                            >>= reviewed (LaneId BlockersLane) (Planned (shardId "api")) (path "src/Ui.hs")
-                            >>= reviewed (LaneId TestsLane) (Planned (shardId "ui")) (path "docs/Guide.md")
-                    )
+            let live =
+                    [ Slot (LaneId TestsLane) (Planned (shardId "api"))
+                    , Slot (LaneId TestsLane) (Planned (shardId "ui"))
+                    , Slot (LaneId BlockersLane) (Planned (shardId "api"))
+                    , Slot (GroupId 1) (Planned (shardId "api"))
+                    ]
+             in ( reviewed
+                    (LaneId BlockersLane)
+                    (Planned (shardId "api"))
+                    (path "src/Api.hs")
+                    twoShards
+                    >>= reviewed (LaneId BlockersLane) (Planned (shardId "api")) (path "src/Ui.hs")
+                    >>= reviewed (LaneId TestsLane) (Planned (shardId "ui")) (path "docs/Guide.md")
+                    >>= unassessed Map.empty (staffed live)
+                    <&> (.uncovered)
                 )
-                `shouldBe` Right
-                    ( Map.singleton
-                        (LaneId TestsLane)
-                        (Set.fromList [path "src/Api.hs", path "src/Ui.hs"])
-                    )
+                    `shouldBe` Right
+                        ( Map.singleton
+                            (LaneId TestsLane)
+                            (Set.fromList [path "src/Api.hs", path "src/Ui.hs"])
+                        )
 
         it
             "law: the files left unread of a review's slots are the union of each slot's, however the slots split"
@@ -1121,66 +1034,39 @@ spec = describe "State.Review.Log" $ do
                     === Map.unionWith Set.union (uncovered left log') (uncovered right log')
 
         it "is refused, naming them, while findings are untriaged" $
-            fmap
-                (.findings)
-                (view (raise leaks (decide resets (Kept Major Other) (raise resets empty))))
+            ( fmap (.findings)
+                . view
+                . raise leaks
+                . decide resets (Kept Major Other)
+                . raise resets
+                $ empty
+            )
                 `shouldBe` Left (Unsettled (OnFinding leaks.id :| []))
 
         it
             "counts the files to review read, none generated or deleted, and falls short under 70%"
-            $ fmap
-                (\v -> (v.filesRead, v.shortfalls))
-                ( view
-                    ( fromRight' $
-                        gathered
-                            Gathered
-                            ( DiffIndex
-                                Diff
-                                    { base = Nothing
-                                    , headSha = Nothing
-                                    , lastPosted = Nothing
-                                    , lines = Nothing
-                                    , files =
-                                        limiterDiff.files
-                                            <> [ diffFile (path "src/Old.hs") Deleted Nothing []
-                                               , diffFile (path "src/Pool.hs") Added Nothing [Hunk 1 9]
-                                               ]
-                                    }
-                            )
-                            empty
-                            >>= reviewed (LaneId BlockersLane) WholeDiff limiter
-                            >>= reviewed (LaneId BlockersLane) WholeDiff api
-                            >>= reviewed (LaneId BlockersLane) WholeDiff (path "src/Old.hs")
-                    )
-                )
-                `shouldBe` Right
-                    ( Coverage {read = 1, total = 2}
-                    , [LowCoverage (Coverage {read = 1, total = 2})]
-                    )
+            $ let index =
+                    limiterDiff.files
+                        <> [ diffFile (path "src/Old.hs") Deleted Nothing []
+                           , diffFile (path "src/Pool.hs") Added Nothing [Hunk 1 9]
+                           ]
+               in ( reviewed (LaneId BlockersLane) WholeDiff limiter (empty `withIndex` index)
+                        >>= reviewed (LaneId BlockersLane) WholeDiff api
+                        >>= reviewed (LaneId BlockersLane) WholeDiff (path "src/Old.hs")
+                        >>= view
+                        <&> \v -> (v.filesRead, v.shortfalls)
+                  )
+                    `shouldBe` Right
+                        ( Coverage {read = 1, total = 2}
+                        , [LowCoverage (Coverage {read = 1, total = 2})]
+                        )
 
         it "falls short with no diff gathered, though no file is left to read" $
             fmap (\v -> (v.filesRead, v.shortfalls)) (view empty)
                 `shouldBe` Right (Coverage {read = 0, total = 0}, [NoDiff])
 
         it "reads a gathered diff with no file to review whole" $
-            fmap
-                (.shortfalls)
-                ( view
-                    ( fromRight' $
-                        gathered
-                            Gathered
-                            ( DiffIndex
-                                Diff
-                                    { base = Nothing
-                                    , headSha = Nothing
-                                    , lastPosted = Nothing
-                                    , files = []
-                                    , lines = Nothing
-                                    }
-                            )
-                            empty
-                    )
-                )
+            ((.shortfalls) <$> view (empty `withIndex` []))
                 `shouldBe` Right []
 
         it
@@ -1257,9 +1143,16 @@ spec = describe "State.Review.Log" $ do
             (Just (text "the limiter is sound"))
             Map.empty
             (staffed [])
+    unassessed = reviewView Review prUrl Balanced bareRun Nothing
     raise finding = fromRight' . raised (ThisRound WholeDiff Nothing) finding
     posted finding = fromRight' . raised (PostedIn (round' 2)) finding
     decide finding decision = fromRight' . triaged finding.id decision
+    concernOf = Concern ("the limiter resets on restart" :| [])
+    cid reviewer k = ConcernId (round' 1) reviewer (no k)
+    -- The log after this reviewer of the whole diff left a concern.
+    concernFrom reviewer = concerned (Slot reviewer WholeDiff) concernOf
+    judgedBy reviewer requirement judgement =
+        judged (Slot reviewer WholeDiff) (rid requirement) judgement . text
     resets = findingAt "1.blockers.1" (atLine limiter (line 42)) Major
     leaks = findingAt "1.G1.1" (InFile (path "src/Pool.hs")) Major
     -- Two shards that both assign src/Ui.hs.
@@ -1378,6 +1271,18 @@ plannedAll = fromRight' . foldM (flip planned) empty
 withIndex :: ReviewLog -> [DiffFile] -> ReviewLog
 withIndex log' files =
     fromRight' . gathered Gathered (DiffIndex (diffOf files)) $ log'
+
+-- | The deferrals, logged in order.
+deferAll :: [(Path, NonBlank)] -> ReviewLog -> Either Refusal ReviewLog
+deferAll deferrals log' = foldM (\l (file, why) -> deferred file why l) log' deferrals
+
+-- | One file more than a shard may cover: @src/F1.hs@, @src/F2.hs@ and on.
+overCap :: [DiffFile]
+overCap = [changed ("src/F" <> tshow n <> ".hs") | n <- [1 .. maxShardFiles + 1]]
+
+-- | The files, the first one changed.
+onFirst :: (DiffFile -> DiffFile) -> [DiffFile] -> [DiffFile]
+onFirst change' files = map change' (take 1 files) <> drop 1 files
 
 -- | A diff of these files, after no posted round.
 diffOf :: [DiffFile] -> Diff
@@ -1521,13 +1426,16 @@ genSkipFiles = do
     names <-
         Gen.set (Range.linear 1 8) ((,) <$> Gen.element ["src", "lib"] <*> genSegment)
     traverse
-        ( \(dir, name) ->
-            diffFile (path (dir <> "/" <> name))
-                <$> Gen.element [Added, Modified, Deleted]
-                <*> genFiltered
-                <*> pure []
-        )
+        (\(dir, name) -> genFileAt (path (dir <> "/" <> name)))
         (Set.toList names)
+
+-- | The file with no hunks, any change done to it and any filter over it.
+genFileAt :: Path -> Gen DiffFile
+genFileAt file =
+    diffFile file
+        <$> Gen.element [Added, Modified, Deleted]
+        <*> genFiltered
+        <*> pure []
 
 -- | Deferrals of some of these files and of their directories, each path once.
 genDeferrals :: [DiffFile] -> Gen [(Path, NonBlank)]
