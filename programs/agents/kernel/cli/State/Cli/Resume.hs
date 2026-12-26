@@ -25,13 +25,14 @@ module State.Cli.Resume (
     plannedScope,
 ) where
 
+import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
-import Data.List (find, nubBy, sortOn)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List (find, sortOn, transpose)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -215,7 +216,7 @@ the shell loads their bytes into 'bodies'.
 coreFiles :: RunState -> NonEmpty Envelope -> [(Natural, FileArtifact)]
 coreFiles state logged =
     [ (n, file)
-    | item <- Packet.index state.tiers (fst (unvoided (toList logged)))
+    | item <- Packet.index state.tiers (keptOf logged)
     , item.tier == Core
     , FileItem n file <- [item.ref]
     , snapshotted file.kind file.ref.size
@@ -261,42 +262,35 @@ contextObserved ::
     Called ->
     Tokens ->
     [Observation]
-contextObserved steps session state logged called tokens =
-    [ HandoverContext tokens
-    | HandoverCall `elem` calls
-    , claim <- own
-    , Just handedOver <-
-        [ lastMaybe
-            [ line.seq
-            | line <- logged
-            , line.seq > claim.seq
-            , HandedOver _ <- [line.event]
-            ]
-        ]
-    , noneSince handedOver (HandoverContext tokens)
-    ]
-        <> [ ResumeContext tokens
-           | ResumeCall `elem` calls
-           , claim <- own
-           , noneSince claim.seq (ResumeContext tokens)
-           ]
-        <> [ ItemLoaded (itemSeq item.ref) cost
-           | LoadCall `elem` calls
-           , item <- loadedItems steps state.run (Packet.index state.tiers logged) called
-           , Sized cost <- [item.cost]
-           ]
+contextObserved steps session state logged called tokens = handedOverAt <> resumedAt <> itemsLoaded
   where
+    handedOverAt =
+        [ HandoverContext tokens
+        | HandoverCall `elem` calls
+        , claim <- own
+        , Just handedOver <-
+            [lastMaybe [line.seq | line <- since claim.seq, HandedOver _ <- [line.event]]]
+        , noneSince handedOver (HandoverContext tokens)
+        ]
+    resumedAt =
+        [ ResumeContext tokens
+        | ResumeCall `elem` calls
+        , claim <- own
+        , noneSince claim.seq (ResumeContext tokens)
+        ]
+    itemsLoaded =
+        [ ItemLoaded (itemSeq item.ref) cost
+        | LoadCall `elem` calls
+        , item <- loadedItems steps state.run (Packet.index state.tiers logged) called
+        , Sized cost <- [item.cost]
+        ]
     calls = contextCalls steps called
     own = [claim | Just claim <- [latestClaim logged], Just claim.session == session]
+    since from = filter ((> from) . (.seq)) logged
     -- No observation of this one's type was logged after this seq.
     noneSince from seen =
-        null
-            [ ()
-            | line <- logged
-            , line.seq > from
-            , Observed other <- [line.event]
-            , observationType other == observationType seen
-            ]
+        observationType seen
+            `notElem` [observationType other | line <- since from, Observed other <- [line.event]]
 
 {- | The indexed items a tool's call loaded, matched against the command the
 packet prints for each ('itemLoad'), both parsed as a shell runs them: a
@@ -310,16 +304,17 @@ loadedItems steps run items called =
     [ item
     | item <- items
     , item.tier /= Core
-    , case called of
-        CalledRead path -> path `elem` [file.ref.path | FileItem _ file <- [item.ref]]
-        CalledShell command ->
-            let (queries, shown) = loads (itemLoad run item.ref)
-                (calledQueries, calledShown) = loads command
-             in any (`elem` calledQueries) queries || any (`elem` calledShown) shown
-        CalledTool _ -> False
+    , isLoaded item.ref
     , Sized _ <- [item.cost]
     ]
   where
+    isLoaded ref = case called of
+        CalledRead path -> path `elem` [file.ref.path | FileItem _ file <- [ref]]
+        CalledShell command ->
+            let (queries, shown) = loads (itemLoad run ref)
+                (calledQueries, calledShown) = loads command
+             in any (`elem` calledQueries) queries || any (`elem` calledShown) shown
+        CalledTool _ -> False
     -- The queries and the artifacts a command's @state@ calls load.
     loads command =
         let parsed = stateCalls steps command
@@ -350,15 +345,8 @@ missingOf state logged =
     userStarted state.start.principal [NoGoal | Nothing <- [goalOf state]]
         <> [NoPlan path | not planFiled, Just path <- [latestPlan lines']]
   where
-    lines' = fst (unvoided (toList logged))
-    planFiled =
-        not
-            ( null
-                [ ()
-                | (_, File file) <- artifactsOf lines'
-                , Artifact.Plan <- [file.kind]
-                ]
-            )
+    lines' = keptOf logged
+    planFiled = Artifact.Plan `elem` [file.kind | (_, File file) <- artifactsOf lines']
 
 {- | What a run asked for, as a child review holds the diff to it: its
 latest plan's path, its goal and its decisions. None for a run with no
@@ -366,22 +354,18 @@ plan: an engineer run's review always follows its plan step. An answer that
 was replaced is left out: the diff is held to what stands.
 -}
 plannedScope :: RunState -> NonEmpty Envelope -> [Text]
-plannedScope state logged = case latestPlan lines' of
-    Just path ->
+plannedScope state logged = foldMap scope (latestPlan (keptOf logged))
+  where
+    scope path =
         ("plan: " <> Text.pack path)
             : foldMap (block "goal:" . verbatimText . snd) (goalOf state)
                 <> decisions (const []) state logged
-    Nothing -> []
-  where
-    lines' = fst (unvoided (toList logged))
 
 -- | The path of the latest plan these lines took: the plan step's outcome names it.
 latestPlan :: [Envelope] -> Maybe FilePath
 latestPlan lines' =
-    listToMaybe
-        ( reverse
-            [path | line <- lines', Took _ o <- [line.event], Just path <- [planPath o]]
-        )
+    lastMaybe
+        [path | line <- lines', Took _ o <- [line.event], Just path <- [planPath o]]
 
 -- | The plan's path a step outcome names: only the plan step's does.
 planPath :: AnyOutcome -> Maybe FilePath
@@ -498,26 +482,22 @@ coreTier input items facts factsCost =
     ]
         <> facts
         <> foldMap (coreItem input) [item | item <- items, item.tier == Core]
-        <> case overBudget factsCost items of
-            [] -> []
-            demoted ->
-                ( "core is over its soft budget of "
-                    <> tokensText coreBudget
-                    <> " tok. Demote what you do not need now:"
-                )
-                    : map
-                        ("  " <>)
-                        ( table
-                            [ [ itemName item.ref
-                              , costText item.cost
-                              , "state retier "
-                                    <> tshow (itemSeq item.ref)
-                                    <> " "
-                                    <> tierFlag Useful
-                              ]
-                            | item <- demoted
-                            ]
-                        )
+        <> foldMap demotions (nonEmpty (overBudget factsCost items))
+
+-- | The items to demote, each with its cost and the command that does.
+demotions :: NonEmpty Item -> [Text]
+demotions demoted =
+    ( "core is over its soft budget of "
+        <> tokensText coreBudget
+        <> " tok. Demote what you do not need now:"
+    )
+        : map ("  " <>) (table (map row (toList demoted)))
+  where
+    row item =
+        [ itemName item.ref
+        , costText item.cost
+        , "state retier " <> tshow (itemSeq item.ref) <> " " <> tierFlag Useful
+        ]
 
 {- | A core item in full: a note's text, a file's stored bytes, a URL. A file
 whose bytes the run never stored prints its line and the command that loads it.
@@ -558,13 +538,11 @@ coreBody input item = case item.ref of
 loads it, and its digests indented under it.
 -}
 usefulTier :: Input -> [Item] -> [Text]
-usefulTier input items = case concat
-    [ itemRow input item : map (digestRow input) item.digests
-    | item <- items
-    , item.tier == Useful
-    ] of
+usefulTier input items = case foldMap rowsOf (filter ((== Useful) . (.tier)) items) of
     [] -> ["", tierTitle Useful <> ": none"]
     rows -> "" : (tierTitle Useful <> ": load on demand") : map ("  " <>) (table rows)
+  where
+    rowsOf item = itemRow input item : map (digestRow input) item.digests
 
 {- | The archive: how many items and log lines, what they cost and the one
 command that loads the log. Archived notes and spans are in the log; an
@@ -815,9 +793,9 @@ takeOver input = case standingOf input.state of
 
 -- | The latest handover: why, its summary and its next steps, in full.
 handover :: Input -> [Text]
-handover input = case lastHandover input of
-    Nothing -> []
-    Just (n, handedOver) ->
+handover input = foldMap told (lastHandover input)
+  where
+    told (n, handedOver) =
         block
             ( "handover "
                 <> here input n
@@ -838,17 +816,16 @@ taken, each override and each question asked since and still open, the newest
 'sinceCap' of them. Printed at all, it marks the handover's next steps stale.
 -}
 sinceHandover :: Input -> [Text]
-sinceHandover input = case lastHandover input of
-    Nothing -> []
-    Just (n, _) ->
-        section
-            ( "since the handover ("
-                <> tshow (length (moved n))
-                <> ", its next steps may be stale):"
-            )
-            (newestOnes ("state dump " <> runIdText input.state.run) (moved n))
+sinceHandover input = foldMap (since . fst) (lastHandover input)
   where
-    moved n = foldMap movedBy [line | line <- kept input, line.seq > n]
+    since n =
+        let moved = foldMap movedBy (filter ((> n) . (.seq)) (kept input))
+         in section
+                ( "since the handover ("
+                    <> tshow (length moved)
+                    <> ", its next steps may be stale):"
+                )
+                (newestOnes ("state dump " <> runIdText input.state.run) moved)
     movedBy line =
         map
             (\what -> here input line.seq <> " " <> what)
@@ -1009,7 +986,8 @@ decisions noteOn state logged =
         reverse
             ( mapMaybe
                 (`Map.lookup` lines')
-                (dedupe (reverse (foldMap decidedBy (fst (unvoided (toList logged))))))
+                -- The same answer logged again is no news: the newest line names it.
+                (nubOrd (reverse (foldMap decidedBy (keptOf logged))))
             )
     later = laterWords state logged
     lines' =
@@ -1029,8 +1007,6 @@ decisions noteOn state logged =
             <> [ about.question
                | Instructed Instruction {about = Just about} _ <- [line.event]
                ]
-    -- The same answer logged again is no news: the newest line names it.
-    dedupe = foldr (\qid rest -> qid : filter (/= qid) rest) []
 
 {- | Each subagent the run spawned that has not ended: its span, role and
 the first line of its brief.
@@ -1070,7 +1046,7 @@ openGaps input =
             <> " blocker):"
         )
         ( [ here input n <> " " <> gapHeadline gap
-          | (n, gap) <- nubOn (gapHeadline . snd) blockers
+          | (n, gap) <- nubOrdOn (gapHeadline . snd) blockers
           ]
             <> [ "... " <> tshow rest <> " more, none a blocker: state show"
                | let rest = length open - length blockers
@@ -1080,7 +1056,6 @@ openGaps input =
   where
     open = [(n, tracked.gap) | (n, tracked) <- input.state.gaps, isOpen tracked.status]
     blockers = sortOn fst [(n, gap) | (n, gap) <- open, gap.severity == Blocker]
-    nubOn f = nubBy (\a b -> f a == f b)
 
 {- | Each stopgap in force, its line, scope, key, value and reason inline:
 what an agent recorded when no typed command fit, and when and why, so a
@@ -1188,19 +1163,23 @@ sessions input =
 
 -- | CI and mergeable state are live GitHub reads: the run's own PR's commands.
 liveState :: Input -> [Text]
-liveState input = case recordedPr input.state of
-    Nothing -> []
-    Just url ->
+liveState input = foldMap (reads' . urlText) (recordedPr input.state)
+  where
+    reads' url =
         [ "live state (not in the log): gh pr checks "
-            <> urlText url
+            <> url
             <> "; gh pr view "
-            <> urlText url
+            <> url
             <> " --json mergeable"
         ]
 
 -- | The lines replay keeps: every fact of the packet reads these alone.
 kept :: Input -> [Envelope]
-kept input = fst (unvoided (toList input.logged))
+kept input = keptOf input.logged
+
+-- | The lines of a log replay keeps: voids and the lines they name out.
+keptOf :: (Foldable t) => t Envelope -> [Envelope]
+keptOf = fst . unvoided . toList
 
 -- | A line of this run, as @<run>:<seq>@.
 here :: Input -> Natural -> Text
@@ -1264,9 +1243,6 @@ table rows =
     | row <- rows
     ]
   where
-    widths =
-        [ maximum (map (Text.length . cell i) rows)
-        | i <- [0 .. length (concat (take 1 rows)) - 1]
-        ]
-    cell i row = fromMaybe "" (lookup i (zip [0 ..] row))
+    header' = concat (take 1 rows)
+    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
     pad width = Text.justifyLeft width ' '
