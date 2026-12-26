@@ -2145,9 +2145,7 @@ handedUp world child pr =
             (encodeUtf8 ("READY https://pr/" <> pr <> "\nRun: " <> child <> "\n"))
             ["handback", "engineer", "--child", child]
 
-{- | Later calls run in this directory, in whichever worktree holds it.
-| Session @s1@'s bindings, under the world's @HOME@.
--}
+-- | Session @s1@'s bindings, under the world's @HOME@.
 bindings :: FilePath
 bindings = "/home/.local/state/state/bindings/s1"
 
