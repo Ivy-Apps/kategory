@@ -1,6 +1,6 @@
 module State.Cli.ShellSpec (spec) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -64,7 +64,7 @@ spec = describe "State.Cli.Shell" $ do
                 -- Each epic a base names is opened before the breakdown.
                 opens =
                     [ EpicMoved epic (Opens (Repo "o" "r") (Branch "epic"))
-                    | epic <- nub [epic | OnEpic epic <- map (.base) listed]
+                    | epic <- nubOrd [epic | OnEpic epic <- map (.base) listed]
                     ]
                 -- The first breakdown's seq: the start is seq 0, then the Fuel, the epics, the gaps and the override.
                 first = fromIntegral (gaps + length opens + 3)
@@ -105,20 +105,18 @@ spec = describe "State.Cli.Shell" $ do
 
 -- | A 10x run of these events after its start, at seq 0.
 replayed :: [Event] -> RunState
-replayed events =
-    either
-        (error . show)
-        id
-        (replay tenXGraph (logOf (Started start {Event.flow = Leads TenX} :| events)))
+replayed =
+    either (error . show) id
+        . replay tenXGraph
+        . logOf
+        . (Started start {Event.flow = Leads TenX} :|)
 
 -- | The event @state <argv>@ records; none when refused.
 recordedIn :: Steps -> RunState -> [Text] -> Maybe Event
 recordedIn steps state argv = case parseCommand steps argv of
     Right (_, Right (OnRun (Record recording))) ->
-        either
-            (const Nothing)
-            Just
-            ( recordedEvent
+        either (const Nothing) Just $
+            recordedEvent
                 tenXGraph
                 state
                 state.requirements
@@ -127,7 +125,6 @@ recordedIn steps state argv = case parseCommand steps argv of
                 Nothing
                 99
                 recording
-            )
     _ -> Nothing
 
 {- | A recording naming the task, and the event it writes given the seq of
