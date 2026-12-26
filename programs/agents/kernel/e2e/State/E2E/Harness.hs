@@ -9,6 +9,8 @@ module State.E2E.Harness (
     state,
     stateIn,
     hook,
+    called,
+    hooked,
     sessionStart,
     sessionFrom,
     sessionIn,
@@ -33,7 +35,9 @@ module State.E2E.Harness (
     spawnedDenied,
     spawnCall,
     spawnResult,
+    spawnBound,
     initBound,
+    leadRun,
     ranShell,
     ranShellIn,
     leadCalled,
@@ -70,6 +74,7 @@ module State.E2E.Harness (
     startedRun,
     goalRun,
     startedIn,
+    runStarted,
     shellLine,
     worktree,
     cLocale,
@@ -87,10 +92,11 @@ module State.E2E.Harness (
     commitLine,
     git,
     gitOut,
+    revision,
     keysUrl,
 ) where
 
-import Control.Monad (void)
+import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -154,22 +160,35 @@ state bin repo = stateIn bin repo ""
 would cost each call ~4ms.
 -}
 stateIn :: FilePath -> Repo -> String -> [String] -> IO Ran
-stateIn bin repo stdin argv = do
-    (exit, out, err) <-
-        readCreateProcessWithExitCode
+stateIn bin repo stdin argv =
+    ranOf
+        <$> readCreateProcessWithExitCode
             (proc bin ("--store-durability" : "unsynced" : argv))
                 { cwd = Just repo.work
                 , env = Just repo.env
                 }
             stdin
-    let code = case exit of
-            ExitSuccess -> 0
-            ExitFailure n -> n
-    pure (Ran code (Text.lines (Text.pack out)) (Text.lines (Text.pack err)))
+
+-- | What the process's exit code and output say of the call.
+ranOf :: (ExitCode, String, String) -> Ran
+ranOf (exit, out, err) = Ran code (linesOf out) (linesOf err)
+  where
+    code = case exit of
+        ExitSuccess -> 0
+        ExitFailure n -> n
+    linesOf = Text.lines . Text.pack
 
 -- | One @state-hook <name>@ call, fed the hook event on stdin.
 hook :: FilePath -> Repo -> String -> String -> IO Ran
 hook bin repo name stdin = stateIn bin repo stdin [name]
+
+-- | What a @state@ call that must succeed printed.
+called :: FilePath -> Repo -> [String] -> IO [Text]
+called bin repo = succeeded <=< state bin repo
+
+-- | What this hook, which must succeed, printed on the event.
+hooked :: FilePath -> Repo -> String -> String -> IO [Text]
+hooked hookBin repo name = succeeded <=< hook hookBin repo name
 
 sessionStart :: Repo -> String
 sessionStart = sessionFrom "startup"
@@ -208,12 +227,7 @@ reportedBy repo agent message =
     hookEvent
         repo
         agent
-        [ "event" .= String "beforeTool"
-        , "tool" .= String "handback"
-        , "call" .= Null
-        , "input" .= object ["message" .= String message]
-        , "history" .= ([] :: [Text])
-        ]
+        (beforeTool "handback" Null (object ["message" .= String message]))
 
 -- | This agent stops, these agents running in its session.
 stoppedWith :: Repo -> Value -> [Text] -> String
@@ -273,15 +287,14 @@ spanEvents = eventsOf ["span_started", "span_ended"]
 
 -- | The run's events of these types, each its type and payload, in log order.
 eventsOf :: [Text] -> Repo -> Text -> IO [(Text, Value)]
-eventsOf kinds repo run =
-    ( \rows ->
+eventsOf kinds repo run = do
+    rows <- storedRows repo run
+    pure
         [ (kind, payload)
         | (_, _, kind, _, _, _, _, raw) <- rows
         , kind `elem` kinds
         , Just payload <- [Aeson.decodeStrictText raw]
         ]
-    )
-        <$> storedRows repo run
 
 -- | A key of a JSON object; none of any other value.
 field :: Aeson.Key -> Value -> Maybe Value
@@ -303,34 +316,38 @@ spawned repo role = spawnedAs repo Null role "a1"
 
 -- | The lead spawns a subagent of this role that will be this child, with this prompt.
 spawnedWith :: Repo -> Text -> Text -> Text -> String
-spawnedWith repo role child prompt =
-    hookEvent
-        repo
-        Null
-        [ "event" .= String "beforeTool"
-        , "tool" .= String "delegate"
-        , "call" .= spawnCall child
-        , "input" .= object ["subagent_type" .= role, "prompt" .= prompt]
-        , "history" .= ([] :: [Text])
-        ]
+spawnedWith repo role child prompt = hookEvent repo Null (spawnFields role child prompt)
 
 {- | This agent (the lead: @Null@) spawns a subagent of this role that will
 be this child, by the call 'spawnCall' names.
 -}
 spawnedAs :: Repo -> Value -> Text -> Text -> String
-spawnedAs repo agent role child = hookEvent repo agent (spawnFields role child)
+spawnedAs repo agent role child =
+    hookEvent repo agent (spawnFields role child "state brief")
 
 -- | 'spawnedAs', a hook before the spawn hook having denied the call.
 spawnedDenied :: Repo -> Value -> Text -> Text -> String
 spawnedDenied repo agent role child =
-    hookEvent repo agent (spawnFields role child <> ["denied" .= True])
+    hookEvent
+        repo
+        agent
+        (spawnFields role child "state brief" <> ["denied" .= True])
 
-spawnFields :: Text -> Text -> [Pair]
-spawnFields role child =
+-- | The call that spawns a subagent of this role, this child, with this prompt.
+spawnFields :: Text -> Text -> Text -> [Pair]
+spawnFields role child prompt =
+    beforeTool
+        "delegate"
+        (String (spawnCall child))
+        (object ["subagent_type" .= role, "prompt" .= prompt])
+
+-- | This tool about to run, by this call id (@Null@: none) with this input, no call before it.
+beforeTool :: Text -> Value -> Value -> [Pair]
+beforeTool tool call input =
     [ "event" .= String "beforeTool"
-    , "tool" .= String "delegate"
-    , "call" .= spawnCall child
-    , "input" .= object ["subagent_type" .= role, "prompt" .= String "state brief"]
+    , "tool" .= tool
+    , "call" .= call
+    , "input" .= input
     , "history" .= ([] :: [Text])
     ]
 
@@ -364,18 +381,22 @@ spawnResult repo agent role child =
         , "context" .= Null
         ]
 
+-- | This agent (the lead: @Null@) spawns this child of this role, and its result binds it.
+spawnBound :: FilePath -> Repo -> Value -> Text -> Text -> IO ()
+spawnBound hookBin repo agent role child = do
+    _ <- hooked hookBin repo "spawn" (spawnedAs repo agent role child)
+    void $ hooked hookBin repo "bind" (spawnResult repo agent role child)
+
 {- | @cd <dir> && state init <args>@, run in @dir@ by this agent, whose hooks
 fire in @at@'s worktree; then its PostToolUse on Bash binds it. The run's id.
 -}
 initBound ::
     FilePath -> FilePath -> Repo -> Value -> Repo -> [String] -> IO Text
 initBound bin hookBin at agent dir argv = do
-    printed <- succeeded =<< state bin dir ("init" : argv)
+    printed <- called bin dir ("init" : argv)
     let command = "cd " <> dir.work <> " && state init " <> unwords argv
-    _ <- succeeded =<< hook hookBin at "bind" (ranShell at agent command printed)
-    case printed of
-        [line, _, "next: state next"] | Just run <- Text.stripPrefix "started " line -> pure run
-        other -> fail ("not started: " <> show other)
+    _ <- hooked hookBin at "bind" (ranShell at agent command printed)
+    runStarted printed
 
 -- | This agent's shell command done, printing these lines: a PostToolUse on Bash.
 ranShell :: Repo -> Value -> String -> [Text] -> String
@@ -402,27 +423,24 @@ leadCalled session repo call tool input tokens =
         , "context" .= object ["tokens" .= tokens]
         ]
 
+-- | A run in the repo's notes with these init flags, bound to the lead's session @s1@: its id.
+leadRun :: FilePath -> FilePath -> Repo -> [String] -> IO Text
+leadRun bin hookBin repo flags =
+    initBound bin hookBin repo Null repo (["--notes", repo.notes] <> flags)
+
 -- | 'goalRun', its @state init@ bound to the lead's session @s1@: the run's id.
 boundGoalRun :: FilePath -> FilePath -> Repo -> IO Text
 boundGoalRun bin hookBin repo =
-    initBound
-        bin
-        hookBin
-        repo
-        Null
-        repo
-        ["--notes", repo.notes, "--goal", "ship the fix"]
+    leadRun bin hookBin repo ["--goal", "ship the fix"]
 
 {- | @state init --resume@ of this run by this session, bound to it by its
 hook: what it printed.
 -}
 resumedBy :: Text -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
 resumedBy session bin hookBin repo run = do
-    printed <- succeeded =<< state bin repo ["init", "--resume", Text.unpack run]
+    printed <- called bin repo ["init", "--resume", Text.unpack run]
     let command = "state init --resume " <> Text.unpack run
-    _ <-
-        succeeded
-            =<< hook hookBin repo "bind" (ranShellIn session repo Null command printed)
+    _ <- hooked hookBin repo "bind" (ranShellIn session repo Null command printed)
     pure printed
 
 -- | A shell call's input: its command.
@@ -456,16 +474,13 @@ shellDone session repo agent command printed context =
 
 -- | The event types the worktree's run holds.
 loggedTypes :: FilePath -> Repo -> IO [Text]
-loggedTypes bin repo =
-    (\rows -> [kind | Just (String kind) <- map (column "type") rows])
-        <$> dumped bin repo
+loggedTypes bin repo = do
+    rows <- dumped bin repo
+    pure [kind | Just (String kind) <- map (column "type") rows]
 
 -- | A column of a row as @state dump@ prints it.
 column :: Text -> Text -> Maybe Value
-column key row =
-    Aeson.decodeStrictText row >>= \case
-        Object columns -> KeyMap.lookup (Key.fromText key) columns
-        _ -> Nothing
+column key = field (Key.fromText key) <=< Aeson.decodeStrictText
 
 -- | The worktree's run's rows as @state dump@ prints them, one JSON object a line.
 dumped :: FilePath -> Repo -> IO [Text]
@@ -473,12 +488,12 @@ dumped bin repo = runOf bin repo >>= dumpOf bin repo
 
 -- | A run's rows as @state dump@ prints them.
 dumpOf :: FilePath -> Repo -> Text -> IO [Text]
-dumpOf bin repo run = succeeded =<< state bin repo ["dump", Text.unpack run]
+dumpOf bin repo run = called bin repo ["dump", Text.unpack run]
 
 -- | The worktree's run's id, as @state show@ names it.
 runOf :: FilePath -> Repo -> IO Text
 runOf bin repo =
-    (succeeded =<< state bin repo ["show"]) >>= \case
+    called bin repo ["show"] >>= \case
         shown : _
             | Just named <- Text.stripPrefix "run: " shown ->
                 pure (Text.takeWhile (/= ' ') named)
@@ -544,7 +559,7 @@ olderOf line = case Aeson.decodeStrictText line of
         | Just (Number version) <- KeyMap.lookup "schema_version" row
         , Just (String kind) <- KeyMap.lookup "type" row
         , Just payload <- KeyMap.lookup "data" row ->
-            OlderEvent (round version) kind (decodeUtf8 (LBS8.toStrict (encode payload)))
+            OlderEvent (round version) kind (jsonText payload)
     _ -> error ("not a dump line: " <> Text.unpack line)
 
 -- | An event of payload version 2, which this kernel does not read.
@@ -561,12 +576,7 @@ ranIn repo agent command =
     hookEvent
         repo
         agent
-        [ "event" .= String "beforeTool"
-        , "tool" .= String "shell"
-        , "call" .= Null
-        , "input" .= object ["command" .= command]
-        , "history" .= ([] :: [Text])
-        ]
+        (beforeTool "shell" Null (object ["command" .= command]))
 
 -- | The lead typing @/<skill>@.
 typed :: Repo -> Text -> String
@@ -586,18 +596,13 @@ edited repo agent =
     hookEvent
         repo
         agent
-        [ "event" .= String "beforeTool"
-        , "tool" .= String "edit"
-        , "call" .= Null
-        , "input" .= object ["file_path" .= String "README.md"]
-        , "history" .= ([] :: [Text])
-        ]
+        (beforeTool "edit" Null (object ["file_path" .= String "README.md"]))
 
 -- | The lead's event, its root session started as this role (@claude --agent <role>@): its @lead_role@.
 startedAs :: Text -> String -> String
 startedAs role event = case Aeson.decodeStrictText (Text.pack event) of
     Just (Object fields) ->
-        Text.unpack . decodeUtf8 . LBS8.toStrict . encode $
+        Text.unpack . jsonText $
             Object (KeyMap.insert "lead_role" (String role) fields)
     _ -> error ("no hook event: " <> event)
 
@@ -607,9 +612,10 @@ agentStarted repo agent = hookEvent repo agent ["event" .= String "agentStart"]
 
 -- | A text field of the reply a hook printed.
 replyField :: Aeson.Key -> [Text] -> Maybe Text
-replyField key said = case Aeson.decodeStrictText (Text.concat said) of
-    Just (Object fields) | Just (String value) <- KeyMap.lookup key fields -> Just value
-    _ -> Nothing
+replyField key said =
+    Aeson.decodeStrictText (Text.concat said) >>= field key >>= \case
+        String value -> Just value
+        _ -> Nothing
 
 -- | The session's transcript, as Claude Code names it: a file of the test's own, none until a test writes it.
 transcriptOf :: Repo -> FilePath
@@ -625,7 +631,7 @@ hookEvent = hookEventIn "s1"
 hookEventIn :: Text -> Repo -> Value -> [Pair] -> String
 hookEventIn session repo agent fields =
     -- aeson's bytes are UTF-8: as characters, they reach stdin as written.
-    Text.unpack . decodeUtf8 . LBS8.toStrict . encode $
+    Text.unpack . jsonText $
         object
             ( [ "session" .= String session
               , "cwd" .= repo.work
@@ -637,6 +643,9 @@ hookEventIn session repo agent fields =
               ]
                 <> fields
             )
+
+jsonText :: Value -> Text
+jsonText = decodeUtf8 . LBS8.toStrict . encode
 
 mentions :: Text -> [Text] -> Bool
 mentions needle = any (needle `Text.isInfixOf`)
@@ -663,23 +672,26 @@ goalRun bin repo = startedIn bin repo ["--notes", repo.notes, "--goal", "ship th
 
 -- | @init@ with these arguments; the run's id.
 startedIn :: FilePath -> Repo -> [String] -> IO Text
-startedIn bin repo argv =
-    (succeeded =<< state bin repo ("init" : argv)) >>= \case
-        [line, _, "next: state next"] | Just run <- Text.stripPrefix "started " line -> pure run
-        other -> fail ("not started: " <> show other)
+startedIn bin repo argv = runStarted =<< called bin repo ("init" : argv)
+
+-- | The run's id, of what the @state init@ that started it printed.
+runStarted :: [Text] -> IO Text
+runStarted = \case
+    [line, _, "next: state next"] | Just run <- Text.stripPrefix "started " line -> pure run
+    other -> fail ("not started: " <> show other)
 
 {- | A shell line run by @sh@ in the repo's worktree, @state@ on its @PATH@
 as the binary with the calls' store durability ('stateIn').
 -}
 shellLine :: FilePath -> Repo -> Text -> IO Ran
 shellLine bin repo line = do
-    sh <- fromMaybe (error "no sh on PATH") <$> findExecutable "sh"
+    sh <- shPath
     let dir = repo.root </> "state-bin"
     createDirectoryIfMissing False dir
     writeExecutable (dir </> "state") . unlines $
         ["#!" <> sh, "exec '" <> bin <> "' --store-durability unsynced \"$@\""]
-    (exit, out, err) <-
-        readCreateProcessWithExitCode
+    ranOf
+        <$> readCreateProcessWithExitCode
             (proc sh ["-c", Text.unpack line])
                 { cwd = Just repo.work
                 , env =
@@ -689,10 +701,6 @@ shellLine bin repo line = do
                         ]
                 }
             ""
-    let code = case exit of
-            ExitSuccess -> 0
-            ExitFailure n -> n
-    pure (Ran code (Text.lines (Text.pack out)) (Text.lines (Text.pack err)))
 
 -- | A worktree of its own on a new branch, as a child runs in; the repo as seen from it.
 worktree :: Repo -> String -> IO Repo
@@ -801,46 +809,18 @@ exporting name value Repo {root, work, notes, prJson, env} =
 withRepo :: (Repo -> IO ()) -> IO ()
 withRepo test = withSystemTempDirectory "state-e2e" $ \root -> do
     inherited <- getEnvironment
-    sh <- fromMaybe (error "no sh on PATH") <$> findExecutable "sh"
+    sh <- shPath
     let bin = root </> "bin"
-        prJson = root </> "pr.json"
-        path = bin <> maybe "" (":" <>) (lookup "PATH" inherited)
-        pinned =
-            [ ("PATH", path)
-            , ("HOME", root)
-            , ("XDG_STATE_HOME", root </> ".local" </> "state")
-            , ("GIT_CONFIG_NOSYSTEM", "1")
-            , ("GIT_AUTHOR_NAME", "e2e")
-            , ("GIT_AUTHOR_EMAIL", "e2e@example.com")
-            , ("GIT_COMMITTER_NAME", "e2e")
-            , ("GIT_COMMITTER_EMAIL", "e2e@example.com")
-            , -- ctx's store, own to the test: a darwin build shares /tmp.
-              ("CTX_STORE", root </> "ctx")
-            ]
-        -- An agent session running the suite exports these; a test needing
-        -- one sets it with `exporting`.
-        outer = ["AGENT_RELAY", "STATE_SESSION", "AGENT_CONTEXT_LIMITS"]
         repo =
             Repo
                 { root
                 , work = root </> "work"
                 , notes = root </> "notes"
-                , prJson
-                , env =
-                    pinned
-                        <> [kv | kv@(name, _) <- inherited, name `notElem` map fst pinned <> outer]
+                , prJson = root </> "pr.json"
+                , env = pinnedOver inherited bin root
                 }
     createDirectory bin
-    -- `gh pr view [<url>] --json ...` as gh answers it: the PR a URL names, open
-    -- for review on the branch; else the branch's PR, or none, and no branch's
-    -- on a detached HEAD.
-    writeExecutable (bin </> "gh") . unlines $
-        [ "#!" <> sh
-        , "case \"$3\" in https://*) printf '{\"url\":\"%s\",\"baseRefName\":\"main\",\"baseRefOid\":\"%s\",\"headRefName\":\"feat\",\"isDraft\":false,\"state\":\"OPEN\"}' \"$3\" \"$(git rev-parse main)\"; exit 0;; esac"
-        , "if ! git symbolic-ref -q HEAD >/dev/null; then echo 'could not determine current branch: failed to run git: not on any branch' >&2; exit 1; fi"
-        , "if [ -f '" <> prJson <> "' ]; then cat '" <> prJson <> "'"
-        , "else echo 'no pull requests found for branch \"feat\"' >&2; exit 1; fi"
-        ]
+    writeExecutable (bin </> "gh") (scriptedGh sh repo.prJson)
     git repo {work = root} ["init", "-q", "--bare", "origin.git"]
     git repo {work = root} ["init", "-q", "-b", "main", "work"]
     git repo ["commit", "-q", "--allow-empty", "-m", "base"]
@@ -848,6 +828,47 @@ withRepo test = withSystemTempDirectory "state-e2e" $ \root -> do
     git repo ["push", "-q", "origin", "main"]
     git repo ["checkout", "-q", "-b", "feat"]
     test repo
+
+{- | The inherited environment, what a call could read of the caller's pinned
+to the test's root, its programs in @bin@ first on PATH.
+-}
+pinnedOver :: [(String, String)] -> FilePath -> FilePath -> [(String, String)]
+pinnedOver inherited bin root =
+    pinned
+        <> [kv | kv@(name, _) <- inherited, name `notElem` map fst pinned <> outer]
+  where
+    pinned =
+        [ ("PATH", bin <> maybe "" (":" <>) (lookup "PATH" inherited))
+        , ("HOME", root)
+        , ("XDG_STATE_HOME", root </> ".local" </> "state")
+        , ("GIT_CONFIG_NOSYSTEM", "1")
+        , ("GIT_AUTHOR_NAME", "e2e")
+        , ("GIT_AUTHOR_EMAIL", "e2e@example.com")
+        , ("GIT_COMMITTER_NAME", "e2e")
+        , ("GIT_COMMITTER_EMAIL", "e2e@example.com")
+        , -- ctx's store, own to the test: a darwin build shares /tmp.
+          ("CTX_STORE", root </> "ctx")
+        ]
+    -- An agent session running the suite exports these; a test needing
+    -- one sets it with `exporting`.
+    outer = ["AGENT_RELAY", "STATE_SESSION", "AGENT_CONTEXT_LIMITS"]
+
+{- | @gh pr view [<url>] --json ...@ as gh answers it, run by this @sh@: the PR
+a URL names, open for review on the branch; else the branch's PR, which this
+file holds, or none, and no branch's on a detached HEAD.
+-}
+scriptedGh :: FilePath -> FilePath -> String
+scriptedGh sh prJson =
+    unlines
+        [ "#!" <> sh
+        , "case \"$3\" in https://*) printf '{\"url\":\"%s\",\"baseRefName\":\"main\",\"baseRefOid\":\"%s\",\"headRefName\":\"feat\",\"isDraft\":false,\"state\":\"OPEN\"}' \"$3\" \"$(git rev-parse main)\"; exit 0;; esac"
+        , "if ! git symbolic-ref -q HEAD >/dev/null; then echo 'could not determine current branch: failed to run git: not on any branch' >&2; exit 1; fi"
+        , "if [ -f '" <> prJson <> "' ]; then cat '" <> prJson <> "'"
+        , "else echo 'no pull requests found for branch \"feat\"' >&2; exit 1; fi"
+        ]
+
+shPath :: IO FilePath
+shPath = fromMaybe (error "no sh on PATH") <$> findExecutable "sh"
 
 writeExecutable :: FilePath -> String -> IO ()
 writeExecutable file content = do
@@ -872,6 +893,10 @@ gitOut repo argv =
         >>= \case
             (ExitSuccess, out, _) -> pure out
             (ExitFailure _, _, err) -> fail ("git " <> unwords argv <> ": " <> err)
+
+-- | The sha this revision names in the repo's worktree.
+revision :: Repo -> String -> IO Text
+revision repo name = Text.strip . Text.pack <$> gitOut repo ["rev-parse", name]
 
 -- | Where the user adds a deploy key by hand.
 keysUrl :: String

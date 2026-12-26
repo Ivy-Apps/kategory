@@ -6,7 +6,7 @@ the binary does not take: the World specs of @state await@
 -}
 module State.E2E.ReviewerResumeSpec (spec) where
 
-import Control.Monad (void, (<=<))
+import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
@@ -101,13 +101,7 @@ skippedFiles bin hookBin repo = do
     git repo ["add", "src"]
     git repo ["commit", "-q", "-m", "change"]
     run <-
-        initBound
-            bin
-            hookBin
-            repo
-            Null
-            repo
-            ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
+        leadRun bin hookBin repo ["--flow", "review", "--base", "main", "--child"]
     plannedShard bin hookBin repo
     tasks <- called bin repo ["tasks"]
     traverse_ (reviewedBy hookBin repo) (plantedReviewers tasks)
@@ -172,11 +166,3 @@ reviewedBy hookBin repo reviewer = do
     judged
         | "G1" `Text.isPrefixOf` reviewer = ["## Requirements", "R1 Met it holds"]
         | otherwise = []
-
--- | What a @state@ call that must succeed printed.
-called :: FilePath -> Repo -> [String] -> IO [Text]
-called bin repo = succeeded <=< state bin repo
-
--- | What this hook, which must succeed, printed on the event.
-hooked :: FilePath -> Repo -> String -> String -> IO [Text]
-hooked hookBin repo name = succeeded <=< hook hookBin repo name

@@ -35,20 +35,19 @@ spec = stateSpec $ \bin hookBin -> do
                     , Spawn "researcher"
                     ]
             back <-
-                succeeded
-                    =<< hook
-                        hookBin
+                hooked
+                    hookBin
+                    repo
+                    "handback"
+                    ( reportedBack
                         repo
-                        "handback"
-                        ( reportedBack
-                            repo
-                            "researcher"
-                            ( researched
-                                <> "Gap: setup tool papercut slow grep\nGap: harness kernel blocker the fold drops a line\nGap: ci blocker the runner flakes\nGap: odd words\n"
-                            )
+                        "researcher"
+                        ( researched
+                            <> "Gap: setup tool papercut slow grep\nGap: harness kernel blocker the fold drops a line\nGap: ci blocker the runner flakes\nGap: odd words\n"
                         )
-            shown <- Text.unlines <$> (succeeded =<< state bin repo ["show"])
-            resumed <- succeeded =<< state bin repo ["resume"]
+                    )
+            shown <- Text.unlines <$> called bin repo ["show"]
+            resumed <- called bin repo ["resume"]
             let unlogged text =
                     [ "gap not logged: "
                         <> text
@@ -89,12 +88,12 @@ spec = stateSpec $ \bin hookBin -> do
             run <- runOf bin repo
             printed <-
                 traverse
-                    (succeeded <=< state bin repo)
+                    (called bin repo)
                     [ ["record", "instructed", "rule", "ask before you push"]
                     , ["record", "user_needed", "add the deploy key", "--url", keysUrl]
                     , ["record", "stopgap", "deploy.region", "\"eu\"", "--reason", "no typed row"]
                     ]
-            resumed <- succeeded =<< state bin repo ["resume"]
+            resumed <- called bin repo ["resume"]
             ( printed
                 , filter
                     ( \line -> any (`Text.isInfixOf` line) ["ask before", "deploy key", "deploy.region"]
@@ -118,12 +117,10 @@ spec = stateSpec $ \bin hookBin -> do
         need <- (+ 1) . length <$> loggedTypes bin repo
         let needId = Text.unpack run <> ":" <> show need
             owed = filter ("  - do " `Text.isPrefixOf`)
-        _ <-
-            succeeded
-                =<< state bin repo ["record", "user_needed", "grant access", "--blocks", "t2"]
-        open <- owed <$> (succeeded =<< state bin repo ["resume"])
-        _ <- succeeded =<< state bin repo ["record", "user_needed", needId, "--done"]
-        done <- owed <$> (succeeded =<< state bin repo ["resume"])
+        _ <- called bin repo ["record", "user_needed", "grant access", "--blocks", "t2"]
+        open <- owed <$> called bin repo ["resume"]
+        _ <- called bin repo ["record", "user_needed", needId, "--done"]
+        done <- owed <$> called bin repo ["resume"]
         (open, done)
             `shouldBe` (["  - do " <> Text.pack needId <> " \"grant access\" blocks t2"], [])
 
@@ -134,15 +131,12 @@ spec = stateSpec $ \bin hookBin -> do
             w1 <- worktree repo "w1"
             child <- childRun bin w1 parent "n1" "t1"
             need <- (+ 1) . length <$> loggedTypes bin w1
+            _ <- called bin w1 ["record", "user_needed", "grant access"]
             _ <-
-                succeeded
-                    =<< state bin w1 ["record", "user_needed", "grant access"]
-            _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        ["record", "user_needed", Text.unpack child <> ":" <> show need, "--done"]
+                called
+                    bin
+                    repo
+                    ["record", "user_needed", Text.unpack child <> ":" <> show need, "--done"]
             let closes run =
                     length . filter ("\"type\":\"user_needed_done\"" `Text.isInfixOf`)
                         <$> dumpOf bin repo run
@@ -156,7 +150,7 @@ spec = stateSpec $ \bin hookBin -> do
             w1 <- worktree repo "w1"
             other <- startedIn bin w1 ["--notes", repo.root </> "n1"]
             need <- (+ 1) . length <$> loggedTypes bin w1
-            _ <- succeeded =<< state bin w1 ["record", "user_needed", "grant access"]
+            _ <- called bin w1 ["record", "user_needed", "grant access"]
             let needId = other <> ":" <> Text.pack (show need)
                 logs = traverse (dumpOf bin repo) [mine, other]
             before' <- logs
@@ -180,14 +174,10 @@ spec = stateSpec $ \bin hookBin -> do
         _ <- drive bin repo []
         run <- runOf bin repo
         let stopgapLines = filter ("a.b" `Text.isInfixOf`)
-        _ <-
-            succeeded
-                =<< state bin repo ["record", "stopgap", "a.b", "\"x\"", "--reason", "r"]
-        set <- stopgapLines <$> (succeeded =<< state bin repo ["resume"])
-        _ <-
-            succeeded
-                =<< state bin repo ["record", "stopgap", "a.b", "--unset", "--reason", "r"]
-        unset <- stopgapLines <$> (succeeded =<< state bin repo ["resume"])
+        _ <- called bin repo ["record", "stopgap", "a.b", "\"x\"", "--reason", "r"]
+        set <- stopgapLines <$> called bin repo ["resume"]
+        _ <- called bin repo ["record", "stopgap", "a.b", "--unset", "--reason", "r"]
+        unset <- stopgapLines <$> called bin repo ["resume"]
         types <- loggedTypes bin repo
         dumped' <- dumpOf bin repo run
         ( set
@@ -219,19 +209,17 @@ spec = stateSpec $ \bin hookBin -> do
         (filter (== 0) codes, after') `shouldBe` ([], before')
 
     it "lists the verbs it always did" $ \repo -> do
-        help <- succeeded =<< state bin repo ["--help"]
+        help <- called bin repo ["--help"]
         pure (golden "usage/state.txt" (Text.unlines help))
 
     it "fixes a gap in a run that stopped, and refuses a closed gap gap_closed" $ \repo -> do
         _ <- drive bin repo []
-        _ <-
-            succeeded =<< state bin repo ["record", "gap", "--source", "harness", "a gap"]
-        _ <- succeeded =<< state bin repo ["stop", "failed", "no", "access"]
+        _ <- called bin repo ["record", "gap", "--source", "harness", "a gap"]
+        _ <- called bin repo ["stop", "failed", "no", "access"]
         run <- runOf bin repo
         let gap = Text.unpack run <> ":2"
         _ <-
-            succeeded
-                =<< state bin repo ["gap", "fixed", gap, "--pr", "https://github.com/o/r/pull/3"]
+            called bin repo ["gap", "fixed", gap, "--pr", "https://github.com/o/r/pull/3"]
         again <- state bin repo ["gap", "wontfix", gap, "out", "of", "scope"]
         rows <- dumpOf bin repo run
         ( again.code
@@ -246,22 +234,20 @@ spec = stateSpec $ \bin hookBin -> do
         "fixes a gap of another run from this worktree, logging the move in that run only"
         $ \repo -> do
             _ <- drive bin repo []
-            _ <-
-                succeeded =<< state bin repo ["record", "gap", "--source", "harness", "a gap"]
+            _ <- called bin repo ["record", "gap", "--source", "harness", "a gap"]
             filer <- runOf bin repo
             w1 <- worktree repo "w1"
             mover <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        w1
-                        [ "gap"
-                        , "fixed"
-                        , Text.unpack filer <> ":2"
-                        , "--pr"
-                        , "https://github.com/o/r/pull/3"
-                        ]
+                called
+                    bin
+                    w1
+                    [ "gap"
+                    , "fixed"
+                    , Text.unpack filer <> ":2"
+                    , "--pr"
+                    , "https://github.com/o/r/pull/3"
+                    ]
             let fixes run =
                     length . filter ("\"type\":\"gap_fixed\"" `Text.isInfixOf`)
                         <$> dumpOf bin repo run
@@ -273,8 +259,8 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
             let link = ["gap", "same", Text.unpack dupRun <> ":2", Text.unpack rootRun <> ":2"]
-            _ <- succeeded =<< state bin repo link
-            again <- succeeded =<< state bin w1 link
+            _ <- called bin repo link
+            again <- called bin w1 link
             links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
             (any ("already: nothing written" `Text.isInfixOf`) again, links)
                 `shouldBe` (True, [1, 0])
@@ -295,10 +281,8 @@ spec = stateSpec $ \bin hookBin -> do
                 , ("code", idle "")
                 ]
                 $ \(source, text) ->
-                    succeeded =<< state bin w1 ["record", "gap", "--source", source, text]
-            out <-
-                succeeded
-                    =<< state bin repo ["record", "gap", "--source", "harness", idle ""]
+                    called bin w1 ["record", "gap", "--source", source, text]
+            out <- called bin repo ["record", "gap", "--source", "harness", idle ""]
             let filed = [seq' | ["recorded", seq', "gap", "->", _] <- map Text.words out]
                 root n text = (other <> ":" <> Text.pack (show (n :: Int)), "0.80", Text.pack (idle text))
             (length filed, similarIn out)
@@ -312,14 +296,12 @@ spec = stateSpec $ \bin hookBin -> do
         "refuses a self link and a cycle link_cycle, an unknown root unknown_root and a closed root root_closed, appending no gap_same"
         $ \repo -> do
             (dupRun, rootRun, w1) <- gapsInTwoRuns bin repo
-            _ <-
-                succeeded
-                    =<< state bin w1 ["record", "gap", "--source", "harness", "a closed gap"]
+            _ <- called bin w1 ["record", "gap", "--source", "harness", "a closed gap"]
             let a = Text.unpack dupRun <> ":2"
                 b = Text.unpack rootRun <> ":2"
                 closed = Text.unpack rootRun <> ":3"
-            _ <- succeeded =<< state bin w1 ["gap", "wontfix", closed, "out", "of", "scope"]
-            _ <- succeeded =<< state bin repo ["gap", "same", a, b]
+            _ <- called bin w1 ["gap", "wontfix", closed, "out", "of", "scope"]
+            _ <- called bin repo ["gap", "same", a, b]
             refused <-
                 traverse
                     (fmap (.code) . state bin repo . (\(dup, root) -> ["gap", "same", dup, root]))
@@ -372,7 +354,7 @@ spec = stateSpec $ \bin hookBin -> do
                         <> fixed "f1"
                         <> reviewRound "f2" "1.blockers.1" []
                     )
-            advice <- succeeded =<< state bin repo ["next"]
+            advice <- called bin repo ["next"]
             take 1 advice
                 `shouldBe` [ "ASK Stuck the fix loop repeats row 1.blockers.1: go on, change course, or stop?"
                            ]
@@ -390,7 +372,7 @@ spec = stateSpec $ \bin hookBin -> do
                             <> reviewRound "f2" "1.blockers.1" []
                             <> [AskUser "Stuck" ["stop?"]]
                         )
-                advice <- succeeded =<< state bin repo ["next"]
+                advice <- called bin repo ["next"]
                 filter ("pick.final" `Text.isInfixOf`) advice
                     `shouldBe` [ "    state slice drop f2 && state record pick.final [--row <label>]... [--verdict R<number>=<met|not-met|unverified>]... - on to describe"
                                ]
@@ -427,7 +409,7 @@ spec = stateSpec $ \bin hookBin -> do
                         [ Slicing ["change", "f2", "--row", "1.blockers.2", "--row", "1.blockers.3"]
                         , Record ["pick.loop"]
                         ]
-                sent <- succeeded =<< state bin repo ["next"]
+                sent <- called bin repo ["next"]
                 joined <-
                     driveOn
                         bin
@@ -442,7 +424,7 @@ spec = stateSpec $ \bin hookBin -> do
                         , Merged "f2"
                         , FixJoined
                         ]
-                advice <- succeeded =<< state bin repo ["next"]
+                advice <- called bin repo ["next"]
 
                 (refused.code, refused.err)
                     `shouldBe` ( 2
@@ -481,7 +463,7 @@ spec = stateSpec $ \bin hookBin -> do
                                   ]
                         ]
             _ <- drive bin repo (atReview <> rounds <> [Handback "review-lead" reviewed])
-            advice <- succeeded =<< state bin repo ["next"]
+            advice <- called bin repo ["next"]
             (take 1 advice, filter ("  Re-reviews: " `Text.isPrefixOf`) advice)
                 `shouldBe` (
                                [ "RUN state record pick.final [--row <label>]... [--verdict R<number>=<met|not-met|unverified>]..."
@@ -496,7 +478,7 @@ spec = stateSpec $ \bin hookBin -> do
                                , "fix: state record pick.final  # with --row, --verdict as it needs"
                                ]
                            )
-            exited <- succeeded =<< state bin repo ["record", "pick.final"]
+            exited <- called bin repo ["record", "pick.final"]
             recorded exited `shouldBe` ["pick.final -> describe"]
 
     describe "tiers on notes and artifacts" $ do
@@ -510,15 +492,13 @@ spec = stateSpec $ \bin hookBin -> do
                 let fixes = mapMaybe (Text.stripPrefix "fix: ") refused.err
                     first = Text.pack (show (length before + 1))
                     tiers =
-                        succeeded
-                            =<< state
-                                bin
-                                repo
-                                ["sql", "select tier from notes where text = 'it''s \"cold\"' order by id"]
+                        called
+                            bin
+                            repo
+                            ["sql", "select tier from notes where text = 'it''s \"cold\"' order by id"]
                 for_ fixes (succeeded <=< shellLine bin repo)
                 logged <- tiers
-                _ <-
-                    succeeded =<< state bin repo ["retier", Text.unpack first, "--tier", "archive"]
+                _ <- called bin repo ["retier", Text.unpack first, "--tier", "archive"]
                 moved <- tiers
                 (refused.code, unlogged == before, logged, moved)
                     `shouldBe` ( 2
@@ -533,17 +513,11 @@ spec = stateSpec $ \bin hookBin -> do
                 _ <- goalRun bin repo
                 _ <- driveOn bin repo (Record ["fuel.set", "balanced"] : throughDerisk)
                 plan <- writtenPlan repo
-                _ <- succeeded =<< state bin repo ["record", "plan.done", plan]
+                _ <- called bin repo ["record", "plan.done", plan]
                 writeFile plan "a newer plan"
-                _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            contextHandover
+                _ <- called bin repo contextHandover
                 tiers <-
-                    succeeded
-                        =<< state bin repo ["sql", "select kind, tier from artifacts order by id"]
+                    called bin repo ["sql", "select kind, tier from artifacts order by id"]
                 tiers `shouldBe` ["kind\ttier", "plan\tcore", "plan\tcore"]
 
     describe "audit" $ do
@@ -554,25 +528,23 @@ spec = stateSpec $ \bin hookBin -> do
             qid <- askedQid bin w1 "Pick" ["which", "lib?"]
             let ruling = "Ruling " <> qid <> " Pick: zod - already used - none"
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        w1
-                        [ "rule"
-                        , Text.unpack qid
-                        , "--answer"
-                        , "zod"
-                        , "--why"
-                        , "already used"
-                        , "--cost"
-                        , "none"
-                        ]
-            shown <- succeeded =<< state bin w1 ["show"]
+                called
+                    bin
+                    w1
+                    [ "rule"
+                    , Text.unpack qid
+                    , "--answer"
+                    , "zod"
+                    , "--why"
+                    , "already used"
+                    , "--cost"
+                    , "none"
+                    ]
+            shown <- called bin w1 ["show"]
             shown `shouldContain` ["rulings:", "  " <> ruling]
-            forwarded <-
-                succeeded =<< state bin w1 ["ask", "--kind", "Design", "which", "store?"]
+            forwarded <- called bin w1 ["ask", "--kind", "Design", "which", "store?"]
             forwarded `shouldContain` [ruling]
-            stopped <- succeeded =<< state bin w1 ["stop", "failed", "no", "access"]
+            stopped <- called bin w1 ["stop", "failed", "no", "access"]
             stopped
                 `shouldBe` ["stopped", "HANDBACK FAILED no access", "Run: " <> child, ruling]
 
@@ -580,7 +552,7 @@ spec = stateSpec $ \bin hookBin -> do
             "lists a child's IMPORTANT ruling first, and merges its task like any other"
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
-                _ <- succeeded =<< state bin repo ["record", "spawning", "t1"]
+                _ <- called bin repo ["record", "spawning", "t1"]
                 w1 <- worktree repo "w1"
                 child <- childRun bin w1 parent "child" "t1"
                 routine <- askedQid bin w1 "Pick" ["which", "lib?"]
@@ -608,8 +580,8 @@ spec = stateSpec $ \bin hookBin -> do
                         , "a migration"
                         ]
                     ]
-                    (succeeded <=< state bin w1)
-                shown <- succeeded =<< state bin w1 ["show"]
+                    (called bin w1)
+                shown <- called bin w1 ["show"]
                 let rulings = takeWhile ("  " `Text.isPrefixOf`) (drop 1 (dropWhile (/= "rulings:") shown))
                 _ <-
                     succeeded
@@ -620,8 +592,7 @@ spec = stateSpec $ \bin hookBin -> do
                                 (Text.unlines (["READY " <> prUrl, "Run: " <> child] <> map Text.strip rulings))
                             )
                             ["handback", "engineer"]
-                _ <-
-                    succeeded =<< state bin repo ["record", "task", "t1", "merged", prUrlString]
+                _ <- called bin repo ["record", "task", "t1", "merged", prUrlString]
                 rulings
                     `shouldBe` [ "  Ruling IMPORTANT " <> important <> " Pick: sqlite - one file - a migration"
                                , "  Ruling " <> routine <> " Pick: zod - already used - none"
@@ -637,11 +608,11 @@ spec = stateSpec $ \bin hookBin -> do
                     , ["slice", "add", "s2", "--after", "s1", "Wire", "it", "in"]
                     , ["slice", "spawned", "s1"]
                     ]
-                    (succeeded <=< state bin repo)
-                again <- succeeded =<< state bin repo ["slice", "spawned", "s1"]
+                    (called bin repo)
+                again <- called bin repo ["slice", "spawned", "s1"]
                 fix <- fixOf bin repo ["slice", "change", "s1", "--after", "s2"]
                 followed bin fix repo ["slice", "change", "s1", "--after", "none"]
-                _ <- succeeded =<< state bin repo ["slice", "merged", "s1", replicate 40 'a']
+                _ <- called bin repo ["slice", "merged", "s1", replicate 40 'a']
                 types <- loggedTypes bin repo
                 (again, fix, filter ("slice_" `Text.isPrefixOf`) types)
                     `shouldBe` ( ["slice s1 spawned v1 already: nothing written", "next: state next"]
@@ -653,7 +624,7 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- startedRun bin repo
             for_
                 [["slice", "add", "s1", "Build", "it"], ["slice", "spawned", "s1"]]
-                (succeeded <=< state bin repo)
+                (called bin repo)
             fix <- fixOf bin repo ["slice", "drop", "s1"]
             fix
                 `shouldBe` "state slice stopped s1 && state slice drop s1  # once its worker is stopped"
@@ -670,8 +641,8 @@ spec = stateSpec $ \bin hookBin -> do
                 , ["requirement", "drop", "R2"]
                 , ["requirement", "add", "--source", "decision", "Three"]
                 ]
-                (succeeded <=< state bin repo)
-            file <- succeeded =<< state bin repo ["requirements"]
+                (called bin repo)
+            file <- called bin repo ["requirements"]
             rows <- dumped bin repo
             ( file
                 , [ (kind, column "schema_version" row)
@@ -694,9 +665,8 @@ spec = stateSpec $ \bin hookBin -> do
     describe "brief" $ do
         it "gives a refactorer its step's task and the stop rule" $ \repo -> do
             _ <- drive bin repo []
-            stopRule <- succeeded =<< state bin repo ["render", "stop-rule"]
-            brief <-
-                succeeded =<< state bin repo ["brief", "refactorer", "--section", "refactor"]
+            stopRule <- called bin repo ["render", "stop-rule"]
+            brief <- called bin repo ["brief", "refactorer", "--section", "refactor"]
             take 1 brief `shouldBe` ["## refactor"]
             brief `shouldSatisfy` (stopRule `isSuffixOf`)
 
@@ -704,7 +674,7 @@ spec = stateSpec $ \bin hookBin -> do
             "gives a fixer only the step the run is at, and a worker no command of the lead's"
             $ \repo -> do
                 _ <- drive bin repo (atReview <> childRound)
-                fixer <- succeeded =<< state bin repo ["brief", "fixer"]
+                fixer <- called bin repo ["brief", "fixer"]
                 filter ("## " `Text.isPrefixOf`) fixer `shouldBe` ["## fix_slice"]
                 for_
                     [ ("researcher", "research")
@@ -713,22 +683,20 @@ spec = stateSpec $ \bin hookBin -> do
                     , ("fixer", "fix_slice")
                     ]
                     $ \(role, step) -> do
-                        brief <- succeeded =<< state bin repo ["brief", role, "--section", step]
+                        brief <- called bin repo ["brief", role, "--section", step]
                         brief
                             `shouldSatisfy` (not . any (\line -> any (`Text.isInfixOf` line) ["state record", "state brief"]))
 
         it "gives a review-lead the plan-wrong line, not the stop rule" $ \repo -> do
             _ <- drive bin repo []
-            planWrong <- succeeded =<< state bin repo ["render", "plan-wrong"]
-            stopRule <- succeeded =<< state bin repo ["render", "stop-rule"]
-            brief <-
-                succeeded
-                    =<< state bin repo ["brief", "review-lead", "--section", "review_code"]
+            planWrong <- called bin repo ["render", "plan-wrong"]
+            stopRule <- called bin repo ["render", "stop-rule"]
+            brief <- called bin repo ["brief", "review-lead", "--section", "review_code"]
             brief `shouldSatisfy` (planWrong `isSuffixOf`)
             brief `shouldSatisfy` (not . any (`elem` stopRule))
 
         it "prints a reviewer's hand-back block the kernel reads back" $ \repo -> do
-            block <- succeeded =<< state bin repo ["render", "review-handback"]
+            block <- called bin repo ["render", "review-handback"]
             parseBlock
                 (Set.fromList exampleBlock.coverage)
                 (Map.keysSet exampleBlock.requirements)
@@ -737,7 +705,7 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "ends an engineer's brief with the line that starts its run under this one" $ \repo -> do
             run <- tenXAtFanOut bin repo
-            brief <- succeeded =<< state bin repo ["brief", "engineer", "--task", "t1"]
+            brief <- called bin repo ["brief", "engineer", "--task", "t1"]
             drop 1 (dropWhile (/= "") brief)
                 `shouldBe` ["state init --notes <dir> --parent " <> run <> " --task t1"]
 
@@ -745,7 +713,7 @@ spec = stateSpec $ \bin hookBin -> do
             "gives a run at no fan-out a brief to fill in, ending in the line that starts a child with no task, then its Fuel line"
             $ \repo -> do
                 parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
-                brief <- succeeded =<< state bin repo ["brief", "engineer"]
+                brief <- called bin repo ["brief", "engineer"]
                 ( take 3 brief
                     , filter ("## " `Text.isPrefixOf`) brief
                     , drop (length brief - 2) brief
@@ -764,14 +732,11 @@ seq 2: the two runs' ids and that worktree.
 gapsInTwoRuns :: FilePath -> Repo -> IO (Text, Text, Repo)
 gapsInTwoRuns bin repo = do
     _ <- drive bin repo []
-    _ <-
-        succeeded =<< state bin repo ["record", "gap", "--source", "harness", "a gap"]
+    _ <- called bin repo ["record", "gap", "--source", "harness", "a gap"]
     dup <- runOf bin repo
     w1 <- worktree repo "w1"
     root <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
-    _ <-
-        succeeded
-            =<< state bin w1 ["record", "gap", "--source", "harness", "the same gap"]
+    _ <- called bin w1 ["record", "gap", "--source", "harness", "the same gap"]
     pure (dup, root, w1)
 
 -- | How many @gap_same@ rows a run's log holds.

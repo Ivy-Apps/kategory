@@ -4,7 +4,7 @@ hand-edited and retired rows, kernel.db, UTF-8, and the read side.
 module State.E2E.StoreSpec (spec) where
 
 import Concurrently (allAtOnce, bothAtOnce)
-import Control.Monad (replicateM_, void, (<=<))
+import Control.Monad (replicateM_, void)
 import Data.Aeson (Value (Number, String), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
@@ -110,13 +110,12 @@ spec = stateSpec $ \bin hookBin -> do
         elsewhere <- worktree repo "w1"
 
         _ <-
-            succeeded
-                =<< state
-                    bin
-                    (exporting "STATE_SESSION" "s1" elsewhere)
-                    ( ["chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"]
-                        <> ["--branch", "feat-a", "--title", "main work", "--session", "s9"]
-                    )
+            called
+                bin
+                (exporting "STATE_SESSION" "s1" elsewhere)
+                ( ["chief", "launched", "--repo", "acme/widget", "--worktree", "/wt/a"]
+                    <> ["--branch", "feat-a", "--title", "main work", "--session", "s9"]
+                )
 
         launched <- eventsOf ["launched"] repo run
         length launched `shouldBe` 1
@@ -141,7 +140,7 @@ spec = stateSpec $ \bin hookBin -> do
             refused <- state bin (exporting "STATE_SESSION" "s2" repo) ["chief", "check"]
             found <-
                 for (mapMaybe sqlLoaded refused.err) $ \query ->
-                    succeeded =<< state bin repo ["sql", Text.unpack query]
+                    called bin repo ["sql", Text.unpack query]
 
             map (map (Text.takeWhile (/= '\t'))) found `shouldBe` [["id", run]]
 
@@ -183,9 +182,8 @@ spec = stateSpec $ \bin hookBin -> do
                 )
                 (uncurry (appendByHand repo "chief-run"))
             runs <-
-                succeeded
-                    =<< state bin repo ["sql", "SELECT id, flow FROM runs ORDER BY created_at"]
-            tasks <- succeeded =<< state bin repo ["tasks"]
+                called bin repo ["sql", "SELECT id, flow FROM runs ORDER BY created_at"]
+            tasks <- called bin repo ["tasks"]
             runs `shouldBe` ["id\tflow", "chief-run\tchief", run <> "\tengineer"]
             -- The id holds non-hex letters: a hex id such as "c1" can
             -- appear in the temp dir's random suffix that tasks prints.
@@ -231,9 +229,8 @@ spec = stateSpec $ \bin hookBin -> do
         createDirectoryIfMissing True (takeDirectory old)
         LBS8.writeFile old bytes
         _ <- drive bin repo []
-        _ <-
-            succeeded =<< state bin repo ["record", "gap", "--source", "harness", "a gap"]
-        _ <- succeeded =<< state bin repo ["void", "2", "logged", "in", "error"]
+        _ <- called bin repo ["record", "gap", "--source", "harness", "a gap"]
+        _ <- called bin repo ["void", "2", "logged", "in", "error"]
         types <- loggedTypes bin repo
         stored <- doesFileExist (storeOf repo)
         kept <- LBS8.readFile old
@@ -243,13 +240,12 @@ spec = stateSpec $ \bin hookBin -> do
         it "records a gap's non-ASCII words and shows them unchanged" $ \repo -> do
             _ <- drive bin repo []
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        (cLocale repo)
-                        ["record", "gap", "--source", "harness", "--severity", "blocker", "café ✓ 日本"]
-            shown <- succeeded =<< state bin (cLocale repo) ["show"]
-            resumed <- succeeded =<< state bin (cLocale repo) ["resume"]
+                called
+                    bin
+                    (cLocale repo)
+                    ["record", "gap", "--source", "harness", "--severity", "blocker", "café ✓ 日本"]
+            shown <- called bin (cLocale repo) ["show"]
+            resumed <- called bin (cLocale repo) ["resume"]
             ( any ("\"café ✓ 日本\"" `Text.isInfixOf`) shown
                 , any ("\"café ✓ 日本\"" `Text.isSuffixOf`) resumed
                 )
@@ -291,23 +287,22 @@ spec = stateSpec $ \bin hookBin -> do
                     , Spawn "researcher"
                     ]
             _ <-
-                succeeded
-                    =<< hook
-                        hookBin
-                        (cLocale repo)
-                        "handback"
-                        ( reportedBack
-                            repo
-                            "researcher"
-                            (researched <> "Gap: harness tool papercut café ✓ 日本\n")
-                        )
-            shown <- succeeded =<< state bin (cLocale repo) ["show"]
+                hooked
+                    hookBin
+                    (cLocale repo)
+                    "handback"
+                    ( reportedBack
+                        repo
+                        "researcher"
+                        (researched <> "Gap: harness tool papercut café ✓ 日本\n")
+                    )
+            shown <- called bin (cLocale repo) ["show"]
             shown `shouldSatisfy` any ("tool papercut \"café ✓ 日本\"" `Text.isInfixOf`)
 
         it "starts a run in a worktree whose path git prints with non-ASCII bytes" $ \repo -> do
             w <- cLocale <$> worktree repo "café"
             run <- startedIn bin w ["--notes", repo.root </> "w-notes"]
-            shown <- succeeded =<< state bin w ["show"]
+            shown <- called bin w ["show"]
             shown `shouldSatisfy` any (("run: " <> run) `Text.isPrefixOf`)
 
     for_ lawRuns $ \(name, setUp) ->
@@ -376,14 +371,13 @@ spec = stateSpec $ \bin hookBin -> do
             transcript <- drive bin repo balancedPath
             transcript `shouldBe` balancedTranscript
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        ["record", "gap", "--source", "harness", "the plan step was slow"]
+                called
+                    bin
+                    repo
+                    ["record", "gap", "--source", "harness", "the plan step was slow"]
             heads <-
                 traverse
-                    (\name -> take 1 <$> (succeeded =<< state bin repo ["report", name]))
+                    (\name -> take 1 <$> called bin repo ["report", name])
                     ["runs", "steps", "signals", "gaps", "waits"]
             heads
                 `shouldBe` map
@@ -435,13 +429,10 @@ spec = stateSpec $ \bin hookBin -> do
                         ]
                     ]
             gaps <-
-                succeeded
-                    =<< state bin repo ["report", "gaps", "--since", "2000-01-01T00:00:00+01:00"]
+                called bin repo ["report", "gaps", "--since", "2000-01-01T00:00:00+01:00"]
             map (take 5 . reverse . Text.splitOn "\t") (drop 1 gaps)
                 `shouldBe` [["the plan step was slow", "engineer", "\\N", "\\N", "open"]]
-            runs <-
-                succeeded
-                    =<< state bin repo ["report", "runs", "--since", "2999-01-01T00:00:00Z"]
+            runs <- called bin repo ["report", "runs", "--since", "2999-01-01T00:00:00Z"]
             length runs `shouldBe` 1
 
         it
@@ -451,24 +442,18 @@ spec = stateSpec $ \bin hookBin -> do
                 w1 <- worktree repo "w1"
                 child <- directChild bin w1 parent "n1"
                 _ <-
-                    succeeded
-                        =<< state bin repo ["record", "gap", "--source", "setup", "no", "ci", "cache"]
+                    called bin repo ["record", "gap", "--source", "setup", "no", "ci", "cache"]
                 _ <-
-                    succeeded
-                        =<< state bin w1 ["record", "gap", "--source", "harness", "a", "flaky", "test"]
+                    called bin w1 ["record", "gap", "--source", "harness", "a", "flaky", "test"]
                 childGap <-
-                    (succeeded =<< state bin repo ["report", "gaps", "--run", Text.unpack child]) >>= \case
+                    called bin repo ["report", "gaps", "--run", Text.unpack child] >>= \case
                         [_, row] -> pure (Text.takeWhile (/= '\t') row)
                         other -> fail ("not one gap: " <> show other)
                 -- From the parent's worktree: the correction lands in the gap's own run.
-                _ <-
-                    succeeded =<< state bin repo ["gap", "source", Text.unpack childGap, "code"]
-                tree <-
-                    succeeded =<< state bin repo ["report", "gaps", "--run", Text.unpack parent]
-                runs <-
-                    succeeded =<< state bin repo ["report", "runs", "--run", Text.unpack parent]
-                alone <-
-                    succeeded =<< state bin repo ["report", "runs", "--run", Text.unpack child]
+                _ <- called bin repo ["gap", "source", Text.unpack childGap, "code"]
+                tree <- called bin repo ["report", "gaps", "--run", Text.unpack parent]
+                runs <- called bin repo ["report", "runs", "--run", Text.unpack parent]
+                alone <- called bin repo ["report", "runs", "--run", Text.unpack child]
                 ( sort
                         [ (source, text)
                         | _ : source : rest <- map (Text.splitOn "\t") (drop 1 tree)
@@ -495,32 +480,27 @@ spec = stateSpec $ \bin hookBin -> do
                 origin "alpha"
                 alpha <- startedIn bin repo ["--notes", repo.notes]
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            ["record", "gap", "--source", "code", "alpha", "builds", "slowly"]
+                    called
+                        bin
+                        repo
+                        ["record", "gap", "--source", "code", "alpha", "builds", "slowly"]
                 -- Worktrees share the config: the second run's start reads the new origin.
                 w1 <- worktree repo "w1"
                 origin "beta"
                 beta <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            w1
-                            ["record", "gap", "--source", "setup", "beta", "has", "no", "cache"]
+                    called
+                        bin
+                        w1
+                        ["record", "gap", "--source", "setup", "beta", "has", "no", "cache"]
                 betaGap <-
-                    (succeeded =<< state bin repo ["report", "gaps", "--run", Text.unpack beta]) >>= \case
+                    called bin repo ["report", "gaps", "--run", Text.unpack beta] >>= \case
                         [_, row] -> pure (Text.takeWhile (/= '\t') row)
                         other -> fail ("not one gap: " <> show other)
-                tsv <-
-                    succeeded =<< state bin repo ["report", "gaps", "--repo", "ivy-apps/ALPHA"]
+                tsv <- called bin repo ["report", "gaps", "--repo", "ivy-apps/ALPHA"]
                 json <-
-                    succeeded
-                        =<< state bin repo ["report", "gaps", "--json", "--repo", "Ivy-Apps/beta"]
-                none <-
-                    succeeded =<< state bin repo ["report", "gaps", "--repo", "Ivy-Apps/gamma"]
+                    called bin repo ["report", "gaps", "--json", "--repo", "Ivy-Apps/beta"]
+                none <- called bin repo ["report", "gaps", "--repo", "Ivy-Apps/gamma"]
                 bad <- state bin repo ["report", "gaps", "--repo", "not-a-repo"]
                 ( map (Text.takeWhile (/= ':')) (drop 1 tsv)
                     , Aeson.decodeStrictText (Text.unlines json)
@@ -553,7 +533,7 @@ spec = stateSpec $ \bin hookBin -> do
         it
             "reports the gaps of a run the flow's graph refuses, rebuilt, and takes a gap's fix and source on it"
             $ \repo -> do
-                _ <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+                _ <- called bin repo ["init", "--notes", repo.notes]
                 old <-
                     Text.readFile "test/golden/replay/engineer-finished-before-derisk-gaps.jsonl"
                 SQLite.withConnection (storeOf repo) $ \c -> do
@@ -575,18 +555,17 @@ spec = stateSpec $ \bin hookBin -> do
                     _ -> expectationFailure ("not a dump line: " <> show line)
                 let gaps =
                         sort . mapMaybe (columns . Text.splitOn "\t") . drop 1
-                            <$> (succeeded =<< state bin repo ["report", "gaps", "--run", "00010203"])
+                            <$> called bin repo ["report", "gaps", "--run", "00010203"]
                     columns = \case
                         gap : source : _ : _ : _ : status : pr : _ -> Just [gap, source, status, pr]
                         _ -> Nothing
                 before <- gaps
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            ["gap", "fixed", "00010203:23", "--pr", "https://github.com/o/r/pull/2"]
-                _ <- succeeded =<< state bin repo ["gap", "source", "00010203:9", "code"]
+                    called
+                        bin
+                        repo
+                        ["gap", "fixed", "00010203:23", "--pr", "https://github.com/o/r/pull/2"]
+                _ <- called bin repo ["gap", "source", "00010203:9", "code"]
                 after <- gaps
                 (before, after)
                     `shouldBe` (
@@ -602,18 +581,15 @@ spec = stateSpec $ \bin hookBin -> do
                                )
 
         it "prints a SELECT as TSV, the schema with its comments" $ \repo -> do
-            _ <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
-            ( succeeded
-                    =<< state bin repo ["sql", "SELECT 'a' || char(9) || 'b' AS x, NULL AS y"]
-                )
+            _ <- called bin repo ["init", "--notes", repo.notes]
+            called bin repo ["sql", "SELECT 'a' || char(9) || 'b' AS x, NULL AS y"]
                 `shouldReturn` ["x\ty", "a\\tb\t\\N"]
             schema <-
-                succeeded
-                    =<< state bin repo ["sql", "SELECT sql FROM sqlite_schema WHERE name = 'runs'"]
+                called bin repo ["sql", "SELECT sql FROM sqlite_schema WHERE name = 'runs'"]
             schema `shouldSatisfy` any ("-- One row per run." `Text.isInfixOf`)
 
         it "refuses every write, and an ATTACH read-write leaves the log as it was" $ \repo -> do
-            _ <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+            _ <- called bin repo ["init", "--notes", repo.notes]
             let events =
                     SQLite.withConnection (storeOf repo) $ \c ->
                         SQLite.query_ c "SELECT * FROM events ORDER BY run_id, seq" ::
@@ -642,17 +618,15 @@ spec = stateSpec $ \bin hookBin -> do
         it
             "shows a stopgap set in state sql, drops its row once unset, and keeps both lines"
             $ \repo -> do
-                _ <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+                _ <- called bin repo ["init", "--notes", repo.notes]
                 run <- runOf bin repo
                 let stopgaps =
-                        succeeded =<< state bin repo ["sql", "select key, value, reason from stopgaps"]
+                        called bin repo ["sql", "select key, value, reason from stopgaps"]
                 _ <-
-                    succeeded
-                        =<< state bin repo ["record", "stopgap", "a.b", "\"x\"", "--reason", "r"]
+                    called bin repo ["record", "stopgap", "a.b", "\"x\"", "--reason", "r"]
                 stopgaps `shouldReturn` ["key\tvalue\treason", "a.b\t\"x\"\tr"]
                 _ <-
-                    succeeded
-                        =<< state bin repo ["record", "stopgap", "a.b", "--unset", "--reason", "done"]
+                    called bin repo ["record", "stopgap", "a.b", "--unset", "--reason", "done"]
                 stopgaps `shouldReturn` ["key\tvalue\treason"]
                 lines' <- dumpOf bin repo run
                 length (filter ("stopgap_" `Text.isInfixOf`) lines') `shouldBe` 2
@@ -660,7 +634,7 @@ spec = stateSpec $ \bin hookBin -> do
         it
             "finds a note, a question and an artifact by label: in state sql, show, and the packet's load lines"
             $ \repo -> do
-                _ <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+                _ <- called bin repo ["init", "--notes", repo.notes]
                 run <- runOf bin repo
                 before <- length <$> dumpOf bin repo run
                 let at n = run <> ":" <> Text.pack (show (before + n))
@@ -683,21 +657,20 @@ spec = stateSpec $ \bin hookBin -> do
                     , ["artifact", "doc.md", "--kind", "plan", "--label", "code", "--tier", "core"]
                     , ["note", "--topic", "live", "--tier", "useful", "no", "label"]
                     ]
-                    (succeeded <=< state bin repo)
+                    (called bin repo)
                 noted <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            [ "sql"
-                            , "select n.text from notes n join labels l on l.run_id = n.run_id and l.event_seq = n.id where l.label = 'design'"
-                            ]
-                shown <- succeeded =<< state bin repo ["show"]
-                packet <- succeeded =<< state bin repo ["resume"]
+                    called
+                        bin
+                        repo
+                        [ "sql"
+                        , "select n.text from notes n join labels l on l.run_id = n.run_id and l.event_seq = n.id where l.label = 'design'"
+                        ]
+                shown <- called bin repo ["show"]
+                packet <- called bin repo ["resume"]
                 counts <-
                     traverse
                         ( \sql ->
-                            subtract 1 . length <$> (succeeded =<< state bin repo ["sql", Text.unpack sql])
+                            subtract 1 . length <$> called bin repo ["sql", Text.unpack sql]
                         )
                         ( mapMaybe
                             sqlLoaded

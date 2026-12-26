@@ -8,6 +8,7 @@ import Data.Aeson (Value (Null))
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
 import Data.List (sort)
 import Data.Maybe (isJust)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World (nextIn, ownWorktreeNamed)
 import State.E2E.Drive
@@ -39,19 +40,14 @@ spec = stateSpec $ \bin hookBin -> do
             run <- Text.unpack <$> goalRun bin repo
             writeFile (repo.work </> "notes.md") "v1\n"
             writeFile (repo.work </> "b.md") "b\n"
-            _ <-
-                succeeded
-                    =<< state bin repo ["artifact", "notes.md", "--kind", "notes", "--tier", "useful"]
-            _ <-
-                succeeded
-                    =<< state bin repo ["artifact", "b.md", "--kind", "notes", "--tier", "useful"]
+            _ <- called bin repo (notesArtifact "notes.md")
+            _ <- called bin repo (notesArtifact "b.md")
             writeFile (repo.work </> "notes.md") "v2\n"
             removeFile (repo.work </> "b.md")
-            handedOver <-
-                succeeded =<< state bin repo contextHandover
+            handedOver <- called bin repo contextHandover
             removeFile (repo.work </> "notes.md")
-            newer <- succeeded =<< state bin repo ["artifact", "show", run <> ":5"]
-            original <- succeeded =<< state bin repo ["artifact", "show", run <> ":4"]
+            newer <- called bin repo ["artifact", "show", run <> ":5"]
+            original <- called bin repo ["artifact", "show", run <> ":4"]
             ( any ("skipped " `Text.isPrefixOf`) handedOver
                 , any
                     (Text.isSuffixOf "b.md: gone or unreadable, its last snapshot kept")
@@ -67,15 +63,11 @@ spec = stateSpec $ \bin hookBin -> do
             run <- goalRun bin repo
             let notes = repo.work </> "notes.md"
             writeFile notes "v1\n"
-            _ <-
-                succeeded
-                    =<< state bin repo ["artifact", "notes.md", "--kind", "notes", "--tier", "useful"]
+            _ <- called bin repo (notesArtifact "notes.md")
             removeFile notes
-            _ <-
-                succeeded =<< state bin repo contextHandover
-            resumed <- succeeded =<< state bin repo ["resume"]
-            shown <-
-                succeeded =<< state bin repo ["artifact", "show", Text.unpack run <> ":3"]
+            _ <- called bin repo contextHandover
+            resumed <- called bin repo ["resume"]
+            shown <- called bin repo ["artifact", "show", Text.unpack run <> ":3"]
             ( filter (Text.isInfixOf "state artifact show") resumed
                 , filter (Text.isPrefixOf "  1. ") resumed
                 , shown
@@ -88,9 +80,9 @@ spec = stateSpec $ \bin hookBin -> do
     it "resumes a moved run at its new worktree" $ \repo -> do
         _ <- startedRun bin repo
         target <- worktree repo "target"
-        top <- Text.strip . Text.pack <$> gitOut target ["rev-parse", "--show-toplevel"]
-        _ <- succeeded =<< state bin repo ["move", target.work]
-        resumed <- succeeded =<< state bin target ["resume"]
+        top <- topLevel target
+        _ <- called bin repo ["move", target.work]
+        resumed <- called bin target ["resume"]
         filter (Text.isPrefixOf "  worktree: ") resumed
             `shouldBe` ["  worktree: " <> top <> "   repo: none"]
 
@@ -101,21 +93,16 @@ spec = stateSpec $ \bin hookBin -> do
             run <- goalRun bin old
             let plan = repo.notes </> "plan.md"
             writeFile plan "the plan\n"
-            _ <-
-                succeeded
-                    =<< state bin old ["artifact", plan, "--kind", "notes", "--tier", "useful"]
-            _ <-
-                succeeded =<< state bin old contextHandover
+            _ <- called bin old (notesArtifact plan)
+            _ <- called bin old contextHandover
             git repo ["worktree", "remove", "--force", old.work]
             removeFile plan
             new <- worktree repo "new"
-            top <- Text.strip . Text.pack <$> gitOut new ["rev-parse", "--show-toplevel"]
-            _ <- succeeded =<< hook hookBin new "begin" (typed new "engineer")
+            top <- topLevel new
+            _ <- hooked hookBin new "begin" (typed new "engineer")
 
-            printed <- succeeded =<< state bin new ["init", "--resume", Text.unpack run]
-            let command = "state init --resume " <> Text.unpack run
-            _ <- succeeded =<< hook hookBin new "bind" (ranShell new Null command printed)
-            routed <- succeeded =<< hook hookBin new "route" (edited new Null)
+            printed <- resumedBy "s1" bin hookBin new run
+            routed <- hooked hookBin new "route" (edited new Null)
             gap <- state bin new ["record", "gap", "--source", "harness", "a gap"]
             restored <- readFile plan
 
@@ -157,19 +144,17 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             old <- worktree repo "old"
             run <- goalRun bin old
-            going <- succeeded =<< state bin old ["next"]
-            _ <-
-                succeeded =<< state bin old ["stop", "replan", "the", "plan", "is", "wrong"]
+            going <- called bin old ["next"]
+            _ <- called bin old stoppedWrong
             new <- worktree repo "new"
 
             refused <- state bin new ["init", "--resume", Text.unpack run]
             printed <-
-                succeeded
-                    =<< state
-                        bin
-                        new
-                        ["init", "--resume", Text.unpack run, "--reopen", "the plan holds"]
-            after <- succeeded =<< state bin old ["next"]
+                called
+                    bin
+                    new
+                    ["init", "--resume", Text.unpack run, "--reopen", "the plan holds"]
+            after <- called bin old ["next"]
             rows <- dumpOf bin old run
 
             ( refused.code
@@ -208,13 +193,11 @@ spec = stateSpec $ \bin hookBin -> do
                     Null
                     repo {work = tenX}
                     ["--notes", tenX, "--flow", "10x", "--goal", "ship it"]
-            _ <- succeeded =<< state bin repo {work = tenX} contextHandover
+            _ <- called bin repo {work = tenX} contextHandover
 
-            printed <- succeeded =<< state bin repo ["init", "--resume", Text.unpack run]
-            let command = "state init --resume " <> Text.unpack run
-            _ <- succeeded =<< hook hookBin repo "bind" (ranShell repo Null command printed)
-            said <- succeeded =<< hook hookBin repo "route" (ranIn repo Null "state next")
-            moved <- filter ("\"worktree_moved\"" `Text.isInfixOf`) <$> dumpOf bin repo run
+            printed <- resumedBy "s1" bin hookBin repo run
+            said <- hooked hookBin repo "route" (ranIn repo Null "state next")
+            moved <- movesOf bin repo run
 
             printed `shouldContain` [nextIn tenX]
             replyField "decision" said `shouldBe` Just "deny"
@@ -232,11 +215,8 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- brokenDown bin repo [(plainTask "t1" []) {worktree = shellPath w1.work}]
             let engineer = w1 {notes = repo.root </> "n1"}
             engineerRun <-
-                briefedInit bin repo ["brief", "engineer", "--task", "t1"] repo engineer.notes
-                    >>= \case
-                        [line, _, "next: state next"]
-                            | Just run <- Text.stripPrefix "started " line -> pure run
-                        other -> fail ("not started in its task's worktree: " <> show other)
+                runStarted
+                    =<< briefedInit bin repo ["brief", "engineer", "--task", "t1"] repo engineer.notes
             _ <- driveOn bin engineer [Override "spawn_review", Commit]
             (reviewRun, lead) <-
                 briefedChild
@@ -250,12 +230,11 @@ spec = stateSpec $ \bin hookBin -> do
 
             resumed <-
                 traverse
-                    (\run -> succeeded =<< state bin other ["init", "--resume", Text.unpack run])
+                    (\run -> called bin other ["init", "--resume", Text.unpack run])
                     [tenXRun, engineerRun, reviewRun]
             moved <-
                 traverse
-                    ( \(at, run) -> filter ("\"worktree_moved\"" `Text.isInfixOf`) <$> dumpOf bin at run
-                    )
+                    (uncurry (movesOf bin))
                     [(repo, tenXRun), (w1, engineerRun), (lead, reviewRun)]
 
             [ [line | line <- printed, isJust (ownWorktreeNamed line)]
@@ -268,17 +247,15 @@ spec = stateSpec $ \bin hookBin -> do
 
     it "reopens a stopped run with no stale refusal of an event after its stop" $ \repo -> do
         run <- goalRun bin repo
-        going <- succeeded =<< state bin repo ["next"]
-        _ <-
-            succeeded =<< state bin repo ["stop", "replan", "the", "plan", "is", "wrong"]
+        going <- called bin repo ["next"]
+        _ <- called bin repo stoppedWrong
         late <- state bin repo ["record", "fuel.set", "balanced"]
         _ <-
-            succeeded
-                =<< state
-                    bin
-                    repo
-                    ["init", "--resume", Text.unpack run, "--reopen", "the plan holds"]
-        after <- succeeded =<< state bin repo ["next"]
+            called
+                bin
+                repo
+                ["init", "--resume", Text.unpack run, "--reopen", "the plan holds"]
+        after <- called bin repo ["next"]
         (late.code, after) `shouldBe` (2, going)
 
     it
@@ -288,7 +265,7 @@ spec = stateSpec $ \bin hookBin -> do
             let plan = repo.work </> "plan.md"
             writeFile plan "the plan"
             setPermissions plan emptyPermissions
-            ran <- succeeded =<< state bin repo ["record", "plan.done", plan]
+            ran <- called bin repo ["record", "plan.done", plan]
             (take 1 ran, filter ("recorded " `Text.isPrefixOf`) ran)
                 `shouldBe` (
                                [ "file_unreadable "
@@ -309,10 +286,9 @@ spec = stateSpec $ \bin hookBin -> do
                     , Record ["gather.research"]
                     , Spawn "researcher"
                     ]
-            enough <- succeeded =<< state bin repo ["record", "gather.enough"]
+            enough <- called bin repo ["record", "gather.enough"]
             back <-
-                succeeded
-                    =<< hook hookBin repo "handback" (reportedBack repo "researcher" researched)
+                hooked hookBin repo "handback" (reportedBack repo "researcher" researched)
             (recorded enough, back) `shouldSatisfy` \case
                 (["gather.enough -> gather/researchers"], [reply]) ->
                     all
@@ -324,14 +300,14 @@ spec = stateSpec $ \bin hookBin -> do
 
     it "prints each record it advises with its arguments" $ \repo -> do
         _ <- drive bin repo (Record ["fuel.set", "balanced"] : throughDerisk)
-        advice <- succeeded =<< state bin repo ["next"]
+        advice <- called bin repo ["next"]
         take 1 advice `shouldBe` ["RUN state record plan.done <path>"]
 
     it "prints the run's id, then its id alone on the line a hook parses" $ \repo -> do
         started@[said, _, _] <-
-            succeeded =<< state bin repo ["init", "--notes", repo.notes <> "/"]
+            called bin repo ["init", "--notes", repo.notes <> "/"]
         let run = Text.drop (Text.length "started ") said
-        resumed <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+        resumed <- called bin repo ["init", "--notes", repo.notes]
         (started, resumed)
             `shouldBe` (
                            [ "started " <> run
@@ -372,10 +348,9 @@ spec = stateSpec $ \bin hookBin -> do
 
     it "starts a run once per notes dir, and refuses one there after it stopped" $ \repo -> do
         run <- startedRun bin repo
-        again <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+        again <- called bin repo ["init", "--notes", repo.notes]
         take 1 again `shouldBe` ["resumed " <> run]
-        _ <-
-            succeeded =<< state bin repo ["stop", "replan", "the", "plan", "is", "wrong"]
+        _ <- called bin repo stoppedWrong
         refused <- state bin repo ["init", "--notes", repo.notes]
         (refused.code, drop 1 refused.err)
             `shouldBe` ( 2
@@ -402,10 +377,9 @@ spec = stateSpec $ \bin hookBin -> do
     it "overrides to a named state" $ \repo -> do
         _ <- drive bin repo []
         moved <-
-            succeeded
-                =<< state bin repo ["override", "spawn_review", "resume", "after", "a", "crash"]
+            called bin repo ["override", "spawn_review", "resume", "after", "a", "crash"]
         moved `shouldBe` ["recorded 2 overridden -> spawn_review", "next: state next"]
-        shown <- succeeded =<< state bin repo ["show"]
+        shown <- called bin repo ["show"]
         shown `shouldContain` ["step: spawn_review"]
 
     it "refuses an override to an unknown state, listing the states" $ \repo -> do
@@ -423,12 +397,9 @@ spec = stateSpec $ \bin hookBin -> do
         "voids a line, the run replaying as if it was never logged, and refuses it voided again"
         $ \repo -> do
             _ <- drive bin repo []
-            _ <-
-                succeeded
-                    =<< state bin repo ["override", "review", "resume", "after", "a", "crash"]
-            voided <-
-                succeeded =<< state bin repo ["void", "2", "overridden", "in", "error"]
-            shown <- succeeded =<< state bin repo ["show"]
+            _ <- called bin repo ["override", "review", "resume", "after", "a", "crash"]
+            voided <- called bin repo ["void", "2", "overridden", "in", "error"]
+            shown <- called bin repo ["show"]
             again <- state bin repo ["void", "2", "again"]
             (voided, "step: review" `elem` shown, again.code, again.err)
                 `shouldBe` ( ["recorded 3 voided -> fuel", "next: state next"]
@@ -443,21 +414,19 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "moves a run started in the wrong worktree: next and the agent's calls go there, not to the old one"
         $ \repo -> do
-            run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+            run <- leadRun bin hookBin repo []
             target <- worktree repo "target"
-            top <- Text.strip . Text.pack <$> gitOut target ["rev-parse", "--show-toplevel"]
-            moved <- succeeded =<< state bin repo ["move", target.work]
+            top <- topLevel target
+            moved <- called bin repo ["move", target.work]
             old <- state bin repo ["next"]
-            there <- succeeded =<< state bin target ["show"]
-            routedOld <-
-                succeeded =<< hook hookBin repo "route" (ranIn repo Null "state next")
+            there <- called bin target ["show"]
+            routedOld <- hooked hookBin repo "route" (ranIn repo Null "state next")
             routedThere <-
-                succeeded
-                    =<< hook
-                        hookBin
-                        repo
-                        "route"
-                        (ranIn repo Null ("cd " <> Text.pack target.work <> " && state next"))
+                hooked
+                    hookBin
+                    repo
+                    "route"
+                    (ranIn repo Null ("cd " <> Text.pack target.work <> " && state next"))
             (moved, old.code, take 1 there, replyField "decision" routedOld, routedThere)
                 `shouldBe` ( ["moved " <> run <> " to " <> top, "next: state next"]
                            , 2
@@ -505,3 +474,19 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
                                )
                            ]
+
+-- | The registration of this file as useful notes.
+notesArtifact :: FilePath -> [String]
+notesArtifact file = ["artifact", file, "--kind", "notes", "--tier", "useful"]
+
+-- | The run stopped, its plan being wrong.
+stoppedWrong :: [String]
+stoppedWrong = ["stop", "replan", "the", "plan", "is", "wrong"]
+
+-- | The worktree's path as git names it.
+topLevel :: Repo -> IO Text
+topLevel repo = Text.strip . Text.pack <$> gitOut repo ["rev-parse", "--show-toplevel"]
+
+-- | The rows of the run's moves to another worktree.
+movesOf :: FilePath -> Repo -> Text -> IO [Text]
+movesOf bin repo run = filter ("\"worktree_moved\"" `Text.isInfixOf`) <$> dumpOf bin repo run
