@@ -1,6 +1,7 @@
 -- | Runs of the engineer flow, for the specs that read a run's state.
 module State.Run.RunGen (
     g,
+    graphed,
     tenXGraph,
     architectGraph,
     upgraderGraph,
