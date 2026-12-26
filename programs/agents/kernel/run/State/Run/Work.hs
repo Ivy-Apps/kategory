@@ -157,7 +157,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (foldM)
 import Data.Bifunctor (first)
 import Data.Either (isRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList, traverse_)
 import Data.Graph (SCC (..), stronglyConnComp)
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty)
@@ -1111,9 +1111,7 @@ spawned kind stamp asking child work = case kind.childNode child of
         Right (joining (takenUp kind stamp node work))
     Untasked -> joining work <$ new
   where
-    new = case lookupChild work child.run of
-        Just _ -> Left (SpawnedTwice child.run)
-        Nothing -> Right ()
+    new = for_ (lookupChild work child.run) $ \_ -> Left (SpawnedTwice child.run)
     joining before = before {children = before.children <> [ChildRun child [] Routine InSession]}
 
 {- | A new child may take the node: no child of it runs on, its last child's
@@ -1391,12 +1389,11 @@ stoppedRuns kind work =
 -- | A child is over once it finished or stopped; asking up or awaiting, it runs on.
 live :: ChildRun -> Bool
 live childRun = case latest childRun of
+    Just (Finished _ _) -> False
+    Just (AsksUp _) -> True
+    Just (Awaits _ _) -> True
+    Just (Ended _) -> False
     Nothing -> True
-    Just said -> case said of
-        Finished _ _ -> False
-        AsksUp _ -> True
-        Awaits _ _ -> True
-        Ended _ -> False
 
 {- | What the child said last, triaged or not; 'Nothing' while it has not
 handed back since it started or was reopened.
@@ -1477,7 +1474,7 @@ settled kind = null . unsettled kind
 span kind's step refuses to leave: a child-run kind's fan-out awaits instead.
 -}
 leave :: (Ord i) => Kind w i a s -> Work i a s n -> Either (SpanRefusal i) ()
-leave kind work = maybe (Right ()) (Left . Unsettled) (NonEmpty.nonEmpty (unsettled kind work))
+leave kind = traverse_ (Left . Unsettled) . NonEmpty.nonEmpty . unsettled kind
 
 -- | The node's latest child finished, or a span worker completed its live version.
 finished :: (Ord i) => Kind w i a s -> Work i a s n -> i -> Bool

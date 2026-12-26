@@ -823,7 +823,11 @@ unvoided logged = partition (\envelope -> Set.notMember envelope.seq voided) log
   where
     voided =
         Set.fromList
-            (concat [[envelope.seq, n] | envelope <- logged, Voided n _ <- [envelope.event]])
+            [ line
+            | envelope <- logged
+            , Voided n _ <- [envelope.event]
+            , line <- [envelope.seq, n]
+            ]
 
 {- | One more line to the log the state replays. A void is no step of the
 fold, so the log is replayed with it: it must name a line the replay keeps,
