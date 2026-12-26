@@ -400,6 +400,7 @@ library upgrader
     , process
     , temporary
     , text
+    , transformers
     , unix
 
 -- Check-only: the flake check `adr-refs` runs it; no profile installs it.

@@ -28,15 +28,18 @@ import Control.Exception (
     try,
  )
 import Control.Monad ((>=>))
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (rights)
 import Data.Foldable (traverse_)
+import Data.Functor ((<&>))
 import Data.List (isPrefixOf)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', decodeUtf8Lenient, encodeUtf8)
@@ -117,18 +120,15 @@ dirArg command =
 adrCheckIn :: FilePath -> IO ()
 adrCheckIn dir = do
     paths <- filesBelow dir
-    files <-
-        traverse
-            ( \path ->
-                (path,) . decodeUtf8Lenient <$> ByteString.readFile (dir </> toFilePath path)
-            )
-            (filter (not . skipped) paths)
+    files <- traverse readText (filter (not . skipped) paths)
     case checkAdrs adrDirs files of
         [] -> pure ()
         problems -> do
             traverse_ (TextIO.putStrLn . renderProblem) problems
             exitWith (ExitFailure 1)
   where
+    readText path =
+        (path,) . decodeUtf8Lenient <$> ByteString.readFile (dir </> toFilePath path)
     skipped path = any (`isPrefixOf` toFilePath path) adrCheckSkips
 
 {- | Kategory's text that names ADRs it does not mean, by path prefix. Never
@@ -181,14 +181,15 @@ runScrub = do
     args <- getArgs
     case (terminal, parseScrubArgs args) of
         (False, Just opts) ->
-            tryScrub opts >>= \case
-                Left failure -> exitWithLine 2 ("upgrader-scrub: " <> failure)
-                Right result -> case result.hits of
-                    [] -> pure ()
-                    hits -> do
-                        traverse_ (TextIO.hPutStrLn stderr . renderHit) hits
-                        exitWith (ExitFailure 1)
+            tryScrub opts >>= either failed (reportHits . (.hits))
         _ -> exitWithLine 2 scrubUsage
+  where
+    failed failure = exitWithLine 2 ("upgrader-scrub: " <> failure)
+    reportHits = \case
+        [] -> pure ()
+        hits -> do
+            traverse_ (TextIO.hPutStrLn stderr . renderHit) hits
+            exitWith (ExitFailure 1)
 
 scrubUsage :: Text
 scrubUsage = "usage: upgrader-scrub --repo <owner/name> [--deny-file <path>] < body"
@@ -219,10 +220,9 @@ tryScrub opts =
         Right result -> pure result
         Left e
             | Just (_ :: SomeAsyncException) <- fromException e -> throwIO e
-            | otherwise ->
-                pure
-                    (Left (fromMaybe "" (listToMaybe (Text.lines (Text.pack (displayException e))))))
+            | otherwise -> pure (Left (firstLine e))
   where
+    firstLine = fromMaybe "" . listToMaybe . Text.lines . Text.pack . displayException
     -- Strict Text: evaluating the whole stderr text forces every hit.
     forced result = do
         _ <- evaluate result.body
@@ -238,46 +238,38 @@ user and host, gitleaks' finds, then gh's answer for each repository outside
 a secret, so no secret reaches gh.
 -}
 scrubBody :: ScrubArgs -> IO (Either Text Scrubbed)
-scrubBody opts = do
-    input <- decodeUtf8' <$> ByteString.getContents
-    deny <- traverse readDenyFile opts.denyFile
-    case (input, sequenceA deny) of
-        (Left _, _) -> pure (Left "stdin is not UTF-8")
-        (_, Left failure) -> pure (Left failure)
-        (Right body, Right denyWords) -> do
-            user <- UserName . Text.pack <$> getEffectiveUserName
-            host <- HostName . Text.pack . nodeName <$> getSystemID
-            runGitleaks body >>= \case
-                Left failure -> pure (Left failure)
-                Right secrets -> do
-                    answers <-
-                        traverse
-                            (\name -> fmap (name,) <$> askGh name)
-                            (Set.toList (repoCandidates secrets body))
-                    pure $ case sequenceA answers of
-                        Left failure -> Left failure
-                        Right visibility ->
-                            Right
-                                ( scrub
-                                    Context
-                                        { user
-                                        , host
-                                        , target = opts.repo
-                                        , deny = fromMaybe [] denyWords
-                                        , visibility = Map.fromList visibility
-                                        , secrets
-                                        }
-                                    body
-                                )
+scrubBody opts = runExceptT $ do
+    input <- lift ByteString.getContents
+    deny <- lift (traverse readDenyFile opts.denyFile)
+    body <- except (first (const "stdin is not UTF-8") (decodeUtf8' input))
+    denyWords <- except (sequenceA deny)
+    user <- lift (UserName . Text.pack <$> getEffectiveUserName)
+    host <- lift (HostName . Text.pack . nodeName <$> getSystemID)
+    secrets <- ExceptT (runGitleaks body)
+    -- gh is asked about every name before the first failure counts.
+    answers <- lift (sequenceA (Map.fromSet askGh (repoCandidates secrets body)))
+    visibility <- except (sequenceA answers)
+    pure $
+        scrub
+            Context
+                { user
+                , host
+                , target = opts.repo
+                , deny = fromMaybe [] denyWords
+                , visibility
+                , secrets
+                }
+            body
 
 readDenyFile :: FilePath -> IO (Either Text [DenyWord])
-readDenyFile path =
-    try @IOException (ByteString.readFile path) >>= \case
-        Left e ->
-            pure (Left ("cannot read the deny file: " <> Text.pack (displayException e)))
-        Right bytes -> pure $ case decodeUtf8' bytes of
-            Left _ -> Left ("the deny file " <> Text.pack path <> " is not UTF-8")
-            Right text -> Right (parseDenyFile text)
+readDenyFile path = do
+    contents <- try @IOException (ByteString.readFile path)
+    pure $ do
+        bytes <- first unreadable contents
+        parseDenyFile <$> first (const notUtf8) (decodeUtf8' bytes)
+  where
+    unreadable e = "cannot read the deny file: " <> Text.pack (displayException e)
+    notUtf8 = "the deny file " <> Text.pack path <> " is not UTF-8"
 
 {- | gitleaks on the body, in an empty directory so no @.gitleaks.toml@ of the
 caller's applies, and with no config of the environment's either.
@@ -366,9 +358,7 @@ beside action use =
 
 detectIn :: FilePath -> IO ()
 detectIn dir =
-    readTree dir >>= \case
-        Left failure -> exitWithLine 1 failure
-        Right tree -> Lazy.putStr (render (detect tree))
+    readTree dir >>= either (exitWithLine 1) (Lazy.putStr . render . detect)
 
 setUtf8 :: IO ()
 setUtf8 = do
@@ -385,12 +375,10 @@ exitWithLine code line = TextIO.hPutStrLn stderr line >> exitWith (ExitFailure c
 same as the root: @ls-files@ lists only the paths under DIR, relative to it.
 -}
 readTree :: FilePath -> IO (Either Text Tree)
-readTree dir =
-    workTreeRoot dir >>= \case
-        Left failure -> pure (Left failure)
-        Right root ->
-            trackedFiles root
-                >>= traverse (\paths -> treeFrom paths <$> readWanted root paths)
+readTree dir = runExceptT $ do
+    root <- ExceptT (workTreeRoot dir)
+    paths <- ExceptT (trackedFiles root)
+    lift (treeFrom paths <$> readWanted root paths)
 
 -- | @git -C DIR rev-parse --show-toplevel@, its one line without the newline.
 workTreeRoot :: FilePath -> IO (Either Text FilePath)
@@ -421,9 +409,9 @@ git dir args = do
     -- and then before any output.
     out <- ByteString.hGetContents outRead
     err <- ByteString.hGetContents errRead
-    waitForProcess process >>= \case
-        ExitSuccess -> pure (Right out)
-        ExitFailure code -> pure (Left (gitFailure dir args code err))
+    waitForProcess process <&> \case
+        ExitSuccess -> Right out
+        ExitFailure code -> Left (gitFailure dir args code err)
 
 decodePath :: ByteString -> IO FilePath
 decodePath bytes = do
@@ -440,9 +428,7 @@ gitFailure dir args code err =
         <> " (exit "
         <> Text.pack (show code)
         <> ")"
-        <> case Text.lines (decodeUtf8Lenient err) of
-            reason : _ -> ": " <> reason
-            [] -> ""
+        <> foldMap (": " <>) (listToMaybe (Text.lines (decodeUtf8Lenient err)))
 
 {- | The files some marker looks into. One that cannot be read, such as a
 tracked file deleted from the work tree, a dangling symlink or a submodule's
