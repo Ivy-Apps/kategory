@@ -48,7 +48,7 @@ import State.Protocol.AdviceLint (firstLineProblems, lint)
 import State.Protocol.Hook (Begin (..), flowSkill, leadSkillName)
 import State.Protocol.Printed (printed)
 import State.Protocol.Record (commandOption)
-import State.Protocol.Relay (Crossing (..), crossingText)
+import State.Protocol.Relay (Crossing (..), DrainPace (..), crossingText)
 import State.Review.Finding (Severity (Major), atLine)
 import State.Review.Fixtures (findingAt, line, path)
 import State.Review.Log (
@@ -597,7 +597,7 @@ probes :: [(Text, Text, Action)]
 probes =
     [
         ( "handover mode, await children"
-        , crossingText WarnCrossed
+        , crossingText HoldsNewWork WarnCrossed
         , AwaitChildren (TaskId "t1" :| [TaskId "t2"])
         )
     ]

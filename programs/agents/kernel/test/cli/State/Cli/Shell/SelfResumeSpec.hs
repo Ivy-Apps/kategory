@@ -21,7 +21,15 @@ import Effects.Git (LockReason (..))
 import Numeric.Natural (Natural)
 import State.Cli.Shell.World
 import State.Run.RunGen (breakdownArgs, plainTask, resumeTail)
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = describe "self-resume over the doubles" $ before newWorld $ do
@@ -223,6 +231,68 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         events <- loggedEvents world
         (said.code, contextOf said, filter selfResume events)
             `shouldBe` (0, Nothing, [])
+
+    it
+        "lets a draining fleet lead spawn, telling it to start none but a second-opinion, and holds it after its handover"
+        $ \world -> do
+            _ <- fleetAtHub world
+            limited world
+            warned <- hook world "context" (contextAt 90 150)
+
+            whileDraining <-
+                traverse (hook world "route" . spawned) ("second-opinion" : bigWork)
+            _ <- succeeded =<< state world handover
+            afterwards <- hook world "route" (spawned "implementer")
+
+            contextOf warned
+                `shouldSatisfy` maybe False (startsNoHelper `Text.isInfixOf`)
+            (map denialOf whileDraining, isJust (denialOf afterwards))
+                `shouldBe` (Nothing : map (const Nothing) bigWork, True)
+
+    it "keeps a draining fleet lead's advice whole, adding how it hands over" $ \world -> do
+        _ <- fleetAtHub world
+        leading <- succeeded =<< state world ["next"]
+        drained world
+
+        advised <- succeeded =<< state world ["next"]
+
+        filter (`notElem` advised) leading `shouldBe` []
+        advised `shouldSatisfy` any ("fleet.research" `Text.isInfixOf`)
+        case filter (`notElem` leading) advised of
+            [told] ->
+                told
+                    `shouldSatisfy` \said ->
+                        all
+                            (`Text.isInfixOf` said)
+                            [startsNoHelper, "let those at work hand back", handoverLine]
+            added -> expectationFailure ("not one line added: " <> show added)
+
+    it
+        "refuses a fleet handover while a researcher works, in the same words below and past the limit, until it hands back"
+        $ \world -> do
+            _ <- fleetAtHub world
+            _ <- succeeded =<< hook world "spawn" (spawned "researcher")
+            _ <- hook world "bind" (spawnResult "researcher")
+
+            below <- state world handover
+            drained world
+            past <- state world handover
+            _ <- succeeded =<< hook world "handback" (handedBack "researcher")
+            passed <- state world handover
+
+            (below.code, past.code, passed.code) `shouldBe` (2, 2, 0)
+            below.err `shouldBe` past.err
+            Text.unlines past.err
+                `shouldSatisfy` \said ->
+                    all
+                        (`Text.isInfixOf` said)
+                        [ "agents are at work"
+                        , startsNoHelper
+                        , "rerun state handover once these agents hand back"
+                        , "only for one that ended with no hand-back"
+                        , "state handback researcher"
+                        ]
+                        && not ("keep leading" `Text.isInfixOf` said)
 
     it "allows a researcher and refuses new work in handover mode" $ \world -> do
         _ <- boundLead world
@@ -907,6 +977,10 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 owedSpawn :: Text
 owedSpawn = "spawn what is already recorded as owed"
 
+-- | What every drain text tells a fleet lead of new helpers: it is told, never refused.
+startsNoHelper :: Text
+startsNoHelper = "start no new subagent but a second-opinion"
+
 -- | The roles that do new work: handover mode refuses each.
 bigWork :: [Text]
 bigWork =
@@ -933,6 +1007,13 @@ boundLead world = do
     _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
     _ <- driveOn world atResearch
     runOf world
+
+-- | A fleet lead's session bound to its Balanced run at the hub, a goal recorded; the run's id.
+fleetAtHub :: IORef World -> IO Text
+fleetAtHub world = do
+    run <- chiefOf world
+    _ <- succeeded =<< state world ["record", "fuel.set", "balanced"]
+    run <$ (succeeded =<< state world goal)
 
 {- | The lead's session, launched in a bridge worktree of the repo, bound
 to a run it started there, handed over by the user: the run's id. A run

@@ -256,7 +256,8 @@ Nine state hooks, each `state-hook <name>`
   `gh pr merge` before its `state init`.
 - a lead's spawn but a researcher's in handover mode, from its context
   warn limit until its session ends, and a spawn of a child lead (an
-  engineer) while 10 are at work (`State.Protocol.Relay`).
+  engineer) while 10 are at work (`State.Protocol.Relay`). Chief's
+  handover mode denies a spawn only after its handover.
 
 Hooks keep the run's record in step with what the agents do, so the model
 need not remember to record it
@@ -319,6 +320,12 @@ that takes the run on. If none starts, it asks the user to run
 `/<role> resume <run>` in a fresh session
 ([RUN-LOOP](RUN-LOOP.md#resume-after-a-crash-or-a-lost-context)). An
 `engineer` hands back, and its caller resumes its run.
+
+Chief's drain holds nothing back. `state next` keeps every option and adds
+how to hand over. The kernel tells chief to start no new subagent but a
+`second-opinion`, and refuses none it allows before the drain. Only the
+handover itself waits: while a helper of chief's is at work,
+`state handover --reason context` is refused at any size.
 
 The top-level lead's stop lies far past its warn limit (the table below): a
 whole drain grew a lead's context by about 50k (2.4k tokens per wake). It

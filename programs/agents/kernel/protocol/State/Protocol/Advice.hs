@@ -2140,7 +2140,8 @@ unreadyDropped loop advice = maybe advice (\action -> advice {action}) (kept adv
 handedOn :: Relay.Ending -> Action
 handedOn = Run . uncurry one . Relay.endingCommand
 
-{- | The advice in handover mode ("State.Protocol.Relay"): the lead starts
+{- | The advice in a handover mode that holds new work ('Relay.HoldsNewWork',
+or any lead once handed over): the lead starts
 no new work but what its drain owes, a researcher alone. While the lead drains, a spawn of any other
 role, a resume or an option that starts work (a spawn, a child run's brief)
 is held: the run waits on a worker or the child leads at work, and once none
@@ -2204,7 +2205,9 @@ drained end handing owing workers fans advice =
                 "no agent is at work: hand the run over to a fresh session"
             )
     drainFact = case handing of
-        Relay.Drains -> "handover mode, context past its handover limit: " <> Relay.drainRule
+        Relay.Drains ->
+            "handover mode, context past its handover limit: "
+                <> Relay.drainRule Relay.HoldsNewWork
         Relay.HandedOn ->
             "handover mode: the lead's context is past its handover limit, so it starts no new work, a researcher at most"
     kept action = case handing of
