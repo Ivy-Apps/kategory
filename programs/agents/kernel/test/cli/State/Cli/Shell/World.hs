@@ -140,6 +140,7 @@ module State.Cli.Shell.World (
     reviewedHandover,
     limited,
     limitedAt,
+    limitedByFlow,
     contextAt,
     calledAt,
     sessionStart,
@@ -221,7 +222,7 @@ import Data.Aeson (
     object,
     (.=),
  )
-import Data.Aeson.Key (fromText)
+import Data.Aeson.Key (Key, fromText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
 import Data.ByteString (ByteString)
@@ -1708,16 +1709,31 @@ limited world = limitedAt world 100 200
 
 -- | These limits for every caller: hand over from the first, the hard stop at the second.
 limitedAt :: IORef World -> Natural -> Natural -> IO ()
-limitedAt world warn stop = do
+limitedAt world warn stop = limitedByFlow world warn stop []
+
+-- | 'limitedAt', but for the top-level session of each flow named here: its own limits, warn then stop.
+limitedByFlow ::
+    IORef World -> Natural -> Natural -> [(Key, (Natural, Natural))] -> IO ()
+limitedByFlow world warn stop flows = do
     putBytes
         world
         limitsFile
         ( LBS.toStrict
-            (encode (object ["main" .= own, "roles" .= object [], "other" .= own]))
+            ( encode
+                ( object
+                    [ "main" .= own
+                    , "roles" .= object []
+                    , "flows" .= object [flow .= uncurry limits row | (flow, row) <- flows]
+                    , "other" .= own
+                    ]
+                )
+            )
         )
     exported world "AGENT_CONTEXT_LIMITS" limitsFile
   where
-    own = object ["warn" .= warn, "stop" .= stop]
+    own = limits warn stop
+    limits :: Natural -> Natural -> Value
+    limits from final = object ["warn" .= from, "stop" .= final]
     limitsFile = "/etc/context.json"
 
 -- | The lead's tool call done, its context grown from these tokens to these.

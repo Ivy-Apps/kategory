@@ -51,6 +51,8 @@ let
       STATE_ROLES = roles;
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
+      # Not AGENT_CONTEXT_LIMITS: that would set limits in every spec.
+      SHIPPED_CONTEXT_LIMITS = contextLimits;
       UPGRADER_SKILL = upgraderSkill;
       CHIEF_SKILL = chiefSkill;
     };

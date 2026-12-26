@@ -186,6 +186,44 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             map (\said -> (said.code, contextOf said)) [unlimited, sizeless, worker]
                 `shouldBe` replicate 3 (0, Nothing)
 
+    it "drains a fleet run's lead at its flow's own limit" $ \world -> do
+        _ <- chiefOf world
+        fleetLimitedLower world
+
+        said <- hook world "context" (contextAt 90000 150000)
+
+        events <- loggedEvents world
+        (fst . firstLine <$> contextOf said, filter selfResume events)
+            `shouldBe` (Just "context 150k · draining · hard stop 300k", ["drain_started"])
+
+    it "leaves a fleet run's subagent of no role at the main limit" $ \world -> do
+        let subagent = object ["id" .= String "a1", "role" .= Null]
+        takenOverBy world "s1" subagent =<< chiefOf world
+        fleetLimitedLower world
+
+        said <-
+            hook world "context" $
+                calledAt
+                    subagent
+                    "read"
+                    (object ["file_path" .= String "/work/a.hs"])
+                    90000
+                    150000
+
+        events <- loggedEvents world
+        (said.code, contextOf said, filter selfResume events)
+            `shouldBe` (0, Nothing, [])
+
+    it "leaves an engineer run's lead at the main limit" $ \world -> do
+        _ <- boundLead world
+        fleetLimitedLower world
+
+        said <- hook world "context" (contextAt 90000 150000)
+
+        events <- loggedEvents world
+        (said.code, contextOf said, filter selfResume events)
+            `shouldBe` (0, Nothing, [])
+
     it "allows a researcher and refuses new work in handover mode" $ \world -> do
         _ <- boundLead world
         drained world
@@ -949,6 +987,10 @@ boundTenX world = do
 -- | A hook's output split at its first line's end, the newline dropped.
 firstLine :: Text -> (Text, Text)
 firstLine = fmap (Text.drop 1) . Text.breakOn "\n"
+
+-- | A fleet run's lead hands over from 100k tokens, every other caller from 200k.
+fleetLimitedLower :: IORef World -> IO ()
+fleetLimitedLower world = limitedByFlow world 200000 300000 [("fleet", (100000, 300000))]
 
 -- | The lead's shell call of this command done, its context grown from these tokens to these.
 stateCalledAt :: Text -> Natural -> Natural -> LBS.ByteString

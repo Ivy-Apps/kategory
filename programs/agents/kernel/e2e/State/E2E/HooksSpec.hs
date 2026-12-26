@@ -13,6 +13,7 @@ import State.E2E.Drive
 import State.E2E.Harness
 import State.Run.RunGen (resumeTail)
 import System.Directory (canonicalizePath)
+import System.Environment (getEnv)
 import System.FilePath ((</>))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
@@ -245,6 +246,29 @@ spec = stateSpec $ \bin hookBin -> do
                         )
             replyField "context" said
                 `shouldBe` Just "context 189k · handover 300k · room 111k\n"
+
+        it "drain chief from 180k, by the limits the harness ships" $ \repo -> do
+            shipped <- getEnv "SHIPPED_CONTEXT_LIMITS"
+            run <- fleetRun bin hookBin repo
+            let limited = exporting "AGENT_CONTEXT_LIMITS" shipped repo
+                shownAt call tokens = do
+                    said <-
+                        succeeded
+                            =<< hook
+                                hookBin
+                                limited
+                                "context"
+                                (leadCalled "s1" repo call "shell" (commandInput "state next") tokens)
+                    drains <- eventsOf ["drain_started"] repo run
+                    pure (Text.takeWhile (/= '\n') <$> replyField "context" said, length drains)
+
+            below <- shownAt "c1" 179000
+            atLimit <- shownAt "c2" 180000
+
+            (below, atLimit)
+                `shouldBe` ( (Just "context 179k · handover 180k · room 1k", 0)
+                           , (Just "context 180k · draining · hard stop 600k", 1)
+                           )
 
         it
             "tell once that the log does not read, at a call that tells its context and crosses a limit"

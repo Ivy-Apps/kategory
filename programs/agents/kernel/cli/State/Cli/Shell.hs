@@ -2649,7 +2649,7 @@ runAnswer steps call found want = case want of
                                     <$> told (returnedAlone steps run.g run.state role agent.agentId Nothing message)
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
-    {- The log is read only for a call that may tell of the context
+    {- Past its first line, the log is read only for a call that may tell of the context
     ('Resume.contextCalls'), or once the context reached a limit: the hook
     runs after every tool. What a call tells is logged with no limits set.
     The lead sees its context under a @state@ call, and at each crossing
@@ -2663,9 +2663,14 @@ runAnswer steps call found want = case want of
         contextLimits >>= \case
             Left why -> (why <>) <$> grownAt toolCall called tokens Nothing
             Right Nothing -> grownAt toolCall called tokens Nothing
-            Right (Just limits) ->
-                let own = Relay.limitsFor limits ((.role) =<< call.agent)
-                    line = Relay.contextLine own tokens
+            Right (Just limits) -> do
+                own <- case call.agent of
+                    -- A subagent, even one with no role, never takes its lead's flow row.
+                    Just agent -> pure (Relay.limitsFor limits agent.role)
+                    Nothing ->
+                        maybe limits.main (Relay.flowLimits limits . runFlowName . (.flow))
+                            <$> startedAs found
+                let line = Relay.contextLine own tokens
                     shown = if calledState called then line else ""
                  in case Relay.reached own tokens of
                         [] -> (shown <>) <$> grownAt toolCall called tokens Nothing

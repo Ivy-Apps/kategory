@@ -67,6 +67,7 @@ module State.Protocol.Relay (
     Limits (..),
     ContextLimits (..),
     limitsFor,
+    flowLimits,
     Crossing (..),
     crossings,
     reached,
@@ -77,7 +78,7 @@ module State.Protocol.Relay (
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
-import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
 import Data.Aeson.Types (Parser)
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
@@ -637,12 +638,14 @@ quotedHandover = "`" <> handoverCommand <> "`"
 data Limits = Limits {warn :: Tokens, stop :: Tokens}
     deriving stock (Eq, Show)
 
-{- | @hooks/context.json@: the main session's limits, a role's own, and any
-other role's. The context guard reads the same file.
+{- | @hooks/context.json@: the main session's limits, a role's own, those of a
+flow's top-level session, and any other role's. A table need name no flow. The
+context guard reads the same file but not its flows: it sees no run.
 -}
 data ContextLimits = ContextLimits
     { main :: Limits
     , roles :: Map Text Limits
+    , flows :: Map Text Limits
     , other :: Limits
     }
     deriving stock (Eq, Show)
@@ -652,16 +655,21 @@ instance FromJSON ContextLimits where
         ContextLimits
             <$> (o .: "main" >>= limitsOf)
             <*> (o .: "roles" >>= traverse limitsOf)
+            <*> (o .:? "flows" .!= mempty >>= traverse limitsOf)
             <*> (o .: "other" >>= limitsOf)
       where
         limitsOf = withObject "limits" $ \l -> Limits <$> tokensAt l "warn" <*> tokensAt l "stop"
         tokensAt l key = Tokens <$> (l .: key :: Parser Natural)
 
--- | The limits of a caller: the main session's, else its role's, else other.
+-- | The limits of a caller by its role alone: main for none, else its role's, else other.
 limitsFor :: ContextLimits -> Maybe AgentRole -> Limits
 limitsFor limits = \case
     Nothing -> limits.main
     Just (AgentRole role) -> fromMaybe limits.other (Map.lookup role limits.roles)
+
+-- | The limits of a top-level session: its run's flow's own, else main.
+flowLimits :: ContextLimits -> FlowName -> Limits
+flowLimits limits flow = fromMaybe limits.main (Map.lookup (flowText flow) limits.flows)
 
 -- | A limit a lead's context crossed: the warn limit, or the hard stop.
 data Crossing = WarnCrossed | StopCrossed
