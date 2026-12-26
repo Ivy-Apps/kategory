@@ -71,6 +71,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
 import Data.Aeson (eitherDecodeStrictText, withObject, (.:))
 import Data.Aeson.Types (parseEither)
+import Data.Bifunctor (bimap)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (asum, find, toList)
 import Data.List (genericLength, sortOn)
@@ -533,7 +534,7 @@ pullRequestOf = \case
         -- A repo with no remote, as the 10x's run directory, has no PR.
         | "no git remotes found" `Text.isInfixOf` err -> Right Nothing
         | otherwise -> Left ("gh pr view: " <> firstLine (Text.unpack err))
-    PrViewPrinted out -> either (Left . ("gh pr view printed no PR: " <>) . Text.pack) (Right . Just) $ do
+    PrViewPrinted out -> bimap (("gh pr view printed no PR: " <>) . Text.pack) Just $ do
         value <- eitherDecodeStrictText out
         flip parseEither value $ withObject "PR" $ \o -> do
             draft <-
@@ -693,15 +694,13 @@ due facts state = case (state.stopped, state.at) of
   where
     -- An architect's confirmed design goes back to its talk at once: no ask may meet it confirmed.
     adopted name = [Catalog.outcome AdoptDone | name == stepName Adopt]
-    fromGitHub name = case facts.pr of
-        Just pr
-            | name == stepName Draft
-            , open pr.readiness ->
-                [Catalog.outcome (DraftDone pr.draft)]
-            | name == stepName Ready
-            , IsReady <- pr.readiness ->
-                [Catalog.outcome (ReadyDone pr.draft.url)]
-        _ -> []
+    fromGitHub name = flip foldMap facts.pr $ \pr ->
+        [ Catalog.outcome (DraftDone pr.draft) | name == stepName Draft, open pr.readiness
+        ]
+            <> [ Catalog.outcome (ReadyDone pr.draft.url)
+               | name == stepName Ready
+               , pr.readiness == IsReady
+               ]
     -- A round on an existing PR leaves it as it is, at every Fuel: the run's shape skips ready,
     -- before GitHub's ready PR, which a round's PR in review is, would record it done.
     kept name =
@@ -723,22 +722,27 @@ due facts state = case (state.stopped, state.at) of
         IsMerged -> False
         IsClosed -> False
     -- The Fuel decides a skip, or the facts at a level that skips by changed lines.
-    skipped place = case skipHere place.name of
-        Just skip -> case atFuel (fuelOf state) skip.when of
-            Never -> [skip.runs]
-            AtOrBelow most ->
-                [ if changed <= most then skip.skips else skip.runs
-                | Just changed <- [facts.changedLines]
-                ]
-            Always -> [skip.skips]
-        Nothing -> []
+    skipped place = foldMap decidedSkip (skipHere place.name)
+    decidedSkip skip = case atFuel (fuelOf state) skip.when of
+        Never -> [skip.runs]
+        AtOrBelow most ->
+            [ if changed <= most then skip.skips else skip.runs
+            | Just changed <- [facts.changedLines]
+            ]
+        Always -> [skip.skips]
 
 {- | What decides the skip the run's Fuel leaves to the agent here: the
 changed lines 'due' could not read.
 -}
 skippable :: RunState -> [Text]
 skippable state = case (state.stopped, state.at) of
-    (Nothing, At place) | Just skip <- skipHere place.name -> case atFuel level skip.when of
+    (Nothing, At place) -> foldMap (leftToAgent . atFuel level . (.when)) (skipHere place.name)
+    (Nothing, Out) -> []
+    (Nothing, Exit) -> []
+    (Just _, _) -> []
+  where
+    level = fuelOf state
+    leftToAgent = \case
         AtOrBelow most ->
             [ fuelLabel level
                 <> ": skip it at or below "
@@ -747,9 +751,6 @@ skippable state = case (state.stopped, state.at) of
             ]
         Never -> []
         Always -> []
-    _ -> []
-  where
-    level = fuelOf state
 
 {- | The pending questions the run waits on, oldest first: all but those it
 parked for a worker or a child.
@@ -1836,14 +1837,11 @@ handbackMissing unreported slice = \case
 whether it is the report before it pipes it in.
 -}
 closedOn :: Maybe Text -> Text
-closedOn = \case
-    Nothing -> ""
-    Just message ->
-        "; it closed on: "
-            <> case Text.splitAt closingWidth (firstMessageLine message) of
-                (shown, "") -> shown
-                (shown, _) -> shown <> "..."
+closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
   where
+    cut line = case Text.splitAt closingWidth line of
+        (shown, "") -> shown
+        (shown, _) -> shown <> "..."
     firstMessageLine = fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
 
 -- | The characters of a closing message 'closedOn' shows.
@@ -1854,51 +1852,59 @@ closingWidth = 120
 pipeHandback :: Slice -> Text
 pipeHandback slice = handbackCommand (Slice.roleOf slice.job) (OnSlice slice.id)
 
-{- | A slice as the lead reads it: at @slice@ (@drawing@), what it waits
-on; past it, where it stands, in words. A version shows only once a change
-made one past the first.
+-- | A slice as the lead reads it while drawing the plan, at @slice@: what it waits on.
+drawnSliceLine :: Slice -> Text
+drawnSliceLine slice =
+    sliceText slice.id <> ": " <> case NonEmpty.nonEmpty slice.deps of
+        Nothing -> "starts at once"
+        Just deps -> "waits on " <> sliceList deps <> " to merge"
+
+{- | A slice as the lead reads it past @slice@: where it stands, in words. A
+version shows only once a change made one past the first.
 -}
 sliceLine ::
-    Category.Fuel -> Bool -> Map SliceId (Maybe Text) -> SliceWork -> Slice -> Text
-sliceLine fuel drawing unreported work slice =
-    sliceText slice.id <> ": " <> case (drawing, standing) of
-        (True, _) -> case NonEmpty.nonEmpty slice.deps of
-            Nothing -> "starts at once"
-            Just deps -> "waits on " <> andList deps <> " to merge"
-        (False, MergedAt sha) -> "merged at " <> shortSha sha
-        (False, Built) -> "done" <> briefed <> "; merge its branch into the PR branch"
-        (False, _)
-            | Just closing <- handbackMissing unreported slice.id standing ->
-                "its worker ended with no hand-back recorded: pipe it in with "
-                    <> pipeHandback slice
-                    <> closedOn closing
-        (False, RunsLive) -> "running" <> briefed
-        (False, RunsStale) ->
+    Category.Fuel -> Map SliceId (Maybe Text) -> SliceWork -> Slice -> Text
+sliceLine fuel unreported work slice =
+    sliceText slice.id
+        <> ": "
+        <> maybe standingText endedText (handbackMissing unreported slice.id standing)
+  where
+    endedText closing =
+        "its worker ended with no hand-back recorded: pipe it in with "
+            <> pipeHandback slice
+            <> closedOn closing
+    standingText = case standing of
+        MergedAt sha -> "merged at " <> shortSha sha
+        Built -> "done" <> briefed <> "; merge its branch into the PR branch"
+        RunsLive -> "running" <> briefed
+        RunsStale ->
             "running; its brief changed while running, so its worker must hand back for brief "
                 <> version
-        (False, Waits deps) -> "waits on " <> andList deps
-        (False, Sendable Fresh) -> "ready, spawn it now"
-        (False, Sendable Rebriefed) ->
+        Waits deps -> "waits on " <> sliceList deps
+        Sendable Fresh -> "ready, spawn it now"
+        Sendable Rebriefed ->
             "its brief changed to "
                 <> version
                 <> " after its worker took an older one: spawn a successor now, from that worker's commit"
-        (False, Sendable (Retry count)) ->
+        Sendable (Retry count) ->
             "its worker failed or was stopped: spawn retry " <> countText count <> " now"
-        (False, Sendable (Successor count)) ->
+        Sendable (Successor count) ->
             "its worker handed it back unfinished: spawn successor "
                 <> countText count
                 <> " now, from its commit"
-        (False, Spent spent) ->
+        Spent spent ->
             capSpentText spent <> "; ask the user, then change its brief or drop it"
-  where
     standing = Slice.standing fuel work slice
     live = Slice.liveVersion work slice.id
     version = "v" <> tshow live
     briefed = if live > 1 then " at brief " <> version else ""
     countText count = tshow count.nth <> " of " <> tshow count.cap
-    andList ids = case NonEmpty.reverse (NonEmpty.map sliceIdText ids) of
-        only :| [] -> only
-        final :| rest -> Text.intercalate ", " (reverse rest) <> " and " <> final
+
+-- | Slices by their ids: @a, b and c@.
+sliceList :: NonEmpty SliceId -> Text
+sliceList ids = case NonEmpty.reverse (NonEmpty.map sliceIdText ids) of
+    only :| [] -> only
+    final :| rest -> Text.intercalate ", " (reverse rest) <> " and " <> final
 
 -- | A slice's spent cap, in words.
 capSpentText :: Spent -> Text
@@ -2025,12 +2031,9 @@ factLines g facts state =
                 || any (isJust . Work.latestChildOf Task.kind fan . (.id)) tasks
            , task <- tasks
            ]
-        <> [ sliceLine
-                (fuelOf state)
-                (atState (stepName SliceS))
-                state.endedUnreported
-                state.slices
-                slice
+        <> [ if atState (stepName SliceS)
+                then drawnSliceLine slice
+                else sliceLine (fuelOf state) state.endedUnreported state.slices slice
            | atState (stepName SliceS)
                 || atWhere Fan.awaitsSlices
                 || not (Work.settled Slice.kind state.slices)
@@ -2068,9 +2071,9 @@ reReviewScope :: Fuel -> Set Area -> Text
 reReviewScope fuel touched =
     "fixers touched: "
         <> touchesText touched
-        <> case Set.null (Set.intersection touched (Category.fullReview fuel)) of
-            True -> " - a --fixes review"
-            False -> " - a full review, no --fixes"
+        <> if Set.disjoint touched (Category.fullReview fuel)
+            then " - a --fixes review"
+            else " - a full review, no --fixes"
 
 {- | A task of the 10x's breakdown: its latest child and what it said, its PR,
 its tries. A child's question shows while it is open, these its ids.
@@ -2137,15 +2140,16 @@ delivered line, so 'advise' stays principal-blind. Names the oldest worker.
 -}
 heldBy :: Start -> [Worker] -> Advice -> Advice
 heldBy start workers advice = case workers of
+    [] -> advice
     worker : _
-        | handsBackOn start advice.action ->
+        | not (handsBackOn start advice.action) -> advice
+        | otherwise ->
             advice
                 { action = AwaitWorker worker
                 , more = []
                 , leads = []
                 , facts = stillAtWork worker <> advice.facts
                 }
-    _ -> advice
   where
     stillAtWork worker =
         [ "state handback: "
@@ -3206,7 +3210,10 @@ planSources state = case (state.stopped, state.at) of
     (Nothing, At place)
         | place.name == stepName ReviewPlanS ->
             readerSources PlanLead state.run (gatheredText state.review)
-    _ -> []
+        | otherwise -> []
+    (Nothing, Out) -> []
+    (Nothing, Exit) -> []
+    (Just _, _) -> []
 
 {- | The one line that says how to record by hand what a hook missed: the
 worker's spawn when the step names the command that records it, then its
@@ -3287,12 +3294,13 @@ explained tools start advice =
         ]
             <> onHold
     onHold =
-        concat
-            [ [ "parked: " <> questionLine question
-              , "it stays open until " <> answerOf question
-              ]
-            | OnHold question _ <- [advice.action]
+        [ line
+        | OnHold question _ <- [advice.action]
+        , line <-
+            [ "parked: " <> questionLine question
+            , "it stays open until " <> answerOf question
             ]
+        ]
     -- A parent run writes its answer down; the user's or the caller's, the run's agent records.
     answerOf question = case Ask.deliver start.principal of
         ParentRun parent -> "the parent run " <> runIdText parent <> " answers it"
