@@ -5,8 +5,7 @@ What the agent running a session needs on top of the instructions above.
 ## Pull requests
 
 - Before opening a pull request, or when writing or updating a PR description,
-  invoke the `pr-description` skill and follow it. A draft PR whose body is
-  the plan may skip it until delivery.
+  invoke the `pr-description` skill and follow it. A draft PR's body too.
 
 ## Asking
 
@@ -25,16 +24,30 @@ costs rework, tech debt and bugs.
 - Ask as plain text, one question per turn, never through a picker tool:
   the user often dictates the reply. Notify the user (a no-op where no
   notifier exists), then write the question as your final text, no tool call
-  after it: the phone shows only text after the last tool call. Context, 1-3
-  lines or a longer explanation, goes above the question. Write it as
-  markdown, not a code block: the question bold, each option's letter and
-  name bold, its trade-off plain. 2-4 concrete options, your recommendation
-  first:
+  after it: the phone shows only text after the last tool call.
+- Every question has the same four parts, in this order. Write them as
+  markdown, not a code block:
+  - 🎯 **What:** the decision, in one sentence.
+  - 🧭 **Approach:** how it works today, and what the answer changes.
+  - 💡 **Example:** one tiny concrete case.
+  - ❓ **Q: ...?** The question, bold, then 2-4 concrete options, your
+    recommendation first. Each option's letter and name are bold, its
+    trade-off plain.
 
-  **Q: Which key should you hold to talk?**
+  A Confirm right after a plan or a design has only the ❓ part: the message
+  above it is its context. A sample:
 
-  - **A) Right Option (Recommended):** under your thumb, rarely pressed alone.
-  - **B) Fn / Globe:** dedicated key, but opens the emoji picker by default.
+  🎯 **What:** do old carts survive the price update?
+
+  🧭 **Approach:** a cart stores its prices. After the update they can be
+  wrong. Your answer decides what a buyer with an old cart sees.
+
+  💡 **Example:** a mug saved at 5 € now costs 7 €. The buyer still sees 5 €.
+
+  ❓ **Q: What happens to old carts?**
+
+  - **A) Drop them (Recommended):** no wrong price, but the buyer starts again.
+  - **B) Keep them:** easy for the buyer, but some pay the old price.
 
   Reply with a letter or your own words.
 

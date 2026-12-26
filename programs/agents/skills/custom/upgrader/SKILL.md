@@ -169,8 +169,9 @@ Then ask the questions the interview skipped.
 task names. Work as the same Finalize says in its Propose step. Read only
 its Derisk and Propose steps: its Deliver files an issue unscrubbed, so
 filing goes through Ticket below. Write the plan to `<notes>/plan.md`, in
-the sections of `~/.claude/skills/architect/references/deliver.md`. Then run
-`state record plan.done <notes>/plan.md`. Its design holds:
+the sections of `~/.claude/skills/architect/references/deliver.md`. It opens
+with the six blocks of `~/.claude/skills/presenting/SKILL.md`: read it first.
+Then run `state record plan.done <notes>/plan.md`. Its design holds:
 
 - The missing items in priority order, P0 first.
 - For each item, its stack rows: tool, Justfile recipe, CI difference and
@@ -181,8 +182,8 @@ the sections of `~/.claude/skills/architect/references/deliver.md`. Then run
 
 The refine steps (simplify, generalize, standards, align) review the plan.
 Log each finding in your notes, taken or not, with why. Present it at
-`present` as `~/.claude/skills/engineer/references/present.md` says, with
-its design part. The owner confirms at `confirm` with "Yes, file it".
+`present` as `~/.claude/skills/engineer/references/present.md` says for a
+design. The owner confirms at `confirm` with "Yes, file it".
 
 At `adopt`, record `adopt.done`. The deliver its task names is the Ticket
 step below.
