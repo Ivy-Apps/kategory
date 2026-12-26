@@ -115,7 +115,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                         [ "wait until it finishes, then archive again"
                         , "only when the user's words cancel or move the work, another agent has it, or it made no progress for 6 h since your message (chief acts shows when you sent it): chief tell "
                             <> agent
-                            <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                            <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped (while a PR it marked ready is open: only on the user's word), and tell the user"
                         ]
                     )
 

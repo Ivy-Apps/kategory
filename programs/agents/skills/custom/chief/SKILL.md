@@ -179,8 +179,8 @@ Reply like: `K52 A`
   message, so read that time in `chief acts`:
   - No message since the last progress: send it.
   - Sent less than 6 h ago: `chief take <handle>`.
-  - Sent 6 h ago or more: stop and archive it without asking (`agents.md`), even
-    when the item says to show the user. Then tell the user.
+  - Sent 6 h ago or more: stop it without asking (`agents.md`), even when the item
+    says to show the user. Then tell the user, and archive it as Done or stopped says.
 - **A session gone:** do what its item prints. Several at once: `agents.md` first.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line
