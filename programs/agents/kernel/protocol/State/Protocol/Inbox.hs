@@ -46,6 +46,7 @@ module State.Protocol.Inbox (
 
 import Control.Applicative ((<|>))
 import Data.Foldable (find, toList)
+import Data.List (partition)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -76,6 +77,7 @@ import State.Protocol.Lineage (
     Member (Read, Unread),
     Past (..),
     PrClaim (..),
+    PrKey,
     endClosedIn,
     everyRun,
     heldPrs,
@@ -280,48 +282,37 @@ data Silence
 a session with no run give none. Only a whole list of the sessions proves one gone.
 -}
 itemsOf :: UTCTime -> Facts -> [Item]
-itemsOf now facts = exact <> foldMap quiet leads
+itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
   where
     exact =
-        [ QuestionItem open (answererOf root open.question.qid)
+        [ QuestionItem open (answererOf (startedHere root) root open.question.qid)
         | root <- leads
         , open <- openQuestions root
         ]
             <> [ AgentItem root agent (startedHere lead && not (Fold.over lead.state))
-               | agent <- agents
+               | agent <- agentsNow facts.chief facts.members facts.unreadRoots sessions
                , InRun root _ <- [agent.run]
                , Just lead <- [Map.lookup root.run ledRuns]
                ]
             <> foldMap ofLead leads
             <> lost
-            <> foldMap ofPull facts.github.pulls
+            <> mapMaybe ofPull facts.github.pulls
             <> map (uncurry MainRed) facts.github.redMains
             <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
-            <> [ SessionsUnread now why
-               | NotAllTold since why _ <- [facts.listing]
-               , past untoldAfter since
-               ]
-            <> [ GitHubUnread now why
-               | Just (since, why) <- [facts.github.failing]
-               , past blindAfter since
-               ]
-    past wait since = addUTCTime wait since <= now
+            <> blindItems time facts.listing facts.github.failing
+    now = Now time
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
-    answererOf root qid = case answerable root qid of
-        Right (_, needs) | startedHere root -> case needs of
-            AnyLine -> ChiefOnProof
-            -- With no plan logged, no proof confirms it.
-            PermissionLine -> maybe UserAlone ChiefOnPlan (planPath root)
-        Right _ -> UserAlone
-        Left _ -> UserAlone
     startedHere root = root.state.run `Set.member` facts.launchedHere
-    mayRevive root = case revivable facts.chiefRun root.state root.logged of
-        Left _ -> NoRevive
-        Right _
-            | root.state.run `Set.member` facts.launched -> OnChiefsWord
-            | otherwise -> OnUsersWord
+    mayRevive = mayReviveOf facts.chiefRun facts.launched
+    sessions = sessionsTold facts.listing
+    presence = presenceIn facts.listing
+    settled = settledPrs facts.members facts.github.pulls
+    goingOn = sessionsGoingOn [root | Read root <- facts.members]
+    led = runsLed facts.members sessions
+    toldOf = Set.fromList . map (.run) . mapMaybe rootIn . filter holdsRun $ exact
+
     -- Its wrapper ends no session at work, and only the one the log names: none for a run
     -- that a later session, as after a /clear, may lead.
     archivable root seen =
@@ -330,171 +321,244 @@ itemsOf now facts = exact <> foldMap quiet leads
             && mayArchive
                 facts.chief
                 (\session -> [one.activity | one <- sessions, one.id == session])
-                wouldShow
-                mayBeLedBy
-                (any (`Set.member` settledPrs) . prKey)
+                (wouldShow facts.listing)
+                (mayBeLedBy facts.members facts.unreadRoots)
+                (any (`Set.member` settled) . prKey)
                 root
-    mayBeLedBy session =
-        [one | one@(Read _) <- facts.members]
-            <> [Unread root.run | root <- facts.unreadRoots, session `elem` root.leads]
-    (sessions, whenGone, wouldShow) = case facts.listing of
-        AllTold live -> (live.sessions, NotSeen, tellOf live)
-        NotAllTold _ _ told -> (told, Unsure, const False)
-    -- The archive refuses while any session is in doubt, and chief is told of a run over
-    -- once: it waits for a whole list. 'SessionsUnread' tells of one that stays partial.
-    allTold = case facts.listing of
-        AllTold _ -> True
-        NotAllTold {} -> False
-    agents = agentsNow facts.chief facts.members facts.unreadRoots sessions
-    presence root = presenceOf whenGone (leading root.logged sessions)
-    goingOn = sessionsGoingOn [root | Read root <- facts.members]
 
     ofLead root = case (endingOf root.state, presence root) of
+        -- The archive refuses while any session is in doubt, and chief is told of a run over
+        -- once: it waits for a whole list. 'SessionsUnread' tells of one that stays partial.
         (Just _, seen) ->
-            [ OverItem over (settlesSince over root) seen (archivable root seen)
-            | allTold
+            [ item
+            | isWhole facts.listing
             , Just over <- [overRun (`Set.member` goingOn) root]
-            , toSettle root seen over
+            , Just item <- [overItem now seen (archivable root seen) root over]
             ]
-        (Nothing, Idle since) ->
-            [ UnmovedItem answer
-            | answer <- unmoved root
-            , past unmovedAfter (maybe id max since answer.decidedAt)
-            ]
-                <> errored root
+        (Nothing, Idle since) -> idleItems now since root
         (Nothing, AtWork) -> []
         (Nothing, NotSeen) -> []
         (Nothing, Unsure) -> []
-    toSettle root seen over = case over.ending of
+
+    lost = case facts.listing of
+        NotAllTold {} -> []
+        AllTold live -> lostItems now mayRevive (deadRuns time live facts.members)
+
+    ofPull pull = pullItem now (presence pull.read.owner) (mayRevive pull.read.owner) pull
+
+    quiet root = quietItem now sessions (archivable root) root
+    -- One silent agent is one item, the most exact one: an open question is
+    -- its own item. Any doubt means not quiet.
+    mayBeQuiet root =
+        isWhole facts.listing
+            && root.state.run `Set.member` led
+            && root.state.run `Set.notMember` toldOf
+            && null (unread root)
+            && not (any (isOpen settled) (heldPrs root))
+            && not (waitsForMerge root)
+
+-- | The time the items are read at, apart from the times things began.
+newtype Now = Now UTCTime
+
+-- | Whether at least this long went by since then.
+past :: Now -> NominalDiffTime -> UTCTime -> Bool
+past (Now now) wait since = addUTCTime wait since <= now
+
+answererOf :: Bool -> Lineage -> QId -> Answerer
+answererOf startedHere root qid = case answerable root qid of
+    Right (_, needs) | startedHere -> case needs of
+        AnyLine -> ChiefOnProof
+        -- With no plan logged, no proof confirms it.
+        PermissionLine -> maybe UserAlone ChiefOnPlan (planPath root)
+    Right _ -> UserAlone
+    Left _ -> UserAlone
+
+-- | For chief's own run, and the runs of the agents a chief started.
+mayReviveOf :: RunId -> Set RunId -> Lineage -> MayRevive
+mayReviveOf chiefRun launched root = case revivable chiefRun root.state root.logged of
+    Left _ -> NoRevive
+    Right _
+        | root.state.run `Set.member` launched -> OnChiefsWord
+        | otherwise -> OnUsersWord
+
+sessionsTold :: Sessions -> [LiveSession]
+sessionsTold = \case
+    AllTold live -> live.sessions
+    NotAllTold _ _ told -> told
+
+-- | Whether every session that runs is told.
+isWhole :: Sessions -> Bool
+isWhole = \case
+    AllTold _ -> True
+    NotAllTold {} -> False
+
+-- | Whether the listing would show a session in this directory.
+wouldShow :: Sessions -> Maybe AbsPath -> Bool
+wouldShow = \case
+    AllTold live -> tellOf live
+    NotAllTold {} -> const False
+
+presenceIn :: Sessions -> Lineage -> Presence
+presenceIn listing root = presenceOf whenGone (leading root.logged (sessionsTold listing))
+  where
+    whenGone = if isWhole listing then NotSeen else Unsure
+
+mayBeLedBy :: [Member] -> [UnreadRoot] -> SessionId -> [Member]
+mayBeLedBy members unreadRoots session =
+    [one | one@(Read _) <- members]
+        <> [Unread root.run | root <- unreadRoots, session `elem` root.leads]
+
+{- | The active runs with a session, each session at the newest of those it leads.
+Not by the claim alone, as 'agentsNow' goes: a session after a /clear claims none.
+-}
+runsLed :: [Member] -> [LiveSession] -> Set RunId
+runsLed members sessions =
+    Set.fromList . Map.elems . Map.fromList $
+        [ (session.id, root.state.run)
+        | Read root <- members
+        , isNothing (endingOf root.state)
+        , session <- leading root.logged sessions
+        ]
+
+-- | Whether its run waits for it: one goes on without the answer to a question it parked.
+holdsRun :: Item -> Bool
+holdsRun = \case
+    QuestionItem open _ -> open.due == DueNow
+    item -> actOf (kindOf item) /= LeaveAlone
+
+-- | The PRs merged or closed, as a log or GitHub says.
+settledPrs :: [Member] -> [PullNow] -> Set PrKey
+settledPrs members pulls =
+    Set.fromList . mapMaybe prKey $
+        [pr.url | (_, pr) <- usersPrs members, pr.claim == PrMerged]
+            <> [ pull.read.url
+               | pull <- pulls
+               , Found _ state <- [pull.read.found]
+               , phaseOf state `notElem` [ChecksOpen, StillOpen]
+               ]
+
+{- | One handed over counts as open until a log or GitHub says it is not. GitHub
+is asked for no other, so one never handed over, or set aside, holds nothing.
+-}
+isOpen :: Set PrKey -> HeldPr -> Bool
+isOpen settled pr = case pr.claim of
+    PrReady -> all (`Set.notMember` settled) (prKey pr.url)
+    PrWorking -> False
+    PrSetAside -> False
+    PrMerged -> False
+
+-- | The item of a run over, if there is something to settle. The flag: whether chief may archive it.
+overItem :: Now -> Presence -> Bool -> Lineage -> OverRun -> Maybe Item
+overItem now seen archivable root over
+    | toSettle = Just (OverItem over (settlesSince over root) seen archivable)
+    | otherwise = Nothing
+  where
+    toSettle = case over.ending of
         -- One that left a question is told of too, as nobody else will.
         EndFinished -> case seen of
-            Idle _ -> archivable root seen || not (null over.asks)
-            NotSeen -> not (null over.asks) && isRecent root
+            Idle _ -> archivable || leftQuestions
+            NotSeen -> leftQuestions && isRecent
             AtWork -> False
             Unsure -> False
         -- Only once nobody is, or may be, at work: chief is told of it once, and that
         -- is when the archive is offered.
         EndStopped _ ->
-            not (closedByChief root) && isRested seen && (isThere seen || isRecent root)
-    isRecent root = not (past stoppedFor (lastMove root.logged).ts)
-    -- One handed over counts as open until a log or GitHub says it is not. GitHub
-    -- is asked for no other, so one never handed over, or set aside, holds nothing.
-    isOpen pr = case pr.claim of
-        PrReady -> all (`Set.notMember` settledPrs) (prKey pr.url)
-        PrWorking -> False
-        PrSetAside -> False
-        PrMerged -> False
-    settledPrs =
-        Set.fromList . mapMaybe prKey $
-            [pr.url | (_, pr) <- usersPrs facts.members, pr.claim == PrMerged]
-                <> [ pull.read.url
-                   | pull <- facts.github.pulls
-                   , Found _ state <- [pull.read.found]
-                   , phaseOf state `notElem` [ChecksOpen, StillOpen]
-                   ]
+            not (closedByChief root) && isRested seen && (isThere seen || isRecent)
+    leftQuestions = not (null over.asks)
+    isRecent = not (past now stoppedFor (lastMove root.logged).ts)
 
-    -- One silent agent is one item, the most exact one: an open question is
-    -- its own item. Any doubt means not quiet.
-    quiet root = case facts.listing of
-        NotAllTold {} -> []
-        AllTold _ -> silent
-      where
-        silent =
-            [ QuietItem
-                (rootOf root)
-                session
-                silence
-                progress
-                seen
-                (archivable root seen)
-            | root.state.run `Set.member` ledNow
-            , not (root.state.run `Set.member` toldOf)
-            , null (unread root)
-            , not (any isOpen (heldPrs root))
-            , not (waitsForMerge root)
-            , Just silence <- [silenceNow]
-            , session <-
-                take 1 (filter (`elem` map (.id) sessions) (leadsToTell root.logged))
-            ]
-        silenceNow
-            -- One that came to rest just now is not hung, however old its last progress.
-            | Just since <- sameWork
-            , past hungAfter since
-            , isStill || isNothing idle =
-                Just (StillSixHours since)
-            | isStill = Just (if unaskedConfirm root then NoPlanQuestion else Still)
-            | otherwise = Nothing
-        isStill =
-            any (past quietAfter) idle
-                || (any (past wokenAfter) idle && lastTurnByWake progress root)
-        progress = lastProgress root
-        seen = presenceOf NotSeen inTree
-        inTree = foldMap (\run -> leading run.logged sessions) (everyRun root)
-        -- Since when nothing went on and those at work do the same: none when a start is not known.
-        sameWork =
-            maximum . (progress :)
-                <$> traverse (.since) (filter (isBusy . (.activity)) inTree)
-        -- Since when all rest and nothing went on: none when one works, or its start is not known.
-        idle = case seen of
-            Idle _ -> maximum . (progress :) <$> traverse (.since) inTree
-            AtWork -> Nothing
-            NotSeen -> Nothing
-            Unsure -> Nothing
-    -- The active runs with a session, each session at the newest of those it leads.
-    -- Not by the claim alone, as 'agentsNow' goes: a session after a /clear claims none.
-    ledNow =
-        Set.fromList . Map.elems . Map.fromList $
-            [ (session.id, root.state.run)
-            | Read root <- facts.members
-            , isNothing (endingOf root.state)
-            , session <- leading root.logged sessions
-            ]
-    -- A run goes on without the answer to a question it parked.
-    holds = \case
-        QuestionItem open _ -> open.due == DueNow
-        item -> actOf (kindOf item) /= LeaveAlone
-    toldOf =
-        Set.fromList
-            [ root.run
-            | item <- exact
-            , holds item
-            , Just root <- [rootIn item]
-            ]
+-- | The items of an active run whose sessions rest, since then if known.
+idleItems :: Now -> Maybe UTCTime -> Lineage -> [Item]
+idleItems now since root =
+    [ UnmovedItem answer
+    | answer <- unmoved root
+    , past now unmovedAfter (maybe id max since answer.decidedAt)
+    ]
+        <> errored root
 
-    lost = case facts.listing of
-        NotAllTold {} -> []
-        AllTold live ->
-            [ LostLead (rootOf root) line (mayRevive root)
-            | (root, line) <- causes dead.young
-            ]
-                <> [QuietLead (rootOf root) line | (root, line) <- causes dead.closable]
-          where
-            dead = deadRuns now live facts.members
+lostItems :: Now -> (Lineage -> MayRevive) -> DeadRuns -> [Item]
+lostItems now mayRevive dead =
+    [ LostLead (rootOf root) line (mayRevive root)
+    | (root, line) <- causes dead.young
+    ]
+        <> [QuietLead (rootOf root) line | (root, line) <- causes dead.closable]
+  where
     causes runs =
         [ (run.named, line)
         | run <- runs
         , isNothing (endingOf run.named.state)
-        , past lostAfter (NonEmpty.last run.named.logged).ts
+        , past now lostAfter (NonEmpty.last run.named.logged).ts
         , Just line <- [lostSince run.named]
         ]
 
-    ofPull pull = case pull.read.found of
-        NotFound -> [PrNotFound pull.read.url]
-        Found head' state
-            | isSlow pull.awaited state -> [SlowCheck row seen (mayRevive owner)]
-            | isTold (phaseOf state) -> []
-            | otherwise -> [PullItem row seen (mayRevive owner)]
-          where
-            owner = pull.read.owner
-            seen = presence owner
-            row = rowOf pull.read head' state
-            -- A merge is for an owner that still waits for it.
-            isTold phase = case phase of
-                MergedPhase at -> Fold.over owner.state || not (isThere seen) || wentOnSince owner at
-                ClosedPhase -> False
-                ChecksOpen -> False
-                StillOpen -> False
-    isSlow awaited state = phaseOf state == ChecksOpen && any (past slowAfter) awaited
+pullItem :: Now -> Presence -> MayRevive -> PullNow -> Maybe Item
+pullItem now seen mayRevive pull = case pull.read.found of
+    NotFound -> Just (PrNotFound pull.read.url)
+    Found head' state
+        | phase == ChecksOpen && any (past now slowAfter) pull.awaited ->
+            Just (SlowCheck row seen mayRevive)
+        | isTold -> Nothing
+        | otherwise -> Just (PullItem row seen mayRevive)
+      where
+        phase = phaseOf state
+        row = rowOf pull.read head' state
+        -- A merge is for an owner that still waits for it.
+        isTold = case phase of
+            MergedPhase at -> Fold.over owner.state || not (isThere seen) || wentOnSince owner at
+            ClosedPhase -> False
+            ChecksOpen -> False
+            StillOpen -> False
+  where
+    owner = pull.read.owner
+
+-- | The item of an active run if it is quiet. The function: whether chief may archive it when its sessions show this.
+quietItem :: Now -> [LiveSession] -> (Presence -> Bool) -> Lineage -> Maybe Item
+quietItem now sessions archivable root = do
+    silence <- silenceOf now inTree root
+    session <- find (`elem` map (.id) sessions) (leadsToTell root.logged)
+    pure $ QuietItem (rootOf root) session silence progress seen (archivable seen)
+  where
+    progress = lastProgress root
+    seen = presenceOf NotSeen inTree
+    inTree = foldMap (\run -> leading run.logged sessions) (everyRun root)
+
+-- | How a run is quiet, if it is, by the sessions of its whole tree.
+silenceOf :: Now -> [LiveSession] -> Lineage -> Maybe Silence
+silenceOf now inTree root
+    -- One that came to rest just now is not hung, however old its last progress.
+    | Just since <- sameWork
+    , past now hungAfter since
+    , isStill || isNothing idle =
+        Just (StillSixHours since)
+    | isStill = Just (if unaskedConfirm root then NoPlanQuestion else Still)
+    | otherwise = Nothing
+  where
+    isStill =
+        any (past now quietAfter) idle
+            || (any (past now wokenAfter) idle && lastTurnByWake progress root)
+    progress = lastProgress root
+    -- Since when nothing went on and those at work do the same.
+    sameWork = unchangedSince (filter (isBusy . (.activity)) inTree)
+    -- Since when all rest and nothing went on: none when one works.
+    idle = case presenceOf NotSeen inTree of
+        Idle _ -> unchangedSince inTree
+        AtWork -> Nothing
+        NotSeen -> Nothing
+        Unsure -> Nothing
+    -- None when the start of one is not known.
+    unchangedSince = fmap (maximum . (progress :)) . traverse (.since)
+
+-- | What gives no whole answer for long, the sessions or GitHub.
+blindItems :: UTCTime -> Sessions -> Maybe (UTCTime, Text) -> [Item]
+blindItems time listing failing =
+    [ SessionsUnread time why
+    | NotAllTold since why _ <- [listing]
+    , past (Now time) untoldAfter since
+    ]
+        <> [ GitHubUnread time why
+           | Just (since, why) <- [failing]
+           , past (Now time) blindAfter since
+           ]
 
 {- | The items now, those GitHub tells of only if it told of them the time before
 too: a check that registers late then wakes nobody.
@@ -680,7 +744,7 @@ Known gaps: a later turn that went well but logged nothing does not show, so the
 failure stays until chief acts on it. After a wake it hides the next failure too.
 -}
 errored :: Lineage -> [Item]
-errored root = toList (fst (foldl' next (Nothing, False) since))
+errored root = toList . fst . foldl' next (Nothing, False) $ since
   where
     since = NonEmpty.filter ((> lastActivity root.logged) . (.ts)) root.logged
     -- The failure that counts so far, and whether a wake came after the last one.
@@ -969,14 +1033,11 @@ before the new one's first line.
 -}
 revivedKeys :: SessionId -> Lineage -> [ItemKey]
 revivedKeys session root =
-    map
-        keyOf
-        ( foldMap
-            (lostIn . asPast)
-            (find (all ((/= Just session) . (.session)) . (.logged)) (history root))
-        )
+    map keyOf . foldMap (lostIn . asPast) . find isBefore . history $ root
   where
-    asPast past = Lineage {logged = past.logged, state = past.state, children = root.children}
+    isBefore = all ((/= Just session) . (.session)) . (.logged)
+    asPast before =
+        Lineage {logged = before.logged, state = before.state, children = root.children}
 
 lostIn :: Lineage -> [Item]
 lostIn root = [LostLead (rootOf root) line NoRevive | Just line <- [lostSince root]]
@@ -999,11 +1060,7 @@ resolved logged (Handle handle) = case filter starts (Set.toList shownKeys) of
   where
     starts (ItemKey (Digest key)) = nonBlankText handle `Text.isPrefixOf` key
     shownKeys = Map.keysSet (printsOf logged)
-    settled =
-        Set.fromList
-            [ key
-            | (key, (ForGood, _)) <- Map.toList (newestActs logged)
-            ]
+    settled = Map.keysSet . Map.filter ((== ForGood) . fst) $ newestActs logged
 
 -- | How many times a watch printed each item.
 printsOf :: [Envelope] -> Map ItemKey Int
@@ -1060,16 +1117,11 @@ chief alone does not get it done.
 -}
 openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
-    foldMap
-        grouped
-        (NonEmpty.groupAllWith (\(todo, item) -> [todo | isLostQuiet item]) open)
+    map alone others <> map together (NonEmpty.groupAllWith fst lostQuiet)
   where
-    grouped group = case NonEmpty.head group of
-        (todo, item)
-            | isLostQuiet item -> [Showing todo (snd <$> group)]
-            | otherwise ->
-                [Showing todo' (pure one) | (todo', one) <- NonEmpty.toList group]
-    isLostQuiet (_, item) = kindOf item == LostQuiet
+    alone (todo, one) = Showing todo (pure one)
+    together group = Showing (fst (NonEmpty.head group)) (snd <$> group)
+    (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) open
     open =
         [ (if printed key >= printsForChief then ShowUser else actOf kind, (key, item))
         | item <- items
