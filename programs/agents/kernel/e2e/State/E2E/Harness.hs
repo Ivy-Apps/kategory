@@ -74,6 +74,7 @@ module State.E2E.Harness (
     startedRun,
     goalRun,
     startedIn,
+    runStarted,
     shellLine,
     worktree,
     cLocale,
