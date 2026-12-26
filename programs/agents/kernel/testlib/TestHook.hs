@@ -27,18 +27,11 @@ takes ~14s on an idle machine. A loaded CI runner pushed two items past a
 hook :: Spec -> Spec
 hook spec = do
     runIO useUtf8
-    around_
-        ( timeout (limitSeconds * 1000000)
-            >=> maybe
-                ( expectationFailure
-                    ( "timed out after "
-                        <> show limitSeconds
-                        <> "s: a fold or property never ends"
-                    )
-                )
-                pure
-        )
-        spec
+    around_ (timeout (limitSeconds * 1000000) >=> maybe timedOut pure) spec
+  where
+    timedOut =
+        expectationFailure $
+            "timed out after " <> show limitSeconds <> "s: a fold or property never ends"
 
 limitSeconds :: Int
 limitSeconds = 300
