@@ -52,7 +52,7 @@ spec = stateSpec $ \bin hookBin -> describe "chief's relayed answer" $ do
 
         answered <- relayed bin repo (alpha.code <> " A") "A"
 
-        map (Text.isPrefixOf ("answered: " <> alpha.qid)) answered `shouldBe` [True]
+        map (("answered: " <> alpha.qid) `Text.isPrefixOf`) answered `shouldBe` [True]
         length <$> eventsOf ["answered"] repo alpha.run `shouldReturn` 1
 
     it "reports an answer unmoved past a new session, until its agent records work" $ \repo -> do
@@ -87,7 +87,7 @@ spec = stateSpec $ \bin hookBin -> describe "chief's relayed answer" $ do
         _ <- relayed bin repo (alpha.code <> " B") "B, not A"
 
         shown <- called bin alpha.at ["show"]
-        take 2 (drop 1 (dropWhile (/= "answered:") shown))
+        (take 2 . drop 1 . dropWhile (/= "answered:") $ shown)
             `shouldBe` [ "  "
                             <> alpha.qid
                             <> " Design: which store? - \"B\" (the user, through chief: \"B, not A\")"

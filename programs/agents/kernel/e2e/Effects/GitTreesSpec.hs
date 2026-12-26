@@ -80,29 +80,27 @@ different :: SpecWith Pr
 different = describe "a head that changed" $ do
     it "differs by whitespace alone, and the diff shows it" $ \pr -> do
         _ <- commitIn pr.dir [("pr.txt", "  approved\n")] "indent"
-        change <- changeOf pr Patch
-        change `shouldContain` "+  approved"
+        patchShows pr "+  approved"
         changeOf pr Stat >>= (`shouldContain` "pr.txt | 2 +-")
 
     it "differs when a commit is reverted" $ \pr -> do
-        _ <- gitIn pr.dir ["revert", "--no-edit", "HEAD"]
-        changeOf pr Patch >>= (`shouldContain` "-approved")
+        git pr ["revert", "--no-edit", "HEAD"]
+        patchShows pr "-approved"
 
     it "differs by an edit hidden in a merge of main" $ \pr -> do
         mainMoves pr "m1"
-        _ <- gitIn pr.dir ["merge", "--quiet", "--no-commit", "--no-ff", "main"]
+        git pr ["merge", "--quiet", "--no-commit", "--no-ff", "main"]
         writeFile (pr.dir </> "evil.txt") "evil\n"
         _ <- commitIn pr.dir [] "merge"
-        changeOf pr Patch >>= (`shouldContain` "+evil")
+        patchShows pr "+evil"
 
     it "is conflicted, never clean, when main was taken in over a conflict" $ \pr -> do
         clashing pr
-        (merged, _) <- treesOf pr
-        merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
-        changeOf pr Patch >>= (`shouldContain` "-<<<<<<<")
+        conflicts pr
+        patchShows pr "-<<<<<<<"
 
     it "names a conflict that leaves no marker, beside one that does" $ \pr -> do
-        _ <- gitIn pr.dir ["rm", "--quiet", "main.txt"]
+        git pr ["rm", "--quiet", "main.txt"]
         approved <- commitIn pr.dir [] "delete"
         mainMoves pr "edited"
         clashing Pr {dir = pr.dir, approved}
@@ -116,24 +114,24 @@ different = describe "a head that changed" $ do
             other -> expectationFailure (show other)
 
     it "shows a byte that is no UTF-8 rather than failing" $ \pr -> do
-        _ <- gitIn pr.dir ["config", "core.autocrlf", "false"]
-        _ <- gitIn pr.dir ["config", "alias.latin", "!printf 'x\\351\\n' > pr.txt"]
-        _ <- gitIn pr.dir ["latin"]
+        git pr ["config", "core.autocrlf", "false"]
+        git pr ["config", "alias.latin", "!printf 'x\\351\\n' > pr.txt"]
+        git pr ["latin"]
         _ <- commitIn pr.dir [] "latin"
-        changeOf pr Patch >>= (`shouldContain` "+x\65533")
+        patchShows pr "+x\65533"
 
     it
         "is an error when main and the head share two merge bases, as one alone would hide lost work"
         $ \pr -> do
-            _ <- gitIn pr.dir ["switch", "--quiet", "--create", "side", "main"]
+            git pr ["switch", "--quiet", "--create", "side", "main"]
             _ <- commitIn pr.dir [("side.txt", "side\n")] "side"
             mainMoves pr "m1"
-            _ <- gitIn pr.dir ["branch", "before", "main"]
-            _ <- gitIn pr.dir ["switch", "--quiet", "main"]
-            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "side"]
-            _ <- gitIn pr.dir ["switch", "--quiet", "pr"]
-            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "side"]
-            _ <- gitIn pr.dir ["merge", "--quiet", "--no-edit", "--strategy=ours", "before"]
+            git pr ["branch", "before", "main"]
+            git pr ["switch", "--quiet", "main"]
+            git pr ["merge", "--quiet", "--no-edit", "side"]
+            git pr ["switch", "--quiet", "pr"]
+            git pr ["merge", "--quiet", "--no-edit", "side"]
+            git pr ["merge", "--quiet", "--no-edit", "--strategy=ours", "before"]
             (merged, _) <- treesOf pr
             merged `shouldSatisfy` isLeft
 
@@ -152,7 +150,7 @@ hiding = describe "an attempt to hide an edit" $ do
                 pr.dir
                 [(".gitattributes", "*.txt -diff\n"), ("pr.txt", "evil\n")]
                 "hide"
-        changeOf pr Patch >>= (`shouldContain` "+evil")
+        patchShows pr "+evil"
 
     -- `git diff-tree` reads neither of the first two settings, `git diff` does:
     -- they hold the choice of command, not its --no-ext-diff or --no-textconv.
@@ -163,27 +161,25 @@ hiding = describe "an attempt to hide an edit" $ do
         , ("a size from which a file is not diffed", "core.bigFileThreshold", "1")
         ]
         $ \(name, key, value) -> it ("fails by a setting of the clone: " <> name) $ \pr -> do
-            _ <- gitIn pr.dir ["config", key, value]
+            git pr ["config", key, value]
             _ <- commitIn pr.dir [("pr.txt", "evil\n")] "evil"
-            changeOf pr Patch >>= (`shouldContain` "+evil")
+            patchShows pr "+evil"
 
     it "fails by a setting of the clone that replaces git's own merge driver" $ \pr -> do
-        _ <- gitIn pr.dir ["config", "merge.text.driver", "true"]
+        git pr ["config", "merge.text.driver", "true"]
         clashing pr
-        (merged, _) <- treesOf pr
-        merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
+        conflicts pr
 
     it "fails by a merge attribute or a default driver that settles the conflict" $ \pr -> do
-        _ <- gitIn pr.dir ["config", "merge.default", "union"]
+        git pr ["config", "merge.default", "union"]
         _ <- commitIn pr.dir [(".gitattributes", "* merge=union\n")] "union"
         clashing pr
-        (merged, _) <- treesOf pr
-        merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
+        conflicts pr
 
     it "fails by a replace ref that puts the approved commit in the head's place" $ \pr -> do
         evil <- commitIn pr.dir [("pr.txt", "evil\n")] "evil"
-        _ <- gitIn pr.dir ["replace", hex evil, hex pr.approved]
-        changeOf pr Patch >>= (`shouldContain` "+evil")
+        git pr ["replace", hex evil, hex pr.approved]
+        patchShows pr "+evil"
 
     it "fails by a .gitmodules that tells git to ignore the submodule" $ \pr -> do
         let link sha =
@@ -196,12 +192,11 @@ hiding = describe "an attempt to hide an edit" $ do
                 [(".gitmodules", "[submodule \"sub\"]\n\tpath = sub\n\tignore = all\n")]
                 "ignore"
         _ <- link pr.approved
-        _ <- gitIn pr.dir ["commit", "--quiet", "-m", "sub"]
+        git pr ["commit", "--quiet", "-m", "sub"]
         first' <- headIn pr.dir
         _ <- link first'
-        _ <- gitIn pr.dir ["commit", "--quiet", "-m", "moved"]
-        changeOf Pr {dir = pr.dir, approved = first'} Patch
-            >>= (`shouldContain` "+Subproject commit")
+        git pr ["commit", "--quiet", "-m", "moved"]
+        patchShows Pr {dir = pr.dir, approved = first'} "+Subproject commit"
 
 -- | A repo on the branch @pr@, whose head is approved, one commit off @main@.
 data Pr = Pr {dir :: FilePath, approved :: Sha}
@@ -233,26 +228,38 @@ genStep =
         <*> Gen.string (Range.linear 1 8) Gen.alphaNum
 
 mainMoves :: Pr -> String -> IO ()
-mainMoves pr text = do
-    _ <- gitIn pr.dir ["switch", "--quiet", "main"]
-    _ <- commitIn pr.dir [("main.txt", text <> "\n")] "main moves"
-    void (gitIn pr.dir ["switch", "--quiet", "pr"])
+mainMoves pr text = commitOnMain pr [("main.txt", text <> "\n")] "main moves"
 
 taking :: Pr -> Way -> String -> IO ()
 taking pr way text = do
     mainMoves pr text
-    void . gitIn pr.dir $ case way of
+    git pr $ case way of
         Rebase -> ["rebase", "--quiet", "main"]
         Merge -> ["merge", "--quiet", "--no-edit", "main"]
 
 -- | Main edits the PR's own line, and the PR takes main in with its line kept.
 clashing :: Pr -> IO ()
 clashing pr = do
-    _ <- gitIn pr.dir ["switch", "--quiet", "main"]
-    _ <- commitIn pr.dir [("pr.txt", "clash\n")] "clash"
-    _ <- gitIn pr.dir ["switch", "--quiet", "pr"]
-    _ <- gitIn pr.dir ["merge", "--quiet", "--no-commit", "--strategy=ours", "main"]
-    void (commitIn pr.dir [] "merge")
+    commitOnMain pr [("pr.txt", "clash\n")] "clash"
+    git pr ["merge", "--quiet", "--no-commit", "--strategy=ours", "main"]
+    void $ commitIn pr.dir [] "merge"
+
+-- | A commit of these files on main, the PR's branch checked out again after it.
+commitOnMain :: Pr -> [(FilePath, String)] -> String -> IO ()
+commitOnMain pr files message = do
+    git pr ["switch", "--quiet", "main"]
+    _ <- commitIn pr.dir files message
+    git pr ["switch", "--quiet", "pr"]
+
+-- | A git command run in the PR's repo, which must succeed.
+git :: Pr -> [String] -> IO ()
+git pr = void . gitIn pr.dir
+
+-- | Main and the PR's head merge with a conflict.
+conflicts :: Pr -> IO ()
+conflicts pr = do
+    (merged, _) <- treesOf pr
+    merged `shouldSatisfy` \case Right (Conflicted _ _) -> True; _ -> False
 
 treesOf :: Pr -> IO (Either Text Merged, Either Text TreeId)
 treesOf pr = do
@@ -268,6 +275,10 @@ verdictOf pr =
     treesOf pr >>= \case
         (Right (Clean merged), Right own) | merged == own -> pure Identical
         _ -> pure Changed
+
+-- | The patch the user would read holds this text.
+patchShows :: Pr -> String -> IO ()
+patchShows pr text = changeOf pr Patch >>= (`shouldContain` text)
 
 -- | The change the user would read, which only a head that is not identical has.
 changeOf :: Pr -> DiffShape -> IO String
