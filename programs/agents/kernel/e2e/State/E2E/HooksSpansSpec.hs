@@ -3,7 +3,7 @@ relays, binding agents to runs, held writes, and how work begins.
 -}
 module State.E2E.HooksSpansSpec (spec) where
 
-import Control.Monad (replicateM_, (<=<))
+import Control.Monad (replicateM_, void, (<=<))
 import Data.Aeson (Value (Null, Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_, traverse_)
@@ -34,19 +34,24 @@ import Test.Hspec (
 
 spec :: Spec
 spec = stateSpec $ \bin hookBin -> do
+    let called repo = succeeded <=< state bin repo
+        hooked repo name = succeeded <=< hook hookBin repo name
+        -- The lead's run in the repo, bound to its session, with these init flags too.
+        leadRun repo flags = initBound bin hookBin repo Null repo (["--notes", repo.notes] <> flags)
+        -- This agent (@Null@: the lead) spawns the child of this role, then binds it.
+        spawnBound repo agent role child = do
+            _ <- hooked repo "spawn" (spawnedAs repo agent role child)
+            void $ hooked repo "bind" (spawnResult repo agent role child)
     describe "the hooks" $ do
         describe "log each subagent as a span" $ do
             it
                 "log 4 agents spawned in one message as 4 spans, each ended by its hand-back, a foreground one's made before its bind"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    run <- leadRun repo []
                     let explorer agent = worker agent "Explore"
-                        spawn agent = succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" agent)
-                        bind agent =
-                            succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" agent)
-                        handBack agent message =
-                            succeeded
-                                =<< hook hookBin repo "handback" (reportedBy repo (explorer agent) message)
+                        spawn agent = hooked repo "spawn" (spawnedAs repo Null "Explore" agent)
+                        bind agent = hooked repo "bind" (spawnResult repo Null "Explore" agent)
+                        handBack agent message = hooked repo "handback" (reportedBy repo (explorer agent) message)
                         request requestId input output =
                             object
                                 [ "request_id" .= String requestId
@@ -67,16 +72,14 @@ spec = stateSpec $ \bin hookBin -> do
                     early <- handBack "e4" (ready "")
                     bound <- bind "e4"
                     _ <-
-                        succeeded
-                            =<< hook
-                                hookBin
+                        hooked
+                            repo
+                            "stop"
+                            ( stoppedRequesting
                                 repo
-                                "stop"
-                                ( stoppedRequesting
-                                    repo
-                                    (explorer "e1")
-                                    [request "req_1" 1000 200, request "req_2" 200 100]
-                                )
+                                (explorer "e1")
+                                [request "req_1" 1000 200, request "req_2" 200 100]
+                            )
 
                     spans <- spanEvents repo run
                     (early, bound) `shouldSatisfy` \case
@@ -84,23 +87,18 @@ spec = stateSpec $ \bin hookBin -> do
                         _ -> False
                     map fst spans
                         `shouldBe` replicate 4 "span_started" <> replicate 4 "span_ended"
-                    [ map (`field` payload) ["status_code", "handback_token", "handback"]
-                      | ("span_ended", payload) <- spans
-                      ]
+                    endFields ["status_code", "handback_token", "handback"] spans
                         `shouldBe` [ [Just "ok", Just "ready", Just (String (ready ""))]
                                    , [Just "ok", Just "blocked", Just "BLOCKED no access\n"]
                                    , [Just "ok", Just "ready", Just (String researched)]
                                    , [Just "ok", Just "ready", Just (String (ready ""))]
                                    ]
                     -- A span's tokens are its agent's requests: its end reports none.
-                    ( succeeded
-                            =<< state
-                                bin
-                                repo
-                                [ "sql"
-                                , "SELECT harness_agent_id, total_input_tokens, total_output_tokens, context_peak_tokens FROM v_spans ORDER BY harness_agent_id"
-                                ]
-                        )
+                    called
+                        repo
+                        [ "sql"
+                        , "SELECT harness_agent_id, total_input_tokens, total_output_tokens, context_peak_tokens FROM v_spans ORDER BY harness_agent_id"
+                        ]
                         `shouldReturn` [ "harness_agent_id\ttotal_input_tokens\ttotal_output_tokens\tcontext_peak_tokens"
                                        , "e1\t1200\t300\t\\N"
                                        , "e2\t\\N\t\\N\t\\N"
@@ -111,28 +109,16 @@ spec = stateSpec $ \bin hookBin -> do
                         `shouldBe` [Just "state brief"]
 
             it "end a span its agent stops with no hand-back in error, and no span twice" $ \repo -> do
-                run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
-                for_ ["e5", "e6"] $ \agent -> do
-                    _ <-
-                        succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" agent)
-                    succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" agent)
-                _ <-
-                    succeeded
-                        =<< hook
-                            hookBin
-                            repo
-                            "handback"
-                            (reportedBy repo (worker "e6" "Explore") (ready ""))
+                run <- leadRun repo []
+                for_ ["e5", "e6"] $ spawnBound repo Null "Explore"
+                _ <- hooked repo "handback" (reportedBy repo (worker "e6" "Explore") (ready ""))
                 for_ ["e5", "e6"] $ \agent ->
-                    succeeded
-                        =<< hook hookBin repo "stop" (stoppedWith repo (worker agent "Explore") [agent])
+                    hooked repo "stop" (stoppedWith repo (worker agent "Explore") [agent])
 
                 spans <- spanEvents repo run
-                [ map
-                    (`field` payload)
+                endFields
                     ["span", "status_code", "error_type", "handback_token", "handback"]
-                  | ("span_ended", payload) <- spans
-                  ]
+                    spans
                     `shouldBe` [ [Just (Number 5), Just "ok", Nothing, Just "ready", Just (String (ready ""))]
                                , [Just (Number 3), Just "error", Just "no_handback", Nothing, Nothing]
                                ]
@@ -140,18 +126,13 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "log an agent started again after its hand-back as a span continuing the ended one"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    run <- leadRun repo []
                     let researcher = worker "e1" "researcher"
-                        handBack =
-                            succeeded
-                                =<< hook hookBin repo "handback" (reportedBy repo researcher researched)
-                    _ <-
-                        succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "researcher" "e1")
-                    _ <-
-                        succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "researcher" "e1")
+                        handBack = hooked repo "handback" (reportedBy repo researcher researched)
+                    spawnBound repo Null "researcher" "e1"
                     _ <- handBack
 
-                    _ <- succeeded =<< hook hookBin repo "begin" (agentStarted repo researcher)
+                    _ <- hooked repo "begin" (agentStarted repo researcher)
                     _ <- handBack
 
                     spans <- eventsOf ["span_started", "span_bound", "span_ended"] repo run
@@ -165,15 +146,12 @@ spec = stateSpec $ \bin hookBin -> do
                                    ]
 
             it "log nothing of a spawn an earlier hook denied, the lead's or a subagent's" $ \repo -> do
-                run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
-                _ <-
-                    succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" "e1")
-                _ <-
-                    succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" "e1")
+                run <- leadRun repo []
+                spawnBound repo Null "Explore" "e1"
                 before <- logLines bin repo
                 denied <-
                     traverse
-                        (succeeded <=< hook hookBin repo "spawn")
+                        (hooked repo "spawn")
                         [ spawnedDenied repo Null "Explore" "e2"
                         , spawnedDenied repo (worker "e1" "Explore") "Explore" "e3"
                         ]
@@ -185,29 +163,17 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "ends a span on the closing message its agent stops with, which its real hand-back replaces"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
-                    _ <-
-                        succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" "e7")
-                    _ <-
-                        succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" "e7")
+                    run <- leadRun repo []
+                    spawnBound repo Null "Explore" "e7"
                     let explorer = worker "e7" "Explore"
-                        stop message =
-                            succeeded
-                                =<< hook hookBin repo "stop" (stoppedSaying repo explorer ["e7"] message)
+                        stop message = hooked repo "stop" (stoppedSaying repo explorer ["e7"] message)
                     _ <- stop "The codec is in Codec.hs."
                     closed <- spanEvents repo run
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "handback" (reportedBy repo explorer (ready ""))
+                    _ <- hooked repo "handback" (reportedBy repo explorer (ready ""))
                     -- Claude stops the agent once more after its hand-back: that ends no span.
                     _ <- stop Null
                     replaced <- spanEvents repo run
-                    let ends events =
-                            [ map
-                                (`field` payload)
-                                ["status_code", "error_type", "final_message", "handback"]
-                            | ("span_ended", payload) <- events
-                            ]
+                    let ends = endFields ["status_code", "error_type", "final_message", "handback"]
                     (ends closed, ends replaced)
                         `shouldBe` ( [[Just "error", Just "no_handback", Just "The codec is in Codec.hs.", Nothing]]
                                    ,
@@ -215,26 +181,17 @@ spec = stateSpec $ \bin hookBin -> do
                                        , [Just "ok", Nothing, Nothing, Just (String (ready ""))]
                                        ]
                                    )
-                    ( succeeded
-                            =<< state
-                                bin
-                                repo
-                                ["sql", "SELECT status_code, handback IS NOT NULL AS said FROM spans"]
-                        )
+                    called
+                        repo
+                        ["sql", "SELECT status_code, handback IS NOT NULL AS said FROM spans"]
                         `shouldReturn` ["status_code\tsaid", "ok\t1"]
 
             it
                 "end the span of a reviewer whose hand-back the lead pipes, once, piped again or met by a late hook"
                 $ \repo -> do
                     run <-
-                        initBound
-                            bin
-                            hookBin
-                            repo
-                            Null
-                            repo
-                            ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
-                    let lead = succeeded <=< state bin repo
+                        leadRun repo ["--flow", "review", "--base", "main", "--child"]
+                    let lead = called repo
                     traverse_
                         lead
                         [ ["record", "fuel.set", "low"]
@@ -257,19 +214,15 @@ spec = stateSpec $ \bin hookBin -> do
                                     (Text.unpack report)
                                     ["handback", Text.unpack role, "--reviewer", Text.unpack reviewer]
                     _ <-
-                        succeeded
-                            =<< hook
-                                hookBin
-                                repo
-                                "spawn"
-                                (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
-                    _ <- succeeded =<< hook hookBin repo "bind" (spawnResult repo Null role agent)
+                        hooked
+                            repo
+                            "spawn"
+                            (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
+                    _ <- hooked repo "bind" (spawnResult repo Null role agent)
                     _ <- pipe
                     _ <- pipe
                     piped <- spanEvents repo run
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "handback" (reportedBy repo (worker agent role) report)
+                    _ <- hooked repo "handback" (reportedBy repo (worker agent role) report)
                     late <- spanEvents repo run
 
                     (map fst piped, late) `shouldBe` (["span_started", "span_ended"], piped)
@@ -279,49 +232,45 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "keep each worker's model and provider on its span, and the lead's in its session"
                 $ \repo -> do
-                    _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    _ <- leadRun repo []
                     _ <-
-                        succeeded
-                            =<< hook
-                                hookBin
+                        hooked
+                            repo
+                            "resume"
+                            ( hookEvent
                                 repo
-                                "resume"
+                                Null
+                                [ "event" .= String "sessionStart"
+                                , "source" .= String "compact"
+                                , "request_model" .= String "claude-opus-5-5"
+                                , "provider_name" .= String "anthropic"
+                                ]
+                            )
+                    let spawn child provider =
+                            hooked
+                                repo
+                                "spawn"
                                 ( hookEvent
                                     repo
                                     Null
-                                    [ "event" .= String "sessionStart"
-                                    , "source" .= String "compact"
-                                    , "request_model" .= String "claude-opus-5-5"
-                                    , "provider_name" .= String "anthropic"
-                                    ]
-                                )
-                    let spawn child provider =
-                            succeeded
-                                =<< hook
-                                    hookBin
-                                    repo
-                                    "spawn"
-                                    ( hookEvent
-                                        repo
-                                        Null
-                                        ( [ "event" .= String "beforeTool"
-                                          , "tool" .= String "delegate"
-                                          , "call" .= spawnCall child
-                                          , "input"
-                                                .= object
-                                                    [ "subagent_type" .= String "Explore"
-                                                    , "prompt" .= String "state brief"
-                                                    , "model" .= String "deepseek-v4"
-                                                    ]
-                                          , "history" .= ([] :: [Text])
-                                          ]
-                                            <> provider
-                                        )
+                                    ( [ "event" .= String "beforeTool"
+                                      , "tool" .= String "delegate"
+                                      , "call" .= spawnCall child
+                                      , "input"
+                                            .= object
+                                                [ "subagent_type" .= String "Explore"
+                                                , "prompt" .= String "state brief"
+                                                , "model" .= String "deepseek-v4"
+                                                ]
+                                      , "history" .= ([] :: [Text])
+                                      ]
+                                        <> provider
                                     )
+                                )
                     _ <- spawn "e1" ["provider_name" .= String "deepseek"]
                     _ <- spawn "e2" ["provider_name" .= Null]
                     _ <- spawn "e3" []
-                    let sql query = succeeded =<< state bin repo ["sql", query]
+                    let sql query = called repo ["sql", query]
                     sql "SELECT request_model, provider_name FROM spans ORDER BY id"
                         `shouldReturn` [ "request_model\tprovider_name"
                                        , "deepseek-v4\tdeepseek"
@@ -334,26 +283,24 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "store the requests each stop reports once, and report their tokens by role, model and effort"
                 $ \repo -> do
-                    _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    _ <- leadRun repo []
                     -- Two stops of the lead, the second resending the first's requests.
                     stops <-
                         either fail pure =<< Aeson.eitherDecodeFileStrict "test/golden/usage/stops.json"
                     for_ (stops :: [[Value]]) $ \requests ->
-                        succeeded =<< hook hookBin repo "stop" (stoppedRequesting repo Null requests)
+                        hooked repo "stop" (stoppedRequesting repo Null requests)
                     let report by =
-                            succeeded
-                                =<< state
-                                    bin
-                                    repo
-                                    ( [ "report"
-                                      , "usage"
-                                      , "--since"
-                                      , "2999-01-01T00:00:00Z"
-                                      , "--until"
-                                      , "2999-01-01T01:00:00Z"
-                                      ]
-                                        <> by
-                                    )
+                            called
+                                repo
+                                ( [ "report"
+                                  , "usage"
+                                  , "--since"
+                                  , "2999-01-01T00:00:00Z"
+                                  , "--until"
+                                  , "2999-01-01T01:00:00Z"
+                                  ]
+                                    <> by
+                                )
                     report ["--by", "role,model,effort"]
                         `shouldReturn` [ "role\tmodel\teffort\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
                                        , "lead\tclaude-opus-5-5\thigh\t2408\t2200\t200\t0\t200\t130\t10\t1"
@@ -374,47 +321,40 @@ spec = stateSpec $ \bin hookBin -> do
                 "keep the model the lead's session started with before its run in its session"
                 $ \repo -> do
                     _ <-
-                        succeeded
-                            =<< hook
-                                hookBin
+                        hooked
+                            repo
+                            "resume"
+                            ( hookEvent
                                 repo
-                                "resume"
-                                ( hookEvent
-                                    repo
-                                    Null
-                                    [ "event" .= String "sessionStart"
-                                    , "source" .= String "startup"
-                                    , "request_model" .= String "deepseek-v4-pro"
-                                    , "provider_name" .= String "deepseek"
-                                    ]
-                                )
-                    _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                                Null
+                                [ "event" .= String "sessionStart"
+                                , "source" .= String "startup"
+                                , "request_model" .= String "deepseek-v4-pro"
+                                , "provider_name" .= String "deepseek"
+                                ]
+                            )
+                    _ <- leadRun repo []
 
-                    ( succeeded
-                            =<< state bin repo ["sql", "SELECT request_model, provider_name FROM v_sessions"]
-                        )
+                    called repo ["sql", "SELECT request_model, provider_name FROM v_sessions"]
                         `shouldReturn` ["request_model\tprovider_name", "deepseek-v4-pro\tdeepseek"]
 
             it
                 "records failed agents' errors in their session's run, ending their spans, a foreground one's at its bind, then the session's end"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    run <- leadRun repo []
                     for_ ["e7", "e8"] $ \agent ->
-                        succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" agent)
-                    let bind agent =
-                            succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" agent)
+                        hooked repo "spawn" (spawnedAs repo Null "Explore" agent)
+                    let bind agent = hooked repo "bind" (spawnResult repo Null "Explore" agent)
                         erred agent =
-                            succeeded
-                                =<< hook
-                                    hookBin
-                                    repo
-                                    "stop"
-                                    (erredWith repo (worker agent "Explore") "invalid_request" "no such model")
+                            hooked
+                                repo
+                                "stop"
+                                (erredWith repo (worker agent "Explore") "invalid_request" "no such model")
                     _ <- bind "e7"
                     failed <- traverse erred ["e7", "e8"]
                     -- A foreground agent fails before its spawner's hook links it: its bind ends its span.
                     _ <- bind "e8"
-                    ended <- succeeded =<< hook hookBin repo "stop" (sessionEndedFor repo "exited")
+                    ended <- hooked repo "stop" (sessionEndedFor repo "exited")
                     observed <- eventsOf ["span_ended", "agent_error", "session_ended"] repo run
                     (failed, ended, map fst observed)
                         `shouldBe` ( [[], []]
@@ -440,7 +380,7 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "records the watchdog's waits the lead's stop names in its session's run, oldest first"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    run <- leadRun repo []
                     let waited from to tries status =
                             object
                                 [ "start_time" .= String from
@@ -452,15 +392,14 @@ spec = stateSpec $ \bin hookBin -> do
                             [ waited "2026-12-04T00:18:11.717Z" "2026-12-04T03:50:04.135Z" 425 429
                             , waited "2026-12-04T03:52:00.000Z" "2026-12-04T03:52:30.500Z" 2 529
                             ]
-                    stopped <-
-                        succeeded =<< hook hookBin repo "stop" (stoppedAfter repo Null [] Null waits)
-                    quiet <- succeeded =<< hook hookBin repo "stop" (stoppedWith repo Null [])
+                    stopped <- hooked repo "stop" (stoppedAfter repo Null [] Null waits)
+                    quiet <- hooked repo "stop" (stoppedWith repo Null [])
                     observed <- eventsOf ["watchdog_wait"] repo run
                     (stopped, quiet, observed)
                         `shouldBe` ([], [], map ("watchdog_wait",) waits)
 
             it "logs the observations of a hook fired twice once" $ \repo -> do
-                run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                run <- leadRun repo []
                 let wait =
                         object
                             [ "start_time" .= String "2026-12-04T00:18:11.717Z"
@@ -468,7 +407,7 @@ spec = stateSpec $ \bin hookBin -> do
                             , "attempts" .= (3 :: Int)
                             , "http_response_status_code" .= (529 :: Int)
                             ]
-                    twice input = replicateM_ 2 (succeeded =<< hook hookBin repo "stop" input)
+                    twice input = replicateM_ 2 (hooked repo "stop" input)
                 twice (stoppedAfter repo Null [] Null [wait])
                 twice (sessionEndedFor repo "exited")
                 map fst <$> eventsOf ["watchdog_wait", "session_ended"] repo run
@@ -481,10 +420,10 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "arms the lead's sleeper and lets a fresh run's lead sleep, both listed in state show"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                    run <- leadRun repo []
                     armed <- state bin repo ["wake", "arm"]
                     checked <- state bin repo ["wake", "check"]
-                    shown <- succeeded =<< state bin repo ["show"]
+                    shown <- called repo ["show"]
                     observed <- eventsOf ["wake_armed", "wake_checked"] repo run
                     ( (armed.code, armed.out)
                         , (checked.code, checked.out)
@@ -511,31 +450,20 @@ spec = stateSpec $ \bin hookBin -> do
                                    )
 
             it "runs each state sql load line the resume packet prints, each returning rows" $ \repo -> do
-                _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                _ <- leadRun repo []
+                spawnBound repo Null "Explore" "e7"
+                _ <- hooked repo "handback" (reportedBy repo (worker "e7" "Explore") (ready ""))
                 _ <-
-                    succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "Explore" "e7")
-                _ <-
-                    succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "Explore" "e7")
-                _ <-
-                    succeeded
-                        =<< hook
-                            hookBin
-                            repo
-                            "handback"
-                            (reportedBy repo (worker "e7" "Explore") (ready ""))
-                _ <-
-                    succeeded
-                        =<< state bin repo ["note", "--topic", "traps", "--tier", "useful", "it's \"cold\""]
+                    called repo ["note", "--topic", "traps", "--tier", "useful", "it's \"cold\""]
                 for_ ["v1\n", "v2\n"] $ \text -> do
                     writeFile (repo.work </> "plan $1.md") text
-                    succeeded
-                        =<< state bin repo ["artifact", "plan $1.md", "--kind", "plan", "--tier", "core"]
-                loads <- mapMaybe sqlLoaded <$> (succeeded =<< state bin repo ["resume"])
+                    called repo ["artifact", "plan $1.md", "--kind", "plan", "--tier", "core"]
+                loads <- mapMaybe sqlLoaded <$> called repo ["resume"]
                 -- Each through state sql itself: its rows, under its header.
                 counts <-
                     traverse
                         ( \sql ->
-                            subtract 1 . length <$> (succeeded =<< state bin repo ["sql", Text.unpack sql])
+                            subtract 1 . length <$> called repo ["sql", Text.unpack sql]
                         )
                         loads
                 (length loads, counts) `shouldBe` (2, [1, 1])
@@ -545,23 +473,14 @@ spec = stateSpec $ \bin hookBin -> do
                 $ \repo -> do
                     Text.writeFile (transcriptOf repo) "{}\n"
                     run <-
-                        initBound
-                            bin
-                            hookBin
-                            repo
-                            Null
-                            repo
-                            ["--notes", repo.notes, "--goal", "ship it"]
-                    resumed <- succeeded =<< state bin repo ["init", "--notes", repo.notes]
+                        leadRun repo ["--goal", "ship it"]
+                    resumed <- called repo ["init", "--notes", repo.notes]
                     _ <-
-                        succeeded
-                            =<< hook
-                                hookBin
-                                repo
-                                "bind"
-                                (ranShell repo Null ("state init --notes " <> repo.notes) resumed)
-                    _ <-
-                        succeeded =<< state bin repo contextHandover
+                        hooked
+                            repo
+                            "bind"
+                            (ranShell repo Null ("state init --notes " <> repo.notes) resumed)
+                    _ <- called repo contextHandover
 
                     logged <- eventsOf ["session_started", "artifact"] repo run
                     ( [field "source" payload | ("session_started", payload) <- logged]
@@ -584,22 +503,14 @@ spec = stateSpec $ \bin hookBin -> do
                         Null
                         session
                         ["--notes", repo.notes, "--goal", "ship it"]
-                _ <- succeeded =<< state bin session ["record", "fuel.set", "balanced"]
+                _ <- called session ["record", "fuel.set", "balanced"]
+                spawnBound session Null "Explore" "e1"
                 _ <-
-                    succeeded
-                        =<< hook hookBin session "spawn" (spawnedAs session Null "Explore" "e1")
-                _ <-
-                    succeeded
-                        =<< hook hookBin session "bind" (spawnResult session Null "Explore" "e1")
-                _ <-
-                    succeeded
-                        =<< hook
-                            hookBin
-                            session
-                            "handback"
-                            (reportedBy session (worker "e1" "Explore") (ready ""))
-                _ <-
-                    succeeded =<< state bin session contextHandover
+                    hooked
+                        session
+                        "handback"
+                        (reportedBy session (worker "e1" "Explore") (ready ""))
+                _ <- called session contextHandover
 
                 rows <- storedRows repo run
                 ( length rows > 5
@@ -614,7 +525,7 @@ spec = stateSpec $ \bin hookBin -> do
             it "name where the run's lead was launched, a worktree apart from the run's" $ \repo -> do
                 launched <- handedOverLaunchedApart bin hookBin repo
 
-                relayed <- succeeded =<< state bin repo relaySuccessor
+                relayed <- called repo relaySuccessor
 
                 relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack launched.work)
 
@@ -622,7 +533,7 @@ spec = stateSpec $ \bin hookBin -> do
                 launched <- handedOverLaunchedApart bin hookBin repo
                 git repo ["worktree", "remove", launched.work]
 
-                relayed <- succeeded =<< state bin repo relaySuccessor
+                relayed <- called repo relaySuccessor
 
                 relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
 
@@ -633,13 +544,13 @@ spec = stateSpec $ \bin hookBin -> do
                     let relayDir = relayWorktreeOf repo run
                         named = "successor dir: " <> Text.pack relayDir
 
-                    first <- succeeded =<< state bin tenX relaySuccessor
+                    first <- called tenX relaySuccessor
                     first `shouldSatisfy` elem named
                     -- The remote-control server removes the bridge worktree once its session ends.
                     git repo ["worktree", "remove", bridge.work]
                     _ <- resumedBy "s2" bin hookBin repo {work = relayDir} run
-                    _ <- succeeded =<< state bin tenX contextHandover
-                    second <- succeeded =<< state bin tenX relaySuccessor
+                    _ <- called tenX contextHandover
+                    second <- called tenX relaySuccessor
 
                     second `shouldSatisfy` elem named
                     gitOut repo {work = relayDir} ["rev-parse", "--show-toplevel"]
@@ -650,7 +561,7 @@ spec = stateSpec $ \bin hookBin -> do
                 -- No origin: its fetch fails, and origin/main goes with it.
                 git repo ["remote", "remove", "origin"]
 
-                relayed <- succeeded =<< state bin tenX relaySuccessor
+                relayed <- called tenX relaySuccessor
 
                 let relayDir = Text.pack (relayWorktreeOf repo run)
                 drop 3 relayed
@@ -671,7 +582,7 @@ spec = stateSpec $ \bin hookBin -> do
                     git repo ["remote", "set-url", "origin", repo.root </> "gone"]
                     local <- gitOut repo ["rev-parse", "origin/main"]
 
-                    relayed <- succeeded =<< state bin tenX relaySuccessor
+                    relayed <- called tenX relaySuccessor
 
                     let relayDir = relayWorktreeOf repo run
                     relayed
@@ -694,7 +605,7 @@ spec = stateSpec $ \bin hookBin -> do
                     git repo ["update-ref", "refs/remotes/origin/main", "HEAD~1"]
                     ahead <- gitOut repo ["rev-parse", "HEAD"]
 
-                    _ <- succeeded =<< state bin tenX relaySuccessor
+                    _ <- called tenX relaySuccessor
 
                     let relayDir = relayWorktreeOf repo run
                     gitOut repo {work = relayDir} ["rev-parse", "HEAD"] `shouldReturn` ahead
@@ -711,9 +622,9 @@ spec = stateSpec $ \bin hookBin -> do
                             Null
                             repo
                             ["--notes", repo.notes, "--goal", "ship it"]
-                    _ <- succeeded =<< state bin repo contextHandover
+                    _ <- called repo contextHandover
 
-                    relayed <- succeeded =<< state bin repo relaySuccessor
+                    relayed <- called repo relaySuccessor
 
                     relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack repo.work)
 
@@ -721,7 +632,7 @@ spec = stateSpec $ \bin hookBin -> do
             it "remove a clean one, the run ended from a repo of its own" $ \repo -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
 
-                _ <- succeeded =<< state bin tenX runStopped
+                _ <- called tenX runStopped
 
                 listed <- gitOut repo ["worktree", "list"]
                 doesDirectoryExist relayDir `shouldReturn` False
@@ -731,7 +642,7 @@ spec = stateSpec $ \bin hookBin -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
                 writeFile (relayDir </> "notes.txt") "mine\n"
 
-                said <- succeeded =<< state bin tenX runStopped
+                said <- called tenX runStopped
 
                 said `shouldSatisfy` any (stays relayDir)
                 doesDirectoryExist relayDir `shouldReturn` True
@@ -741,7 +652,7 @@ spec = stateSpec $ \bin hookBin -> do
                 writeFile (relayDir </> "new.txt") "staged\n"
                 git repo {work = relayDir} ["add", "new.txt"]
 
-                said <- succeeded =<< state bin tenX runStopped
+                said <- called tenX runStopped
 
                 said `shouldSatisfy` any (stays relayDir)
                 doesDirectoryExist relayDir `shouldReturn` True
@@ -751,7 +662,7 @@ spec = stateSpec $ \bin hookBin -> do
                 writeFile (relayDir </> ".gitignore") ".gitignore\n*.log\n"
                 writeFile (relayDir </> "build.log") "mine\n"
 
-                said <- succeeded =<< state bin tenX runStopped
+                said <- called tenX runStopped
 
                 said `shouldSatisfy` any (stays relayDir)
                 doesFileExist (relayDir </> "build.log") `shouldReturn` True
@@ -760,7 +671,7 @@ spec = stateSpec $ \bin hookBin -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
                 git repo {work = relayDir} ["commit", "-q", "--allow-empty", "-m", "only here"]
 
-                said <- succeeded =<< state bin tenX runStopped
+                said <- called tenX runStopped
 
                 said `shouldSatisfy` any (stays relayDir)
                 doesDirectoryExist relayDir `shouldReturn` True
@@ -768,13 +679,9 @@ spec = stateSpec $ \bin hookBin -> do
             it "keep one another live run works in" $ \repo -> do
                 (tenX, relayDir) <- relayedTenX bin hookBin repo
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo {work = relayDir}
-                            ["init", "--notes", relayDir, "--goal", "other"]
+                    called repo {work = relayDir} ["init", "--notes", relayDir, "--goal", "other"]
 
-                said <- succeeded =<< state bin tenX runStopped
+                said <- called tenX runStopped
 
                 said `shouldSatisfy` any (stays relayDir)
                 doesDirectoryExist relayDir `shouldReturn` True
@@ -783,9 +690,9 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "record the main session's worker spawn and hand-back in the run its init bound it to"
                 $ \repo -> do
-                    run <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
-                    _ <- succeeded =<< state bin repo ["record", "fuel.set", "balanced"]
-                    _ <- succeeded =<< state bin repo ["record", "gather.research"]
+                    run <- leadRun repo []
+                    _ <- called repo ["record", "fuel.set", "balanced"]
+                    _ <- called repo ["record", "gather.research"]
 
                     said <- workerAt hookBin repo Null "w1"
 
@@ -805,7 +712,7 @@ spec = stateSpec $ \bin hookBin -> do
                         Null
                         repo {work = tenX}
                         ["--notes", tenX, "--flow", "10x"]
-                _ <- succeeded =<< state bin repo {work = tenX} ["record", "gather.research"]
+                _ <- called repo {work = tenX} ["record", "gather.research"]
 
                 said <- workerAt hookBin repo Null "w1"
 
@@ -817,12 +724,10 @@ spec = stateSpec $ \bin hookBin -> do
                 "record a child engineer's worker spawn in its own run, not its parent's, at depth 1"
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
-                    _ <- succeeded =<< state bin w1 ["record", "gather.research"]
+                    _ <- called w1 ["record", "gather.research"]
                     before <- logLines bin repo
 
-                    said <-
-                        succeeded
-                            =<< hook hookBin repo "spawn" (spawnedAs repo engineer "researcher" "w2")
+                    said <- hooked repo "spawn" (spawnedAs repo engineer "researcher" "w2")
 
                     after <- logLines bin repo
                     said `shouldSatisfy` mentions "gather/research.spawned"
@@ -833,21 +738,12 @@ spec = stateSpec $ \bin hookBin -> do
                 "record a depth-2 worker's hand-back made before its spawner's hook bound it, as a foreground one is"
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
-                    _ <- succeeded =<< state bin w1 ["record", "gather.research"]
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "spawn" (spawnedAs repo engineer "researcher" "w2")
+                    _ <- called w1 ["record", "gather.research"]
+                    _ <- hooked repo "spawn" (spawnedAs repo engineer "researcher" "w2")
 
                     early <-
-                        succeeded
-                            =<< hook
-                                hookBin
-                                repo
-                                "handback"
-                                (reportedBy repo (worker "w2" "researcher") researched)
-                    bound <-
-                        succeeded
-                            =<< hook hookBin repo "bind" (spawnResult repo engineer "researcher" "w2")
+                        hooked repo "handback" (reportedBy repo (worker "w2" "researcher") researched)
+                    bound <- hooked repo "bind" (spawnResult repo engineer "researcher" "w2")
 
                     early `shouldBe` []
                     bound `shouldSatisfy` mentions "state: recorded"
@@ -858,21 +754,12 @@ spec = stateSpec $ \bin hookBin -> do
                 "record a depth-2 worker's hand-back made after its spawner's hook bound it, as a background one is"
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
-                    _ <- succeeded =<< state bin w1 ["record", "gather.research"]
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "spawn" (spawnedAs repo engineer "researcher" "w2")
+                    _ <- called w1 ["record", "gather.research"]
+                    _ <- hooked repo "spawn" (spawnedAs repo engineer "researcher" "w2")
 
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "bind" (spawnResult repo engineer "researcher" "w2")
+                    _ <- hooked repo "bind" (spawnResult repo engineer "researcher" "w2")
                     back <-
-                        succeeded
-                            =<< hook
-                                hookBin
-                                repo
-                                "handback"
-                                (reportedBy repo (worker "w2" "researcher") researched)
+                        hooked repo "handback" (reportedBy repo (worker "w2" "researcher") researched)
 
                     back `shouldSatisfy` mentions "state: recorded"
                     loggedTypes bin w1
@@ -882,27 +769,15 @@ spec = stateSpec $ \bin hookBin -> do
                 "hold a child engineer's hand-back while its worker is at work, and hand it back once the worker returned"
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
-                    _ <-
-                        succeeded
-                            =<< state bin w1 ["override", "await_ci", "the", "test", "starts", "here"]
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "spawn" (spawnedAs repo engineer "researcher" "r1")
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "bind" (spawnResult repo engineer "researcher" "r1")
+                    _ <- called w1 ["override", "await_ci", "the", "test", "starts", "here"]
+                    spawnBound repo engineer "researcher" "r1"
                     before <- logLines bin repo
 
-                    held <- succeeded =<< state bin w1 ["next"]
+                    held <- called w1 ["next"]
                     heldUp <- logLines bin repo
                     _ <-
-                        succeeded
-                            =<< hook
-                                hookBin
-                                repo
-                                "handback"
-                                (reportedBy repo (worker "r1" "researcher") researched)
-                    released <- succeeded =<< state bin w1 ["next"]
+                        hooked repo "handback" (reportedBy repo (worker "r1" "researcher") researched)
+                    released <- called w1 ["next"]
                     after <- logLines bin repo
 
                     take 1 held
@@ -920,15 +795,13 @@ spec = stateSpec $ \bin hookBin -> do
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
 
-                    _ <- succeeded =<< state bin w1 ["stop", "failed", "no", "access"]
+                    _ <- called w1 ["stop", "failed", "no", "access"]
                     once <- logLines bin repo
-                    hooked <-
-                        succeeded
-                            =<< hook hookBin repo "handback" (reportedBy repo engineer "FAILED no access\n")
+                    said <- hooked repo "handback" (reportedBy repo engineer "FAILED no access\n")
                     after <- logLines bin repo
 
                     loggedTypes bin repo `shouldReturnContaining` ["handed_back"]
-                    (hooked, after) `shouldBe` ([], once)
+                    (said, after) `shouldBe` ([], once)
 
             it
                 "record a child engineer's handover in its parent's log, whose next resumes it as a fresh engineer"
@@ -936,18 +809,12 @@ spec = stateSpec $ \bin hookBin -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
 
                     said <-
-                        succeeded
-                            =<< state
-                                bin
-                                w1
-                                ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
+                        called w1 ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
                     -- The hand-back the handover prints, recorded by the parent's hook.
                     let handback =
                             take 2 (drop 1 (dropWhile (not . Text.isPrefixOf "hand back these lines") said))
-                    _ <-
-                        succeeded
-                            =<< hook hookBin repo "handback" (reportedBy repo engineer (Text.unlines handback))
-                    advised <- succeeded =<< state bin repo ["next"]
+                    _ <- hooked repo "handback" (reportedBy repo engineer (Text.unlines handback))
+                    advised <- called repo ["next"]
 
                     loggedTypes bin repo `shouldReturnContaining` ["gone"]
                     take 1 advised
@@ -960,8 +827,7 @@ spec = stateSpec $ \bin hookBin -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
                     top <- Text.strip . Text.pack <$> gitOut w1 ["rev-parse", "--show-toplevel"]
 
-                    said <-
-                        succeeded =<< hook hookBin repo "route" (ranIn repo engineer "state next")
+                    said <- hooked repo "route" (ranIn repo engineer "state next")
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
@@ -971,29 +837,25 @@ spec = stateSpec $ \bin hookBin -> do
                 (engineer, w1) <- childEngineer bin hookBin repo
 
                 said <-
-                    succeeded
-                        =<< hook
-                            hookBin
-                            repo
-                            "route"
-                            (ranIn repo engineer ("cd " <> Text.pack w1.work <> " && state next"))
+                    hooked
+                        repo
+                        "route"
+                        (ranIn repo engineer ("cd " <> Text.pack w1.work <> " && state next"))
 
                 said `shouldBe` []
 
             it "let an agent bound to no run call state anywhere" $ \repo -> do
                 _ <- drive bin repo []
 
-                said <-
-                    succeeded
-                        =<< hook hookBin repo "route" (ranIn repo (worker "e9" "engineer") "state next")
+                said <- hooked repo "route" (ranIn repo (worker "e9" "engineer") "state next")
 
                 said `shouldBe` []
 
         describe "hold a lead's writes until its run starts" $ do
             it "deny a typed /engineer's edit before its state init, naming the init" $ \repo -> do
-                _ <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")
+                _ <- hooked repo "begin" (typed repo "engineer")
 
-                said <- succeeded =<< hook hookBin repo "route" (edited repo Null)
+                said <- hooked repo "route" (edited repo Null)
 
                 replyField "decision" said `shouldBe` Just "deny"
                 replyField "reason" said
@@ -1006,9 +868,9 @@ spec = stateSpec $ \bin hookBin -> do
                 "deny a typed /engineer's edit in a worktree whose live run binds no session, naming the init that resumes it"
                 $ \repo -> do
                     run <- startedRun bin repo
-                    _ <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")
+                    _ <- hooked repo "begin" (typed repo "engineer")
 
-                    said <- succeeded =<< hook hookBin repo "route" (edited repo Null)
+                    said <- hooked repo "route" (edited repo Null)
 
                     replyField "reason" said
                         `shouldSatisfy` any
@@ -1025,23 +887,22 @@ spec = stateSpec $ \bin hookBin -> do
                 "let a typed /engineer edit once the init the deny names resumed the live run and bound it"
                 $ \repo -> do
                     run <- startedRun bin repo
-                    _ <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")
+                    _ <- hooked repo "begin" (typed repo "engineer")
                     let argv = ["--notes", repo.notes]
                         command = "cd " <> repo.work <> " && state init " <> unwords argv
-                    printed <- succeeded =<< state bin repo ("init" : argv)
-                    _ <- succeeded =<< hook hookBin repo "bind" (ranShell repo Null command printed)
+                    printed <- called repo ("init" : argv)
+                    _ <- hooked repo "bind" (ranShell repo Null command printed)
 
-                    said <- succeeded =<< hook hookBin repo "route" (edited repo Null)
+                    said <- hooked repo "route" (edited repo Null)
 
                     (take 1 printed, said) `shouldBe` (["resumed " <> run], [])
 
             it
                 "deny a typed /10x-engineer's commit before its state init, naming the 10x's init"
                 $ \repo -> do
-                    _ <- succeeded =<< hook hookBin repo "begin" (typed repo "10x-engineer")
+                    _ <- hooked repo "begin" (typed repo "10x-engineer")
 
-                    said <-
-                        succeeded =<< hook hookBin repo "route" (ranIn repo Null "git commit -m x")
+                    said <- hooked repo "route" (ranIn repo Null "git commit -m x")
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
@@ -1050,9 +911,7 @@ spec = stateSpec $ \bin hookBin -> do
             it
                 "deny the edit of a root session started as review-lead before its state init, naming the init of each flow it leads"
                 $ \repo -> do
-                    said <-
-                        succeeded
-                            =<< hook hookBin repo "route" (startedAs "review-lead" (edited repo Null))
+                    said <- hooked repo "route" (startedAs "review-lead" (edited repo Null))
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
@@ -1064,44 +923,30 @@ spec = stateSpec $ \bin hookBin -> do
 
             it "let a root review-lead edit once its state init bound it" $ \repo -> do
                 _ <-
-                    initBound
-                        bin
-                        hookBin
-                        repo
-                        Null
-                        repo
-                        ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+                    leadRun repo ["--flow", "review", "--base", "main"]
 
-                said <-
-                    succeeded
-                        =<< hook hookBin repo "route" (startedAs "review-lead" (edited repo Null))
+                said <- hooked repo "route" (startedAs "review-lead" (edited repo Null))
 
                 said `shouldBe` []
 
             it
                 "let a root session started as a role that leads no flow edit, as OpenCode's build"
                 $ \repo -> do
-                    said <-
-                        succeeded =<< hook hookBin repo "route" (startedAs "build" (edited repo Null))
+                    said <- hooked repo "route" (startedAs "build" (edited repo Null))
 
                     said `shouldBe` []
 
             it "log the goal typed with /engineer as its run's goal, which the packet shows" $ \repo -> do
-                _ <-
-                    succeeded
-                        =<< hook hookBin repo "begin" (typedWith repo "engineer" (String "fix  the build"))
-                _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                _ <- hooked repo "begin" (typedWith repo "engineer" (String "fix  the build"))
+                _ <- leadRun repo []
 
-                resumed <- succeeded =<< state bin repo ["resume"]
+                resumed <- called repo ["resume"]
 
                 filter (Text.isPrefixOf "goal: ") resumed `shouldBe` ["goal: fix  the build"]
 
             it "log a spawned engineer's brief as its run's goal, which the packet shows" $ \repo -> do
                 parent <- tenXAtFanOut bin repo
-                _ <-
-                    succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "engineer" "e1")
-                _ <-
-                    succeeded =<< hook hookBin repo "bind" (spawnResult repo Null "engineer" "e1")
+                spawnBound repo Null "engineer" "e1"
                 w1 <- worktreeAt repo (repo.work </> ".claude" </> "worktrees" </> "w1") "w1"
                 _ <-
                     initBound
@@ -1112,7 +957,7 @@ spec = stateSpec $ \bin hookBin -> do
                         w1
                         ["--notes", repo.root </> "n1", "--parent", Text.unpack parent, "--task", "t1"]
 
-                resumed <- succeeded =<< state bin w1 ["resume"]
+                resumed <- called w1 ["resume"]
 
                 filter (Text.isPrefixOf "goal: ") resumed `shouldBe` ["goal: state brief"]
 
@@ -1122,9 +967,8 @@ spec = stateSpec $ \bin hookBin -> do
 
                 refused <- state bin repo contextHandover
                 after <- logLines bin repo
-                _ <-
-                    succeeded =<< state bin repo ["record", "instructed", "goal", "fix the build"]
-                taken <- succeeded =<< state bin repo contextHandover
+                _ <- called repo ["record", "instructed", "goal", "fix the build"]
+                taken <- called repo contextHandover
 
                 ( refused.code
                     , filter (Text.isPrefixOf "fix: ") refused.err
@@ -1141,8 +985,7 @@ spec = stateSpec $ \bin hookBin -> do
                 "refuse an unreviewed context handover, showing the index, then take it by its fix line as written"
                 $ \repo -> do
                     _ <- drive bin repo []
-                    _ <-
-                        succeeded =<< state bin repo ["record", "instructed", "goal", "fix the build"]
+                    _ <- called repo ["record", "instructed", "goal", "fix the build"]
                     before' <- logLines bin repo
 
                     refused <-
@@ -1170,24 +1013,22 @@ spec = stateSpec $ \bin hookBin -> do
                         `shouldBe` (2, True, before', True)
 
             it "let a typed /engineer edit and commit once its state init bound it" $ \repo -> do
-                _ <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")
-                _ <- initBound bin hookBin repo Null repo ["--notes", repo.notes]
+                _ <- hooked repo "begin" (typed repo "engineer")
+                _ <- leadRun repo []
 
                 said <-
                     traverse
-                        (succeeded <=< hook hookBin repo "route")
+                        (hooked repo "route")
                         [edited repo Null, ranIn repo Null "git add . && git commit -m x"]
 
                 said `shouldBe` [[], []]
 
             it "deny an unbound spawned engineer's push, pointing at its prompt's init line" $ \repo -> do
                 said <-
-                    succeeded
-                        =<< hook
-                            hookBin
-                            repo
-                            "route"
-                            (ranIn repo (worker "e9" "engineer") "git push -u origin HEAD")
+                    hooked
+                        repo
+                        "route"
+                        (ranIn repo (worker "e9" "engineer") "git push -u origin HEAD")
 
                 replyField "decision" said `shouldBe` Just "deny"
                 replyField "reason" said
@@ -1198,16 +1039,14 @@ spec = stateSpec $ \bin hookBin -> do
                 "deny a subagent's state init that would start a user's run, naming --parent, then --child with no parent run"
                 $ \repo -> do
                     said <-
-                        succeeded
-                            =<< hook
-                                hookBin
+                        hooked
+                            repo
+                            "route"
+                            ( ranIn
                                 repo
-                                "route"
-                                ( ranIn
-                                    repo
-                                    (worker "e9" "engineer")
-                                    ("state init --notes " <> Text.pack repo.notes)
-                                )
+                                (worker "e9" "engineer")
+                                ("state init --notes " <> Text.pack repo.notes)
+                            )
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
@@ -1222,7 +1061,7 @@ spec = stateSpec $ \bin hookBin -> do
                     let notes = "state init --notes " <> Text.pack repo.notes
                     said <-
                         traverse
-                            (succeeded <=< hook hookBin repo "route")
+                            (hooked repo "route")
                             [ ranIn repo (worker "e9" "engineer") (notes <> " --child")
                             , ranIn repo (worker "e9" "engineer") (notes <> " --parent r1 --task t1")
                             , ranIn repo Null notes
@@ -1233,7 +1072,7 @@ spec = stateSpec $ \bin hookBin -> do
             it "never gate a plain session or an implementer" $ \repo -> do
                 said <-
                     traverse
-                        (succeeded <=< hook hookBin repo "route")
+                        (hooked repo "route")
                         [ edited repo Null
                         , ranIn repo Null "git commit -m x"
                         , edited repo (worker "i1" "implementer")
@@ -1249,32 +1088,13 @@ spec = stateSpec $ \bin hookBin -> do
                                , Slicing ["add", "s2", "Build", "two"]
                                , Record ["slice.done"]
                                ]
-                sliceBrief repo slice = succeeded =<< state bin repo ["brief", "implementer", "--slice", slice]
+                sliceBrief repo slice = called repo ["brief", "implementer", "--slice", slice]
                 spawnSlice repo agent brief =
-                    succeeded
-                        =<< hook
-                            hookBin
-                            repo
-                            "spawn"
-                            (spawnedWith repo "implementer" agent (Text.unlines brief))
-                begin repo agent =
-                    replyField "context"
-                        <$> ( succeeded
-                                =<< hook hookBin repo "begin" (agentStarted repo (worker agent "implementer"))
-                            )
-                beginPrompted repo agent brief =
-                    replyField "context"
-                        <$> ( succeeded
-                                =<< hook
-                                    hookBin
-                                    repo
-                                    "begin"
-                                    (agentStarted repo (workerPrompted agent "implementer" (Text.unlines brief)))
-                            )
+                    hooked repo "spawn" (spawnedWith repo "implementer" agent (Text.unlines brief))
+                prompted agent brief = workerPrompted agent "implementer" (Text.unlines brief)
+                begin repo agent = replyField "context" <$> hooked repo "begin" (agentStarted repo agent)
             it "tell a spawned engineer its run starts at its prompt's init line" $ \repo -> do
-                said <-
-                    succeeded
-                        =<< hook hookBin repo "begin" (agentStarted repo (worker "e1" "engineer"))
+                said <- hooked repo "begin" (agentStarted repo (worker "e1" "engineer"))
 
                 replyField "context" said
                     `shouldSatisfy` any ("the `state init` line" `Text.isInfixOf`)
@@ -1286,10 +1106,10 @@ spec = stateSpec $ \bin hookBin -> do
                     [one, two] <- traverse (sliceBrief repo) ["s1", "s2"]
 
                     _ <- spawnSlice repo "i1" one
-                    first <- begin repo "i1"
+                    first <- begin repo (worker "i1" "implementer")
                     _ <- spawnSlice repo "i2" two
-                    resumed <- begin repo "i1"
-                    second <- begin repo "i2"
+                    resumed <- begin repo (worker "i1" "implementer")
+                    second <- begin repo (worker "i2" "implementer")
 
                     [first, resumed, second] `shouldBe` map (Just . Text.unlines) [one, one, two]
 
@@ -1301,8 +1121,8 @@ spec = stateSpec $ \bin hookBin -> do
                     _ <- spawnSlice repo "i1" one
                     _ <- spawnSlice repo "i2" two
 
-                    second <- beginPrompted repo "i2" two
-                    first <- beginPrompted repo "i1" one
+                    second <- begin repo (prompted "i2" two)
+                    first <- begin repo (prompted "i1" one)
 
                     [first, second] `shouldBe` map (Just . Text.unlines) [one, two]
 
@@ -1313,29 +1133,32 @@ spec = stateSpec $ \bin hookBin -> do
                     [one, two] <- traverse (sliceBrief repo) ["s1", "s2"]
                     _ <- spawnSlice repo "i1" one
                     _ <- spawnSlice repo "i2" two
-                    _ <- beginPrompted repo "i1" one
+                    _ <- begin repo (prompted "i1" one)
 
                     said <-
-                        succeeded
-                            =<< hook
-                                hookBin
+                        hooked
+                            repo
+                            "handback"
+                            ( reportedBy
                                 repo
-                                "handback"
-                                ( reportedBy
-                                    repo
-                                    (workerPrompted "i1" "implementer" (Text.unlines one))
-                                    "Done, all green.\n"
-                                )
+                                (prompted "i1" one)
+                                "Done, all green.\n"
+                            )
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
                         `shouldSatisfy` any ("Hand back again" `Text.isInfixOf`)
 
             it "tell a typed /engineer it begins with state" $ \repo -> do
-                said <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")
+                said <- hooked repo "begin" (typed repo "engineer")
 
                 replyField "context" said
                     `shouldSatisfy` any ("`state init ...`" `Text.isInfixOf`)
+
+-- | These fields of each ended span's payload, in log order.
+endFields :: [Aeson.Key] -> [(Text, Value)] -> [[Maybe Value]]
+endFields keys events =
+    [map (`field` payload) keys | ("span_ended", payload) <- events]
 
 -- | The lead's stop of its run, which ends it.
 runStopped :: [String]
