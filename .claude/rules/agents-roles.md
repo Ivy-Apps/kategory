@@ -63,8 +63,8 @@ prose defines each term it uses, so a worker never needs it.
   re-review's reviewers `reviewer`; a pr-review's verify step, one per
   verifier group, `verifier`; a skill dry run `skill-dry-run`; the 10x
   final audit `tenx-audit`; review rows and requested changes `fixer`; red
-  CI and rebases `ci-fixer`; the PR body `pr-describer`, its visuals
-  `pr-visualizer` and its shortening `pr-simplifier`; a long check
+  CI and rebases `ci-fixer`; the PR body `pr-describer`, a visual it misses
+  `pr-visualizer` and the check of its blocks `pr-simplifier`; a long check
   `checker`; the QA planner `qa-planner`; the QA executor `qa-runner`; the
   QA evidence check `qa-evidence`; an olog `category-theorist`.
 
