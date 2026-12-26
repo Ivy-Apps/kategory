@@ -70,11 +70,12 @@ mainRef :: Branch -> Maybe [Text] -> Value -> Sha -> Value -> Value
 mainRef name classic rules sha checks =
     object
         [ "name" .= branchText name
-        , "refUpdateRule"
-            .= fmap (\contexts -> object ["requiredStatusCheckContexts" .= contexts]) classic
+        , "refUpdateRule" .= fmap protection classic
         , "rules" .= rules
         , "target" .= object ["oid" .= shaText sha, "statusCheckRollup" .= checks]
         ]
+  where
+    protection contexts = object ["requiredStatusCheckContexts" .= contexts]
 
 requiredRule :: [Required] -> Value
 requiredRule required =
@@ -93,7 +94,7 @@ requiredRule required =
 
 -- | The newest reviews of the PR.
 reviews :: [Value] -> Pair
-reviews newest = "reviews" .= object ["nodes" .= newest]
+reviews newest = "reviews" .= nodesOnly newest
 
 -- | A review with this body and these inline comments, each with its last edit.
 reviewNode ::
@@ -120,7 +121,7 @@ opinionNode state opinion =
         [ "author" .= fmap loginNode opinion.author
         , "submittedAt" .= opinion.at
         , "state" .= state
-        , "commit" .= fmap (\sha -> object ["oid" .= shaText sha]) opinion.commit
+        , "commit" .= fmap commitNode opinion.commit
         ]
 
 commentNode :: Said -> Value
@@ -136,30 +137,26 @@ commentNode said =
 -- | The changes of the PR's base.
 basesChanged :: [UTCTime] -> Pair
 basesChanged times =
-    "timelineItems"
-        .= object ["nodes" .= [object ["createdAt" .= at] | at <- times]]
+    "timelineItems" .= nodesOnly [object ["createdAt" .= at] | at <- times]
 
 -- | When the head was committed, and its check suites, each with who pushed it, if a push made it.
 headCommit :: Maybe UTCTime -> [(Maybe Login, UTCTime)] -> Pair
-headCommit committed suites =
-    "commits"
-        .= object
-            [ "nodes"
-                .= [ object
-                        [ "commit"
-                            .= object
-                                [ "committedDate" .= committed
-                                , "checkSuites" .= object ["nodes" .= map suite suites]
-                                ]
-                        ]
-                   ]
-            ]
+headCommit committed suites = "commits" .= nodesOnly [object ["commit" .= commit]]
   where
+    commit =
+        object
+            [ "committedDate" .= committed
+            , "checkSuites" .= nodesOnly (map suite suites)
+            ]
     suite (who, at) =
         object
             [ "createdAt" .= at
             , "push" .= fmap (\login -> object ["pusher" .= loginNode login]) who
             ]
+
+-- | A commit, by its id alone.
+commitNode :: Sha -> Value
+commitNode sha = object ["oid" .= shaText sha]
 
 loginNode :: Login -> Value
 loginNode (Login login) = object ["login" .= login]
@@ -185,12 +182,12 @@ runNode status conclusion run =
             CheckRun {app, workflow, event} ->
                 object
                     [ "app" .= object ["databaseId" .= app]
-                    , "workflowRun"
-                        .= fmap
-                            (\name -> object ["event" .= event, "workflow" .= object ["name" .= name]])
-                            workflow
+                    , "workflowRun" .= fmap (workflowRun event) workflow
                     ]
         ]
+  where
+    workflowRun event name =
+        object ["event" .= event, "workflow" .= object ["name" .= name]]
 
 -- | A commit status in this state, whatever its outcome.
 statusNode :: Text -> Reported -> Value
@@ -219,6 +216,10 @@ paged more nodes =
             .= object [side .= (side `elem` more) | side <- ["hasNextPage", "hasPreviousPage"]]
         , "nodes" .= nodes
         ]
+
+-- | A list with no page of its own to tell.
+nodesOnly :: [Value] -> Value
+nodesOnly nodes = object ["nodes" .= nodes]
 
 -- * What a document asks for
 
@@ -281,11 +282,8 @@ selections = \case
 tokens :: Text -> [Text]
 tokens = Text.words . spaced . withoutArguments
   where
-    spaced text =
-        foldr
-            (\mark -> Text.replace mark (" " <> mark <> " "))
-            text
-            ["{", "}", "...", ":"]
+    spaced text = foldr apart text ["{", "}", "...", ":"]
+    apart mark = Text.replace mark (" " <> mark <> " ")
     withoutArguments text = case Text.breakOn "(" text of
         (whole, "") -> whole
         (before, rest) ->

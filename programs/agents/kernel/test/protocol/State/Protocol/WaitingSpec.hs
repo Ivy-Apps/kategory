@@ -119,52 +119,25 @@ spec = describe "State.Protocol.Waiting" $ do
                            ]
 
         it "marks a parked one as due later" $
-            map
-                (.due)
-                ( openQuestions
-                    ( rootOf
-                        ( led
-                            "r1"
-                            start
-                            (forTheUser 2 "Which?" <> [QuestionParked (QId run 2) (oneLine "later")])
-                        )
-                    )
-                )
+            (map (.due) . openQuestions . rootOf . led "r1" start)
+                (forTheUser 2 "Which?" <> [QuestionParked (QId run 2) (oneLine "later")])
                 `shouldBe` [DueLater]
 
-        it "shows a child's forwarded question under the root's run" $
-            [ (open.root.run, open.question.qid)
-            | open <-
-                openQuestions
-                    ( rootOf
-                        ( led
-                            "r1"
-                            start
-                            [ asksAt
-                                (StateName "context")
-                                "Which?"
-                                (QId (runId "c1") 9)
-                                Pick
-                                (ChildRun (runId "c1"))
-                            , Forwarded (QId (runId "c1") 9) TheUser
-                            ]
-                        )
-                    )
-            ]
+        it "shows a child's forwarded question under the root's run" $ do
+            let childs = QId (runId "c1") 9
+                root =
+                    rootOf . led "r1" start $
+                        [ asksAt (StateName "context") "Which?" childs Pick (ChildRun (runId "c1"))
+                        , Forwarded childs TheUser
+                        ]
+            [(open.root.run, open.question.qid) | open <- openQuestions root]
                 `shouldBe` [(runId "r1", QId (runId "c1") 9)]
 
-        it "lists a question voided and asked again under its id once, as asked last" $
-            [ (open.question.text, open.askedAt)
-            | open <-
-                openQuestions
-                    ( rootOf
-                        ( led
-                            "r1"
-                            start
-                            ([asks 2 "Where?", Voided 2 "a typo"] <> forTheUser 2 "Which?")
-                        )
-                    )
-            ]
+        it "lists a question voided and asked again under its id once, as asked last" $ do
+            let root =
+                    rootOf . led "r1" start $
+                        [asks 2 "Where?", Voided 2 "a typo"] <> forTheUser 2 "Which?"
+            [(open.question.text, open.askedAt) | open <- openQuestions root]
                 `shouldBe` [(oneLine "Which?", at 4)]
 
         it "lists none of a run over, none to triage and none of a caller's run" $
@@ -247,16 +220,10 @@ spec = describe "State.Protocol.Waiting" $ do
                 `shouldBe` [Just repo, Nothing]
 
         it "takes the repo a run is in, not the one of a voided move" $
-            repoOf
-                ( rootOf
-                    ( led
-                        "r1"
-                        inRepo
-                        [ WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy"))
-                        , Voided 2 "the wrong worktree"
-                        ]
-                    )
-                )
+            (repoOf . rootOf . led "r1" inRepo)
+                [ WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy"))
+                , Voided 2 "the wrong worktree"
+                ]
                 `shouldBe` Just repo
 
     describe "an answer through chief" $ do
@@ -276,19 +243,13 @@ spec = describe "State.Protocol.Waiting" $ do
                            ]
 
         it "is one per question, by its newest decision" $
-            unmoved
-                ( rootOf
-                    ( led
-                        "r1"
-                        inRepo
-                        ( forTheUser 2 "Which?"
-                            <> [ answerOf (QId run 2) byChief
-                               , Voided 4 "the user answered it"
-                               , answerOf (QId run 2) byUser
-                               , about
-                               ]
-                        )
-                    )
+            (unmoved . rootOf . led "r1" inRepo)
+                ( forTheUser 2 "Which?"
+                    <> [ answerOf (QId run 2) byChief
+                       , Voided 4 "the user answered it"
+                       , answerOf (QId run 2) byUser
+                       , about
+                       ]
                 )
                 `shouldBe` [relayed (QId run 2) 7]
 
@@ -313,15 +274,10 @@ spec = describe "State.Protocol.Waiting" $ do
                 )
               | words' <- [[], [about]]
               , let root =
-                        rootOf
-                            ( led
-                                "r1"
-                                start
-                                ( forTheUser 2 "Which?"
-                                    <> [answerOf (QId run 2) byChief, Voided 4 "undone"]
-                                    <> words'
-                                )
-                            )
+                        rootOf . led "r1" start $
+                            forTheUser 2 "Which?"
+                                <> [answerOf (QId run 2) byChief, Voided 4 "undone"]
+                                <> words'
               ]
                 `shouldBe` replicate 2 ([QId run 2], [], [QId run 2])
 
@@ -365,12 +321,8 @@ spec = describe "State.Protocol.Waiting" $ do
                 forAll (Gen.nonEmpty (Range.linear 1 5) ((,) <$> genTyped <*> genWords))
             cover 20 "a comma in an answer" (any (Text.elem ',' . snd) typed)
             cover 20 "several answers" (length typed > 1)
-            fmap
-                (map answerText . toList)
-                ( splitAnswers
-                    (Text.intercalate ", " [to <> " " <> said | (to, said) <- toList typed])
-                )
-                === Right (toList typed)
+            let joined = Text.intercalate ", " [to <> " " <> said | (to, said) <- toList typed]
+            (map answerText . toList <$> splitAnswers joined) === Right (toList typed)
   where
     readyIn members = [(root.state.run, pr.url) | (root, pr) <- readyPrs members]
     inRepo = start {Event.repo = Just repo}
