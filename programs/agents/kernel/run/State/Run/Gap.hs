@@ -44,6 +44,7 @@ module State.Run.Gap (
 ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad ((<=<))
 import Data.Char (isSpace)
 import Data.Foldable (asum)
 import Data.Maybe (fromMaybe)
@@ -191,7 +192,7 @@ data GapLine = WellFormed GapSource GapKind Severity GapText | Malformed GapText
 item as agents write it; a blank value is no gap, nor is any other line.
 -}
 parseGapLine :: Text -> Maybe GapLine
-parseGapLine line = Text.stripPrefix "Gap:" (unlisted (Text.stripStart line)) >>= parseGapValue
+parseGapLine = parseGapValue <=< Text.stripPrefix "Gap:" . unlisted . Text.stripStart
   where
     unlisted text =
         maybe

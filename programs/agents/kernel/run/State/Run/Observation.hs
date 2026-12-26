@@ -136,9 +136,9 @@ observationLine = \case
             <> " to "
             <> timeText wait.end
             <> ", "
-            <> Text.pack (show wait.attempts.attemptCount)
+            <> tshow wait.attempts.attemptCount
             <> " attempts, HTTP "
-            <> Text.pack (show wait.status.statusCode)
+            <> tshow wait.status.statusCode
     WakeArmed after -> "wake armed: wakes the lead past " <> quietText after <> " quiet"
     WakeChecked decision quiet ->
         "wake checked: "
@@ -310,4 +310,4 @@ newtype Quiet = Quiet {quietSeconds :: Natural}
 
 -- | A quiet in whole minutes, as a line shows it: @31m@.
 quietText :: Quiet -> Text
-quietText quiet = Text.pack (show (quiet.quietSeconds `div` 60)) <> "m"
+quietText quiet = tshow (quiet.quietSeconds `div` 60) <> "m"
