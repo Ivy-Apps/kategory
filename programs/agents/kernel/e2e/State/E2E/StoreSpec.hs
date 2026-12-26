@@ -5,7 +5,7 @@ module State.E2E.StoreSpec (spec) where
 
 import Concurrently (allAtOnce, bothAtOnce)
 import Control.Monad (replicateM_, void)
-import Data.Aeson (Value (Number, String), encode, object, (.=))
+import Data.Aeson (Value (Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Either (rights)
@@ -14,7 +14,6 @@ import Data.List (sort)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
 import Data.Text.IO qualified as Text
 import Data.Time (NominalDiffTime)
 import Data.Traversable (for)
@@ -543,7 +542,7 @@ spec = stateSpec $ \bin hookBin -> do
                                 repo
                                 "00010203"
                                 (truncate n)
-                                (OlderEvent 1 kind (decodeUtf8 . LBS8.toStrict . encode $ payload))
+                                (OlderEvent 1 kind (jsonText payload))
                     _ -> expectationFailure ("not a dump line: " <> show line)
                 let gaps =
                         sort . mapMaybe (columns . Text.splitOn "\t") . drop 1

@@ -18,6 +18,8 @@ module State.E2E.Drive (
     fleetRun,
     openRows,
     childRun,
+    childOn,
+    startedApart,
     directChild,
     childAtWork,
     childQuestion,
@@ -315,6 +317,14 @@ childRun bin repo parent dir task =
         , Text.unpack task
         ]
 
+{- | The parent's child on this task, the @n@th by its worktree and its notes:
+that worktree and the child's id.
+-}
+childOn :: FilePath -> Repo -> Text -> Int -> Text -> IO (Repo, Text)
+childOn bin repo parent n task = do
+    at <- worktree repo ("w" <> show n)
+    (at,) <$> childRun bin at parent ("n" <> show n) task
+
 -- | A direct child of a parent at no fan-out, its notes in @dir@ under the repo's root; its id.
 directChild :: FilePath -> Repo -> Text -> FilePath -> IO Text
 directChild bin repo parent dir =
@@ -327,15 +337,13 @@ directChild bin repo parent dir =
 childAtWork :: FilePath -> Repo -> IO Text
 childAtWork bin repo = do
     parent <- tenXAtFanOut bin repo
-    w1 <- worktree repo "w1"
-    childRun bin w1 parent "n1" "t1"
+    snd <$> childOn bin repo parent 1 "t1"
 
 -- | A child run of a 10x fan-out in its own worktree, asking a Pick; that worktree and the question's id.
 childQuestion :: FilePath -> Repo -> IO (Repo, Text)
 childQuestion bin repo = do
     parent <- tenXAtFanOut bin repo
-    w1 <- worktree repo "w1"
-    _ <- childRun bin w1 parent "n1" "t1"
+    (w1, _) <- childOn bin repo parent 1 "t1"
     (w1,) <$> askedQid bin w1 "Pick" ["which", "lib?"]
 
 {- | Three runs, each in its own worktree and notes: the top 10x at its
@@ -396,12 +404,18 @@ own its @cd@ line names, where it runs.
 briefedChild ::
     FilePath -> Repo -> [String] -> Repo -> FilePath -> IO (Text, Repo)
 briefedChild bin parent briefArgs from notes =
-    briefedInit bin parent briefArgs from notes >>= \case
-        [line, _, next]
-            | Just run <- Text.stripPrefix "started " line
-            , Just top <- ownWorktreeNamed next ->
-                pure (run, parent {work = Text.unpack top, notes})
-        other -> fail ("not started in a worktree of its own: " <> show other)
+    startedApart parent notes =<< briefedInit bin parent briefArgs from notes
+
+{- | The run a @state init@ from the parent's worktree started, of what it
+printed: its id, and the worktree of its own it names, with these notes.
+-}
+startedApart :: Repo -> FilePath -> [Text] -> IO (Text, Repo)
+startedApart parent notes = \case
+    [line, _, next]
+        | Just run <- Text.stripPrefix "started " line
+        , Just top <- ownWorktreeNamed next ->
+            pure (run, parent {work = Text.unpack top, notes})
+    other -> fail ("not started in a worktree of its own: " <> show other)
 
 {- | What the parent's brief's one @state init@ line prints, run as written
 by @sh@ from this directory, its @<dir>@ these notes and its @<branch>@

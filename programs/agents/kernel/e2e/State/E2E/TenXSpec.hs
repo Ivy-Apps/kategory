@@ -721,14 +721,6 @@ spec = stateSpec $ \bin hookBin -> do
 flowRun :: FilePath -> Repo -> String -> IO Text
 flowRun bin repo flow = startedIn bin repo ["--notes", repo.notes, "--flow", flow]
 
-{- | The parent's child on this task, the @n@th by its worktree and its notes:
-that worktree and the child's id.
--}
-childOn :: FilePath -> Repo -> Text -> Int -> Text -> IO (Repo, Text)
-childOn bin repo parent n task = do
-    at <- worktree repo ("w" <> show n)
-    (at,) <$> childRun bin at parent ("n" <> show n) task
-
 -- | The children the store lists of this run.
 childrenOf :: Repo -> Text -> IO (Either OpenRefusal [Text])
 childrenOf repo parent =
