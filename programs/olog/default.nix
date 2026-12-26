@@ -44,6 +44,7 @@ let
       process,
       temporary,
       text,
+      transformers,
     }:
     mkDerivation {
       pname = "olog";
@@ -68,6 +69,7 @@ let
         filepath
         process
         text
+        transformers
       ];
       executableHaskellDepends = [
         base

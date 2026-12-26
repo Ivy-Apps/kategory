@@ -4,6 +4,7 @@
 module Olog.Render (Failure (..), readOlog, render) where
 
 import Control.Exception (IOException, try)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Text (Text)
@@ -27,12 +28,12 @@ data Failure
 
 -- | The olog in a file, parsed.
 readOlog :: FilePath -> IO (Either Failure Olog)
-readOlog file =
-    try (ByteString.readFile file) >>= \case
-        Left problem -> pure (Left (Unreadable problem))
-        Right bytes -> pure $ case decodeUtf8' bytes of
-            Left _ -> Left (NotUtf8 file)
-            Right source -> first (Refused file) (parseOlog source)
+readOlog file = do
+    contents <- try (ByteString.readFile file)
+    pure $ do
+        bytes <- first Unreadable contents
+        source <- first (const (NotUtf8 file)) (decodeUtf8' bytes)
+        first (Refused file) (parseOlog source)
 
 {- | Only an olog 'parseOlog' accepts reaches d2: d2 inlines the file or URL
 an @icon@ names into the SVG, which the user is shown and may commit.
@@ -41,13 +42,10 @@ ELK and no version comment: the same d2 draws the same bytes every time, so
 a rerender changes the SVG only when the source changed.
 -}
 render :: FilePath -> IO (Either Failure ())
-render dir =
-    readOlog source >>= \case
-        Left failure -> pure (Left failure)
-        Right _ ->
-            run "d2" ["--layout=elk", "--omit-version", source, svg] >>= \case
-                Left failure -> pure (Left failure)
-                Right () -> run "rsvg-convert" ["--output", png, svg]
+render dir = runExceptT $ do
+    _ <- ExceptT (readOlog source)
+    ExceptT (run "d2" ["--layout=elk", "--omit-version", source, svg])
+    ExceptT (run "rsvg-convert" ["--output", png, svg])
   where
     source = dir </> "olog.d2"
     svg = dir </> "olog.svg"

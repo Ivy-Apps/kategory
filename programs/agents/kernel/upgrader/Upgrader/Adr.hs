@@ -26,6 +26,7 @@ import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Foldable (asum, toList)
 import Data.List (intercalate)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -80,72 +81,96 @@ changes the problems.
 -}
 checkAdrs :: [RepoPath] -> [(RepoPath, Text)] -> [AdrProblem]
 checkAdrs dirs files =
-    Set.toAscList . Set.fromList $
-        foldMap fileProblems (Map.toList texts)
-            <> indexProblems
-            <> duplicateProblems
-            <> foldMap nextNumberProblems (Map.toList texts)
+    Set.toAscList . Set.fromList . concat $
+        [ [ DanglingRef path lineNo ref
+          | (path, lineNo, ref) <- references
+          , dangles adrs ref
+          ]
+        , foldMap (uncurry staleLines) (Map.toList (Map.intersection texts adrs))
+        , unindexed adrs references
+        , duplicateNumbers adrs
+        , mapMaybe
+            (\(index, text) -> nextNumberProblem index (highestBeside index adrs) text)
+            (Map.toList (Map.intersection texts (Map.filter isIndex adrs)))
+        ]
   where
     texts = Map.fromList files
-    adrs =
-        Map.fromList [(path, n) | path <- Map.keys texts, Just n <- [adrFile dirs path]]
-    byNumber =
-        Map.fromListWith
-            (flip (<>))
-            [((takeDirectory (toFilePath path), n), [path]) | (path, n) <- Map.toList adrs]
-    duplicateProblems =
-        [ DuplicateNumber first (second :| rest)
-        | first : second : rest <- Map.elems byNumber
+    adrs = Map.mapMaybeWithKey (\path _ -> adrFile dirs path) texts
+    references =
+        [ (path, lineNo, ref)
+        | (path, text) <- Map.toList texts
+        , (lineNo, line) <- numberedLines text
+        , ref <- refs dirs (`Map.member` adrs) path line
         ]
-    nextNumberProblems (index, text) = case Map.lookup index adrs of
-        Just (AdrNumber 0) ->
-            let highest =
-                    maximum
-                        ( AdrNumber 0
-                            : [ n
-                              | ((dir, n), _) <- Map.toList byNumber
-                              , dir == takeDirectory (toFilePath index)
-                              ]
-                        )
-             in case listToMaybe (mapMaybe nextNumber (zip (map LineNo [1 ..]) (Text.lines text))) of
-                    Nothing -> [NextNumberMissing index]
-                    Just (lineNo, next)
-                        | next > highest -> []
-                        | otherwise -> [NextNumberTaken index lineNo highest]
-        _ -> []
-    nextNumber (lineNo, line) =
-        let (_, match) = Text.breakOn "Next number:" line
-         in (,) lineNo . fst
-                <$> (Text.stripPrefix "Next number:" match >>= fourDigits . Text.stripStart)
-    numbers = Set.fromList (Map.elems adrs)
-    refsIn = refs dirs (`Map.member` adrs)
-    fileProblems (path, text) =
-        [ problem
-        | (lineNo, line) <- zip (map LineNo [1 ..]) (Text.lines text)
-        , problem <-
-            [DanglingRef path lineNo ref | ref <- refsIn path line, dangles ref]
-                <> [ StaleLine path lineNo stale
-                   | Map.member path adrs
-                   , Just stale <- [staleLine line]
-                   ]
-        ]
-    dangles = \case
-        RefPath target -> not (Map.member target adrs)
-        RefNumber n -> not (Set.member n numbers)
+
+-- | Whether no ADR is the one the reference names.
+dangles :: Map RepoPath AdrNumber -> Ref -> Bool
+dangles adrs = \case
+    RefPath target -> Map.notMember target adrs
+    RefNumber n -> n `notElem` adrs
+
+staleLines :: RepoPath -> Text -> [AdrProblem]
+staleLines path text =
+    [ StaleLine path lineNo stale
+    | (lineNo, line) <- numberedLines text
+    , Just stale <- [staleLine line]
+    ]
+
+-- | The ADRs no index names by its path. An index needs no such line itself.
+unindexed :: Map RepoPath AdrNumber -> [(RepoPath, LineNo, Ref)] -> [AdrProblem]
+unindexed adrs references =
+    map IndexMissing . Map.keys $
+        Map.withoutKeys (Map.filter (not . isIndex) adrs) indexed
+  where
     indexed =
         Set.fromList
             [ target
-            | (path, text) <- Map.toList texts
-            , Map.lookup path adrs == Just (AdrNumber 0)
-            , line <- Text.lines text
-            , RefPath target <- refsIn path line
+            | (path, _, RefPath target) <- references
+            , any isIndex (Map.lookup path adrs)
             ]
-    indexProblems =
-        [ IndexMissing path
-        | (path, n) <- Map.toList adrs
-        , n /= AdrNumber 0
-        , not (Set.member path indexed)
-        ]
+
+duplicateNumbers :: Map RepoPath AdrNumber -> [AdrProblem]
+duplicateNumbers adrs =
+    [ DuplicateNumber first (second :| rest)
+    | first : second : rest <- Map.elems byNumber
+    ]
+  where
+    byNumber =
+        Map.fromListWith
+            (flip (<>))
+            [((directoryOf path, n), [path]) | (path, n) <- Map.toList adrs]
+
+-- | The index's next number, held against the highest ADR number beside it.
+nextNumberProblem :: RepoPath -> AdrNumber -> Text -> Maybe AdrProblem
+nextNumberProblem index highest text =
+    case listToMaybe (mapMaybe (traverse nextNumber) (numberedLines text)) of
+        Nothing -> Just (NextNumberMissing index)
+        Just (lineNo, next)
+            | next > highest -> Nothing
+            | otherwise -> Just (NextNumberTaken index lineNo highest)
+
+nextNumber :: Text -> Maybe AdrNumber
+nextNumber line = do
+    number <- Text.stripPrefix label (snd (Text.breakOn label line))
+    fst <$> fourDigits (Text.stripStart number)
+  where
+    label = "Next number:"
+
+highestBeside :: RepoPath -> Map RepoPath AdrNumber -> AdrNumber
+highestBeside index adrs =
+    maximum
+        ( AdrNumber 0
+            : [n | (path, n) <- Map.toList adrs, directoryOf path == directoryOf index]
+        )
+
+isIndex :: AdrNumber -> Bool
+isIndex = (== AdrNumber 0)
+
+directoryOf :: RepoPath -> FilePath
+directoryOf = takeDirectory . toFilePath
+
+numberedLines :: Text -> [(LineNo, Text)]
+numberedLines = zip (map LineNo [1 ..]) . Text.lines
 
 -- | @path:line: problem@, or @path: problem@ for an ADR the index lacks.
 renderProblem :: AdrProblem -> Text
@@ -181,7 +206,7 @@ renderProblem = \case
 -- | The number of an ADR's file: @NNNN-<slug>.md@ directly in an ADR directory.
 adrFile :: [RepoPath] -> RepoPath -> Maybe AdrNumber
 adrFile dirs path
-    | any (`elem` dirs) (repoPath (takeDirectory (toFilePath path))) =
+    | any (`elem` dirs) (repoPath (directoryOf path)) =
         adrName (Text.pack (takeFileName (toFilePath path)))
     | otherwise = Nothing
 
@@ -214,7 +239,7 @@ refs dirs exists from line =
         let candidates =
                 filter
                     (isJust . adrFile dirs)
-                    (mapMaybe normalised [takeDirectory (toFilePath from) </> token, token])
+                    (mapMaybe normalised [directoryOf from </> token, token])
          in RefPath <$> listToMaybe (filter exists candidates <> candidates)
 
 -- | The words of a line that may be a path to a Markdown file.
@@ -297,9 +322,10 @@ staleLine line
   where
     folded = Text.toCaseFold (Text.strip line)
     bare =
-        Text.dropWhile
-            (`elem` ("#*_->" :: String))
-            (Text.filter (/= ' ') (Text.take 12 folded))
+        Text.dropWhile (`elem` ("#*_->" :: String))
+            . Text.filter (/= ' ')
+            . Text.take 12
+            $ folded
     status =
         bare == "status"
             || any (`Text.isPrefixOf` bare) ["status:", "status*", "status_"]

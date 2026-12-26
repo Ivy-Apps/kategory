@@ -14,7 +14,7 @@ module Olog.Check (
     parallelPairs,
 ) where
 
-import Data.List (sort, tails)
+import Data.List (tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -106,10 +106,9 @@ labelChecks Box {key = BoxKey key, label} =
 
 -- | Each label two or more boxes share, once, sorted.
 duplicates :: [Text] -> [Text]
-duplicates labels =
-    sort [label | (label, count) <- Map.toList counts, count > (1 :: Int)]
+duplicates labels = Map.keys (Map.filter (> 1) counts)
   where
-    counts = Map.fromListWith (+) [(label, 1) | label <- labels]
+    counts = Map.fromListWith (+) [(label, 1 :: Int) | label <- labels]
 
 showPath :: Path -> Text
 showPath path =
