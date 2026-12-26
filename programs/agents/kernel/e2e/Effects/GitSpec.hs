@@ -130,21 +130,8 @@ filesAt = describe "fileAt" $ do
 
             real
                 `shouldBe` inDoubleOn
-                    Worktree
-                        { gitDir = Right "/work/.git"
-                        , head = Just sha
-                        , branch = Just (Branch "main")
-                        , numstats = []
-                        , origin = Nothing
-                        , history = []
-                        , onOrigin = []
-                        , pullHeads = []
-                        , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
-                        , mergeBases = []
-                        , trees = noTrees
-                        , originBranches = []
-                        , originTips = []
-                        , reaches = Map.empty
+                    (bare (Just sha))
+                        { committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
                         }
                     program
             real
@@ -157,7 +144,7 @@ filesAt = describe "fileAt" $ do
                            ]
 
     it "throws at a commit the repo lacks" $ \repo ->
-        inRepo repo (fileAt (Sha (Text.replicate 40 "f")) (path "a.txt"))
+        inRepo repo (fileAt missing (path "a.txt"))
             `shouldThrow` anyIOException
   where
     contents =
@@ -224,7 +211,7 @@ blobs = describe "listBlobs" $ do
     it "throws at a commit the repo lacks" $ \repo ->
         inRepo
             repo
-            (listBlobs (Sha (Text.replicate 40 "f")) (Adr.Exact (path "a.txt") :| []))
+            (listBlobs missing (Adr.Exact (path "a.txt") :| []))
             `shouldThrow` anyIOException
   where
     asciiFiles =
@@ -294,21 +281,10 @@ merges = describe "mergeBase" $ do
 
             real
                 `shouldBe` inDoubleOn
-                    Worktree
-                        { gitDir = Right "/work/.git"
-                        , head = Just lone
-                        , branch = Just (Branch "lone")
-                        , numstats = []
-                        , origin = Nothing
+                    (bare (Just lone))
+                        { branch = Just (Branch "lone")
                         , history = [repo.head, feat, trunk]
-                        , onOrigin = []
-                        , pullHeads = []
-                        , committed = []
                         , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
-                        , trees = noTrees
-                        , originBranches = []
-                        , originTips = []
-                        , reaches = Map.empty
                         }
                     program
             real
@@ -317,7 +293,7 @@ merges = describe "mergeBase" $ do
     it "throws at a commit the repo lacks" $ \repo ->
         inRepo
             repo
-            (mergeBase (Sha (Text.replicate 40 "f")) (Branch (shaText repo.head)))
+            (mergeBase missing (Branch (shaText repo.head)))
             `shouldThrow` anyIOException
 
 fetches :: SpecWith Cloned
@@ -346,8 +322,7 @@ fetches = describe "fetchCommit" $ do
     it
         "answers as git does: a commit here, one origin has, a missing pull ref, a pull ref past the commit, an unknown sha"
         $ \cloned -> do
-            let missing = Sha (Text.replicate 40 "f")
-                program :: (Git :> es) => Eff es [Outcome]
+            let program :: (Git :> es) => Eff es [Outcome]
                 program =
                     traverse
                         (fmap outcome . uncurry fetchCommit)
@@ -466,7 +441,7 @@ works = describe "localWork" $ do
     it "cannot tell with a merged head this repo lacks" $ \cloned -> do
         child <- childOf cloned
 
-        kind <$> workIn cloned child [Sha (Text.replicate 40 "f")]
+        kind <$> workIn cloned child [missing]
             `shouldReturn` Unreadable ""
 
     it
@@ -489,7 +464,7 @@ works = describe "localWork" $ do
 workSteps ::
     (Git :> es, RoFileSystem :> es, WrFileSystem :> es) => Sha -> Eff es [LocalWork]
 workSteps tip = do
-    clean <- traverse localWork [[], [tip], [Sha (Text.replicate 40 "f")]]
+    clean <- traverse localWork [[], [tip], [missing]]
     writeText "note.txt" "untracked\n"
     dirty <- localWork [tip]
     pure (map kind (clean <> [dirty]))
@@ -871,7 +846,7 @@ placing dir tip =
         , ("missing base", place "b" (NewBranch (cut "c" "gone")))
         ,
             ( "missing commit"
-            , place "b" (Existing (Detached (Sha (Text.replicate 40 "f"))))
+            , place "b" (Existing (Detached missing))
             )
         , ("detached at origin", place "d" (AtOrigin (Branch "main")))
         , ("record of a standing one", worktreeRemove (dir </> "d") RecordOnly)
@@ -1009,6 +984,10 @@ names = describe "branchNamed" $
         , "a["
         , "a\\b"
         ]
+
+-- | A commit no repo here holds.
+missing :: Sha
+missing = Sha (Text.replicate 40 "f")
 
 cut :: Text.Text -> Text.Text -> Cut
 cut new base = Cut {branch = Branch new, base = Branch base}
