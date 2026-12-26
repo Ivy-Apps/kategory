@@ -8697,31 +8697,10 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
                     gap
                 )
             )
-    AtHead event -> case worktreeHead of
-        Just sha -> Right (event sha)
-        Nothing ->
-            Left
-                ( Failure
-                    BadInput
-                    "no commit"
-                    "the event records HEAD and the worktree has none"
-                    (pure "git commit")
-                )
+    AtHead event -> maybe (Left noCommit) (Right . event) worktreeHead
     NamesFile _ _ event -> Right event
     OnTask task event -> onTask task event
-    -- A stopped child is resumed only by a reopen, which writes its own log's reopened first.
-    OnChild child event -> case Fold.childRefIn state child of
-        Just ref
-            | Just (Event.Ended _) <-
-                Work.latest =<< Work.lookupChild (Fold.taskFan state ref.task) child ->
-                Left
-                    ( Failure
-                        BadInput
-                        ("resuming child " <> runIdText child)
-                        "it stopped: only a reopen resumes it, and writes its own log too"
-                        (pure (Advice.reopenRetry ref.task))
-                    )
-        ref -> Right (event ref)
+    OnChild child event -> event <$> resumableRef state child
     AddsTask task -> Right (TaskAdded (Fold.addedTo state n) task)
     ChangesTask task edit ->
         (\(ref, found) -> TaskChanged ref.breakdown (edit found))
@@ -8768,18 +8747,16 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
     childPicked picks rows verdicts = do
         found <- Bifunctor.first unjudgedBy (Requirement.judgedAgainst reviewed picks)
         _ <- keyed verdicts
-        case ( [ (rid, typed, theirs)
-               | (rid, typed) <- verdicts
-               , Just theirs <- [Map.lookup rid found.verdicts]
-               , typed /= theirs
-               ]
-             , Set.toList (rows `Set.difference` found.rows)
-             ) of
-            (overruled : _, _) -> Left (overrules overruled)
-            ([], unfound : _) -> Left (unfoundRow found.rows unfound)
-            ([], []) ->
-                Picks (if Set.null rows then found.rows else rows)
-                    <$> keyed (Map.toList found.verdicts)
+        traverse_
+            (Left . overrules)
+            [ (rid, typed, theirs)
+            | (rid, typed) <- verdicts
+            , Just theirs <- [Map.lookup rid found.verdicts]
+            , typed /= theirs
+            ]
+        traverse_ (Left . unfoundRow found.rows) (rows `Set.difference` found.rows)
+        Picks (if Set.null rows then found.rows else rows)
+            <$> keyed (Map.toList found.verdicts)
     childRefusal why fix = Failure BadInput "the child review's judgement" why (pure fix)
     unjudgedBy unjudged =
         childRefusal
@@ -8814,6 +8791,32 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
     taskRef = refusedAs . Fold.taskRefIn state
     refusedAs :: Either Fold.Refusal a -> Either Failure a
     refusedAs = Bifunctor.first (explainIn g state)
+
+noCommit :: Failure
+noCommit =
+    Failure
+        BadInput
+        "no commit"
+        "the event records HEAD and the worktree has none"
+        (pure "git commit")
+
+{- | The task of the child to resume, none for a child no task holds. A
+stopped child is refused: only a reopen resumes it, which writes its own
+log's reopened first.
+-}
+resumableRef :: RunState -> RunId -> Either Failure (Maybe Event.TaskRef)
+resumableRef state child = case Fold.childRefIn state child of
+    Just ref
+        | Just (Event.Ended _) <-
+            Work.latest =<< Work.lookupChild (Fold.taskFan state ref.task) child ->
+            Left
+                ( Failure
+                    BadInput
+                    ("resuming child " <> runIdText child)
+                    "it stopped: only a reopen resumes it, and writes its own log too"
+                    (pure (Advice.reopenRetry ref.task))
+                )
+    ref -> Right ref
 
 {- | A worker's hand-back as the run records it, or why it records nothing
 ('handbackFailure' tells it). One with no kind on its question, or a
