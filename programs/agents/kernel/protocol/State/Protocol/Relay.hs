@@ -2,7 +2,7 @@
 fills (#649), decided from the run's log alone:
 
 @
-context warn limit   drain_started       handover mode: owed spawns, then researchers alone ('spawnRefusal')
+context warn limit   drain_started       handover mode: owed spawns, then researchers alone ('spawnRefusal'); chief's holds none ('paceOf')
 no agent at work     handover            drain_finished, then the handover (@state handover@)
 state relay          successor_launched, or relay_refused ('relay')
 successor started    session_started, then predecessor_ended
@@ -18,7 +18,9 @@ A drain lasts from a @drain_started@ to the next handover. Handover mode
 successor, or a session resumed by hand after a drain with no handover, is a
 new session and leads until its own warn limit. While it drains, it still
 spawns the agent of each task it recorded @spawning@ before ('owing'): the
-drain waits on that task. A relay lets one successor
+drain waits on that task. Chief's drain holds no work back: it is told how
+to drain, and only its handover waits for the agents at work ('DrainPace').
+A relay lets one successor
 start per handover, and none once the run stopped (@state stop@, the kill
 switch), finished, or started 'maxRestarts' successors: the user then
 resumes by hand. The successor's session is titled by the run's slug, chief's
@@ -51,6 +53,9 @@ module State.Protocol.Relay (
     Mode (..),
     Handing (..),
     modeOf,
+    DrainPace (..),
+    paceOf,
+    spawnMode,
     Owing (..),
     owing,
     spawnRefusal,
@@ -58,6 +63,7 @@ module State.Protocol.Relay (
     spawnHeldText,
     unadmittedText,
     drainRule,
+    drainFact,
     drainFix,
     handoverCommand,
     maxChildLeads,
@@ -67,6 +73,7 @@ module State.Protocol.Relay (
     Limits (..),
     ContextLimits (..),
     limitsFor,
+    flowLimits,
     Crossing (..),
     crossings,
     reached,
@@ -77,7 +84,7 @@ module State.Protocol.Relay (
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
-import Data.Aeson (FromJSON (..), withObject, (.:))
+import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
 import Data.Aeson.Types (Parser)
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
@@ -456,6 +463,31 @@ drainedBy session envelope =
     maybe True ((== envelope.session) . Just) session
         && not (null [() | SelfResumed (DrainStarted _) <- [envelope.event]])
 
+-- | What a drain does to its lead: holds new work back, or leaves the pace to it.
+data DrainPace = HoldsNewWork | LeadPaces
+    deriving stock (Eq, Show)
+
+-- | Chief serves the user and its agents all through its drain, so nothing holds it.
+paceOf :: FlowName -> DrainPace
+paceOf = \case
+    EngineerFlow -> HoldsNewWork
+    TenXFlow -> HoldsNewWork
+    ArchitectFlow -> HoldsNewWork
+    UpgraderFlow -> HoldsNewWork
+    FleetFlow -> LeadPaces
+    ReviewFlow -> HoldsNewWork
+    PrReviewFlow -> HoldsNewWork
+
+{- | The mode a spawn is judged in ('spawnRefusal'): a lead that paces its own
+drain spawns as one that leads, until it handed over.
+-}
+spawnMode :: DrainPace -> Mode -> Mode
+spawnMode pace mode = case (pace, mode) of
+    (LeadPaces, HandsOver Drains) -> Leads
+    (LeadPaces, HandsOver HandedOn) -> mode
+    (LeadPaces, Leads) -> mode
+    (HoldsNewWork, _) -> mode
+
 {- | Whether the session's drain still owes a spawn, and to which tasks,
 oldest first: a task recorded @spawning@ before the drain started waits on
 the agent the lead sends it, and the drain waits on that task, so its spawn
@@ -557,7 +589,8 @@ spawnHeldText strictness mode ending = \case
   where
     drainingText =
         "state: the lead hands its run over, its context past its handover limit: "
-            <> drainRule
+            -- A lead that paces its drain has no spawn held while it drains ('spawnMode').
+            <> drainRule HoldsNewWork
             <> "\nfix: "
             <> drainFix strictness
 
@@ -580,15 +613,30 @@ notReadyText :: Text
 notReadyText =
     "state: the run's ready list holds no such spawn now: not its role, not what its brief assigns, or one past how many may start\nfix: run `state next --json` and start only the spawns it lists"
 
-{- | What a lead that drains may spawn, as every drain text says it: the
-spawns its drain owes ('owing'), then a researcher alone. A text that only
-forbade new work read as forbidding the owed spawn too, so a lead never made
-it and the drain waited on it forever (#669). Once handed over, the lead
-spawns a researcher alone, so its texts keep their own words.
+{- | What a lead that drains may spawn, as every drain text says it. A drain
+that holds new work: the spawns it owes ('owing'), then a researcher alone. A
+text that only forbade new work read as forbidding the owed spawn too, so a
+lead never made it and the drain waited on it forever (#669). A drain its lead
+paces: no new helper but the short one its own answers need, told and never
+refused. Once handed over, any lead spawns a researcher alone, so its texts
+keep their own words.
 -}
-drainRule :: Text
-drainRule =
-    "spawn what is already recorded as owed (each task recorded spawning), then nothing new but a researcher"
+drainRule :: DrainPace -> Text
+drainRule = \case
+    HoldsNewWork ->
+        "spawn what is already recorded as owed (each task recorded spawning), then nothing new but a researcher"
+    LeadPaces -> "work on as usual, start no new subagent but a second-opinion"
+
+{- | The fact @state next@ tells a lead that drains. One that paces its own
+drain keeps its whole advice, so the fact also says how to hand over.
+-}
+drainFact :: DrainPace -> Text
+drainFact pace =
+    "handover mode, context past its handover limit: "
+        <> drainRule pace
+        <> case pace of
+            HoldsNewWork -> ""
+            LeadPaces -> "; let those at work hand back, then run " <> quotedHandover
 
 {- | How a lead in handover mode ends its drain: its successor session takes
 on the work it holds back. An agent that ended with no hand-back no hook
@@ -637,12 +685,14 @@ quotedHandover = "`" <> handoverCommand <> "`"
 data Limits = Limits {warn :: Tokens, stop :: Tokens}
     deriving stock (Eq, Show)
 
-{- | @hooks/context.json@: the main session's limits, a role's own, and any
-other role's. The context guard reads the same file.
+{- | @hooks/context.json@: the main session's limits, a role's own, those of a
+flow's top-level session, and any other role's. A table need name no flow. The
+context guard reads the same file but not its flows: it sees no run.
 -}
 data ContextLimits = ContextLimits
     { main :: Limits
     , roles :: Map Text Limits
+    , flows :: Map Text Limits
     , other :: Limits
     }
     deriving stock (Eq, Show)
@@ -652,16 +702,21 @@ instance FromJSON ContextLimits where
         ContextLimits
             <$> (o .: "main" >>= limitsOf)
             <*> (o .: "roles" >>= traverse limitsOf)
+            <*> (o .:? "flows" .!= mempty >>= traverse limitsOf)
             <*> (o .: "other" >>= limitsOf)
       where
         limitsOf = withObject "limits" $ \l -> Limits <$> tokensAt l "warn" <*> tokensAt l "stop"
         tokensAt l key = Tokens <$> (l .: key :: Parser Natural)
 
--- | The limits of a caller: the main session's, else its role's, else other.
+-- | The limits of a caller by its role alone: main for none, else its role's, else other.
 limitsFor :: ContextLimits -> Maybe AgentRole -> Limits
 limitsFor limits = \case
     Nothing -> limits.main
     Just (AgentRole role) -> fromMaybe limits.other (Map.lookup role limits.roles)
+
+-- | The limits of a top-level session: its run's flow's own, else main.
+flowLimits :: ContextLimits -> FlowName -> Limits
+flowLimits limits flow = fromMaybe limits.main (Map.lookup (flowText flow) limits.flows)
 
 -- | A limit a lead's context crossed: the warn limit, or the hard stop.
 data Crossing = WarnCrossed | StopCrossed
@@ -704,12 +759,12 @@ crossingOf = \case
     PredecessorEnded -> Nothing
     Revived -> Nothing
 
--- | What a crossing tells the lead.
-crossingText :: Crossing -> Text
-crossingText = \case
+-- | What a crossing tells the lead of a run whose drain has this pace.
+crossingText :: DrainPace -> Crossing -> Text
+crossingText pace = \case
     WarnCrossed ->
         "state: context past its handover limit: handover mode, the run drains for its handover: "
-            <> drainRule
+            <> drainRule pace
             <> "; let the agents at work hand back and record them, `state note "
             <> tierChoice
             <> "` what a fresh session needs, then run "

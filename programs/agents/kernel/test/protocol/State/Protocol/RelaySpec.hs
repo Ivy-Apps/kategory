@@ -315,6 +315,16 @@ spec = describe "State.Protocol.Relay" $ do
             spawnRefusal (HandsOver HandedOn) owed leadsAtWork role
                 === if role == Just researcher then Nothing else Just Draining
 
+        it
+            "judges a draining fleet lead's spawn as a leading one's, and changes no other lead or mode"
+            $ [ (flow, mode, judged)
+              | flow <- [minBound .. maxBound]
+              , mode <- [Leads, HandsOver Drains, HandsOver HandedOn]
+              , let judged = spawnMode (paceOf flow) mode
+              , judged /= mode
+              ]
+                `shouldBe` [(FleetFlow, HandsOver Drains, Leads)]
+
     describe "owing" $ do
         it
             "owes a spawn per task recorded spawning before the drain, oldest first, less the lead's spawns, never one recorded since"
@@ -423,13 +433,34 @@ spec = describe "State.Protocol.Relay" $ do
             let own = Limits (Tokens 1) (Tokens 2)
                 other = Limits (Tokens 3) (Tokens 4)
                 main = Limits (Tokens 5) (Tokens 6)
-                table = ContextLimits main (Map.fromList [("engineer", own)]) other
+                table = ContextLimits main (Map.fromList [("engineer", own)]) mempty other
             for_
                 [ (Nothing, main)
                 , (Just (AgentRole "engineer"), own)
                 , (Just (AgentRole "reviewer"), other)
                 ]
                 $ \(role, expected) -> limitsFor table role `shouldBe` expected
+        it
+            "gives a flow the table names its own limits, and every other flow the main session's"
+            $ do
+                let fleet = Limits (Tokens 1) (Tokens 2)
+                    role = Limits (Tokens 3) (Tokens 4)
+                    main = Limits (Tokens 5) (Tokens 6)
+                    table =
+                        ContextLimits
+                            main
+                            (Map.fromList [("engineer", role)])
+                            (Map.fromList [("fleet", fleet)])
+                            role
+                [(flow, flowLimits table flow) | flow <- [minBound .. maxBound]]
+                    `shouldBe` [ (EngineerFlow, main)
+                               , (TenXFlow, main)
+                               , (ArchitectFlow, main)
+                               , (UpgraderFlow, main)
+                               , (FleetFlow, fleet)
+                               , (ReviewFlow, main)
+                               , (PrReviewFlow, main)
+                               ]
     describe "contextLine" $ do
         let mainLimits = Limits (Tokens 300000) (Tokens 600000)
         it "shows a main lead its room to the handover limit" $

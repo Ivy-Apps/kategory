@@ -1191,7 +1191,7 @@ spawnRefusalIn session run spawned toolCall
     | Fold.over run.state = Nothing
     | otherwise =
         Relay.spawnRefusal
-            (Relay.modeOf session logged)
+            (Relay.spawnMode (drainPace run.state.start.flow) (Relay.modeOf session logged))
             (Relay.owing session (filter (not . ownSpan) logged))
             (Relay.childLeadsAtWork run.state)
             spawned
@@ -1199,6 +1199,10 @@ spawnRefusalIn session run spawned toolCall
     logged = keptLines run
     ownSpan envelope =
         Just envelope.source == (spanStartedSource run.state.run <$> toolCall)
+
+-- | What a drain does to the lead of a run of this flow.
+drainPace :: RunFlow -> Relay.DrainPace
+drainPace = Relay.paceOf . runFlowName
 
 -- | Marks the caller a lead of the skill it began; a disk error is told, the skill begins regardless.
 markLead :: (Shell es) => Call -> LeadSkill -> Eff es Text
@@ -2649,7 +2653,7 @@ runAnswer steps call found want = case want of
                                     <$> told (returnedAlone steps run.g run.state role agent.agentId Nothing message)
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
-    {- The log is read only for a call that may tell of the context
+    {- Past its first line, the log is read only for a call that may tell of the context
     ('Resume.contextCalls'), or once the context reached a limit: the hook
     runs after every tool. What a call tells is logged with no limits set.
     The lead sees its context under a @state@ call, and at each crossing
@@ -2663,9 +2667,14 @@ runAnswer steps call found want = case want of
         contextLimits >>= \case
             Left why -> (why <>) <$> grownAt toolCall called tokens Nothing
             Right Nothing -> grownAt toolCall called tokens Nothing
-            Right (Just limits) ->
-                let own = Relay.limitsFor limits ((.role) =<< call.agent)
-                    line = Relay.contextLine own tokens
+            Right (Just limits) -> do
+                own <- case call.agent of
+                    -- A subagent, even one with no role, never takes its lead's flow row.
+                    Just agent -> pure (Relay.limitsFor limits agent.role)
+                    Nothing ->
+                        maybe limits.main (Relay.flowLimits limits . runFlowName . (.flow))
+                            <$> startedAs found
+                let line = Relay.contextLine own tokens
                     shown = if calledState called then line else ""
                  in case Relay.reached own tokens of
                         [] -> (shown <>) <$> grownAt toolCall called tokens Nothing
@@ -2712,7 +2721,8 @@ runAnswer steps call found want = case want of
                 Left refusal -> ([], failureText "context" (explainIn run.g run.state refusal))
                 Right (observed, selfResumed) ->
                     ( map (.envelope) (observed <> selfResumed)
-                    , recordedLines selfResumed <> foldMap Relay.crossingText crossed
+                    , recordedLines selfResumed
+                        <> foldMap (Relay.crossingText (drainPace run.state.start.flow)) crossed
                     )
     calledState = \case
         CalledShell command -> Route.callsState command
@@ -4192,6 +4202,7 @@ handOver steps handover review = do
                                 handover.reason
                     drain = drainOf steps run.state
                     draining = Relay.draining (keptEvents run)
+                    pace = drainPace run.state.start.flow
                     -- The drain finished only once no agent is at work, whatever the reason.
                     drained =
                         [ SelfResumed DrainFinished
@@ -4211,10 +4222,15 @@ handOver steps handover review = do
                  in case (missingOf run.state run.logged, handover.reason, drain, draining, review) of
                         -- A fresh session would lose the agents at work: the run drains first (#649).
                         ([], Event.Context, Relay.Busy agents, True, _) ->
-                            (eventsOnly [], Left (drainsWhileAtWork run.state agents))
-                        -- Called before the warn limit: no drain to finish, the lead leads on.
+                            (eventsOnly [], Left (drainsWhileAtWork pace run.state agents))
+                        -- Called before the warn limit: a lead whose drain would hold it leads
+                        -- on; one that paces its own may hand over at any size, so it waits.
                         ([], Event.Context, Relay.Busy agents, False, _) ->
-                            (eventsOnly [], Left (leadsWhileAtWork agents))
+                            ( eventsOnly []
+                            , Left $ case pace of
+                                Relay.HoldsNewWork -> leadsWhileAtWork agents
+                                Relay.LeadPaces -> drainsWhileAtWork pace run.state agents
+                            )
                         -- No Refused event, as for 'incomplete'. A handover the fold
                         -- refuses is refused as the accept does, logged.
                         ([], Event.Context, _, _, Unreviewed fix)
@@ -4354,22 +4370,32 @@ handedOverAdvice run start ending' = \case
   where
     resumeLine = "resume with: " <> resumeInit run <> "\n"
 
-{- | A context handover refused in handover mode while agents are at work:
-exit 2. The lead spawns only what its drain owes ('Relay.drainRule') and
-hands over once they hand back, or releases each agent that ended without a
-hand-back: a worker's no hook recorded, a child's.
+{- | A context handover refused while agents are at work, in handover mode or,
+for a lead that paces its own drain, at any size: exit 2. The lead spawns
+only what 'Relay.drainRule' says and hands over once they hand back, or
+releases each agent that ended without a hand-back: a worker's no hook
+recorded, a child's. A lead that paces its drain is told not to release a
+live one: its result would be lost.
 -}
-drainsWhileAtWork :: RunState -> NonEmpty Relay.AtWork -> Failure
-drainsWhileAtWork state agents =
+drainsWhileAtWork ::
+    Relay.DrainPace -> RunState -> NonEmpty Relay.AtWork -> Failure
+drainsWhileAtWork pace state agents =
     stillAtWork
         "a fresh session would lose them, so the run drains first"
-        ( "you are in handover mode: "
-            <> Relay.drainRule
+        ( opening
+            <> Relay.drainRule pace
             <> "; rerun state handover once these agents hand back: "
             <> agentsNamed agents
+            <> releasing
         )
         (concatMap released agents)
   where
+    (opening, releasing) = case pace of
+        Relay.HoldsNewWork -> ("you are in handover mode: ", "")
+        Relay.LeadPaces ->
+            ( ""
+            , ". Run a line below only for one that ended with no hand-back, never for one still at work"
+            )
     released = \case
         Relay.WorkerAtWork worker ->
             [ failedHandback
@@ -4382,7 +4408,8 @@ drainsWhileAtWork state agents =
             ]
 
 {- | A context handover refused before the context guard's warning, while
-agents are at work: exit 2. Nothing drains yet, so the lead leads on.
+agents are at work: exit 2. Nothing drains yet, so the lead leads on. Not
+for a lead that paces its own drain: it may hand over at any size.
 -}
 leadsWhileAtWork :: NonEmpty Relay.AtWork -> Failure
 leadsWhileAtWork agents =
@@ -8819,22 +8846,29 @@ settledAdvice steps facts stamp run =
             (False, Strict, Just loop) -> Advice.unreadyDropped loop advice
             (False, Strict, Nothing) -> advice
             (False, Lenient, _) -> advice
-    -- A lead in handover mode starts no new work ("State.Protocol.Relay").
-    drainedIf advice = case Relay.modeOf stamp.session (keptLines settled) of
-        Relay.Leads -> advice
-        Relay.HandsOver handing ->
-            Advice.drained
-                ( relayEnding
-                    facts.launcher
-                    settled.state
-                    (worktreeOf settled.state.start settled.logged)
-                    (keptEvents settled)
-                )
-                handing
-                (Relay.owing stamp.session (keptLines settled))
-                (Hook.atWork steps settled.state)
-                settled.state.fans
-                advice
+    -- A lead in handover mode starts no new work, but one that paces its own
+    -- drain keeps its whole advice until it handed over ("State.Protocol.Relay").
+    drainedIf advice =
+        case ( Relay.modeOf stamp.session (keptLines settled)
+             , drainPace settled.state.start.flow
+             ) of
+            (Relay.Leads, _) -> advice
+            (Relay.HandsOver Relay.Drains, Relay.LeadPaces) ->
+                advice {Advice.facts = Relay.drainFact Relay.LeadPaces : advice.facts}
+            (Relay.HandsOver Relay.Drains, Relay.HoldsNewWork) -> held Relay.Drains advice
+            (Relay.HandsOver Relay.HandedOn, _) -> held Relay.HandedOn advice
+    held handing =
+        Advice.drained
+            ( relayEnding
+                facts.launcher
+                settled.state
+                (worktreeOf settled.state.start settled.logged)
+                (keptEvents settled)
+            )
+            handing
+            (Relay.owing stamp.session (keptLines settled))
+            (Hook.atWork steps settled.state)
+            settled.state.fans
 
 {- | The run once every outcome 'due' names is committed, one by one: the
 lines written, the run, and what was due but refused (told, not stored).
