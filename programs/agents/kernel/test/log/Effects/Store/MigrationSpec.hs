@@ -9,7 +9,6 @@ import Control.Exception (try)
 import Data.ByteString qualified as BS
 import Data.Foldable (for_, traverse_)
 import Data.Maybe (fromMaybe)
-import Data.Payload.Upcast (shipped)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple (
@@ -21,7 +20,6 @@ import Database.SQLite.Simple (
     withConnection,
  )
 import Database.SQLite.Simple qualified as SQLite
-import Effects.Log (projected)
 import Effects.Store.Connection (
     Durability (Unsynced),
     Foreign (..),
@@ -31,6 +29,7 @@ import Effects.Store.Connection (
     patience,
     withStore,
  )
+import Effects.Store.Fixtures (opened, shippedProjections)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (
@@ -58,11 +57,9 @@ spec = describe "Effects.Store.Migration" $ do
                     traverse
                         (\table -> scalar conn ("SELECT count(*) FROM " <> table))
                         ["runs", "events", "blobs"]
-            -- Version 1 is version 2 without usage: its index and triggers drop with it.
             before <- onStore dir $ \conn -> do
                 seeded conn
-                execute_ conn "DROP TABLE usage"
-                execute_ conn "PRAGMA user_version = 1"
+                asVersion1 conn
                 counts conn
 
             onStore
@@ -80,28 +77,27 @@ spec = describe "Effects.Store.Migration" $ do
         withSystemTempDirectory "state-store" $ \dir -> do
             let path = dir </> "kernel-v2.db"
             onStore dir $ \conn -> do
-                execute_ conn "DROP TABLE usage"
-                execute_ conn "PRAGMA user_version = 1"
+                asVersion1 conn
             withStore
                 patience
                 RefuseStale
                 Unsynced
                 path
-                (projected shipped)
+                shippedProjections
                 (\store -> pragma store.connection "user_version")
                 `shouldReturn` Right 2
 
     describe "refuses each bad row by its CHECK's name" $
         for_ badRows $ \(name, statement) ->
-            it name $ withSystemTempDirectory "state-store" $ \dir -> do
-                refused <- onStore dir (\conn -> seeded conn >> try (execute_ conn statement))
+            it name $ do
+                refused <- onSeeded statement
                 refused
                     `shouldSatisfy` refusedWith ("CHECK constraint failed: " <> Text.pack name)
 
     describe "aborts every change to a row with its table's trigger" $
         for_ changes $ \(table, how, statement, message) ->
-            it (Text.unpack table <> ": " <> how) $ withSystemTempDirectory "state-store" $ \dir -> do
-                refused <- onStore dir (\conn -> seeded conn >> try (execute_ conn statement))
+            it (Text.unpack table <> ": " <> how) $ do
+                refused <- onSeeded statement
                 refused `shouldSatisfy` refusedWith message
 
     describe
@@ -111,9 +107,7 @@ spec = describe "Effects.Store.Migration" $ do
                 withSystemTempDirectory "state-store" $ \dir -> do
                     let path = dir </> "other.db"
                     withConnection path (`execute_` "PRAGMA application_id = 42")
-                    untouched
-                        path
-                        (withStore patience Refresh Unsynced path (projected shipped) (const (pure ())))
+                    untouched path (openedAt Refresh path)
                         `shouldReturn` Left (NotAStateStore path (ApplicationId 42))
 
             describe "a newer kernel's store" $
@@ -124,18 +118,14 @@ spec = describe "Effects.Store.Migration" $ do
                             traverse_
                                 (execute_ conn)
                                 ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 3"]
-                        untouched
-                            path
-                            (withStore patience onStale Unsynced path (projected shipped) (const (pure ())))
+                        untouched path (openedAt onStale path)
                             `shouldReturn` Left (NewerSchema path 3 2)
 
             it "a file that is no SQLite database" $
                 withSystemTempDirectory "state-store" $ \dir -> do
                     let path = dir </> "notes.txt"
                     BS.writeFile path (BS.replicate 4096 0x61)
-                    untouched
-                        path
-                        (withStore patience Refresh Unsynced path (projected shipped) (const (pure ())))
+                    untouched path (openedAt Refresh path)
                         `shouldReturn` Left (NotAStateStore path NotSQLite)
 
 -- | The action's result, failing the example when it changed the file's bytes.
@@ -150,15 +140,21 @@ untouched path act = do
 
 -- | An action on a new store's connection, its pragmas set as every open sets them.
 onStore :: FilePath -> (Connection -> IO a) -> IO a
-onStore dir act =
-    withStore
-        patience
-        Refresh
-        Unsynced
-        (dir </> "kernel-v2.db")
-        (projected shipped)
-        (act . (.connection))
-        >>= either (fail . show) pure
+onStore dir act = opened dir shippedProjections (act . (.connection))
+
+-- | The statement run on a new store with one good row in each table.
+onSeeded :: SQLite.Query -> IO (Either SQLError ())
+onSeeded statement = withSystemTempDirectory "state-store" $ \dir ->
+    onStore dir (\conn -> seeded conn >> try (execute_ conn statement))
+
+-- | The file at this path opened as a store, then closed.
+openedAt :: OnStale -> FilePath -> IO (Either OpenRefusal ())
+openedAt onStale path =
+    withStore patience onStale Unsynced path shippedProjections (const (pure ()))
+
+-- | The store put back at version 1: version 2 without usage, whose index and triggers drop with it.
+asVersion1 :: Connection -> IO ()
+asVersion1 conn = traverse_ (execute_ conn) ["DROP TABLE usage", "PRAGMA user_version = 1"]
 
 pragma :: Connection -> Text -> IO Int
 pragma conn name = scalar conn ("PRAGMA " <> name)
@@ -409,35 +405,34 @@ changes =
         ]
   where
     table name at set row columns key (updated, deleted) =
-        let q = SQLite.Query
+        let q = SQLite.Query . Text.unwords
          in [
                 ( name
                 , "UPDATE"
-                , q ("UPDATE " <> name <> " SET " <> set <> " WHERE " <> at)
+                , q ["UPDATE", name, "SET", set, "WHERE", at]
                 , updated
                 )
-            , (name, "DELETE", q ("DELETE FROM " <> name), deleted)
+            , (name, "DELETE", q ["DELETE FROM", name], deleted)
             ,
                 ( name
                 , "INSERT OR REPLACE"
-                , q ("INSERT OR REPLACE INTO " <> name <> " " <> columns <> " VALUES " <> row)
+                , q ["INSERT OR REPLACE INTO", name, columns, "VALUES", row]
                 , deleted
                 )
             ,
                 ( name
                 , "an upsert"
                 , q
-                    ( "INSERT INTO "
-                        <> name
-                        <> " "
-                        <> columns
-                        <> " VALUES "
-                        <> row
-                        <> " ON CONFLICT "
-                        <> key
-                        <> " DO UPDATE SET "
-                        <> set
-                    )
+                    [ "INSERT INTO"
+                    , name
+                    , columns
+                    , "VALUES"
+                    , row
+                    , "ON CONFLICT"
+                    , key
+                    , "DO UPDATE SET"
+                    , set
+                    ]
                 , updated
                 )
             ]
