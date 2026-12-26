@@ -29,6 +29,7 @@ import Data.Entity.Run (RunRow (..))
 import Data.Entity.Usage qualified as Stored
 import Data.Field qualified as Field
 import Data.Foldable (for_, toList, traverse_)
+import Data.Function (applyWhen)
 import Data.Functor ((<&>))
 import Data.List (minimumBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -148,29 +149,13 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     -- The double opens no file: nothing to migrate.
     Open -> pure ()
     Children run -> indexed (\index -> index.parentRunId == Just (runIdText run)) <$> get
-    Roots -> indexed (\index -> isNothing index.parentRunId) <$> get
+    Roots -> rootsOf <$> get
     -- Events are only ever appended, so their count is the last one's position.
     LastPosition ->
-        get <&> \store -> case sum (map (length . snd) (rowsOf store)) of
+        get <&> \store -> case eventCount store of
             0 -> Nothing
             n -> Just (Position (fromIntegral n))
-    RootsMovedSince (Position position) ->
-        get <&> \store@(Runs _ kept _ _) ->
-            let above =
-                    Map.fromList
-                        [ (runIdText run, parent)
-                        | (run, k) <- kept
-                        , Just parent <- [k.index.parentRunId]
-                        ]
-                rootOf run = maybe run rootOf (Map.lookup run above)
-                moved =
-                    [ rootOf (runIdText run)
-                    | (run, k) <- kept
-                    , fromIntegral k.lastPosition > position
-                    ]
-             in filter
-                    ((`elem` moved) . runIdText)
-                    (indexed (\index -> isNothing index.parentRunId) store)
+    RootsMovedSince position -> rootsMovedSince position <$> get
     ActiveRoots ->
         get <&> \(Runs _ kept _ _) ->
             [ run
@@ -189,15 +174,13 @@ runLogInMemory upcasts = interpret $ \_ -> \case
             _ -> Nothing
     LatestReviewOf pr ->
         get <&> \store ->
-            listToMaybe
-                ( reverse
-                    [ run
-                    | (run, rows) <- rowsOf store
-                    , Just (Right Envelope {event = Started start}) <- [firstOf upcasts rows]
-                    , Reviews _ (ReviewsPr reviewed) <- [start.flow]
-                    , reviewed == pr
-                    ]
-                )
+            listToMaybe . reverse $
+                [ run
+                | (run, rows) <- rowsOf store
+                , Just (Right Envelope {event = Started start}) <- [firstOf upcasts rows]
+                , Reviews _ (ReviewsPr reviewed) <- [start.flow]
+                , reviewed == pr
+                ]
     OfSession (SessionId session) ->
         get <&> \store ->
             [ run
@@ -261,18 +244,11 @@ the store's append replaces it after this write: none for rows that do not
 fold. A write with a placing event ('placingTypes') places the run anew.
 -}
 projected :: Upcasts -> RunId -> Write -> Runs -> Runs
-projected upcasts run write (Runs access kept blobs requests) =
-    Runs
-        access
-        [ (found, if found == run then k {placed = placement k} else k)
-        | (found, k) <- kept
-        ]
-        blobs
-        requests
+projected upcasts run write store = changing run (\k -> k {placed = placement k}) store
   where
     since k
         | any ((`elem` placingTypes) . (.eventType)) (writtenRows write) =
-            sum [length other.rows | (_, other) <- kept]
+            eventCount store
         | otherwise = maybe 0 (.since) k.placed
     writtenRows = \case
         Append rows -> toList rows
@@ -350,63 +326,69 @@ any run, as @v_usage@ finds it.
 totalsIn :: Upcasts -> RunId -> Runs -> Map SpanId Usage
 totalsIn upcasts run store@(Runs _ _ _ requests) =
     Map.fromList
-        [ ( spanned.spanId
-          , totalOf
-                (Map.findWithDefault [] (spanned.run, spanned.spanId) claimed)
-                spanned.ended
-          )
-        | spanned <- spans
-        , spanned.run == run
+        [ (s.spanId, totalOf (Map.findWithDefault [] (s.run, s.spanId) claimed) s.ended)
+        | s <- spans
+        , s.run == run
         ]
   where
-    spans =
-        [ StoredSpan
-            { run = ofRun
-            , spanId = SpanId (fromIntegral span')
-            , agent = case cell "harness_agent_id" of
-                Just (SqlText named) -> Just named
-                _ -> Nothing
-            , startedAt
-            , ended =
-                Usage
-                    (count "input_tokens")
-                    (count "output_tokens")
-                    (count "cache_read_input_tokens")
-                    (count "cache_write_input_tokens")
-                    (count "context_peak_tokens")
-            }
-        | (ofRun, rows) <- rowsOf store
-        , Insert {table = "spans", values} <- (Log.projected upcasts).refold rows
-        , let cell name = lookup name (toList values)
-              count name = case cell name of
-                Just (SqlInteger n) -> Just (fromIntegral n)
-                _ -> Nothing
-        , Just (SqlInteger span') <- [cell "id"]
-        , Just (SqlText startedAt) <- [cell "started_at"]
-        ]
-    claimed =
-        Map.fromListWith
-            (flip (<>))
-            [ ((spanned.run, spanned.spanId), [request])
-            | request <- bestOf requests
-            , Just agent <- [request.agentId]
-            , spanned : _ <-
-                [ sortOn
-                    (Down . (.startedAt))
-                    [s | s <- spans, s.agent == Just agent, s.startedAt <= request.time]
-                ]
-            ]
-    totalOf spanRequests ended = case spanRequests of
-        [] -> ended
-        _ ->
+    spans = spansIn upcasts store
+    claimed = claimedBy spans (bestOf requests)
+
+-- | The spans of every run, each folded from its run's rows.
+spansIn :: Upcasts -> Runs -> [StoredSpan]
+spansIn upcasts store =
+    [ StoredSpan
+        { run
+        , spanId = SpanId (fromIntegral span')
+        , agent = case cell "harness_agent_id" of
+            Just (SqlText named) -> Just named
+            _ -> Nothing
+        , startedAt
+        , ended =
             Usage
-                (summed (.inputTokens))
-                (summed (.outputTokens))
-                (summed (.cacheReadInputTokens))
-                (summed (.cacheWriteInputTokens))
-                ended.contextPeakTokens
-          where
-            summed field = Just (fromIntegral (sum (map field spanRequests)))
+                (count "input_tokens")
+                (count "output_tokens")
+                (count "cache_read_input_tokens")
+                (count "cache_write_input_tokens")
+                (count "context_peak_tokens")
+        }
+    | (run, rows) <- rowsOf store
+    , Insert {table = "spans", values} <- (Log.projected upcasts).refold rows
+    , let cell name = lookup name (toList values)
+          count name = case cell name of
+            Just (SqlInteger n) -> Just (fromIntegral n)
+            _ -> Nothing
+    , Just (SqlInteger span') <- [cell "id"]
+    , Just (SqlText startedAt) <- [cell "started_at"]
+    ]
+
+-- | Each span's requests: those of its agent from its start to the start of that agent's next span.
+claimedBy ::
+    [StoredSpan] -> [Stored.UsageRow] -> Map (RunId, SpanId) [Stored.UsageRow]
+claimedBy spans requests =
+    Map.fromListWith
+        (flip (<>))
+        [ ((latest.run, latest.spanId), [request])
+        | request <- requests
+        , Just agent <- [request.agentId]
+        , latest : _ <- [sortOn (Down . (.startedAt)) (startedBy agent request.time)]
+        ]
+  where
+    startedBy agent time = [s | s <- spans, s.agent == Just agent, s.startedAt <= time]
+
+-- | The sums of a span's requests, or with none the totals its end stored; the context peak is always the stored one.
+totalOf :: [Stored.UsageRow] -> Usage -> Usage
+totalOf requests ended = case requests of
+    [] -> ended
+    _ ->
+        Usage
+            (summed (.inputTokens))
+            (summed (.outputTokens))
+            (summed (.cacheReadInputTokens))
+            (summed (.cacheWriteInputTokens))
+            ended.contextPeakTokens
+  where
+    summed field = Just . fromIntegral . sum . map field $ requests
 
 -- | Each request's best row: OTel's, else the first source by name.
 bestOf :: [Stored.UsageRow] -> [Stored.UsageRow]
@@ -427,14 +409,16 @@ rowsOf (Runs _ kept _ _) = [(run, k.rows) | (run, k) <- kept]
 
 -- | The run's rows edited by hand, as a store's rows are; its @runs@ row kept, the store writable again.
 editRows :: RunId -> ([EventRow] -> [EventRow]) -> Runs -> Runs
-editRows run edit (Runs _ kept blobs requests) =
+editRows run edit =
+    changing run (\k -> Kept k.index (edit k.rows) k.placed k.lastPosition)
+        . withAccess Writable
+
+-- | The store with what it keeps of this run changed, every other run as it was.
+changing :: RunId -> (Kept -> Kept) -> Runs -> Runs
+changing run change (Runs access kept blobs requests) =
     Runs
-        Writable
-        [ ( found
-          , if found == run then Kept k.index (edit k.rows) k.placed k.lastPosition else k
-          )
-        | (found, k) <- kept
-        ]
+        access
+        [(found, applyWhen (found == run) change k) | (found, k) <- kept]
         blobs
         requests
 
@@ -445,32 +429,19 @@ as its constraints do. A blob whose key is stored already is left as it is.
 written :: RunId -> Batch -> Runs -> Either String Runs
 written run Batch {write, blobs = new} (Runs access kept blobs requests) =
     atEnd <$> case (lookup run kept, write) of
-        (Nothing, Start index rows) ->
-            ( \logged -> Runs access (kept <> [(run, Kept index logged Nothing 0)]) stored requests
-            )
-                <$> appended [] rows
-        (Just k, Append rows) ->
-            ( \logged ->
-                withAccess
-                    access
-                    (editRows run (const logged) (Runs access kept stored requests))
-            )
-                <$> appended k.rows rows
+        (Nothing, Start index rows) -> begun index <$> appended [] rows
+        (Just k, Append rows) -> longer <$> appended k.rows rows
         (Nothing, Append _) -> Left "events for a run never started"
         (Just _, Start _ _) -> Left "the run was started already"
   where
     -- Map.union keeps the left one: the blob stored first.
     stored = Map.union blobs (Map.fromList [(row.sha256, row) | row <- new])
-    atEnd (Runs access' kept' blobs' requests') =
-        Runs
-            access'
-            [ (found, if found == run then k {lastPosition = total} else k)
-            | (found, k) <- kept'
-            ]
-            blobs'
-            requests'
-      where
-        total = sum [length k.rows | (_, k) <- kept']
+    begun index logged =
+        Runs access (kept <> [(run, Kept index logged Nothing 0)]) stored requests
+    longer logged =
+        withAccess access . editRows run (const logged) $
+            Runs access kept stored requests
+    atEnd store = changing run (\k -> k {lastPosition = eventCount store}) store
 
 -- | The run's rows with these after them, held to the store's keys: seq and hook digest.
 appended :: [EventRow] -> NonEmpty EventRow -> Either String [EventRow]
@@ -485,6 +456,32 @@ appended logged new = do
 
 rowsIn :: RunId -> Runs -> [EventRow]
 rowsIn run = fromMaybe [] . lookup run . rowsOf
+
+-- | How many events the store holds, over every run.
+eventCount :: Runs -> Int
+eventCount = sum . map (length . snd) . rowsOf
+
+-- | The runs with no parent run, oldest first.
+rootsOf :: Runs -> [RunId]
+rootsOf = indexed (\index -> isNothing index.parentRunId)
+
+-- | The roots with an event past this position, their own or one of a run below them, oldest first.
+rootsMovedSince :: Position -> Runs -> [RunId]
+rootsMovedSince (Position position) store@(Runs _ kept _ _) =
+    filter ((`elem` moved) . runIdText) (rootsOf store)
+  where
+    moved =
+        [ rootOf (runIdText run)
+        | (run, k) <- kept
+        , fromIntegral k.lastPosition > position
+        ]
+    rootOf run = maybe run rootOf (Map.lookup run parents)
+    parents =
+        Map.fromList
+            [ (runIdText run, parent)
+            | (run, k) <- kept
+            , Just parent <- [k.index.parentRunId]
+            ]
 
 -- | The runs whose @runs@ row holds, oldest first, as the store's rowid orders them.
 indexed :: (RunRow -> Bool) -> Runs -> [RunId]

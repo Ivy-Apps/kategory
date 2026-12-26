@@ -121,17 +121,14 @@ spec = describe "the queries of chief's skill" $ do
                 (summary, _) <- stateQueries
                 table <-
                     onStore
-                        [ runBy
+                        [ runIn
                             "cut"
                             start
                             "s-cut"
-                            ( map
-                                ("s-cut",)
-                                [sessionBy (ByInit Nothing), Observed (WakeArmed (Quiet 1800)), sessionEnd]
-                            )
-                        , runBy "cut-child" (childOf "cut") "s-child" [("s-child", fuelSet Balanced)]
-                        , runBy "asleep" start "s-asleep" []
-                        , runBy "busy" start "s-busy" (replicate 2 ("s-busy", goal "Go on" Nothing))
+                            [sessionBy (ByInit Nothing), Observed (WakeArmed (Quiet 1800)), sessionEnd]
+                        , runIn "cut-child" (childOf "cut") "s-child" [fuelSet Balanced]
+                        , runIn "asleep" start "s-asleep" []
+                        , runIn "busy" start "s-busy" (replicate 2 (goal "Go on" Nothing))
                         ]
                         (rowsOf summary)
 
@@ -185,7 +182,7 @@ spec = describe "the queries of chief's skill" $ do
                 forAll (Gen.list (Range.singleton 20) (Gen.list (Range.constant 0 4) genLater))
             (summary, _) <- evalIO stateQueries
             let logs =
-                    [ runBy (nameOf n) start "s" (map ("s",) later)
+                    [ runIn (nameOf n) start "s" later
                     | (n, later) <- zip [1 ..] laters
                     ]
                 dated = lastActivity . withoutSessionStarts
@@ -248,30 +245,24 @@ rowsOf query = either (error . show) id <$> Log.sql query
 marksIn :: (Log :> es) => Text -> Eff es (Map Text Bool)
 marksIn summary = do
     table <- rowsOf summary
-    pure
-        ( Map.fromList
-            (zip (column "run" table) (map (== "yes") (column "by_chief" table)))
-        )
+    pure . Map.fromList . zip (column "run" table) . map (== "yes") $
+        column "by_chief" table
 
 -- | Each active lead run of the store that reads, and whether 'launchedBy' takes it as chief's.
 kernelMarks :: (Log :> es) => Eff es (Map Text Bool)
 kernelMarks = do
     logs <- fmap catMaybes . traverse wholeLog =<< Log.roots
     let launched =
-            concat
-                [ launches (map (.event) (fst (Fold.unvoided (toList logged))))
-                | logged <- logs
-                , flowOf logged == Just FleetFlow
-                ]
+            foldMap
+                (launches . map (.event) . fst . Fold.unvoided . toList)
+                (filter ((== Just FleetFlow) . flowOf) logs)
+        ownIn owns session = Map.findWithDefault Caller.NoOwnRun session owns
     owns <-
         Map.fromList
             <$> traverse (\launch -> (launch.session,) <$> ownOf launch.session) launched
     pure $
         Map.fromList
-            [ ( runIdText state.run
-              , isRight
-                    (launchedBy launched (\s -> Map.findWithDefault Caller.NoOwnRun s owns) root)
-              )
+            [ (runIdText state.run, isRight (launchedBy launched (ownIn owns) root))
             | logged <- logs
             , Just flow <- [flowOf logged]
             , flow /= FleetFlow
@@ -304,8 +295,12 @@ runBy name from session later =
         (1 :| [2 ..])
         ((session, Started from) :| later)
 
+-- | 'runBy' whose every line is of the session it started in.
+runIn :: Text -> Start -> Text -> [Event] -> NonEmpty Envelope
+runIn name from session = runBy name from session . map (session,)
+
 fleet :: Text -> [Event] -> NonEmpty Envelope
-fleet name = runBy name start {Event.flow = Leads Fleet} "s-chief" . map ("s-chief",)
+fleet name = runIn name start {Event.flow = Leads Fleet} "s-chief"
 
 childOf :: Text -> Start
 childOf parent =
@@ -332,7 +327,7 @@ revivedIn old new =
 seeds :: [NonEmpty Envelope]
 seeds =
     [ fleet "chief-old" [launching "s-earlier", stopped]
-    , runBy "earlier" start "s-earlier" []
+    , runIn "earlier" start "s-earlier" []
     , fleet
         "chief"
         ( map
@@ -340,49 +335,38 @@ seeds =
             ["s-mine", "s-voided", "s-revived", "s-tenx", "s-unread", "s-finished"]
             <> [Voided 3 "a slip"]
         )
-    , runBy
+    , runIn
         "mine"
         start
         "s-mine"
-        (map ("s-mine",) [asksWhich asked Pick Itself, Forwarded asked TheUser])
+        [asksWhich asked Pick Itself, Forwarded asked TheUser]
     , -- Only the first run a launched session starts is the one chief launched.
-      runBy "mine-again" start "s-mine" []
-    , runBy
+      runIn "mine-again" start "s-mine" []
+    , runIn
         "users"
         start
         "s-users"
-        ( map
-            ("s-users",)
-            [ fuelSet Balanced
-            , goal "Fix the sign-up" Nothing
-            , goal "Fix the login" (Just 3)
-            , goal "Fix the logout" Nothing
-            , Voided 5 "a slip"
-            , Overridden (StateName "slice") "the plan is agreed"
-            , SliceAdded (sliceOf "s1" [])
-            , SliceAdded (sliceOf "s2" [])
-            , SliceDropped (sliceId "s2")
-            ]
-        )
-    , runBy "voided" start "s-voided" []
+        [ fuelSet Balanced
+        , goal "Fix the sign-up" Nothing
+        , goal "Fix the login" (Just 3)
+        , goal "Fix the logout" Nothing
+        , Voided 5 "a slip"
+        , Overridden (StateName "slice") "the plan is agreed"
+        , SliceAdded (sliceOf "s1" [])
+        , SliceAdded (sliceOf "s2" [])
+        , SliceDropped (sliceId "s2")
+        ]
+    , runIn "voided" start "s-voided" []
     , runBy "revived" start "s-revived" (revivedIn "s-revived" "s-new")
-    , runBy
+    , runIn
         "tenx"
         start {Event.flow = Leads TenX}
         "s-tenx"
-        (map (("s-tenx",) . (.event)) (NonEmpty.tail (tenXLog tasks [])))
-    , runBy
-        "child"
-        (childOf "tenx")
-        "s-tenx"
-        []
+        (map (.event) (NonEmpty.tail (tenXLog tasks [])))
+    , runIn "child" (childOf "tenx") "s-tenx" []
     , -- The log's end with no way there: the fold refuses it.
-      runBy "unread" start "s-unread" (map ("s-unread",) (drop 1 finished))
-    , runBy
-        "finished"
-        start
-        "s-finished"
-        (map ("s-finished",) (fuelSet Balanced : finished))
+      runIn "unread" start "s-unread" (drop 1 finished)
+    , runIn "finished" start "s-finished" (fuelSet Balanced : finished)
     ]
   where
     asked = QId (runId "mine") 2

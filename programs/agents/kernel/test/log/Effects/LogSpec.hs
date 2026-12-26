@@ -169,10 +169,7 @@ spec = describe "Effects.Log" $ do
 
         it "lists the runs started as a run's children" $
             withSystemTempDirectory "state-store" $ \dir -> do
-                atStore dir $
-                    traverse_
-                        (\e -> locked e.run (const ([e], ())))
-                        [started top, childOf top child, started other]
+                atStore dir (recordEach [started top, childOf top child, started other])
 
                 atStore dir (traverse children [top, child, other])
                     `shouldReturn` [[child], [], []]
@@ -181,8 +178,7 @@ spec = describe "Effects.Log" $ do
             withSystemTempDirectory "state-store" $ \dir -> do
                 let first = childOf top child
                     second = (childOf top other) {ts = addUTCTime 0.0001 first.ts}
-                atStore dir $
-                    traverse_ (\e -> locked e.run (const ([e], ()))) [started top, first, second]
+                atStore dir (recordEach [started top, first, second])
 
                 atStore dir (children top) `shouldReturn` [child, other]
 
@@ -196,7 +192,7 @@ spec = describe "Effects.Log" $ do
                             (Gen.list (Range.linear 1 8) (Gen.filter (namesNoSpan . (.event)) genEnvelope))
                     let logged = started top : zipWith (\n e -> e {run = top, seq = n}) [2 ..] events
                     stored <- evalIO . withSystemTempDirectory "state-store" $ \dir -> do
-                        atStore dir (locked top (const (logged, ())))
+                        atStore dir (record top logged)
                         storeRows
                             dir
                             "SELECT time, schema_version, hook_digest FROM events WHERE run_id = ? ORDER BY seq"
@@ -225,8 +221,8 @@ spec = describe "Effects.Log" $ do
                     -- A run is never its own parent: the shell starts a child under another run.
                     assert (top `notElem` parents)
                     indexed <- evalIO . withSystemTempDirectory "state-store" $ \dir -> do
-                        atStore dir (traverse_ (\p -> locked p (const ([started p], ()))) parents)
-                        atStore dir (locked top (const ([begun], ())))
+                        atStore dir (recordEach (map started parents))
+                        atStore dir (record top [begun])
                         storeRows
                             dir
                             "SELECT id, parent_run_id, flow, notes_dir, created_at FROM runs WHERE id = ?"
@@ -251,7 +247,7 @@ type Backend =
 -- | A temp run store, found as the shell finds it: from @XDG_STATE_HOME@.
 inStore :: Backend
 inStore upcasts seeded byHand program = withSystemTempDirectory "state-log" $ \dir -> do
-    atStore dir (traverse_ (\e -> locked e.run (const ([e], ()))) seeded)
+    atStore dir (recordEach seeded)
     -- Raw rows through the store's own write, past the domain's mapping.
     withStore
         patience
@@ -264,6 +260,10 @@ inStore upcasts seeded byHand program = withSystemTempDirectory "state-log" $ \d
     atStoreWith upcasts dir program
   where
     writeRaw store write = Store.locked store (runOf write) (const (Just (Batch write []), ()))
+
+-- | Appends each line to its own run, one lock a line.
+recordEach :: (Log :> es) => [Envelope] -> Eff es ()
+recordEach = traverse_ (\e -> record e.run [e])
 
 -- | The rows a query reads from the store under this @XDG_STATE_HOME@.
 storeRows ::
@@ -283,7 +283,7 @@ storeExecute dir sql params =
 inMemory :: Backend
 inMemory upcasts seeded byHand program =
     pure . runPureEff . evalState noRuns . runLogInMemory upcasts $ do
-        traverse_ (\e -> locked e.run (const ([e], ()))) seeded
+        recordEach seeded
         for_ byHand $ \write ->
             get
                 >>= either (throwIO . userError) put
@@ -344,7 +344,7 @@ contract on = do
         found `shouldBe` Nothing
 
     it "keeps no run that a decision appends nothing to" $ do
-        kept <- backend [] (locked top (const ([], ())) >> exists top)
+        kept <- backend [] (record top [] >> exists top)
 
         kept `shouldBe` False
 
@@ -365,7 +365,7 @@ contract on = do
         failed <-
             backend
                 [started top]
-                (try @IOException (locked top (const ([followed top 1], ()))))
+                (try @IOException (record top [followed top 1]))
 
         failed `shouldSatisfy` isLeft
 
@@ -373,7 +373,7 @@ contract on = do
         failed <-
             backend
                 [started top]
-                (try @IOException (locked top (const ([followed top 3], ()))))
+                (try @IOException (record top [followed top 3]))
 
         failed `shouldSatisfy` isLeft
 
@@ -397,7 +397,7 @@ contract on = do
             moved <- backend [started top, started other] $ do
                 before <- Log.lastPosition
                 still <- Log.lastPosition
-                locked top (const ([followed top 2], ()))
+                record top [followed top 2]
                 after <- Log.lastPosition
                 pure (before == still, before < after)
 
@@ -411,7 +411,7 @@ contract on = do
                     at <- Log.lastPosition
                     _ <- moves
                     maybe (pure []) Log.rootsMovedSince at
-                line ofRun = locked ofRun (const ([followed ofRun 2], ()))
+                line ofRun = record ofRun [followed ofRun 2]
             found <-
                 backend
                     [started other, started top, childOf top child, childOf child grandchild]
@@ -488,7 +488,7 @@ contract on = do
 
     it "throws on events for a run never started that do not start it" $ do
         failed <-
-            backend [] (try @IOException (locked top (const ([followed top 1], ()))))
+            backend [] (try @IOException (record top [followed top 1]))
 
         failed `shouldSatisfy` isLeft
 
@@ -514,8 +514,8 @@ contract on = do
 
     it "throws on a second row of a hook digest the run holds already" $ do
         failed <- backend [started top] $ do
-            locked top (const ([hooked {seq = 2}], ()))
-            try @IOException (locked top (const ([hooked {seq = 3}], ())))
+            record top [hooked {seq = 2}]
+            try @IOException (record top [hooked {seq = 3}])
 
         failed `shouldSatisfy` isLeft
 
