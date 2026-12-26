@@ -299,12 +299,7 @@ spec = describe "Effects.Store.Projection" $ do
 
     it "rebuilds every projection at an open after one's DDL text changed" $
         withRun $ \dir before -> do
-            raw dir $ \c ->
-                traverse_
-                    (execute_ c)
-                    [ "DROP TABLE round_problems"
-                    , "CREATE TABLE round_problems (run_id TEXT) STRICT"
-                    ]
+            otherRoundProblems dir
             reopened dir
             raw
                 dir
@@ -384,12 +379,7 @@ spec = describe "Effects.Store.Projection" $ do
 
         it "refuses a projection whose DDL text differs, and rebuilds nothing" $
             withRun $ \dir _ -> do
-                raw dir $ \c ->
-                    traverse_
-                        (execute_ c)
-                        [ "DROP TABLE round_problems"
-                        , "CREATE TABLE round_problems (run_id TEXT) STRICT"
-                        ]
+                otherRoundProblems dir
                 unchanged <- schemaVersion dir
                 refusingStale dir shippedProjections (const (pure ()))
                     `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
@@ -574,12 +564,13 @@ spec = describe "Effects.Store.Projection" $ do
                 `shouldBe` [[Just (SqlText "acted")], [Just (SqlText "open")]]
 
         it "stores the rows the fold makes, its child's beside it" $
-            withSystemTempDirectory "state-store" $ \dir -> do
-                stored <- opened dir shippedProjections $ \store -> do
+            inNewStore
+                ( \store -> do
                     appendedAll store childRun
                     appendedAll store tenXRun
                     projectionRows store.connection
-                stored `shouldBe` inserted (Registry.rows childRun <> Registry.rows tenXRun)
+                )
+                `shouldReturn` inserted (Registry.rows childRun <> Registry.rows tenXRun)
 
         it "keeps, after each append, the rows a full rebuild makes" $
             withSystemTempDirectory "state-store" $ \dir -> do
@@ -602,22 +593,13 @@ spec = describe "Effects.Store.Projection" $ do
     it "reads a run's goal from its newest instructed goal in force" $
         [ Map.lookup "goal" columns
         | ("run_states", columns) <-
-            Set.toList
-                ( inserted
-                    ( Registry.rows
-                        ( NonEmpty.zipWith
-                            line
-                            (1 :| [2 ..])
-                            ( started
-                                :| [ instructed Event.GoalInstruction "ship it" Nothing
-                                   , instructed Event.GoalInstruction "ship it today" Nothing
-                                   , instructed Event.RuleInstruction "no new verb" Nothing
-                                   , instructed Event.GoalInstruction "ship it now" (Just 3)
-                                   ]
-                            )
-                        )
-                    )
-                )
+            Set.toList . inserted . Registry.rows . numbered $
+                started
+                    :| [ instructed Event.GoalInstruction "ship it" Nothing
+                       , instructed Event.GoalInstruction "ship it today" Nothing
+                       , instructed Event.RuleInstruction "no new verb" Nothing
+                       , instructed Event.GoalInstruction "ship it now" (Just 3)
+                       ]
         ]
             `shouldBe` [Just (SqlText "ship it now")]
 
@@ -651,28 +633,19 @@ spec = describe "Effects.Store.Projection" $ do
                            ]
 
         it "stores the rows the fold makes" $
-            withSystemTempDirectory "state-store" $ \dir -> do
-                stored <- opened dir shippedProjections $ \store -> do
-                    appendedAll store feedbackRun
-                    projectionRows store.connection
-                stored `shouldBe` inserted (Registry.rows feedbackRun)
+            storedAtOnce feedbackRun `shouldReturn` inserted (Registry.rows feedbackRun)
 
     describe "v_reviews" $ do
-        let reviewed target lines' = withSystemTempDirectory "state-store" $ \dir ->
-                opened dir shippedProjections $ \store -> do
-                    appendedAll
-                        store
-                        ( numbered
-                            ( Started start {Started.flow = Event.Reviews Review target}
-                                :| [ ReviewGathered
-                                        Log.Gathered
-                                        (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))
-                                   ]
-                            )
-                        )
-                    query_
-                        store.connection
-                        "SELECT review_pr, change_id, review_base, lines_added, lines_removed FROM v_reviews"
+        let reviewed target lines' = inNewStore $ \store -> do
+                appendedAll store . numbered $
+                    Started start {Started.flow = Event.Reviews Review target}
+                        :| [ ReviewGathered
+                                Log.Gathered
+                                (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))
+                           ]
+                query_
+                    store.connection
+                    "SELECT review_pr, change_id, review_base, lines_added, lines_removed FROM v_reviews"
         it
             "shows a PR's review with the PR's number and its diff's lines added and removed"
             $ reviewed
@@ -699,10 +672,9 @@ spec = describe "Effects.Store.Projection" $ do
                                ]
 
     describe "a worker's commits and a slice's size" $ do
-        let viewedAfter events sql = withSystemTempDirectory "state-store" $ \dir ->
-                opened dir shippedProjections $ \store -> do
-                    appendedAll store (numbered (Started start :| events))
-                    query_ store.connection sql
+        let viewedAfter events sql = inNewStore $ \store -> do
+                appendedAll store (numbered (Started start :| events))
+                query_ store.connection sql
             base = Sha (Text.replicate 40 "a")
             moved = Sha (Text.replicate 40 "b")
             worker =
@@ -770,10 +742,9 @@ spec = describe "Effects.Store.Projection" $ do
 
     describe "a run's review" $ do
         let viewed :: (SQLite.FromRow r) => SQLite.Query -> IO [r]
-            viewed sql = withSystemTempDirectory "state-store" $ \dir ->
-                opened dir shippedProjections $ \store -> do
-                    appendedAll store reviewRun
-                    query store.connection sql (Only (runIdText run))
+            viewed sql = inNewStore $ \store -> do
+                appendedAll store reviewRun
+                query store.connection sql (Only (runIdText run))
 
         it "v_coverage: one row per file a reviewer read, a file read twice once" $
             viewed
@@ -823,14 +794,10 @@ spec = describe "Effects.Store.Projection" $ do
                                , ("1.tests.1", "src/Lib.hs", Nothing, Nothing, Nothing)
                                ]
 
-        it "stores the rows the fold makes, and a rebuild makes them again" $
-            withSystemTempDirectory "state-store" $ \dir -> do
-                incremental <- opened dir shippedProjections $ \store -> do
-                    traverse_ (appended store) reviewRun
-                    projectionRows store.connection
-                incremental `shouldBe` inserted (Registry.rows reviewRun)
-                raw dir (`execute_` "DELETE FROM projection_versions")
-                rowsIn dir `shouldReturn` incremental
+        it "stores the rows the fold makes, and a rebuild makes them again" $ do
+            (incremental, rebuilt) <- appendedThenRebuilt reviewRun
+            incremental `shouldBe` inserted (Registry.rows reviewRun)
+            rebuilt `shouldBe` incremental
 
     describe "a run's context, gaps and spans" $ do
         let rowsOf table =
@@ -904,32 +871,30 @@ spec = describe "Effects.Store.Projection" $ do
                            ]
 
         it "stores a stopgap set, and drops its row once unset" $
-            withSystemTempDirectory "state-store" $ \dir -> do
+            inNewStore $ \store -> do
                 let (set, unset) = NonEmpty.splitAt 12 contextRun
-                    stopgaps store =
+                    stopgaps :: IO [(Int, Text, Text)]
+                    stopgaps =
                         query_ store.connection "SELECT id, key, value FROM stopgaps ORDER BY id"
-                opened dir shippedProjections $ \store -> do
-                    traverse_ (appended store) set
-                    (stopgaps store :: IO [(Int, Text, Text)])
-                        `shouldReturn` [(11, "a.b", "\"x\""), (12, "deploy.window", "1")]
-                    traverse_ (appended store) unset
-                    (stopgaps store :: IO [(Int, Text, Text)]) `shouldReturn` [(13, "a.b", "\"y\"")]
+                traverse_ (appended store) set
+                stopgaps
+                    `shouldReturn` [(11, "a.b", "\"x\""), (12, "deploy.window", "1")]
+                traverse_ (appended store) unset
+                stopgaps `shouldReturn` [(13, "a.b", "\"y\"")]
 
-        it "stores the rows the fold makes, and a rebuild makes them again" $
-            withSystemTempDirectory "state-store" $ \dir -> do
-                incremental <- opened dir shippedProjections $ \store -> do
-                    traverse_ (appended store) contextRun
-                    projectionRows store.connection
-                incremental `shouldBe` inserted (Registry.rows contextRun)
-                raw dir (`execute_` "DELETE FROM projection_versions")
-                rowsIn dir `shouldReturn` incremental
+        it "stores the rows the fold makes, and a rebuild makes them again" $ do
+            (incremental, rebuilt) <- appendedThenRebuilt contextRun
+            incremental `shouldBe` inserted (Registry.rows contextRun)
+            rebuilt `shouldBe` incremental
 
         describe "the views" $ do
             let viewed :: (SQLite.FromRow r) => SQLite.Query -> IO [r]
-                viewed sql = withSystemTempDirectory "state-store" $ \dir ->
-                    opened dir shippedProjections $ \store -> do
-                        appendedAll store contextRun
-                        query_ store.connection sql
+                viewed = viewedOf contextRun
+                viewedOf ::
+                    (SQLite.FromRow r) => NonEmpty Envelope -> SQLite.Query -> IO [r]
+                viewedOf logged sql = inNewStore $ \store -> do
+                    appendedAll store logged
+                    query_ store.connection sql
 
             it "v_steps: a visit's length, and its spans' time inside it summed" $
                 viewed
@@ -949,20 +914,12 @@ spec = describe "Effects.Store.Projection" $ do
 
             it
                 "v_spans: each span's gen_ai.conversation.id is the lead's session that started it, a nested span's too"
-                $ withSystemTempDirectory "state-store"
-                $ \dir ->
-                    opened
-                        dir
-                        shippedProjections
-                        ( \store -> do
-                            appendedAll store (fmap rooted contextRun)
-                            query_
-                                store.connection
-                                "SELECT id, agent_role, conversation_id FROM v_spans ORDER BY id"
-                        )
-                        `shouldReturn` [ (3 :: Int, "researcher" :: Text, Just ("root" :: Text))
-                                       , (4, "researcher", Just "root")
-                                       ]
+                $ viewedOf
+                    (fmap rooted contextRun)
+                    "SELECT id, agent_role, conversation_id FROM v_spans ORDER BY id"
+                    `shouldReturn` [ (3 :: Int, "researcher" :: Text, Just ("root" :: Text))
+                                   , (4, "researcher", Just "root")
+                                   ]
 
             it "v_sessions: each session's lines, hand-overs and harness" $
                 viewed "SELECT session_id, event_count, handover_count, harness FROM v_sessions"
@@ -1007,10 +964,7 @@ spec = describe "Effects.Store.Projection" $ do
             cover 5 "a question a stop ended" (stopEnded logged)
             -- The fold takes the log: it has rows.
             assert (not (null rows))
-            stored <- evalIO . withSystemTempDirectory "state-store" $ \dir ->
-                opened dir shippedProjections $ \store -> do
-                    appendedAll store logged
-                    projectionRows store.connection
+            stored <- evalIO (storedAtOnce logged)
             stored === inserted rows
 
         it
@@ -1112,6 +1066,26 @@ at version =
 inStore :: (FilePath -> IO a) -> IO a
 inStore act = withSystemTempDirectory "state-store" $ \dir ->
     reopened dir >> act dir
+
+-- | A new store, open with the shipped projections for one action.
+inNewStore :: (Store -> IO a) -> IO a
+inNewStore act = withSystemTempDirectory "state-store" $ \dir ->
+    opened dir shippedProjections act
+
+-- | A new store's rows after the whole log is appended in one write.
+storedAtOnce :: NonEmpty Envelope -> IO (Set Row)
+storedAtOnce logged = inNewStore $ \store -> do
+    appendedAll store logged
+    projectionRows store.connection
+
+-- | The store's round_problems table made anew, from another DDL text than the kernel's.
+otherRoundProblems :: FilePath -> IO ()
+otherRoundProblems dir = raw dir $ \c ->
+    traverse_
+        (execute_ c)
+        [ "DROP TABLE round_problems"
+        , "CREATE TABLE round_problems (run_id TEXT) STRICT"
+        ]
 
 -- | A store holding an engineer run from init to its PR ready, and its projection rows.
 withRun :: (FilePath -> Set Row -> IO a) -> IO a
