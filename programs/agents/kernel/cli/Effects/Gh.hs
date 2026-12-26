@@ -329,7 +329,7 @@ graphqlLimit = withObject "rate_limit" $ \o -> do
 graphqlArgs :: GraphQl -> [String]
 graphqlArgs query =
     ["api", "graphql", "-f", "query=" <> Text.unpack query.document]
-        <> concatMap variable query.variables
+        <> foldMap variable query.variables
   where
     variable (name, value) = case value of
         StringVariable text -> ["-f", Text.unpack (name <> "=" <> text)]

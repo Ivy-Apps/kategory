@@ -7,7 +7,7 @@ module Effects.Store.MigrationSpec (spec) where
 
 import Control.Exception (try)
 import Data.ByteString qualified as BS
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Maybe (fromMaybe)
 import Data.Payload.Upcast (shipped)
 import Data.Text (Text)
@@ -121,7 +121,7 @@ spec = describe "Effects.Store.Migration" $ do
                     it (show onStale) $ withSystemTempDirectory "state-store" $ \dir -> do
                         let path = dir </> "newer.db"
                         withConnection path $ \conn ->
-                            mapM_
+                            traverse_
                                 (execute_ conn)
                                 ["PRAGMA application_id = 1263685196", "PRAGMA user_version = 3"]
                         untouched
@@ -178,7 +178,7 @@ refusedWith message = \case
 -- | One good row in each table, for the changes to touch.
 seeded :: Connection -> IO ()
 seeded conn =
-    mapM_
+    traverse_
         (execute_ conn)
         [ "INSERT INTO runs (id, flow, notes_dir, created_at) VALUES ('r1', 'engineer', '/n', '2026-11-13T00:00:00.000Z')"
         , "INSERT INTO events (run_id, seq, schema_version, type, time, data) VALUES ('r1', 1, 1, 'started', '2026-11-13T00:00:00.000Z', '{}')"

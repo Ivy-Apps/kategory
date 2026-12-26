@@ -667,7 +667,7 @@ not let through keeps only its number and its trusted comments.
 issuesBody :: Repo -> Page Issue -> Text
 issuesBody repository issues =
     paragraphs
-        ( concatMap issuePart own
+        ( foldMap issuePart own
             <> unreadLine issues "linked issue" "linked issues"
             <> leftOutLine
                 (fromIntegral (length issues.nodes - length own))

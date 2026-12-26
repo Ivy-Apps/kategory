@@ -1,6 +1,7 @@
 module State.Protocol.HandbackSpec (spec) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -849,7 +850,6 @@ typing = describe "typeHandback" $ do
             ]
     slicesAwait = StateName "implementers"
     engineers = StateName "engineers"
-    isLeft = either (const True) (const False)
 
 tokens :: [(Text, Maybe Token)]
 tokens =

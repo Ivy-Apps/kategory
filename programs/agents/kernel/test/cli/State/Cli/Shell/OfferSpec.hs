@@ -227,7 +227,7 @@ offered scene = do
     woken <- ranFor wait world (Shell.main ["chief", "watch"])
     printed <- readIORef world
     for (items woken.out) $ \(heading, about) -> do
-        offers <- for (concatMap (commandsIn run' brief) about) $ \argv ->
+        offers <- for (foldMap (commandsIn run' brief) about) $ \argv ->
             if refusedByWrapper scene.sessions argv
                 then pure Offer {argv, code = 2, err = ["the wrapper refuses it"]}
                 else do

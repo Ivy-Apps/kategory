@@ -587,9 +587,7 @@ spec = describe "Data.Payload.Event" $ do
                 eventRow
                     (line 2 (SpanEnded (SpanId 1) (NoHandback Nothing) unreported Nothing))
             reads' payload =
-                either
-                    (const False)
-                    (const True)
+                isRight
                     (known (decodeRow shipped ended {Row.payload = payload}))
         it
             "reads only ok with a token and its hand-back, or error with its type and neither"
@@ -882,7 +880,7 @@ spec = describe "Data.Payload.Event" $ do
                 `shouldBe` Right (FindingRaised (Log.At (Log.PostedIn (Review.round' 3))) raised)
         it "refuses a posted finding that names a shard, or round 0" $
             map
-                (either (const False) (const True) . decoded)
+                (isRight . decoded)
                 [ "{" <> fields <> ",\"posted\":3,\"shard\":\"api\"}"
                 , "{" <> fields <> ",\"posted\":0}"
                 ]

@@ -715,8 +715,8 @@ spec = describe "State.Review.Log" $ do
             $ do
                 areas <- forAll genAreas
                 overlap <- forAll Gen.bool
-                let files = concatMap (.files) areas
-                    entries = NonEmpty.fromList (concatMap assignedIn areas)
+                let files = foldMap (.files) areas
+                    entries = NonEmpty.fromList (foldMap assignedIn areas)
                     -- The files the generator left in no shard, in the index's order.
                     left =
                         [ file.path

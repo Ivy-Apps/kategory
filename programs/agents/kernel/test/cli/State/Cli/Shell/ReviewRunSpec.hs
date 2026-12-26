@@ -521,7 +521,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         describe "a discard's evidence" $ do
             let triageWith decided =
                     ["record", "triage.done"]
-                        <> concatMap
+                        <> foldMap
                             (\d -> ["--decide", d])
                             (filter (not . Text.isPrefixOf "2.G1.1=") reportedDecisions <> [decided])
                         <> verdicts
@@ -2896,7 +2896,7 @@ addShard :: IORef World -> Text -> [Text] -> IO Ran
 addShard world shard assigned =
     state world $
         ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
-            <> concatMap (\path -> ["--assign", path]) assigned
+            <> foldMap (\path -> ["--assign", path]) assigned
 
 -- | @review_plan.done@ of a code tier over R1 and R2.
 planShards :: IORef World -> IO Ran
@@ -3188,7 +3188,7 @@ finishedReview world = do
             =<< state
                 world
                 ( ["record", "triage.done"]
-                    <> concatMap (\d -> ["--decide", d]) reportedDecisions
+                    <> foldMap (\d -> ["--decide", d]) reportedDecisions
                     <> verdicts
                 )
     _ <-

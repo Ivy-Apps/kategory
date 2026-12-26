@@ -176,7 +176,7 @@ planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [Event]
 planting fuel decisions work =
     plants work within
         <> [ VerifiersPastCap past
-           | Just past <- [NonEmpty.nonEmpty (concatMap toList beyond)]
+           | Just past <- [NonEmpty.nonEmpty (foldMap toList beyond)]
            ]
   where
     taken = Map.keysSet (findingGroups work) <> work.notes.pastCap

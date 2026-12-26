@@ -280,7 +280,7 @@ data Silence
 a session with no run give none. Only a whole list of the sessions proves one gone.
 -}
 itemsOf :: UTCTime -> Facts -> [Item]
-itemsOf now facts = exact <> concatMap quiet leads
+itemsOf now facts = exact <> foldMap quiet leads
   where
     exact =
         [ QuestionItem open (answererOf root open.question.qid)
@@ -292,9 +292,9 @@ itemsOf now facts = exact <> concatMap quiet leads
                , InRun root _ <- [agent.run]
                , Just lead <- [Map.lookup root.run ledRuns]
                ]
-            <> concatMap ofLead leads
+            <> foldMap ofLead leads
             <> lost
-            <> concatMap ofPull facts.github.pulls
+            <> foldMap ofPull facts.github.pulls
             <> map (uncurry MainRed) facts.github.redMains
             <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
             <> [ SessionsUnread now why
@@ -380,7 +380,7 @@ itemsOf now facts = exact <> concatMap quiet leads
     -- One handed over counts as open until a log or GitHub says it is not. GitHub
     -- is asked for no other, so one never handed over, or set aside, holds nothing.
     isOpen pr = case pr.claim of
-        PrReady -> maybe True (`Set.notMember` settledPrs) (prKey pr.url)
+        PrReady -> all (`Set.notMember` settledPrs) (prKey pr.url)
         PrWorking -> False
         PrSetAside -> False
         PrMerged -> False
@@ -429,7 +429,7 @@ itemsOf now facts = exact <> concatMap quiet leads
                 || (any (past wokenAfter) idle && lastTurnByWake progress root)
         progress = lastProgress root
         seen = presenceOf NotSeen inTree
-        inTree = concatMap (\run -> leading run.logged sessions) (everyRun root)
+        inTree = foldMap (\run -> leading run.logged sessions) (everyRun root)
         -- Since when nothing went on and those at work do the same: none when a start is not known.
         sameWork =
             maximum . (progress :)
@@ -1060,7 +1060,7 @@ chief alone does not get it done.
 -}
 openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
-    concatMap
+    foldMap
         grouped
         (NonEmpty.groupAllWith (\(todo, item) -> [todo | isLostQuiet item]) open)
   where

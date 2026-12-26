@@ -304,9 +304,9 @@ renderLed ::
     ([Text] -> Trusted Comment -> Text) -> [ReviewThread] -> Conversation -> Text
 renderLed commentText leading c =
     paragraphs
-        ( concatMap threadPart leading
+        ( foldMap threadPart leading
             <> timelinePart
-            <> concatMap threadPart c.threads
+            <> foldMap threadPart c.threads
             <> [ "## Summary bullets not read as findings\n\n" <> paragraphs c.bulletsNotRead
                | not (null c.bulletsNotRead)
                ]

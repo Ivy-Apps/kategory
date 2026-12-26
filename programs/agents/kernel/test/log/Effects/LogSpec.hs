@@ -14,7 +14,7 @@ import Data.Either (fromRight, isLeft)
 import Data.Entity.Event (EventRow)
 import Data.Entity.Event qualified as Row
 import Data.Entity.Run (RunRow (..))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.List (isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Payload.Event (eventRow, runRow)
@@ -133,7 +133,7 @@ spec = describe "Effects.Log" $ do
                         (withStore (Bound 0) Refresh Full path (Log.projected shipped) deciding)
 
                 either (Just . ioeGetErrorString) (const Nothing) failed
-                    `shouldSatisfy` maybe False ("the run store: SQLite3 returned ErrorBusy" `isPrefixOf`)
+                    `shouldSatisfy` any ("the run store: SQLite3 returned ErrorBusy" `isPrefixOf`)
 
         it "keeps one blobs row for the same content stored twice" $
             withSystemTempDirectory "state-store" $ \dir -> do
@@ -170,7 +170,7 @@ spec = describe "Effects.Log" $ do
         it "lists the runs started as a run's children" $
             withSystemTempDirectory "state-store" $ \dir -> do
                 atStore dir $
-                    mapM_
+                    traverse_
                         (\e -> locked e.run (const ([e], ())))
                         [started top, childOf top child, started other]
 
@@ -182,7 +182,7 @@ spec = describe "Effects.Log" $ do
                 let first = childOf top child
                     second = (childOf top other) {ts = addUTCTime 0.0001 first.ts}
                 atStore dir $
-                    mapM_ (\e -> locked e.run (const ([e], ()))) [started top, first, second]
+                    traverse_ (\e -> locked e.run (const ([e], ()))) [started top, first, second]
 
                 atStore dir (children top) `shouldReturn` [child, other]
 
@@ -225,7 +225,7 @@ spec = describe "Effects.Log" $ do
                     -- A run is never its own parent: the shell starts a child under another run.
                     assert (top `notElem` parents)
                     indexed <- evalIO . withSystemTempDirectory "state-store" $ \dir -> do
-                        atStore dir (mapM_ (\p -> locked p (const ([started p], ()))) parents)
+                        atStore dir (traverse_ (\p -> locked p (const ([started p], ()))) parents)
                         atStore dir (locked top (const ([begun], ())))
                         storeRows
                             dir
@@ -251,7 +251,7 @@ type Backend =
 -- | A temp run store, found as the shell finds it: from @XDG_STATE_HOME@.
 inStore :: Backend
 inStore upcasts seeded byHand program = withSystemTempDirectory "state-log" $ \dir -> do
-    atStore dir (mapM_ (\e -> locked e.run (const ([e], ()))) seeded)
+    atStore dir (traverse_ (\e -> locked e.run (const ([e], ()))) seeded)
     -- Raw rows through the store's own write, past the domain's mapping.
     withStore
         patience
@@ -283,7 +283,7 @@ storeExecute dir sql params =
 inMemory :: Backend
 inMemory upcasts seeded byHand program =
     pure . runPureEff . evalState noRuns . runLogInMemory upcasts $ do
-        mapM_ (\e -> locked e.run (const ([e], ()))) seeded
+        traverse_ (\e -> locked e.run (const ([e], ()))) seeded
         for_ byHand $ \write ->
             get
                 >>= either (throwIO . userError) put
@@ -415,7 +415,7 @@ contract on = do
             found <-
                 backend
                     [started other, started top, childOf top child, childOf child grandchild]
-                    ( sequence
+                    ( sequenceA
                         [ movedBy (pure ())
                         , movedBy (line other)
                         , movedBy (line grandchild)

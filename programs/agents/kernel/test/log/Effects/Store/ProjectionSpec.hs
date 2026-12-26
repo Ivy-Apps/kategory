@@ -300,7 +300,7 @@ spec = describe "Effects.Store.Projection" $ do
     it "rebuilds every projection at an open after one's DDL text changed" $
         withRun $ \dir before -> do
             raw dir $ \c ->
-                mapM_
+                traverse_
                     (execute_ c)
                     [ "DROP TABLE round_problems"
                     , "CREATE TABLE round_problems (run_id TEXT) STRICT"
@@ -323,7 +323,7 @@ spec = describe "Effects.Store.Projection" $ do
                             "SELECT name, sql FROM sqlite_schema WHERE name IN ('v_steps', 'notes_run_id_topic_idx') ORDER BY name"
             shipped' <- made :: IO [(Text, Text)]
             raw dir $ \c ->
-                mapM_
+                traverse_
                     (execute_ c)
                     [ "DROP VIEW v_steps"
                     , "CREATE VIEW v_steps AS SELECT 1 AS one"
@@ -344,7 +344,7 @@ spec = describe "Effects.Store.Projection" $ do
                 shippedProjections
                 (`appendedAll` numbered (started :| [fuelSet Balanced]))
             raw dir $ \c ->
-                mapM_ (execute_ c) ["DROP TABLE run_states", SQLite.Query older]
+                traverse_ (execute_ c) ["DROP TABLE run_states", SQLite.Query older]
 
             opened dir shippedProjections $ \store ->
                 appended
@@ -385,7 +385,7 @@ spec = describe "Effects.Store.Projection" $ do
         it "refuses a projection whose DDL text differs, and rebuilds nothing" $
             withRun $ \dir _ -> do
                 raw dir $ \c ->
-                    mapM_
+                    traverse_
                         (execute_ c)
                         [ "DROP TABLE round_problems"
                         , "CREATE TABLE round_problems (run_id TEXT) STRICT"

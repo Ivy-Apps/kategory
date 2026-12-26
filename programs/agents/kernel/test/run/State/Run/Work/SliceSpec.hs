@@ -1,6 +1,7 @@
 module State.Run.Work.SliceSpec (spec) where
 
 import Control.Monad (foldM, void)
+import Data.Bifunctor (first)
 import Data.Either (fromRight)
 import Data.Function ((&))
 import Data.List.NonEmpty (NonEmpty (..))
@@ -373,7 +374,7 @@ spec = describe "State.Run.Work.Slice" $ do
     done slice work =
         Work.ended Slice.kind (s slice) (Work.versionOf work (s slice)) Completed work
     merged n (slice, sha') = fromRight' . Slice.moved Low (Stamp n) (s slice) (SliceMerged sha' Nothing)
-    ringOf = either (Left . sortedRing) Right
+    ringOf = first sortedRing
     sortedRing = \case
         SpanGraph (Cycle ring) -> NonEmpty.toList (NonEmpty.sort ring)
         other -> error (show other)

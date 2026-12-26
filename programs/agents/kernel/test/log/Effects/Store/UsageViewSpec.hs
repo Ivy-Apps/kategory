@@ -95,11 +95,11 @@ spec = describe "v_usage" $ do
                     (tokens "cache_write_input_tokens")
                     (tokens "input_tokens")
                     <> zipWith
-                        (\part whole -> maybe True ((<= whole) . Just) part)
+                        (\part whole -> all ((<= whole) . Just) part)
                         (tokens "reasoning_output_tokens")
                         (tokens "output_tokens")
                     <> zipWith3
-                        ( \fiveMinutes oneHour whole -> maybe True ((== whole) . Just) ((+) <$> fiveMinutes <*> oneHour)
+                        ( \fiveMinutes oneHour whole -> all ((== whole) . Just) ((+) <$> fiveMinutes <*> oneHour)
                         )
                         (tokens "cache_write_5m_input_tokens")
                         (tokens "cache_write_1h_input_tokens")

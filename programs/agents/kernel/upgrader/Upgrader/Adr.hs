@@ -81,10 +81,10 @@ changes the problems.
 checkAdrs :: [RepoPath] -> [(RepoPath, Text)] -> [AdrProblem]
 checkAdrs dirs files =
     Set.toAscList . Set.fromList $
-        concatMap fileProblems (Map.toList texts)
+        foldMap fileProblems (Map.toList texts)
             <> indexProblems
             <> duplicateProblems
-            <> concatMap nextNumberProblems (Map.toList texts)
+            <> foldMap nextNumberProblems (Map.toList texts)
   where
     texts = Map.fromList files
     adrs =
@@ -181,7 +181,7 @@ renderProblem = \case
 -- | The number of an ADR's file: @NNNN-<slug>.md@ directly in an ADR directory.
 adrFile :: [RepoPath] -> RepoPath -> Maybe AdrNumber
 adrFile dirs path
-    | maybe False (`elem` dirs) (repoPath (takeDirectory (toFilePath path))) =
+    | any (`elem` dirs) (repoPath (takeDirectory (toFilePath path))) =
         adrName (Text.pack (takeFileName (toFilePath path)))
     | otherwise = Nothing
 
@@ -252,7 +252,7 @@ numberRefs line =
     concat
         [ listAfter (Text.drop 3 match)
         | (before, match) <- Text.breakOnAll "ADR" line
-        , maybe True (not . isAlphaNum . snd) (Text.unsnoc before)
+        , all (not . isAlphaNum . snd) (Text.unsnoc before)
         ]
   where
     listAfter rest =
@@ -262,7 +262,7 @@ numberRefs line =
     numbers text = case fourDigits text of
         Just (n, more) | not (startsWord more) -> n : maybe [] numbers (separated more)
         _ -> []
-    startsWord = maybe False (isAlphaNum . fst) . Text.uncons
+    startsWord = any (isAlphaNum . fst) . Text.uncons
     -- ", ", " and ", ", and ", " or ", " & " or "/" before the next number.
     separated text =
         let rest = Text.stripStart text

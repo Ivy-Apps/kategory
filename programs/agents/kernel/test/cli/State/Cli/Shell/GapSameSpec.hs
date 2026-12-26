@@ -200,7 +200,7 @@ lastMoved events = case reverse events of
 
 -- | Each link of the gaps of both runs.
 allLinks :: IORef World -> IO [(Text, Text)]
-allLinks world = concatMap linksOf <$> traverse (loggedIn world) [notes, otherNotes]
+allLinks world = foldMap linksOf <$> traverse (loggedIn world) [notes, otherNotes]
 
 -- | Each link in this log: the dup's run:seq and its root's.
 linksOf :: [Envelope] -> [(Text, Text)]

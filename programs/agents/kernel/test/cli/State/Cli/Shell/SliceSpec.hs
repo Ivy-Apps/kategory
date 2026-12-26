@@ -4,6 +4,7 @@ itself only once every slice is merged.
 -}
 module State.Cli.Shell.SliceSpec (spec) where
 
+import Data.Foldable (traverse_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
@@ -245,7 +246,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                )
                 filter (== "slice_changed") . drop (length before') <$> loggedEvents world
                     `shouldReturn` []
-                mapM_ (ranAsWritten world) fixes
+                traverse_ (ranAsWritten world) fixes
                 map (.job) . slicesLogged <$> logged world
                     `shouldReturn` [Builds, Fixes (Row (Label "A") :| [])]
 
@@ -486,7 +487,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                    [ "state slice change f2 --row 1.blockers.3  # so they fix only what the pick picks"
                                    ]
                                )
-                mapM_ (ranAsWritten world) fixes
+                traverse_ (ranAsWritten world) fixes
                 recorded <$> (succeeded =<< state world (pickLoop [1, 2, 3]))
                     `shouldReturn` ["pick.loop -> fixers"]
 
@@ -536,7 +537,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                , "state record pick.loop  # with the same flags: their fixers fix them"
                                ]
                            )
-            mapM_ (ranAsWritten world) (take 1 fixes)
+            traverse_ (ranAsWritten world) (take 1 fixes)
             recorded <$> (succeeded =<< state world ["record", "pick.final"])
                 `shouldReturn` ["pick.final -> describe"]
 
@@ -596,12 +597,12 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
     -- At Balanced, the first pick after a child review that kept this many rows ('childFindings').
     atFirstPick kept = atReview <> [Commit, ChildReview [] kept []]
     -- The @--row@ flags of these of the child's rows, by number.
-    rowFlags = concatMap (\k -> ["--row", childRow k])
+    rowFlags = foldMap (\k -> ["--row", childRow k])
     childRow k = "1.blockers." <> Text.pack (show (k :: Int))
     pickLoop rows = ["record", "pick.loop"] <> rowFlags rows
     -- The first fix line run as written, then the pick.loop it refused: its recorded lines.
     loopedAfter world fixes = do
-        mapM_ (ranAsWritten world) (take 1 fixes)
+        traverse_ (ranAsWritten world) (take 1 fixes)
         recorded <$> (succeeded =<< state world ["record", "pick.loop"])
     {- The child's three rows fixed by two fix slices, the first holding two,
     each fixer's Touches: line naming these areas, then the fix's join.

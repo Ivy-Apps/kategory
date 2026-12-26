@@ -610,8 +610,8 @@ genAcceptedOn own on = do
         At to ->
             all
                 (\loop -> not (Set.member place loop.body) || Set.member to loop.body)
-                (Map.elems on.loops)
-                && any (Set.member to . (.body)) (Map.elems on.loops)
+                on.loops
+                && any (Set.member to . (.body)) on.loops
         Out -> False
         Graph.Exit -> False
 

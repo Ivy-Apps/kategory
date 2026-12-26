@@ -2649,7 +2649,7 @@ qualifies = \case
 
 -- | The researcher ended in a hand-back the review plans on ('qualifies').
 qualified :: Researcher -> Bool
-qualified researcher = maybe False (qualifies . snd) researcher.ended
+qualified researcher = any (qualifies . snd) researcher.ended
 
 {- | The review's research loop whose @enough@ the event is, while none of
 its researchers qualifies ('qualifies'): no research to plan on yet.
@@ -2761,7 +2761,7 @@ standingRoles logged = map (.role) . filter (not . missed) . researchersIn logge
 
 -- | The researcher ended with no facts to plan on.
 missed :: Researcher -> Bool
-missed researcher = maybe False (not . qualifies . snd) researcher.ended
+missed researcher = any (not . qualifies . snd) researcher.ended
 
 -- | The spawn of a research loop's researcher.
 spawnOf :: Outcome (s :: GatherStep) l -> Maybe ()
@@ -3328,7 +3328,7 @@ data Budget = Budget {cap :: Cap, spent :: Natural, allows :: Maybe Natural}
 
 -- | Nothing is left of it: the next spend is refused.
 usedUp :: Budget -> Bool
-usedUp budget = maybe False (budget.spent >=) budget.allows
+usedUp budget = any (budget.spent >=) budget.allows
 
 {- | The budgets that hold the run: of each cap whose innermost loop holds
 its place, so the run spends them in this round.
@@ -3699,8 +3699,7 @@ enter g n back from to current = Map.mapMaybeWithKey around g.loops
         Exit -> False
     restarts loop = case back of
         Just outer ->
-            maybe
-                False
+            any
                 (\outerAt -> loop.body `Set.isProperSubsetOf` outerAt.body)
                 (Map.lookup outer g.loops)
         Nothing -> False
@@ -3715,7 +3714,7 @@ the first round of the innermost loop around it, or in no loop. A review's
 first pick is, right after its child review run.
 -}
 inFirstRound :: OpenGraph -> RunState -> Bool
-inFirstRound g state = maybe True ((== 1) . length) (roundsHere g state)
+inFirstRound g state = all ((== 1) . length) (roundsHere g state)
 
 -- | The rounds so far of the innermost loop around the run's state: none in no loop.
 roundsHere :: OpenGraph -> RunState -> Maybe (NonEmpty Round)

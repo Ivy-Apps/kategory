@@ -354,7 +354,7 @@ countedApproval :: Maybe Login -> OpenFacts -> Maybe Approval
 countedApproval approver open = do
     opinion <- opinionOf Approves approver open
     commit <- opinion.commit
-    guard (maybe True (opinion.at >) open.baseChanged)
+    guard (all (opinion.at >) open.baseChanged)
     pure (Approval commit opinion.at)
 
 -- | When the approver last wrote, while the changes they want wait for an answer.

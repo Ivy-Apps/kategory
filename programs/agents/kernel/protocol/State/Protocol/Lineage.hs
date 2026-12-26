@@ -154,7 +154,7 @@ runsGoingOn roots =
     , run.state.run `Set.notMember` leftBehind
     ]
   where
-    runs = concatMap everyRun roots
+    runs = foldMap everyRun roots
     leftBehind =
         Set.fromList
             [ run.state.run
@@ -170,7 +170,7 @@ keptLines = fst . Fold.unvoided . toList . (.logged)
 
 -- | The runs below this one that this kernel cannot read, at any depth.
 unread :: Lineage -> [RunId]
-unread lineage = concatMap below lineage.children
+unread lineage = foldMap below lineage.children
   where
     below = \case
         Read child -> unread child
@@ -565,7 +565,7 @@ atWorkOn (root, pr) = filter onIt (atWork root)
 -- | The runs below the PR's holder that this kernel cannot read: any may be at work on it.
 unreadOn :: (Lineage, HeldPr) -> [RunId]
 unreadOn (root, pr) =
-    concatMap unread (holderOf root pr)
+    foldMap unread (holderOf root pr)
 
 -- | The PR's holder, itself or one below this root.
 holderOf :: Lineage -> HeldPr -> Maybe Lineage
@@ -597,7 +597,7 @@ endedFor roots = \root session ->
     ended =
         endedSessions
             (mapMaybe (nonEmpty . NonEmpty.filter (not . isClosing)) logs)
-    logs = map (.logged) (concatMap everyRun roots)
+    logs = map (.logged) (foldMap everyRun roots)
 
 -- | Whether this session's last line in the log is the end chief gave it, closing the run.
 endClosedIn :: NonEmpty Envelope -> SessionId -> Bool
@@ -636,7 +636,7 @@ own lines count, as a relay's predecessor ends its turn after its successor
 began.
 -}
 inTurn :: [Envelope] -> Bool
-inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
+inTurn leads = all (any (acts . (.event))) (sinceArmed leads)
 
 -- | Whether an event shows an agent in its turn, not only the harness.
 acts :: Event -> Bool

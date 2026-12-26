@@ -122,7 +122,7 @@ is left out: the poster's own posts always have both.
 decodePosted :: Listing -> ByteString -> Either String [Posted]
 decodePosted listing = parseEither pages <=< Aeson.eitherDecodeStrict
   where
-    pages = withArray "pages" (fmap (concatMap catMaybes) . traverse page . toList)
+    pages = withArray "pages" (fmap (foldMap catMaybes) . traverse page . toList)
     page = withArray "page" (traverse (posted (commitKey listing)) . toList)
 
 {- | The field naming the commit a post was made on. A push moves a review

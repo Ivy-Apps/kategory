@@ -219,8 +219,7 @@ spec = stateSpec $ \bin hookBin -> do
             printed `shouldContain` [nextIn tenX]
             replyField "decision" said `shouldBe` Just "deny"
             replyField "reason" said
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     (("fix: cd " <> Text.pack tenX <> " && state next\n") `Text.isSuffixOf`)
             moved `shouldBe` []
 

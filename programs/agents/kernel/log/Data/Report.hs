@@ -77,7 +77,7 @@ is written before it and never changes, so the links hold no cycle.
 runTree :: Text -> [(Text, Maybe Text)] -> [Text]
 runTree root links =
     root
-        : concatMap (`runTree` links) [run | (run, Just parent) <- links, parent == root]
+        : foldMap (`runTree` links) [run | (run, Just parent) <- links, parent == root]
 
 -- | Each run and step's rest over these visits, in run and step order.
 rests :: [Visit] -> [SpanTime] -> [Rest]

@@ -769,7 +769,7 @@ leaving :: OpenGraph -> Place -> [(EventName, Edge Node)]
 leaving g place = [(event, edge) | (event, edge) <- outOf place g.edges, not (stays edge.to)]
   where
     stays = \case
-        At to -> maybe False (Set.member to . (.body)) (innermost g place)
+        At to -> any (Set.member to . (.body)) (innermost g place)
         Out -> False
         Exit -> False
 

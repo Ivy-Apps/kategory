@@ -225,8 +225,8 @@ scopeOf aim bound launched =
             (aim.named : [lineage | Read lineage <- bound, isLed lineage])
     isLed lineage = leaderOf lineage.logged == Just aim.session
     roots = filter ((`Set.notMember` below) . (.state.run)) led
-    below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
-    unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
+    below = Set.fromList (map (.state.run) (foldMap (drop 1 . everyRun) led))
+    unreadRuns = nubOrd ([run | Unread run <- bound] <> foldMap unread roots)
 
 -- | This root run that this session leads and the runs below it, whatever else the session leads.
 treeOf :: Lineage -> SessionId -> [AgentLaunch] -> Scope
@@ -248,7 +248,7 @@ closedRoots :: Scope -> [Lineage]
 closedRoots = (.roots)
 
 runsOf :: Scope -> [Lineage]
-runsOf = concatMap everyRun . (.roots)
+runsOf = foldMap everyRun . (.roots)
 
 -- | The PRs to ask GitHub about, each by the URL its 'PrState' is given under.
 prsToAsk :: Scope -> [Url]
@@ -859,7 +859,7 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
         Set.fromList . map (.state.run) . runsGoingOn $
             scope.roots
                 <> [ lineage
-                   | Read lineage <- concatMap (.goingOn) uses <> concat theirs
+                   | Read lineage <- foldMap (.goingOn) uses <> concat theirs
                    ]
     ours = Set.fromList (map (.state.run) (runsOf scope))
 

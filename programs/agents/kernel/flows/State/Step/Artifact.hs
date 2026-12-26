@@ -714,13 +714,13 @@ taskEncoding task =
             <> "security" .= map topicText (Set.toList task.security)
             <> shapeData task.shape
             <> planData task.plan
-            <> maybe mempty (("repo" .=) . repoText) task.repo
-            <> maybe mempty (("worktree" .=) . shellPathText) task.worktree
+            <> foldMap (("repo" .=) . repoText) task.repo
+            <> foldMap (("worktree" .=) . shellPathText) task.worktree
             <> flowData task.flow
 
 -- | The default flow is omitted: @flow@ is an optional key.
 flowData :: FlowName -> Series
-flowData = maybe mempty ("flow" .=) . namedFlowText
+flowData = foldMap ("flow" .=) . namedFlowText
 
 planData :: PlanCall -> Series
 planData plan = "plan" .= planName plan

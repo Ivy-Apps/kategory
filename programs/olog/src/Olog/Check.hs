@@ -67,7 +67,7 @@ report olog =
             <> [ "## parallel path pairs up to length "
                     <> tshow maxPathArrows
                ]
-            <> concatMap pair (parallelPairs maxPathArrows aspects)
+            <> foldMap pair (parallelPairs maxPathArrows aspects)
   where
     boxes = ologBoxes olog
     aspects = filter isAspect (ologArrows olog)
@@ -99,7 +99,7 @@ labelChecks Box {key = BoxKey key, label} =
         <> ": starts a/an="
         <> tshow (take 1 (Text.words text) `elem` [["a"], ["an"]])
         <> " ends-punct="
-        <> tshow (maybe False (punctuation . snd) (Text.unsnoc text))
+        <> tshow (any (punctuation . snd) (Text.unsnoc text))
   where
     text = oneLine label
     punctuation c = c `elem` (".,;:!?)" :: String)
@@ -124,7 +124,7 @@ the arrows' order. A cycle is no simple path: it visits its start twice.
 -}
 simplePaths :: Int -> [Arrow] -> [Path]
 simplePaths depth arrows =
-    concat (take depth (iterate (concatMap extend) singles))
+    concat (take depth (iterate (foldMap extend) singles))
   where
     singles =
         [Path (arrow :| []) | arrow <- arrows, arrow.source /= arrow.target]

@@ -110,7 +110,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "resume" sessionStart
 
                 (said.code, said.err) `shouldBe` (0, [])
-                contextOf said `shouldSatisfy` maybe False ("step: gather" `Text.isInfixOf`)
+                contextOf said `shouldSatisfy` any ("step: gather" `Text.isInfixOf`)
 
             it "tells a resumed session its lead's Fuel rows at the run's level" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"], Record ["gather.enough"]]
@@ -120,7 +120,7 @@ spec = describe "state-hook over the doubles" $ do
                 let block =
                         "Your Fuel rows at Balanced:\n\n"
                             <> Render.fuelAt Balanced (Render.Lead (leadOf EngineerFlow))
-                contextOf said `shouldSatisfy` maybe False (block `Text.isInfixOf`)
+                contextOf said `shouldSatisfy` any (block `Text.isInfixOf`)
 
             it "logs the session's start, by its harness, transcript, launch dir and source" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -141,7 +141,7 @@ spec = describe "state-hook over the doubles" $ do
                                         )
                                    ]
                                )
-                contextOf said `shouldSatisfy` maybe False ("session_started" `Text.isInfixOf`)
+                contextOf said `shouldSatisfy` any ("session_started" `Text.isInfixOf`)
 
             it "is silent off the branch the draft PR bound the run to" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
@@ -171,7 +171,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said.code `shouldBe` 0
                 contextOf said
-                    `shouldSatisfy` maybe False ("seq 2, type no_such_event (schema_version 1)" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("seq 2, type no_such_event (schema_version 1)" `Text.isInfixOf`)
 
             it
                 "tells a git that cannot start, before any run is found, as context naming none, and still exits 0"
@@ -183,7 +183,7 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.code `shouldBe` 0
                     contextOf said
-                        `shouldSatisfy` maybe False ("state hook resume: " `Text.isPrefixOf`)
+                        `shouldSatisfy` any ("state hook resume: " `Text.isPrefixOf`)
 
             it "names the run of the session's own worktree in what resume and spawn tell" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -196,7 +196,7 @@ spec = describe "state-hook over the doubles" $ do
                         [("resume", sessionStart), ("spawn", spawned "researcher")]
 
                 map contextOf said
-                    `shouldSatisfy` all (maybe False (("run " <> run <> ": ") `Text.isPrefixOf`))
+                    `shouldSatisfy` all (any (("run " <> run <> ": ") `Text.isPrefixOf`))
 
             it "names the run of the session's own worktree on a log line it does not read" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -206,7 +206,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "resume" sessionStart
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": ") `Text.isPrefixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": ") `Text.isPrefixOf`)
 
             it "names the run of the session's own worktree on a disk failure" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -216,7 +216,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "resume" sessionStart
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": state hook resume: ") `Text.isPrefixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": state hook resume: ") `Text.isPrefixOf`)
 
             it "is silent for a session bound to a run whose worktree was removed since" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -478,7 +478,7 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.code `shouldBe` 0
                     contextOf said
-                        `shouldSatisfy` maybe False ("simplify_plan.done -> generalize_plan" `Text.isInfixOf`)
+                        `shouldSatisfy` any ("simplify_plan.done -> generalize_plan" `Text.isInfixOf`)
 
             it "leaves a child run's hand-back in the lead's worktree be" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
@@ -510,7 +510,7 @@ spec = describe "state-hook over the doubles" $ do
                         shown <- succeeded =<< state world ["show"]
                         said.code `shouldBe` 0
                         contextOf said
-                            `shouldSatisfy` maybe True (not . Text.isInfixOf "state handback:")
+                            `shouldSatisfy` all (not . Text.isInfixOf "state handback:")
                         drop (length before') after `shouldBe` ["span_ended"]
                         shown `shouldContain` ["step: pick"]
 
@@ -1122,7 +1122,7 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.code `shouldBe` 0
                     contextOf said
-                        `shouldSatisfy` maybe False ("state handback <role>" `Text.isInfixOf`)
+                        `shouldSatisfy` any ("state handback <role>" `Text.isInfixOf`)
 
             it "warns the lead spawning a role off the advice" $ \world -> do
                 _ <-
@@ -1132,8 +1132,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said.code `shouldBe` 0
                 contextOf said
-                    `shouldSatisfy` maybe
-                        False
+                    `shouldSatisfy` any
                         ("state: the advice is SPAWN simplify-plan, not implementer" `Text.isInfixOf`)
 
             it
@@ -1324,7 +1323,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 (picked.code, said.code) `shouldBe` (2, 0)
                 contextOf said
-                    `shouldSatisfy` maybe False ("Researchers allows 1" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("Researchers allows 1" `Text.isInfixOf`)
                 loggedEvents world
                     `shouldReturn` [ "started"
                                    , "fuel.set"
@@ -1455,13 +1454,12 @@ spec = describe "state-hook over the doubles" $ do
 
                     (early.code, early.out, length unbound) `shouldBe` (0, [], length before')
                     contextOf bound
-                        `shouldSatisfy` maybe
-                            False
+                        `shouldSatisfy` any
                             ( "state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers"
                                 `Text.isInfixOf`
                             )
                     (length once, length twice) `shouldBe` (length before' + 3, length once)
-                    contextOf again `shouldSatisfy` maybe False (not . Text.isInfixOf "recorded")
+                    contextOf again `shouldSatisfy` any (not . Text.isInfixOf "recorded")
 
             it
                 "logs the goal typed with a lead skill as the run's instructed goal at its init's bind, once, then removes it"
@@ -1630,7 +1628,7 @@ spec = describe "state-hook over the doubles" $ do
                     said <- hook world "handback" (handedBack "implementer")
 
                     contextOf said
-                        `shouldSatisfy` maybe False (("run " <> run <> ": ") `Text.isPrefixOf`)
+                        `shouldSatisfy` any (("run " <> run <> ": ") `Text.isPrefixOf`)
 
             it "names the run a bound worker's hand-back failed at, on a disk failure" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
@@ -1641,7 +1639,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "handback" (handedBack "implementer")
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
 
             it "names the spawner's run a stashed hand-back failed at, on a disk failure" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
@@ -1652,7 +1650,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "bind" (spawnResult "implementer")
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": state hook bind: ") `Text.isInfixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": state hook bind: ") `Text.isInfixOf`)
 
             it "names a bound spawner's run when it binds its worker" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
@@ -1693,7 +1691,7 @@ spec = describe "state-hook over the doubles" $ do
                     said <- hook world "handback" (handedBack "implementer")
 
                     contextOf said
-                        `shouldSatisfy` maybe False (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
+                        `shouldSatisfy` any (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
 
             it
                 "records nothing and stays silent for a worker bound to a run whose worktree was removed since"

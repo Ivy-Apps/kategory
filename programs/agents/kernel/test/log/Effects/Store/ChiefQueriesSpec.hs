@@ -68,7 +68,7 @@ spec :: Spec
 spec = describe "the queries of chief's skill" $ do
     it "are all taken from its files, and each runs with no SQL error" $ do
         files <- traverse Text.readFile =<< skillFiles
-        let queries = concatMap queriesIn files
+        let queries = foldMap queriesIn files
         length queries `shouldBe` sum (map (Text.count opening) files)
 
         answers <- onStore seeds (traverse (Log.sql . filled) queries)
@@ -206,7 +206,7 @@ skillFiles = do
         traverse
             (\dir -> map (dir </>) <$> listDirectory dir)
             [skill, skill </> "references"]
-    filterM doesFileExist (concatMap (filter ((== ".md") . takeExtension)) names)
+    filterM doesFileExist (foldMap (filter ((== ".md") . takeExtension)) names)
 
 -- | The summary of state.md, and its other query for the agent of this run id.
 stateQueries :: IO (Text, Text -> Text)

@@ -521,7 +521,7 @@ spec = describe "State.Protocol.Inbox" $ do
             let handed = owner [handover]
                 died = owner [handover, sessionBy (ByInit Nothing)]
             map (length . lostKeys) [handed, died] `shouldBe` [1, 1]
-            Set.size (Set.fromList (concatMap lostKeys [owner [], handed, died]))
+            Set.size (Set.fromList (foldMap lostKeys [owner [], handed, died]))
                 `shouldBe` 3
 
         it
@@ -539,7 +539,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         )
                 again = [voiding [4], voiding [4, 3, 2]]
             map (length . lostKeys) again `shouldBe` [1, 1]
-            Set.size (Set.fromList (concatMap lostKeys again)) `shouldBe` 2
+            Set.size (Set.fromList (foldMap lostKeys again)) `shouldBe` 2
 
         it "leaves a handover 5 minutes for its successor, and is over once one binds" $
             [ shown (addUTCTime wait (at 2)) sessions [root]
@@ -959,7 +959,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         Gen.enumBounded
                 moments <- momentsOf <$> forAllWith stepsText genLife
                 let there = map (\moment -> map (what moment) (itemsIn moment)) moments
-                    actedOn earlier = [acted act (keyOf item) | item <- concatMap itemsIn earlier]
+                    actedOn earlier = [acted act (keyOf item) | item <- foldMap itemsIn earlier]
                     open earlier moment =
                         [ what moment item
                         | showing <-

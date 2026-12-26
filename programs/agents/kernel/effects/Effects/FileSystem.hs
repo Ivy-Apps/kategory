@@ -31,6 +31,7 @@ import Control.Exception (bracket, bracketOnError, catchJust)
 import Control.Monad (guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Foldable (traverse_)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text.IO qualified as Text
@@ -152,7 +153,7 @@ Once, at the start: 'close_fds' tries each number up to the limit, 50 ms a child
 keepDescriptors :: IO ()
 keepDescriptors =
     orIfAbsent [] (Directory.listDirectory "/dev/fd")
-        >>= mapM_ keep . filter (> 2) . mapMaybe readMaybe
+        >>= traverse_ keep . filter (> 2) . mapMaybe readMaybe
   where
     -- One closed since the listing, as the listing's own always is, reaches no child.
     keep fd =

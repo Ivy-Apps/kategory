@@ -1,5 +1,6 @@
 module State.Review.DiffLinesSpec (spec) where
 
+import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.List (mapAccumL)
 import Data.Map.Strict qualified as Map
@@ -101,9 +102,7 @@ spec = describe "State.Review.DiffLines" $ do
                 `shouldBe` [Nothing, Nothing, Nothing]
 
     it "a folder that does not read gives no sections" $
-        either
-            (const True)
-            (const False)
+        isLeft
             (sectionsOf Map.empty (DiffFolder "a.hs x 3\n" "" "" ""))
             `shouldBe` True
 
@@ -184,11 +183,11 @@ folderOf files =
     DiffFolder
         { index = Text.unlines (snd (mapAccumL row (1 :: Int) sections))
         , status = ""
-        , diff = Text.unlines (concatMap snd sections)
+        , diff = Text.unlines (foldMap snd sections)
         , attributes = ""
         }
   where
-    sections = [(file, header file <> concatMap hunk hunks) | (file, hunks) <- files]
+    sections = [(file, header file <> foldMap hunk hunks) | (file, hunks) <- files]
     row first (file, body) =
         let next = first + length body
          in (next, Text.unwords [file, tshow first, tshow (next - 1)])

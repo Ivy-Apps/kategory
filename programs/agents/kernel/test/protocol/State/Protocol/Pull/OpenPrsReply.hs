@@ -43,7 +43,7 @@ listedBy query prs = case argument "first" >>= readMaybe . Text.unpack of
         | limit > 100 -> Fails "EXCESSIVE_PAGINATION" ["pullRequests"]
         | otherwise -> Shown (length asked) (map nodeOf (take limit (ordered asked)))
   where
-    asked = [pr | (state, pr) <- prs, maybe True (== state) (argument "states")]
+    asked = [pr | (state, pr) <- prs, all (== state) (argument "states")]
     ordered
         | (argument "field", argument "direction") == (Just "CREATED_AT", Just "DESC") =
             reverse

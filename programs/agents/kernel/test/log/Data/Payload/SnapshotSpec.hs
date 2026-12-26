@@ -59,7 +59,7 @@ spec = describe "event payload corpus" $ do
     it "names each live event type once" $
         [name | (name : _ : _) <- group (sort liveNames)] `shouldBe` []
 
-    mapM_
+    traverse_
         ( \entry ->
             it (fixtureOf entry) $
                 Text.readFile (fixtureOf entry) >>= expectation entry . Text.strip

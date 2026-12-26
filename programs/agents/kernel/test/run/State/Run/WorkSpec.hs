@@ -3,7 +3,7 @@ module State.Run.WorkSpec (spec) where
 import Control.Monad (foldM)
 import Data.Bifunctor (first)
 import Data.Char (isAlphaNum, isSpace)
-import Data.Either (fromRight, isLeft)
+import Data.Either (fromRight, isLeft, isRight)
 import Data.Foldable (toList)
 import Data.Function ((&))
 import Data.List (sort)
@@ -114,7 +114,7 @@ spec = describe "State.Run.Work" $ do
             let naive = [if other.id == node then other {deps} else other | other <- live]
                 verdict = first ChildGraph (edit items (Depend node deps) graph)
             cover 10 "refused as a cycle" (isCycle verdict)
-            cover 10 "taken" (either (const False) (const True) verdict)
+            cover 10 "taken" (isRight verdict)
             isCycle verdict === not (acyclic naive)
 
     it

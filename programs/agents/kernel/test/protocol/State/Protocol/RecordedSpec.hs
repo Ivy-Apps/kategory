@@ -34,7 +34,7 @@ spec = describe "State.Protocol.Recorded" $ do
     describe "folded" $ do
         it "names each number written, in order, once" . hedgehog $ do
             written <- forAll genWritten
-            concatMap (\f -> [f.first .. f.final]) (folded written) === map (.seq) written
+            foldMap (\f -> [f.first .. f.final]) (folded written) === map (.seq) written
 
         it "leaves no two neighbours a range could join" . hedgehog $ do
             written <- forAll genWritten

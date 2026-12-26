@@ -161,11 +161,11 @@ spec = do
 
     describe "explainRefusal's fix" $ do
         it "prints each code's fix lines" $
-            golden "refusal-fixes.txt" (Text.unlines (concatMap fixLines (samplesWith ids)))
+            golden "refusal-fixes.txt" (Text.unlines (foldMap fixLines (samplesWith ids)))
 
         it
             "runs as written once the agent's slots are filled: state commands, cd and && alone"
-            $ concatMap (problems steps) (samplesWith ids) `shouldBe` []
+            $ foldMap (problems steps) (samplesWith ids) `shouldBe` []
 
         it "law: a fix line re-adding a shard adds the same shard, its scope too"
             . hedgehog
@@ -196,7 +196,7 @@ spec = do
 
         it "runs as written, and names the run's ids, whatever they are" . hedgehog $ do
             drawn <- forAll genIds
-            concatMap (problems steps) (samplesWith drawn) === []
+            foldMap (problems steps) (samplesWith drawn) === []
             let missing =
                     [ (code, fix)
                     | refusal <- constructorSamples drawn
@@ -366,7 +366,7 @@ linesProblems steps refusal fixes =
                    ]
     isCd segment = take 1 segment.tokens == ["cd"]
     -- A slot's @<name>@, not a redirection's @<@.
-    placeholder = maybe False (isAsciiLower . fst) . Text.uncons . Text.drop 1
+    placeholder = any (isAsciiLower . fst) . Text.uncons . Text.drop 1
     isView segment = case segment.tokens of
         "state" : sub : _ -> sub `elem` ["show", "pending", "resume", "dump", "requirements", "sql"]
         _ -> False

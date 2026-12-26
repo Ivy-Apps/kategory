@@ -133,7 +133,7 @@ capPlan plan =
     first :| rest = plan.parts
     (more, cut) = splitAt (partsCap - 1) rest
     (trimmed, over) = Functor.unzip (trimFileLevel <$> first :| more)
-    homeless = (concatMap partInline cut, concat over <> concatMap partFileLevel cut)
+    homeless = (foldMap partInline cut, concat over <> foldMap partFileLevel cut)
     ((inlineLeft, fileLeft), filled) = mapAccumL topUp homeless trimmed
 
 -- | The line part 1's summary gains when the caps kept something off the pull request.

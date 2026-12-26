@@ -275,7 +275,7 @@ pieces target = go Nothing (Position 0 (Line 1) (Column 1)) . Text.unpack
         listToMaybe $
             [(Placeholder, length held) | held <- placeholders, held `isPrefixOf` s]
                 <> [ (Target, n)
-                   | not (maybe False isOwnerChar before)
+                   | not (any isOwnerChar before)
                    , Just (name, n, _) <- [ownerName s]
                    , name == target
                    ]
@@ -442,7 +442,7 @@ repoAt behind s = gitHubUrl behind s <|> flakeRef behind s <|> bare
   where
     isInToken c = isAlphaNum c || c `elem` ("-_./\\@~" :: String)
     bare = do
-        guard (not (maybe False isInToken (listToMaybe behind)))
+        guard (not (any isInToken (listToMaybe behind)))
         (name, n, after) <- ownerName s
         pure
             Mention
@@ -573,7 +573,7 @@ wordsOf literals cursor
             , not (isWordChar (listToMaybe (drop n cursor.rest)))
             ]
   where
-    isWordChar = maybe False isAlphaNum
+    isWordChar = any isAlphaNum
 
 -- | The full node name and its first label; @localhost@ names nothing.
 hostWords :: HostName -> [Text]
@@ -629,7 +629,7 @@ isAbsPath before = \case
             notInWord && startsSegment path
     token -> notInWord && sameFold "file:/" (take 6 token)
   where
-    notInWord = not (maybe False isAlphaNum before)
+    notInWord = not (any isAlphaNum before)
     startsSegment = \case
         c : _ -> c `notElem` ("\\/" :: String)
         [] -> False
@@ -675,7 +675,7 @@ cursor, so parsing every suffix made a long token cubic.
 inUrlPath :: Cursor -> Bool
 inUrlPath cursor =
     or
-        [ not (maybe False isAlphaNum before)
+        [ not (any isAlphaNum before)
             && any (`isPrefixFold` url) ["http://", "https://"]
             && isWebUrlPath url
         | (before, url) <- zip (Nothing : map Just token) (tails token)
@@ -717,7 +717,7 @@ atMatching :: (At -> Bool) -> Matcher
 atMatching holds cursor = case span isLocalChar cursor.rest of
     (local@(first : _), '@' : afterAt)
         | isWordChar first
-        , not (maybe False isWordChar (charBefore cursor))
+        , not (any isWordChar (charBefore cursor))
         , Just (domain, n, after) <- labels afterAt
         , holds At {local, domain, after} ->
             Just (length local + 1 + n)
@@ -823,11 +823,11 @@ ipv6At behind rest = do
     guard (not (wordGoesOn (drop (length address) rest)))
     pure address
   where
-    inHexGroup = maybe False isHexDigit . listToMaybe
+    inHexGroup = any isHexDigit . listToMaybe
     -- An earlier start, at a group's edge, whose address runs past the cursor.
     insideEarlier =
         or
-            [ maybe False ((> k) . length) (longestIPv6 (reverse (take k back) <> rest))
+            [ any ((> k) . length) (longestIPv6 (reverse (take k back) <> rest))
             | k <- [1 .. length back]
             , not (inHexGroup (drop k behind))
             ]
@@ -851,7 +851,7 @@ RFC 9637) and loopback identify no machine.
 isExempt :: String -> Bool
 isExempt address = case traverse readMaybe (splitOn '.' (takeWhile (/= ':') address)) of
     Just [a, b, c, _] -> a == 127 || [a, b, c] `elem` documentationV4
-    _ -> maybe False exemptV6 (v6Groups (Text.pack address))
+    _ -> any exemptV6 (v6Groups (Text.pack address))
   where
     documentationV4 = [[192, 0, 2], [198, 51, 100], [203, 0, 113], [233, 252, 0 :: Int]]
     exemptV6 = \case

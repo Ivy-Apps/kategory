@@ -146,7 +146,7 @@ spec = stateSpec $ \bin _hookBin -> do
                                ]
                 followed
                     bin
-                    (Text.unwords (drop 1 (concatMap Text.words (drop 1 refused.err))))
+                    (Text.unwords (drop 1 (foldMap Text.words (drop 1 refused.err))))
                     repo
                     ["override", "engineers", "back", "to", "the", "fan-out"]
                 _ <- succeeded =<< stateIn bin repo failed ["handback", "engineer"]

@@ -370,7 +370,7 @@ resolve :: [Statement] -> Either Refusal Olog
 resolve statements = do
     shapes <- foldM declare Map.empty statements
     arrows <-
-        sequence
+        sequenceA
             [ arrow shapes number kind from to label
             | ArrowLine number kind from to label <- statements
             ]

@@ -248,7 +248,7 @@ headline :: String -> String
 headline =
     unpackaged
         . unwords
-        . concatMap words
+        . foldMap words
         . takeWhile (not . ("In the " `isInfixOf`))
         . lines
 

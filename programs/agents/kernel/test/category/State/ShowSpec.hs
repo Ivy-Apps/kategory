@@ -122,7 +122,7 @@ genNearTimeText =
   where
     genFields =
         mconcat
-            <$> sequence
+            <$> sequenceA
                 [ Gen.choice [digits 4 0 9999, Gen.element ["1900", "2000", "2023", "2024"]]
                 , pure "-"
                 , Gen.choice [digits 2 0 13, pure "02"]

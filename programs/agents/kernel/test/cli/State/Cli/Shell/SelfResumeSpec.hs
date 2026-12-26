@@ -8,7 +8,7 @@ module State.Cli.Shell.SelfResumeSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.ByteString.Lazy qualified as LBS
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
@@ -41,10 +41,9 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 `shouldBe` ([0, 0, 0, 0], ["drain_started", "hard_stop_crossed"])
             (contextOf between, contextOf past) `shouldBe` (Nothing, Nothing)
             contextOf warned
-                `shouldSatisfy` maybe False ("handover mode" `Text.isInfixOf`)
+                `shouldSatisfy` any ("handover mode" `Text.isInfixOf`)
             contextOf final
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     (\said -> all (`Text.isInfixOf` said) ["never stop dead", "`state next` names"])
 
     it
@@ -78,7 +77,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         (contextOf predecessor, filter selfResume events)
             `shouldBe` (Nothing, ["drain_started", "drain_started"])
         contextOf successor
-            `shouldSatisfy` maybe False ("handover mode" `Text.isInfixOf`)
+            `shouldSatisfy` any ("handover mode" `Text.isInfixOf`)
 
     it "records nothing when AGENT_CONTEXT_LIMITS names no file" $ \world -> do
         _ <- drive world atResearch
@@ -117,8 +116,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             past <- hook world "context" (stateCalledAt "state next" 150000 160000)
 
             fmap firstLine (contextOf crossed)
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     ( \(line, rest) ->
                         line == "context 150k · draining · hard stop 200k"
                             && "state: context past its handover limit" `Text.isInfixOf` rest
@@ -134,8 +132,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             atHandover <- hook world "context" (contextAt 90000 100000)
 
             fmap firstLine (contextOf atHandover)
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     ( \(line, rest) ->
                         line == "context 100k · draining · hard stop 200k"
                             && "state: context past its handover limit" `Text.isInfixOf` rest
@@ -149,8 +146,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         refused <- hook world "context" (contextAt 90000 150000)
 
         fmap firstLine (contextOf refused)
-            `shouldSatisfy` maybe
-                False
+            `shouldSatisfy` any
                 ( \(line, rest) ->
                     line == "context 150k · draining · hard stop 200k"
                         && "cannot read" `Text.isInfixOf` rest
@@ -285,8 +281,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             denied <- hook world "route" (spawned "implementer")
 
             denialOf denied
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     ( \said ->
                         all
                             (`Text.isInfixOf` said)
@@ -312,7 +307,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             denied <- hook world "route" (spawned "implementer")
 
             denialOf denied
-                `shouldSatisfy` maybe False (("`" <> launch <> "`") `Text.isInfixOf`)
+                `shouldSatisfy` any (("`" <> launch <> "`") `Text.isInfixOf`)
 
     it "lets a session resumed by hand after a drain with no handover spawn" $ \world -> do
         run <- boundLead world
@@ -941,7 +936,7 @@ boundTenX :: IORef World -> IO Text
 boundTenX world = do
     started <- state world ["init", "--notes", "/notes", "--flow", "10x"]
     _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
-    mapM_
+    traverse_
         (succeeded <=< state world)
         (breakdownArgs [plainTask "t1" [], plainTask "t2" []])
     runOf world

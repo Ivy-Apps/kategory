@@ -238,14 +238,14 @@ selectedBy document = select (Map.findWithDefault [] "" definitions)
         Object node | not (null asked) -> Object (KeyMap.fromList (pairs node asked))
         Array nodes -> Array (select asked <$> nodes)
         leaf -> leaf
-    pairs node = concatMap $ \case
+    pairs node = foldMap $ \case
         Field name inner ->
             [ (key, select inner value)
             | let key = Key.fromText name
             , Just value <- [KeyMap.lookup key node]
             ]
         On kind inner
-            | maybe True (== String kind) (KeyMap.lookup "__typename" node) ->
+            | all (== String kind) (KeyMap.lookup "__typename" node) ->
                 pairs node inner
             | otherwise -> []
         Spread name -> pairs node (Map.findWithDefault [] name definitions)
