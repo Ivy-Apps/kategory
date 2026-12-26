@@ -187,24 +187,15 @@ runGitHubFake faults start =
         . reinterpret
             (runState (Run start 0 Open) . runErrorNoCallStack @Crashed)
             ( \_ -> \case
-                RestPost path payload ->
-                    met faults >>= \case
-                        Answered -> Responded <$> answerPost path payload
-                        TimedOut -> answerPost path payload *> sleep (timedOutAfter - latency) $> RestTimeout
-                        Failed -> sleep latency $> Responded (response 502 [] badGateway)
-                        Unreached -> pure (RestFailed (ghError path unreachable))
-                RestList path ->
-                    met faults >>= \case
-                        Answered -> answerList path
-                        TimedOut -> sleep timedOutAfter $> ListTimeout
-                        -- gh exits 1 on a list's 502, which 'Effects.Gh' hands back.
-                        Failed -> sleep latency $> listFailed path "HTTP 502: Bad Gateway"
-                        Unreached -> pure (listFailed path unreachable)
-                PrView _ -> throwIO (GhOutage "the GitHub fake serves REST only")
-                GraphQlQuery _ -> throwIO (GhOutage "the GitHub fake serves REST only")
-                PrMerge _ _ -> throwIO (GhOutage "the GitHub fake serves REST only")
-                ReadRateLimit -> throwIO (GhOutage "the GitHub fake serves REST only")
+                RestPost path payload -> met faults >>= servePost path payload
+                RestList path -> met faults >>= serveList path
+                PrView _ -> restOnly
+                GraphQlQuery _ -> restOnly
+                PrMerge _ _ -> restOnly
+                ReadRateLimit -> restOnly
             )
+  where
+    restOnly = throwIO (GhOutage "the GitHub fake serves REST only")
 
 data Run = Run {pr :: PullRequest, served :: Natural, gate :: Gate}
 
@@ -235,6 +226,23 @@ met faults = do
             modify @Run (\run -> run {gate = Shut refusal (addUTCTime for at)})
             pure Answered
 
+servePost ::
+    (Clock :> es, State Run :> es) => ApiPath -> Value -> Met -> Eff es RestResult
+servePost path payload = \case
+    Answered -> Responded <$> answerPost path payload
+    TimedOut -> answerPost path payload *> sleep (timedOutAfter - latency) $> RestTimeout
+    Failed -> sleep latency $> Responded (response 502 [] badGateway)
+    Unreached -> pure . RestFailed . ghError path $ unreachable
+
+serveList ::
+    (Clock :> es, State Run :> es) => ApiPath -> Met -> Eff es ListResult
+serveList path = \case
+    Answered -> answerList path
+    TimedOut -> sleep timedOutAfter $> ListTimeout
+    -- gh exits 1 on a list's 502, which 'Effects.Gh' hands back.
+    Failed -> sleep latency $> listFailed path "HTTP 502: Bad Gateway"
+    Unreached -> pure (listFailed path unreachable)
+
 answerPost ::
     (Clock :> es, State Run :> es) => ApiPath -> Value -> Eff es RestResponse
 answerPost path payload = do
@@ -250,12 +258,11 @@ answerPost path payload = do
 answerList :: (Clock :> es, State Run :> es) => ApiPath -> Eff es ListResult
 answerList path = do
     pr <- gets @Run (.pr)
-    let result = case route pr.number path of
-            Just Reviews -> Listed (slurped (map reviewJson pr.reviews))
-            Just Comments -> Listed (slurped (map commentJson pr.comments))
-            Nothing -> listFailed path "HTTP 404: Not Found"
     sleep latency
-    pure result
+    pure $ case route pr.number path of
+        Just Reviews -> Listed . slurped . map reviewJson $ pr.reviews
+        Just Comments -> Listed . slurped . map commentJson $ pr.comments
+        Nothing -> listFailed path "HTTP 404: Not Found"
 
 -- | What 'Effects.Gh' hands back when gh exits 1 on a list.
 listFailed :: ApiPath -> Text -> ListResult
@@ -315,38 +322,53 @@ data Side = LeftSide | RightSide
 
 createReview :: Value -> PullRequest -> (Reply, PullRequest)
 createReview payload pr = case parseEither reviewRequest payload of
-    Left why -> (unprocessable [Text.pack why], pr)
+    Left why -> refusedWith (Text.pack why)
     Right request -> case mapMaybe (unresolved pr.diff) request.drafts of
-        bad@(_ : _) -> (unprocessable [Text.intercalate " and " bad], pr)
+        bad@(_ : _) -> refusedWith (Text.intercalate " and " bad)
         []
             | request.state == Commented && null request.drafts && Text.null request.body ->
-                (unprocessable [""], pr)
+                refusedWith ""
             | otherwise ->
-                let review =
-                        Review (nextId reviewIds) botLogin request.commitId request.body request.state
-                    reviewIds = map (\r -> r.id) pr.reviews
-                    created =
-                        zipWith
-                            (comment review)
-                            [nextId (map (\c -> c.id) pr.comments) ..]
-                            request.drafts
-                 in ( Reply 200 (reviewJson review)
-                    , pr {reviews = pr.reviews <> [review], comments = pr.comments <> created}
-                    )
+                let review = nextReview pr request.commitId request.body request.state
+                    created = zipWith (drafted review) [nextCommentId pr ..] request.drafts
+                 in (Reply 200 (reviewJson review), posted review created pr)
   where
-    comment review commentId draft =
-        Comment
-            { id = commentId
-            , reviewId = review.id
-            , author = botLogin
-            , commitId = review.commitId
-            , originalCommitId = review.commitId
-            , path = draft.path
-            , body = draft.body
-            , anchor = case draft.start of
-                Just (from, _) -> OnLines from (fst draft.end)
-                Nothing -> OnLine (fst draft.end)
-            }
+    refusedWith why = (unprocessable [why], pr)
+    drafted review commentId draft =
+        commentOf review commentId draft.path draft.body (anchorOf draft)
+
+anchorOf :: Draft -> Anchor
+anchorOf draft = case draft.start of
+    Just (from, _) -> OnLines from end
+    Nothing -> OnLine end
+  where
+    end = fst draft.end
+
+-- | A review to post on this pull request, with the id that comes next.
+nextReview :: PullRequest -> Text -> Text -> ReviewState -> Review
+nextReview pr = Review (nextId (map (.id) pr.reviews)) botLogin
+
+nextCommentId :: PullRequest -> Natural
+nextCommentId pr = nextId (map (.id) pr.comments)
+
+-- | A comment of this review, with this id, path, body and anchor.
+commentOf :: Review -> Natural -> Text -> Text -> Anchor -> Comment
+commentOf review commentId path body anchor =
+    Comment
+        { id = commentId
+        , reviewId = review.id
+        , author = botLogin
+        , commitId = review.commitId
+        , originalCommitId = review.commitId
+        , path
+        , body
+        , anchor
+        }
+
+-- | The pull request with this review and its comments on it.
+posted :: Review -> [Comment] -> PullRequest -> PullRequest
+posted review created pr =
+    pr {reviews = pr.reviews <> [review], comments = pr.comments <> created}
 
 -- | Why GitHub cannot place this comment, in its words, or 'Nothing' when it can.
 unresolved :: Map Text [Hunk] -> Draft -> Maybe Text
@@ -407,27 +429,9 @@ createFileComment payload pr = case parseEither fileComment payload of
     Left why -> (unprocessable [Text.pack why], pr)
     Right request
         | Map.member request.path pr.diff ->
-            let review =
-                    Review
-                        (nextId (map (\r -> r.id) pr.reviews))
-                        botLogin
-                        request.commitId
-                        ""
-                        Commented
-                created =
-                    Comment
-                        { id = nextId (map (\c -> c.id) pr.comments)
-                        , reviewId = review.id
-                        , author = botLogin
-                        , commitId = request.commitId
-                        , originalCommitId = request.commitId
-                        , path = request.path
-                        , body = request.body
-                        , anchor = OnFile
-                        }
-             in ( Reply 201 (commentJson created)
-                , pr {reviews = pr.reviews <> [review], comments = pr.comments <> [created]}
-                )
+            let review = nextReview pr request.commitId "" Commented
+                created = commentOf review (nextCommentId pr) request.path request.body OnFile
+             in (Reply 201 (commentJson created), posted review [created] pr)
         | otherwise ->
             (validationFailed "pull_request_review_thread.path" "could not be resolved", pr)
 
@@ -445,14 +449,13 @@ fileComment = withObject "file comment" $ \o -> do
 
 -- | Fails on a key outside these, as GitHub refuses a field a type does not define.
 onlyKeys :: String -> [Text] -> Object -> Parser ()
-onlyKeys typeName known o = case filter (`notElem` known) (map Key.toText (KeyMap.keys o)) of
-    [] -> pure ()
-    extra ->
-        fail
-            ( Text.unpack (Text.intercalate ", " extra)
-                <> ": Field is not defined on "
-                <> typeName
-            )
+onlyKeys typeName known o =
+    unless (null extra) . fail $
+        Text.unpack (Text.intercalate ", " extra)
+            <> ": Field is not defined on "
+            <> typeName
+  where
+    extra = filter (`notElem` known) . map Key.toText . KeyMap.keys $ o
 
 nextId :: [Natural] -> Natural
 nextId = (+ 1) . maximum . (0 :)
@@ -469,7 +472,7 @@ statusOf code =
 
 -- | What a list prints: every item, in pages of 100, an empty list one empty page.
 slurped :: [Value] -> ByteString
-slurped items = LBS.toStrict (encode (pages items))
+slurped = LBS.toStrict . encode . pages
   where
     pages [] = [[]]
     pages xs = unfoldr (\rest -> if null rest then Nothing else Just (splitAt 100 rest)) xs
@@ -482,7 +485,7 @@ refused at opensAt = \case
     RetryAfterDate limited ->
         response
             (limitedStatus limited)
-            (retryAfter (httpDate (posixSecondsToUTCTime (fromInteger (epoch opensAt)))))
+            (retryAfter (httpDate opensAtSecond))
             secondaryLimit
     RateLimitReset limited ->
         response (limitedStatus limited) (rateLimit "0" (epoch opensAt)) primaryLimit
@@ -497,6 +500,7 @@ refused at opensAt = \case
             )
   where
     secondsLeft = ceiling (diffUTCTime opensAt at) :: Integer
+    opensAtSecond = posixSecondsToUTCTime . fromInteger . epoch $ opensAt
     retryAfter value = ("retry-after", value) : unspent at
 
 limitedStatus :: Limited -> Natural
