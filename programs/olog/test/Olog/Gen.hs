@@ -37,8 +37,6 @@ genBody = do
             | n <- [1 .. count]
             ]
     Gen.shuffle (lines' <> boxes <> ["b1 -> b2: \"has\" {class: aspect}"])
-  where
-    tshow = Text.pack . show @Int
 
 {- | Arrows between up to 5 boxes, parallel ones and cycles included, each on
 its own line.
@@ -54,9 +52,12 @@ genArrows = do
         label <- Gen.element ["has", "is", "reads"]
         pure Arrow {line, kind = Aspect, source, target, label = Label label}
     genBox = do
-        n <- Text.pack . show @Int <$> Gen.int (Range.constant 0 4)
+        n <- tshow <$> Gen.int (Range.constant 0 4)
         pure Box {key = BoxKey ("b" <> n), label = Label ("a " <> n), shape = Plain}
 
 -- | An olog file: the header, then these body lines.
 withHeader :: [Text] -> Text
-withHeader lines' = header <> Text.unlines lines'
+withHeader = (header <>) . Text.unlines
+
+tshow :: Int -> Text
+tshow = Text.pack . show
