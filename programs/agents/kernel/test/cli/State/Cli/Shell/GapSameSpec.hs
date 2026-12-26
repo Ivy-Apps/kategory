@@ -7,6 +7,7 @@ module State.Cli.Shell.GapSameSpec (spec) where
 
 import Data.Foldable (asum, for_)
 import Data.IORef (IORef)
+import Data.List (unsnoc)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World
@@ -27,7 +28,7 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
             [dup] <- gapsHere world ["a"]
             [root] <- gapsOther world ["b"]
             rootRun <- loggedIn world otherNotes
-            linked <- called world ["gap", "same", dup, root]
+            linked <- called world (same dup root)
             here <- loggedIn world notes
             there <- loggedIn world otherNotes
             (recorded linked, linksOf here, length there)
@@ -36,8 +37,8 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "takes the link it has again, writing nothing" $ \world -> do
         [dup] <- gapsHere world ["a"]
         [root] <- gapsOther world ["b"]
-        succeeds world ["gap", "same", dup, root]
-        again <- called world ["gap", "same", dup, root]
+        succeeds world (same dup root)
+        again <- called world (same dup root)
         links <- allLinks world
         (any ("already: nothing written" `Text.isInfixOf`) again, length links)
             `shouldBe` (True, 1)
@@ -45,9 +46,9 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "takes a link to a member of the cluster it is in already, writing nothing" $ \world -> do
         [dup, member] <- gapsHere world ["a", "c"]
         [root] <- gapsOther world ["b"]
-        succeeds world ["gap", "same", dup, root]
-        succeeds world ["gap", "same", member, root]
-        succeeds world ["gap", "same", dup, member]
+        succeeds world (same dup root)
+        succeeds world (same member root)
+        succeeds world (same dup member)
         links <- allLinks world
         length links `shouldBe` 2
 
@@ -65,14 +66,14 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "takes a move of a gap whose root was voided, as it is open again" $ \world -> do
         [dup] <- gapsHere world ["a"]
         voidedRoot world dup
-        succeeds world ["gap", "fixed", dup, "--pr", pr]
+        succeeds world (fixedByPr dup)
         here <- loggedIn world notes
         lastMoved here `shouldBe` True
 
     it "takes a link elsewhere of a gap whose root was voided" $ \world -> do
         [dup, other] <- gapsHere world ["a", "c"]
         voidedRoot world dup
-        succeeds world ["gap", "same", dup, other]
+        succeeds world (same dup other)
         links <- allLinks world
         (dup, other) `elem` links `shouldBe` True
 
@@ -80,8 +81,8 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
         it ("refuses " <> name <> " in a chain with a fix naming the chain's root") $ \world -> do
             [dup, middle, other] <- gapsHere world ["a", "c", "d"]
             [root] <- gapsOther world ["b"]
-            succeeds world ["gap", "same", dup, middle]
-            succeeds world ["gap", "same", middle, root]
+            succeeds world (same dup middle)
+            succeeds world (same middle root)
             (_, fixes) <- refusal world "" (argv dup other)
             (any (root `Text.isInfixOf`) fixes, any (middle `Text.isInfixOf`) fixes)
                 `shouldBe` (True, False)
@@ -89,8 +90,8 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "refuses a link to a closed root with the fix closing the dup alike" $ \world -> do
         [dup] <- gapsHere world ["a"]
         [root] <- gapsOther world ["b"]
-        succeeds world ["gap", "fixed", root, "--pr", pr]
-        (_, fixes) <- refusal world "" ["gap", "same", dup, root]
+        succeeds world (fixedByPr root)
+        (_, fixes) <- refusal world "" (same dup root)
         fixes
             `shouldBe` [ "state gap fixed "
                             <> dup
@@ -98,19 +99,14 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
                             <> pr
                             <> "'  # if that close holds for it too"
                        ]
-  where
-    pr = "https://github.com/o/r/pull/7"
 
 {- | Each change of a gap two links from its root, given that gap and an
 open gap outside its cluster: refused, as its root moves for it.
 -}
 chainRefusals :: [(String, Text -> Text -> [Text])]
 chainRefusals =
-    [
-        ( "a move"
-        , \dup _ -> ["gap", "fixed", dup, "--pr", "https://github.com/o/r/pull/7"]
-        )
-    , ("a link elsewhere", \dup other -> ["gap", "same", dup, other])
+    [ ("a move", \dup _ -> fixedByPr dup)
+    , ("a link elsewhere", same)
     ]
 
 {- | Each refusal: its name, its code, and the @gap same@ it refuses after
@@ -146,7 +142,7 @@ refusals =
         ( "a link of a closed gap"
         , "gap_closed"
         , \world a b _ ->
-            same a b <$ called world ["gap", "fixed", a, "--pr", pr]
+            same a b <$ called world (fixedByPr a)
         )
     ,
         ( "a link of a gap with a fix proposed"
@@ -162,14 +158,22 @@ refusals =
     ,
         ( "a move of a linked gap"
         , "gap_linked"
-        , \world a b _ ->
-            ["gap", "fixed", a, "--pr", pr] <$ called world (same a b)
+        , \world a b _ -> fixedByPr a <$ called world (same a b)
         )
     ]
   where
-    same dup root = ["gap", "same", dup, root]
     runOf' = Text.takeWhile (/= ':')
-    pr = "https://github.com/o/r/pull/7"
+
+-- | The call that links this gap to that root.
+same :: Text -> Text -> [Text]
+same dup root = ["gap", "same", dup, root]
+
+-- | The call that closes this gap as fixed by 'pr'.
+fixedByPr :: Text -> [Text]
+fixedByPr gap = ["gap", "fixed", gap, "--pr", pr]
+
+pr :: Text
+pr = "https://github.com/o/r/pull/7"
 
 -- | The gaps with these texts, each as run:seq, in a run started here.
 gapsHere :: IORef World -> [Text] -> IO [Text]
@@ -186,15 +190,15 @@ voidedRoot :: IORef World -> Text -> IO ()
 voidedRoot world dup =
     inOtherRun world $ do
         root <- harnessGap world otherNotes "b"
-        succeeds world ["gap", "same", dup, root]
+        succeeds world (same dup root)
         succeeds world ["void", seqOf root, "logged", "in", "error"]
   where
     seqOf = Text.drop 1 . Text.dropWhile (/= ':')
 
 -- | Whether this log ends in a gap move.
 lastMoved :: [Envelope] -> Bool
-lastMoved events = case reverse events of
-    Envelope {event = GapMoved _ _} : _ -> True
+lastMoved events = case unsnoc events of
+    Just (_, Envelope {event = GapMoved _ _}) -> True
     _ -> False
 
 -- | Each link of the gaps of both runs.
@@ -210,6 +214,6 @@ linksOf events =
 
 -- | The code of the refusal this log ends in, if it ends in one.
 refusedCode :: [Envelope] -> Maybe Text
-refusedCode events = case reverse events of
-    Envelope {event = Refused note} : _ -> Just note.code.codeText
+refusedCode events = case unsnoc events of
+    Just (_, Envelope {event = Refused note}) -> Just note.code.codeText
     _ -> Nothing
