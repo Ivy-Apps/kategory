@@ -397,7 +397,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                         world
                         ["handover", "--reason", "context", "--summary", "s", "--next", "go on"]
                 fixes
-                    `shouldSatisfy` any (\fix -> all (`Text.isInfixOf` fix) ["keep leading", "researcher"])
+                    `shouldSatisfy` any (saysAll ["keep leading", "researcher"])
                 for_ fixes (ranAsWritten world)
 
         it
@@ -410,7 +410,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 let handover = reviewedHandover "s"
                 fixes <- fixesOf world handover
                 fixes
-                    `shouldSatisfy` any (\fix -> all (`Text.isInfixOf` fix) ["handover mode", "researcher"])
+                    `shouldSatisfy` any (saysAll ["handover mode", "researcher"])
                 [ take 3 segment.tokens
                   | Just found <- map segments fixes
                   , segment <- found
@@ -429,7 +429,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 succeeds world ["record", "instructed", "goal", "build it"]
                 fixes <- fixesOf world (reviewedHandover "s")
                 fixes
-                    `shouldSatisfy` any (\fix -> all (`Text.isInfixOf` fix) ["handover mode", "task t1"])
+                    `shouldSatisfy` any (saysAll ["handover mode", "task t1"])
                 fixes `shouldSatisfy` any (Text.isPrefixOf ("state record gone " <> child))
                 for_ fixes (ranAsWritten world)
                 -- Its child released, the handover drains past it.

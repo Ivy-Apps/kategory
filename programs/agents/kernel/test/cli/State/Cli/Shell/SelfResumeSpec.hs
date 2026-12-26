@@ -913,10 +913,6 @@ opensWith line phrase said = first == line && phrase `Text.isInfixOf` rest
   where
     (first, rest) = Text.breakOn "\n" said
 
--- | A text that says each of these phrases.
-saysAll :: [Text] -> Text -> Bool
-saysAll phrases said = all (`Text.isInfixOf` said) phrases
-
 -- | The lead's shell call of this command done, its context grown from these tokens to these.
 stateCalledAt :: Text -> Natural -> Natural -> LBS.ByteString
 stateCalledAt command = calledAt Null "shell" (object ["command" .= command])

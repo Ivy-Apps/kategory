@@ -57,6 +57,7 @@ import State.Cli.Shell.World (
     removeWorktree,
     reviewedHandover,
     runOf,
+    saysAll,
     sessionStart,
     shouldRefuseWith,
     spawnResultOf,
@@ -304,7 +305,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
             take 1 ran.err
                 `shouldSatisfy` \case
-                    [line] -> all (`Text.isInfixOf` line) ["not handed over yet", "--reviewed"]
+                    [line] -> saysAll ["not handed over yet", "--reviewed"] line
                     _ -> False
 
     it

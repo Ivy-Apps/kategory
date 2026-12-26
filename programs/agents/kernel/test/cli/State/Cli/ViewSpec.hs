@@ -18,6 +18,7 @@ import State.Category.Flow (Runner (..))
 import State.Category.Fuel (Fuel (Balanced))
 import State.Category.Graph (OpenGraph)
 import State.Cli.Render qualified as Render
+import State.Cli.Shell.World (saysAll)
 import State.Cli.View (
     BriefRefusal (..),
     Holding (..),
@@ -219,9 +220,8 @@ spec = describe "the texts that need no run" $ do
     describe "state show" $ do
         it
             "lists which hook records the spawn and the hand-back of each step a subagent runs"
-            $ shown steps [] `shouldSatisfy` \text ->
-                all
-                    (`Text.isInfixOf` text)
+            $ shown steps []
+                `shouldSatisfy` saysAll
                     [ "hooks:\n"
                     , "  gather/research.spawned: the spawn hook, as the lead spawns a researcher\n"
                     , "  gather/research.handed_back: the handback hook, at its hand-back\n"
@@ -433,7 +433,8 @@ spec = describe "the texts that need no run" $ do
 
         it
             "tells a spawned engineer its run starts at the init line of its prompt, then state next"
-            $ beginText steps Nothing SpawnedLead `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init` line", "`state next`"]
+            $ beginText steps Nothing SpawnedLead
+                `shouldSatisfy` saysAll ["`state init` line", "`state next`"]
 
         it
             "tells a worker at a fork of child runs of the flow its role leads its run starts as a lead's"
@@ -517,7 +518,8 @@ spec = describe "the texts that need no run" $ do
             $ do
                 beginText steps Nothing (TypedSkill EngineerSkill Nothing)
                     `shouldBe` beginText steps Nothing (CalledSkill TenXSkill)
-                beginText steps Nothing (TypedSkill EngineerSkill Nothing) `shouldSatisfy` \text -> all (`Text.isInfixOf` text) ["`state init ...`", "`state next`"]
+                beginText steps Nothing (TypedSkill EngineerSkill Nothing)
+                    `shouldSatisfy` saysAll ["`state init ...`", "`state next`"]
   where
     shown steps events = showRun steps g (runAt events) (logOf (started :| events))
     -- The brief of a run that works where it started.

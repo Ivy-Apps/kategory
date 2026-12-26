@@ -1146,7 +1146,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             (unjudged.code, unjudged.out) `shouldBe` (2, [])
             Text.concat unjudged.err
-                `shouldSatisfy` \err -> all (`Text.isInfixOf` err) ["session s4", "fix: "]
+                `shouldSatisfy` saysAll ["session s4", "fix: "]
             loggedIn world agentNotes `shouldReturn` before'
 
 -- | The line that keeps the agent's worktree locked for this run of this session.
