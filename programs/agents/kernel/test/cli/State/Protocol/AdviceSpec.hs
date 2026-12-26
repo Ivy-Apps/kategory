@@ -21,7 +21,13 @@ import State.FlowName (ReviewedFlow (..), flowText, ledFlow)
 import State.Protocol.ActionGen (genAction)
 import State.Protocol.Advice
 import State.Protocol.Handback (tokenWordText)
-import State.Protocol.Record (Option (..), commandOption, spawnChildOption)
+import State.Protocol.Record (
+    Option (..),
+    Starts (PipesHandback),
+    commandOption,
+    spawnChildOption,
+ )
+import State.Protocol.Relay qualified as Relay
 import State.Review.Fixtures (path)
 import State.Review.Log (Shard (..), ShardScope (Whole))
 import State.Review.Reviewer (LockedReviewer (..), Reviewer (..))
@@ -1670,6 +1676,71 @@ spec = describe "State.Protocol.Advice" $ do
                 child
                 (AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode))
                 `shouldBe` "AWAIT worker fixer (spawned at event 7) - end your turn; its hand-back wakes you"
+
+    describe "drained" $ do
+        let question = Question (QId run 3) Design (oneLine "which store?")
+            fixer = AwaitWorker (Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode)
+            taskless = Map.empty
+            advised action = Advice action [] ("at plan" :| []) Nothing [] [] "" False []
+            after handing workers action =
+                (\advice -> (advice.action, advice.more))
+                    ( drained
+                        Relay.EndsByHand
+                        handing
+                        Relay.OwesNone
+                        workers
+                        taskless
+                        (advised action)
+                    )
+            runs command means = Run (commandOption command means :| [])
+            handover =
+                runs
+                    Relay.handoverCommand
+                    "no agent is at work: hand the run over to a fresh session"
+            ended = uncurry runs (Relay.endingCommand Relay.EndsByHand)
+            left =
+                [ Ask Design "which store?"
+                , Triage question RulesOnly
+                , AwaitAnswer question
+                , OnHold question (oneLine "above")
+                , AwaitOn (CiOn PrUnknown)
+                , TriageStop (runId "c1") Nothing (Stop Blocked "no access")
+                , TriageHandback (AgentRole "fixer") (oneLine "BLOCKED no access")
+                , AwaitMerge ((TaskId "t1", Nothing) :| [])
+                , Spawn (AgentRole "researcher") Nothing
+                , runs "state record plan.done" "on"
+                ]
+            starting =
+                [ Spawn (AgentRole "fixer") Nothing
+                , Resume (runId "c1") "go on"
+                , ResumeReviewer (AgentId "a1") apiHouseRules Set.empty
+                , Run (spawnChildOption TenXFlow EngineerFlow :| [])
+                ]
+            waits =
+                [ fixer
+                , AwaitChildren (TaskId "t1" :| [])
+                , Run (Option "state handback" "pipe it" PipesHandback :| [])
+                ]
+            over = [Stopped (Stop (Gave Blocked) "no access"), Done (OutputEnd Nothing)]
+        it "hands over before what a successor can take, with no agent at work" $
+            map (after Relay.Drains []) left
+                `shouldBe` [(handover, [action]) | action <- left]
+        it "holds back what starts new work, and hands over" $
+            map (after Relay.Drains []) starting
+                `shouldBe` replicate 4 (handover, [])
+        it "lets an agent at work, a hand-back to pipe in or the run's end come first" $
+            map (after Relay.Drains []) (waits <> over)
+                `shouldBe` [(action, []) | action <- waits <> over]
+        it "waits on a worker at work where it holds back what comes next" $
+            [ after handing [Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode] action
+            | handing <- [Relay.Drains, Relay.HandedOn]
+            , action <- starting
+            ]
+                `shouldBe` replicate 8 (fixer, [])
+        it "leaves all but the run's end to the successor once handed over" $
+            map (after Relay.HandedOn []) (left <> starting <> waits <> over)
+                `shouldBe` replicate 17 (ended, [])
+                    <> [(action, []) | action <- over]
 
     it
         "tells the lead at the slices' await to spawn every ready slice in as few messages as the harness allows"

@@ -1,5 +1,6 @@
 module State.Protocol.HandbackSpec (spec) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -65,6 +66,7 @@ import State.Run.EventGen (
     sliceOf,
     titled,
  )
+import State.Run.Fold (askedAt)
 import State.Run.Gap (
     Gap (..),
     GapArea (..),
@@ -537,6 +539,89 @@ typing = describe "typeHandback" $ do
             )
             `shouldBe` Right [gapText "slow grep"]
 
+    it "leaves a plan found wrong to the run to triage" $
+        typedOn Nothing atFix "fixer" "NEEDS_DECISION plan wrong: no such table"
+            `shouldBe` Right
+                ( Typed
+                    [ Event.WorkerHandedBack
+                        (AgentRole "fixer")
+                        (oneLine "NEEDS_DECISION plan wrong: no such table")
+                    ]
+                    (Just (oneLine "NEEDS_DECISION plan wrong: no such table"))
+                )
+
+    it "refuses a worker's AWAIT of a handover" $
+        typedOn Nothing atFix "fixer" "AWAIT handover crash"
+            `shouldBe` Left (NotAwaitable "handover" Nothing)
+
+    it "refuses a role that runs no step, at each step of a run, naming who runs it" $
+        nubOrd
+            [ either refusalText (const "taken") (typedOn Nothing at "nobody" "READY")
+            | at <- alongTheRun
+            ]
+            `shouldBe` [ "fuel runs inline, not by nobody"
+                       , "gather runs inline, not by nobody"
+                       , "research is run by researcher, not nobody"
+                       , "notes runs inline, not by nobody"
+                       , "the run is at no step a subagent runs"
+                       , "plan runs inline, not by nobody"
+                       , "simplify_plan is run by simplify-plan, not nobody"
+                       , "generalize_plan is run by generalizer, not nobody"
+                       , "standards_plan is run by standards-plan, not nobody"
+                       , "align_plan is run by align-plan, not nobody"
+                       , "present runs inline, not by nobody"
+                       , "confirm runs inline, not by nobody"
+                       , "draft runs inline, not by nobody"
+                       , "slice runs inline, not by nobody"
+                       , "implement_slice is run by implementer, not nobody"
+                       , "refactor is run by refactorer, not nobody"
+                       , "describe is run by pr-describer, not nobody"
+                       , "simplify_pr is run by pr-simplifier, not nobody"
+                       , "await_ci runs inline, not by nobody"
+                       , "ready runs inline, not by nobody"
+                       , "gaps runs inline, not by nobody"
+                       ]
+
+    it "records a worker's question alone at every step of a run it does not run" $
+        [ typedOn Nothing at "nobody" "NEEDS_DECISION Design c1:2: which store?"
+        | at <- alongTheRun
+        ]
+            `shouldBe` [ Right
+                            ( Typed
+                                [ Asked
+                                    ( Asking
+                                        (Question (QId (runId "c1") 2) Design (oneLine "which store?"))
+                                        (askedAt at)
+                                        (Subagent (AgentRole "nobody"))
+                                    )
+                                    mempty
+                                ]
+                                Nothing
+                            )
+                       | at <- alongTheRun
+                       ]
+
+    it
+        "records the steps a worker ends at the worktree's HEAD, and refuses them with none"
+        $ [ typeHandback
+                steps
+                g
+                (before done)
+                worktreeHead
+                next
+                (AgentRole role)
+                Nothing
+                Nothing
+                "READY"
+                (parsed "READY")
+          | (role, done) <- atHead
+          , worktreeHead <- [Just sha, Nothing]
+          ]
+            `shouldBe` concat
+                [ [Right (Typed [done] Nothing), Left (Why "no HEAD (run it in the worktree)")]
+                | (_, done) <- atHead
+                ]
+
     describe "a child's hand-back at the fan-out" $ do
         let fromChild = typed atFanOut "engineer"
             c1 = runId "c1"
@@ -673,6 +758,16 @@ typing = describe "typeHandback" $ do
         it "refuses a question the child did not ask in its own run" $
             fromChild "NEEDS_DECISION stuck: same rows\nRun: c1" `shouldSatisfy` isLeft
   where
+    -- A run at its Fuel, at each step of the happy path, then at its end.
+    alongTheRun =
+        runAt []
+            : [runAt (fuelSet Balanced : take n happyPath) | n <- [0 .. length happyPath]]
+    -- The happy path up to this event.
+    before done = runAt (fuelSet Balanced : takeWhile (/= done) happyPath)
+    atHead =
+        [ ("refactorer", stepTook (RefactorDone sha))
+        , ("pr-describer", stepTook (DescribeDone sha))
+        ]
     atGather = runAt (fuelSet Balanced : take 2 happyPath)
     findings = "| Concern | Finding | Change | Source | Confidence |"
     -- At the slices' await, slice s1's implementer at work.
