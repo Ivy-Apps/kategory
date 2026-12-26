@@ -126,7 +126,8 @@ them:
 When a top-level lead's context passes its warn limit
 ([the limits](GUARDRAILS.md#guards)), the context guard tells it to hand
 its run over, and a successor session takes the run on. Its hard stop is
-no dead stop: it is told again to hand over.
+no dead stop: it is told again to hand over. Chief has a lower warn limit
+of its own, and there the `state` notice tells it.
 If no successor starts, it asks you to run `/<role> resume <run>` in a
 fresh session, such as `/engineer resume 3f2a9c1e`.
 

@@ -423,13 +423,34 @@ spec = describe "State.Protocol.Relay" $ do
             let own = Limits (Tokens 1) (Tokens 2)
                 other = Limits (Tokens 3) (Tokens 4)
                 main = Limits (Tokens 5) (Tokens 6)
-                table = ContextLimits main (Map.fromList [("engineer", own)]) other
+                table = ContextLimits main (Map.fromList [("engineer", own)]) mempty other
             for_
                 [ (Nothing, main)
                 , (Just (AgentRole "engineer"), own)
                 , (Just (AgentRole "reviewer"), other)
                 ]
                 $ \(role, expected) -> limitsFor table role `shouldBe` expected
+        it
+            "gives a flow the table names its own limits, and every other flow the main session's"
+            $ do
+                let fleet = Limits (Tokens 1) (Tokens 2)
+                    role = Limits (Tokens 3) (Tokens 4)
+                    main = Limits (Tokens 5) (Tokens 6)
+                    table =
+                        ContextLimits
+                            main
+                            (Map.fromList [("engineer", role)])
+                            (Map.fromList [("fleet", fleet)])
+                            role
+                [(flow, flowLimits table flow) | flow <- [minBound .. maxBound]]
+                    `shouldBe` [ (EngineerFlow, main)
+                               , (TenXFlow, main)
+                               , (ArchitectFlow, main)
+                               , (UpgraderFlow, main)
+                               , (FleetFlow, fleet)
+                               , (ReviewFlow, main)
+                               , (PrReviewFlow, main)
+                               ]
     describe "contextLine" $ do
         let mainLimits = Limits (Tokens 300000) (Tokens 600000)
         it "shows a main lead its room to the handover limit" $
