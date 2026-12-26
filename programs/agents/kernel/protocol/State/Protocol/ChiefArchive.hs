@@ -11,6 +11,8 @@ unlocks, endLogged, outputLine
 @
 
 A fact the caller did not gather refuses, or keeps the lock: it never passes.
+An open PR refuses too, unless chief itself still watches it: one that a run of
+the user's, now over, handed over ('readyPrs').
 -}
 module State.Protocol.ChiefArchive (
     -- * What to end
@@ -72,7 +74,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Semigroup (sconcat)
 import Data.Set qualified as Set
@@ -111,6 +113,7 @@ import State.Protocol.Record (
     tellToStop,
     voidCommand,
  )
+import State.Protocol.Waiting (readyPrs)
 import State.Review.Gather (GraphQl (..), Variable (..), repoVariables)
 import State.Run.Ask (ChildTask (..), Question (..), oneLineText, qidText)
 import State.Run.Codec (reasonText, stopText)
@@ -400,7 +403,9 @@ data Pass = Pass
     , transcript :: Maybe AbsPath
     -- ^ As they last name it too.
     , unfinished :: Bool
-    -- ^ A run of it stopped short of its end or goes on: what its text asks still counts.
+    {- ^ What its text asks still counts: a run of it stopped short of its end or
+    goes on, or a PR it holds is not known to be merged or closed.
+    -}
     , working :: [(RunId, AtWork)]
     , releasable :: Map RunId Release
     -- ^ The child runs at work that @state record gone@ takes: see 'releases'.
@@ -420,7 +425,9 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             { session = sessionOf scope
             , harness = lastSaid (Just . (.harness)) scope
             , transcript = lastSaid (.transcript) scope
-            , unfinished = any ((/= RunFinished) . Fold.standingOf . (.state)) scope.roots
+            , unfinished =
+                any ((/= RunFinished) . Fold.standingOf . (.state)) scope.roots
+                    || any (isJust . unsettled) (heldBy scope)
             , working = [(root.state.run, one) | root <- scope.roots, one <- stillAtWork root]
             , releasable = foldMap (releases . (.state)) (runsOf scope)
             }
@@ -431,11 +438,18 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
                , goesOn root
                ]
             <> asked
-            <> mapMaybe unsettled (heldBy scope)
+            <> mapMaybe unsettled (filter ((`notElem` handedOver) . (.url)) (heldBy scope))
             <> [ UnsafePlace place.path why
                | place <- placesToCheck scope
                , Just why <- [unsafe scope work place.path]
                ]
+    -- Chief sees these without the session. One nobody asked GitHub about still refuses.
+    handedOver =
+        [ pr.url
+        | (root, pr) <- readyPrs (map Read scope.roots)
+        , Fold.over root.state
+        , isJust (lookup pr.url prs)
+        ]
     -- A child's question waits in the run above too, whose word on it counts.
     asked =
         [ Asks
@@ -461,8 +475,9 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
 
 {- | Whether the gate passes this run for the chief of this session, by what a
 watch knows: the runs each session may lead, and the PRs that are known to be
-merged or closed. A worktree is taken as safe: only git can tell, when chief
-archives. What the session does holds it as the wrapper does: with an agent at
+merged or closed. Any other PR holds it, one handed over too: before the merge
+chief archives only on the user's word. A worktree is taken as safe: only git can
+tell, when chief archives. What the session does holds it as the wrapper does: with an agent at
 work, or an unfinished run and a question in its text or a dialog. One that does
 nothing is gone only if its transcript says that chief would see it run.
 
@@ -481,7 +496,7 @@ mayArchive chief activitiesOf wouldShow mayBeLedBy isSettled root = case target 
     Left _ -> False
     Right aim ->
         let scope = scopeOf aim (mayBeLedBy (leadingSession aim)) []
-            prs = [(url, if isSettled url then PrClosed else PrOpen) | url <- prsToAsk scope]
+            prs = [(url, PrClosed) | url <- prsToAsk scope, isSettled url]
             work = Map.fromList [(place.path, LeftOut) | place <- placesToCheck scope]
          in case gate scope prs work of
                 Left _ -> False

@@ -170,8 +170,9 @@ Reply like: `K52 A`
   `<urls> merged to main. Bring main in when it suits you, by rebase or merge, as
   you see fit. Your step does not change. Then state next.` They are in the
   `agent` rows of `chief open`.
-- **Done or stopped:** `chief archive <run>`, without asking. Tell the user what
-  you closed, why it had stopped and the way back it prints.
+- **Done or stopped:** `chief archive <run>`, without asking. While its PR is
+  open, only on the user's word. Tell the user what you closed, why it had
+  stopped and the way back it prints.
 - **Quiet:** read its last text with the command in the item. Find the cause, and
   send one message on how to go on. The item comes back: `chief seen <handle>`.
   The 6 h item still comes. It counts from the last progress, not from your

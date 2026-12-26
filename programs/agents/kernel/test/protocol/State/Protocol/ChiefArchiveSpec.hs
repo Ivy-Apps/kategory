@@ -49,7 +49,14 @@ import State.Run.EventGen (
 import State.Run.Fold (Waits (..))
 import State.Run.Lifecycle (Standing (..))
 import State.Run.Observation (Observation (WakeArmed), Quiet (..))
-import State.Run.RunGen (childLead, childSpawned, leadSpawn, sha, spawnPrompt)
+import State.Run.RunGen (
+    childLead,
+    childSpawned,
+    leadSpawn,
+    refTo,
+    sha,
+    spawnPrompt,
+ )
 import State.Run.SelfResume (
     Launch (..),
     SelfResume (SuccessorLaunched),
@@ -109,13 +116,15 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             $ do
                 bads <- forAll (Set.fromList <$> Gen.list (Range.constant 0 4) Gen.enumBounded)
                 settled <- forAll (Gen.element [PrMerged sha, PrClosed])
+                handed <- forAll (Gen.element [settled, PrOpen, PrUnknown "offline"])
                 ending <- forAll (Gen.element [finished, [stopped]])
                 cover 20 "stopped runs" (ending == [stopped])
+                cover 30 "a PR handed over and not settled" (handed /= settled)
                 cover 5 "nothing bad" (Set.null bads)
                 cover 20 "several bad" (Set.size bads > 1)
                 for_ [minBound .. maxBound] $ \bad ->
                     cover 5 (fromString (show bad)) (bad `Set.member` bads)
-                let result = gateOf (worldOf settled ending bads)
+                let result = gateOf (worldOf settled handed ending bads)
                 annotateShow result
                 either (Set.fromList . map badOf . toList) (const Set.empty) result
                     === Set.map Just bads
@@ -130,7 +139,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             fmap (/= Null) refused === Just (isJust worker)
 
         it
-            "tells the wrapper the session, whether a run fell short of its end and who is at work"
+            "tells the wrapper the session, whether what its text asks still counts and who is at work"
             $ do
                 jsonOf (alone (finishedEngineer []))
                     `shouldBe` Map.fromList
@@ -153,6 +162,22 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                             , "still at work: run a1 is in its turn: wait until the turn ends. Then archive again, or ask the user to end the session by hand"
                             )
                         ]
+
+        it "counts what the session asks in its text until its PR is merged or closed" $
+            [ Map.lookup
+                "unfinished"
+                (jsonOf (alone (finishedEngineer (ready one))) {prs = const state})
+            | state <- [PrOpen, PrUnknown "offline", PrMerged sha, PrClosed]
+            ]
+                `shouldBe` map (Just . Bool) [True, True, False, False]
+
+        it
+            "refuses the open PR of a child run on its own, and of an architect that goes on"
+            $ [ either toList (const []) (gateOf (alone root) {prs = const PrOpen})
+              | let child = inLead (engineerFrom childLead "c1" (bind : ready one <> finished))
+              , root <- [child, holding [child] (architect [])]
+              ]
+                `shouldBe` replicate 2 [OpenPr (HeldPr one PrReady (runId "c1"))]
 
         it "refuses each fact that was not gathered" $
             either
@@ -504,15 +529,27 @@ data Bad
 
 {- | An engineer with a PR beside a 10x whose child was left unfinished and has a PR
 too, and a run its session never bound, each over by this ending: it passes but for
-these.
+these. Both PRs were handed over, and GitHub says this of them. Two more PRs of the
+10x never were: one is worked on, one set aside.
 -}
-worldOf :: PrState -> [Event] -> Set Bad -> World
-worldOf settled ending bads =
+worldOf :: PrState -> PrState -> [Event] -> Set Bad -> World
+worldOf settled handed ending bads =
     World
         { named = root
         , bound =
             [ root
-            , inLead (tenX (bind : spawned : saidReady two : ending) (child : unreadChild))
+            , inLead
+                ( tenX
+                    ( [ bind
+                      , spawned
+                      , saidReady two
+                      , TaskMoved (refTo "t1") (InCi working)
+                      , TaskMoved (refTo "t2") (Parked "later" (Just setAside))
+                      ]
+                        <> ending
+                    )
+                    (child : unreadChild)
+                )
             ]
                 <> [Unread (runId "u1") | has HasUnreadRoot]
                 <> [inLead (engineer "e2" [bind]) | has HasRootGoingOn]
@@ -533,8 +570,9 @@ worldOf settled ending bads =
   where
     has = (`Set.member` bads)
     prAt url
-        | url == one, has HasOpenPr = PrOpen
-        | url == two, has HasUnknownPr = PrUnknown "offline"
+        | url `elem` [one, two] = handed
+        | url == working, has HasOpenPr = PrOpen
+        | url == setAside, has HasUnknownPr = PrUnknown "offline"
         | otherwise = settled
     workAt path
         | path == engineerDir, has HasLocalWork = Holds "1 file"
@@ -563,6 +601,8 @@ worldOf settled ending bads =
     engineerDir = absolutePath "/wt/e1"
     childDir = absolutePath "/wt/c1"
     two = Event.Url "https://github.com/acme/api/pull/2"
+    working = Event.Url "https://github.com/acme/api/pull/3"
+    setAside = Event.Url "https://github.com/acme/api/pull/4"
 
 -- | What of 'worldOf' this refusal is about.
 badOf :: Refusal -> Maybe Bad
