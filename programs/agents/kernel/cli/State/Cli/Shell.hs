@@ -3026,33 +3026,26 @@ listenOn port = do
     Log.open
     Listener.listen port >>= \case
         Idled -> pure (Right (Said ""))
-        Unbound e ->
-            pure
-                ( Left
-                    ( Failure
-                        Outage
-                        ("port " <> portText port)
-                        ("cannot listen on 127.0.0.1:" <> portText port <> ": " <> tshow e)
-                        (pure "stop what holds the port, or pass --port")
-                    )
-                )
+        Unbound e -> pure (Left (unbound e))
         StoreRefused refusal -> throwError refusal
+  where
+    unbound e =
+        Failure
+            Outage
+            ("port " <> portText port)
+            ("cannot listen on 127.0.0.1:" <> portText port <> ": " <> tshow e)
+            (pure "stop what holds the port, or pass --port")
 
 -- | A disk or process error is the outage exit, never a crash.
 outageAware :: Eff es (Either Failure a) -> Eff es (Either Failure a)
-outageAware act =
-    try act >>= \case
-        Right result -> pure result
-        Left (e :: IOException) ->
-            pure
-                ( Left
-                    ( Failure
-                        Outage
-                        "a disk or git failure"
-                        (tshow e)
-                        (pure "retry once the disk and git work")
-                    )
-                )
+outageAware act = either (Left . outage) id <$> try act
+  where
+    outage (e :: IOException) =
+        Failure
+            Outage
+            "a disk or git failure"
+            (tshow e)
+            (pure "retry once the disk and git work")
 
 {- | The flows' step table and the roles' families, which the installed
 @state@ names in @STATE_STEPS@ and @STATE_ROLES@: its wrapper sets both, so
@@ -3060,40 +3053,33 @@ a hook, a sandbox or a bare @env -i@ call reads them as any other.
 -}
 loadSteps ::
     (Environment :> es, RoFileSystem :> es) => Eff es (Either Failure Steps)
-loadSteps = do
+loadSteps = runExceptT $ do
     roles <- table "STATE_ROLES" "the roles' families" parseRoles
-    either
-        (pure . Left)
-        (table "STATE_STEPS" "the flows' step table" . parseSteps)
-        roles
+    table "STATE_STEPS" "the flows' step table" (parseSteps roles)
   where
     table ::
         (Environment :> es, RoFileSystem :> es) =>
-        Text -> Text -> (LBS.ByteString -> Either [Text] a) -> Eff es (Either Failure a)
-    table name what parse =
-        lookupEnv (Text.unpack name) >>= \case
-            Nothing ->
-                pure
-                    ( Left
-                        ( Failure
-                            Outage
-                            (name <> " is not set")
-                            ("it names " <> what)
-                            (pure "run the installed state, which sets it")
-                        )
-                    )
-            Just path -> do
-                raw <- FileSystem.readBytes path
-                pure $ case parse (LBS.fromStrict raw) of
-                    Right parsed -> Right parsed
-                    Left whys ->
-                        Left
-                            ( Failure
-                                Outage
-                                (what <> " " <> Text.pack path)
-                                (Text.intercalate "; " whys)
-                                (pure "rebuild the installed state")
-                            )
+        Text ->
+        Text ->
+        (LBS.ByteString -> Either [Text] a) ->
+        ExceptT Failure (Eff es) a
+    table name what parse = do
+        path <-
+            ExceptT $ maybe (Left (unset name what)) Right <$> lookupEnv (Text.unpack name)
+        raw <- lift (FileSystem.readBytes path)
+        except . Bifunctor.first (unparsed what path) . parse $ LBS.fromStrict raw
+    unset name what =
+        Failure
+            Outage
+            (name <> " is not set")
+            ("it names " <> what)
+            (pure "run the installed state, which sets it")
+    unparsed what path whys =
+        Failure
+            Outage
+            (what <> " " <> Text.pack path)
+            (Text.intercalate "; " whys)
+            (pure "rebuild the installed state")
 
 execute :: (Shell es) => Steps -> Command -> Eff es (Either Failure Told)
 execute steps = \case
@@ -3301,11 +3287,11 @@ commandReads command = runExceptT $ do
         ExceptT $
             liftA3 (,,)
                 <$> reviewingHere
-                <*> childJudgedHere command
-                <*> linesAtHeadHere command
+                <*> childJudgedHere before
+                <*> linesAtHeadHere before
     lift $ do
         answerer <- answererHere command
-        file <- traverse readAt (fileOf command)
+        file <- traverse readAt (fileOf before)
         unknown <- Monad.filterM unstored (evidenceOf command)
         -- The gaps a filed gap may repeat: read before it is logged, never itself.
         roots <- concat <$> sequenceA [Log.openGaps | Record (Filing _) <- [command]]
@@ -3321,6 +3307,8 @@ commandReads command = runExceptT $ do
                 , judged
                 , answerer
                 }
+  where
+    before = readBefore command
 
 {- | What a command appends and prints, its run locked: a held one only its
 refusal, any other its plan, after the events due before it.
@@ -3344,48 +3332,67 @@ commandEnding steps again reads' command (LockedRun stamp run) =
                     run
                     (settledFirst owed <$> planOf steps reads' (LockedRun stamp asked) command)
 
--- | The file a command names.
-fileOf :: RunCommand -> Maybe FilePath
-fileOf = \case
+-- | What a command's own words ask to be read before the lock.
+data ReadBefore
+    = -- | The file it names.
+      ReadsFile FilePath
+    | -- | The child review's judgement a pick picks from.
+      ReadsJudgement
+    | -- | The lines a triage's false positives point at.
+      ReadsLines (NonEmpty (Finding.Undecided, Path, Finding.Line))
+    | ReadsNothing
+
+readBefore :: RunCommand -> ReadBefore
+readBefore = \case
     Record recording -> case recording of
-        NamesFile _ path _ -> Just path
-        AddsTask _ -> Nothing
-        ChangesTask _ _ -> Nothing
-        Plain _ -> Nothing
-        AtHead _ -> Nothing
-        Filing _ -> Nothing
-        OnTask _ _ -> Nothing
-        OnChild _ _ -> Nothing
-        HeadOf _ _ -> Nothing
-        OnTasks _ _ -> Nothing
-        NeedDone _ _ -> Nothing
-        MovesTask _ _ -> Nothing
-        AddsSlice {} -> Nothing
-        ChangesSlice {} -> Nothing
-        MovesSlice _ _ -> Nothing
-        AddsRequirement _ -> Nothing
-        Judging _ _ -> Nothing
-        JoinsFix _ -> Nothing
-        Triaging {} -> Nothing
-        Picking {} -> Nothing
-    RecordUnknown _ -> Nothing
-    Brief _ _ -> Nothing
-    ShowRun -> Nothing
-    Override _ _ -> Nothing
-    Void _ _ -> Nothing
-    AskOwn {} -> Nothing
-    AskFrom {} -> Nothing
-    RuleOn {} -> Nothing
-    Retry {} -> Nothing
-    Forward _ _ -> Nothing
-    Answer {} -> Nothing
-    Park _ _ -> Nothing
-    StopRun _ -> Nothing
-    Pending -> Nothing
-    ListRequirements -> Nothing
-    RaiseFrom _ _ -> Nothing
-    NoteOn {} -> Nothing
-    MoveEpic _ _ -> Nothing
+        NamesFile _ path _ -> ReadsFile path
+        Picking {} -> ReadsJudgement
+        Triaging findings concerns _ _ ->
+            maybe ReadsNothing ReadsLines . nonEmpty . ReviewLog.falsePositives $
+                ReviewLog.discards findings concerns
+        AddsTask _ -> ReadsNothing
+        ChangesTask _ _ -> ReadsNothing
+        Plain _ -> ReadsNothing
+        AtHead _ -> ReadsNothing
+        Filing _ -> ReadsNothing
+        OnTask _ _ -> ReadsNothing
+        OnChild _ _ -> ReadsNothing
+        HeadOf _ _ -> ReadsNothing
+        OnTasks _ _ -> ReadsNothing
+        NeedDone _ _ -> ReadsNothing
+        MovesTask _ _ -> ReadsNothing
+        AddsSlice {} -> ReadsNothing
+        ChangesSlice {} -> ReadsNothing
+        MovesSlice _ _ -> ReadsNothing
+        AddsRequirement _ -> ReadsNothing
+        Judging _ _ -> ReadsNothing
+        JoinsFix _ -> ReadsNothing
+    RecordUnknown _ -> ReadsNothing
+    Brief _ _ -> ReadsNothing
+    ShowRun -> ReadsNothing
+    Override _ _ -> ReadsNothing
+    Void _ _ -> ReadsNothing
+    AskOwn {} -> ReadsNothing
+    AskFrom {} -> ReadsNothing
+    RuleOn {} -> ReadsNothing
+    Retry {} -> ReadsNothing
+    Forward _ _ -> ReadsNothing
+    Answer {} -> ReadsNothing
+    Park _ _ -> ReadsNothing
+    StopRun _ -> ReadsNothing
+    Pending -> ReadsNothing
+    ListRequirements -> ReadsNothing
+    RaiseFrom _ _ -> ReadsNothing
+    NoteOn {} -> ReadsNothing
+    MoveEpic _ _ -> ReadsNothing
+
+-- | The file a command names.
+fileOf :: ReadBefore -> Maybe FilePath
+fileOf = \case
+    ReadsFile path -> Just path
+    ReadsJudgement -> Nothing
+    ReadsLines _ -> Nothing
+    ReadsNothing -> Nothing
 
 -- | Stdin as text, or the refusal naming what it was to hold.
 stdinText :: (Console :> es) => Text -> Eff es (Either Failure Text)
@@ -3430,13 +3437,12 @@ here ('childJudgement'), read without the lock as 'reviewingHere' reads; for
 any other command, none is read.
 -}
 childJudgedHere ::
-    (Git :> es, Log :> es) => RunCommand -> Eff es (Either Failure (Maybe Picks))
+    (Git :> es, Log :> es) => ReadBefore -> Eff es (Either Failure (Maybe Picks))
 childJudgedHere = \case
-    Record (Picking {}) ->
-        runHere >>= \case
-            Nothing -> pure (Right Nothing)
-            Just run -> childJudgement run
-    _ -> pure (Right Nothing)
+    ReadsJudgement -> runHere >>= maybe (pure (Right Nothing)) childJudgement
+    ReadsFile _ -> pure (Right Nothing)
+    ReadsLines _ -> pure (Right Nothing)
+    ReadsNothing -> pure (Right Nothing)
 
 -- | Whether the session that answers or parks a question is proven to be chief.
 data Answerer = ByChief | NotKnownChief
@@ -3477,26 +3483,21 @@ missing file throws ('Git.fileAt').
 -}
 linesAtHeadHere ::
     (Git :> es, Log :> es) =>
-    RunCommand -> Eff es (Either Failure [ReviewLog.LineAtHead])
+    ReadBefore -> Eff es (Either Failure [ReviewLog.LineAtHead])
 linesAtHeadHere = \case
-    Record (Triaging findings concerns _ _)
-        | pointed@(_ : _) <-
-            ReviewLog.falsePositives (ReviewLog.discards findings concerns) ->
-            runHere >>= \case
-                Nothing -> pure (Right [])
-                Just run ->
-                    replayedRun run >>= \case
-                        Left failure -> pure (Left failure)
-                        Right state -> case ReviewLog.reviewedHead state.review of
-                            Nothing -> pure (Left (noReviewedHead state.at))
-                            Just sha ->
-                                Right
-                                    <$> traverse
-                                        ( \(target, path, line) ->
-                                            ReviewLog.LineAtHead target path line <$> Git.fileAt sha path
-                                        )
-                                        pointed
-    _ -> pure (Right [])
+    ReadsLines pointed -> runHere >>= maybe (pure (Right [])) (linesAt pointed)
+    ReadsFile _ -> pure (Right [])
+    ReadsJudgement -> pure (Right [])
+    ReadsNothing -> pure (Right [])
+  where
+    linesAt pointed run = runExceptT $ do
+        state <- ExceptT (replayedRun run)
+        sha <-
+            except . maybe (Left (noReviewedHead state.at)) Right $
+                ReviewLog.reviewedHead state.review
+        lift (traverse (lineAt sha) (toList pointed))
+    lineAt sha (target, path, line) =
+        ReviewLog.LineAtHead target path line <$> Git.fileAt sha path
 
 {- | Each verifier's verdict, by its finding, passed or refused: refused when
 triage did not keep the finding or a Proven Major or Blocker has no reach
@@ -3627,18 +3628,12 @@ sectionsCited review message = case ReviewLog.diffOf review of
     sectionsAt base head' = do
         lengths <- traverse (\path -> (path,) <$> Git.fileAt head' path) files
         diff <- Ctx.branchDiff base head'
-        pure
-            ( fromRight
-                mempty
-                ( DiffLines.sectionsOf
-                    ( Map.fromList
-                        [ (path, Finding.LineCount (genericLength fileLines))
-                        | (path, Finding.Present fileLines) <- lengths
-                        ]
-                    )
-                    diff.folder
-                )
-            )
+        let counted =
+                Map.fromList
+                    [ (path, Finding.LineCount (genericLength fileLines))
+                    | (path, Finding.Present fileLines) <- lengths
+                    ]
+        pure . fromRight mempty $ DiffLines.sectionsOf counted diff.folder
 
 {- | A verifier's hand-back on a group of these findings, its verdicts
 checked as 'checkVerdicts' checks them, against the decisions on the
@@ -3681,26 +3676,23 @@ verifierHandback ::
     Text ->
     Either Failure Plan
 verifierHandback run group ahead message =
-    case ( [ SpanId worker.spawnedAt
-           | worker <- run.state.workers
-           , worker.node == OnVerifier group
-           ]
-         , verifierTold run.state ahead message
-         ) of
-        (span' : _, Just (added, told')) ->
-            Right
-                ( Plan
-                    (added <> [SpanEnded span' (WithHandback told' message) Event.unreported Nothing])
-                    (\_ new -> printed (recordedLines new))
-                )
-        _ ->
-            Left
-                ( Failure
-                    BadInput
-                    ("verifier " <> Verifier.groupText group)
-                    "no worker of this group is running: its hand-back is recorded, or the run never planted it"
-                    (pure "state next")
-                )
+    maybe (Left noWorker) Right $ do
+        worker <- find ((== OnVerifier group) . (.node)) run.state.workers
+        (added, told') <- verifierTold run.state ahead message
+        let ended =
+                SpanEnded
+                    (SpanId worker.spawnedAt)
+                    (WithHandback told' message)
+                    Event.unreported
+                    Nothing
+        pure (Plan (added <> [ended]) (\_ new -> printed (recordedLines new)))
+  where
+    noWorker =
+        Failure
+            BadInput
+            ("verifier " <> Verifier.groupText group)
+            "no worker of this group is running: its hand-back is recorded, or the run never planted it"
+            (pure "state next")
 
 {- | What a verifier's hand-back tells, and the verdicts it adds, by its
 group's findings and the verdicts logged before ('Attempt.settleVerdicts'):
