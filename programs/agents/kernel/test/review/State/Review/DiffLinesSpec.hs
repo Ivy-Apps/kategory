@@ -55,19 +55,17 @@ spec = describe "State.Review.DiffLines" $ do
 
     describe "a line of the diff file that is on no new side" $ do
         -- Lines 5 to 7 of the diff file: a context line, then one line replaced by one.
-        let sections = read' [("a.hs", 9)] (folderOf [("a.hs", [(1, [Context, Deleted, Added])])])
-            source = fmap lineNumber . sourceLine sections (path "a.hs") . line
+        let sourceIn hunk =
+                fmap lineNumber
+                    . sourceLine (read' [("a.hs", 9)] (folderOf [("a.hs", [hunk])])) (path "a.hs")
+                    . line
+            source = sourceIn (1, [Context, Deleted, Added])
         it "reads as the nearest line of its hunk, a deleted one as what replaced it" $
             map source [4, 5, 6, 7] `shouldBe` [Just 1, Just 1, Just 2, Just 2]
         it "reads as none above the file's first hunk or past its section" $
             map source [3, 9] `shouldBe` [Nothing, Nothing]
         it "reads as none in a hunk that only deletes" $
-            lineNumber
-                <$> sourceLine
-                    (read' [("a.hs", 9)] (folderOf [("a.hs", [(0, [Deleted])])]))
-                    (path "a.hs")
-                    (line 5)
-                `shouldBe` Nothing
+            sourceIn (0, [Deleted]) 5 `shouldBe` Nothing
 
     describe "a hand-back's places" $ do
         it "convert once one in their file is past its end, a range by both its ends" $
@@ -90,16 +88,13 @@ spec = describe "State.Review.DiffLines" $ do
                 `shouldBe` [Nothing, Nothing]
 
         it "stay where they cite a hunk's line, a whole file or a file not in the diff" $
-            drop
-                1
-                ( meant
-                    [ atLine ledger (line 1483)
-                    , atLine shell (line 805)
-                    , InFile shell
-                    , atLine (path "x.hs") (line 2042)
-                    ]
-                )
-                `shouldBe` [Nothing, Nothing, Nothing]
+            meant
+                [ atLine ledger (line 1483)
+                , atLine shell (line 805)
+                , InFile shell
+                , atLine (path "x.hs") (line 2042)
+                ]
+                `shouldBe` [Just (atLine ledger (line 243)), Nothing, Nothing, Nothing]
 
     it "a folder that does not read gives no sections" $
         isLeft
@@ -121,13 +116,10 @@ meant :: [Location] -> [Maybe Location]
 meant cited = map (sourcePlace sections roundOne cited) cited
   where
     sections =
-        either
-            error
-            id
-            ( sectionsOf
+        either error id $
+            sectionsOf
                 (Map.fromList [(ledger, LineCount 261), (shell, LineCount 8000)])
                 folder
-            )
     -- Each hunk's header stands two lines into its section.
     folder =
         DiffFolder
@@ -169,19 +161,18 @@ type Patch = [(Text, [(Natural, [Side])])]
 genPatch :: Gen Patch
 genPatch =
     zip ["a.hs", "b.hs", "c.hs"]
-        <$> Gen.list
-            (Range.linear 1 3)
-            ( Gen.list (Range.linear 0 4) $
-                (,)
-                    <$> Gen.integral (Range.linear 1 50)
-                    <*> Gen.list (Range.linear 1 12) (Gen.element [Context, Added, Deleted])
-            )
+        <$> Gen.list (Range.linear 1 3) (Gen.list (Range.linear 0 4) genHunk)
+  where
+    genHunk =
+        (,)
+            <$> Gen.integral (Range.linear 1 50)
+            <*> Gen.list (Range.linear 1 12) (Gen.element [Context, Added, Deleted])
 
 -- | The folder ctx writes for the patch, each new-side line holding its own number as its text.
 folderOf :: Patch -> DiffFolder
 folderOf files =
     DiffFolder
-        { index = Text.unlines (snd (mapAccumL row (1 :: Int) sections))
+        { index = Text.unlines . snd . mapAccumL row (1 :: Int) $ sections
         , status = ""
         , diff = Text.unlines (foldMap snd sections)
         , attributes = ""
