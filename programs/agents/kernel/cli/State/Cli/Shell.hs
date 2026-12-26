@@ -2451,7 +2451,7 @@ runAnswer steps call found want = case want of
                               )
                                 <$> spawn
                             )
-        onHook facts.pr $ \stamp run ->
+        onHook facts.pr $ \(LockedRun stamp run) ->
             case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
                 <|> unadmitted stamp run of
                 {- The route hook denies a relay's refusal, the spawn hook the ready list's
@@ -2479,7 +2479,7 @@ runAnswer steps call found want = case want of
         parent <- callerSpan call
         checkout <- spawnCheckout steps found spawn
         -- A subagent's spawn is no step of the flow, so GitHub is not asked.
-        onHook Nothing $ \stamp run ->
+        onHook Nothing $ \(LockedRun stamp run) ->
             Says <$> case commit stamp run (spanStarted run parent (Just (spawn, checkout))) of
                 Left refusal ->
                     ( []
@@ -2487,7 +2487,7 @@ runAnswer steps call found want = case want of
                     )
                 Right (written, _) -> (map (.envelope) written, "")
     Hook.HandedBack message agent role usage ->
-        handbackAnswer steps call found message agent role usage
+        handbackAnswer steps call found (HookHandback message agent role usage)
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -2521,7 +2521,8 @@ runAnswer steps call found want = case want of
             answerText
                 <$> onHook
                     Nothing
-                    (\stamp run -> Says <$> contextAt toolCall called tokens reached stamp run)
+                    ( \(LockedRun stamp run) -> Says <$> contextAt toolCall called tokens reached stamp run
+                    )
     {- What the lead's call told of its context, then the limits it crossed,
     each logged once in its own run (a seq is per run), and what the
     crossings tell it.
@@ -2623,6 +2624,9 @@ runAnswer steps call found want = case want of
             _ -> Nothing
     onHook = onHookRun found call.session
 
+-- | A run as a hook found it under its lock, and the stamp of the lines the hook logs there.
+data LockedRun = LockedRun Stamp Loaded
+
 {- | What the run found says to a hook, its log locked. A run that is over, bound
 to another branch or whose PR is merged or closed is silent; the hook's session
 stamps its lines, and its text names the run.
@@ -2632,7 +2636,7 @@ onHookRun ::
     RunId ->
     Maybe SessionId ->
     Maybe PullRequest ->
-    (Stamp -> Loaded -> ([Envelope], Answer)) ->
+    (LockedRun -> ([Envelope], Answer)) ->
     Eff es Answer
 onHookRun found session pr act = do
     branch <- Git.headBranch
@@ -2641,7 +2645,7 @@ onHookRun found session pr act = do
             then ([], Right (Says ""))
             else
                 Right . mapSaid (aboutRun run.state.run)
-                    <$> act (Stamp stamp.ts stamp.head session) run
+                    <$> act (LockedRun (Stamp stamp.ts stamp.head session) run)
     pure (either (Says . aboutKnown (Just found) . failureText "hook") id result)
 
 -- | A session started on the run: logged, and told where the run is and what is next.
@@ -2651,7 +2655,7 @@ resumeAnswer steps call found opened = do
     -- Read before the lock, as @state next@ does: GitHub may take its whole timeout.
     (facts, told) <- readFacts
     tools <- harnessTools
-    onHookRun found call.session facts.pr $ \stamp run ->
+    onHookRun found call.session facts.pr $ \(LockedRun stamp run) ->
         Says <$> case commit stamp run (map (Cli,) (startedOn run.state)) of
             Left refusal -> ([], failureText "resume" (explainIn run.g run.state refusal))
             Right (restart, after) ->
@@ -2672,29 +2676,25 @@ resumeAnswer steps call found opened = do
             ("\n" <>)
             (Render.fuelBlock (runFlowName state.start.flow) =<< state.fuel)
 
--- | A step runner's hand-back ('Hook.HandedBack'), with what is read of its span before the run is locked.
+-- | A step runner's hand-back, as its hook told it ('Hook.HandedBack').
 data HookHandback = HookHandback
     { message :: Text
     , agent :: Hook.Agent
     , role :: AgentRole
     , usage :: Event.Response
-    , link :: Maybe SpanLink
+    }
+
+-- | What is read of a hand-back's span before its run is locked.
+data HandbackSpan = HandbackSpan
+    { link :: Maybe SpanLink
     , head :: Maybe Sha
     , ahead :: ReadAhead
     }
 
 -- | A step runner's hand-back, recorded in the run found: its span is read first, then the run is locked.
 handbackAnswer ::
-    (Shell es) =>
-    Steps ->
-    Call ->
-    RunId ->
-    Text ->
-    Hook.Agent ->
-    AgentRole ->
-    Event.Response ->
-    Eff es Answer
-handbackAnswer steps call found message agent role usage = do
+    (Shell es) => Steps -> Call -> RunId -> HookHandback -> Eff es Answer
+handbackAnswer steps call found handback = do
     link <- callerSpan call
     head' <- maybe (pure Nothing) spanHead link
     ahead <- maybe (pure (Right NoneAhead)) spanAhead link
@@ -2704,16 +2704,17 @@ handbackAnswer steps call found message agent role usage = do
         Right read' -> do
             pr <- runPr
             onHookRun found call.session pr $
-                handbackSettled steps (HookHandback message agent role usage link head' read')
+                handbackSettled steps handback (HandbackSpan link head' read')
   where
-    spanAhead link = readAhead link.run (\state -> Fold.spanNode state link.spanId) message
+    spanAhead link =
+        readAhead link.run (\state -> Fold.spanNode state link.spanId) handback.message
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
 
 -- | The lines a step runner's hand-back logs, and what its hook answers.
 handbackSettled ::
-    Steps -> HookHandback -> Stamp -> Loaded -> ([Envelope], Answer)
-handbackSettled steps handback stamp run =
+    Steps -> HookHandback -> HandbackSpan -> LockedRun -> ([Envelope], Answer)
+handbackSettled steps handback read' locked@(LockedRun stamp run) =
     case ( loggedAlready run.logged sources || pipedFirst
          , Fold.childRunsAwaited run.g run.state (familyOf steps role)
          , followedAt steps run.g run.state role
@@ -2733,7 +2734,7 @@ handbackSettled steps handback stamp run =
     agentId = handback.agent.agentId
     sources = hookSources run.state.run handback.agent role message
     own =
-        (.spanId) <$> Monad.mfilter (\link -> link.run == run.state.run) handback.link
+        (.spanId) <$> Monad.mfilter (\link -> link.run == run.state.run) read'.link
     node = Fold.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
     pipedFirst = any (endedWithHandback (keptLines run)) own
@@ -2742,7 +2743,7 @@ handbackSettled steps handback stamp run =
     hand-back still ends its span, rejected, through 'reviewerTold'. -}
     planned child =
         either
-            (handbackRefused stamp run agentId role own child message)
+            (handbackRefused locked handback own child)
             settled
             ( handbackPlan
                 steps
@@ -2759,11 +2760,11 @@ handbackSettled steps handback stamp run =
     settled plan =
         Says . either (failureText "handback") (.text)
             <$> recordEnding stamp run sources added ended plan
-    (added, spanEnding) = spanSettled stamp run role own node handback.ahead message
+    (added, spanEnding) = spanSettled locked handback own node read'.ahead
     -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
     ended = maybeToList $ do
         spanId <- own
-        spanEnd run.state spanId spanEnding handback.usage handback.head
+        spanEnd run.state spanId spanEnding handback.usage read'.head
 
 -- | The slice a span's worker works: the one its brief names, if its job takes it.
 sliceOf :: WorkerNode -> Maybe SliceId
@@ -2778,21 +2779,21 @@ settled first ('reviewerTold'), then a verifier's verdicts ('verifierTold'), and
 any other's is told by its token.
 -}
 spanSettled ::
-    Stamp ->
-    Loaded ->
-    AgentRole ->
+    LockedRun ->
+    HookHandback ->
     Maybe SpanId ->
     Maybe WorkerNode ->
     ReadAhead ->
-    Text ->
     ([Event], SpanEnding)
-spanSettled stamp run role own node ahead message = case node of
-    Just (OnReviewer slot) -> told (reviewerTold stamp run role slot own ahead message)
+spanSettled (LockedRun stamp run) handback own node ahead = case node of
+    Just (OnReviewer slot) ->
+        told (reviewerTold stamp run handback.role slot own ahead message)
     Just (OnSlice _) -> verifiedOrToken
     Just (OnVerifier _) -> verifiedOrToken
     Just OnNoNode -> verifiedOrToken
     Nothing -> verifiedOrToken
   where
+    message = handback.message
     told = fmap (`WithHandback` message)
     verifiedOrToken = maybe ([], endingOf message) told (verifierTold run.state ahead message)
 
@@ -2832,16 +2833,13 @@ recordEnding stamp run sources added ended plan =
 it, so @state sql@ shows what the stop then ends with no hand-back.
 -}
 handbackRefused ::
-    Stamp ->
-    Loaded ->
-    Maybe AgentId ->
-    AgentRole ->
+    LockedRun ->
+    HookHandback ->
     Maybe SpanId ->
     Maybe RunId ->
-    Text ->
     Handback.Refusal ->
     ([Envelope], Answer)
-handbackRefused stamp run agentId role own child message refusal =
+handbackRefused (LockedRun stamp run) handback own child refusal =
     case commit stamp run [(source, Observed seen)] of
         Right (written, _) -> (map (.envelope) written, answer)
         -- Denied only once its refusal is logged: the retry reads it.
@@ -2850,6 +2848,9 @@ handbackRefused stamp run agentId role own child message refusal =
             , Says (failure <> failureText "handback" (explainIn run.g run.state refused'))
             )
   where
+    message = handback.message
+    role = handback.role
+    agentId = handback.agent.agentId
     source = handbackRefusedSource run.state.run agentId role message
     seen = Observation.HandbackRefused key role own refusal message
     key = maybe Main AgentKey agentId
