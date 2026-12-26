@@ -134,7 +134,7 @@ module State.Run.Fold (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, mfilter, void)
+import Control.Monad (foldM, mfilter, void, when)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Foldable (for_, maximumBy, toList, traverse_)
 import Data.Functor ((<&>))
@@ -1216,61 +1216,18 @@ applyArm g state n = \case
     Answered qid reply by decider ->
         going (handle AskHandler g state (Answers qid reply by decider))
     QuestionParked qid why -> going (handle AskHandler g state (Parks qid why))
-    -- A task sent an agent at its fan-out's merge reopens the fan-out, where its child's init joins.
-    Spawning ref ->
-        going
-            ( heldTask ref.task >>= \holder ->
-                inFanAt
-                    holder.fan
-                    (Task.spawning (Stamp n) (askingChildren state) ref.task)
-                    state
-                    >>= reopened g n holder.fan
-            )
-    Spawned child -> going $ case child.task of
-        Tasked ref ->
-            heldTask ref.task >>= \holder ->
-                standing holder.fan (atAwait g)
-                    >> inFanAt holder.fan (Task.spawned (Stamp n) (askingChildren state) child) state
-        Untasked -> forked g n state child
-    -- A resumed child runs again: at the fan-out's merge, it reopens the fan-out for its hand-back.
-    Resumed child _ -> going $ case childHolder state child of
-        Just holder ->
-            inFanAt holder.fan (Task.resumed (fuelOf state) (Stamp n) child) state
-                >>= reopened g n holder.fan
-        Nothing -> inFanOf (fanAt state.at) (Task.resumed (fuelOf state) (Stamp n) child)
+    Spawning ref -> going (taskSpawning g n ref.task state)
+    Spawned child -> going (childSpawned g n child state)
+    Resumed child _ -> going (childResumed g n child state)
     -- A child's agent gone: refused for an untasked child, as for a child no fan-out holds.
-    Gone child cause -> going $ case childFan state child of
-        Just fan -> inFanAt fan (Task.gone child cause) state
-        Nothing -> inFanOf (fanAt state.at) (Task.gone child cause)
-    -- An untasked child hands back wherever the run is, as an agent child does.
-    HandedBack child _ said -> going $ case (untaskedFan state child, childHolder state child) of
-        (Just fan, _) -> inFanAt fan (Task.handedBack child said) state
-        (Nothing, Just holder) ->
-            standing holder.fan (\at -> atFan g at HandsBack)
-                >> inFanAt holder.fan (Task.handedBack child said) state
-        (Nothing, Nothing) ->
-            atFan g state.at HandsBack
-                >> inFanOf (fanAt state.at) (Task.handedBack child said)
-    TaskMoved TaskRef {task} moved ->
-        going $
-            heldTask task >>= \holder -> do
-                let before = fanIn state.fans holder.fan
-                after <- inFanAt holder.fan (Task.moved (Stamp n) task moved) state
-                afterMove holder.fan before task moved after
+    Gone child cause ->
+        going
+            (maybe inFanHere inFanAt (childFan state child) (Task.gone child cause) state)
+    HandedBack child _ said -> going (childHandedBack g child said state)
+    TaskMoved ref moved -> going (taskMoved g n ref.task moved state)
     Held ref url -> going (inTaskFan ref.task (Task.held ref.task url))
     ActedOn ref url -> going (inTaskFan ref.task (Task.actedOn ref.task url))
-    {- A new task, under an id no breakdown of the run names ('Task.unnamed'),
-    joins the fan-out the run is at, else the latest breakdown's ('addingTo'). -}
-    TaskAdded _ task ->
-        going
-            ( epicsOf [task.base] state
-                >> Bifunctor.first FanRefused (Task.unnamed (Map.elems state.fans) task.id)
-                >> case addingTo state of
-                    Just fan ->
-                        inFanAt fan (Task.added (addingAt state fan) n task) state
-                            >>= reopened g n fan
-                    Nothing -> Left NotAtFan
-            )
+    TaskAdded _ task -> going (taskAdded g n task state)
     TaskChanged _ task ->
         going (epicsOf [task.base] state >> inTaskFan task.id (Task.changed task))
     TaskDropped ref -> going (inTaskFan ref.task (Task.dropped ref.task))
@@ -1298,108 +1255,12 @@ applyArm g state n = \case
     Launched _ -> going (Right state)
     SpanBound span' agent -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
-    GapMoved target move ->
-        (\after -> after {refused = Nothing})
-            <$> gapChanged state target (Gap.Moving move)
-    GapSourced target source -> (\after -> after {refused = Nothing}) <$> gapSourced state target source
-    GapSame target root ->
-        (\after -> after {refused = Nothing})
-            <$> gapChanged state target (Gap.Linking root)
+    GapMoved target move -> unrefused <$> gapChanged state target (Gap.Moving move)
+    GapSourced target source -> unrefused <$> gapSourced state target source
+    GapSame target root -> unrefused <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
-    {- A continuation is the same worker at work again: open, so its end
-    and the drain count it. A reviewer's worker that handed over, resumed,
-    works its slot again as a continued attempt ('Reviewer.continued'): it
-    spends no budget, and its end moves its slot. Any other is on no plan
-    node, so its end moves or fails none: a resume the kernel stopped
-    ('stoppedSpans') too, though it starts before the successor does. -}
-    SpanStarted start@SpanStart {origin = Continues old} ->
-        let continuedOn = case ( Set.member old state.stoppedSpans
-                               , briefedNode state.slices start.family start.brief
-                               ) of
-                (True, _) -> Nothing
-                (False, OnReviewer reviewer) ->
-                    (\reviewers -> (OnReviewer reviewer, state {reviewers}))
-                        <$> Reviewer.continued (fuelOf state) reviewer old (SpanId n) state.reviewers
-                (False, OnSlice _) -> Nothing
-                (False, OnVerifier _) -> Nothing
-                (False, OnNoNode) -> Nothing
-            (node, moved) = fromMaybe (OnNoNode, state) continuedOn
-         in going
-                (Right moved {workers = state.workers <> [Worker start.role start.family n node]})
-    SpanStarted start@SpanStart {origin = Fresh} ->
-        let worker =
-                Worker
-                    start.role
-                    start.family
-                    n
-                    (briefedNode state.slices start.family start.brief)
-         in going
-                ( (\moved -> moved {workers = state.workers <> [worker]})
-                    <$> case worker.node of
-                        OnSlice slice -> Right state {endedUnreported = Map.delete slice state.endedUnreported}
-                        OnReviewer reviewer ->
-                            Right
-                                state
-                                    { reviewers = Reviewer.spanned (fuelOf state) reviewer (SpanId n) state.reviewers
-                                    }
-                        OnVerifier group ->
-                            Right
-                                state
-                                    { verifiers = Verifier.spanned (fuelOf state) group (SpanId n) state.verifiers
-                                    }
-                        OnNoNode -> Right state
-                )
-    SpanEnded ended ending _ _ -> going $ case break (isSpan ended) state.workers of
-        (before, worker : after) ->
-            ( \moved ->
-                moved
-                    { workers = before <> after
-                    , endedUnreported = case (ending, worker.node) of
-                        (NoHandback message, OnSlice slice) -> Map.insert slice message state.endedUnreported
-                        (NoHandback _, _) -> state.endedUnreported
-                        (WithHandback _ _, _) -> state.endedUnreported
-                    , endedNoHandback = case ending of
-                        NoHandback _ -> state.endedNoHandback <> [worker]
-                        WithHandback _ _ -> state.endedNoHandback
-                    }
-            )
-                <$> case worker.node of
-                    {- The lead's pipe may have logged this hand-back first, so
-                    its end moves no reviewer: it opens no concern again. -}
-                    OnReviewer reviewer ->
-                        ( \moved -> case ending of
-                            WithHandback told _
-                                | moved.reviewers /= state.reviewers -> handedBack reviewer told moved
-                                | otherwise -> endedWith reviewer (rejection told) moved
-                            NoHandback _ -> endedWith reviewer Nothing moved
-                        )
-                            <$> inReviewers (Reviewer.ended reviewer ended ending)
-                    OnVerifier group ->
-                        Right state {verifiers = Verifier.ended group ending state.verifiers}
-                    OnSlice _ -> Right state
-                    OnNoNode -> Right state
-        (_, []) -> case (ending, break (isSpan ended) state.endedNoHandback) of
-            {- A real hand-back replaces the hand-back-less end of the span.
-            Its step moves by the hand-back's own events, never by this end;
-            a reviewer, which that end failed, ends as the hand-back says. -}
-            (WithHandback told _, (before, worker : after)) ->
-                let unparked =
-                        state
-                            { endedNoHandback = before <> after
-                            , endedUnreported = maybe id Map.delete (workerSlice worker) state.endedUnreported
-                            }
-                 in Right $ case worker.node of
-                        OnReviewer reviewer ->
-                            handedBack
-                                reviewer
-                                told
-                                unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
-                        OnVerifier group ->
-                            unparked {verifiers = Verifier.replaced group told state.verifiers}
-                        OnSlice _ -> unparked
-                        OnNoNode -> unparked
-            (WithHandback _ _, (_, [])) -> Left (SpanNotOpen ended)
-            (NoHandback _, _) -> Left (SpanNotOpen ended)
+    SpanStarted start -> going (Right (spanStarted n start state))
+    SpanEnded ended ending _ _ -> going (spanEnded ended ending state)
     EpicMoved epic move ->
         going
             ( (\epics -> state {epics})
@@ -1409,33 +1270,14 @@ applyArm g state n = \case
     TaskBaseChanged ref base _ deps ->
         going
             (epicsOf [base] state >> inTaskFan ref.task (Task.rebased ref.task base deps))
-    Instructed instruction replaces -> going $ case replaces of
-        Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
-        Just old -> case Map.lookup old state.instructions of
-            Just _ ->
-                Right
-                    state
-                        { instructions = Map.insert n instruction (Map.delete old state.instructions)
-                        , tiers = Map.delete old state.tiers
-                        }
-            Nothing ->
-                Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
+    Instructed instruction replaces -> going (instructed n instruction replaces state)
     UserNeeded need -> going (Right state {needs = Map.insert n need state.needs})
     -- The user may do it after the run stopped or finished: taken in any state, as a gap's fix is.
     UserNeededDone target _ -> case Map.lookup target state.needs of
         Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
         Nothing -> Left (NoOpenNeed target (openNeeds state))
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
-    Retiered target tier
-        | Map.member target state.tiers || archivesGoal ->
-            Right state {tiers = Map.insert target tier state.tiers, refused = Nothing}
-        | otherwise -> Left (UnknownItem state.run target (retierable state))
-      where
-        -- The goal stays in 'instructions', which proves what the user said.
-        archivesGoal =
-            tier == Archive && case retierable state of
-                GoalsToo goals -> target `elem` goals
-                NotesAndArtifacts -> False
+    Retiered target tier -> unrefused <$> retieredTo tier target state
     {- No refusal is cleared and nothing joins: what the run decides never
     reads a stopgap, so @state next@ is the same with or without one. -}
     StopgapSet at value reason ->
@@ -1455,23 +1297,9 @@ applyArm g state n = \case
     RequirementChanged rid text -> going (inRequirements (Requirement.changed rid text))
     RequirementDropped rid -> going (inRequirements (Requirement.dropped rid))
     -- A reviewer's event is taken at any step: the review flow plants them.
-    ReviewerPlanted placed -> going (inReviewers (Reviewer.planted n placed))
-    ReviewerDropped reviewer -> going (inReviewers (Reviewer.dropped reviewer))
-    ReviewerMoved reviewer move ->
-        going
-            ( ( case move of
-                    Event.ReviewerHandedBack told _ -> handedBack reviewer told
-                    Event.ReviewerSent -> id
-                    Event.ReviewerStopped -> \moved ->
-                        moved
-                            { workers = map (stoppedOn reviewer moved.reviewers) moved.workers
-                            , stoppedSpans =
-                                foldMap Set.singleton (Reviewer.lastSent moved.reviewers reviewer)
-                                    <> moved.stoppedSpans
-                            }
-              )
-                <$> inReviewers (Reviewer.recorded (fuelOf state) reviewer move)
-            )
+    ReviewerPlanted placed -> going (inReviewers (Reviewer.planted n placed) state)
+    ReviewerDropped reviewer -> going (inReviewers (Reviewer.dropped reviewer) state)
+    ReviewerMoved reviewer move -> going (reviewerMoved reviewer move state)
     -- A review's event is taken at any step: its steps log what their workers did.
     ReviewGathered origin source -> going (inReview (Log.gathered origin source))
     CausesListed causes -> going (Right state {review = state.review {Log.causes}})
@@ -1500,46 +1328,263 @@ applyArm g state n = \case
     inRequirements change =
         (\requirements -> state {requirements})
             <$> Bifunctor.first RequirementRefused (change state.requirements)
-    inReviewers change =
-        (\reviewers -> state {reviewers})
-            <$> Bifunctor.first ReviewerRefused (change state.reviewers)
     inSlices change =
         (\slices -> state {slices})
             <$> Bifunctor.first SliceRefused (change state.slices)
     inReview change =
         (\review -> state {review})
             <$> Bifunctor.first ReviewRefused (change state.review)
-    -- The slot's attempt ended on this hand-back: its rejection logged, its concern opened.
-    handedBack reviewer told moved =
-        ( \ended ->
-            ended {review = maybe id (Log.concerned reviewer) (concernOf told) ended.review}
-        )
-            (endedWith reviewer (rejection told) moved)
-    endedWith reviewer why moved = moved {review = Log.handedBack reviewer why moved.review}
-    afterMove scoped fan task = \case
-        Event.Round _ -> reopened g n scoped
-        InCi _ -> Right
-        InReview _ -> Right
-        Merged _ -> Right
-        Kept _ -> Right
-        Delivered _ -> Right
-        Parked _ _ -> Right . unaskedBy fan task
     -- A task's event goes to the fan-out that holds the task, wherever the run is ('taskHolder').
-    heldTask = holderOf state
-    inTaskFan task change = heldTask task >>= \holder -> inFanAt holder.fan change state
-    {- Where the run stands at the fan-out, the graph's edge there must
-    take the child's event; a fan-out the run does not stand at takes it as is. -}
-    standing scoped check = traverse_ check [state.at | fanAt state.at == Just scoped]
-    inFanOf scoped change = case scoped of
-        Just fan -> inFanAt fan change state
-        Nothing -> Left NotAtFan
+    inTaskFan task change = do
+        holder <- holderOf state task
+        inFanAt holder.fan change state
     {- After the event, a state that goes on by itself does ('joined'): only
     while the run is live, so nothing moves a stopped run. -}
-    going next = settled . (\moved -> moved {refused = Nothing}) <$> next
+    going next = settled . unrefused <$> next
     settled moved = case standingOf state of
         RunActive -> joined g n moved
         RunStopped _ -> moved
         RunFinished -> moved
+
+-- | The run once the refusal logged last no longer holds.
+unrefused :: RunState -> RunState
+unrefused state = state {refused = Nothing}
+
+-- | A task sent an agent at its fan-out's merge reopens the fan-out, where its child's init joins.
+taskSpawning ::
+    OpenGraph -> Natural -> TaskId -> RunState -> Either Refusal RunState
+taskSpawning g n task state = do
+    holder <- holderOf state task
+    inFanAt holder.fan (Task.spawning (Stamp n) (askingChildren state) task) state
+        >>= reopened g n holder.fan
+
+childSpawned ::
+    OpenGraph -> Natural -> Child -> RunState -> Either Refusal RunState
+childSpawned g n child state = case child.task of
+    Tasked ref -> do
+        holder <- holderOf state ref.task
+        standingAt holder.fan (atAwait g) state
+        inFanAt holder.fan (Task.spawned (Stamp n) (askingChildren state) child) state
+    Untasked -> forked g n state child
+
+-- | A resumed child runs again: at the fan-out's merge, it reopens the fan-out for its hand-back.
+childResumed ::
+    OpenGraph -> Natural -> RunId -> RunState -> Either Refusal RunState
+childResumed g n child state = case childHolder state child of
+    Just holder -> inFanAt holder.fan resumed state >>= reopened g n holder.fan
+    Nothing -> inFanHere resumed state
+  where
+    resumed = Task.resumed (fuelOf state) (Stamp n) child
+
+-- | An untasked child hands back wherever the run is, as an agent child does.
+childHandedBack ::
+    OpenGraph -> RunId -> Said -> RunState -> Either Refusal RunState
+childHandedBack g child said state = case (untaskedFan state child, childHolder state child) of
+    (Just fan, _) -> inFanAt fan handedBack state
+    (Nothing, Just holder) ->
+        standingAt holder.fan takesIt state >> inFanAt holder.fan handedBack state
+    (Nothing, Nothing) -> takesIt state.at >> inFanHere handedBack state
+  where
+    handedBack = Task.handedBack child said
+    takesIt at = atFan g at HandsBack
+
+{- | Where the run stands at the fan-out, the graph's edge there must take
+the child's event; a fan-out the run does not stand at takes it as is.
+-}
+standingAt ::
+    ScopedFan -> (Node -> Either Refusal ()) -> RunState -> Either Refusal ()
+standingAt scoped check state = when (fanAt state.at == Just scoped) $ check state.at
+
+taskMoved ::
+    OpenGraph ->
+    Natural ->
+    TaskId ->
+    TaskState ->
+    RunState ->
+    Either Refusal RunState
+taskMoved g n task moved state = do
+    holder <- holderOf state task
+    after <- inFanAt holder.fan (Task.moved (Stamp n) task moved) state
+    case moved of
+        Event.Round _ -> reopened g n holder.fan after
+        InCi _ -> Right after
+        InReview _ -> Right after
+        Merged _ -> Right after
+        Kept _ -> Right after
+        Delivered _ -> Right after
+        Parked _ _ -> Right (unaskedBy (fanIn state.fans holder.fan) task after)
+
+{- | A new task, under an id no breakdown of the run names ('Task.unnamed'),
+joins the fan-out the run is at, else the latest breakdown's ('addingTo').
+-}
+taskAdded :: OpenGraph -> Natural -> Task -> RunState -> Either Refusal RunState
+taskAdded g n task state = do
+    epicsOf [task.base] state
+    Bifunctor.first FanRefused (Task.unnamed (Map.elems state.fans) task.id)
+    fan <- maybe (Left NotAtFan) Right (addingTo state)
+    inFanAt fan (Task.added (addingAt state fan) n task) state >>= reopened g n fan
+
+-- | The run with its span's worker at work, on the plan node it works.
+spanStarted :: Natural -> SpanStart -> RunState -> RunState
+spanStarted n start state =
+    moved {workers = state.workers <> [Worker start.role start.family n node]}
+  where
+    briefedOn = briefedNode state.slices start.family start.brief
+    (node, moved) = case start.origin of
+        Fresh -> (briefedOn, nodeSpanned (SpanId n) briefedOn state)
+        Continues old -> fromMaybe (OnNoNode, state) (continuedFrom old)
+    {- A continuation is the same worker at work again: open, so its end
+    and the drain count it. A reviewer's worker that handed over, resumed,
+    works its slot again as a continued attempt ('Reviewer.continued'): it
+    spends no budget, and its end moves its slot. Any other is on no plan
+    node, so its end moves or fails none: a resume the kernel stopped
+    ('stoppedSpans') too, though it starts before the successor does. -}
+    continuedFrom old
+        | Set.member old state.stoppedSpans = Nothing
+        | otherwise = case briefedOn of
+            OnReviewer reviewer ->
+                (\reviewers -> (briefedOn, state {reviewers}))
+                    <$> Reviewer.continued (fuelOf state) reviewer old (SpanId n) state.reviewers
+            OnSlice _ -> Nothing
+            OnVerifier _ -> Nothing
+            OnNoNode -> Nothing
+
+-- | The node a fresh span works, once that span started.
+nodeSpanned :: SpanId -> WorkerNode -> RunState -> RunState
+nodeSpanned span' node state = case node of
+    OnSlice slice -> state {endedUnreported = Map.delete slice state.endedUnreported}
+    OnReviewer reviewer ->
+        state
+            { reviewers = Reviewer.spanned (fuelOf state) reviewer span' state.reviewers
+            }
+    OnVerifier group ->
+        state {verifiers = Verifier.spanned (fuelOf state) group span' state.verifiers}
+    OnNoNode -> state
+
+spanEnded :: SpanId -> SpanEnding -> RunState -> Either Refusal RunState
+spanEnded ended ending state = case break (isSpan ended) state.workers of
+    (before, worker : after) -> do
+        moved <- nodeEnded ended ending worker.node state
+        let returned = moved {workers = before <> after}
+        Right $ case ending of
+            WithHandback _ _ -> returned
+            NoHandback message -> unreportedBy worker message returned
+    (_, []) -> case ending of
+        WithHandback told _ -> handedBackLate ended told state
+        NoHandback _ -> Left (SpanNotOpen ended)
+
+-- | The worker ended with no hand-back, with this closing message, if it left one.
+unreportedBy :: Worker -> Maybe Text -> RunState -> RunState
+unreportedBy worker message state =
+    state
+        { endedUnreported =
+            maybe id (`Map.insert` message) (workerSlice worker) state.endedUnreported
+        , endedNoHandback = state.endedNoHandback <> [worker]
+        }
+
+-- | The node the span's worker worked, once that span ended so.
+nodeEnded ::
+    SpanId -> SpanEnding -> WorkerNode -> RunState -> Either Refusal RunState
+nodeEnded ended ending node state = case node of
+    {- The lead's pipe may have logged this hand-back first, so its end moves
+    no reviewer: it opens no concern again. -}
+    OnReviewer reviewer -> do
+        moved <- inReviewers (Reviewer.ended reviewer ended ending) state
+        Right $ case ending of
+            WithHandback told _
+                | moved.reviewers /= state.reviewers -> reviewerReported reviewer told moved
+                | otherwise -> reviewerEnded reviewer (rejection told) moved
+            NoHandback _ -> reviewerEnded reviewer Nothing moved
+    OnVerifier group ->
+        Right state {verifiers = Verifier.ended group ending state.verifiers}
+    OnSlice _ -> Right state
+    OnNoNode -> Right state
+
+{- | A real hand-back replaces the hand-back-less end of the span. Its step
+moves by the hand-back's own events, never by this end; a reviewer, which
+that end failed, ends as the hand-back says.
+-}
+handedBackLate :: SpanId -> Event.Told -> RunState -> Either Refusal RunState
+handedBackLate ended told state = case break (isSpan ended) state.endedNoHandback of
+    (_, []) -> Left (SpanNotOpen ended)
+    (before, worker : after) ->
+        let unparked =
+                state
+                    { endedNoHandback = before <> after
+                    , endedUnreported = maybe id Map.delete (workerSlice worker) state.endedUnreported
+                    }
+         in Right $ case worker.node of
+                OnReviewer reviewer ->
+                    reviewerReported
+                        reviewer
+                        told
+                        unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
+                OnVerifier group ->
+                    unparked {verifiers = Verifier.replaced group told state.verifiers}
+                OnSlice _ -> unparked
+                OnNoNode -> unparked
+
+-- | The reviewer's slot moved by the lead's record, not by its span.
+reviewerMoved ::
+    Slot -> Event.ReviewerMove -> RunState -> Either Refusal RunState
+reviewerMoved reviewer move state =
+    inReviewers (Reviewer.recorded (fuelOf state) reviewer move) state <&> \moved -> case move of
+        Event.ReviewerHandedBack told _ -> reviewerReported reviewer told moved
+        Event.ReviewerSent -> moved
+        Event.ReviewerStopped ->
+            moved
+                { workers = map (stoppedOn reviewer moved.reviewers) moved.workers
+                , stoppedSpans =
+                    foldMap Set.singleton (Reviewer.lastSent moved.reviewers reviewer)
+                        <> moved.stoppedSpans
+                }
+
+-- | The run with its reviewers changed, or their refusal.
+inReviewers ::
+    (ReviewerWork -> Either Reviewer.Refusal ReviewerWork) ->
+    RunState ->
+    Either Refusal RunState
+inReviewers change state =
+    (\reviewers -> state {reviewers})
+        <$> Bifunctor.first ReviewerRefused (change state.reviewers)
+
+-- | The slot's attempt ended on this hand-back: its rejection logged, its concern opened.
+reviewerReported :: Slot -> Event.Told -> RunState -> RunState
+reviewerReported reviewer told state =
+    ended {review = maybe id (Log.concerned reviewer) (concernOf told) ended.review}
+  where
+    ended = reviewerEnded reviewer (rejection told) state
+
+-- | The slot's attempt ended, and why the kernel rejected its hand-back, if it did.
+reviewerEnded :: Slot -> Maybe NonBlank -> RunState -> RunState
+reviewerEnded reviewer why state = state {review = Log.handedBack reviewer why state.review}
+
+-- | The instruction in force from its seq on, in place of the one it replaces.
+instructed ::
+    Natural -> Instruction -> Maybe Natural -> RunState -> Either Refusal RunState
+instructed n instruction replaces state = case replaces of
+    Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
+    Just old
+        | Map.member old state.instructions ->
+            Right
+                state
+                    { instructions = Map.insert n instruction (Map.delete old state.instructions)
+                    , tiers = Map.delete old state.tiers
+                    }
+        | otherwise ->
+            Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
+
+retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
+retieredTo tier target state
+    | Map.member target state.tiers || archivesGoal =
+        Right state {tiers = Map.insert target tier state.tiers}
+    | otherwise = Left (UnknownItem state.run target (retierable state))
+  where
+    -- The goal stays in 'instructions', which proves what the user said.
+    archivesGoal =
+        tier == Archive && case retierable state of
+            GoalsToo goals -> target `elem` goals
+            NotesAndArtifacts -> False
 
 -- | Why the kernel rejected a hand-back, if it did.
 rejection :: Event.Told -> Maybe NonBlank
@@ -1738,7 +1783,7 @@ joined g n state = case state.at of
     Out -> state
     Exit -> state
 
--- | The run along an edge no outcome names, by the line of this seq: an await's done, a fork's spawn.
+-- | The run along an edge, by the line of this seq: an outcome's, an await's done, a fork's spawn.
 movedOn :: OpenGraph -> Natural -> Edge Node -> RunState -> RunState
 movedOn g n edge state =
     moved {askedHere = askedAfter state.at edge (stuck moved) state.askedHere}
@@ -1797,6 +1842,15 @@ inFanAt ::
 inFanAt fan change state =
     (\changed -> state {fans = Map.insert fan changed state.fans})
         <$> Bifunctor.first FanRefused (change (fanIn state.fans fan))
+
+-- | 'inFanAt' the fan-out the run is at, refused at any other state.
+inFanHere ::
+    (TaskWork -> Either Task.Refusal TaskWork) ->
+    RunState ->
+    Either Refusal RunState
+inFanHere change state = case fanAt state.at of
+    Just fan -> inFanAt fan change state
+    Nothing -> Left NotAtFan
 
 -- | The run is at a fork of child runs ('childFork'): its edge on, and the fan-out its child joins.
 forkingAt :: OpenGraph -> RunState -> Maybe (Edge Node, ScopedFan)
@@ -1974,62 +2028,72 @@ walked g state n scope outcome@(AnyOutcome _ some) = do
     (from, edge) <-
         maybe (Left (NoEdge state.at name)) Right (edgeHere g state name)
     let effect = effects n scope outcome
-    maybe (Right ()) (skipped state scope) effect.skip
-    epicsOf effect.bases state
-    if effect.ends
-        then Bifunctor.first EpicRefused (Epic.allMerged state.epics)
-        else Right ()
-    traverse_ (sliced state.slices) effect.slicing
-    -- The risk loop is a review's gather's last: its notes end the gather.
-    if effect.notesOf == Just riskLoop
-        then Bifunctor.first ReviewRefused (Log.gatherComplete state.review)
-        else Right ()
-    (judgement, assessment) <- case effect.settling of
-        Nothing -> Right (state.judgement, state.assessment)
-        Just settling -> do
-            review <- Bifunctor.first ReviewRefused (Log.settled state.review)
-            -- A triage derives the judgement afresh; the hand-back keeps it.
-            Right $ case settling of
-                Triages verdicts -> (Just (picksFrom verdicts review), state.assessment)
-                HandingBack assessed -> (state.judgement, assessed)
+    outcomeAllowed state scope effect
+    (judgement, assessment) <-
+        maybe
+            (Right (state.judgement, state.assessment))
+            (settledBy state)
+            effect.settling
     case requirementsAt state.start of
         OwnLog -> heldAgainst state.requirements name effect
         -- The fold reads one log: the shell checks against the parent's ('reviewHolds').
         ParentLog _ -> Right ()
-    case (edge.to == At from, awaitedOpen g state from) of
-        (False, open) | open > 0 -> Left (StillOpen open)
-        _ -> Right ()
+    let open = awaitedOpen g state from
+    when (edge.to /= At from && open > 0) $ Left (StillOpen open)
     meters <- spend g state (RecordedOutcome some)
     fans <- Bifunctor.first FanRefused (effect.fanned state.fans)
-    let noted = fmap (noteProblems effect.problems) state.rounds
-        rounds = enter g n edge.back state.at edge.to noted
-        moved =
+    Right $
+        movedOn
+            g
+            n
+            edge
+            (recordedBy n effect state) {meters, fans, judgement, assessment}
+
+-- | What the outcome needs of the run before anything it changes, the first unmet one told.
+outcomeAllowed :: RunState -> ScopePath -> Effect -> Either Refusal ()
+outcomeAllowed state scope effect = do
+    traverse_ (skipped state scope) effect.skip
+    epicsOf effect.bases state
+    when effect.ends $ Bifunctor.first EpicRefused (Epic.allMerged state.epics)
+    traverse_ (sliced state.slices) effect.slicing
+    -- The risk loop is a review's gather's last: its notes end the gather.
+    when (effect.notesOf == Just riskLoop) $
+        Bifunctor.first ReviewRefused (Log.gatherComplete state.review)
+
+-- | The review's judgement and assessment once every finding is decided, or why one is not.
+settledBy ::
+    RunState -> Settling -> Either Refusal (Maybe Picks, Maybe NonBlank)
+settledBy state settling = do
+    review <- Bifunctor.first ReviewRefused (Log.settled state.review)
+    -- A triage derives the judgement afresh; the hand-back keeps it.
+    Right $ case settling of
+        Triages verdicts -> (Just (picksFrom verdicts review), state.assessment)
+        HandingBack assessed -> (state.judgement, assessed)
+
+-- | The run with what the outcome of this seq records, before it moves: its problems join the rounds it ends.
+recordedBy :: Natural -> Effect -> RunState -> RunState
+recordedBy n effect state =
+    grouped
+        { fuel = effect.level <|> state.fuel
+        , rounds = noteProblems effect.problems <$> state.rounds
+        , drafted = effect.draft <|> state.drafted
+        , published = effect.pr <|> state.published
+        , ticket = effect.written <|> state.ticket
+        , fixTouched = fromMaybe state.fixTouched effect.touched
+        , corrections = maybe id (Map.insert n) effect.corrected state.corrections
+        , agreed = fromMaybe state.agreed effect.staged
+        }
+  where
+    grouped = case effect.reviewing of
+        Just (Partitions tiered groups) ->
             state
-                { at = edge.to
-                , fuel = effect.level <|> state.fuel
-                , rounds
-                , fans
-                , meters = kept g edge.to meters
-                , drafted = effect.draft <|> state.drafted
-                , published = effect.pr <|> state.published
-                , ticket = effect.written <|> state.ticket
-                , tiered = case effect.reviewing of
-                    Just (Partitions tiered _) -> Just tiered
-                    Just StillPartitions -> state.tiered
-                    Nothing -> state.tiered
-                , grouping = case effect.reviewing of
-                    Just (Partitions tiered groups) ->
-                        [ seatOf placed.reviewer | ReviewerPlanted placed <- planting tiered state groups
-                        ]
-                    Just StillPartitions -> state.grouping
-                    Nothing -> state.grouping
-                , judgement
-                , fixTouched = fromMaybe state.fixTouched effect.touched
-                , assessment
-                , corrections = maybe id (Map.insert n) effect.corrected state.corrections
-                , agreed = fromMaybe state.agreed effect.staged
+                { tiered = Just tiered
+                , grouping =
+                    [ seatOf placed.reviewer | ReviewerPlanted placed <- planting tiered state groups
+                    ]
                 }
-    Right moved {askedHere = askedAfter state.at edge (stuck moved) state.askedHere}
+        Just StillPartitions -> state
+        Nothing -> state
 
 {- | The questions still asked after a move along this edge, by an outcome
 or by an await's done. A stay is no move: the questions asked here still
@@ -2072,13 +2136,16 @@ scope with its skill unchanged so. An event an edge here takes as named is
 that event, so a run outside every scope records each event as named.
 -}
 inScope :: OpenGraph -> RunState -> Event -> Event
-inScope g state event = case (event, state.at) of
-    (Took named outcome, At place)
+inScope g state event = case (outcomeOf event, state.at) of
+    (Just (named, outcome), At place)
         | scopeNames named `isSuffixOf` scopeNames place.scope
         , Nothing <- edgeHere g state (tookEvent named outcome)
         , Just _ <- edgeHere g state (tookEvent place.scope outcome) ->
             Took place.scope outcome
-    _ -> event
+        | otherwise -> event
+    (Just _, Out) -> event
+    (Just _, Exit) -> event
+    (Nothing, _) -> event
 
 {- | What an outcome changes besides the run's place: its problems join the
 rounds it ends, and it may move a fan-out or name the run's PR or ticket.
@@ -2373,7 +2440,7 @@ fuelOutcome = \case
 -- | The block a skip step skips, by the levels that may.
 skipOutcome :: Outcome (s :: FuelStep) l -> Maybe Skipping
 skipOutcome = \case
-    Skipping (Skip name when) -> Just (ByLevel name when)
+    Skipping (Skip name skipWhen) -> Just (ByLevel name skipWhen)
     LevelSet _ -> Nothing
     Running _ -> Nothing
 
@@ -2905,8 +2972,8 @@ event's seq.
 skipRefused :: OpenGraph -> RunState -> Natural -> Event -> Either Refusal ()
 skipRefused g state n event = case outcomeOf event of
     Just (scope, outcome)
-        | Just (ByLevel name when) <- (effects n scope outcome).skip
-        , not (fuelSkips state when) ->
+        | Just (ByLevel name skipWhen) <- (effects n scope outcome).skip
+        , not (fuelSkips state skipWhen) ->
             notSkippable scope (nameText name)
         | Just _ <- impliedRun g state event -> noEdgeHere
         | At place <- state.at
@@ -2925,14 +2992,17 @@ log still replays; 'skipRefused' refuses it live, so only the run's Fuel
 decides a skip.
 -}
 impliedRun :: OpenGraph -> RunState -> Event -> Maybe (ScopePath, AnyOutcome)
-impliedRun g state event = case (event, state.at) of
-    (Took scope outcome, At place)
+impliedRun g state event = case (outcomeOf event, state.at) of
+    (Just (scope, outcome), At place)
         | Just skip <- Role.skipHere place.name
         , Nothing <- edgeHere g state (tookEvent scope outcome)
         , Just (_, edge) <- edgeHere g state (tookEvent place.scope skip.runs)
         , Just _ <- edgeHere g state {at = edge.to} (tookEvent scope outcome) ->
             Just (place.scope, skip.runs)
-    _ -> Nothing
+        | otherwise -> Nothing
+    (Just _, Out) -> Nothing
+    (Just _, Exit) -> Nothing
+    (Nothing, _) -> Nothing
 
 {- | A new lead's record of a reviewer's worker its slot takes no more, which
 the shell refuses before it appends: the fold alone takes one past the cap
@@ -3026,7 +3096,7 @@ reviewerRefused state = \case
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
 fuelSkips :: RunState -> PerFuel SkipWhen -> Bool
-fuelSkips state when = atFuel (fuelOf state) when /= Never
+fuelSkips state skipWhen = atFuel (fuelOf state) skipWhen /= Never
 
 notSkippable :: ScopePath -> Text -> Either Refusal ()
 notSkippable scope block = Left (NotSkippable (Name (qualifyText scope block)))
@@ -3106,16 +3176,26 @@ engineer once its task's dependencies merged.
 -}
 atAwait :: OpenGraph -> Node -> Either Refusal ()
 atAwait g at = case at of
-    At place | Just (Awaiting _) <- Map.lookup place g.groupStates -> Right ()
-    _ -> Left (NoEdge at (fanEvent Spawns (nodeName at)))
+    At place -> case Map.lookup place g.groupStates of
+        Just (Awaiting _) -> Right ()
+        Just (Forking _) -> noEdge
+        Nothing -> noEdge
+    Out -> noEdge
+    Exit -> noEdge
+  where
+    noEdge = Left (NoEdge at (fanEvent Spawns (nodeName at)))
 
 -- | A child's hand-back stays where the graph has that fan-out event: at the fan-out.
 atFan :: OpenGraph -> Node -> FanEvent -> Either Refusal ()
 atFan g at event = case at of
-    At place | Just Edge {arrow = Stay} <- step g place name -> Right ()
-    _ -> Left (NoEdge at name)
+    At place
+        | Just Stay <- (.arrow) <$> step g place name -> Right ()
+        | otherwise -> noEdge
+    Out -> noEdge
+    Exit -> noEdge
   where
     name = fanEvent event (nodeName at)
+    noEdge = Left (NoEdge at name)
 
 {- | A question the run asks: its own question at a capped step, as the
 interview's, spends the step's meter. Asking whether to go on spends none.
@@ -3137,11 +3217,21 @@ asked g state asking
                 }
   where
     qid = asking.question.qid
-    spends = case (asking.from, asking.question.kind) of
-        (Itself, Ask.Stuck) -> False
-        (Itself, _) -> True
-        (Subagent _, _) -> False
-        (ChildRun _, _) -> False
+    spends = case asking.from of
+        Itself -> not (goesOn asking.question.kind)
+        Subagent _ -> False
+        ChildRun _ -> False
+
+-- | The question asks whether to go on.
+goesOn :: Kind -> Bool
+goesOn = \case
+    Ask.Stuck -> True
+    Ask.Fact -> False
+    Ask.Pick -> False
+    Ask.Design -> False
+    Ask.Scope -> False
+    Ask.Confirm -> False
+    Ask.Security -> False
 
 {- | An @extend@ grants again every budget the user may extend that holds
 the run: their meters start afresh, and the run may ask whether to go on
@@ -3157,15 +3247,6 @@ extended g state = case extendable g state of
                 { meters = foldr Map.delete state.meters regranted
                 , askedHere = filter (not . goesOn . (.kind)) state.askedHere
                 }
-  where
-    goesOn = \case
-        Ask.Stuck -> True
-        Ask.Fact -> False
-        Ask.Pick -> False
-        Ask.Design -> False
-        Ask.Scope -> False
-        Ask.Confirm -> False
-        Ask.Security -> False
 
 -- | The budgets holding the run that the user may extend: what an @extend@ grants again.
 extendable :: OpenGraph -> RunState -> [Metered]
