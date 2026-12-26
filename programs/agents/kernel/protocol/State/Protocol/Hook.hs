@@ -134,7 +134,8 @@ module State.Protocol.Hook (
     encodeReply,
 ) where
 
-import Control.Monad (guard)
+import Control.Applicative ((<|>))
+import Control.Monad (guard, mfilter)
 import Data.Aeson (
     Object,
     Value (..),
@@ -155,7 +156,7 @@ import Data.Either (partitionEithers)
 import Data.Foldable qualified as Foldable
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -478,18 +479,17 @@ and its tokens stay with its span's run. Keying it on the agent too would log
 -}
 initSession ::
     (Foldable t) => Call -> Maybe Model -> t Envelope -> Maybe Session
-initSession call model logged = case call.session of
-    Just session
-        | ((.session) <$> latestClaim logged) /= Just session ->
-            Just
-                Session
-                    { harness = call.harness
-                    , transcript = call.transcript
-                    , launchDir = call.launchDir
-                    , trigger = ByInit (call.agent >>= (.agentId))
-                    , model
-                    }
-    _ -> Nothing
+initSession call model logged = do
+    session <- call.session
+    guard (((.session) <$> latestClaim logged) /= Just session)
+    pure
+        Session
+            { harness = call.harness
+            , transcript = call.transcript
+            , launchDir = call.launchDir
+            , trigger = ByInit (call.agent >>= (.agentId))
+            , model
+            }
 
 {- | A bind of a session to the run ('initSession'): the session, the seq and
 time that logged it, and the subagent that made it, none when the session's
@@ -537,112 +537,149 @@ awaitsTakeOver caller logged = case (caller, latestClaim logged) of
 
 -- | The event on stdin; an unknown event, tool or source is an error, as in @agent_hook.py@.
 parseHookEvent :: LBS.ByteString -> Either Text HookEvent
-parseHookEvent input = first Text.pack $ do
-    value <- eitherDecode input
-    flip parseEither value $ withObject "hook event" $ \o -> do
-        call <-
-            Call . parseSessionId
-                <$> o .: "session"
-                <*> o .: "cwd"
-                <*> (callerOf =<< ((,) <$> o .: "agent" <*> o .: "lead_role"))
-                <*> (o .: "harness" >>= harnessOf)
-                <*> (o .: "transcript_path" >>= traverse (absolute "transcript_path"))
-                <*> (o .: "launch_dir" >>= traverse (absolute "launch_dir"))
-        (o .: "event" :: Parser Text) >>= \case
-            "sessionStart" ->
-                SessionStart call
-                    <$> ( Opened
-                            <$> (o .: "source" >>= named "source" startSourceName)
-                            -- The key is required, as @agent_hook.py@ sends it; null is none.
-                            <*> ((o .: "request_model" :: Parser (Maybe Text)) *> modelOf o)
-                        )
-            "beforeTool" -> do
-                _ <- o .: "history" :: Parser [Text]
-                toolInput <- o .: "input"
-                BeforeTool call
-                    <$> tool o
-                    <*> toolCall o
-                    <*> pure toolInput
-                    <*> spawnModel o toolInput
-                    <*> response o
-                    -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
-                    <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
-                    <*> (earlierFrom <$> o .:? "denied")
-            "afterTool" ->
-                AfterTool call
-                    <$> tool o
-                    <*> toolCall o
-                    <*> o .: "input"
-                    <*> o .: "output"
-                    <*> (o .: "context" >>= traverse (withObject "context" contextSize))
-            "agentStart" -> pure (AgentStart call)
-            "promptExpansion" -> PromptExpansion call <$> o .: "skill" <*> o .: "args"
-            "agentStop" ->
-                AgentStop call . map AgentId
-                    <$> o .: "running"
-                    <*> response o
-                    <*> o .: "final_message"
-                    <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
-                    <*> requestsOf o
-            "agentError" ->
-                AgentError call
-                    <$> (o .: "error_type" >>= named "error_type" errorKindText)
-                    <*> o .: "detail"
-            "sessionEnded" ->
-                SessionEnded call
-                    <$> (o .: "reason" >>= named "reason" sessionEndReasonText >>= byHarness)
-                    <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
-            other ->
-                fail
-                    ( "no event "
-                        <> Text.unpack other
-                        <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
-                    )
+parseHookEvent input =
+    first Text.pack $
+        parseEither (withObject "hook event" eventFrom) =<< eitherDecode input
+
+{- | An event's fields, its caller's first. The first key a parser here
+cannot read is the error told, so the order of the keys is behaviour.
+-}
+eventFrom :: Object -> Parser HookEvent
+eventFrom o = do
+    call <- callFrom o
+    (o .: "event" :: Parser Text) >>= \case
+        "sessionStart" -> SessionStart call <$> openedFrom o
+        "beforeTool" -> beforeToolFrom call o
+        "afterTool" -> afterToolFrom call o
+        "agentStart" -> pure (AgentStart call)
+        "promptExpansion" -> PromptExpansion call <$> o .: "skill" <*> o .: "args"
+        "agentStop" -> agentStopFrom call o
+        "agentError" ->
+            AgentError call <$> namedAt "error_type" errorKindText o <*> o .: "detail"
+        "sessionEnded" ->
+            SessionEnded call
+                <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
+                <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
+        other ->
+            fail $
+                "no event "
+                    <> Text.unpack other
+                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
+
+callFrom :: Object -> Parser Call
+callFrom o =
+    Call . parseSessionId
+        <$> o .: "session"
+        <*> o .: "cwd"
+        <*> callerFrom o
+        <*> (o .: "harness" >>= harnessFrom)
+        <*> pathAt "transcript_path" o
+        <*> pathAt "launch_dir" o
   where
-    tool o = o .: "tool" >>= named "tool" toolName
-    contextSize c = Tokens <$> c .: "tokens"
-    toolCall o = fmap ToolCallId <$> o .: "call"
-    -- No hook event carries a summed usage: v_usage sums the agent's
-    -- requests, so a span records none, and the key an older adapter
-    -- still sends is ignored.
-    response o = Response noTokens <$> responseModelOf o
-    -- Both keys are required, as @agent_hook.py@ sends them; null is none. An agent's
-    -- prompt is optional: left out, as a harness that reads none sends it, is none.
-    callerOf = \case
-        (Null, role) -> pure (Root (AgentRole <$> role))
-        (value, Nothing) ->
-            withObject
-                "agent"
-                ( \a ->
-                    SpawnedAgent
-                        <$> ( Agent . fmap AgentId
-                                <$> a .: "id"
-                                <*> (fmap AgentRole <$> a .: "role")
-                                <*> a .:? "prompt"
-                            )
-                )
-                value
+    harnessFrom = maybe (fail "no harness: empty") pure . parseHarness
+
+-- | Both keys are required, as @agent_hook.py@ sends them; null is none.
+callerFrom :: Object -> Parser Caller
+callerFrom o = do
+    agent <- o .: "agent"
+    leadRole <- o .: "lead_role"
+    case (agent, leadRole) of
+        (Null, _) -> pure (Root (AgentRole <$> leadRole))
+        (_, Nothing) -> SpawnedAgent <$> withObject "agent" agentFrom agent
         (_, Just _) -> fail "lead_role names the lead's role: a subagent's event names none"
-    harnessOf raw = maybe (fail "no harness: empty") pure (parseHarness raw)
-    -- Not absolute is no path the contract allows: refused, as an unknown source is.
-    absolute key raw =
+
+-- | The prompt is optional: left out, as a harness that reads none sends it, is none.
+agentFrom :: Object -> Parser Agent
+agentFrom a =
+    Agent . fmap AgentId
+        <$> a .: "id"
+        <*> (fmap AgentRole <$> a .: "role")
+        <*> a .:? "prompt"
+
+openedFrom :: Object -> Parser Opened
+openedFrom o =
+    Opened
+        <$> namedAt "source" startSourceName o
+        -- The key is required, as @agent_hook.py@ sends it; null is none.
+        <*> ((o .: "request_model" :: Parser (Maybe Text)) *> modelOf o)
+
+beforeToolFrom :: Call -> Object -> Parser HookEvent
+beforeToolFrom call o = do
+    _ <- o .: "history" :: Parser [Text]
+    toolInput <- o .: "input"
+    BeforeTool call
+        <$> toolFrom o
+        <*> toolCallFrom o
+        <*> pure toolInput
+        <*> spawnModel o toolInput
+        <*> responseFrom o
+        -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
+        <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
+        <*> (earlierFrom <$> o .:? "denied")
+
+afterToolFrom :: Call -> Object -> Parser HookEvent
+afterToolFrom call o =
+    AfterTool call
+        <$> toolFrom o
+        <*> toolCallFrom o
+        <*> o .: "input"
+        <*> o .: "output"
+        <*> (o .: "context" >>= traverse (withObject "context" contextSize))
+  where
+    contextSize c = Tokens <$> c .: "tokens"
+
+agentStopFrom :: Call -> Object -> Parser HookEvent
+agentStopFrom call o =
+    AgentStop call . map AgentId
+        <$> o .: "running"
+        <*> responseFrom o
+        <*> o .: "final_message"
+        <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
+        <*> requestsOf o
+
+toolFrom :: Object -> Parser Tool
+toolFrom = namedAt "tool" toolName
+
+toolCallFrom :: Object -> Parser (Maybe ToolCallId)
+toolCallFrom o = fmap ToolCallId <$> o .: "call"
+
+{- | No hook event carries a summed usage: v_usage sums the agent's requests,
+so a span records none, and the key an older adapter still sends is ignored.
+-}
+responseFrom :: Object -> Parser Response
+responseFrom o = Response noTokens <$> responseModelOf o
+
+-- | A session's end as a harness tells it: chief's close is the kernel's own word.
+byHarness :: SessionEndReason -> Parser SessionEndReason
+byHarness reason = case reason of
+    EndedByClear -> pure reason
+    EndedByResume -> pure reason
+    EndedByLogout -> pure reason
+    EndedByExit -> pure reason
+    EndedOtherwise -> pure reason
+    EndedByChiefsClose -> fail "no harness ends a session by chief's close"
+
+-- | The path at a key, null none. Not absolute is no path the contract allows: refused, as an unknown source is.
+pathAt :: String -> Object -> Parser (Maybe AbsPath)
+pathAt key o = o .: Key.fromString key >>= traverse absolute
+  where
+    absolute raw =
         maybe
             (fail ("no absolute normalised " <> key <> " " <> raw))
             pure
             (absPath raw)
-    byHarness reason = case reason of
-        EndedByClear -> pure reason
-        EndedByResume -> pure reason
-        EndedByLogout -> pure reason
-        EndedByExit -> pure reason
-        EndedOtherwise -> pure reason
-        EndedByChiefsClose -> fail "no harness ends a session by chief's close"
-    named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
-    named what name raw =
-        maybe
-            (fail ("no " <> what <> " " <> Text.unpack raw))
-            pure
-            (lookup raw [(name x, x) | x <- [minBound .. maxBound]])
+
+-- | The value a required key names, by its own word ('named').
+namedAt :: (Enum a, Bounded a) => String -> (a -> Text) -> Object -> Parser a
+namedAt key name o = o .: Key.fromString key >>= named key name
+
+-- | The value of this name; a word that names none is an error, telling what it should name.
+named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
+named what name raw =
+    maybe
+        (fail ("no " <> what <> " " <> Text.unpack raw))
+        pure
+        (find ((== raw) . name) [minBound ..])
 
 {- | An agentStop's @requests@, a key left out or @null@ none. An item that
 is no request is counted and left out, so one bad item never fails the stop.
@@ -834,167 +871,201 @@ reviewer's goes to its review-lead). A hook at an event it is not declared on
 is an error.
 -}
 wants :: Steps -> HookName -> HookEvent -> Either Text (Maybe Job)
-wants steps hook event = case hook of
-    ResumeHook -> case event of
-        SessionStart call opened -> Right (lead call (ResumeRun opened))
-        BeforeTool {} -> undeclared
-        AfterTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    {- Every spawn in a run starts a span; only the lead's is a step of its
-    flow. A spawn an earlier hook denied never runs: a subagent's starts
-    nothing, and the lead's only logs the run's own refusal, if any. -}
-    SpawnHook -> case event of
-        BeforeTool call _ toolCall input model _ origin earlier ->
-            Right $ case (lead call (SpawnRole role spawn origin earlier), earlier) of
-                (Just job, _) -> Just job
-                (Nothing, EarlierAllowed) -> Asks . StartsSpan <$> spawn
-                (Nothing, EarlierDenied) -> Nothing
-          where
-            role = AgentRole <$> textAt "subagent_type" input
-            spawn =
-                Spawn
-                    <$> toolCall
-                    <*> role
-                    <*> textAt "prompt" input
-                    <*> pure model
-        SessionStart {} -> undeclared
-        AfterTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    -- Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
-    HandbackHook -> case event of
-        BeforeTool call _ _ input _ response _ _ -> Right $ case (call.agent, textAt "message" input) of
-            (Just agent, Just message) -> Just . Asks $ case trackedRole steps agent of
-                Just role -> HandedBack message agent role response
-                Nothing -> SpanHandback message response
-            _ -> Nothing
-        SessionStart {} -> undeclared
-        AfterTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    BindHook -> case event of
-        AfterTool _ tool toolCall input output _ -> Right (Binds <$> bindOf steps tool toolCall input output)
-        SessionStart {} -> undeclared
-        BeforeTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    RouteHook -> case event of
-        BeforeTool call tool toolCall input _ _ _ _ ->
-            Right $
-                Routes <$> case tool of
-                    Shell -> RunsShell <$> textAt "command" input
-                    Edit -> Just (Edits (fileOf call input))
-                    Write -> Just (Writes (fileOf call input))
-                    Delegate -> Just (Spawns (AgentRole <$> textAt "subagent_type" input) toolCall)
-                    Read -> Nothing
-                    HandbackTool -> Nothing
-                    Web -> Nothing
-                    Skill -> Nothing
-                    StopAgent -> Nothing
-                    ContinueAgent -> Nothing
-                    Other -> Nothing
-        SessionStart {} -> undeclared
-        AfterTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    BeginHook -> case event of
-        AgentStart call -> Right (Begins <$> (spawnedBegin steps =<< (.role) =<< call.agent))
-        PromptExpansion _ skill args ->
-            Right
-                ( (\typedLead -> Begins (TypedSkill typedLead (typedOf =<< args)))
-                    <$> leadSkill skill
-                )
-        BeforeTool _ tool _ input _ _ _ _ ->
-            Right
-                ( Begins . CalledSkill
-                    <$> (guard (tool == Skill) *> textAt "skill" input >>= leadSkill)
-                )
-        SessionStart {} -> undeclared
-        AfterTool {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    StopHook -> case event of
-        AgentStop call running response message waits requests ->
-            Right
-                (Just (Ends (Stops (keyOf call.agent) running response message waits requests)))
-        AgentError call kind detail -> Right (Just (Ends (Fails (keyOf call.agent) kind detail)))
-        SessionEnded _ reason peak -> Right (Just (Ends (EndsSession reason peak)))
-        -- The id of the agent a call stopped is in its input, as @agent_hook.py@ passes it.
-        AfterTool _ tool _ input _ _ ->
-            Right
-                ( Ends . StopsAgent . AgentId
-                    <$> (guard (tool == StopAgent) *> textAt "task_id" input)
-                )
-        SessionStart {} -> undeclared
-        BeforeTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-    -- Only chief's own sends count, and a subagent is never chief.
-    SentHook -> case event of
-        AfterTool call tool toolCall input output _ -> Right $ case call.agent of
-            Nothing -> Sends <$> (guard (tool == ContinueAgent) *> sendOf toolCall input output)
-            Just _ -> Nothing
-        SessionStart {} -> undeclared
-        BeforeTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
-    ContextHook -> case event of
-        AfterTool call tool toolCall input _ size ->
-            Right (lead call . ContextGrew toolCall (calledOf call tool input) =<< size)
-        SessionStart {} -> undeclared
-        BeforeTool {} -> undeclared
-        AgentStart _ -> undeclared
-        PromptExpansion {} -> undeclared
-        AgentStop {} -> undeclared
-        AgentError {} -> undeclared
-        SessionEnded {} -> undeclared
+wants steps hook event = first told $ case hook of
+    ResumeHook -> resumeWants steps event
+    SpawnHook -> spawnWants steps event
+    HandbackHook -> handbackWants steps event
+    BindHook -> bindWants steps event
+    RouteHook -> routeWants event
+    BeginHook -> beginWants steps event
+    StopHook -> stopWants event
+    SentHook -> sentWants event
+    ContextHook -> contextWants steps event
   where
-    lead call want = if isLead steps call.agent then Just (Asks want) else Nothing
-    undeclared = Left ("state-hook " <> hookName hook <> " does not run at " <> eventName)
-    eventName = case event of
-        SessionStart _ _ -> "sessionStart"
-        BeforeTool {} -> "beforeTool"
-        AfterTool {} -> "afterTool"
-        AgentStart _ -> "agentStart"
-        PromptExpansion {} -> "promptExpansion"
-        AgentStop {} -> "agentStop"
-        AgentError {} -> "agentError"
-        SessionEnded {} -> "sessionEnded"
+    told Undeclared =
+        "state-hook " <> hookName hook <> " does not run at " <> eventName event
+
+-- | As the wire spells the event.
+eventName :: HookEvent -> Text
+eventName = \case
+    SessionStart _ _ -> "sessionStart"
+    BeforeTool {} -> "beforeTool"
+    AfterTool {} -> "afterTool"
+    AgentStart _ -> "agentStart"
+    PromptExpansion {} -> "promptExpansion"
+    AgentStop {} -> "agentStop"
+    AgentError {} -> "agentError"
+    SessionEnded {} -> "sessionEnded"
+
+-- | The hook ran at an event @kernel/hooks.nix@ does not declare it on: 'wants' tells which.
+data Undeclared = Undeclared
+
+resumeWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
+resumeWants steps = \case
+    SessionStart call opened -> Right . askedByLead steps call.agent $ ResumeRun opened
+    BeforeTool {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+{- | Every spawn in a run starts a span; only the lead's is a step of its
+flow. A spawn an earlier hook denied never runs: a subagent's starts
+nothing, and the lead's only logs the run's own refusal, if any.
+-}
+spawnWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
+spawnWants steps = \case
+    BeforeTool call _ toolCall input model _ origin earlier ->
+        Right $
+            askedByLead steps call.agent (SpawnRole role spawn origin earlier) <|> spanOnly
+      where
+        role = roleAt input
+        spawn = Spawn <$> toolCall <*> role <*> textAt "prompt" input <*> pure model
+        spanOnly = case earlier of
+            EarlierAllowed -> Asks . StartsSpan <$> spawn
+            EarlierDenied -> Nothing
+    SessionStart {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+-- | Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
+handbackWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
+handbackWants steps = \case
+    BeforeTool call _ _ input _ response _ _ -> Right $ do
+        agent <- call.agent
+        message <- textAt "message" input
+        pure . Asks $ case trackedRole steps agent of
+            Just role -> HandedBack message agent role response
+            Nothing -> SpanHandback message response
+    SessionStart {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+bindWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
+bindWants steps = \case
+    AfterTool _ tool toolCall input output _ ->
+        Right $ Binds <$> bindOf steps tool toolCall input output
+    SessionStart {} -> Left Undeclared
+    BeforeTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+routeWants :: HookEvent -> Either Undeclared (Maybe Job)
+routeWants = \case
+    BeforeTool call tool toolCall input _ _ _ _ ->
+        Right $ Routes <$> gateOf call tool toolCall input
+    SessionStart {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+beginWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
+beginWants steps = \case
+    AgentStart call -> Right $ Begins <$> (spawnedBegin steps =<< (.role) =<< call.agent)
+    PromptExpansion _ skill args ->
+        Right $
+            (\typed -> Begins . TypedSkill typed $ typedOf =<< args) <$> leadSkill skill
+    BeforeTool _ tool _ input _ _ _ _ -> Right $ do
+        guard (tool == Skill)
+        Begins . CalledSkill <$> (leadSkill =<< textAt "skill" input)
+    SessionStart {} -> Left Undeclared
+    AfterTool {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+stopWants :: HookEvent -> Either Undeclared (Maybe Job)
+stopWants = \case
+    AgentStop call running response message waits requests ->
+        Right . Just . Ends $
+            Stops (keyOf call.agent) running response message waits requests
+    AgentError call kind detail ->
+        Right . Just . Ends $ Fails (keyOf call.agent) kind detail
+    SessionEnded _ reason peak -> Right . Just . Ends $ EndsSession reason peak
+    -- The id of the agent a call stopped is in its input, as @agent_hook.py@ passes it.
+    AfterTool _ tool _ input _ _ -> Right $ do
+        guard (tool == StopAgent)
+        Ends . StopsAgent . AgentId <$> textAt "task_id" input
+    SessionStart {} -> Left Undeclared
+    BeforeTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+
+-- | Only chief's own sends count, and a subagent is never chief.
+sentWants :: HookEvent -> Either Undeclared (Maybe Job)
+sentWants = \case
+    AfterTool call tool toolCall input output _ -> Right $ do
+        guard (isNothing call.agent && tool == ContinueAgent)
+        Sends <$> sendOf toolCall input output
+    SessionStart {} -> Left Undeclared
+    BeforeTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+contextWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
+contextWants steps = \case
+    AfterTool call tool toolCall input _ size ->
+        Right $
+            askedByLead steps call.agent . ContextGrew toolCall (calledOf call tool input)
+                =<< size
+    SessionStart {} -> Left Undeclared
+    BeforeTool {} -> Left Undeclared
+    AgentStart _ -> Left Undeclared
+    PromptExpansion {} -> Left Undeclared
+    AgentStop {} -> Left Undeclared
+    AgentError {} -> Left Undeclared
+    SessionEnded {} -> Left Undeclared
+
+-- | What only a lead asks of the run: a subagent asks nothing ('isLead').
+askedByLead :: Steps -> Maybe Agent -> Want -> Maybe Job
+askedByLead steps agent want =
+    if isLead steps agent then Just (Asks want) else Nothing
+
+-- | The call @route@ weighs, if it is one.
+gateOf :: Call -> Tool -> Maybe ToolCallId -> Object -> Maybe Gate
+gateOf call tool toolCall input = case tool of
+    Shell -> RunsShell <$> textAt "command" input
+    Edit -> Just (Edits (fileOf call input))
+    Write -> Just (Writes (fileOf call input))
+    Delegate -> Just (Spawns (roleAt input) toolCall)
+    Read -> Nothing
+    HandbackTool -> Nothing
+    Web -> Nothing
+    Skill -> Nothing
+    StopAgent -> Nothing
+    ContinueAgent -> Nothing
+    Other -> Nothing
 
 {- | The message a session took: its @msg_id@ alone tells so, as a refused send
 and a resumed subagent have none. A call with no id is none: a hook run twice
 would log it twice.
 -}
 sendOf :: Maybe ToolCallId -> Object -> Value -> Maybe Send
-sendOf toolCall input = \case
-    Object output ->
-        textAt "msg_id" output
-            *> ( Send
-                    <$> toolCall
-                    <*> (Recipient <$> textAt "to" input)
-                    <*> (textAt "message" input >>= parseVerbatim)
-               )
-    _ -> Nothing
+sendOf toolCall input output = do
+    _ <- textAt "msg_id" =<< objectOf output
+    Send
+        <$> toolCall
+        <*> (Recipient <$> textAt "to" input)
+        <*> (parseVerbatim =<< textAt "message" input)
 
 {- | How a spawned agent begins: a role that leads a flow runs its own
 run, a step runner or a member of its family its steps; any other agent is
@@ -1075,15 +1146,13 @@ bindOf steps tool toolCall input output = case tool of
     Shell
         | Just command <- textAt "command" input
         , "state init" `Text.isInfixOf` command ->
-            BindSelf <$> (bindingIn =<< textAt "stdout" =<< outputObject)
+            BindSelf <$> (bindingIn =<< textAt "stdout" =<< objectOf output)
         | otherwise -> Nothing
     Delegate ->
         (\child -> BindSpawned (AgentId child) toolCall worker)
-            <$> (textAt "agentId" =<< outputObject)
+            <$> (textAt "agentId" =<< objectOf output)
       where
-        worker = case AgentRole <$> textAt "subagent_type" input of
-            Just role | inFlows steps role -> Just role
-            _ -> Nothing
+        worker = mfilter (inFlows steps) (roleAt input)
     Read -> Nothing
     Edit -> Nothing
     Write -> Nothing
@@ -1093,10 +1162,6 @@ bindOf steps tool toolCall input output = case tool of
     StopAgent -> Nothing
     ContinueAgent -> Nothing
     Other -> Nothing
-  where
-    outputObject = case output of
-        Object o -> Just o
-        _ -> Nothing
 
 -- | Whose binding a call reads: a subagent's own, else the session's.
 keyOf :: Maybe Agent -> Key
@@ -1181,9 +1246,19 @@ calledOf call tool input = case tool of
     ContinueAgent -> CalledTool tool
     Other -> CalledTool tool
 
+-- | The role a spawn's input names, if any.
+roleAt :: Object -> Maybe AgentRole
+roleAt input = AgentRole <$> textAt "subagent_type" input
+
 textAt :: Text -> Object -> Maybe Text
 textAt key input = case KeyMap.lookup (Key.fromText key) input of
     Just (String text) -> Just text
+    _ -> Nothing
+
+-- | A tool's output when it is an object: a client may give any value.
+objectOf :: Value -> Maybe Object
+objectOf = \case
+    Object o -> Just o
     _ -> Nothing
 
 {- | The lead is no subagent, or one whose role the flows do not know: the
@@ -1210,9 +1285,7 @@ tracked steps role = familyOf steps role `elem` agentRoles steps
 reads ('tracked'): its own role, which the hand-back records.
 -}
 trackedRole :: Steps -> Agent -> Maybe AgentRole
-trackedRole steps agent = case agent.role of
-    Just role | tracked steps role -> Just role
-    _ -> Nothing
+trackedRole steps agent = mfilter (tracked steps) agent.role
 
 {- | The run's workers of a tracked role, oldest first: those the lead hands
 back and restarts after. A span of another role, an Explore agent's, holds
@@ -1231,25 +1304,21 @@ span alone (a review-lead's, once the run is at pick).
 -}
 followedAt :: Steps -> OpenGraph -> RunState -> AgentRole -> Bool
 followedAt steps g state role =
-    not
-        ( spawnedBeside steps role
-            || leadsChildRuns g (familyOf steps role)
-            || runsNoStep steps g role
-        )
-        || or
-            [ stepName s == place.name
-            | At place <- [state.at]
-            , AnyStep _ (SomeStep s) <- runs
-            ]
-        || ( any ((== familyOf steps role) . (.family)) (ledger g state)
-                && or
-                    [ stepName s == metered.step
-                    | metered <- forks g state
-                    , AnyStep _ (SomeStep s) <- runs
-                    ]
-           )
+    not onlyAtItsStep || atStep runsIt state.at || (childOpen && forksIt)
   where
-    runs = stepsRunBy steps role
+    onlyAtItsStep =
+        spawnedBeside steps role
+            || leadsChildRuns g family
+            || runsNoStep steps g role
+    childOpen = any ((== family) . (.family)) (ledger g state)
+    forksIt = any (runsIt . (.step)) (forks g state)
+    family = familyOf steps role
+    runsIt = runsStep steps role
+
+-- | Whether the role runs a step of this name.
+runsStep :: Steps -> AgentRole -> StateName -> Bool
+runsStep steps role name =
+    or [stepName s == name | AnyStep _ (SomeStep s) <- stepsRunBy steps role]
 
 {- | What a lead's spawn of this role records: at a fork of the step the
 role runs, the spawn of a child the group then waits for. At a place one
@@ -1329,12 +1398,7 @@ advice does.
 runsNoStep :: Steps -> OpenGraph -> AgentRole -> Bool
 runsNoStep steps g role =
     not (leadsChildRuns g (familyOf steps role))
-        && null
-            [ ()
-            | AnyStep _ (SomeStep s) <- stepsRunBy steps role
-            , place <- Set.toList (places g)
-            , stepName s == place.name
-            ]
+        && not (any (runsStep steps role . (.name)) (places g))
 
 {- | The hooks stay silent on a run that is over, bound by its draft PR to
 another branch than HEAD's (@Nothing@: a detached HEAD), or whose drafted PR
@@ -1357,14 +1421,14 @@ silent headBranch readiness envelopes state =
 
 -- | The branch of the run's latest draft PR not voided, as GitHub reported it.
 boundBranch :: NonEmpty Envelope -> Maybe Branch
-boundBranch envelopes = case [ draft.branch
-                             | Envelope
-                                { event = Took _ (AnyOutcome BuildLayer (SomeOutcome _ _ (DraftDone draft)))
-                                } <-
-                                reverse (fst (unvoided (toList envelopes)))
-                             ] of
-    branch : _ -> Just branch
-    [] -> Nothing
+boundBranch envelopes =
+    listToMaybe
+        [ draft.branch
+        | Envelope
+            { event = Took _ (AnyOutcome BuildLayer (SomeOutcome _ _ (DraftDone draft)))
+            } <-
+            reverse . fst . unvoided $ toList envelopes
+        ]
 
 {- | The warning on a spawn off the advice: a flow role whose family is
 neither the advised role's nor one spawned beside it. Slices run one after
@@ -1376,21 +1440,23 @@ offAdvice :: Steps -> Node -> AgentRole -> AgentRole -> Maybe Text
 offAdvice steps at advised spawned
     | not (inFlows steps spawned) = Nothing
     | family == familyOf steps advised || spawnedBeside steps spawned = Nothing
-    | Set.member family Slice.kind.workers && atStep Fan.awaitsSlices = Nothing
-    | family == Fan.implementer && atStep (== stepName Build.Refactor) = Nothing
+    | Set.member family Slice.kind.workers && atStep Fan.awaitsSlices at = Nothing
+    | family == Fan.implementer && atStep (== stepName Build.Refactor) at = Nothing
     | otherwise =
-        Just
-            ( "state: the advice is SPAWN "
+        Just $
+            "state: the advice is SPAWN "
                 <> roleText advised
                 <> ", not "
                 <> roleText spawned
-            )
   where
     family = familyOf steps spawned
-    atStep named = case at of
-        At place -> named place.name
-        Out -> False
-        Exit -> False
+
+-- | Whether the node is a step whose name passes this test.
+atStep :: (StateName -> Bool) -> Node -> Bool
+atStep holds = \case
+    At place -> holds place.name
+    Out -> False
+    Exit -> False
 
 {- | What a session start records: a fresh or resumed session lost every
 agent the lead had at work, its workers too, so the advice sends them again;
@@ -1650,7 +1716,7 @@ hook then records nothing, not even a refusal of the step it moved past.
 -}
 loggedAlready :: NonEmpty Envelope -> [Source] -> Bool
 loggedAlready envelopes = \case
-    source : _ -> any (\envelope -> envelope.source == source) envelopes
+    source : _ -> any ((== source) . (.source)) envelopes
     [] -> False
 
 -- | What a hook prints: nothing, or the result of its event.
@@ -1698,7 +1764,8 @@ toldOf job said = case job of
 encodeReply :: Reply -> Maybe LBS.ByteString
 encodeReply = \case
     Quiet -> Nothing
-    Allow context ->
-        Just (encode (object ["decision" .= ("allow" :: Text), "context" .= context]))
-    Deny reason -> Just (encode (object ["decision" .= ("deny" :: Text), "reason" .= reason]))
-    Note context -> Just (encode (object ["context" .= context]))
+    Allow context -> printed ["decision" .= ("allow" :: Text), "context" .= context]
+    Deny reason -> printed ["decision" .= ("deny" :: Text), "reason" .= reason]
+    Note context -> printed ["context" .= context]
+  where
+    printed = Just . encode . object
