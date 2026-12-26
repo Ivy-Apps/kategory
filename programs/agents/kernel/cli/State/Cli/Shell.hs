@@ -4239,15 +4239,14 @@ names yet: each is registered once, the first time it is read (S9).
 -}
 unregistered :: Loaded -> [AbsPath]
 unregistered run =
-    Set.toList
-        ( Set.fromList
-            [ path
-            | line <- toList run.logged
-            , SessionStarted session <- [line.event]
-            , Just path <- [session.transcript]
-            , Map.notMember path (newest (artifactsOf run.logged))
-            ]
-        )
+    -- A set: each path once, in path order.
+    Set.toList . Set.fromList $
+        [ path
+        | line <- toList run.logged
+        , SessionStarted session <- [line.event]
+        , Just path <- [session.transcript]
+        , Map.notMember path (newest (artifactsOf run.logged))
+        ]
 
 {- | The files to register again, from those read before the lock: each whose
 bytes changed, derived from the newest artifact of its path, and the paths
@@ -4258,27 +4257,28 @@ not yet readable is no skip: it waits for the next one.
 -}
 resnapshotOf :: Loaded -> Reread -> ([Event], [AbsPath])
 resnapshotOf run again =
-    ( [ ArtifactLogged
+    (rewritten <> firstRead, skipped)
+  where
+    rewritten =
+        [ ArtifactLogged
             (File fresh.file)
             (Just from)
             Nothing
             (labelsAt from)
             (tierAt from)
-      | fresh <- snapshots
-      , Just (from, _) <- [Map.lookup fresh.file.ref.path latest]
-      ]
-        <> [ ArtifactLogged
-                (File (register Transcript path bytes).file)
-                Nothing
-                Nothing
-                mempty
-                Archive
-           | (path, Readable bytes) <- again.transcripts
-           , path `elem` unregistered run
-           ]
-    , skipped
-    )
-  where
+        | fresh <- snapshots
+        , Just (from, _) <- [Map.lookup fresh.file.ref.path latest]
+        ]
+    firstRead =
+        [ ArtifactLogged
+            (File (register Transcript path bytes).file)
+            Nothing
+            Nothing
+            mempty
+            Archive
+        | (path, Readable bytes) <- again.transcripts
+        , path `elem` unregistered run
+        ]
     latest = newest (artifactsOf run.logged)
     source n = filter ((== n) . (.seq)) (toList run.logged)
     -- A snapshot keeps the labels of the one it derives from.
@@ -7514,34 +7514,29 @@ nextStep steps shown format = do
     top <- either (const Nothing) Just <$> Git.toplevel
     tools <- harnessTools
     -- Next reads no registered file: what it decides comes from the fold.
-    gatheredHere >>= \case
-        Left failure -> pure (Left failure)
-        Right (gathered, gatherTold) ->
-            orNoRun
-                <$> handingBack
-                    steps
-                    ( \stamp run -> case untaken stamp run of
-                        Just failure -> (eventsOnly [], Left failure)
-                        Nothing -> case commit stamp run (map (Cli,) (stillAtGather run.state gathered)) of
-                            Left refusal -> (eventsOnly [], Left (explainIn run.g run.state refusal))
-                            Right (written, after) -> case format of
-                                NextLines ->
-                                    let (new, advice, out) =
-                                            adviceOf steps shown facts (told <> gatherTold) top tools stamp after
-                                     in ( eventsOnly (map (.envelope) written <> new)
-                                        , Right
-                                            ( printed (recordedLines written)
-                                                <> out
-                                                <> printed (fuelSetText after)
-                                                <> printed (gatheredText advice.gathered)
-                                            )
-                                        )
-                                ReadyList ->
-                                    let (new, ready) = readyOf steps facts stamp after
-                                     in ( eventsOnly (map (.envelope) written <> new)
-                                        , printed . (<> "\n") . jsonText <$> ready
-                                        )
-                    )
+    runExceptT $ do
+        (gathered, gatherTold) <- ExceptT gatheredHere
+        let shownAfter stamp written after = case format of
+                NextLines ->
+                    let (new, advice, out) =
+                            adviceOf steps shown facts (told <> gatherTold) top tools stamp after
+                     in ( new
+                        , Right
+                            ( printed (recordedLines written)
+                                <> out
+                                <> printed (fuelSetText after)
+                                <> printed (gatheredText advice.gathered)
+                            )
+                        )
+                ReadyList ->
+                    fmap (printed . (<> "\n") . jsonText) <$> readyOf steps facts stamp after
+        ExceptT . fmap orNoRun . handingBack steps $ \stamp run -> case untaken stamp run of
+            Just failure -> (eventsOnly [], Left failure)
+            Nothing -> case commit stamp run (map (Cli,) (stillAtGather run.state gathered)) of
+                Left refusal -> (eventsOnly [], Left (explainIn run.g run.state refusal))
+                Right (written, after) ->
+                    let (new, out) = shownAfter stamp written after
+                     in (eventsOnly (map (.envelope) written <> new), out)
 
 {- | The longest one @state await@ blocks: under a typical agent shell's
 foreground timeout, so the call returns in the foreground and the lead
@@ -9643,24 +9638,20 @@ handingBack ::
     (Stamp -> Loaded -> (Appending, Either Failure Output)) ->
     Eff es (Ran Text)
 handingBack steps act =
-    appendingOn
-        ( \stamp run ->
-            let (new, result) = endedBy act stamp run
-             in ( new
-                , ( \(out, ended) -> (out.text, upOf run new.events =<< out.handback, out.down, ended)
-                  )
-                    <$> result
-                )
-        )
-        >>= \case
-            NoRun -> pure NoRun
-            Ran (Left failure) -> pure (Ran (Left failure))
-            Ran (Right (text, up, down, ended)) -> do
-                above <- maybe (pure "") (handedUp steps) up
-                below <- maybe (pure "") answeredDown down
-                -- Last: it may remove the directory this command runs in.
-                gone <- maybe (pure "") runWorktreesRemoved ended
-                pure (Ran (Right (text <> above <> below <> gone)))
+    appendingOn locked >>= \case
+        NoRun -> pure NoRun
+        Ran result -> Ran <$> traverse released result
+  where
+    locked stamp run =
+        let (new, result) = endedBy act stamp run
+            handed (out, ended) = (out.text, upOf run new.events =<< out.handback, out.down, ended)
+         in (new, handed <$> result)
+    released (text, up, down, ended) = do
+        above <- maybe (pure "") (handedUp steps) up
+        below <- maybe (pure "") answeredDown down
+        -- Last: it may remove the directory this command runs in.
+        gone <- maybe (pure "") runWorktreesRemoved ended
+        pure (text <> above <> below <> gone)
 
 {- | The command, also telling its run when its worktrees go
 ('leaving'): its own when it hands the run back, its relay worktree when
