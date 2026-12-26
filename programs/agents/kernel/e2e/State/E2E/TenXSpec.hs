@@ -5,6 +5,7 @@ module State.E2E.TenXSpec (spec) where
 
 import Data.Foldable (for_)
 import Data.Payload.Upcast (shipped)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Traversable (for)
 import Effects.Log (projected)
@@ -86,11 +87,7 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "engineer"]
             fact <- askedQid bin repo "Fact" ["--from", "skeptic", "which", "port?"]
             ruling <- called bin repo ["next"]
-            _ <-
-                called
-                    bin
-                    repo
-                    ["rule", Text.unpack fact, "--answer", "80", "--why", "read", "--cost", "none"]
+            _ <- called bin repo (rulingOn (Text.unpack fact) "80" "read" "none")
             design <- askedQid bin repo "Design" ["--from", "skeptic", "which", "store?"]
             forwarding <- called bin repo ["next"]
             _ <- called bin repo ["forward", Text.unpack design]
@@ -117,16 +114,12 @@ spec = stateSpec $ \bin hookBin -> do
                 c2 <- childRun bin w2 parent "n2" "t2"
                 q1 <- Text.unpack <$> askedQid bin w1 "Design" ["which", "store?"]
                 q2 <- Text.unpack <$> askedQid bin w2 "Security" ["token", "in", "env?"]
-                _ <-
-                    called
-                        bin
-                        repo
-                        ["rule", q1, "--answer", "postgres", "--why", "already used", "--cost", "none"]
+                _ <- called bin repo (rulingOn q1 "postgres" "already used" "none")
                 unfounded <-
                     state
                         bin
                         repo
-                        ["rule", q2, "--answer", "yes", "--why", "fine", "--cost", "none"]
+                        (rulingOn q2 "yes" "fine" "none")
                 unfounded.code `shouldBe` 2
                 _ <- called bin repo ["forward", q2]
                 first <- called bin repo ["next"]
@@ -204,7 +197,7 @@ spec = stateSpec $ \bin hookBin -> do
                 called
                     bin
                     repo
-                    ["rule", Text.unpack qid, "--answer", answer, "--why", "fine", "--cost", "none"]
+                    (rulingOn (Text.unpack qid) answer "fine" "none")
             shown <- called bin w1 ["show"]
             resumed <- called bin repo ["next"]
             map
@@ -229,15 +222,12 @@ spec = stateSpec $ \bin hookBin -> do
                 state
                     bin
                     repo
-                    [ "rule"
-                    , Text.unpack (Text.drop (Text.length "asked ") (Text.concat (take 1 asked)))
-                    , "--answer"
-                    , "yes"
-                    , "--why"
-                    , "fits"
-                    , "--cost"
-                    , "none"
-                    ]
+                    ( rulingOn
+                        (Text.unpack . Text.drop (Text.length "asked ") . Text.concat . take 1 $ asked)
+                        "yes"
+                        "fits"
+                        "none"
+                    )
             ruled.code `shouldBe` 2
 
         it "rules a child's task-plan Confirm" $ \repo -> do
@@ -245,19 +235,7 @@ spec = stateSpec $ \bin hookBin -> do
             w1 <- worktree repo "w1"
             c1 <- childRun bin w1 parent "n1" "t1"
             qid <- askedQid bin w1 "Confirm" ["the", "plan", "holds?"]
-            _ <-
-                called
-                    bin
-                    repo
-                    [ "rule"
-                    , Text.unpack qid
-                    , "--answer"
-                    , "confirmed"
-                    , "--why"
-                    , "fits t1"
-                    , "--cost"
-                    , "none"
-                    ]
+            _ <- called bin repo (rulingOn (Text.unpack qid) "confirmed" "fits t1" "none")
             resume <- called bin repo ["next"]
             take 1 resume
                 `shouldBe` [ "RESUME "
@@ -437,19 +415,7 @@ spec = stateSpec $ \bin hookBin -> do
                     repo
                     "Stuck"
                     ["--from", Text.unpack c1, "retry", "with", "a", "token?"]
-            _ <-
-                called
-                    bin
-                    repo
-                    [ "rule"
-                    , Text.unpack qid
-                    , "--answer"
-                    , "retry"
-                    , "--why"
-                    , "first try"
-                    , "--cost"
-                    , "one try"
-                    ]
+            _ <- called bin repo (rulingOn (Text.unpack qid) "retry" "first try" "one try")
             retry <- called bin repo ["next"]
             take 1 retry `shouldBe` ["SPAWN engineer --task t1 background: yes"]
 
@@ -526,10 +492,10 @@ spec = stateSpec $ \bin hookBin -> do
                 childRows <- for children $ \child -> dumpOf bin child.at child.run
                 lead <- dumpOf bin repo parent
                 next <- called bin repo ["next"]
-                ( [ mentions ("state init --resume " <> child.run) out
+                ( [ printsRejoin child.run out
                     | (child, out) <- zip children reopened
                     ]
-                    , map (length . filter ("\"reopened\"" `Text.isInfixOf`)) childRows
+                    , map (reopens) childRows
                     , [ child.run
                       | child <- children
                       , any
@@ -579,7 +545,7 @@ spec = stateSpec $ \bin hookBin -> do
             again <- called bin repo (reopenOf child.task)
             after <-
                 (,) <$> logLines bin repo <*> (length <$> dumpOf bin child.at child.run)
-            (mentions ("state init --resume " <> child.run) again, after)
+            (printsRejoin child.run again, after)
                 `shouldBe` (True, (lead, own))
 
         it
@@ -591,7 +557,7 @@ spec = stateSpec $ \bin hookBin -> do
                 lead <- logLines bin repo
                 again <- called bin repo (reopenOf child.task)
                 after <- logLines bin repo
-                ( mentions ("state init --resume " <> child.run) again
+                ( printsRejoin child.run again
                     , mentions "state init --notes" again
                     , after
                     )
@@ -606,8 +572,8 @@ spec = stateSpec $ \bin hookBin -> do
                 reopened <- called bin repo (reopenOf child.task)
                 own <- dumpOf bin child.at child.run
                 ( fix
-                    , mentions ("state init --resume " <> child.run) reopened
-                    , length (filter ("\"reopened\"" `Text.isInfixOf`) own)
+                    , printsRejoin child.run reopened
+                    , reopens own
                     )
                     `shouldBe` ("state retry k3 --reopen --why <why>", True, 1)
 
@@ -718,19 +684,7 @@ spec = stateSpec $ \bin hookBin -> do
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 qid <- askedQid bin w1 "Confirm" ["the", "plan", "holds?"]
-                _ <-
-                    called
-                        bin
-                        repo
-                        [ "rule"
-                        , Text.unpack qid
-                        , "--answer"
-                        , "confirmed"
-                        , "--why"
-                        , "fits t1"
-                        , "--cost"
-                        , "none"
-                        ]
+                _ <- called bin repo (rulingOn (Text.unpack qid) "confirmed" "fits t1" "none")
                 advice <- called bin repo ["next"]
                 take 3 advice
                     `shouldBe` [ "RESUME "
@@ -929,3 +883,15 @@ spec = stateSpec $ \bin hookBin -> do
                                     <> c1
                                , "  t2  planned    no       on_task:t1      -                              -        -          after t1"
                                ]
+
+-- | The lead's ruling on this question: its answer, why, and what it costs to undo.
+rulingOn :: String -> String -> String -> String -> [String]
+rulingOn qid answer why cost = ["rule", qid, "--answer", answer, "--why", why, "--cost", cost]
+
+-- | How many of the rows reopen the run.
+reopens :: [Text] -> Int
+reopens = length . filter ("\"reopened\"" `Text.isInfixOf`)
+
+-- | The output names the call that rejoins this run.
+printsRejoin :: Text -> [Text] -> Bool
+printsRejoin run = mentions ("state init --resume " <> run)
