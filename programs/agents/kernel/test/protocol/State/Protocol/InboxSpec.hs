@@ -406,7 +406,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         , Forwarded question TheUser
                         ]
                     onConfirm launchedHere before' =
-                        [ (answerer, keyOf item == keyOf (QuestionItem open UserAlone))
+                        [ (answerer, keyOf item == keyOf (QuestionItem open ChiefOnPermission))
                         | item@(QuestionItem open answerer) <-
                             itemsOf
                                 (at 9)
@@ -416,7 +416,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     planned = [logsFile Plan "/w/plan.md"]
                 [onConfirm here planned, onConfirm here [], onConfirm mempty planned]
                     `shouldBe` [ [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
-                               , [(UserAlone, True)]
+                               , [(ChiefOnPermission, True)]
                                , [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
                                ]
 
@@ -1155,7 +1155,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         ]
                     parked = childAsks <> [TaskMoved (refTo "t1") (Parked "later" Nothing)]
                     questions events =
-                        [ keyOf (QuestionItem open UserAlone)
+                        [ keyOf (QuestionItem open ChiefOnPermission)
                         | open <- openQuestions (rootOf (tenX events []))
                         ]
                 map (length . questions) [childAsks, parked, parked <> [Voided 7 "go on"]]

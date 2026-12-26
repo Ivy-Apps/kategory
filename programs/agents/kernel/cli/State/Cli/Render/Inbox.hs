@@ -147,12 +147,9 @@ offerOf plans key item = case item of
                         )
                 }
         ChiefOnPlan path
-            | path `readIn` plans ->
-                plain
-                    { ownAnswer = Just ("if a permission covers it: " <> answer open.question.qid)
-                    }
+            | path `readIn` plans -> onPermission open.question.qid
             | otherwise -> plain
-        UserAlone -> plain
+        ChiefOnPermission -> onPermission open.question.qid
     AgentItem {} -> plain
     LostLead _ _ may -> case may of
         OnChiefsWord -> plain {revive = Just revive}
@@ -183,6 +180,7 @@ offerOf plans key item = case item of
             , archive = Nothing
             , merge = Nothing
             }
+    onPermission qid = plain {ownAnswer = Just ("if a permission covers it: " <> answer qid)}
     run = maybe "<run>" (runIdText . (.run)) (rootIn item)
     handle = Just (handleText key)
     revive = reviveForm run handle
@@ -235,7 +233,7 @@ factsOf plans = \case
             <> case answerer of
                 ChiefOnProof -> []
                 ChiefOnPlan path -> [planAt path]
-                UserAlone -> []
+                ChiefOnPermission -> []
     AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
             Asking text -> ["asks: " <> text]

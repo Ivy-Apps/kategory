@@ -227,7 +227,8 @@ data Answerer
       ChiefOnProof
     | -- | Chief's own too, on a permission: it confirms the plan at this path.
       ChiefOnPlan AbsPath
-    | UserAlone
+    | -- | The user's, or chief's on a permission alone.
+      ChiefOnPermission
     deriving stock (Eq, Show)
 
 -- | On whose word chief may start a new session for a run, once its own is gone.
@@ -313,7 +314,7 @@ itemsOf now facts = exact <> concatMap quiet leads
         Right asking | Just path <- planToConfirm root asking -> ChiefOnPlan path
         _
             | startedHere root, Right _ <- answerable root qid -> ChiefOnProof
-            | otherwise -> UserAlone
+            | otherwise -> ChiefOnPermission
     startedHere root = root.state.run `Set.member` facts.launchedHere
     mayRevive root = case revivable facts.chiefRun root.state root.logged of
         Left _ -> NoRevive
