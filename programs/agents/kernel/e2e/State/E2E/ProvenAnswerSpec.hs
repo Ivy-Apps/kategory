@@ -3,7 +3,7 @@ folder is one repo and the asked run's worktree is another.
 -}
 module State.E2E.ProvenAnswerSpec (spec) where
 
-import Data.Aeson (Value (Null), object, (.=))
+import Data.Aeson (object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -223,17 +223,15 @@ launchedAfter prepare kind bin hookBin repo = do
 -- | This second-opinion agent of chief's agrees on A, the answer to this question.
 agreed :: FilePath -> Repo -> Text -> Text -> Text -> IO ()
 agreed hookBin chief agent qid question =
-    for_
-        [
-            ( "spawn"
-            , spawnedWith chief role agent ("Question " <> qid <> ": " <> question <> "\n")
-            )
-        , ("bind", spawnResult chief Null role agent)
-        , ("handback", reportedBy chief (worker agent role) ("READY " <> qid <> " A\n"))
-        ]
-        $ uncurry (hooked hookBin chief)
-  where
-    role = "second-opinion"
+    workedThrough
+        hookBin
+        chief
+        Subagent
+            { role = "second-opinion"
+            , agent
+            , prompt = "Question " <> qid <> ": " <> question <> "\n"
+            , report = "READY " <> qid <> " A\n"
+            }
 
 {- | The repo, its calls reaching GitHub's repos under 'githubOf' in place of
 the network: an @ssh@ that runs git's command there. The origin URL stays

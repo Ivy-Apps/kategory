@@ -9,7 +9,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Graph (placeName)
 import State.Category.Step (stateNameText)
-import State.Cli.Shell.World (nextIn, ownWorktreeNamed, plantedReviewers)
+import State.Cli.Shell.World (nextIn, plantedReviewers)
 import State.E2E.Drive
 import State.E2E.Harness
 import State.List (lastMaybe)
@@ -45,8 +45,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 for_
                     [["record", "task", "t1", "merged", pr 1], ["record", "spawning", "t2"]]
                     (called bin repo)
-                w2 <- worktree repo "w2"
-                c2 <- childRun bin w2 parent "n2" "t2"
+                (_, c2) <- childOn bin repo parent 2 "t2"
                 _ <- called bin repo ["override", "plan", "the", "user", "reshaped", "it"]
                 relay bin repo ["HANDBACK READY " <> Text.pack (pr 2), "Run: " <> c2]
                 for_
@@ -99,11 +98,9 @@ spec = stateSpec $ \bin _hookBin -> do
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
                 _ <- called bin repo ["record", "spawning", "t1"]
-                w1 <- worktree repo "w1"
-                c1 <- childRun bin w1 parent "n1" "t1"
+                (w1, c1) <- childOn bin repo parent 1 "t1"
                 _ <- called bin repo ["record", "spawning", "t2"]
-                w2 <- worktree repo "w2"
-                _ <- childRun bin w2 parent "n2" "t2"
+                (w2, _) <- childOn bin repo parent 2 "t2"
                 _ <- called bin repo ["override", "plan", "reshaping"]
                 q1 <- askedQid bin w1 "Design" ["A", "or", "B?"]
                 _ <- called bin w2 ["stop", "failed", "broke"]
@@ -113,8 +110,7 @@ spec = stateSpec $ \bin _hookBin -> do
                         repo
                         ["rule", Text.unpack q1, "--answer", "A", "--why", "simpler", "--cost", "none"]
                 _ <- called bin repo ["retry", "t2", "--why", "a fresh agent"]
-                w3 <- worktree repo "w3"
-                c3 <- childRun bin w3 parent "n3" "t2"
+                (_, c3) <- childOn bin repo parent 3 "t2"
                 child <- called bin w1 ["show"]
                 shown <- called bin repo ["show"]
                 ( mentions (q1 <> " Design: A or B? - A") child
@@ -132,8 +128,7 @@ spec = stateSpec $ \bin _hookBin -> do
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
                 _ <- called bin repo ["record", "spawning", "t1"]
-                w1 <- worktree repo "w1"
-                c1 <- childRun bin w1 parent "n1" "t1"
+                (_, c1) <- childOn bin repo parent 1 "t1"
                 _ <- called bin repo ["override", "breakdown", "re-plan"]
                 refused <- handback bin repo c1 "FAILED it died"
                 refused.err
@@ -160,8 +155,7 @@ spec = stateSpec $ \bin _hookBin -> do
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
                 _ <- called bin repo ["record", "spawning", "t1"]
-                w1 <- worktree repo "w1"
-                c1 <- childRun bin w1 parent "n1" "t1"
+                (_, c1) <- childOn bin repo parent 1 "t1"
                 _ <- called bin repo ["record", "task", "t1", "merged", Text.unpack prUrl]
                 other <- handback bin repo c1 ("READY " <> prUrl <> "0")
                 same <- handback bin repo c1 ("READY " <> prUrl)
@@ -377,25 +371,15 @@ spec = stateSpec $ \bin _hookBin -> do
                     called bin repo ["requirement", "add", "--source", "plan", "The change holds"]
                 engineer <- runOf bin repo
                 -- Of the diff from main: a PR's gather asks GitHub for its threads, which the fake gh lacks.
-                lead <-
-                    called
-                        bin
-                        repo
-                        [ "init"
-                        , "--notes"
-                        , repo.root </> "review-notes"
-                        , "--parent"
-                        , Text.unpack engineer
-                        , "--flow"
-                        , "review"
-                        , "--base"
-                        , "main"
-                        ]
-                        >>= \case
-                            [_, _, next]
-                                | Just top <- ownWorktreeNamed next ->
-                                    pure repo {work = Text.unpack top, notes = repo.root </> "review-notes"}
-                            other -> fail ("not started in a worktree of its own: " <> show other)
+                let reviewNotes = repo.root </> "review-notes"
+                (_, lead) <-
+                    startedApart repo reviewNotes
+                        =<< called
+                            bin
+                            repo
+                            ( ["init", "--notes", reviewNotes, "--parent", Text.unpack engineer]
+                                <> ["--flow", "review", "--base", "main"]
+                            )
                 for_
                     [ ["record", "fuel.set", "low"]
                     , ["next"]

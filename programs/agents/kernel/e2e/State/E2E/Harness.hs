@@ -89,6 +89,7 @@ module State.E2E.Harness (
     exporting,
     writeExecutable,
     liveJson,
+    jsonText,
     commitLine,
     git,
     gitOut,
