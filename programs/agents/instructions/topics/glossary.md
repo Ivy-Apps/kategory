@@ -157,9 +157,10 @@ One line that must hold, with its source. Verdicts key on it.
 A judgement on one requirement: Met, Not met or Unverified.
 
 **R0, V0, S0**:
-The PR body's fixed work items: R0, a pr-describer's, writes its full facts;
-V0, a pr-visualizer's, adds its visuals; S0, a pr-simplifier's, shortens it
-and ends with `Simplified: <sha>`.
+The PR body's fixed work items. R0, a pr-describer's, writes the full format.
+V0, a pr-visualizer's, fills a missing visual. S0, a pr-simplifier's, checks
+the blocks and that a reader can follow the change from the open part. It
+never cuts the Approach and ends with `Simplified: <sha>`.
 
 **Touches**:
 A fixer's report line naming the interface, data model or auth its fix

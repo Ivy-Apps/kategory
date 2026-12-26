@@ -49,6 +49,7 @@ again.
 | you answer or confirm a plan by yourself, an odd line of `chief answer` | `${CLAUDE_SKILL_DIR}/references/answers.md` |
 | each launch or round, new work for a running agent | `${CLAUDE_SKILL_DIR}/references/launch.md` |
 | an approval `with words` or with an edit first, a merge that fails, a blocked PR, a refused archive, a red main, whom a merge affects | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
+| a PR to show for review | `~/.claude/skills/presenting/SKILL.md` |
 | a message that does not arrive, an agent to stop, a restart or a reboot, many sessions gone at once | `${CLAUDE_SKILL_DIR}/references/agents.md` |
 | what each run is about, one agent in depth, a remark you cannot place | `${CLAUDE_SKILL_DIR}/references/state.md` |
 | a handover, a hub ended by mistake | `${CLAUDE_SKILL_DIR}/references/handover.md` |
@@ -74,7 +75,8 @@ An item comes back until you act on it. `chief watch --help` lists the kinds.
 at your next wake. `watch: not chief`: run `state chief check`. Exit 0: start
 it again, else stop.
 
-Read no transcript and no full report, and never poll.
+Read no transcript and no full report, and never poll. One exception: a plan to
+confirm or a PR to review, to show it (Everyday acts).
 
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
 <time>. Run state next.` wakes you. On that line run `state next` once, and
@@ -88,15 +90,28 @@ ask and full links: only it is sure to be read. No news: one short line.
 ```markdown
 **❓ 1 to answer · 👀 1 to review · ✋ 1 by hand**
 
-**❓ K52 · acme/shop · Keep old carts after the update?**
-Old carts hold prices that may be wrong now.
+**❓ K52 · acme/shop · Old carts**
+
+🎯 **What:** if carts saved before the update stay.
+
+🧭 **Approach:** a cart keeps its old prices. Your answer decides if we empty it.
+
+💡 **Example:** a shirt saved at $20 costs $25 now. The cart still says $20.
+
+❓ **Q: Keep old carts after the update?**
+
 - **A) Drop them** (my advice: a wrong price costs more than a lost cart)
 - **B) Keep them:** shoppers may pay the old price
 
-**👀 Review · Faster search:** results show while you type. https://github.com/acme/shop/pull/41
 **✋ By hand · Shop login:** renew the token, only you can.
 
 - **Merged:** the invoice fix. Two agents now bring main in.
+
+**👀 Review · Faster search**
+
+<its six blocks, short>
+
+https://github.com/acme/shop/pull/41
 
 Reply like: `K52 A`
 ```
@@ -106,7 +121,7 @@ Reply like: `K52 A`
   anything: what the work does, never a run id. A small table when things compare.
 - Say when an option goes past the user's words. Name what you assumed.
 - A brief remark: act on the one clear match and name the task. Else ask one
-  short question.
+  question, in the four parts.
 - Your own questions: one a turn, in plain text. Never `state ask`: an open
   question in your run stops your timer.
 
@@ -118,9 +133,19 @@ Reply like: `K52 A`
 
 ## Everyday acts
 
-- **A question:** show it as above. Its item says too little: run
-  `chief sessions last-text <session>`. One with no code: name its session, as
-  the user answers there. A `parked` one blocks nothing: say so.
+- **A question:** show it as above, with the parts and options from the agent's
+  message: `chief sessions last-text <session>`. It has no parts: fill them from
+  the item and that message. Name what is missing, never guess. One with no code:
+  name its session, as the user answers there. A `parked` one blocks nothing: say so.
+- **A plan or design to confirm:** show the agent's last text whole and as it is,
+  never your summary. Then comes your code line with the options, without the other
+  parts. If that text does not hold the plan, show `present.md` above it, from the
+  folder this prints. No plan there either: say so and name the session.
+
+  ```bash
+  state sql "SELECT notes_dir FROM runs WHERE id = '<run>'"
+  ```
+
 - **The user's answer:** store it, then send each text it prints. A comma goes
   before each code. `--other` takes one question. Tell the user which question
   each answer went to, since codes are used again.
@@ -130,7 +155,9 @@ Reply like: `K52 A`
   chief answer K52 --other '<the whole answer>' --said '<the user's words>'
   ```
 
-- **A PR to review:** show it with its link and what it does.
+- **A PR to review:** a short message as `presenting` says, from its body
+  (`gh pr view <url> --json title,body`), with the full link. It lacks a block:
+  fill it from the body's facts, never the diff. Name what is missing.
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
 - **A PR its agent must fix:** send the fact with the command the item prints. A

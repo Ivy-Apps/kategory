@@ -39,6 +39,7 @@ let
     "engineer" # /engineer - deliver a feature end to end; preloaded by the engineer agent
     "grilling" # fork of mattpocock's grilling, one text question at a time; the engineer's interview reads it by path
     "pr-description" # PR body from the repo template or a default format, model-invoked before gh pr create
+    "presenting" # the one format for showing a person a change: six blocks, their rules and a check
     "qa" # /qa - plan, run and record QA proof on a PR, report-only on bugs, only when the user asks
     "ui-coding" # UI-specific rules on top of the engineering instructions, read by path on UI work
     "upgrader" # bring a repo to the agent setup standard; a user command (/upgrader) with no reader, installed by the base profile
