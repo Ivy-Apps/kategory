@@ -398,7 +398,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [(True, Ask.Pick), (True, Ask.Design), (True, Ask.Scope)]
 
         it
-            "takes chief's word on a plan only at the path its run logged, and keys the item without it"
+            "takes chief's word on a plan its run logged, whoever launched it, and keys the item without it"
             $ do
                 let asksConfirm =
                         [ Overridden (StateName "confirm") "a test"
@@ -417,7 +417,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 [onConfirm here planned, onConfirm here [], onConfirm mempty planned]
                     `shouldBe` [ [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
                                , [(UserAlone, True)]
-                               , [(UserAlone, True)]
+                               , [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
                                ]
 
         it

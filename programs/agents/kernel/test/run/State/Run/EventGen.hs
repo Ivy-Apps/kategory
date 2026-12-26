@@ -681,7 +681,7 @@ answeredHere qid reply by = Answered qid reply by InAgentSession
 
 -- | Chief on its own, on this quote of the user's, found there.
 provenBy :: Text -> ProofSource -> Decider
-provenBy quote foundIn = ByProof (Proof (runId "f1") foundIn (Quote (titled quote)) 17)
+provenBy quote foundIn = ByProof (Proof (runId "f1") foundIn (Quote (titled quote)) (Just 17))
 
 -- | The user's words about a question, as this reply to it.
 ruleAbout :: QId -> Reply -> Text -> Instruction
@@ -712,7 +712,12 @@ genDecider =
         ,
             ( 4
             , ByProof
-                <$> (Proof <$> genRunId <*> genProofSource <*> Review.genQuote <*> genSeq)
+                <$> ( Proof
+                        <$> genRunId
+                        <*> genProofSource
+                        <*> Review.genQuote
+                        <*> Gen.maybe genSeq
+                    )
             )
         ]
 

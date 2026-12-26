@@ -95,7 +95,7 @@ import State.Protocol.LiveSessions (
     tellOf,
  )
 import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
-import State.Protocol.ProvenAnswer (Needs (..), answerable, planPath)
+import State.Protocol.ProvenAnswer (answerable, openQuestion, planToConfirm)
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -309,13 +309,11 @@ itemsOf now facts = exact <> concatMap quiet leads
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
-    answererOf root qid = case answerable root qid of
-        Right (_, needs) | startedHere root -> case needs of
-            AnyLine -> ChiefOnProof
-            -- With no plan logged, no proof confirms it.
-            PermissionLine -> maybe UserAlone ChiefOnPlan (planPath root)
-        Right _ -> UserAlone
-        Left _ -> UserAlone
+    answererOf root qid = case openQuestion root.state qid of
+        Right asking | Just path <- planToConfirm root asking -> ChiefOnPlan path
+        _
+            | startedHere root, Right _ <- answerable root qid -> ChiefOnProof
+            | otherwise -> UserAlone
     startedHere root = root.state.run `Set.member` facts.launchedHere
     mayRevive root = case revivable facts.chiefRun root.state root.logged of
         Left _ -> NoRevive
