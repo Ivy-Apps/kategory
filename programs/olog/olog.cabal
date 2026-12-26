@@ -37,6 +37,7 @@ library
     , filepath
     , process
     , text
+    , transformers
 
 executable olog
   import:         shared-properties
