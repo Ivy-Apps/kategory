@@ -529,7 +529,7 @@ in
     };
     draft = {
       runner = "inline";
-      task = "Build: branch from origin/<base>, or keep the worktree's task branch; an empty commit `Draft: <task> (plan only)`, push, and the draft PR against <base> (`gh pr create --draft --base <base>`) with the plan as its body.";
+      task = "Build: branch from origin/<base>, or keep the worktree's task branch; an empty commit `Draft: <task> (plan only)`, push, and the draft PR against <base> (`gh pr create --draft --base <base>`). Its body, in the pr-description shape: the plan's six blocks, its full acceptance criteria, the `Fuel:` line, and the `Security-sensitive:` line when set.";
       tools = [ "shell" ];
       skills = [ "engineer" ];
       prose = leadProse;
@@ -651,7 +651,10 @@ in
         "edit"
         "shell"
       ];
-      skills = [ "pr-description" ];
+      skills = [
+        "presenting"
+        "pr-description"
+      ];
       prose = buildingProse;
       ops = [ ];
       flows = [ "engineer" ];
@@ -665,7 +668,10 @@ in
         "edit"
         "shell"
       ];
-      skills = [ "pr-description" ];
+      skills = [
+        "presenting"
+        "pr-description"
+      ];
       prose = buildingProse;
       ops = [ ];
       flows = [ "engineer" ];
@@ -683,7 +689,10 @@ in
         "edit"
         "shell"
       ];
-      skills = [ "pr-description" ];
+      skills = [
+        "presenting"
+        "pr-description"
+      ];
       prose = buildingProse;
       ops = [ ];
       flows = [ "engineer" ];

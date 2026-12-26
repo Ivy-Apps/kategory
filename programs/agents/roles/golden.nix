@@ -121,7 +121,10 @@
       "edit"
       "shell"
     ];
-    skills = [ "pr-description" ];
+    skills = [
+      "presenting"
+      "pr-description"
+    ];
     operations = [ ];
     prose = [
       "shared/building.md"
@@ -135,7 +138,10 @@
       "edit"
       "shell"
     ];
-    skills = [ "pr-description" ];
+    skills = [
+      "presenting"
+      "pr-description"
+    ];
     operations = [ ];
     prose = [
       "shared/building.md"
@@ -149,7 +155,10 @@
       "edit"
       "shell"
     ];
-    skills = [ "pr-description" ];
+    skills = [
+      "presenting"
+      "pr-description"
+    ];
     operations = [ ];
     prose = [
       "shared/building.md"
