@@ -18,6 +18,7 @@ module State.Cli.Shell.World (
     succeeds,
     hookSucceeds,
     shouldRefuseWith,
+    saysAll,
     sectionOf,
     askedQId,
     askedToUser,
@@ -632,6 +633,10 @@ hookSucceeds world name = void . succeeded <=< hook world name
 -- | The call is refused: exit 2, these lines and no other on stderr.
 shouldRefuseWith :: (HasCallStack) => Ran -> [Text] -> Expectation
 shouldRefuseWith ran printed = (ran.code, ran.err) `shouldBe` (2, printed)
+
+-- | A text that says each of these phrases.
+saysAll :: [Text] -> Text -> Bool
+saysAll phrases said = all (`Text.isInfixOf` said) phrases
 
 -- | @state ask@ with these words, which must succeed: the qid it prints.
 askedQId :: IORef World -> [Text] -> IO Text

@@ -52,6 +52,7 @@ import State.Cli.Command (
 import State.Cli.Command qualified as Command
 import State.Cli.Query (Group (..), Period (..), Range (..), parseBound)
 import State.Cli.Render (fuelRoleName, fuelRoles)
+import State.Cli.Shell.World (saysAll)
 import State.FlowName (ReviewedFlow (..))
 import State.Golden (golden)
 import State.Protocol.ProvenAnswer (Claim (..), ClaimedSource (..), pickedText)
@@ -474,16 +475,14 @@ spec = describe "State.Cli.Command" $ do
             (.why) <$> refusal ["record", "triage.done", "--decide", "1.G1.1=kept:minor"]
                 `shouldSatisfy` either
                     (const False)
-                    ( \why ->
-                        all
-                            (`Text.isInfixOf` why)
-                            [ "kept:<nit|minor|major|blocker>:<category>|dropped:<reason>"
-                            , "security:<proof>[:CWE-<number>]"
-                            , "<proof>: confirmed|potential"
-                            , "rule:<path>"
-                            , "false_positive:<path>:<line>"
-                            , "disputed:<text>"
-                            ]
+                    ( saysAll
+                        [ "kept:<nit|minor|major|blocker>:<category>|dropped:<reason>"
+                        , "security:<proof>[:CWE-<number>]"
+                        , "<proof>: confirmed|potential"
+                        , "rule:<path>"
+                        , "false_positive:<path>:<line>"
+                        , "disputed:<text>"
+                        ]
                     )
 
         it "refuses a decision no id names" $
