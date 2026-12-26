@@ -39,8 +39,9 @@ import Data.Aeson.Types (Pair, Parser, parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (genericLength, nub)
+import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -213,7 +214,7 @@ partMarkers :: PostPlan -> NonEmpty (Marker, PostPart)
 partMarkers plan = snd (mapAccumL marked [] (partIndices plan.parts))
   where
     marked seen (index, part) =
-        let new = filter (`notElem` seen) (nub (findings part))
+        let new = filter (`notElem` seen) (nubOrd (findings part))
          in ( seen <> new
             ,
                 ( PartMarker
