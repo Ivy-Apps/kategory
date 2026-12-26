@@ -78,7 +78,14 @@ import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
-import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, replayedOn, tenXLog)
+import State.Run.RunGen (
+    childOf,
+    flowGraph,
+    plainTask,
+    refTo,
+    replayedOn,
+    tenXLog,
+ )
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (..))
 import State.Step.Artifact (urlText)
@@ -198,13 +205,13 @@ enough = Stop (Gave Blocked) "enough"
 logsFile :: FileKind -> FilePath -> Event
 logsFile kind path =
     ArtifactLogged
-        ( File
-            (FileArtifact kind (FileRef (absolutePath path) (sha256Of "the file") (Size 8)))
-        )
+        (File (FileArtifact kind ref))
         Nothing
         Nothing
         mempty
         Useful
+  where
+    ref = FileRef (absolutePath path) (sha256Of "the file") (Size 8)
 
 note :: Event
 note = Noted "topic" "text" mempty Useful
