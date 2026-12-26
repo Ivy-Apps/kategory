@@ -71,6 +71,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
 import Data.Aeson (eitherDecodeStrictText, withObject, (.:))
 import Data.Aeson.Types (parseEither)
+import Data.Bifunctor (bimap)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (asum, find, toList)
 import Data.List (genericLength, sortOn)
@@ -533,7 +534,7 @@ pullRequestOf = \case
         -- A repo with no remote, as the 10x's run directory, has no PR.
         | "no git remotes found" `Text.isInfixOf` err -> Right Nothing
         | otherwise -> Left ("gh pr view: " <> firstLine (Text.unpack err))
-    PrViewPrinted out -> either (Left . ("gh pr view printed no PR: " <>) . Text.pack) (Right . Just) $ do
+    PrViewPrinted out -> bimap (("gh pr view printed no PR: " <>) . Text.pack) Just $ do
         value <- eitherDecodeStrictText out
         flip parseEither value $ withObject "PR" $ \o -> do
             draft <-
@@ -693,15 +694,13 @@ due facts state = case (state.stopped, state.at) of
   where
     -- An architect's confirmed design goes back to its talk at once: no ask may meet it confirmed.
     adopted name = [Catalog.outcome AdoptDone | name == stepName Adopt]
-    fromGitHub name = case facts.pr of
-        Just pr
-            | name == stepName Draft
-            , open pr.readiness ->
-                [Catalog.outcome (DraftDone pr.draft)]
-            | name == stepName Ready
-            , IsReady <- pr.readiness ->
-                [Catalog.outcome (ReadyDone pr.draft.url)]
-        _ -> []
+    fromGitHub name = flip foldMap facts.pr $ \pr ->
+        [ Catalog.outcome (DraftDone pr.draft) | name == stepName Draft, open pr.readiness
+        ]
+            <> [ Catalog.outcome (ReadyDone pr.draft.url)
+               | name == stepName Ready
+               , pr.readiness == IsReady
+               ]
     -- A round on an existing PR leaves it as it is, at every Fuel: the run's shape skips ready,
     -- before GitHub's ready PR, which a round's PR in review is, would record it done.
     kept name =
@@ -723,22 +722,27 @@ due facts state = case (state.stopped, state.at) of
         IsMerged -> False
         IsClosed -> False
     -- The Fuel decides a skip, or the facts at a level that skips by changed lines.
-    skipped place = case skipHere place.name of
-        Just skip -> case atFuel (fuelOf state) skip.when of
-            Never -> [skip.runs]
-            AtOrBelow most ->
-                [ if changed <= most then skip.skips else skip.runs
-                | Just changed <- [facts.changedLines]
-                ]
-            Always -> [skip.skips]
-        Nothing -> []
+    skipped place = foldMap decidedSkip (skipHere place.name)
+    decidedSkip skip = case atFuel (fuelOf state) skip.when of
+        Never -> [skip.runs]
+        AtOrBelow most ->
+            [ if changed <= most then skip.skips else skip.runs
+            | Just changed <- [facts.changedLines]
+            ]
+        Always -> [skip.skips]
 
 {- | What decides the skip the run's Fuel leaves to the agent here: the
 changed lines 'due' could not read.
 -}
 skippable :: RunState -> [Text]
 skippable state = case (state.stopped, state.at) of
-    (Nothing, At place) | Just skip <- skipHere place.name -> case atFuel level skip.when of
+    (Nothing, At place) -> foldMap (leftToAgent . atFuel level . (.when)) (skipHere place.name)
+    (Nothing, Out) -> []
+    (Nothing, Exit) -> []
+    (Just _, _) -> []
+  where
+    level = fuelOf state
+    leftToAgent = \case
         AtOrBelow most ->
             [ fuelLabel level
                 <> ": skip it at or below "
@@ -747,9 +751,6 @@ skippable state = case (state.stopped, state.at) of
             ]
         Never -> []
         Always -> []
-    _ -> []
-  where
-    level = fuelOf state
 
 {- | The pending questions the run waits on, oldest first: all but those it
 parked for a worker or a child.
@@ -776,294 +777,358 @@ advise steps g facts state =
             leads
             (factLines g facts state)
             prompt
-            notify
+            (not (Text.null prompt) && notifies)
             (planSources state)
   where
+    (action, prompt) = nextAction steps g facts state
+    more = besides facts.ended state action
     (at, missed) = atLine steps g state action more
-    plain next = (next, "")
-    askedKinds = map (.kind) state.askedHere
-    more = case (state.stopped, fanHere, state.at) of
-        (Nothing, Just here, _) -> alsoAtFan here facts.ended state action
-        (Nothing, Nothing, At place)
-            | Fan.awaitsSlices place.name ->
-                filter
-                    (/= action)
-                    (slicesAtOnce (fuelOf state) askedKinds state.endedUnreported state.slices)
-            | place.name == reviewersAwait ->
-                filter (/= action) (reviewersAtOnce state)
-            | place.name == verifiersAwait ->
-                filter
-                    (/= action)
-                    (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
-        (Nothing, Nothing, _) -> []
-        (Just _, _, _) -> []
-    -- Where the step's outcomes lead, for an action at a step that takes none of them itself.
-    leads = case (state.stopped, waitedOn state, state.at, action) of
-        (Nothing, [], At place, Spawn _ Nothing) -> stepLeads place
+    leads = leadsBeside steps g state action
+    notifies = case state.at of
+        At place -> any (.notifies) (rowNamed steps place.name)
+        Out -> False
+        Exit -> False
+
+-- | The row of the step this state is; none at a state that is no step.
+rowNamed :: Steps -> StateName -> Maybe Row
+rowNamed steps name = (\(AnyStep _ (SomeStep s)) -> row steps s) <$> stepNamed name
+
+-- | The kinds of question the run has asked at this state.
+askedKinds :: RunState -> [Kind]
+askedKinds state = map (.kind) state.askedHere
+
+-- | The fan-out whose children this state awaits.
+awaitedFan :: Node -> Maybe ScopedFan
+awaitedFan = \case
+    At place -> ScopedFan place.scope <$> fanNamed place.name
+    Out -> Nothing
+    Exit -> Nothing
+
+-- | What the lead can do at once beside the action.
+besides :: [RunId] -> RunState -> Action -> [Action]
+besides ended state action = case (state.stopped, awaitedFan state.at, state.at) of
+    (Just _, _, _) -> []
+    (Nothing, Just fan, _) -> alsoAtFan fan ended state action
+    (Nothing, Nothing, At place)
+        | Fan.awaitsSlices place.name ->
+            others
+                ( slicesAtOnce
+                    (fuelOf state)
+                    (askedKinds state)
+                    state.endedUnreported
+                    state.slices
+                )
+        | place.name == reviewersAwait -> others (reviewersAtOnce state)
+        | place.name == verifiersAwait ->
+            others (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
+        | otherwise -> []
+    (Nothing, Nothing, Out) -> []
+    (Nothing, Nothing, Exit) -> []
+  where
+    others = filter (/= action)
+
+-- | Where the step's outcomes lead, for an action at a step that takes none of them itself.
+leadsBeside :: Steps -> OpenGraph -> RunState -> Action -> [Option]
+leadsBeside steps g state action = case (state.stopped, waitedOn state, state.at) of
+    (Nothing, [], At place) -> leadsFrom place
+    (Nothing, [], Out) -> []
+    (Nothing, [], Exit) -> []
+    (Nothing, _ : _, _) -> []
+    (Just _, _, _) -> []
+  where
+    leadsFrom place = case action of
+        Spawn _ Nothing -> stepLeads steps g state place
         -- A slice's worker to send: its own records are the hook's, only a stuck loop's exit leads beside it.
-        (Nothing, [], At place, Spawn _ (Just _)) -> stuckLeads place
-        (Nothing, [], At place, Ask Ask.Confirm _) -> stepLeads place
-        (Nothing, [], At place, AwaitOn _) -> stepLeads place
+        Spawn _ (Just _) -> stuckLeads g state place
+        Ask kind _
+            | kind == Ask.Confirm -> stepLeads steps g state place
+            | otherwise -> []
+        AwaitOn _ -> stepLeads steps g state place
         -- An inline step's own records are its action: only a stuck loop's exit leads beside them.
-        (Nothing, [], At place, Run _) -> stuckLeads place
-        _ -> []
-    stepLeads place = case stepNamed place.name of
-        Just (AnyStep _ (SomeStep s)) ->
-            ( case (row steps s).runner of
-                -- A hook records these from the worker's spawn and hand-back: no command of the agent's.
-                Agent _ _ ->
-                    [ commandOption (outcomeWords event.outcome) (goes g edge)
-                    | (event, edge) <- shownEdges g place
-                    , along edge
-                    ]
-                Inline ->
-                    [recordOption g event edge | (event, edge) <- shownEdges g place, along edge]
-            )
-                <> stuckLeads place
-        Nothing -> []
-    -- The run records a stuck loop's exit itself: no worker's hand-back takes it.
-    -- Each live fix slice is dropped first: a stuck round's Stuck answer counts for it, and the exit fixes nothing.
-    stuckLeads place =
-        [ droppingLiveFixes (recordOption g event edge)
-        | (event, edge) <- stuckExits g state place
-        , along edge
-        ]
+        Run _ -> stuckLeads g state place
+        Triage _ _ -> []
+        AwaitAnswer _ -> []
+        OnHold _ _ -> []
+        Resume _ _ -> []
+        ResumeReviewer {} -> []
+        TriageStop {} -> []
+        TriageHandback _ _ -> []
+        AwaitWorker _ -> []
+        AwaitChildren _ -> []
+        AwaitMerge _ -> []
+        Stopped _ -> []
+        Done _ -> []
+
+-- | Each outcome that moves the run on from this step, then its stuck loop's exits.
+stepLeads :: Steps -> OpenGraph -> RunState -> Place -> [Option]
+stepLeads steps g state place = foldMap (leadsOf . (.runner)) (rowNamed steps place.name)
+  where
+    leadsOf runner =
+        [lead runner event edge | (event, edge) <- shownEdges g place, along edge]
+            <> stuckLeads g state place
+    lead runner event edge = case runner of
+        -- A hook records these from the worker's spawn and hand-back: no command of the agent's.
+        Agent _ _ -> commandOption (outcomeWords event.outcome) (goes g edge)
+        Inline -> recordOption g event edge
+
+{- | The run records a stuck loop's exit itself: no worker's hand-back takes it.
+Each live fix slice is dropped first: a stuck round's Stuck answer counts for it, and the exit fixes nothing.
+-}
+stuckLeads :: OpenGraph -> RunState -> Place -> [Option]
+stuckLeads g state place =
+    [ droppingLiveFixes (recordOption g event edge)
+    | (event, edge) <- stuckExits g state place
+    , along edge
+    ]
+  where
+    drops = map (Slice.dropCommand . fst) (Slice.liveFixes state.slices)
     droppingLiveFixes option =
         Option
-            ( Text.intercalate
-                " && "
-                (map (Slice.dropCommand . fst) (Slice.liveFixes state.slices) <> [option.command])
-            )
+            (Text.intercalate " && " (drops <> [option.command]))
             option.means
             option.starts
-    along edge = case edge.arrow of
-        Along _ -> True
-        Stay -> False
-    notify = case (state.at, Text.null prompt) of
-        (At place, False)
-            | Just (AnyStep _ (SomeStep s)) <- stepNamed place.name ->
-                (row steps s).notifies
-        _ -> False
-    (action, prompt) = case (state.stopped, waitedOn state) of
-        (Just stop, _) -> plain (Stopped stop)
-        -- At a fan-out, a question waits beside the children's work: 'atFan' orders it.
-        (Nothing, _ : _) | Just fan <- fanHere -> plain (atFan fan facts.ended state)
-        (Nothing, oldest : _) -> plain $ case oldest.waits of
-            ForTriage -> Triage oldest.asking.question (triaging state oldest.asking)
-            ForAnswer -> AwaitAnswer oldest.asking.question
-            ForLater why -> OnHold oldest.asking.question why
-        (Nothing, []) -> case state.untriaged of
-            (role, line) : _ -> plain (TriageHandback role line)
-            [] -> going
-    output = endOf facts state
-    fanHere = case state.at of
-        At place -> ScopedFan place.scope <$> fanNamed place.name
-        Out -> Nothing
-        Exit -> Nothing
-    going = case (state.at, stuck state) of
-        (Out, _) -> plain (Done output)
-        (Exit, _) -> plain (Done output)
-        (At _, found : _) | Ask.Stuck `notElem` askedKinds -> plain (Ask Ask.Stuck (stuckText found))
-        (At place, _)
-            | isPick place.name
-            , Map.member (place, enoughAt place) g.edges ->
-                (atChoice place, choicePrompt place)
-        (At place, _)
-            | isPick place.name ->
-                ( Run
-                    (someOptions [recordOption g event edge | (event, edge) <- shownEdges g place])
-                , routePrompt
-                )
-        (At _, _) | Just fan <- fanHere -> plain (atFan fan facts.ended state)
-        (At place, _)
-            | place.name == stepName SliceS ->
-                (atSlicing g place state.slices, promptOf (row steps SliceS))
-        (At place, _)
-            | Fan.awaitsSlices place.name ->
-                ( atSlices
-                    (addUsageAt place.name)
-                    (fuelOf state)
-                    askedKinds
-                    state.endedUnreported
-                    (sliceWorkersRunning state)
-                    state.slices
-                , -- The forked work's row: implement_slice's, or fix_slice's.
-                  foldMap
-                    (\(_, AnyStep _ (SomeStep s)) -> promptOf (row steps s))
-                    (awaitedStep g state)
-                )
-        (At place, _)
-            | place.name == reviewersAwait ->
-                ( atReviewers state
-                , promptOf (row steps ReviewGroup)
-                )
-        (At place, _)
-            | place.name == verifiersAwait ->
-                ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
-                , promptOf (row steps Verify)
-                )
-        (At place, _) | Just (Awaiting _) <- Map.lookup place g.groupStates -> plain (atAwait place)
-        (At place, _)
-            | place.name == stepName Fuel ->
-                (atStep place Fuel, promptOf (row steps Fuel) <> fuelGiven)
-        (At place, _)
-            | Just _ <- skipHere place.name ->
-                plain
-                    ( Run
-                        ( someOptions
-                            [ recordOption g event edge
-                            | (event, edge) <- shownEdges g place
-                            , fuelTakes (fuelOf state) place.name event
-                            ]
-                        )
-                    )
-        -- A step that asks Confirm asks it even at the cap: its own answer is the user's go-on.
-        (At place, _)
-            | Just budget <- usedUpAt place
-            , Extend <- budget.cap.atCap
-            , not (confirmsAt place) ->
-                plain (extendOrGo place budget)
-        (At place, _) -> case stepNamed place.name of
-            Just (AnyStep _ (SomeStep s)) -> (atStep place s, promptOf (row steps s))
-            Nothing -> plain . Run $ case childFlowAt g place of
-                Just flow -> spawnChildOption (runFlowName state.start.flow) flow :| []
-                Nothing ->
-                    one
-                        ("state record the " <> stateNameText (placeName place) <> " state's outcome")
-                        "goes on"
-    confirmsAt place = case stepNamed place.name of
-        Just (AnyStep _ (SomeStep s)) -> any confirms (opsOf s)
-        Nothing -> False
+
+-- | Whether the edge leaves its state.
+along :: Edge Node -> Bool
+along edge = case edge.arrow of
+    Along _ -> True
+    Stay -> False
+
+-- | The next action, and the prompt of the step it works on: empty when it works on none.
+nextAction :: Steps -> OpenGraph -> Facts -> RunState -> (Action, Text)
+nextAction steps g facts state = case (state.stopped, waitedOn state) of
+    (Just stop, _) -> (Stopped stop, "")
+    -- At a fan-out, a question waits beside the children's work: 'atFan' orders it.
+    (Nothing, oldest : _) ->
+        ( maybe
+            (atQuestion oldest)
+            (\fan -> atFan fan facts.ended state)
+            (awaitedFan state.at)
+        , ""
+        )
+    (Nothing, []) -> case (state.untriaged, state.at) of
+        ((role, line) : _, _) -> (TriageHandback role line, "")
+        ([], At place) -> atPlaceNext steps g facts state place
+        ([], Out) -> (Done (endOf facts state), "")
+        ([], Exit) -> (Done (endOf facts state), "")
+  where
+    atQuestion pending = case pending.waits of
+        ForTriage -> Triage pending.asking.question (triaging state pending.asking)
+        ForAnswer -> AwaitAnswer pending.asking.question
+        ForLater why -> OnHold pending.asking.question why
+
+-- | 'nextAction' at a state with no question or hand-back left to triage. The first guard that holds wins.
+atPlaceNext ::
+    Steps -> OpenGraph -> Facts -> RunState -> Place -> (Action, Text)
+atPlaceNext steps g facts state place
+    | found : _ <- stuck state
+    , Ask.Stuck `notElem` asked =
+        plain (Ask Ask.Stuck (stuckText found))
+    | isPick place.name
+    , Map.member (place, EventName (placeName place) enoughOutcome) g.edges =
+        (atChoice steps g state place, choicePrompt steps g place)
+    | isPick place.name = (Run (recordsWhere (const True)), routePrompt asked)
+    | Just fan <- awaitedFan (At place) = plain (atFan fan facts.ended state)
+    | place.name == stepName SliceS =
+        (atSlicing g place state.slices, promptOf (row steps SliceS))
+    | Fan.awaitsSlices place.name =
+        ( atSlices
+            (addUsageAt place.name)
+            (fuelOf state)
+            asked
+            state.endedUnreported
+            (sliceWorkersRunning state)
+            state.slices
+        , -- The forked work's row: implement_slice's, or fix_slice's.
+          foldMap
+            (\(_, AnyStep _ (SomeStep s)) -> promptOf (row steps s))
+            (awaitedStep g state)
+        )
+    | place.name == reviewersAwait =
+        (atReviewers state, promptOf (row steps ReviewGroup))
+    | place.name == verifiersAwait =
+        ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
+        , promptOf (row steps Verify)
+        )
+    | Just (Awaiting _) <- Map.lookup place g.groupStates =
+        plain (atAwait (awaitedOpen g state place))
+    | place.name == stepName Fuel =
+        ( atStep steps g facts state place Fuel
+        , promptOf (row steps Fuel) <> fuelGiven state.fuel
+        )
+    | Just _ <- skipHere place.name =
+        plain (Run (recordsWhere (fuelTakes (fuelOf state) place.name)))
+    -- A step that asks Confirm asks it even at the cap: its own answer is the user's go-on.
+    | Just budget <- usedUpAt g state place
+    , Extend <- budget.cap.atCap
+    , not (confirmsAt place.name) =
+        plain $
+            if Ask.Stuck `elem` asked
+                then Run (someOptions (capRecords g place budget.cap.atCap))
+                else askGoOn budget
+    | otherwise = case stepNamed place.name of
+        Just (AnyStep _ (SomeStep s)) -> (atStep steps g facts state place s, promptOf (row steps s))
+        Nothing -> plain (Run (atNoStep g state.start.flow place))
+  where
+    plain next = (next, "")
+    asked = askedKinds state
+    recordsWhere takes =
+        someOptions
+            [recordOption g event edge | (event, edge) <- shownEdges g place, takes event]
+
+-- | At a state that is no step: spawn the child run it forks, else record its outcome.
+atNoStep :: OpenGraph -> RunFlow -> Place -> NonEmpty Option
+atNoStep g parent place = case childFlowAt g place of
+    Just flow -> spawnChildOption (runFlowName parent) flow :| []
+    Nothing ->
+        one
+            ("state record the " <> stateNameText (placeName place) <> " state's outcome")
+            "goes on"
+
+-- | Whether the step of this name asks the user to confirm.
+confirmsAt :: StateName -> Bool
+confirmsAt name = case stepNamed name of
+    Just (AnyStep _ (SomeStep s)) -> any confirms (opsOf s)
+    Nothing -> False
+  where
     confirms = \case
         Op.Confirms _ -> True
         Op.Picks -> False
         Op.Discusses -> False
         Op.Awaits _ -> False
-    usedUpAt place = mfilter usedUp (listToMaybe [budget | (_, budget) <- budgetsAt place])
-    budgetsAt place =
-        [ (metered.step, budget)
-        | (metered, budget) <- shownBudgets g state
-        , metered.place == place
-        ]
-    {- At a choice's pick: the user says whether to go on at a used-up
-    budget, once; then each action its budget leaves, extend, and enough.
-    A used-up budget that stops the run offers the stop too.
-    -}
-    atChoice place = case [budget | (_, budget) <- spentOn, budget.cap.atCap == Extend] of
-        used : _ | Ask.Stuck `notElem` askedKinds -> goOn used
-        used ->
-            Run
-                ( someOptions
-                    ( [ pickOption event edge
-                      | (event, edge) <- shownEdges g place
-                      , isNothing (usedUpOn edge)
-                      ]
-                        <> [extendOption | not (null used)]
-                        <> [stopOption slotName | any ((== Meter.Stop) . (.cap.atCap) . snd) spentOn]
-                    )
-                )
-      where
-        spentOn =
-            [ (event, budget)
-            | (event, edge) <- shownEdges g place
-            , Just budget <- [usedUpOn edge]
+
+-- | The first budget shown at this place, when it is used up.
+usedUpAt :: OpenGraph -> RunState -> Place -> Maybe Budget
+usedUpAt g state place =
+    mfilter usedUp . listToMaybe $
+        [budget | (metered, budget) <- shownBudgets g state, metered.place == place]
+
+{- | At a choice's pick: the user says whether to go on at a used-up
+budget, once; then each action its budget leaves, extend, and enough.
+A used-up budget that stops the run offers the stop too.
+-}
+atChoice :: Steps -> OpenGraph -> RunState -> Place -> Action
+atChoice steps g state place = case filter ((== Extend) . (.cap.atCap)) spent of
+    used : _ | Ask.Stuck `notElem` askedKinds state -> askGoOn used
+    used ->
+        Run . someOptions $
+            [ pickOption steps g event edge
+            | (event, edge) <- picks
+            , isNothing (usedUpOn edge)
             ]
-    -- An action that forks an agent's child says so, and how it runs, as a spawn's option does.
-    pickOption event edge = case edge.to of
-        At next
-            | Just (Forking _) <- Map.lookup next g.groupStates
-            , Just (AnyStep _ (SomeStep s)) <- stepNamed next.name
-            , Agent (AgentRole role) _ <- (row steps s).runner ->
-                (recordOption g event edge)
-                    { means = goes g edge <> ", which spawns " <> withArticle role
-                    , starts = SpawnsAgent
-                    }
-        _ -> recordOption g event edge
+                <> [extendOption | not (null used)]
+                <> [stopOption slotName | any ((== Meter.Stop) . (.cap.atCap)) spent]
+  where
+    picks = shownEdges g place
+    spent = mapMaybe (usedUpOn . snd) picks
     usedUpOn edge = case edge.to of
-        At next -> usedUpAt next
+        At next -> usedUpAt g state next
         Out -> Nothing
         Exit -> Nothing
-    enoughAt place = EventName (placeName place) enoughOutcome
-    {- At a group's await, children are open: the run goes on by itself
-    once the last hands back, so it only waits.
-    -}
-    atAwait place =
-        Run
-            ( commandOption
-                "end your turn"
-                ( "until the "
-                    <> tshow (awaitedOpen g state place)
-                    <> " open hand back: each hand-back is recorded, and the last moves the run on"
-                )
-                :| []
+
+-- | An action that forks an agent's child says so, and how it runs, as a spawn's option does.
+pickOption :: Steps -> OpenGraph -> EventName -> Edge Node -> Option
+pickOption steps g event edge = case edge.to of
+    At next
+        | Just (Forking _) <- Map.lookup next g.groupStates
+        , Just (Agent (AgentRole role) _) <- (.runner) <$> rowNamed steps next.name ->
+            recorded
+                { means = goes g edge <> ", which spawns " <> withArticle role
+                , starts = SpawnsAgent
+                }
+        | otherwise -> recorded
+    Out -> recorded
+    Exit -> recorded
+  where
+    recorded = recordOption g event edge
+
+-- | One line per action, so one action's task never reads as another's.
+choicePrompt :: Steps -> OpenGraph -> Place -> Text
+choicePrompt steps g place =
+    Text.intercalate
+        "\n"
+        [ promptOf found
+        | (_, Edge {to = At next}) <- shownEdges g place
+        , Just found <- [rowNamed steps next.name]
+        ]
+
+-- | A pick asks the user its branch at most once, and only when the request leaves it open.
+routePrompt :: [Kind] -> Text
+routePrompt asked
+    | Ask.Pick `elem` asked =
+        "The user was asked the branch once: record the branch the answer names."
+    | otherwise =
+        "Guess the branch from the request and say which you picked. Ask the user only when the request is ambiguous, once: state ask --kind Pick <question>, with your guess as the recommended option. Then record the branch."
+
+{- | At a group's await, this many children are open: the run goes on by itself
+once the last hands back, so it only waits.
+-}
+atAwait :: Natural -> Action
+atAwait open =
+    Run $
+        one
+            "end your turn"
+            ( "until the "
+                <> tshow open
+                <> " open hand back: each hand-back is recorded, and the last moves the run on"
             )
-    -- Fuel is an input: the level a caller gave is recorded as given; the user is asked only when none is.
-    fuelGiven = case state.fuel of
-        Just level ->
-            "\nThe Fuel given: "
-                <> fuelName level
-                <> ". Record it, unless the request names another."
-        Nothing ->
-            "\nNo Fuel given yet: take your brief's or the request's Fuel line; with none, ask the user once: "
-                <> Text.intercalate ", " (map fuelName [minBound .. maxBound])
-                <> "."
-    -- A pick asks the user its branch at most once, and only when the request leaves it open.
-    routePrompt
-        | Ask.Pick `elem` askedKinds =
-            "The user was asked the branch once: record the branch the answer names."
-        | otherwise =
-            "Guess the branch from the request and say which you picked. Ask the user only when the request is ambiguous, once: state ask --kind Pick <question>, with your guess as the recommended option. Then record the branch."
-    -- One line per action, so one action's task never reads as another's.
-    choicePrompt place =
-        Text.intercalate
-            "\n"
-            [ promptOf (row steps s)
-            | (_, Edge {to = At next}) <- shownEdges g place
-            , Just (AnyStep _ (SomeStep s)) <- [stepNamed next.name]
-            ]
-    confirmAsked = Ask.Confirm `elem` askedKinds
-    -- At a used-up budget the user says whether to go on, once; then extend, or leave the loop.
-    extendOrGo place budget
-        | Ask.Stuck `notElem` askedKinds = goOn budget
-        | otherwise = Run (someOptions (capRecords g place budget.cap.atCap))
-    goOn budget = Ask Ask.Stuck (spentText budget <> ": go on?")
-    {- At a used-up budget the step's question still comes first; it records
-    only what the budget leaves, and an agent is not spawned to spend past it.
-    A step raises at most one entry operation; were there two, the first wins.
-    -}
-    atStep :: (StepSet k, KnownOps (Raises s)) => Place -> Sing (s :: k) -> Action
-    atStep place s = fromMaybe works (listToMaybe (mapMaybe onEntry (opsOf s)))
-      where
-        works = case ((row steps s).runner, usedUpAt place) of
-            (Agent role _, Nothing) -> Spawn role Nothing
-            (Agent _ _, Just _) -> Run records
-            (Inline, _) -> Run records
-        onEntry = \case
-            -- A pick is answered at its choice ('atChoice').
-            Op.Picks -> Nothing
-            Op.Confirms what
-                | confirmAsked -> Just (Run records)
-                | otherwise -> Just (Ask Ask.Confirm (confirmText s what))
-            -- A used-up budget asks no more: only its records are left.
-            Op.Discusses -> Just $ case usedUpAt place of
-                Nothing -> Run (discussAsk NonEmpty.<| records)
-                Just _ -> Run records
-            Op.Awaits Ci ->
-                Just (AwaitOn (CiOn (maybe PrUnknown (PrsKnown . pure) (prUrl facts state))))
-            Op.Awaits Merge -> Just (atMerge records (currentFan state))
-        records =
-            maybe
-                (recordOutcomes g place s)
-                (someOptions . capRecords g place . (.cap.atCap))
-                (usedUpAt place)
-    -- A discussion's question is about the design or its scope: a fact is the researchers' to find.
-    discussAsk =
-        commandOption
-            ( "state ask --kind <"
-                <> Text.intercalate "|" (map kindName [Ask.Design, Ask.Scope])
-                <> "> <question>"
-            )
-            "one question to the user, explained first and answered before the next"
+
+-- | Fuel is an input: the level a caller gave is recorded as given; the user is asked only when none is.
+fuelGiven :: Maybe Fuel -> Text
+fuelGiven = \case
+    Just level ->
+        "\nThe Fuel given: "
+            <> fuelName level
+            <> ". Record it, unless the request names another."
+    Nothing ->
+        "\nNo Fuel given yet: take your brief's or the request's Fuel line; with none, ask the user once: "
+            <> Text.intercalate ", " (map fuelName [minBound .. maxBound])
+            <> "."
+
+-- | At a used-up budget the user says whether to go on, once.
+askGoOn :: Budget -> Action
+askGoOn budget = Ask Ask.Stuck (spentText budget <> ": go on?")
+
+{- | At a used-up budget the step's question still comes first; it records
+only what the budget leaves, and an agent is not spawned to spend past it.
+A step raises at most one entry operation; were there two, the first wins.
+-}
+atStep ::
+    (StepSet k, KnownOps (Raises s)) =>
+    Steps -> OpenGraph -> Facts -> RunState -> Place -> Sing (s :: k) -> Action
+atStep steps g facts state place s = fromMaybe works . listToMaybe . mapMaybe onEntry $ opsOf s
+  where
+    spent = usedUpAt g state place
+    works = case ((row steps s).runner, spent) of
+        (Agent role _, Nothing) -> Spawn role Nothing
+        (Agent _ _, Just _) -> Run records
+        (Inline, _) -> Run records
+    onEntry = \case
+        -- A pick is answered at its choice ('atChoice').
+        Op.Picks -> Nothing
+        Op.Confirms what
+            | Ask.Confirm `elem` askedKinds state -> Just (Run records)
+            | otherwise -> Just (Ask Ask.Confirm (confirmText s what))
+        -- A used-up budget asks no more: only its records are left.
+        Op.Discusses -> Just . Run $ maybe (discussAsk NonEmpty.<| records) (const records) spent
+        Op.Awaits Ci ->
+            Just . AwaitOn . CiOn . maybe PrUnknown (PrsKnown . pure) $ prUrl facts state
+        Op.Awaits Merge -> Just (atMerge records (currentFan state))
+    records =
+        maybe
+            (recordOutcomes g place s)
+            (someOptions . capRecords g place . (.cap.atCap))
+            spent
+
+-- | A discussion's question is about the design or its scope: a fact is the researchers' to find.
+discussAsk :: Option
+discussAsk =
+    commandOption
+        ( "state ask --kind <"
+            <> Text.intercalate "|" (map kindName [Ask.Design, Ask.Scope])
+            <> "> <question>"
+        )
+        "one question to the user, explained first and answered before the next"
 
 {- | Options the graph guarantees: a state always has an edge out, and a
 used-up budget always a way on ('State.Category.Graph.RefuseWithoutWayOut').
@@ -1163,7 +1228,7 @@ meterHere :: OpenGraph -> Node -> Place -> Bool
 meterHere g node capped = case node of
     At place ->
         place == capped
-            || maybe False (\loop -> innermost g place == Just loop) (innermost g capped)
+            || any (\loop -> innermost g place == Just loop) (innermost g capped)
     Out -> False
     Exit -> False
 
@@ -1194,27 +1259,22 @@ awaited, a task is left to park.
 -}
 atFan :: ScopedFan -> [RunId] -> RunState -> Action
 atFan at ended state =
-    fromMaybe
-        leave
-        ( asum
-            ( [ first now.unrecorded
-              , question
-              , first now.triage
-              , first now.record
-              , first now.resume
-              , first now.spawn
-              , awaitAnswer
-              ]
-                <> map handedUp [minBound .. maxBound]
-                <> [awaitChildren, awaitCi, awaitMerge]
-            )
-        )
+    fromMaybe (leaveFan at here) . asum $
+        [ first now.unrecorded
+        , question
+        , first now.triage
+        , first now.record
+        , first now.resume
+        , first now.spawn
+        , awaitAnswer
+        ]
+            -- CI first: this run waits on it, or hands it up again.
+            <> map (`childrenAwait` here) [minBound .. maxBound]
+            <> [awaitChildren, awaitCi, awaitMerge]
   where
     now = atOnce at ended state
     first = fmap snd . listToMaybe
     here = fanIn state.fans at
-    fan = at.fan
-    waiting = Work.waiting Task.kind here
     question =
         listToMaybe
             [ Triage p.asking.question (triaging state p.asking)
@@ -1224,41 +1284,46 @@ atFan at ended state =
     awaitAnswer =
         listToMaybe
             [AwaitAnswer p.asking.question | p <- state.pending, p.waits == ForAnswer]
-    -- What the waiting children handed up, CI first: this run waits on it, or hands it up again.
-    handedUp on =
-        AwaitOn . handedUpOn on
-            <$> NonEmpty.nonEmpty
-                [ oneLineText ref
-                | c <- waiting
-                , Just (Awaits awaited ref) <- [Work.latest c]
-                , awaited == on
-                ]
-    {- A child's CI refs are its words: the PR urls among them. A child that
-    named no url hides its PR only when another child named one, a rare mix.
-    -}
-    handedUpOn on refs = case on of
-        Ci ->
-            CiOn
-                ( maybe
-                    PrUnknown
-                    PrsKnown
-                    (NonEmpty.nonEmpty (concatMap (mapMaybe Task.prWord . Text.words) refs))
-                )
-        Merge -> MergeOf (Text.unwords (toList refs))
     awaitChildren = AwaitChildren <$> NonEmpty.nonEmpty (Set.toList here.atWork)
     -- A task's PR in CI, a fixer's push after its child finished: the 10x records it green or parks it.
     awaitCi =
         AwaitOn . CiOn . PrsKnown <$> NonEmpty.nonEmpty (Task.ciAwaited here)
     awaitMerge = AwaitMerge <$> NonEmpty.nonEmpty (withPrs here (Task.mergesAwaited here))
-    leave = Run $ case Work.unsettled Task.kind here of
-        task : _ ->
-            one
-                ("state record task " <> taskIdText task <> " parked <why>")
-                "no agent works on it and none can start it: park it"
-        [] ->
-            one
-                (recordCommand (fanEvent Leaves (qualify at.scope (namedState fan))))
-                "every task is settled: the fan-out ends"
+
+-- | The wait on what the fan-out's waiting children handed up of this kind, if one did.
+childrenAwait :: Waiting -> TaskWork -> Maybe Action
+childrenAwait on fan =
+    AwaitOn . awaitedIn
+        <$> NonEmpty.nonEmpty
+            [ oneLineText ref
+            | c <- Work.waiting Task.kind fan
+            , Just (Awaits awaited ref) <- [Work.latest c]
+            , awaited == on
+            ]
+  where
+    {- A child's CI refs are its words: the PR urls among them. A child that
+    named no url hides its PR only when another child named one, a rare mix.
+    -}
+    awaitedIn refs = case on of
+        Ci ->
+            CiOn
+                . maybe PrUnknown PrsKnown
+                . NonEmpty.nonEmpty
+                . foldMap (mapMaybe Task.prWord . Text.words)
+                $ refs
+        Merge -> MergeOf . Text.unwords . toList $ refs
+
+-- | At a fan-out with nothing to do or wait on: park a task left, else end the fan-out.
+leaveFan :: ScopedFan -> TaskWork -> Action
+leaveFan at fan = Run $ case Work.unsettled Task.kind fan of
+    task : _ ->
+        one
+            ("state record task " <> taskIdText task <> " parked <why>")
+            "no agent works on it and none can start it: park it"
+    [] ->
+        one
+            (recordCommand . fanEvent Leaves . qualify at.scope . namedState $ at.fan)
+            "every task is settled: the fan-out ends"
 
 {- | Each task's first action the run takes at once at a fan-out, in
 'atFan''s order, but for the one 'atFan' advises: a task's line never
@@ -1266,15 +1331,8 @@ waits on another task's.
 -}
 alsoAtFan :: ScopedFan -> [RunId] -> RunState -> Action -> [Action]
 alsoAtFan at ended state advised =
-    filter
-        (/= advised)
-        ( map
-            snd
-            ( nubOrdOn
-                fst
-                (now.unrecorded <> now.triage <> now.record <> now.resume <> now.spawn)
-            )
-        )
+    filter (/= advised) . map snd . nubOrdOn fst $
+        now.unrecorded <> now.triage <> now.record <> now.resume <> now.spawn
   where
     now = atOnce at ended state
 
@@ -1290,78 +1348,90 @@ data AtOnce = AtOnce
 atOnce :: ScopedFan -> [RunId] -> RunState -> AtOnce
 atOnce at ended state =
     AtOnce
-        { unrecorded =
-            [ ( task.id
-              , Run
-                    ( piped
-                        ("state handback " <> roleText (taskRole task))
-                        ( "child "
-                            <> runIdText c.child.run
-                            <> " ended, its hand-back unrecorded: pipe it in"
-                        )
-                    )
-              )
-            | c <- Work.running here
-            , c.child.run `elem` ended
-            , Just task <- [Task.childTask here c.child.run]
-            ]
-        , triage =
-            [ (task, TriageStop child.run (retryable task) stop)
-            | (child, stop) <- Work.untriaged Task.kind here
-            , Tasked task <- [Task.childTaskId child]
-            ]
+        { unrecorded = unrecordedEnds ended here
+        , triage = childStops (fuelOf state) here
         , record = recordsFinished here
         , resume = take room resumes
-        , spawn =
-            take
-                (room - length resumes)
-                [ (task.id, Spawn (taskRole task) (Just (ForTask task.id)))
-                | task <- Work.ready Task.kind (askingChildren state) here
-                ]
+        , spawn = take (room - length resumes) (readySpawns (askingChildren state) here)
         }
   where
     -- A resume or a spawn starts a child lead: at most 'maxChildLeads' work at once.
     room = fromIntegral (childLeadRoom state)
-    resumes =
-        [ ( task.id
-          , answered
-                c
-                task
-                ("the answer to " <> qidText qid <> ": " <> replyText kind answer)
-          )
-        | (qid, kind, answer) <- given state
-        , Just c <- [Work.askedBy here qid]
-        , c `elem` waiting
-        , Just task <- [Task.childTask here c.child.run]
-        ]
-            <> lost
+    resumes = answeredResumes (given state) here <> orphanResumes here
+    here = fanIn state.fans at
+
+-- | The hand-back to pipe in of each child this run counts running whose log shows it @ended@.
+unrecordedEnds :: [RunId] -> TaskWork -> [(TaskId, Action)]
+unrecordedEnds ended fan =
+    [ ( task.id
+      , Run $
+            piped
+                ("state handback " <> roleText (taskRole task))
+                ( "child "
+                    <> runIdText c.child.run
+                    <> " ended, its hand-back unrecorded: pipe it in"
+                )
+      )
+    | c <- Work.running fan
+    , c.child.run `elem` ended
+    , Just task <- [Task.childTask fan c.child.run]
+    ]
+
+-- | The triage of each child's stop, its task named while a retry is left.
+childStops :: Fuel -> TaskWork -> [(TaskId, Action)]
+childStops fuel fan =
+    [ (task, TriageStop child.run (retryable task) stop)
+    | (child, stop) <- Work.untriaged Task.kind fan
+    , Tasked task <- [Task.childTaskId child]
+    ]
+  where
+    retryable task = if Work.retryLeft Task.kind fuel fan task then Just task else Nothing
+
+-- | The resume of each child that waits on one of these given answers.
+answeredResumes :: [(QId, Kind, Ask.Reply)] -> TaskWork -> [(TaskId, Action)]
+answeredResumes answers fan =
+    [ ( task.id
+      , answered
+            c
+            (taskRole task)
+            ("the answer to " <> qidText qid <> ": " <> replyText kind answer)
+      )
+    | (qid, kind, answer) <- answers
+    , Just c <- [Work.askedBy fan qid]
+    , c `elem` Work.waiting Task.kind fan
+    , Just task <- [Task.childTask fan c.child.run]
+    ]
+  where
     -- A message reaches only a living agent of this session: one lost or gone takes a fresh agent.
-    answered c task reply = case agentLost c.agent of
+    answered c role reply = case agentLost c.agent of
         Nothing -> Resume c.child.run ("with " <> reply)
         Just why ->
-            resumeFresh
-                c.child.run
-                why
-                (taskRole task)
-                ("with its spawn prompt and " <> reply)
-    here = fanIn state.fans at
-    waiting = Work.waiting Task.kind here
-    {- A child that never handed back and has no agent lost it at a restart,
-    its agent is gone, or it was reopened: a fresh one resumes its run. -}
-    lost =
-        [ ( task.id
-          , resumeFresh
-                c.child.run
-                (orphanedText c)
-                (taskRole task)
-                "with its spawn prompt"
-          )
-        | c <- Work.running here
-        , Work.Orphaned <- [Work.standing Task.kind here c]
-        , Just task <- [Task.childTask here c.child.run]
-        ]
-    retryable task =
-        if Work.retryLeft Task.kind (fuelOf state) here task then Just task else Nothing
+            resumeFresh c.child.run why role ("with its spawn prompt and " <> reply)
+
+{- | The resume of each child that never handed back and has no agent: it lost
+it at a restart, its agent is gone, or it was reopened. A fresh one resumes
+its run.
+-}
+orphanResumes :: TaskWork -> [(TaskId, Action)]
+orphanResumes fan =
+    [ ( task.id
+      , resumeFresh c.child.run (orphanedText c) (taskRole task) "with its spawn prompt"
+      )
+    | c <- Work.running fan
+    , Work.Orphaned <- [Work.standing Task.kind fan c]
+    , Just task <- [Task.childTask fan c.child.run]
+    ]
+
+-- | The spawn of each task ready for a child, given the children that wait on a question.
+readySpawns :: [RunId] -> TaskWork -> [(TaskId, Action)]
+readySpawns asking fan =
+    [ (task.id, spawnFor task)
+    | task <- Work.ready Task.kind asking fan
+    ]
+
+-- | The spawn of the task's lead.
+spawnFor :: Task -> Action
+spawnFor task = Spawn (taskRole task) (Just (ForTask task.id))
 
 {- | Why an orphaned child takes a fresh agent: its lead reopened it, a
 restart lost its own, or its own is gone.
@@ -1767,14 +1837,11 @@ handbackMissing unreported slice = \case
 whether it is the report before it pipes it in.
 -}
 closedOn :: Maybe Text -> Text
-closedOn = \case
-    Nothing -> ""
-    Just message ->
-        "; it closed on: "
-            <> case Text.splitAt closingWidth (firstMessageLine message) of
-                (shown, "") -> shown
-                (shown, _) -> shown <> "..."
+closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
   where
+    cut line = case Text.splitAt closingWidth line of
+        (shown, "") -> shown
+        (shown, _) -> shown <> "..."
     firstMessageLine = fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
 
 -- | The characters of a closing message 'closedOn' shows.
@@ -1785,51 +1852,59 @@ closingWidth = 120
 pipeHandback :: Slice -> Text
 pipeHandback slice = handbackCommand (Slice.roleOf slice.job) (OnSlice slice.id)
 
-{- | A slice as the lead reads it: at @slice@ (@drawing@), what it waits
-on; past it, where it stands, in words. A version shows only once a change
-made one past the first.
+-- | A slice as the lead reads it while drawing the plan, at @slice@: what it waits on.
+drawnSliceLine :: Slice -> Text
+drawnSliceLine slice =
+    sliceText slice.id <> ": " <> case NonEmpty.nonEmpty slice.deps of
+        Nothing -> "starts at once"
+        Just deps -> "waits on " <> sliceList deps <> " to merge"
+
+{- | A slice as the lead reads it past @slice@: where it stands, in words. A
+version shows only once a change made one past the first.
 -}
 sliceLine ::
-    Category.Fuel -> Bool -> Map SliceId (Maybe Text) -> SliceWork -> Slice -> Text
-sliceLine fuel drawing unreported work slice =
-    sliceText slice.id <> ": " <> case (drawing, standing) of
-        (True, _) -> case NonEmpty.nonEmpty slice.deps of
-            Nothing -> "starts at once"
-            Just deps -> "waits on " <> andList deps <> " to merge"
-        (False, MergedAt sha) -> "merged at " <> shortSha sha
-        (False, Built) -> "done" <> briefed <> "; merge its branch into the PR branch"
-        (False, _)
-            | Just closing <- handbackMissing unreported slice.id standing ->
-                "its worker ended with no hand-back recorded: pipe it in with "
-                    <> pipeHandback slice
-                    <> closedOn closing
-        (False, RunsLive) -> "running" <> briefed
-        (False, RunsStale) ->
+    Category.Fuel -> Map SliceId (Maybe Text) -> SliceWork -> Slice -> Text
+sliceLine fuel unreported work slice =
+    sliceText slice.id
+        <> ": "
+        <> maybe standingText endedText (handbackMissing unreported slice.id standing)
+  where
+    endedText closing =
+        "its worker ended with no hand-back recorded: pipe it in with "
+            <> pipeHandback slice
+            <> closedOn closing
+    standingText = case standing of
+        MergedAt sha -> "merged at " <> shortSha sha
+        Built -> "done" <> briefed <> "; merge its branch into the PR branch"
+        RunsLive -> "running" <> briefed
+        RunsStale ->
             "running; its brief changed while running, so its worker must hand back for brief "
                 <> version
-        (False, Waits deps) -> "waits on " <> andList deps
-        (False, Sendable Fresh) -> "ready, spawn it now"
-        (False, Sendable Rebriefed) ->
+        Waits deps -> "waits on " <> sliceList deps
+        Sendable Fresh -> "ready, spawn it now"
+        Sendable Rebriefed ->
             "its brief changed to "
                 <> version
                 <> " after its worker took an older one: spawn a successor now, from that worker's commit"
-        (False, Sendable (Retry count)) ->
+        Sendable (Retry count) ->
             "its worker failed or was stopped: spawn retry " <> countText count <> " now"
-        (False, Sendable (Successor count)) ->
+        Sendable (Successor count) ->
             "its worker handed it back unfinished: spawn successor "
                 <> countText count
                 <> " now, from its commit"
-        (False, Spent spent) ->
+        Spent spent ->
             capSpentText spent <> "; ask the user, then change its brief or drop it"
-  where
     standing = Slice.standing fuel work slice
     live = Slice.liveVersion work slice.id
     version = "v" <> tshow live
     briefed = if live > 1 then " at brief " <> version else ""
     countText count = tshow count.nth <> " of " <> tshow count.cap
-    andList ids = case NonEmpty.reverse (NonEmpty.map sliceIdText ids) of
-        only :| [] -> only
-        final :| rest -> Text.intercalate ", " (reverse rest) <> " and " <> final
+
+-- | Slices by their ids: @a, b and c@.
+sliceList :: NonEmpty SliceId -> Text
+sliceList ids = case NonEmpty.reverse (NonEmpty.map sliceIdText ids) of
+    only :| [] -> only
+    final :| rest -> Text.intercalate ", " (reverse rest) <> " and " <> final
 
 -- | A slice's spent cap, in words.
 capSpentText :: Spent -> Text
@@ -1956,12 +2031,9 @@ factLines g facts state =
                 || any (isJust . Work.latestChildOf Task.kind fan . (.id)) tasks
            , task <- tasks
            ]
-        <> [ sliceLine
-                (fuelOf state)
-                (atState (stepName SliceS))
-                state.endedUnreported
-                state.slices
-                slice
+        <> [ if atState (stepName SliceS)
+                then drawnSliceLine slice
+                else sliceLine (fuelOf state) state.endedUnreported state.slices slice
            | atState (stepName SliceS)
                 || atWhere Fan.awaitsSlices
                 || not (Work.settled Slice.kind state.slices)
@@ -1999,9 +2071,9 @@ reReviewScope :: Fuel -> Set Area -> Text
 reReviewScope fuel touched =
     "fixers touched: "
         <> touchesText touched
-        <> case Set.null (Set.intersection touched (Category.fullReview fuel)) of
-            True -> " - a --fixes review"
-            False -> " - a full review, no --fixes"
+        <> if Set.disjoint touched (Category.fullReview fuel)
+            then " - a --fixes review"
+            else " - a full review, no --fixes"
 
 {- | A task of the 10x's breakdown: its latest child and what it said, its PR,
 its tries. A child's question shows while it is open, these its ids.
@@ -2033,7 +2105,7 @@ taskLine fan open task =
     atWork =
         [ "agent at work"
         | Set.member task.id fan.atWork
-        , maybe True (isJust . Work.latest) latestChild
+        , all (isJust . Work.latest) latestChild
         ]
     held =
         [ "held " <> urlText url | (heldTask, url) <- fan.notes.held, heldTask == task.id
@@ -2068,15 +2140,16 @@ delivered line, so 'advise' stays principal-blind. Names the oldest worker.
 -}
 heldBy :: Start -> [Worker] -> Advice -> Advice
 heldBy start workers advice = case workers of
+    [] -> advice
     worker : _
-        | handsBackOn start advice.action ->
+        | not (handsBackOn start advice.action) -> advice
+        | otherwise ->
             advice
                 { action = AwaitWorker worker
                 , more = []
                 , leads = []
                 , facts = stillAtWork worker <> advice.facts
                 }
-    _ -> advice
   where
     stillAtWork worker =
         [ "state handback: "
@@ -2176,16 +2249,9 @@ drained end handing owing workers fans advice =
                 | otherwise -> (action, keptMore)
             Nothing -> (waited, keptMore)
     keptMore = mapMaybe kept advice.more
-    owedSpawns = case (handing, owing) of
-        (Relay.Drains, Relay.Owes owed) ->
-            [ Spawn (taskRole task) (Just (ForTask task.id))
-            | taskId <- toList owed
-            , fan <- Map.elems fans
-            , Set.member taskId fan.atWork
-            , Just task <- [Task.lookupTask fan taskId]
-            ]
-        (Relay.Drains, Relay.OwesNone) -> []
-        (Relay.HandedOn, _) -> []
+    owedSpawns = case handing of
+        Relay.Drains -> spawnsOwed owing (Map.elems fans)
+        Relay.HandedOn -> []
     tasks = [task | fan <- Map.elems fans, task <- Set.toList fan.atWork]
     waited = case (workers, NonEmpty.nonEmpty tasks, handing) of
         (worker : _, _, _) -> AwaitWorker worker
@@ -2197,85 +2263,109 @@ drained end handing owing workers fans advice =
         null workers && null tasks && case handing of
             Relay.Drains -> True
             Relay.HandedOn -> False
-    handoverNow =
-        Run
-            ( one
-                Relay.handoverCommand
-                "no agent is at work: hand the run over to a fresh session"
-            )
     drainFact = case handing of
         Relay.Drains -> "handover mode, context past its handover limit: " <> Relay.drainRule
         Relay.HandedOn ->
             "handover mode: the lead's context is past its handover limit, so it starts no new work, a researcher at most"
-    kept action = case handing of
-        Relay.Drains -> idle action
-        Relay.HandedOn -> ends action
+    kept = case handing of
+        Relay.Drains -> startingNothing
+        Relay.HandedOn -> endingRun
     keptOption option = case handing of
         Relay.Drains -> startsNothing option
         Relay.HandedOn -> False
-    -- The action with what starts new work held back, if anything is left.
-    idle = \case
-        Spawn role assignment
-            | Relay.spawnsInHandover (Just role) -> Just (Spawn role assignment)
-            | otherwise -> Nothing
-        Resume _ _ -> Nothing
-        ResumeReviewer {} -> Nothing
-        Run options -> Run <$> NonEmpty.nonEmpty (NonEmpty.filter startsNothing options)
-        action@(Ask _ _) -> Just action
-        action@(Triage _ _) -> Just action
-        action@(AwaitAnswer _) -> Just action
-        action@(OnHold _ _) -> Just action
-        action@(AwaitOn _) -> Just action
-        action@TriageStop {} -> Just action
-        action@(TriageHandback _ _) -> Just action
-        action@(AwaitWorker _) -> Just action
-        action@(AwaitChildren _) -> Just action
-        action@(AwaitMerge _) -> Just action
-        action@(Stopped _) -> Just action
-        action@(Done _) -> Just action
-    -- Once handed over, only the run's end stands: the successor does the rest.
-    ends = \case
-        action@(Stopped _) -> Just action
-        action@(Done _) -> Just action
-        Spawn _ _ -> Nothing
-        Resume _ _ -> Nothing
-        ResumeReviewer {} -> Nothing
-        Run _ -> Nothing
-        Ask _ _ -> Nothing
-        Triage _ _ -> Nothing
-        AwaitAnswer _ -> Nothing
-        OnHold _ _ -> Nothing
-        AwaitOn _ -> Nothing
-        TriageStop {} -> Nothing
-        TriageHandback _ _ -> Nothing
-        AwaitWorker _ -> Nothing
-        AwaitChildren _ -> Nothing
-        AwaitMerge _ -> Nothing
-    startsNothing option = case option.starts of
-        StartsNothing -> True
-        PipesHandback -> True
-        SpawnsAgent -> False
-        BriefsChild -> False
-    -- What stands before an idle drain's handover: a hand-back only this
-    -- session holds, an agent at work, the run's end. A step, a question, a
-    -- triage or a wait on CI or a merge is in the log: the successor takes it.
-    outranksHandover = \case
-        Run options -> any ((== PipesHandback) . (.starts)) options
-        Spawn _ _ -> False
-        Ask _ _ -> False
-        Resume _ _ -> False
-        ResumeReviewer {} -> False
-        Triage _ _ -> False
-        AwaitAnswer _ -> False
-        OnHold _ _ -> False
-        AwaitOn _ -> False
-        TriageStop {} -> False
-        TriageHandback _ _ -> False
-        AwaitMerge _ -> False
-        AwaitWorker _ -> True
-        AwaitChildren _ -> True
-        Stopped _ -> True
-        Done _ -> True
+
+-- | The spawn of each owed task still at work in one of the fan-outs.
+spawnsOwed :: Relay.Owing -> [TaskWork] -> [Action]
+spawnsOwed owing fans = case owing of
+    Relay.OwesNone -> []
+    Relay.Owes owed ->
+        [ spawnFor task
+        | taskId <- toList owed
+        , fan <- fans
+        , Set.member taskId fan.atWork
+        , Just task <- [Task.lookupTask fan taskId]
+        ]
+
+-- | The drain's end: the lead hands the run over.
+handoverNow :: Action
+handoverNow =
+    Run
+        ( one
+            Relay.handoverCommand
+            "no agent is at work: hand the run over to a fresh session"
+        )
+
+-- | The action with what starts new work held back, if anything is left.
+startingNothing :: Action -> Maybe Action
+startingNothing = \case
+    Spawn role assignment
+        | Relay.spawnsInHandover (Just role) -> Just (Spawn role assignment)
+        | otherwise -> Nothing
+    Resume _ _ -> Nothing
+    ResumeReviewer {} -> Nothing
+    Run options -> Run <$> NonEmpty.nonEmpty (NonEmpty.filter startsNothing options)
+    action@(Ask _ _) -> Just action
+    action@(Triage _ _) -> Just action
+    action@(AwaitAnswer _) -> Just action
+    action@(OnHold _ _) -> Just action
+    action@(AwaitOn _) -> Just action
+    action@TriageStop {} -> Just action
+    action@(TriageHandback _ _) -> Just action
+    action@(AwaitWorker _) -> Just action
+    action@(AwaitChildren _) -> Just action
+    action@(AwaitMerge _) -> Just action
+    action@(Stopped _) -> Just action
+    action@(Done _) -> Just action
+
+startsNothing :: Option -> Bool
+startsNothing option = case option.starts of
+    StartsNothing -> True
+    PipesHandback -> True
+    SpawnsAgent -> False
+    BriefsChild -> False
+
+-- | The action if it is the run's end: all that stands once handed over, as the successor does the rest.
+endingRun :: Action -> Maybe Action
+endingRun = \case
+    action@(Stopped _) -> Just action
+    action@(Done _) -> Just action
+    Spawn _ _ -> Nothing
+    Resume _ _ -> Nothing
+    ResumeReviewer {} -> Nothing
+    Run _ -> Nothing
+    Ask _ _ -> Nothing
+    Triage _ _ -> Nothing
+    AwaitAnswer _ -> Nothing
+    OnHold _ _ -> Nothing
+    AwaitOn _ -> Nothing
+    TriageStop {} -> Nothing
+    TriageHandback _ _ -> Nothing
+    AwaitWorker _ -> Nothing
+    AwaitChildren _ -> Nothing
+    AwaitMerge _ -> Nothing
+
+{- | What stands before an idle drain's handover: a hand-back only this
+session holds, an agent at work, the run's end. A step, a question, a
+triage or a wait on CI or a merge is in the log: the successor takes it.
+-}
+outranksHandover :: Action -> Bool
+outranksHandover = \case
+    Run options -> any ((== PipesHandback) . (.starts)) options
+    Spawn _ _ -> False
+    Ask _ _ -> False
+    Resume _ _ -> False
+    ResumeReviewer {} -> False
+    Triage _ _ -> False
+    AwaitAnswer _ -> False
+    OnHold _ _ -> False
+    AwaitOn _ -> False
+    TriageStop {} -> False
+    TriageHandback _ _ -> False
+    AwaitMerge _ -> False
+    AwaitWorker _ -> True
+    AwaitChildren _ -> True
+    Stopped _ -> True
+    Done _ -> True
 
 -- | An outcome in words, as a reader says it: @handed back@.
 outcomeWords :: OutcomeName -> Text
@@ -2376,25 +2466,9 @@ spawner's tool, given when the harness names it, in place of how it runs.
 -}
 deliver :: Tools -> Start -> Action -> Text
 deliver tools start = \case
-    Spawn (AgentRole role) task ->
-        "SPAWN "
-            <> role
-            <> foldMap assignmentArg task
-            <> case spawning start of
-                LeadSpawns ->
-                    " background: "
-                        <> if has Event.Background && inBackground task then "yes" else "no"
-                SpawnerSpawns -> bySpawner tools
+    Spawn role task -> spawnLine tools start role task
     Ask kind what -> "ASK " <> kindName kind <> " " <> what
-    Triage question RulesOrForwards ->
-        ruleLine question
-            <> " | "
-            <> forwardCommand question.qid
-            <> " - "
-            <> questionLine question
-    Triage question RulesOnly -> ruleLine question <> " - " <> questionLine question
-    Triage question ForwardsOnly ->
-        "RUN " <> forwardCommand question.qid <> " - " <> questionLine question
+    Triage question how -> triageLine question how
     AwaitAnswer question ->
         above
             ("ASK " <> questionLine question <> " - " <> askUserAsText question.qid)
@@ -2405,7 +2479,7 @@ deliver tools start = \case
             <> " "
             <> oneLineText why
             <> " - end your turn"
-    AwaitOn awaited -> awaiting awaited
+    AwaitOn awaited -> awaitLine start.interface awaited
     Resume child with ->
         "RESUME "
             <> runIdText child
@@ -2424,17 +2498,7 @@ deliver tools start = \case
             <> resumeMessage files
     TriageStop child task stop ->
         "RUN "
-            <> foldMap
-                ( \t ->
-                    "state retry "
-                        <> taskIdText t
-                        <> " --why "
-                        <> slotName WhySlot
-                        <> " | "
-                        <> reopenRetry t
-                        <> " | "
-                )
-                task
+            <> foldMap retries task
             <> askFrom (runIdText child) (stopLine (Gave <$> stop))
     TriageHandback (AgentRole role) line -> "RUN " <> askFrom role (oneLineText line)
     AwaitWorker worker ->
@@ -2447,16 +2511,8 @@ deliver tools start = \case
             <> " children: tasks "
             <> Text.unwords (map taskIdText (toList tasks))
             <> " - end your turn; each hand-back wakes you"
-    -- Task ids mean nothing above this run: it hands up the PRs.
-    AwaitMerge tasks
-        | has Event.Await ->
-            awaiting
-                (MergeOf ("tasks " <> Text.unwords (map (taskIdText . fst) (toList tasks))))
-        | otherwise ->
-            awaiting
-                ( MergeOf
-                    (Text.unwords [maybe (taskIdText task) urlText pr | (task, pr) <- toList tasks])
-                )
+    AwaitMerge tasks ->
+        awaitLine start.interface . MergeOf . mergeRefs start.interface $ toList tasks
     Run (option :| []) -> "RUN " <> option.command
     Run (_ :| _ : _) -> "RUN one option below"
     Stopped stop ->
@@ -2468,37 +2524,41 @@ deliver tools start = \case
         refs = foldMap (" " <>) (endRefs end)
   where
     above = upTo (Ask.deliver start.principal)
-    has op = Set.member op start.interface
-    assignmentArg assignment = " --" <> assignmentKind assignment <> " " <> assignmentId assignment
-    -- A run that cannot be woken hands the wait up to the run above (#360's AWAIT).
-    awaiting awaited
-        | has Event.Await =
-            line <> " - " <> awaitingHow awaited
-        | otherwise = "HANDBACK " <> line
-      where
-        line =
-            await
-                <> " "
-                <> waitingText (awaitedOn awaited)
-                <> " "
-                <> awaitedRefs awaited
-    awaitingHow = \case
-        CiOn (PrsKnown urls) -> ciWaits urls
-        CiOn PrUnknown -> "wait for CI as your instructions say, then record its result"
-        MergeOf _ -> "run your skill's merge loop"
-    ciWaits urls =
-        "run "
-            <> Text.intercalate
-                ", "
-                ["`" <> ciWaitCommand <> " " <> urlText url <> "`" | url <- toList urls]
-            <> case urls of
-                _ :| [] -> " as a background shell task; its last line names the outcome"
-                _ ->
-                    " as background shell tasks, one each; each last line names its PR's outcome"
     await = tokenWordText AwaitWord
+    retries task =
+        "state retry "
+            <> taskIdText task
+            <> " --why "
+            <> slotName WhySlot
+            <> " | "
+            <> reopenRetry task
+            <> " | "
     askFrom from line = "state ask --kind <kind> --from " <> from <> " <question> - triage: " <> line
-    ruleLine question =
-        "RUN state rule "
+
+-- | The line of a spawn: the role, what it takes and how it runs.
+spawnLine :: Tools -> Start -> AgentRole -> Maybe Assignment -> Text
+spawnLine tools start (AgentRole role) task =
+    "SPAWN " <> role <> foldMap assignmentArg task <> case spawning start of
+        LeadSpawns -> " background: " <> if background then "yes" else "no"
+        SpawnerSpawns -> bySpawner tools
+  where
+    background = Set.member Event.Background start.interface && inBackground task
+
+-- | What a spawn or a resume takes, as its line's flag.
+assignmentArg :: Assignment -> Text
+assignmentArg assignment = " --" <> assignmentKind assignment <> " " <> assignmentId assignment
+
+-- | The line of a question to triage: the commands this run may take on it, then the question.
+triageLine :: Question -> Triaging -> Text
+triageLine question how = "RUN " <> commands <> " - " <> questionLine question
+  where
+    commands = case how of
+        RulesOrForwards -> rule <> " | " <> forward
+        RulesOnly -> rule
+        ForwardsOnly -> forward
+    forward = forwardCommand question.qid
+    rule =
+        "state rule "
             <> qidText question.qid
             <> " --answer "
             <> slotName AnswerSlot
@@ -2506,11 +2566,45 @@ deliver tools start = \case
             <> slotName WhySlot
             <> " --cost "
             <> slotName CostSlot
-            -- 'Ask.rule' refuses a Security ruling with no basis.
-            <> ( if question.kind == Ask.Security
-                    then " --basis <event-id>|obvious:<why>"
-                    else ""
-               )
+            <> basis
+    -- 'Ask.rule' refuses a Security ruling with no basis.
+    basis =
+        if question.kind == Ask.Security
+            then " --basis <event-id>|obvious:<why>"
+            else ""
+
+{- | The line of a wait on CI or a merge. A run that cannot be woken hands the
+wait up to the run above (#360's AWAIT).
+-}
+awaitLine :: Set Event.Op -> Awaited -> Text
+awaitLine interface awaited
+    | Set.member Event.Await interface = line <> " - " <> awaitingHow awaited
+    | otherwise = "HANDBACK " <> line
+  where
+    line =
+        Text.unwords
+            [tokenWordText AwaitWord, waitingText (awaitedOn awaited), awaitedRefs awaited]
+
+-- | What a lead that can be woken does on a wait.
+awaitingHow :: Awaited -> Text
+awaitingHow = \case
+    CiOn (PrsKnown urls) ->
+        "run " <> Text.intercalate ", " (map ciWait (toList urls)) <> case urls of
+            _ :| [] -> " as a background shell task; its last line names the outcome"
+            _ :| _ : _ ->
+                " as background shell tasks, one each; each last line names its PR's outcome"
+    CiOn PrUnknown -> "wait for CI as your instructions say, then record its result"
+    MergeOf _ -> "run your skill's merge loop"
+  where
+    ciWait url = "`" <> ciWaitCommand <> " " <> urlText url <> "`"
+
+-- | The refs of the tasks whose merge the run awaits. Task ids mean nothing above this run: it hands up the PRs.
+mergeRefs :: Set Event.Op -> [(TaskId, Maybe Url)] -> Text
+mergeRefs interface tasks
+    | Set.member Event.Await interface =
+        Text.unwords ("tasks" : map (taskIdText . fst) tasks)
+    | otherwise =
+        Text.unwords [maybe (taskIdText task) urlText pr | (task, pr) <- tasks]
 
 {- | Whether the agent takes 'deliver''s line as written: a command it
 runs, a spawn line the skills parse, a question it asks through @state ask@,
@@ -2757,168 +2851,195 @@ atLine ::
     (NonEmpty Text, Maybe Text)
 atLine steps g state action more = case state.at of
     At place
-        | Fan.awaitsSlices place.name -> case slices of
-            [] -> (atPlace place ("no slice in the plan" <> stillRunning) :| [], Nothing)
-            _ : _ ->
-                ( atPlace
-                    place
-                    ( tshow (length (filter merged slices))
-                        <> " of "
-                        <> tshow (length slices)
-                        <> " slices merged"
-                    )
-                    :| ( "next: the await ends by itself once every live slice is merged or dropped"
-                            : batchLines Slice.kind.noun
-                       )
-                , Just
-                    ( missedHook
-                        id
-                        (Just (spawnedId "state slice spawned "))
-                        (sliceRole <> " --slice " <> spawnedId "")
-                    )
-                )
-    At place
-        | place.name == stepName ReviewPlanS ->
-            stepLines
-                place
-                ( reviewsLines state.start.flow
-                    <> [ seededLine
-                       , groupsCapLine
-                            (fuelOf state)
-                            (genericLength (Requirement.live state.requirements))
-                       ]
-                    <> shardsLines
-                    <> causesLines state.review.causes state.review.owners
-                )
-        | place.name == stepName TriageS -> stepLines place (triageLines state.review)
-        | place.name == stepName DeriskResearch
-        , Reviews PrReview _ <- state.start.flow ->
-            stepLines place [skepticBudgetLine (fuelOf state)]
+        | Fan.awaitsSlices place.name ->
+            atSlicesLine place spawned (sliceWorkersRunning state) state.slices
         | place.name == reviewersAwait ->
-            ( atPlace
-                place
-                ( tshow
-                    (length reviewers - length (Reviewer.unsettled (fuelOf state) state.reviewers))
-                    <> " of "
-                    <> tshow (length reviewers)
-                    <> " reviewers done"
-                )
-                :| ( "next: the await ends by itself once every reviewer is done"
-                        : batchLines Reviewer.kind.noun
-                            <> [ "each reviewer's brief holds, after the shared block, the line "
-                                    <> Reviewer.briefPrefix
-                                    <> " "
-                                    <> slotName IdSlot
-                                    <> ", the id SPAWN names: its spawn and hand-back move that reviewer"
-                               ]
-                            <> [ "a reviewer that reads two shards needs the files and causes of both in its prompt: "
-                                    <> Log.slotReadsText slot (Just ((.id) <$> shards))
-                               | slot <- Reviewer.liveSlots state.reviewers
-                               , Just shards@(_ :| _ : _) <- [Log.slotShards state.review slot]
-                               ]
-                   )
-            , Just
-                ( missedHook
-                    id
-                    (Just (spawnedId "state reviewer spawned "))
-                    (spawnedRole <> " --reviewer " <> spawnedId "")
-                )
-            )
+            atReviewersLine place spawned (fuelOf state) state.review state.reviewers
         | place.name == verifiersAwait ->
-            ( atPlace
-                place
-                ( tshow
-                    ( length groups
-                        - length (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
-                    )
-                    <> " of "
-                    <> tshow (length groups)
-                    <> " verifier groups done"
-                )
-                :| ( "next: the await ends by itself once every verifier group is done"
-                        : batchLines Verifier.kind.noun
-                            <> [ "each verifier's prompt is the whole output of state brief "
-                                    <> spawnedRole
-                                    <> " --verifier "
-                                    <> slotName IdSlot
-                                    <> ", pasted as printed: the spawn hook refuses any other prompt"
-                               , "its line "
-                                    <> Verifier.briefPrefix
-                                    <> " "
-                                    <> slotName IdSlot
-                                    <> " names the group SPAWN names: its spawn and hand-back move that group"
-                               ]
-                   )
-            , -- The spawn hook alone records a verifier's span: no command records it by hand.
-              Just (missedHook id Nothing (spawnedRole <> " --verifier " <> spawnedId ""))
-            )
-    At place -> stepLines place []
-    Out -> ("at the end: the flow is done" :| [], Nothing)
-    Exit -> ("at the end: the flow is done" :| [], Nothing)
+            atVerifiersLine place spawned (fuelOf state) (verifiedOf state) state.verifiers
+        | otherwise -> atStepLine steps g action place (stepFacts state place.name)
+    Out -> ended
+    Exit -> ended
   where
-    -- The role and id the one advised SPAWN names; with several, or none, the agent's to fill.
+    ended = ("at the end: the flow is done" :| [], Nothing)
     spawned = case [(role, assignmentId a) | Spawn role (Just a) <- action : more] of
         [roleAndId] -> Just roleAndId
         _ -> Nothing
-    spawnedId command = command <> maybe (slotName IdSlot) snd spawned
-    spawnedRole = maybe "<role>" (roleText . fst) spawned
-    -- A slice's worker's role: the one SPAWN names, else the one every slice's job takes.
-    sliceRole = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slices)) of
-        (Just (role, _), _) -> roleText role
-        (Nothing, [role]) -> roleText role
-        (Nothing, _) -> spawnedRole
-    atPlace place what = "at " <> stateNameText (placeName place) <> ": " <> what
-    -- What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.
-    stepLines place facts =
-        let (what, how, missed) = meaning place
-         in (atPlace place what :| (("next: " <> how) : facts), missed)
-    meaning place
-        | isPick place.name =
-            ("a branch you pick", "take one option below, then state next", Nothing)
-        | Just _ <- skipHere place.name =
-            ("an optional block", "take one option below, then state next", Nothing)
-        | otherwise = case stepNamed place.name of
-            Just (AnyStep _ (SomeStep s)) -> case (row steps s).runner of
-                Inline
-                    | awaits action ->
-                        ( "a wait"
-                        , "do what the first line says; once the wait ends, do the task below, run the option that fits its result, then state next"
-                        , Nothing
-                        )
-                    | otherwise ->
-                        ( "a step you run"
-                        , "do the task below, run the option that fits its result, then state next"
-                        , Nothing
-                        )
-                Agent role _ ->
-                    ( "a step " <> withArticle (roleText role) <> " subagent runs"
-                    , "spawn it with the task below, then state next"
-                    , -- A background worker's hand-back line lands in its own
-                      -- transcript, not the lead's: a hook can miss it.
-                      Just
-                        ( missedHook
-                            id
-                            (("state record " <>) . eventText <$> spawnedAt place)
-                            (roleText role)
-                        )
-                    )
-            Nothing ->
-                ( "children at work"
-                , "each runs on its own; do what each unindented line says, then state next"
-                , Nothing
-                )
-    spawnedAt place =
-        listToMaybe
-            [event | (event, _) <- shownEdges g place, event.outcome == spawnedOutcome]
-    slices = Work.nodesOf Slice.kind state.slices
-    stillRunning = case sliceWorkersRunning state of
+
+-- | The role and id the one advised SPAWN names; with several, or none, the agent's to fill.
+type Spawned = Maybe (AgentRole, Text)
+
+spawnedRole :: Spawned -> Text
+spawnedRole = maybe "<role>" (roleText . fst)
+
+spawnedId :: Spawned -> Text
+spawnedId = maybe (slotName IdSlot) snd
+
+atPlace :: Place -> Text -> Text
+atPlace place what = "at " <> stateNameText (placeName place) <> ": " <> what
+
+-- | 'atLine' at a slices' await, with this many slice workers running.
+atSlicesLine ::
+    Place -> Spawned -> Int -> SliceWork -> (NonEmpty Text, Maybe Text)
+atSlicesLine place spawned running work = case slices of
+    [] -> (atPlace place ("no slice in the plan" <> stillRunning) :| [], Nothing)
+    _ : _ ->
+        ( atPlace
+            place
+            ( tshow (length (filter merged slices))
+                <> " of "
+                <> tshow (length slices)
+                <> " slices merged"
+            )
+            :| "next: the await ends by itself once every live slice is merged or dropped"
+            : batchLines Slice.kind.noun
+        , Just $
+            missedHook
+                id
+                (Just ("state slice spawned " <> spawnedId spawned))
+                (sliceRole <> " --slice " <> spawnedId spawned)
+        )
+  where
+    slices = Work.nodesOf Slice.kind work
+    -- A slice's merge is the status that frees the slices waiting on it.
+    merged slice = Work.enabled Slice.kind work slice.id
+    stillRunning = case running of
         0 -> " - add one"
         1 -> ", 1 slice worker still running"
         n -> ", " <> tshow n <> " slice workers still running"
-    reviewers = Work.nodesOf Reviewer.kind state.reviewers
-    groups = Work.nodesOf Verifier.kind state.verifiers
-    -- A slice's merge is the status that frees the slices waiting on it.
-    merged slice = Work.enabled Slice.kind state.slices slice.id
+    -- A slice's worker's role: the one SPAWN names, else the one every slice's job takes.
+    sliceRole = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slices)) of
+        (Nothing, [role]) -> roleText role
+        (Nothing, _) -> spawnedRole spawned
+        (Just _, _) -> spawnedRole spawned
+
+-- | 'atLine' at the reviewers' await.
+atReviewersLine ::
+    Place ->
+    Spawned ->
+    Fuel ->
+    ReviewLog ->
+    Reviewer.ReviewerWork ->
+    (NonEmpty Text, Maybe Text)
+atReviewersLine place spawned fuel review work =
+    ( atPlace
+        place
+        (tshow (total - unsettled) <> " of " <> tshow total <> " reviewers done")
+        :| "next: the await ends by itself once every reviewer is done"
+        : batchLines Reviewer.kind.noun
+            <> [ "each reviewer's brief holds, after the shared block, the line "
+                    <> Reviewer.briefPrefix
+                    <> " "
+                    <> slotName IdSlot
+                    <> ", the id SPAWN names: its spawn and hand-back move that reviewer"
+               ]
+            <> [ "a reviewer that reads two shards needs the files and causes of both in its prompt: "
+                    <> Log.slotReadsText slot (Just ((.id) <$> shards))
+               | slot <- Reviewer.liveSlots work
+               , Just shards@(_ :| _ : _) <- [Log.slotShards review slot]
+               ]
+    , Just $
+        missedHook
+            id
+            (Just ("state reviewer spawned " <> spawnedId spawned))
+            (spawnedRole spawned <> " --reviewer " <> spawnedId spawned)
+    )
+  where
+    total = length (Work.nodesOf Reviewer.kind work)
+    unsettled = length (Reviewer.unsettled fuel work)
+
+-- | 'atLine' at the verifiers' await.
+atVerifiersLine ::
+    Place ->
+    Spawned ->
+    Fuel ->
+    Set FindingId ->
+    VerifierWork ->
+    (NonEmpty Text, Maybe Text)
+atVerifiersLine place spawned fuel verified work =
+    ( atPlace
+        place
+        (tshow (total - unsettled) <> " of " <> tshow total <> " verifier groups done")
+        :| "next: the await ends by itself once every verifier group is done"
+        : batchLines Verifier.kind.noun
+            <> [ "each verifier's prompt is the whole output of state brief "
+                    <> spawnedRole spawned
+                    <> " --verifier "
+                    <> slotName IdSlot
+                    <> ", pasted as printed: the spawn hook refuses any other prompt"
+               , "its line "
+                    <> Verifier.briefPrefix
+                    <> " "
+                    <> slotName IdSlot
+                    <> " names the group SPAWN names: its spawn and hand-back move that group"
+               ]
+    , -- The spawn hook alone records a verifier's span: no command records it by hand.
+      Just
+        ( missedHook
+            id
+            Nothing
+            (spawnedRole spawned <> " --verifier " <> spawnedId spawned)
+        )
+    )
+  where
+    total = length (Work.nodesOf Verifier.kind work)
+    unsettled = length (Verifier.unsettled fuel verified work)
+
+-- | The facts of the run a step's lines add to what the step is.
+stepFacts :: RunState -> StateName -> [Text]
+stepFacts state name
+    | name == stepName ReviewPlanS =
+        reviewsLines state.start.flow
+            <> [ seededLine
+               , groupsCapLine
+                    (fuelOf state)
+                    (genericLength (Requirement.live state.requirements))
+               ]
+            <> shardsLines
+            <> causesLines state.review.causes state.review.owners
+    | name == stepName TriageS = triageLines state.review
+    | name == stepName DeriskResearch
+    , Reviews PrReview _ <- state.start.flow =
+        [skepticBudgetLine (fuelOf state)]
+    | otherwise = []
+
+-- | What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.
+atStepLine ::
+    Steps -> OpenGraph -> Action -> Place -> [Text] -> (NonEmpty Text, Maybe Text)
+atStepLine steps g action place facts
+    | isPick place.name =
+        told "a branch you pick" "take one option below, then state next" Nothing
+    | Just _ <- skipHere place.name =
+        told "an optional block" "take one option below, then state next" Nothing
+    | otherwise = case (.runner) <$> rowNamed steps place.name of
+        Just Inline
+            | awaits action ->
+                told
+                    "a wait"
+                    "do what the first line says; once the wait ends, do the task below, run the option that fits its result, then state next"
+                    Nothing
+            | otherwise ->
+                told
+                    "a step you run"
+                    "do the task below, run the option that fits its result, then state next"
+                    Nothing
+        Just (Agent role _) ->
+            told
+                ("a step " <> withArticle (roleText role) <> " subagent runs")
+                "spawn it with the task below, then state next"
+                -- A background worker's hand-back line lands in its own
+                -- transcript, not the lead's: a hook can miss it.
+                ( Just
+                    (missedHook id (("state record " <>) . eventText <$> spawnEvent) (roleText role))
+                )
+        Nothing ->
+            told
+                "children at work"
+                "each runs on its own; do what each unindented line says, then state next"
+                Nothing
+  where
+    told what how missed = (atPlace place what :| ("next: " <> how) : facts, missed)
+    spawnEvent = find ((== spawnedOutcome) . (.outcome)) (map fst (shownEdges g place))
 
 {- | How an await's ready units, named by the noun, are spawned: all at once,
 in as few messages as the harness's cap on concurrent agents allows. The cap
@@ -3007,14 +3128,14 @@ triageLines review =
                 <> concernDropFlag (slotName IdSlot) (slotName DropReasonSlot)
                 <> " drops it"
             )
-                : concatMap concernLines concerns
+                : foldMap concernLines concerns
   where
     findingLines = case Log.untriaged review of
         [] -> ["no finding is left to decide"]
         findings ->
             "decide each finding below with --decide <finding-id>=<decision>"
                 : decisionUsage
-                    <> concatMap (renderFinding findingIdText) findings
+                    <> foldMap (renderFinding findingIdText) findings
     concernLines (cid, logged) =
         (concernIdText cid <> " from " <> slotText logged.slot <> ":")
             : map ("  " <>) (toList (concernItems logged.concern))
@@ -3089,7 +3210,10 @@ planSources state = case (state.stopped, state.at) of
     (Nothing, At place)
         | place.name == stepName ReviewPlanS ->
             readerSources PlanLead state.run (gatheredText state.review)
-    _ -> []
+        | otherwise -> []
+    (Nothing, Out) -> []
+    (Nothing, Exit) -> []
+    (Just _, _) -> []
 
 {- | The one line that says how to record by hand what a hook missed: the
 worker's spawn when the step names the command that records it, then its
@@ -3170,12 +3294,13 @@ explained tools start advice =
         ]
             <> onHold
     onHold =
-        concat
-            [ [ "parked: " <> questionLine question
-              , "it stays open until " <> answerOf question
-              ]
-            | OnHold question _ <- [advice.action]
+        [ line
+        | OnHold question _ <- [advice.action]
+        , line <-
+            [ "parked: " <> questionLine question
+            , "it stays open until " <> answerOf question
             ]
+        ]
     -- A parent run writes its answer down; the user's or the caller's, the run's agent records.
     answerOf question = case Ask.deliver start.principal of
         ParentRun parent -> "the parent run " <> runIdText parent <> " answers it"

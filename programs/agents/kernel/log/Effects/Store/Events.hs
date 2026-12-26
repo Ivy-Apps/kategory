@@ -211,19 +211,20 @@ blob (Store conn _) key =
 only the duplicate.
 -}
 misnumbered :: Int -> NonEmpty EventRow -> Maybe String
-misnumbered count new = case [ (row.seq, next)
-                             | (row, next) <- zip (toList new) [fromIntegral count + 1 ..]
-                             , row.seq /= next
-                             ] of
-    [] -> Nothing
-    (got, next) : _ ->
-        Just
-            ( "seq "
-                <> show got
-                <> " where "
-                <> show next
-                <> " is next: a log's seqs run densely from 1"
-            )
+misnumbered count new =
+    told
+        <$> listToMaybe
+            [ (row.seq, next)
+            | (row, next) <- zip (toList new) [fromIntegral count + 1 ..]
+            , row.seq /= next
+            ]
+  where
+    told (got, next) =
+        "seq "
+            <> show got
+            <> " where "
+            <> show next
+            <> " is next: a log's seqs run densely from 1"
 
 {- | The runs started as children of this one, oldest first: in the order
 their starts were written, the rowid's, as two in one millisecond tie on

@@ -1,6 +1,6 @@
 module State.Cli.RouteSpec (spec) where
 
-import Data.Foldable (forM_)
+import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
@@ -188,22 +188,20 @@ spec = describe "routing a shell command's state calls" $ do
         it
             "denies a next in the worktree of another run's child, as of a grandchild or a sibling's child"
             $ routed [(nextInChild, childOf "0f0f0f0f")]
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     ("fix: cd /repo/.claude/worktrees/child && state next\n" `Text.isSuffixOf`)
 
         it "denies a record in a worktree whose run is no child" $
             routed
                 [(green, Just (Target "/repo/.claude/worktrees/grandchild" Nothing))]
-                `shouldSatisfy` maybe False ("state record:" `Text.isPrefixOf`)
+                `shouldSatisfy` any ("state record:" `Text.isPrefixOf`)
 
         it "denies a child's call in its parent's worktree" $
             route
                 (runId "0e0e0e0e")
                 "/repo/.claude/worktrees/grandchild"
                 [(next, Just (Target "/repo/.claude/worktrees/child" Nothing))]
-                `shouldSatisfy` maybe
-                    False
+                `shouldSatisfy` any
                     ( "state next: the run at /repo/.claude/worktrees/child is not this agent's"
                         `Text.isPrefixOf`
                     )
@@ -232,15 +230,15 @@ spec = describe "routing a shell command's state calls" $ do
 
         it "denies a call in no worktree" $
             routed [(at "/tmp" "pending" "state pending", Nothing)]
-                `shouldSatisfy` maybe False ("state pending: /tmp is in no git worktree" `Text.isPrefixOf`)
+                `shouldSatisfy` any ("state pending: /tmp is in no git worktree" `Text.isPrefixOf`)
 
         it "denies by the first call at another run" $
             routed [(next, own), (at "/repo" "pending" "state pending", other)]
-                `shouldSatisfy` maybe False ("state pending:" `Text.isPrefixOf`)
+                `shouldSatisfy` any ("state pending:" `Text.isPrefixOf`)
 
         it "quotes a bound worktree a shell would split" $
             route (runId "0a1b2c3d") "/home/me/my repo" [(next, other)]
-                `shouldSatisfy` maybe False ("fix: cd '/home/me/my repo' && state next\n" `Text.isSuffixOf`)
+                `shouldSatisfy` any ("fix: cd '/home/me/my repo' && state next\n" `Text.isSuffixOf`)
 
         it "a_call_in_the_bound_or_a_direct_child_worktree_goes_on" . hedgehog $ do
             run <- forAll genRunId
@@ -276,7 +274,7 @@ chiefSpec steps = describe "a subagent's chief command" $ do
                     <> "fix: hand back to your caller what it should run\n"
                 )
 
-    forM_
+    for_
         [ "chief"
         , "state chief merge 7"
         , "state chief admin --order 3 '/deploy web'"
@@ -310,7 +308,7 @@ chiefSpec steps = describe "a subagent's chief command" $ do
             it ("denies: " <> Text.unpack command) $
                 chiefOnly steps command `shouldSatisfy` isJust
 
-    forM_
+    for_
         [ "echo chief"
         , "state answer r1:1 A"
         , "rg chief"
@@ -436,28 +434,25 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
 
     it "names the init that takes the worktree's live run over, then a new run's" $
         gate engineer (Just (runId "0a1b2c3d")) (Edits (Just "/w/a.hs"))
-            `shouldSatisfy` maybe
-                False
+            `shouldSatisfy` any
                 ( "fix: state init --resume 0a1b2c3d  # takes run 0a1b2c3d over and binds this session; run state init alone: it binds you only when its call succeeds, and a piped or filtered init binds none\nfix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\"  # a new run\n"
                     `Text.isSuffixOf`
                 )
 
     it "points a spawned lead at its prompt's init even where a run lives" $
         gate RoleLead (Just (runId "0a1b2c3d")) (Spawns Nothing Nothing)
-            `shouldSatisfy` maybe
-                False
+            `shouldSatisfy` any
                 ("fix: run the `state init` line in your prompt, as written\n" `Text.isSuffixOf`)
 
     it
         "denies a skill lead's every write, spawn, commit, push and PR opened or merged"
         $ denied engineer writes
-            `shouldSatisfy` all (maybe False (initFix `Text.isSuffixOf`))
+            `shouldSatisfy` all (any (initFix `Text.isSuffixOf`))
 
     it "points a typed /10x-engineer at the init its run directory takes" $
         denied (SkillLead TenXSkill) writes
             `shouldSatisfy` all
-                ( maybe
-                    False
+                ( any
                     ( "fix: state init --notes \"$PWD\" --flow 10x  # in the run directory Intake or Resume names\n"
                         `Text.isSuffixOf`
                     )
@@ -466,8 +461,7 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
     it "points a typed /architect at the architect's init" $
         denied (SkillLead ArchitectSkill) writes
             `shouldSatisfy` all
-                ( maybe
-                    False
+                ( any
                     ( "fix: state init --notes \"/tmp/architect-<owner>-<repo>-<slug>/\" --flow architect\n"
                         `Text.isSuffixOf`
                     )
@@ -476,8 +470,7 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
     it "points a typed /upgrader at the upgrader's init" $
         denied (SkillLead UpgraderSkill) writes
             `shouldSatisfy` all
-                ( maybe
-                    False
+                ( any
                     ( "fix: state init --notes \"/tmp/upgrader-<owner>-<repo>-<slug>/\" --flow upgrader\n"
                         `Text.isSuffixOf`
                     )
@@ -486,16 +479,14 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
     it "points a spawned lead at the init line in its prompt" $
         denied RoleLead writes
             `shouldSatisfy` all
-                ( maybe
-                    False
+                ( any
                     ("fix: run the `state init` line in your prompt, as written\n" `Text.isSuffixOf`)
                 )
 
     it "points a root session started as review-lead at each review flow's init" $
         denied (RootLead (ReviewFlow :| [PrReviewFlow])) writes
             `shouldSatisfy` all
-                ( maybe
-                    False
+                ( any
                     ( Text.unlines
                         [ "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow review --pr \"<pr-url>\""
                         , "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow pr-review --pr \"<pr-url>\""
@@ -506,8 +497,7 @@ gateSpec = describe "the gate of an agent bound to no run" $ do
 
     it "names the command it denies, found among a compound's simple commands" $
         gate engineer Nothing (RunsShell "git add . && git commit -m x")
-            `shouldSatisfy` maybe
-                False
+            `shouldSatisfy` any
                 ("state init: this lead has no run, so `git commit -m x` waits" `Text.isPrefixOf`)
 
     it "lets a lead read, research and run state" $
@@ -592,7 +582,7 @@ genRoutedCall =
 -- | An absolute directory of plain path words, which a shell reads as written.
 genDir :: Gen FilePath
 genDir =
-    concatMap ('/' :)
+    foldMap ('/' :)
         <$> Gen.list
             (Range.linear 1 4)
             ( Gen.string

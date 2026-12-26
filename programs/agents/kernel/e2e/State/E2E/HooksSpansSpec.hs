@@ -6,7 +6,7 @@ module State.E2E.HooksSpansSpec (spec) where
 import Control.Monad (replicateM_, (<=<))
 import Data.Aeson (Value (Null, Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.List (isInfixOf)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -235,7 +235,7 @@ spec = stateSpec $ \bin hookBin -> do
                             repo
                             ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
                     let lead = succeeded <=< state bin repo
-                    mapM_
+                    traverse_
                         lead
                         [ ["record", "fuel.set", "low"]
                         , ["override", "review_plan", "the sources are gathered"]
@@ -965,7 +965,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
-                        `shouldSatisfy` maybe False (("fix: cd " <> top <> " && state next\n") `Text.isSuffixOf`)
+                        `shouldSatisfy` any (("fix: cd " <> top <> " && state next\n") `Text.isSuffixOf`)
 
             it "let a child engineer's state call run once it cds to its own worktree" $ \repo -> do
                 (engineer, w1) <- childEngineer bin hookBin repo
@@ -997,8 +997,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                 replyField "decision" said `shouldBe` Just "deny"
                 replyField "reason" said
-                    `shouldSatisfy` maybe
-                        False
+                    `shouldSatisfy` any
                         ( "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\"\n"
                             `Text.isSuffixOf`
                         )
@@ -1012,8 +1011,7 @@ spec = stateSpec $ \bin hookBin -> do
                     said <- succeeded =<< hook hookBin repo "route" (edited repo Null)
 
                     replyField "reason" said
-                        `shouldSatisfy` maybe
-                            False
+                        `shouldSatisfy` any
                             ( ( "fix: state init --resume "
                                     <> run
                                     <> "  # takes run "
@@ -1047,7 +1045,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
-                        `shouldSatisfy` maybe False ("fix: state init --notes \"$PWD\" --flow 10x" `Text.isInfixOf`)
+                        `shouldSatisfy` any ("fix: state init --notes \"$PWD\" --flow 10x" `Text.isInfixOf`)
 
             it
                 "deny the edit of a root session started as review-lead before its state init, naming the init of each flow it leads"
@@ -1058,8 +1056,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
-                        `shouldSatisfy` maybe
-                            False
+                        `shouldSatisfy` any
                             ( "fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow review --pr \"<pr-url>\"\n\
                               \fix: state init --notes \"/tmp/review-<owner>-<repo>-<slug>/\" --flow pr-review --pr \"<pr-url>\"\n"
                                 `Text.isSuffixOf`
@@ -1194,8 +1191,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                 replyField "decision" said `shouldBe` Just "deny"
                 replyField "reason" said
-                    `shouldSatisfy` maybe
-                        False
+                    `shouldSatisfy` any
                         ("fix: run the `state init` line in your prompt, as written\n" `Text.isSuffixOf`)
 
             it
@@ -1215,8 +1211,7 @@ spec = stateSpec $ \bin hookBin -> do
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
-                        `shouldSatisfy` maybe
-                            False
+                        `shouldSatisfy` any
                             ( "fix: rerun it with --parent <run> from your brief, plus --task <id> under a fan-out; with no parent run, with --child\n"
                                 `Text.isSuffixOf`
                             )
@@ -1282,7 +1277,7 @@ spec = stateSpec $ \bin hookBin -> do
                         =<< hook hookBin repo "begin" (agentStarted repo (worker "e1" "engineer"))
 
                 replyField "context" said
-                    `shouldSatisfy` maybe False ("the `state init` line" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("the `state init` line" `Text.isInfixOf`)
 
             it
                 "give two implementers spawned one at a time each its own slice, kept when one resumes"
@@ -1334,13 +1329,13 @@ spec = stateSpec $ \bin hookBin -> do
 
                     replyField "decision" said `shouldBe` Just "deny"
                     replyField "reason" said
-                        `shouldSatisfy` maybe False ("Hand back again" `Text.isInfixOf`)
+                        `shouldSatisfy` any ("Hand back again" `Text.isInfixOf`)
 
             it "tell a typed /engineer it begins with state" $ \repo -> do
                 said <- succeeded =<< hook hookBin repo "begin" (typed repo "engineer")
 
                 replyField "context" said
-                    `shouldSatisfy` maybe False ("`state init ...`" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("`state init ...`" `Text.isInfixOf`)
 
 -- | The lead's stop of its run, which ends it.
 runStopped :: [String]

@@ -160,7 +160,7 @@ spec = describe "State.Protocol.Usage" $ do
                 whole <- evalEither (decode [front <> back])
                 apart <- evalEither (traverse (decode . pure) [front, back])
                 decode [front, back] === Right whole
-                whole.rows === concatMap (.rows) apart
+                whole.rows === foldMap (.rows) apart
                 whole.rejected === sum (map (.rejected) apart)
 
         it

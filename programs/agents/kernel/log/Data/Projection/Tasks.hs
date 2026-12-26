@@ -381,7 +381,7 @@ taskInsert row =
                , ("pr_url", nullable (SqlText . urlText) (Task.statePr =<< moved))
                , ("head_sha", nullable (SqlText . shaText) row.head)
                , ("status", SqlText (taskStatusName (taskStatus row.progress)))
-               , ("parked_reason", nullable SqlText parked)
+               , ("parked_reason", nullable SqlText (parkedReason =<< moved))
                , ("at_work", SqlInteger (if row.atWork then 1 else 0))
                ]
         )
@@ -390,19 +390,21 @@ taskInsert row =
         Moved state -> Just state
         Running -> Nothing
         Planned -> Nothing
-    parked = case moved of
-        Just (Parked why _) -> Just why
-        Just (InCi _) -> Nothing
-        Just (InReview _) -> Nothing
-        Just (Round _) -> Nothing
-        Just (Merged _) -> Nothing
-        Just (Kept _) -> Nothing
-        Just (Delivered _) -> Nothing
-        Nothing -> Nothing
     (baseKind, baseEpic, baseTask) = case row.task.base of
         OnDefault -> (OnDefaultKind, Nothing, Nothing)
         OnEpic epic -> (OnEpicKind, Just epic, Nothing)
         OnTask task -> (OnTaskKind, Nothing, Just task)
+
+-- | Why a task was set aside; none unless its state is 'Parked'.
+parkedReason :: TaskState -> Maybe Text
+parkedReason = \case
+    Parked why _ -> Just why
+    InCi _ -> Nothing
+    InReview _ -> Nothing
+    Round _ -> Nothing
+    Merged _ -> Nothing
+    Kept _ -> Nothing
+    Delivered _ -> Nothing
 
 taskDependencyInsert :: TaskDependencyRow -> Insert
 taskDependencyInsert row =

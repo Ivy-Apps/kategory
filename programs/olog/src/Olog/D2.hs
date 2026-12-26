@@ -39,7 +39,7 @@ module Olog.D2 (
     oneLine,
 ) where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, zipWithM)
 import Data.Bifunctor (first)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Map.Strict (Map)
@@ -113,10 +113,7 @@ oneLine (Label text) = Text.replace "\n" " " text
 parseOlog :: Text -> Either Refusal Olog
 parseOlog source = do
     body <- stripHeader 1 headerLines (Text.lines source)
-    statements <-
-        traverse
-            (uncurry statementAt)
-            (zip [length headerLines + 1 ..] body)
+    statements <- zipWithM statementAt [length headerLines + 1 ..] body
     resolve (catMaybes statements)
 
 stripHeader :: Int -> [Text] -> [Text] -> Either Refusal [Text]
@@ -209,15 +206,17 @@ parseKey :: Text -> Either Text BoxKey
 parseKey name
     | Text.toLower name `elem` reservedKeys =
         Left ("unsupported key '" <> name <> "': a D2 keyword, not a box")
-    | not (Text.null name) && Text.all keyChar name = Right (BoxKey name)
+    | not (Text.null name) && Text.all wordChar name = Right (BoxKey name)
     | otherwise =
         Left
             ( "unsupported key '"
                 <> name
                 <> "': a box key is letters, digits and _, never nested"
             )
-  where
-    keyChar c = isAsciiLower c || isAsciiUpper c || isDigit c || c == '_'
+
+-- | An ASCII letter, a digit or @_@.
+wordChar :: Char -> Bool
+wordChar c = isAsciiLower c || isAsciiUpper c || isDigit c || c == '_'
 
 {- | D2's reserved keys a box key could spell, matched case-blind as d2
 does. As a top-level key one sets a field of the diagram, not a box: an
@@ -333,8 +332,7 @@ token text
                 <> "': a value is letters, digits, _, . and -, unquoted"
             )
   where
-    tokenChar c =
-        isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("_.-" :: String)
+    tokenChar c = wordChar c || c `elem` (".-" :: String)
 
 classOf :: [Attribute] -> Either Text [Text]
 classOf attributes = case [value | Attribute "class" value <- attributes] of
@@ -370,7 +368,7 @@ resolve :: [Statement] -> Either Refusal Olog
 resolve statements = do
     shapes <- foldM declare Map.empty statements
     arrows <-
-        sequence
+        sequenceA
             [ arrow shapes number kind from to label
             | ArrowLine number kind from to label <- statements
             ]
@@ -405,20 +403,10 @@ arrow shapes number kind from to label = do
     end key = case Map.lookup key shapes of
         Just (BoxShaped boxLabel shape) -> Right Box {key, label = boxLabel, shape}
         Just Text ->
-            Left
-                ( Refusal
-                    number
-                    ("'" <> keyText key <> "' is a title or legend, not a box")
-                )
+            refused ("'" <> keyText key <> "' is a title or legend, not a box")
         Nothing ->
-            Left
-                ( Refusal
-                    number
-                    ( "unknown box '"
-                        <> keyText key
-                        <> "': declare it on its own line"
-                    )
-                )
+            refused ("unknown box '" <> keyText key <> "': declare it on its own line")
+    refused = Left . Refusal number
 
 keyText :: BoxKey -> Text
 keyText (BoxKey text) = text

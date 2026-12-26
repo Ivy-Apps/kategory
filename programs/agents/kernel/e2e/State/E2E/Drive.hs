@@ -69,7 +69,7 @@ module State.E2E.Drive (
 
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -602,7 +602,7 @@ driveOn bin repo acts = do
         HandsBack role message -> hooked "handback" (reportedBack repo role message)
         AskUser kind question -> do
             asked <- succeeded =<< state bin repo (["ask", "--kind", kind] <> question)
-            case concatMap Text.words (take 1 asked) of
+            case foldMap Text.words (take 1 asked) of
                 ["asked", qid] -> succeeded =<< state bin repo ["answer", Text.unpack qid, "yes"]
                 _ -> [] <$ expectationFailure ("no question asked: " <> show asked)
         Planned -> do
@@ -630,7 +630,7 @@ driveOn bin repo acts = do
     hooked name event = do
         hookBin <- getEnv "STATE_HOOK_BIN"
         said <- succeeded =<< hook hookBin repo name event
-        pure (concatMap contextLines said)
+        pure (foldMap contextLines said)
     contextLines reply =
         maybe
             []
@@ -665,7 +665,7 @@ then prints.
 reviewedIn :: FilePath -> Repo -> [String] -> Int -> [String] -> IO [Text]
 reviewedIn bin lead groups kept judgement = do
     let run = succeeded <=< state bin lead
-    mapM_
+    traverse_
         run
         [ ["record", "fuel.set", "low"]
         , ["override", "review_plan", "the sources are gathered"]
@@ -673,8 +673,8 @@ reviewedIn bin lead groups kept judgement = do
         ]
     tasks <- run ["tasks"]
     let reviewers = map Text.unpack (plantedReviewers tasks)
-    mapM_ (\reviewer -> run ["reviewer", "spawned", reviewer]) reviewers
-    mapM_
+    traverse_ (\reviewer -> run ["reviewer", "spawned", reviewer]) reviewers
+    traverse_
         ( \reviewer ->
             succeeded
                 =<< stateIn
@@ -688,7 +688,7 @@ reviewedIn bin lead groups kept judgement = do
                     ]
         )
         reviewers
-    mapM_
+    traverse_
         run
         [ ["record", "triage.done"] <> map Text.unpack (keeping kept) <> judgement
         , ["record", "handback.done"]
@@ -723,7 +723,7 @@ strictlyReviewed bin repo = do
         hooked
             "handback"
             (reportedBy repo (worker agent role) (childHandback 0 tasks reviewer))
-    mapM_
+    traverse_
         run
         [["record", "triage.done", "--verdict", "R1=met"], ["record", "handback.done"]]
     run ["next"]
@@ -738,11 +738,13 @@ strictlyAtPlan bin repo report = do
     hookBin <- getEnv "STATE_HOOK_BIN"
     let run = succeeded <=< state bin repo
         hooked name = succeeded <=< hook hookBin repo name
-    mapM_ run [["record", "fuel.set", "low"], ["next"], ["record", "risk.research"]]
+    traverse_
+        run
+        [["record", "fuel.set", "low"], ["next"], ["record", "risk.research"]]
     _ <- hooked "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
     _ <- hooked "bind" (spawnResult repo Null "skeptic" "a-skeptic")
     _ <- hooked "handback" (reportedBy repo (worker "a-skeptic" "skeptic") report)
-    mapM_ run [["record", "risk.enough"], ["record", "risk/notes.done"]]
+    traverse_ run [["record", "risk.enough"], ["record", "risk/notes.done"]]
     run ["next"]
 
 unstated :: Text -> Text

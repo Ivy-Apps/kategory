@@ -42,7 +42,7 @@ runTreeSpec = describe "Data.Report.runTree" $ do
         -- Every run but the root has its parent in the tree; every child of a run in it is in it.
         assert
             ( and
-                [ maybe False (`elem` tree) (join (lookup run forest)) | run <- tree, run /= root
+                [ any (`elem` tree) (join (lookup run forest)) | run <- tree, run /= root
                 ]
             )
         assert

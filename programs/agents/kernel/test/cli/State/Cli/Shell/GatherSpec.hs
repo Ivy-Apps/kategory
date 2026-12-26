@@ -259,7 +259,7 @@ spec = describe "State.Cli.Shell gather" $ do
             sources <- filter (== "gathered") <$> World.loggedEvents world
             -- Six read at gather, an empty code context, then the risk loop's notes' risk.
             length sources `shouldBe` 8
-            concatMap arrows (fuel : gathered : planned <> [judged, handedBack])
+            foldMap arrows (fuel : gathered : planned <> [judged, handedBack])
                 `shouldBe` [ "fuel.set -> gather"
                            , "finding -> gather"
                            , "gather.done -> risk"

@@ -29,9 +29,10 @@ module State.Cli.Poster.Ledger (
     postedRounds,
 ) where
 
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.Functor qualified as Functor
-import Data.List (genericLength, nub)
+import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe)
@@ -133,7 +134,7 @@ capPlan plan =
     first :| rest = plan.parts
     (more, cut) = splitAt (partsCap - 1) rest
     (trimmed, over) = Functor.unzip (trimFileLevel <$> first :| more)
-    homeless = (concatMap partInline cut, concat over <> concatMap partFileLevel cut)
+    homeless = (foldMap partInline cut, concat over <> foldMap partFileLevel cut)
     ((inlineLeft, fileLeft), filled) = mapAccumL topUp homeless trimmed
 
 -- | The line part 1's summary gains when the caps kept something off the pull request.
@@ -226,9 +227,10 @@ postedRounds sha observed =
         | PartMarker reviewed round' Complete index comments <- ours sha observed.reviews
         , reviewed == sha
         ]
-    whole round' total = case traverse (countOf round' total) [1 .. total] of
-        Just counts -> sum (map expected counts) <= findings round'
-        Nothing -> False
+    whole round' total =
+        any
+            ((<= findings round') . sum . map expected)
+            (traverse (countOf round' total) [1 .. total])
     countOf round' total number =
         listToMaybe
             [ comments
@@ -239,13 +241,11 @@ postedRounds sha observed =
         Uncounted -> 0
         Counted count -> count
     findings round' =
-        genericLength
-            ( nub
-                [ fid
-                | FindingMarker fid posted' _ <- ours sha (observed.reviews <> observed.comments)
-                , posted' == round'
-                ]
-            )
+        genericLength . nubOrd $
+            [ fid
+            | FindingMarker fid posted' _ <- ours sha (observed.reviews <> observed.comments)
+            , posted' == round'
+            ]
 
 -- | The markers the bot posted on @sha@.
 ours :: Sha -> [Posted] -> [Marker]

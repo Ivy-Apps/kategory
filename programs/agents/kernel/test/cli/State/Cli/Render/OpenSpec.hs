@@ -70,7 +70,7 @@ spec = describe "State.Cli.Render.Open" $ do
         | kind <-
             "parked"
                 : map (Text.takeWhile (/= '\t')) (Text.lines (printed rows))
-        , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
+        , kind `notElem` foldMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
         ]
             `shouldBe` []
 

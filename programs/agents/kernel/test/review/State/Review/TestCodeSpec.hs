@@ -231,7 +231,7 @@ spec = describe "State.Review.TestCode" $ do
   where
     codeOf = markedCode noMarks . InFile . path
     spansOf header body = rustTestSpans HunkText {newStart = 10, funcname = header, body}
-    newSide = maybe False ((`elem` [' ', '+']) . fst) . Text.uncons
+    newSide = any ((`elem` [' ', '+']) . fst) . Text.uncons
 
 lines' :: Natural -> Natural -> Lines
 lines' from to = spanning (line from) (line to)

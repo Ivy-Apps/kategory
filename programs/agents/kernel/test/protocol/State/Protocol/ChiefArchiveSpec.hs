@@ -336,7 +336,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     unlocks
                         shared
                         (Map.singleton workDir held)
-                        (Map.singleton workDir (Use lock (concatMap goingOnOf users)))
+                        (Map.singleton workDir (Use lock (foldMap goingOnOf users)))
                         (Map.singleton other (runsOfOther users))
                 free =
                     (held, lock) == (NoLocalWork, LockedByChief)

@@ -8,7 +8,7 @@ module State.Cli.Shell.ChildReviewSpec (spec) where
 
 import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Functor ((<&>))
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
@@ -101,10 +101,12 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         reviewUnder world engineer "balanced"
         added <- state world ["requirement", "add", "--source", "plan", "Three"]
         changed <- state world ["requirement", "change", "R1", "Uno"]
-        map (.code) [added, changed] `shouldBe` [2, 2]
-        take 1 added.err
-            `shouldBe` [ "state requirement: a requirement's edit - a review run under a parent run reviews the parent's requirements: it keeps none of its own"
-                       ]
+        dropped <- state world ["requirement", "drop", "R1"]
+        map (.code) [added, changed, dropped] `shouldBe` [2, 2, 2]
+        for_ [added, dropped] $ \refused ->
+            take 1 refused.err
+                `shouldBe` [ "state requirement: a requirement's edit - a review run under a parent run reviews the parent's requirements: it keeps none of its own"
+                           ]
 
     it
         "keeps every hatch a strict run refuses: the hint, a spawn and a hand-back by hand, a void"
@@ -537,7 +539,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     ["R1,R2"]
                     0
                     ["--verdict", "R1=met", "--verdict", "R2=met"]
-            mapM_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
+            traverse_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
             w <- readIORef world
             cdInto world "/work"
             shown <- succeeded =<< state world ["show"]
@@ -1233,7 +1235,7 @@ reviewedCleanly world parent = do
     _ <-
         succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
     tasks <- succeeded =<< state world ["tasks"]
-    mapM_
+    traverse_
         ( \reviewer -> do
             _ <- succeeded =<< state world ["reviewer", "spawned", reviewer]
             succeeded

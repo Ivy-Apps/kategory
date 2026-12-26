@@ -24,6 +24,7 @@ module State.Review.Reviewer (
     originText,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
@@ -159,9 +160,10 @@ ruleText = \case
 
 -- | A lane's name, or @G@ and a number from 1 with no leading zero: one id has one spelling.
 parseReviewerId :: Text -> Maybe ReviewerId
-parseReviewerId raw = case parseByName laneText raw of
-    Just lane -> Just (LaneId lane)
-    Nothing -> GroupId <$> (Text.stripPrefix "G" raw >>= parsePositive)
+parseReviewerId raw = lane <|> group
+  where
+    lane = LaneId <$> parseByName laneText raw
+    group = GroupId <$> (parsePositive =<< Text.stripPrefix "G" raw)
 
 -- | Where the reviewer comes from, in words: @locked, deep@, @group of R1 R3@.
 originText :: Reviewer -> Text

@@ -326,7 +326,7 @@ whole v = v.rest {threads = v.ownThreads <> v.rest.threads}
 allComments :: Conversation -> [Comment]
 allComments c =
     map (trustedValue . (.comment)) c.entries
-        <> concatMap (map trustedValue . (.comments)) c.threads
+        <> foldMap (map trustedValue . (.comments)) c.threads
 
 -- | The fence's closing tags, in any case and spacing.
 closingTags :: Text -> Int

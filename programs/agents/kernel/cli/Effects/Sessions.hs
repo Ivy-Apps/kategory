@@ -24,9 +24,8 @@ import Control.Exception (IOException, try)
 import Data.Aeson (Value, eitherDecodeStrictText, withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
-import Data.Foldable (find, toList)
+import Data.Foldable (asum, find)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
-import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (
@@ -125,10 +124,12 @@ data Process = Process {kind :: Text, address :: Maybe Address}
 
 processesOf :: (ExitCode, String, String) -> Either Text Processes
 processesOf = \case
-    (ExitSuccess, out, err) ->
-        first Text.pack (traverse processOf (Text.lines (Text.pack out)))
-            >>= maybe (Left "the session program named no process") (Right . Some (doubtIn err))
-                . nonEmpty
+    (ExitSuccess, out, err) -> do
+        processes <- first Text.pack . traverse processOf . Text.lines . Text.pack $ out
+        maybe
+            (Left "the session program named no process")
+            (Right . Some (doubtIn err))
+            (nonEmpty processes)
     (ExitFailure 1, _, _) -> Right None
     (ExitFailure code, _, err) -> Left (failure code err)
   where
@@ -150,7 +151,7 @@ reached = \case
         maybe
             (Unreached "the session program named no address of it")
             ReachedAt
-            (listToMaybe (mapMaybe (.address) (toList processes)))
+            (asum (fmap (.address) processes))
 
 failure :: Int -> String -> Text
 failure code err = "exit " <> tshow code <> ": " <> firstLine err

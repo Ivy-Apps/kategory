@@ -48,6 +48,7 @@ import Data.List (isPrefixOf, isSuffixOf, tails)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -92,7 +93,7 @@ dropped: the tree is the paths git tracks.
 -}
 treeFrom :: [RepoPath] -> [(RepoPath, ByteString)] -> Tree
 treeFrom paths contents =
-    Tree (Map.fromList [(path, contentOf path) | path <- paths])
+    Tree . Map.fromSet contentOf . Set.fromList $ paths
   where
     loaded = Map.fromList contents
     contentOf path = maybe Unread (Loaded . decodeUtf8Lenient) (Map.lookup path loaded)
@@ -138,7 +139,7 @@ codeLines = filter (not . comment) . Text.lines
 
 -- | The globs of the files whose content some marker reads.
 linesRead :: [Marker] -> [Glob]
-linesRead = concatMap $ \case
+linesRead = foldMap $ \case
     Path _ -> []
     Line glob _ -> [glob]
     Files glob _ -> [glob]
@@ -228,12 +229,11 @@ exactly wanted line = Text.strip line == wanted
 GRAMMAR.md). @check := x@ is an assignment, @checkout:@ another recipe.
 -}
 recipe :: Text -> LineMatch
-recipe name line = case Text.stripPrefix name (unquiet line) of
-    Just rest -> separated rest && header rest
-    Nothing -> False
+recipe name = any goesOn . Text.stripPrefix name . unquiet
   where
+    goesOn rest = separated rest && header rest
     unquiet text = fromMaybe text (Text.stripPrefix "@" text)
-    separated = maybe False ((`elem` [':', ' ', '\t']) . fst) . Text.uncons
+    separated = any ((`elem` [':', ' ', '\t']) . fst) . Text.uncons
     header rest =
         let colon = snd (Text.breakOn ":" rest)
          in not (Text.null colon) && not (":=" `Text.isPrefixOf` colon)
@@ -247,8 +247,8 @@ command phrase line = any bounded (Text.breakOnAll phrase line)
     bounded (before, match) =
         not (endsInName before)
             && not (startsWithName (Text.drop (Text.length phrase) match))
-    endsInName = maybe False (nameChar . snd) . Text.unsnoc
-    startsWithName = maybe False (nameChar . fst) . Text.uncons
+    endsInName = any (nameChar . snd) . Text.unsnoc
+    startsWithName = any (nameChar . fst) . Text.uncons
     nameChar c = isAlphaNum c || c == '-' || c == '_'
 
 -- | The text appears anywhere in the line.
@@ -269,9 +269,9 @@ key name line = any keyed (Text.breakOnAll quoted line)
 @formatter = ...@ or @formatter.x86_64-linux = ...@, never @formatters = ...@.
 -}
 assigns :: Text -> LineMatch
-assigns name line = case Text.stripPrefix name (Text.stripStart line) of
-    Just rest -> any (`Text.isPrefixOf` Text.stripStart rest) ["=", "."]
-    Nothing -> False
+assigns name = any goesOn . Text.stripPrefix name . Text.stripStart
+  where
+    goesOn rest = any (`Text.isPrefixOf` Text.stripStart rest) ["=", "."]
 
 -- | The line starts with the text, in any case, after its indent.
 starts :: Text -> LineMatch

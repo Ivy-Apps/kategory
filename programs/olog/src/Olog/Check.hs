@@ -14,7 +14,7 @@ module Olog.Check (
     parallelPairs,
 ) where
 
-import Data.List (sort, tails)
+import Data.List (tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -67,7 +67,7 @@ report olog =
             <> [ "## parallel path pairs up to length "
                     <> tshow maxPathArrows
                ]
-            <> concatMap pair (parallelPairs maxPathArrows aspects)
+            <> foldMap pair (parallelPairs maxPathArrows aspects)
   where
     boxes = ologBoxes olog
     aspects = filter isAspect (ologArrows olog)
@@ -99,17 +99,16 @@ labelChecks Box {key = BoxKey key, label} =
         <> ": starts a/an="
         <> tshow (take 1 (Text.words text) `elem` [["a"], ["an"]])
         <> " ends-punct="
-        <> tshow (maybe False (punctuation . snd) (Text.unsnoc text))
+        <> tshow (any (punctuation . snd) (Text.unsnoc text))
   where
     text = oneLine label
     punctuation c = c `elem` (".,;:!?)" :: String)
 
 -- | Each label two or more boxes share, once, sorted.
 duplicates :: [Text] -> [Text]
-duplicates labels =
-    sort [label | (label, count) <- Map.toList counts, count > (1 :: Int)]
+duplicates labels = Map.keys (Map.filter (> 1) counts)
   where
-    counts = Map.fromListWith (+) [(label, 1) | label <- labels]
+    counts = Map.fromListWith (+) [(label, 1 :: Int) | label <- labels]
 
 showPath :: Path -> Text
 showPath path =
@@ -124,7 +123,7 @@ the arrows' order. A cycle is no simple path: it visits its start twice.
 -}
 simplePaths :: Int -> [Arrow] -> [Path]
 simplePaths depth arrows =
-    concat (take depth (iterate (concatMap extend) singles))
+    concat (take depth (iterate (foldMap extend) singles))
   where
     singles =
         [Path (arrow :| []) | arrow <- arrows, arrow.source /= arrow.target]

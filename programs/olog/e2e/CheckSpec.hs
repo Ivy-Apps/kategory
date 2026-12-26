@@ -52,7 +52,7 @@ spec = describe "olog" $ do
 
     it "exits 2 on a usage error" $ do
         codes <-
-            mapM
+            traverse
                 (fmap (\(code, _, _) -> code) . olog)
                 [[], ["draw"], ["check"], ["check", "a", "b"]]
         codes `shouldBe` replicate 4 (ExitFailure 2)

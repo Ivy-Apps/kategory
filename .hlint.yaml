@@ -1,0 +1,63 @@
+# The hlint rules of every Haskell package here. The lint runners and checks
+# (programs/haskell) pass this file, and the language and extensions they read
+# from each package's .cabal file, since hlint does not read one.
+# Every hint fails CI, so a rule with one false positive does not belong here.
+- ignore: {name: "Use <&>"}
+- ignore: {name: "Redundant id"}
+# `any (not . p)` over a Maybe reads better than `not (all p)`.
+- ignore: {name: "Hoist not"}
+
+# One name per idea: the class operation, not its list-only or Monad-only twin.
+- package:
+    name: base-classes
+    modules:
+      - import Prelude
+      - import Control.Monad
+      - import Data.Bifunctor
+      - import Data.Either
+      - import Data.Foldable
+      - import Data.Traversable
+- package:
+    name: maps
+    modules:
+      - import Data.Map.Strict qualified as Map
+- group:
+    name: classes
+    enabled: true
+    imports: [package base-classes, package maps]
+    rules:
+      - warn: {lhs: maybe mempty, rhs: foldMap}
+      - warn: {lhs: maybe False, rhs: any}
+      - warn: {lhs: maybe True, rhs: all}
+      - warn: {lhs: maybe (pure ()), rhs: traverse_}
+      - warn: {lhs: either (const True) (const False), rhs: isLeft}
+      - warn: {lhs: either (const False) (const True), rhs: isRight}
+      - warn: {lhs: either (Left . f) Right, rhs: first f}
+      - warn: {lhs: concatMap, rhs: foldMap}
+      - warn: {lhs: mapM, rhs: traverse}
+      - warn: {lhs: mapM_, rhs: traverse_}
+      - warn: {lhs: forM, rhs: for}
+      - warn: {lhs: forM_, rhs: for_}
+      - warn: {lhs: sequence, rhs: sequenceA}
+      - warn: {lhs: sequence_, rhs: sequenceA_}
+      # A Map folds over its values, in key order.
+      - warn: {name: Fold it directly, lhs: any f (Map.elems m), rhs: any f m}
+      - warn: {name: Fold it directly, lhs: all f (Map.elems m), rhs: all f m}
+      - warn: {name: Fold it directly, lhs: foldMap f (Map.elems m), rhs: foldMap f m}
+      - warn: {name: Fold it directly, lhs: traverse_ f (Map.elems m), rhs: traverse_ f m}
+      - warn: {name: Fold it directly, lhs: for_ (Map.elems m) f, rhs: for_ m f}
+
+# Partial functions with a total twin. A spec may crash. GHC itself refuses
+# Prelude's head and tail. hlint does not follow a re-export, so both Map
+# modules are named.
+- functions:
+    - {name: Data.Maybe.fromJust, message: "Match on the Maybe, or give a default with fromMaybe.", within: &tests ["**.*Spec", "**.*Gen", "**.Fixtures"]}
+    - {name: Prelude.undefined, message: "Return a value: an Either or a Maybe where there is none.", within: *tests}
+    - {name: [Prelude.!!, Data.List.!!, Data.List.NonEmpty.!!], message: "Use !? from Data.List, or match on the list.", within: *tests}
+    - {name: Data.List.NonEmpty.fromList, message: "Use nonEmpty, or build it with :|.", within: *tests}
+    - {name: [Data.Map.!, Data.Map.Strict.!], message: "Use Map.lookup, Map.!? or Map.findWithDefault.", within: *tests}
+    - {name: [Data.Map.findMin, Data.Map.Strict.findMin, Data.Set.findMin], message: "Use lookupMin.", within: *tests}
+    - {name: [Data.Map.findMax, Data.Map.Strict.findMax, Data.Set.findMax], message: "Use lookupMax.", within: *tests}
+- modules:
+    - {name: Debug.Trace, message: "Remove the trace.", within: []}
+    - {name: [System.IO.Unsafe, Unsafe.Coerce], message: "Keep the effect in its type; convert with a typed function.", within: []}

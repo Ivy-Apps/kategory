@@ -93,6 +93,7 @@ import Numeric.Natural (Natural, minusNaturalMaybe)
 import State.Artifact (AbsPath)
 import State.Category.Flow (AgentRole (..))
 import State.FlowName (FlowName (..), flowText)
+import State.List (lastMaybe)
 import State.Protocol.Record (failedCommand, failedHandback, goneCommand)
 import State.Role (leads)
 import State.Run.Event (
@@ -395,16 +396,11 @@ data Mark = Handed | Drain | Launched | RefusedRelay RelayRefusal | Ended
 
 -- | The log's marks, newest first.
 marksOf :: [Event] -> [Mark]
-marksOf events =
-    reverse
-        ( concat
-            ( [ [Handed | HandedOver _ <- [event]]
-                    <> [mark | SelfResumed step <- [event], Just mark <- [markOf step]]
-              | event <- events
-              ]
-            )
-        )
+marksOf = reverse . foldMap marks
   where
+    marks event =
+        [Handed | HandedOver _ <- [event]]
+            <> [mark | SelfResumed step <- [event], Just mark <- [markOf step]]
     markOf = \case
         HardStopCrossed _ -> Nothing
         DrainStarted _ -> Just Drain
@@ -453,7 +449,7 @@ modeOf session logged = case session of
 -- | The envelope is a @drain_started@ of this session; with none, of any.
 drainedBy :: Maybe SessionId -> Envelope -> Bool
 drainedBy session envelope =
-    maybe True ((== envelope.session) . Just) session
+    all ((== envelope.session) . Just) session
         && not (null [() | SelfResumed (DrainStarted _) <- [envelope.event]])
 
 {- | Whether the session's drain still owes a spawn, and to which tasks,
@@ -475,8 +471,7 @@ task, so a spawn matches a record by count, not by task.
 owing :: Maybe SessionId -> [Envelope] -> Owing
 owing session logged = maybe OwesNone Owes (nonEmpty (foldl' owe [] tallies))
   where
-    drainAt =
-        maybe 0 fst (listToMaybe (reverse (filter (drainedBy session . snd) indexed)))
+    drainAt = maybe 0 fst . lastMaybe . filter (drainedBy session . snd) $ indexed
     indexed = zip [0 :: Int ..] logged
     tallies =
         [ tally

@@ -521,26 +521,31 @@ severityCaps =
         )
   where
     source s = "`" <> capSourceName s <> "`"
-    highest = Finding.severityText . fromMaybe maxBound
     statedText = \case
         Stated exposure -> exposureText exposure
         Unstated -> "none, or another word"
-    -- One cell, unless a category caps apart from the rest: then each such, and the rest as "other".
-    exposureCell stated =
-        case [ (kind, cap)
-             | kind <- [minBound .. maxBound]
-             , let cap = exposureCap stated kind
-             , cap /= other
-             ] of
-            [] -> highest other
-            apart ->
-                Text.intercalate
-                    "; "
-                    ( [categoryLabel kind <> ": " <> highest cap | (kind, cap) <- apart]
-                        <> ["other: " <> highest other]
-                    )
-      where
-        other = exposureCap stated OtherCase
+
+-- | One cell, unless a category caps apart from the rest: then each such, and the rest as "other".
+exposureCell :: Stated -> Text
+exposureCell stated =
+    case [ (kind, cap)
+         | kind <- [minBound .. maxBound]
+         , let cap = exposureCap stated kind
+         , cap /= other
+         ] of
+        [] -> highest other
+        apart ->
+            Text.intercalate
+                "; "
+                ( [categoryLabel kind <> ": " <> highest cap | (kind, cap) <- apart]
+                    <> ["other: " <> highest other]
+                )
+  where
+    other = exposureCap stated OtherCase
+
+-- | The severity a cap allows: with no cap, any.
+highest :: Maybe Finding.Severity -> Text
+highest = Finding.severityText . fromMaybe maxBound
 
 -- | The paragraph every implementer, refactorer and fixer brief carries.
 stopRule :: Text

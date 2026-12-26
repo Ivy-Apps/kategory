@@ -216,7 +216,7 @@ spec = stateSpec $ \bin hookBin -> do
                 said <-
                     succeeded =<< hook hookBin repo "spawn" (spawnedAs repo Null "researcher" "a1")
                 replyField "context" said
-                    `shouldSatisfy` maybe False ("state handback <role>" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("state handback <role>" `Text.isInfixOf`)
 
         it "tell an event they do not read, as context" $ \repo -> do
             _ <- drive bin repo []

@@ -46,7 +46,7 @@ import Data.Text.Read (decimal)
 import Data.Word (Word64, Word8)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
-import State.Show (breaksLine, hexText)
+import State.Show (breaksLine, hexText, tshow)
 import State.Step.Artifact (TaskId (..), nonNone)
 
 {- | Short and random, set by @init@; one log holds one run. Built only by
@@ -140,13 +140,10 @@ theirs (5.4).
 -}
 newSessionId :: BS.ByteString -> SessionId
 newSessionId random =
-    SessionId
-        ( Text.intercalate
-            "-"
-            [ hexText (BS.take size (BS.drop start marked))
-            | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
-            ]
-        )
+    SessionId . Text.intercalate "-" $
+        [ hexText . BS.take size . BS.drop start $ marked
+        | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
+        ]
   where
     marked = BS.pack (zipWith mark [0 :: Int ..] (BS.unpack random))
     mark at byte = case at of
@@ -185,7 +182,7 @@ runIdText (RunId run) = run
 
 -- | @<run>:<n>@, the form of a CLI record's id and of a question's.
 numberedText :: RunId -> Natural -> Text
-numberedText (RunId run) n = run <> ":" <> Text.pack (show n)
+numberedText (RunId run) n = run <> ":" <> tshow n
 
 -- | A run id holds no @:@, so the first one splits the run from the number.
 parseNumbered :: Text -> Maybe (RunId, Natural)

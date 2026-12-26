@@ -39,8 +39,9 @@ import Data.Aeson.Types (Pair, Parser, parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (genericLength, nub)
+import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -213,7 +214,7 @@ partMarkers :: PostPlan -> NonEmpty (Marker, PostPart)
 partMarkers plan = snd (mapAccumL marked [] (partIndices plan.parts))
   where
     marked seen (index, part) =
-        let new = filter (`notElem` seen) (nub (findings part))
+        let new = filter (`notElem` seen) (nubOrd (findings part))
          in ( seen <> new
             ,
                 ( PartMarker
@@ -312,7 +313,7 @@ postPlanOf = withObject "post plan" $ \obj -> do
         <$> (obj .: "headSha" >>= named "sha" parseSha)
         <*> (obj .: "round" >>= maybe (fail "a round counts from 1") pure . roundFrom)
         <*> (obj .: "progress" >>= progressOf)
-        <*> (obj .: "parts" >>= mapM partOf >>= maybe (fail "no parts") pure . nonEmpty)
+        <*> (obj .: "parts" >>= traverse partOf >>= maybe (fail "no parts") pure . nonEmpty)
 
 progressOf :: Value -> Parser Progress
 progressOf = tagged "progress" $ \obj -> \case
@@ -323,8 +324,8 @@ progressOf = tagged "progress" $ \obj -> \case
 partOf :: Value -> Parser PostPart
 partOf = withObject "part" $ \obj -> do
     summary <- obj .: "summary" >>= bodyOf
-    inline <- obj .: "inline" >>= mapM (withObject "inline comment" inlineOf)
-    fileLevel <- obj .: "fileLevel" >>= mapM (withObject "file comment" fileOf)
+    inline <- obj .: "inline" >>= traverse (withObject "inline comment" inlineOf)
+    fileLevel <- obj .: "fileLevel" >>= traverse (withObject "file comment" fileOf)
     maybe
         (fail ("more than " <> show commentsPerReview <> " inline comments"))
         pure

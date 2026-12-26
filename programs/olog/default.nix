@@ -44,18 +44,18 @@ let
       process,
       temporary,
       text,
+      transformers,
     }:
     mkDerivation {
       pname = "olog";
       version = "0.1.0";
-      # The lint configs too, so the lint check reads them through `src`.
+      # fourmolu's config too, so the lint check reads it through `src`.
       src = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions (
           [
             ./olog.cabal
             ./fourmolu.yaml
-            ./.hlint.yaml
           ]
           ++ map (dir: ./. + "/${dir}") sourceDirs
         );
@@ -69,6 +69,7 @@ let
         filepath
         process
         text
+        transformers
       ];
       executableHaskellDepends = [
         base

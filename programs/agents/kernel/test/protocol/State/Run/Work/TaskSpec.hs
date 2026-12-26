@@ -239,7 +239,7 @@ spec = describe "State.Run.Work.Task" $ do
                 reopens = [verdicts | (_, Just verdicts@(LeadReopens _, _, _)) <- trail]
             cover 10 "a child reopened" (any (\(_, lead, child) -> lead && child) reopens)
             cover 5 "a reopen the lead refused" (any (\(_, lead, _) -> not lead) reopens)
-            concatMap (disagreeing . fst) trail === []
+            foldMap (disagreeing . fst) trail === []
 
     describe "a stopped child reopened" $ do
         let stopped =

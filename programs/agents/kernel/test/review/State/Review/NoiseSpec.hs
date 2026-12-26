@@ -83,7 +83,7 @@ spec = describe "State.Review.Noise" $ do
                 (given, p, header) <- forAll genCase
                 f <- forAll Gen.enumBounded
                 assert
-                    (maybe False (<= f) (classify (attrs (given <> [(FilterAttr f, Set)])) p header))
+                    (any (<= f) (classify (attrs (given <> [(FilterAttr f, Set)])) p header))
         it "marks no filter by the review-test attribute" . hedgehog $ do
             (given, p, header) <- forAll genCase
             state <- forAll Gen.enumBounded
@@ -121,7 +121,7 @@ spec = describe "State.Review.Noise" $ do
                 `shouldBe` Right (Map.singleton (path "a.rs") (attrs [(TestAttr, Set)]))
         it "reads each path's review attributes and ignores the others" . hedgehog $ do
             entries <- forAll genEntries
-            parseAttributes (Text.concat (concatMap render entries))
+            parseAttributes (Text.concat (foldMap render entries))
                 === Right
                     ( Map.fromList
                         [ (path raw, attrs (attrStates fields))

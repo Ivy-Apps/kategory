@@ -289,7 +289,8 @@ spec = do
                 run.end === Finished
                 placements plan run.pr
                 assert (writesWithLines run <= 2 * inlineCount plan)
-                assert (and (zipWith gapKept (wrotes run) (drop 1 (wrotes run))))
+                -- GitHub's pacing for content writes, as octokit spaces them.
+                assert (all (>= 3) (writeGaps run))
         it "never writes again after an unknown result without listing first" $ hedgehog $ do
             plan <- forAll genPlan
             timeouts <-
@@ -412,11 +413,16 @@ listedPosts listing = \case
 
 -- * What the runs show
 
-wrotes :: Run -> [Event]
-wrotes run = [event | event@Wrote {} <- run.events]
-
 writes :: Run -> [Write]
-writes run = [event.write | event <- wrotes run]
+writes run = [write | Wrote {write} <- run.events]
+
+-- | From each write's answer to the next write.
+writeGaps :: Run -> [NominalDiffTime]
+writeGaps run =
+    zipWith
+        diffUTCTime
+        (drop 1 [sent | Wrote {sent} <- run.events])
+        [came | Wrote {came} <- run.events]
 
 writesWithLines :: Run -> Int
 writesWithLines run = length [() | write <- writes run, carries write]
@@ -445,17 +451,13 @@ lastIsNote run = case reverse (writes run) of
 
 -- | Each comment's body in the plan, first to last.
 commentBodies :: PostPlan -> [Text]
-commentBodies plan = concatMap partComments plan.parts
+commentBodies plan = foldMap partComments plan.parts
 
 lastN :: Int -> [a] -> [a]
 lastN n items = drop (length items - n) items
 
 inlineCount :: PostPlan -> Int
 inlineCount plan = sum (map (length . partInline) (toList plan.parts))
-
-gapKept :: Event -> Event -> Bool
--- GitHub's pacing for content writes, as octokit spaces them.
-gapKept before after = diffUTCTime after.sent before.came >= 3
 
 -- | After a write whose result is unknown, a list comes before the next write.
 listsAfterUnknown :: [Event] -> Bool

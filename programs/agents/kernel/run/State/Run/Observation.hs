@@ -12,7 +12,8 @@ The pattern, for a new observation:
   'Data.Payload.Event.eventDecoders');
 * a generator in @test/run/State/Run/EventGen.hs@ and a payload golden
   @test/golden/payload/<type>.json@ with one line per case of its unions;
-* its frozen fixture @test/golden/events/<type>/v1.json@, one payload, which
+* its frozen fixture @test/golden/events/<type>/v1.json@, one payload, and its
+  lines in @test/golden/event-cases.tsv@, one per shape, which
   "Data.Payload.SnapshotSpec" asks for.
 
 Old logs hold none, so replay is unchanged; an old binary reads one as
@@ -135,9 +136,9 @@ observationLine = \case
             <> " to "
             <> timeText wait.end
             <> ", "
-            <> Text.pack (show wait.attempts.attemptCount)
+            <> tshow wait.attempts.attemptCount
             <> " attempts, HTTP "
-            <> Text.pack (show wait.status.statusCode)
+            <> tshow wait.status.statusCode
     WakeArmed after -> "wake armed: wakes the lead past " <> quietText after <> " quiet"
     WakeChecked decision quiet ->
         "wake checked: "
@@ -309,4 +310,4 @@ newtype Quiet = Quiet {quietSeconds :: Natural}
 
 -- | A quiet in whole minutes, as a line shows it: @31m@.
 quietText :: Quiet -> Text
-quietText quiet = Text.pack (show (quiet.quietSeconds `div` 60)) <> "m"
+quietText quiet = tshow (quiet.quietSeconds `div` 60) <> "m"

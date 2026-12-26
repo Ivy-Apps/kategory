@@ -229,7 +229,7 @@ import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Entity.Event (EventRow (..))
 import Data.Entity.Event qualified as Row
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf)
 import Data.List.NonEmpty (nonEmpty)
@@ -292,7 +292,7 @@ import Doubles.Random (runRandomFixed)
 import Doubles.Sessions (runSessionsScripted)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
-import Effectful.Error.Static (runErrorNoCallStack)
+import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
 import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
@@ -369,6 +369,8 @@ data World = World
     , disk :: Disk
     , runs :: Runs
     -- ^ The run store's runs, apart from the disk as the real store's are.
+    , storeRefuses :: Maybe OpenRefusal
+    -- ^ Why every open of the run store is refused, as the real one's is on a file it cannot take.
     , gitDir :: Either Text FilePath
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
@@ -431,6 +433,7 @@ newWorld = do
                     , cwd = "/work"
                     }
             , runs = noRuns
+            , storeRefuses = Nothing
             , gitDir = Right "/work/.git"
             , others = []
             , checkouts = noCheckouts
@@ -558,12 +561,18 @@ withDoubles input program w =
                     . runState w.runs
                     . runLogInMemory shipped
                     . runRandomFixed w.entropy
-                    $ program
-        -- The double opens no file, so it refuses none.
+                    $ maybe program (`refusingStore` program) w.storeRefuses
+        -- Only 'refusingStore' refuses an open, and the program tells it.
         ((a, entropy), runs) = either (error . show) id opened
      in ( (a, streams)
         , w {clock, entropy, runs, disk, others, checkouts, tracker, github}
         )
+
+-- | The program, each of its opens of the run store refused so.
+refusingStore ::
+    (Error OpenRefusal :> es, RunLog.Log :> es) =>
+    OpenRefusal -> Eff es a -> Eff es a
+refusingStore why = interpose @RunLog.Log (\_ _ -> throwError why)
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -830,7 +839,7 @@ changed files =
     DiffFolder
         { index = Text.unlines (zipWith row [1 :: Int, 3 ..] paths)
         , status = Text.unlines (map ("M\t" <>) paths)
-        , diff = Text.unlines (concatMap fileLines files)
+        , diff = Text.unlines (foldMap fileLines files)
         , attributes = ""
         }
   where
@@ -878,7 +887,7 @@ tenXAtFanOutOf world = tenXAtFanOutBy world []
 tenXAtFanOutBy :: IORef World -> [Text] -> [Task] -> IO Text
 tenXAtFanOutBy world argv tasks = do
     tenX <- startedIn world (["--flow", "10x"] <> argv)
-    mapM_ (succeeded <=< state world) (breakdownArgs tasks)
+    traverse_ (succeeded <=< state world) (breakdownArgs tasks)
     pure tenX
 
 {- | The child run a parent's brief starts for this task, in the notes dir
@@ -899,7 +908,7 @@ childReview :: IORef World -> Text -> [Text] -> Int -> [Text] -> IO Text
 childReview world parent groups kept judgement = do
     child <- childJudged world parent groups kept judgement
     -- The child's @state next@ past its hand_back is what hands it back.
-    mapM_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
+    traverse_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
     atWorktree world "/work"
     pure child
 
@@ -934,7 +943,7 @@ childJudged world parent groups kept judgement = do
             , "--pr"
             , prUrl
             ]
-    mapM_
+    traverse_
         (succeeded <=< state world)
         [ ["record", "fuel.set", "low"]
         , ["override", "review_plan", "the sources are gathered"]
@@ -942,10 +951,10 @@ childJudged world parent groups kept judgement = do
         ]
     tasks <- succeeded =<< state world ["tasks"]
     let reviewers = plantedReviewers tasks
-    mapM_
+    traverse_
         (\reviewer -> succeeded =<< state world ["reviewer", "spawned", reviewer])
         reviewers
-    mapM_
+    traverse_
         ( \reviewer ->
             succeeded
                 =<< stateIn
@@ -968,11 +977,11 @@ childFindings kept = ["1.blockers." <> Text.pack (show k) | k <- [1 .. kept]]
 
 -- | The @triage.done@ arguments keeping each of 'childFindings'.
 keeping :: Int -> [Text]
-keeping = concatMap (\fid -> ["--decide", fid <> "=kept:major:other"]) . childFindings
+keeping = foldMap (\fid -> ["--decide", fid <> "=kept:major:other"]) . childFindings
 
 -- | The ids of @state tasks@' @reviewer <id> (...): planned@ lines.
 plantedReviewers :: [Text] -> [Text]
-plantedReviewers = concatMap $ \line -> case Text.words line of
+plantedReviewers = foldMap $ \line -> case Text.words line of
     "reviewer" : reviewer : _ -> [reviewer]
     _ -> []
 
@@ -993,7 +1002,7 @@ childHandback kept tasks reviewer =
         (["READY", "## Coverage"] <> read' <> ["## Findings"] <> findings <> verdicts)
   where
     (read', findings) = case (reviewer, kept) of
-        ("blockers", n) | n > 0 -> (["src/Lib.hs"], concatMap finding [1 .. n])
+        ("blockers", n) | n > 0 -> (["src/Lib.hs"], foldMap finding [1 .. n])
         _ -> ([], ["none"])
     finding k =
         [ "F"
@@ -1004,7 +1013,7 @@ childHandback kept tasks reviewer =
         , "   a blank input reaches the write"
         , "   Fix: check the input again"
         ]
-    verdicts = case concatMap grouped tasks of
+    verdicts = case foldMap grouped tasks of
         [] -> []
         listed -> "## Requirements" : [requirement <> " Met it holds" | requirement <- listed]
     -- @reviewer G1 (group of R1 R2): planned@
@@ -1080,7 +1089,7 @@ readyReview files findings =
 delegating :: IORef World -> IO Text
 delegating world = do
     architect <- startedIn world ["--flow", "architect"]
-    mapM_
+    traverse_
         (succeeded <=< state world)
         ( [ ["record", "fuel.set", "balanced"]
           , ["record", "architect.prompt"]
@@ -1578,7 +1587,7 @@ threeLevels world = do
     atWorktree world midWorktree
     mid <-
         startedIn world ["--notes", Text.pack midNotes, "--parent", top, "--task", "t1"]
-    mapM_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+    traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
     atWorktree world grandWorktree
     grand <-
         startedIn
@@ -2099,7 +2108,7 @@ driveOn world = traverse (\act -> (<>) <$> perform act <*> next)
 
 -- | The @recorded <seq> <event> -> <state>@ lines of an output, without their sequence numbers.
 recorded :: [Text] -> [Text]
-recorded = concatMap $ \line -> case Text.words line of
+recorded = foldMap $ \line -> case Text.words line of
     ["recorded", _, event, "->", at] -> [event <> " -> " <> at]
     _ -> []
 

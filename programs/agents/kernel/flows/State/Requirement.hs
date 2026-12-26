@@ -38,7 +38,8 @@ module State.Requirement (
     statusLine,
 ) where
 
-import Data.Foldable (toList)
+import Control.Monad (when)
+import Data.Foldable (toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty)
@@ -50,6 +51,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Numeric.Natural (Natural)
 import State.Category.Fuel (PerFuel (..))
+import State.List (repeated)
 import State.Requirement.Id (
     RequirementId,
     Version (..),
@@ -133,28 +135,22 @@ added ::
     RequirementId -> Requirement -> Requirements -> Either Refusal Requirements
 added rid requirement (Requirements entries)
     | Map.member rid entries = Left (Taken rid)
-    | otherwise =
-        Right
-            (Requirements (Map.insert rid (Live (Versioned (Version 1) requirement)) entries))
+    | otherwise = Right . Requirements $ Map.insert rid (Live first) entries
+  where
+    first = Versioned (Version 1) requirement
 
 {- | A live requirement's text from here on, at its next version. The text
 it has already holds as it is: the requirements come back the same.
 -}
 changed ::
     RequirementId -> NonBlank -> Requirements -> Either Refusal Requirements
-changed rid text requirements@(Requirements entries) =
-    liveAt rid requirements >>= \(Versioned (Version n) requirement) ->
+changed rid text requirements@(Requirements entries) = do
+    Versioned (Version n) requirement <- liveAt rid requirements
+    let next = Versioned (Version (n + 1)) requirement {text}
+    pure $
         if requirement.text == text
-            then Right requirements
-            else
-                Right
-                    ( Requirements
-                        ( Map.insert
-                            rid
-                            (Live (Versioned (Version (n + 1)) requirement {text}))
-                            entries
-                        )
-                    )
+            then requirements
+            else Requirements (Map.insert rid (Live next) entries)
 
 {- | A live requirement leaves: its tombstone keeps the id. One dropped
 already stays so: the requirements come back the same.
@@ -196,15 +192,15 @@ judgedAgainst requirements picks =
         Just unjudged -> Left unjudged
         Nothing ->
             Right
-                ( Judged
-                    picks.rows
-                    ( Map.fromList
-                        [ (rid, judgement)
-                        | (rid, versioned) <- live requirements
-                        , Just judgement <- [Map.lookup (Keyed rid versioned.version) picks.verdicts]
-                        ]
-                    )
-                )
+                Judged
+                    { rows = picks.rows
+                    , verdicts =
+                        Map.fromList
+                            [ (rid, judgement)
+                            | (rid, versioned) <- live requirements
+                            , Just judgement <- [Map.lookup (Keyed rid versioned.version) picks.verdicts]
+                            ]
+                    }
 
 {- | How many requirement groups a review of @n@ live requirements draws at
 most, by Fuel: one group per 'groupSize' requirements, rounded up, at Max;
@@ -254,10 +250,7 @@ cappedPartition ::
     (Ord k) => Natural -> Set k -> [NonEmpty k] -> Either (GroupingRefusal k) ()
 cappedPartition cap whole groups = do
     partition whole groups
-    case compare count cap of
-        GT -> Left (TooManyGroups count cap)
-        EQ -> Right ()
-        LT -> Right ()
+    when (count > cap) $ Left (TooManyGroups count cap)
   where
     count = genericLength groups
 
@@ -265,21 +258,14 @@ cappedPartition cap whole groups = do
 member of a group an element. An empty set and no group is a partition.
 -}
 partition :: (Ord k) => Set k -> [NonEmpty k] -> Either (GroupingRefusal k) ()
-partition whole groups =
-    case ( NonEmpty.nonEmpty
-            [k | k <- Set.toAscList (Set.fromList grouped), Set.notMember k whole]
-         , NonEmpty.nonEmpty
-            ( Map.keys
-                (Map.filter (> (1 :: Int)) (Map.fromListWith (+) [(k, 1) | k <- grouped]))
-            )
-         , NonEmpty.nonEmpty (Set.toAscList (Set.difference whole (Set.fromList grouped)))
-         ) of
-        (Just unknown, _, _) -> Left (NotLive unknown)
-        (Nothing, Just twice, _) -> Left (Overlapping twice)
-        (Nothing, Nothing, Just left) -> Left (Ungrouped left)
-        (Nothing, Nothing, Nothing) -> Right ()
+partition whole groups = do
+    refuseAny NotLive (Set.toAscList (Set.difference members whole))
+    refuseAny Overlapping (repeated grouped)
+    refuseAny Ungrouped (Set.toAscList (Set.difference whole members))
   where
-    grouped = concatMap toList groups
+    refuseAny refusal = traverse_ (Left . refusal) . NonEmpty.nonEmpty
+    grouped = foldMap toList groups
+    members = Set.fromList grouped
 
 liveAt :: RequirementId -> Requirements -> Either Refusal Versioned
 liveAt rid (Requirements entries) = case Map.lookup rid entries of

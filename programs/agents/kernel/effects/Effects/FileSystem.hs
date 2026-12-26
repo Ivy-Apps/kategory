@@ -31,6 +31,7 @@ import Control.Exception (bracket, bracketOnError, catchJust)
 import Control.Monad (guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
+import Data.Foldable (traverse_)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text.IO qualified as Text
@@ -152,7 +153,7 @@ Once, at the start: 'close_fds' tries each number up to the limit, 50 ms a child
 keepDescriptors :: IO ()
 keepDescriptors =
     orIfAbsent [] (Directory.listDirectory "/dev/fd")
-        >>= mapM_ keep . filter (> 2) . mapMaybe readMaybe
+        >>= traverse_ keep . filter (> 2) . mapMaybe readMaybe
   where
     -- One closed since the listing, as the listing's own always is, reaches no child.
     keep fd =
@@ -194,12 +195,7 @@ runFileSystemIO = runRoFileSystemIO . runWrFileSystemIO
 runRoFileSystemIO :: (IOE :> es) => Eff (RoFileSystem : es) a -> Eff es a
 runRoFileSystemIO = reinterpret (runReader ProcessDir) $ \env -> \case
     ReadBytes path -> here path >>= liftIO . BS.readFile
-    ReadText path ->
-        here path >>= \file ->
-            liftIO $
-                doesFileExist file >>= \case
-                    False -> pure Nothing
-                    True -> Just <$> Text.readFile file
+    ReadText path -> here path >>= liftIO . textIfFile
     -- Both normalise: a path they give is one absPath takes.
     Absolute path -> absolutePath Directory.makeAbsolute path
     Resolved path -> absolutePath Directory.canonicalizePath path
@@ -229,6 +225,13 @@ runRoFileSystemIO = reinterpret (runReader ProcessDir) $ \env -> \case
                 made file
                     >>= maybe (ioError (userError ("not absolute: " <> file))) pure . absPath
 
+-- | The file's text in the locale's encoding, 'Nothing' when no file is there.
+textIfFile :: FilePath -> IO (Maybe Text)
+textIfFile file =
+    doesFileExist file >>= \case
+        False -> pure Nothing
+        True -> Just <$> Text.readFile file
+
 {- | The path against the scoped directory. @..@ is kept, never collapsed: the
 system resolves it through symlinks, as it would after a chdir.
 -}
@@ -247,29 +250,36 @@ runWrFileSystemIO = interpret $ \_ op -> do
 written :: (FilePath -> FilePath) -> WrFileSystem m a -> IO a
 written here = \case
     WriteText path text -> Text.writeFile (here path) text
-    -- A temp file in the same directory, so the rename stays on one file system.
-    WriteTextAtomic path text ->
-        let file = here path
-         in bracketOnError
-                (openTempFile (takeDirectory file) (takeFileName file <> ".tmp"))
-                (\(temp, handle) -> hClose handle >> Directory.removeFile temp)
-                ( \(temp, handle) -> Text.hPutStr handle text >> hClose handle >> renameFile temp file
-                )
-    WriteNew path bytes ->
-        let file = here path
-         in bracket
-                (openBinaryTempFile (takeDirectory file) (takeFileName file <> ".tmp"))
-                (\(temp, handle) -> hClose handle >> orIfAbsent () (Directory.removeFile temp))
-                ( \(temp, handle) -> do
-                    BS.hPut handle bytes
-                    hClose handle
-                    catchJust
-                        (guard . isAlreadyExistsError)
-                        (True <$ createLink temp file)
-                        (const (pure False))
-                )
+    WriteTextAtomic path text -> replaceWhole (here path) text
+    WriteNew path bytes -> linkNew (here path) bytes
     RemoveFile path -> orIfAbsent () (Directory.removeFile (here path))
     CreateDirectory path -> createDirectoryIfMissing True (here path)
+
+{- | Replace the file's text by a rename. The temp file is in the same
+directory, so the rename stays on one file system.
+-}
+replaceWhole :: FilePath -> Text -> IO ()
+replaceWhole file text =
+    bracketOnError
+        (openTempFile (takeDirectory file) (takeFileName file <> ".tmp"))
+        (\(temp, handle) -> hClose handle >> Directory.removeFile temp)
+        ( \(temp, handle) -> Text.hPutStr handle text >> hClose handle >> renameFile temp file
+        )
+
+-- | Link a new file holding these bytes; 'False' when the path holds one already.
+linkNew :: FilePath -> ByteString -> IO Bool
+linkNew file bytes =
+    bracket
+        (openBinaryTempFile (takeDirectory file) (takeFileName file <> ".tmp"))
+        (\(temp, handle) -> hClose handle >> orIfAbsent () (Directory.removeFile temp))
+        ( \(temp, handle) -> do
+            BS.hPut handle bytes
+            hClose handle
+            catchJust
+                (guard . isAlreadyExistsError)
+                (True <$ createLink temp file)
+                (const (pure False))
+        )
 
 -- | The action's result, or this when the path it names does not exist.
 orIfAbsent :: a -> IO a -> IO a

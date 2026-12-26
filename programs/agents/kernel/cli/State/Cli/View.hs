@@ -267,14 +267,7 @@ showRun steps g state logged =
             <> concat [linkLine parent.link | ByRole parent _ _ <- [state.start.principal]]
             <> ["step: " <> stateNameText (askedAt state)]
             <> factLines g nothingRead state
-            <> concat
-                [ section
-                    ("breakdown " <> tshow listed.seq <> ", replaced:")
-                    (map (taskLine old []) (Work.nodesOf Task.kind old))
-                | fan <- Map.elems state.fans
-                , old <- map asWork fan.replaced
-                , Just listed <- [old.breakdown]
-                ]
+            <> foldMap replacedLines state.fans
             <> [ "stopped: " <> stopText stop
                | Just stop <- [state.stopped]
                ]
@@ -284,8 +277,8 @@ showRun steps g state logged =
                 ]
             <> section "reviewers:" (reviewerLines state)
             <> section "pending:" (pendingLines state)
-            <> section "rulings:" (concatMap ruled (byWeight state.rulings))
-            <> section "answered:" (concatMap answered state.answers <> map snd later.alone)
+            <> section "rulings:" (foldMap ruled (byWeight state.rulings))
+            <> section "answered:" (foldMap answered state.answers <> map snd later.alone)
             <> section
                 "labels:"
                 [ runLabelText label
@@ -324,6 +317,17 @@ showRun steps g state logged =
         InFan (Tasked task) -> ["task: " <> taskIdText task]
         InFan Untasked -> ["untasked: the parent handed on its request whole"]
         Direct -> []
+
+-- | The tasks of each breakdown a later one replaced.
+replacedLines :: TaskWork -> [Text]
+replacedLines fan =
+    concat
+        [ section
+            ("breakdown " <> tshow listed.seq <> ", replaced:")
+            (map (taskLine old []) (Work.nodesOf Task.kind old))
+        | old <- map asWork fan.replaced
+        , Just listed <- [old.breakdown]
+        ]
 
 -- | Each live reviewer of the run, as 'Reviewer.reviewerLine' tells it: none before one is planted.
 reviewerLines :: RunState -> [Text]
@@ -667,9 +671,13 @@ sliceBrief ::
     AgentRole ->
     SliceId ->
     Either BriefRefusal Text
-sliceBrief steps g state agent slice =
-    ( \found ->
-        Text.unlines
+sliceBrief steps g state agent slice = do
+    found <-
+        Bifunctor.first
+            (NoNode . Fold.SliceRefused . Work.SpanGraph)
+            (Work.known Slice.kind slice state.slices)
+    pure
+        ( Text.unlines
             ( Slice.briefHead slice version
                 <> map Work.worktreeLine (maybeToList (Slice.worktreeOf state.slices slice))
                 <> fixesLine found.job
@@ -682,10 +690,7 @@ sliceBrief steps g state agent slice =
                    ]
             )
             <> fold (stepBrief steps g state agent)
-    )
-        <$> Bifunctor.first
-            (NoNode . Fold.SliceRefused . Work.SpanGraph)
-            (Work.known Slice.kind slice state.slices)
+        )
   where
     version = Slice.liveVersion state.slices slice
     fixesLine = \case
@@ -740,7 +745,7 @@ verifierBrief steps g state agent group = do
                    , -- A verdict line has no Exposure slot: an extra word there fails its parse.
                      "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
                    ]
-                <> concatMap
+                <> foldMap
                     findingLines
                     ( filter
                         ((`Map.notMember` state.review.verifications) . (.finding.id))
@@ -752,29 +757,32 @@ verifierBrief steps g state agent group = do
             )
             <> fold (stepBrief steps g state agent)
         )
-  where
-    findingLines logged =
-        [ ""
-        , Text.unwords
-            [ findingIdText logged.finding.id
-            , locationText logged.finding.location
-            , Finding.severityText (keptSeverity logged)
-            ]
-        , exposureLine logged.finding.exposure
+
+-- | One finding as its verifier reads it: the kernel's facts, then the reviewer's words in a fence.
+findingLines :: Log.Logged -> [Text]
+findingLines logged =
+    [ ""
+    , Text.unwords
+        [ findingIdText logged.finding.id
+        , locationText logged.finding.location
+        , Finding.severityText keptSeverity
         ]
-            <> proofLine logged
-            <> Text.lines
-                ( fenced
-                    "finding"
-                    ( Text.unlines
-                        [ nonBlankText logged.finding.title
-                        , nonBlankText logged.finding.why
-                        , "Fix: " <> nonBlankText logged.finding.fix
-                        ]
-                    )
+    , exposureLine logged.finding.exposure
+    ]
+        <> proofLine
+        <> Text.lines
+            ( fenced
+                "finding"
+                ( Text.unlines
+                    [ nonBlankText logged.finding.title
+                    , nonBlankText logged.finding.why
+                    , "Fix: " <> nonBlankText logged.finding.fix
+                    ]
                 )
+            )
+  where
     -- Only kept findings are planted: the raised severity stands for no other call.
-    keptSeverity logged = case logged.triage of
+    keptSeverity = case logged.triage of
         Log.Triaged (Kept severity _) -> severity
         Log.Triaged (Dropped _) -> logged.finding.severity
         Log.Untriaged -> logged.finding.severity
@@ -783,7 +791,7 @@ verifierBrief steps g state agent group = do
         Finding.Stated exposure -> "Exposure: " <> Finding.exposureText exposure
         Finding.Unstated -> "Exposure: unstated"
     -- A Potential finding is proven only with the line its assumption holds at, so the verifier must know it is one.
-    proofLine logged =
+    proofLine =
         [ "Proof: Potential"
         | Log.Triaged (Kept _ category) <- [logged.triage]
         , Just Finding.Potential <- [Finding.categoryConfidence category]
@@ -846,6 +854,11 @@ reviewerBrief steps g state agent slot = do
   where
     live = Reviewer.liveSlots state.reviewers
     origin = Log.researchOrigin state.review
+    requirementsLine = \case
+        GroupId _ ->
+            [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
+            ]
+        LaneId _ -> []
     -- A pr-review drops a finding placed outside the diff's hunks.
     onDiffLine = \case
         Reviews PrReview _ ->
@@ -853,20 +866,18 @@ reviewerBrief steps g state agent slot = do
             ]
         Reviews Review _ -> []
         Leads _ -> []
-    requirementsLine = \case
-        GroupId _ ->
-            [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
-            ]
-        LaneId _ -> []
-    dutyLine = \case
-        Reviewer.RegressionsSteps ->
-            "No regressions reviewer runs: you cover the `regressions` lane too. Follow the Regressions steps in your instructions and put those findings in your one `## Findings` list, never a `## Regressions` section."
-        Reviewer.RedFirstTest ->
-            "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
-        -- The categories follow Google's code review guide, "Complexity" and
-        -- "Comments": https://google.github.io/eng-practices/review/reviewer/looking-for.html
-        Reviewer.UnaskedScope ->
-            "Unasked scope: open the plan file the `plan:` line at the head of the requirements file names, then read the goal and decisions under that line and every requirement in the file, not only yours. Then read the whole `$D/diff`. Raise a Minor finding for each hunk that no goal, decision, requirement or ruling asks for and that adds an extra feature or option, unneeded back-compat, dead code, handling of one odd case, or a comment that narrates the change. Name the hunk and say why. Never flag tests of in-scope code, a generalization the plan chose, or what the repo's rules require. These findings may pass your word cap."
+
+-- | What a reviewer is told of a duty it carries for a lane the plan left out.
+dutyLine :: Reviewer.Duty -> Text
+dutyLine = \case
+    Reviewer.RegressionsSteps ->
+        "No regressions reviewer runs: you cover the `regressions` lane too. Follow the Regressions steps in your instructions and put those findings in your one `## Findings` list, never a `## Regressions` section."
+    Reviewer.RedFirstTest ->
+        "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
+    -- The categories follow Google's code review guide, "Complexity" and
+    -- "Comments": https://google.github.io/eng-practices/review/reviewer/looking-for.html
+    Reviewer.UnaskedScope ->
+        "Unasked scope: open the plan file the `plan:` line at the head of the requirements file names, then read the goal and decisions under that line and every requirement in the file, not only yours. Then read the whole `$D/diff`. Raise a Minor finding for each hunk that no goal, decision, requirement or ruling asks for and that adds an extra feature or option, unneeded back-compat, dead code, handling of one odd case, or a comment that narrates the change. Name the hunk and say why. Never flag tests of in-scope code, a generalization the plan chose, or what the repo's rules require. These findings may pass your word cap."
 
 {- | A brief for a child that takes no task, to fill in: the fields a task
 would give it, the request in the user's words, the plan it carries out and
@@ -987,21 +998,17 @@ taskBrief state fan found = case waitingChild of
         briefWith
             state.epics
             found
-            ( initLine
-                state
-                found.flow
-                ( maybe
-                    "<dir>"
-                    ( engineerNotes
-                        (Task.rounds fan found.id)
-                        (Work.tries Task.kind fan found.id)
-                        found.branch
-                    )
-                    found.repo
-                )
-                (Just (taskIdText found.id))
-            )
+            (initLine state found.flow notes (Just (taskIdText found.id)))
   where
+    notes =
+        maybe
+            "<dir>"
+            ( engineerNotes
+                (Task.rounds fan found.id)
+                (Work.tries Task.kind fan found.id)
+                found.branch
+            )
+            found.repo
     waitingChild =
         listToMaybe
             [ c.child.run

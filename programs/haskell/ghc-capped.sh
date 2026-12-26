@@ -5,4 +5,9 @@
 # cabal passes those to no GHC. -j and a 64 MiB allocation area: GHCi's
 # loads compile modules in parallel. The last of -j/-jsem wins; this wrapper
 # runs only the repl.
-exec ghc +RTS -M12g -A64m -RTS -j "$@"
+# ghcid opens with its own `import qualified ...`, which our
+# -Wprepositive-qualified-module under -Werror refuses, so the prompt drops that
+# warning. A startup script, since only :seti reaches the prompt under
+# --enable-multi-repl: no flag here does. The loaded modules keep the warning.
+exec ghc +RTS -M12g -A64m -RTS -j \
+  -ghci-script <(echo ':seti -Wno-prepositive-qualified-module') "$@"

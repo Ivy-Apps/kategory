@@ -386,7 +386,7 @@ spec = do
             (tree, growths) <- forAll genGrowths
             let stacksIn = stacks . detect . fromRaw
                 lost grown = filter (`notElem` stacksIn grown) (stacksIn tree)
-            concatMap lost growths === []
+            foldMap lost growths === []
 
     describe "verdict" $ do
         it "is at standard when every P0 item is present, whatever P1 and P2" $

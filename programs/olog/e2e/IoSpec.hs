@@ -1,9 +1,9 @@
 -- | The built @olog@'s @render@, in a temp dir.
 module IoSpec (spec) where
 
-import Control.Monad (forM_)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
+import Data.Foldable (for_)
 import System.Directory (
     copyFile,
     doesFileExist,
@@ -40,7 +40,7 @@ spec = describe "olog's files" $ do
         png <- doesFileExist (work </> "olog.png")
         (out, png) `shouldBe` ((ExitSuccess, "", ""), True)
 
-    forM_ leaks $ \(name, tail') -> do
+    for_ leaks $ \(name, tail') -> do
         it ("refuses to render an olog with " <> name <> ", drawing nothing") $
             withOlog $ \work -> do
                 line <- appendLines work tail'

@@ -11,9 +11,9 @@ module State.Protocol.Recorded (
 ) where
 
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import State.Category.Step (StateName, stateNameText)
+import State.Show (tshow)
 
 -- | One event written: its number, its name and where it left the run.
 data Moved = Moved {seq :: Natural, event :: Text, reached :: StateName}
@@ -57,4 +57,3 @@ foldedText f = numbers <> " " <> f.event <> " -> " <> stateNameText f.reached
     numbers
         | f.first == f.final = tshow f.first
         | otherwise = tshow f.first <> "-" <> tshow f.final
-    tshow = Text.pack . show

@@ -1,7 +1,7 @@
 module State.Review.AdrSpec (spec) where
 
 import Data.ByteString qualified as ByteString
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -130,7 +130,7 @@ spec = do
                 `shouldBe` Configured (path "docs/adr")
 
         it "ignores a config naming a path outside the repository" $
-            mapM_
+            traverse_
                 ( \bad ->
                     discover (Configs (Just bad) Nothing) adrListing `shouldBe` Fallback adrListing
                 )

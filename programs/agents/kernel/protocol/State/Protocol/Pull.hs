@@ -45,13 +45,15 @@ module State.Protocol.Pull (
 ) where
 
 import Control.Applicative (asum, (<|>))
+import Control.Arrow ((&&&))
 import Control.Monad (guard, mfilter)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -201,7 +203,7 @@ it, the worst of equals, but unfinished while any of them is.
 latestOutcome :: NonEmpty Reported -> Outcome
 latestOutcome runs
     | Unfinished `elem` fmap (.outcome) runs = Unfinished
-    | otherwise = snd (maximum (fmap (\run -> (run.started, run.outcome)) runs))
+    | otherwise = snd . maximum . fmap ((.started) &&& (.outcome)) $ runs
 
 -- | Whether a check of the default branch failed. One pending or cancelled is not red.
 mainRed :: RepoFacts -> Bool
@@ -342,7 +344,7 @@ openGates viewer required approver open =
                 <> asked
                 <> [ChecksRunning <$ guard running, CheckMissing <$> namesOf (== Missing)]
       where
-        namesOf bad = NonEmpty.nonEmpty (nub [name | (name, check) <- checks, bad check])
+        namesOf bad = NonEmpty.nonEmpty (nubOrd [name | (name, check) <- checks, bad check])
         -- A required check may only report once others end, so a missing one waits for them.
         running =
             Outcome Unfinished `elem` map snd checks
@@ -354,7 +356,7 @@ countedApproval :: Maybe Login -> OpenFacts -> Maybe Approval
 countedApproval approver open = do
     opinion <- opinionOf Approves approver open
     commit <- opinion.commit
-    guard (maybe True (opinion.at >) open.baseChanged)
+    guard (all (opinion.at >) open.baseChanged)
     pure (Approval commit opinion.at)
 
 -- | When the approver last wrote, while the changes they want wait for an answer.
@@ -393,13 +395,11 @@ unanswered viewer open at = not (any (> at) (replies <> pushed))
 opinionOf :: Verdict -> Maybe Login -> OpenFacts -> Maybe Opinion
 opinionOf verdict approver open = do
     login <- approver
-    listToMaybe
-        [o | o <- open.opinions, o.author == Just login, o.verdict == verdict]
+    find (\o -> o.author == Just login && o.verdict == verdict) open.opinions
 
 wordsOf :: Maybe Login -> OpenFacts -> [Said]
-wordsOf approver open = case approver of
-    Nothing -> []
-    Just login -> [words' | words' <- open.said, words'.author == Just login]
+wordsOf approver open =
+    [words' | isJust approver, words' <- open.said, words'.author == approver]
 
 lastTouched :: Said -> UTCTime
 lastTouched words' = maybe words'.at (max words'.at) words'.edited

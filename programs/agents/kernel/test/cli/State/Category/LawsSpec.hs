@@ -482,7 +482,7 @@ bisimilar left right = go Set.empty [(left.inPort, right.inPort)]
             Nothing
         | otherwise =
             concat
-                <$> sequence
+                <$> sequenceA
                     (Map.elems (Map.intersectionWith step (uncopiedKeys outP) (uncopiedKeys outQ)))
       where
         outP = leaving left p

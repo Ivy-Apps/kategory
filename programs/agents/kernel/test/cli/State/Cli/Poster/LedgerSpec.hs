@@ -278,7 +278,7 @@ allPosts plan =
     Observed
         { reviews = map ours (partReviews plan)
         , comments =
-            map ours (concatMap partComments plan.parts)
+            map ours (foldMap partComments plan.parts)
         }
   where
     ours = Posted botLogin plan.headSha
@@ -330,7 +330,7 @@ genPlan = do
 -- | Some finding sits on more than one of the plan's comments.
 repeatsAFinding :: PostPlan -> Bool
 repeatsAFinding plan =
-    let markers = concatMap (mapMaybe parseMarker . partComments) plan.parts
+    let markers = foldMap (mapMaybe parseMarker . partComments) plan.parts
      in length (nub markers) /= length markers
 
 genPart :: NonEmpty FindingId -> Round -> Gen PostPart

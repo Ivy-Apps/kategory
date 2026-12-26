@@ -1,5 +1,36 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
-module State.Cli.Shell.ChiefWorld where
+module State.Cli.Shell.ChiefWorld (
+    handedOver,
+    handedOverThen,
+    otherRun,
+    clearedTo,
+    launchedOnto,
+    inLaunchedRun,
+    launchedS2,
+    launchedSession,
+    approverFile,
+    approverSet,
+    watchedAWhile,
+    headings,
+    firstAfter,
+    allAfter,
+    consumed,
+    sawAll,
+    lastVoided,
+    acts,
+    deeds,
+    toldS2,
+    ranFor,
+    asksIn,
+    asksTextIn,
+    during,
+    appendsIn,
+    change,
+    plan,
+    onPull,
+    onOpen,
+    onHead,
+) where
 
 import Control.Monad (void, when, (<=<))
 import Data.Aeson (Value (Null))

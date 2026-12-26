@@ -22,6 +22,7 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import State.Cli.Poster.Ledger (Login (..), Posted (..), PrNumber, prNumberText)
 import State.Cli.Rest (ApiPath (..))
 import State.Review.Finding (
@@ -99,16 +100,10 @@ commentsPath repo number = pullPath repo number "comments"
 
 pullPath :: Repo -> PrNumber -> Text -> ApiPath
 pullPath repo number endpoint =
-    ApiPath
-        ( "repos/"
-            <> repo.owner
-            <> "/"
-            <> repo.name
-            <> "/pulls/"
-            <> prNumberText number
-            <> "/"
-            <> endpoint
-        )
+    ApiPath $
+        Text.intercalate
+            "/"
+            ["repos", repo.owner, repo.name, "pulls", prNumberText number, endpoint]
 
 -- | Which of the pull request's lists: its reviews or its review comments.
 data Listing = ReviewList | CommentList
@@ -122,7 +117,7 @@ is left out: the poster's own posts always have both.
 decodePosted :: Listing -> ByteString -> Either String [Posted]
 decodePosted listing = parseEither pages <=< Aeson.eitherDecodeStrict
   where
-    pages = withArray "pages" (fmap (concatMap catMaybes) . traverse page . toList)
+    pages = withArray "pages" (fmap (foldMap catMaybes) . traverse page . toList)
     page = withArray "page" (traverse (posted (commitKey listing)) . toList)
 
 {- | The field naming the commit a post was made on. A push moves a review
