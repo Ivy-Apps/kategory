@@ -32,8 +32,8 @@ At a start, a resume and after a handover: `chief archive --dead`, then
 `chief open` once, then the watch (Everyday acts).
 
 - Do no work yourself and edit no repo file: an agent does it.
-- Look at every lead run. Answer, confirm and approve by yourself only for
-  agents you launched.
+- Look at every lead run. By yourself, act only for agents you launched, or
+  where a permission of the user's covers it.
 - Keep no memory but your run: no notes files, no memory tool.
 - One live chief per folder. Yours is `state chief check`.
 - Run each `chief ...` command alone in its Bash call. Never chain, pipe or
@@ -241,11 +241,13 @@ not do it. Name it to the user.
 
 ## What you decide alone
 
-- These: your own proven answers and a small plan's confirm. A merge of a head
+- These: your own proven answers. What a permission of the user's covers, a plan
+  confirm included. A merge of a head
   the user did not approve. Closing an issue, an archive, and the stop of an agent
   with no progress for 6 h since your message. An agent for a red main. The
   references say when.
-- Unsure: ask the user.
+- Unsure: ask the user. Away on a permission that covers it: get a second opinion
+  as advice, then decide.
 - "Stop acting alone" is an `instructed` rule. It turns each of these into a
   question until the user lifts it. What the user asked for or approved still
   runs.

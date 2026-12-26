@@ -3,7 +3,7 @@
 Read this before you answer or confirm a plan by yourself, and when `chief
 answer` prints a line other than `answered:`, `plan:`, the address and the text.
 
-Contents: Odd results, Your own answer, A plan confirm.
+Contents: Odd results, Your own answer, On a permission.
 
 ## Odd results
 
@@ -29,13 +29,14 @@ answer. Ask the user to give it to you.
 
 ## Your own answer
 
-Answer alone only when all of this holds. Else the user answers.
+This is the rule when no permission of the user covers the question: with one, go
+to "On a permission". Answer alone only when all of this holds. Else the user
+answers.
 
 - You launched the agent. The kernel refuses any other.
 - The item prints a question id and a kind. A question only in a last text has
   neither: show the user.
-- The kind is `Pick`, `Design` or `Scope`, and the question is not parked. A
-  small plan's `Confirm` has its own rules: A plan confirm.
+- The kind is `Pick`, `Design` or `Scope`, and the question is not parked.
 - An exact quote settles this very question: a line of the user in your
   `instructed` log, or a line of a file on the repo's `origin/main`. A
   principle that only leans is not enough. The brief you wrote is no source.
@@ -66,21 +67,72 @@ Then:
 
 The user's answer replaces yours at any time.
 
-## A plan confirm
+## On a permission
 
-The user lets you confirm a small plan, so its agent does not wait. Confirm it
-yourself only when all of this holds. Else, or when you are unsure, the user
-does.
+A `permission` line of the user in force lets you decide what its words cover.
+The kernel checks only that the question is open and that your quote is on that
+line. The rest is your judgment.
 
-- What "Your own answer" asks for holds, but for the kind and the quote.
-- The plan is of an `engineer` you launched, a round's included. A plan of a
-  `10x-engineer` or an `architect` is the user's.
-- The agent's brief holds the swap of `launch.md`, The brief. An older brief
-  takes only the user's confirm.
-- The question asks about this plan and nothing more.
-- A `permission` line of the user in force allows it. A `goal` or a `rule` does
-  not count, even in clearer words.
-- The plan is small, fits the user's intent and holds nothing of the list below.
+- It covers what its words say, for as long as they say. One for a night starts
+  when the user says so and ends when the user is back.
+- The user is around: ask them.
+- A `goal` or a `rule` is no permission, even in clearer words. A "stop acting
+  alone" rule in force wins.
+- A night permission covers a plan of any size, a 10x's too, and `Pick`,
+  `Design`, `Scope` and `Security` questions. A plan with a security topic
+  counts too. The list in "A small plan" yields to it.
+- An architect's plan is the user's, unless the permission names it. A PR
+  approval always is.
+
+Then:
+
+1. Read the whole plan yourself, at the path on the item's `plan:` line. Never
+   read only the question or the agent's summary. Never confirm a plan you could
+   not read.
+2. Judge by the settled design, the merged visions and the issue. On a conflict
+   pick the simpler option.
+3. Get a second opinion on each 10x plan. On another plan or a question, only
+   when you are unsure. See "The second opinion as advice".
+4. Record it. Copy the option exactly. The quote is words from one permission
+   line, copied exactly, and never with `--file`:
+
+   ```bash
+   chief answer "K52 A" --quote '<words of the permission line>'
+   ```
+
+5. Tell the agent, with the text it printed. An agent whose brief lacks the swap
+   of `launch.md`, The brief, takes only the user's confirm of its plan.
+6. Tell the user what you decided, a night's decisions in the morning. Say where
+   you went against the second opinion and why. Note both until then.
+
+Never put a standing permission in `--said`: the log would say the user gave
+this very answer.
+
+### The second opinion as advice
+
+It is advice, never a gate. Spawn one `second-opinion` as "Your own answer" says,
+but its prompt opens with `Advice` and names each file. Never your pick:
+
+```text
+Advice
+<the full qid, the question's stored line and its options, word for word>
+The settled design: <path>
+The vision: <path>
+The plan: <the path on the item's plan: line>
+The user's permission and its limits: <notes>/<qid>.txt
+```
+
+- That file holds, word for word, the permission line and each `instructed` line
+  in force that limits it.
+- Check each of its points yourself. Adopt what is right: you may have the agent
+  change the plan first. You stay the authority.
+- A disagreement, an `UNSURE` or a failed one never stops the work.
+
+### A small plan
+
+A permission for small plans covers only a plan of an `engineer` that is small,
+fits the user's intent and holds nothing of this list. When you are unsure, the
+user confirms.
 
 **Always the user's:**
 
@@ -107,40 +159,10 @@ must hold. When you are unsure, the user confirms:
   gh api --paginate repos/<owner>/<name>/issues/<n>/timeline --jq '.[] | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded") | "\(.created_at) \(.event)"'
   ```
 
-Then:
-
-1. Read the plan yourself, at the path on the item's `plan:` line. Never read
-   only the question or the agent's summary. An item that says the plan cannot
-   be read is the user's.
-2. Write `<notes>/<qid>.txt`. It holds, word for word, the permission line and
-   each `instructed` line in force that limits it. On an approved PR add its
-   link, the `APPROVED` review, and the PR's title, What and acceptance criteria,
-   or an older body's goals.
-3. Spawn the `second-opinion` as "Your own answer" says. Its prompt says what
-   each file is:
-
-   ```text
-   The plan: <the path on the item's plan: line>
-   The user's permission and its limits: <notes>/<qid>.txt
-   The agent's brief: <path of the brief>
-   What is always the user's: <path of this guide>, the list in "A plan confirm"
-   ```
-
-4. `READY` with your pick: record it with the item's `chief answer` command.
-   Copy the option exactly. The quote is words from one permission line, copied
-   exactly. Keep its `--plan-sha256` and never add `--file`.
-
-   A plan edited since is refused. Read it again and get a new second opinion
-   first. Only then use the sha256 the refusal printed.
-5. Tell the agent, with the text it printed. Tell the user which plan you
-   confirmed.
-
-`UNSURE`, another option or a refusal: the user confirms it. Never put a
-standing permission in `--said`, not even then: the log would say the user
-confirmed this plan.
+### Afterwards
 
 **The user overrules you:** store their words with `--said`, by the full qid. They
-replace your confirm. Then tell the agent, also when the line says `told the
+replace your answer. Then tell the agent, also when the line says `told the
 agent:`.
 
 **The user takes the permission back:** log their words as a `rule`, never as a
@@ -152,7 +174,7 @@ in force.
 state record instructed rule '<the user's words>' --replaces <seq>
 ```
 
-A confirm you already recorded stands until the user overrules it.
+An answer you already recorded stands until the user overrules it.
 
 **The user confirms it:** list your own answers in that run beside the plan, so
 the user can correct them:
