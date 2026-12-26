@@ -3755,42 +3755,40 @@ reportReview ::
     Artifact.Url ->
     Review.Format (Maybe Artifact.Sha) ->
     Eff es (Either Failure Told)
-reportReview pr format =
-    Log.latestReviewOf pr >>= \case
-        Nothing ->
-            pure
-                ( Left
-                    ( Failure
-                        NotStored
-                        ("--pr " <> urlText pr)
-                        "no review run of this PR is in the run store"
-                        (pure (reviewInitFix Review))
-                    )
-                )
-        Just run -> do
-            totals <- Log.spanTotals run
-            (>>= reportOf run totals) <$> wholeLog run
+reportReview pr format = runExceptT $ do
+    run <- ExceptT $ maybe (Left noReview) Right <$> Log.latestReviewOf pr
+    totals <- lift (Log.spanTotals run)
+    events <- ExceptT (wholeLog run)
+    except (reportOf run totals events)
   where
-    reportOf run totals events = told run totals events . snd =<< replayed run events
-    told run totals events state = case Review.reviewReport pr totals events state of
-        Left refusal ->
-            Left
-                ( Failure
-                    Outage
-                    ("run " <> runIdText run)
-                    ("its finished review does not settle: " <> tshow refusal)
-                    (pure ("state dump " <> runIdText run))
-                )
-        Right report -> case traverse (Review.reportHead report <|>) format of
-            Nothing ->
-                Left
-                    ( Failure
-                        BadInput
-                        ("run " <> runIdText run)
-                        "it stored no head its review read, so its JSON needs the head given"
-                        (pure ("state report review --pr " <> urlText pr <> " --json --sha <sha>"))
-                    )
-            Just headed -> Right (saidOf run report (Review.printed headed report))
+    reportOf run totals events = do
+        (_, state) <- replayed run events
+        report <-
+            Bifunctor.first (unsettled run) (Review.reviewReport pr totals events state)
+        headed <-
+            maybe
+                (Left (headless run))
+                Right
+                (traverse (Review.reportHead report <|>) format)
+        pure (saidOf run report (Review.printed headed report))
+    noReview =
+        Failure
+            NotStored
+            ("--pr " <> urlText pr)
+            "no review run of this PR is in the run store"
+            (pure (reviewInitFix Review))
+    unsettled run refusal =
+        Failure
+            Outage
+            ("run " <> runIdText run)
+            ("its finished review does not settle: " <> tshow refusal)
+            (pure ("state dump " <> runIdText run))
+    headless run =
+        Failure
+            BadInput
+            ("run " <> runIdText run)
+            "it stored no head its review read, so its JSON needs the head given"
+            (pure ("state report review --pr " <> urlText pr <> " --json --sha <sha>"))
     saidOf run report out = case report.outcome of
         Review.Finished _ _ -> Said out
         Review.Unfinished _ _ ->
@@ -3811,11 +3809,10 @@ memberOf run = either (const (Unread run)) Read <$> lineageOf run
 
 -- | The run and every run below it, or why its own log does not read or replay.
 lineageOf :: (Log :> es) => RunId -> Eff es (Either Failure Lineage)
-lineageOf run = do
-    whole <- wholeLog run
-    traverse
-        (\holding -> holding <$> (traverse memberOf =<< Log.children run))
-        (whole >>= \logged -> Lineage logged . snd <$> replayed run logged)
+lineageOf run = runExceptT $ do
+    logged <- ExceptT (wholeLog run)
+    (_, state) <- except (replayed run logged)
+    lift $ Lineage logged state <$> (traverse memberOf =<< Log.children run)
 
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)
@@ -3913,15 +3910,11 @@ movePlan ::
     Loaded ->
     Either Unplanned Plan
 movePlan gap move others run =
-    case GapCluster.linkedTo named gap of
-        Just _ ->
-            Left
-                ( Refusing
-                    (FoldRefused (Fold.GapLinked gap (GapCluster.rootOf named gap) (Gap.Moving move)))
-                )
-        Nothing -> Right (Plan [GapMoved gap.seq move] (const recorded))
-  where
-    named = GapCluster.linksAmong (gapsAround others run.state)
+    Plan [GapMoved gap.seq move] (const recorded)
+        <$ notLinked
+            (GapCluster.linksAmong (gapsAround others run.state))
+            gap
+            (Gap.Moving move)
 
 {- | The link of gap @dup@ to the gap @root@ names, decided across runs
 ('GapCluster.decideLink') over the dup's run and the runs beside it: its
@@ -3938,15 +3931,9 @@ linkPlan ::
     Either Unplanned Plan
 linkPlan dup root others run =
     case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
-        GapCluster.Link -> case GapCluster.linkedTo named dup of
-            Just _ ->
-                Left
-                    ( Refusing
-                        ( FoldRefused
-                            (Fold.GapLinked dup (GapCluster.rootOf named dup) (Gap.Linking root))
-                        )
-                    )
-            Nothing -> Right (Plan [GapSame dup.seq root] (const recorded))
+        GapCluster.Link ->
+            Plan [GapSame dup.seq root] (const recorded)
+                <$ notLinked named dup (Gap.Linking root)
         GapCluster.AlreadyHolds ->
             Right
                 (heldAlready ("gap " <> eventRefText dup <> " same as " <> eventRefText root))
@@ -3954,6 +3941,14 @@ linkPlan dup root others run =
   where
     statuses = gapsAround others run.state
     named = GapCluster.linksAmong statuses
+
+-- | Refuses the change of a gap linked to one that still holds it, naming its cluster's root.
+notLinked ::
+    GapCluster.Links -> EventRef -> Gap.StatusChange -> Either Unplanned ()
+notLinked named gap change =
+    for_ (GapCluster.linkedTo named gap) $ \_ ->
+        Left . Refusing . FoldRefused $
+            Fold.GapLinked gap (GapCluster.rootOf named gap) change
 
 {- | Every gap of this run and the runs beside it, each replayed leniently,
 by its status. A run beside that does not read or replay holds no gap.
@@ -3984,22 +3979,19 @@ it too, is refused before any append, and only told.
 -}
 closeNeed ::
     (Shell es) => EventRef -> Maybe NonBlank -> Eff es (Either Failure Text)
-closeNeed ref note =
-    resumedRun >>= \case
-        Left failure -> pure (Left failure)
-        Right Nothing -> pure (Left noRun)
-        Right (Just caller) ->
-            ((==) <$> rootRun caller <*> rootRun ref.run) >>= \case
-                False ->
-                    replayedRun caller
-                        <&> Left . either id (outsideRunTree ref caller . Fold.openNeeds)
-                True ->
-                    inRunOf
-                        replayed
-                        ref
-                        (UserNeededDone ref.seq note)
-                        (Fold.NoOpenNeed ref.seq [])
-                        ("state resume" `commented` "it lists what is owed to the user, each as run:seq")
+closeNeed ref note = runExceptT $ do
+    caller <- except . maybe (Left noRun) Right =<< ExceptT resumedRun
+    sameTree <- lift $ (==) <$> rootRun caller <*> rootRun ref.run
+    Monad.unless sameTree $ do
+        state <- ExceptT (replayedRun caller)
+        except . Left . outsideRunTree ref caller $ Fold.openNeeds state
+    ExceptT $
+        inRunOf
+            replayed
+            ref
+            (UserNeededDone ref.seq note)
+            (Fold.NoOpenNeed ref.seq [])
+            ("state resume" `commented` "it lists what is owed to the user, each as run:seq")
 
 {- | The run a run's tree grows from: its parent's root, else itself. A run
 the store lacks, or whose first line this state cannot read, is its own root.
@@ -4048,25 +4040,18 @@ inRunWith ::
     Eff es (Either Failure Text)
 inRunWith lock replaying ref plan unknown fix = do
     stamp <- now
-    lock
-        ( \others ->
-            loadedBy
-                replaying
-                ref.run
-                ( \run ->
-                    Bifunctor.first eventsOnly (record stamp run (repeat Cli) (plan others run))
-                )
-        )
-        <&> \case
-            NoRun ->
-                Left
-                    ( Failure
-                        BadInput
-                        ((refusalCode (FoldRefused unknown)).codeText <> " " <> eventRefText ref)
-                        "no such run in the run store"
-                        (pure fix)
-                    )
-            Ran result -> (.text) <$> result
+    lock (loadedBy replaying ref.run . recording stamp) <&> \case
+        NoRun -> Left noSuchLine
+        Ran result -> (.text) <$> result
+  where
+    recording stamp others run =
+        Bifunctor.first eventsOnly (record stamp run (repeat Cli) (plan others run))
+    noSuchLine =
+        Failure
+            BadInput
+            ((refusalCode (FoldRefused unknown)).codeText <> " " <> eventRefText ref)
+            "no such run in the run store"
+            (pure fix)
 
 readAt :: (RoFileSystem :> es) => FilePath -> Eff es (AbsPath, Contents)
 readAt raw = FileSystem.absolute raw >>= \path -> (path,) <$> FileSystem.readContents path
@@ -4092,19 +4077,12 @@ registerArtifact ::
     Eff es (Either Failure Text)
 registerArtifact location from by labels tier = do
     named <- traverse readAt location
-    fmap (.text) . orNoRun
-        <$> appendingOn
-            ( \stamp run ->
-                withBlobs
-                    (readBytes (toList named))
-                    ( record
-                        stamp
-                        run
-                        (repeat Cli)
-                        ( traverse readable named >>= \found -> unlogged (registerPlan run found from by labels tier)
-                        )
-                    )
-            )
+    fmap (.text) . orNoRun <$> appendingOn (registering named)
+  where
+    registering named stamp run =
+        withBlobs (readBytes (toList named)) . record stamp run (repeat Cli) $ do
+            found <- traverse readable named
+            unlogged (registerPlan run found from by labels tier)
 
 {- | The artifact a location read gives, derived from the run's artifact of
 this seq and made by the agent of this span, if any, under these labels, at this tier. A span is any the run
@@ -4209,22 +4187,13 @@ command's own load tells why.
 -}
 rereadable :: (Shell es) => Eff es Reread
 rereadable =
-    onRun
-        ( \_ run ->
-            ( []
-            , Right
-                ( keptFiles run.logged
-                , unregistered run
-                )
-            )
-        )
-        >>= \case
-            Ran (Right (files, transcripts)) ->
-                Reread
-                    <$> traverse (\file -> (file,) <$> FileSystem.readContents file.ref.path) files
-                    <*> traverse (\path -> (path,) <$> FileSystem.readContents path) transcripts
-            Ran (Left _) -> pure (Reread [] [])
-            NoRun -> pure (Reread [] [])
+    onRun (\_ run -> ([], Right (keptFiles run.logged, unregistered run))) >>= \case
+        Ran (Right (files, transcripts)) ->
+            Reread
+                <$> traverse (\file -> (file,) <$> FileSystem.readContents file.ref.path) files
+                <*> traverse (\path -> (path,) <$> FileSystem.readContents path) transcripts
+        Ran (Left _) -> pure (Reread [] [])
+        NoRun -> pure (Reread [] [])
 
 -- | The newest file of each path these lines registered, of a kind that keeps its bytes.
 keptFiles :: (Foldable t) => t Envelope -> [FileArtifact]
@@ -4528,15 +4497,11 @@ goneUp up =
     source = Hook.goneSource up.child up.at
     append stamp run
         | loggedAlready run.logged [source] = ([], Right ())
-        | otherwise =
-            case record
-                stamp
-                run
-                [source]
-                (Right (Plan [Gone up.child (Event.HandoverBy up.reason)] mempty)) of
-                -- The child tells its refusal; the parent's log does not keep it.
-                (_, Left failure) -> ([], Left failure)
-                (written, Right _) -> (written, Right ())
+        | otherwise = case record stamp run [source] (Right (Plan [gone] mempty)) of
+            -- The child tells its refusal; the parent's log does not keep it.
+            (_, Left failure) -> ([], Left failure)
+            (written, Right _) -> (written, Right ())
+    gone = Gone up.child (Event.HandoverBy up.reason)
     told why =
         "parent: "
             <> why
@@ -4717,9 +4682,14 @@ loggedOnRun = loggedAs Cli
 -- | 'loggedOnRun', from this source.
 loggedAs ::
     Source -> Stamp -> Loaded -> Event -> ([Envelope], Either Failure ())
-loggedAs source stamp run event = case commit stamp run [(source, event)] of
+loggedAs source stamp run event = Monad.void <$> loggedAll stamp run [(source, event)]
+
+-- | These events for the run's log, each as written, or why the run refuses them.
+loggedAll ::
+    Stamp -> Loaded -> [(Source, Event)] -> ([Envelope], Either Failure [Written])
+loggedAll stamp run events = case commit stamp run events of
     Left refusal -> ([], Left (explainIn run.g run.state refusal))
-    Right (written, _) -> (map (.envelope) written, Right ())
+    Right (written, _) -> (map (.envelope) written, Right written)
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
 as approved then ('ChiefMerge.verdict'). A change since the approval is
@@ -4878,30 +4848,31 @@ askJudged pr mergeable change =
         FileSystem.createDirectory notes
         -- Atomic: its temp file, which only the owner can read, becomes this one.
         FileSystem.writeTextAtomic file change.patch
-        pure $
-            Showing
-                { exit = BadInput
-                , what = url
-                , why = "its head changed since the approval, so nothing was merged"
-                , shown =
-                    Text.unlines
-                        [ "change: " <> Text.pack file
-                        , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+        pure (unjudged file)
+    unjudged file =
+        Showing
+            { exit = BadInput
+            , what = url
+            , why = "its head changed since the approval, so nothing was merged"
+            , shown =
+                Text.unlines
+                    [ "change: " <> Text.pack file
+                    , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+                    ]
+                    <> change.stat
+                    <> wordsText mergeable.words
+            , fixes =
+                pure
+                    ( Text.unwords
+                        [ "chief merge"
+                        , url
+                        , "--judged"
+                        , Artifact.shaText mergeable.commits.head
+                        , Record.slot Record.WhySlot
                         ]
-                        <> change.stat
-                        <> wordsText mergeable.words
-                , fixes =
-                    pure
-                        ( Text.unwords
-                            [ "chief merge"
-                            , url
-                            , "--judged"
-                            , Artifact.shaText mergeable.commits.head
-                            , Record.slot Record.WhySlot
-                            ]
-                            `commented` "once you read the whole change"
-                        )
-                }
+                        `commented` "once you read the whole change"
+                    )
+            }
 
 -- | That chief judged the change, on its run's log: once, however often it is said.
 noteJudged ::
@@ -5051,13 +5022,8 @@ openNow at runs listing prs pace = do
                 , listing
                 , github = gitHub latest
                 }
-    pure
-        ( Inbox.openAt
-            at
-            runs.chief
-            (keptOf runs.chiefLog)
-            (Inbox.itemsToldTwice at facts (gitHub before))
-        )
+    pure . Inbox.openAt at runs.chief (keptOf runs.chiefLog) $
+        Inbox.itemsToldTwice at facts (gitHub before)
   where
     -- By the rule that lets chief answer on proof, and revive unasked.
     startedBy launches' =
@@ -5100,18 +5066,15 @@ chiefOpen named = runErrorNoCallStack $ do
             openPulls
             (nonEmpty (Open.reposAsked named (membersOf runs)))
     at <- Clock.now
-    pure
-        ( told
-            ( Open.openRows
-                at
-                session
-                named
-                (membersOf runs)
-                (unreadRootsOf runs)
-                listing
-                pulls
-            )
-        )
+    pure . told $
+        Open.openRows
+            at
+            session
+            named
+            (membersOf runs)
+            (unreadRootsOf runs)
+            listing
+            pulls
   where
     told rows
         | null [() | Open.ErrorRow _ <- rows] = Said (shown rows)
@@ -5125,10 +5088,7 @@ chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
 chiefDid = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     logged <- orStop =<< wholeLog run
-    pure
-        ( Log.terminalLines
-            (map ActsText.row (actsDone (keptOf logged)))
-        )
+    pure . Log.terminalLines . map ActsText.row . actsDone $ keptOf logged
 
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
@@ -5182,27 +5142,19 @@ foldedRuns before = do
     position <- Log.lastPosition
     case before of
         Just runs | runs.position == position -> pure (Right runs)
-        _ ->
-            stateSession >>= \case
-                Nothing -> pure (Left (notChief Caller.NoSession))
-                Just chief ->
-                    chiefRunHere >>= either (pure . Left) wholeLog >>= \case
-                        Left failure -> pure (Left failure)
-                        Right chiefLog -> do
-                            launched <- traverse withOwnRun =<< fleetLaunches
-                            still <- unmovedSince before
-                            roots <-
-                                traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
-                                    =<< Log.roots
-                            pure . Right $
-                                Runs
-                                    { position
-                                    , chief
-                                    , chiefLog
-                                    , launched
-                                    , roots
-                                    }
+        _ -> readAnew position
   where
+    readAnew position = runExceptT $ do
+        chief <-
+            ExceptT $ maybe (Left (notChief Caller.NoSession)) Right <$> stateSession
+        chiefLog <- ExceptT . wholeLog =<< ExceptT chiefRunHere
+        launched <- lift $ traverse withOwnRun =<< fleetLaunches
+        still <- lift (unmovedSince before)
+        roots <-
+            lift $
+                traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
+                    =<< Log.roots
+        pure Runs {position, chief, chiefLog, launched, roots}
     unmovedSince = \case
         Just runs | Just at <- runs.position -> do
             moved <- Log.rootsMovedSince at
@@ -5267,16 +5219,14 @@ ownersAtWork runs pulls =
     sessionsNow ::
         (Sessions :> es) => Branch -> Artifact.Url -> Eff es [Maybe SessionState]
     sessionsNow branch url =
-        traverse
-            (traverse sessionState)
-            ( map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
+        traverse (traverse sessionState) $
+            map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
                 <> map
                     Just
                     ( foldMap
                         (Reads.unloggedOn runs.launched (unreadRootsOf runs) branch)
                         (prAddress url)
                     )
-            )
 
 {- | Whether one of the sessions that may work on a PR is at work: only
 one idle or proven dead is not. A run no session took over tells nothing.
@@ -5410,7 +5360,6 @@ chiefAnswer relayed = runErrorNoCallStack $ do
         reach <- leadReach root
         let qid = relay.question.qid
             (asked, untold) = Inbox.answerKeys qid root
-            run = runIdText relay.root
             given = Acts.answerGiven root qid
             message = InboxText.answerMessage qid
         for_ given $ \answer -> noteActed (ChiefEvent.Answered answer) asked
@@ -5423,25 +5372,22 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                     )
                     untold
                 pure (messageText address message)
-            Reach.Gone -> do
-                fix' <- reviveFixOf root Nothing
-                pure
-                    ( "the session of run "
-                        <> run
-                        <> " is gone: the answer waits in its run\nfix: "
-                        <> fix'
-                        <> "\n"
-                    )
-            Reach.Unreached why ->
-                pure
-                    ( "the answer is stored, but where run "
-                        <> run
-                        <> " takes messages is not known: "
-                        <> onOneLine why
-                        <> "\nfix: "
-                        <> Record.tellLine run Nothing message
-                        <> "\n"
-                    )
+            Reach.Gone -> goneText relay.root <$> reviveFixOf root Nothing
+            Reach.Unreached why -> pure (unreachedText relay.root message why)
+    goneText run fix' =
+        "the session of run "
+            <> runIdText run
+            <> " is gone: the answer waits in its run\nfix: "
+            <> fix'
+            <> "\n"
+    unreachedText run message why =
+        "the answer is stored, but where run "
+            <> runIdText run
+            <> " takes messages is not known: "
+            <> onOneLine why
+            <> "\nfix: "
+            <> Record.tellLine (runIdText run) Nothing message
+            <> "\n"
     planLine = \case
         ChiefEvent.PlanPermission plan -> "plan: " <> pathText plan.path <> "\n"
         ChiefEvent.ChiefsProof -> ""
@@ -5457,39 +5403,26 @@ chiefTell run handle text = runErrorNoCallStack $ do
     _ <- orStop =<< chiefHere
     root <- orStop =<< lineageOf run
     Monad.when (null (Waiting.usersRoots [Lineage.Read root])) $
-        throwError
-            (Failure BadInput what "no session of the user's leads it" (pure "chief open"))
+        throwError notUsers
     item <- traverse (orStop <=< itemOfRun Record.tellForm root.state.run) handle
     leadReach root >>= \case
         Reach.ReachedAt address -> do
-            orStop
-                =<< onChiefInbox
-                    ( Acted
-                        ( Did
-                            (ChiefEvent.Told (ChiefEvent.LeadOf root.state.run address) text)
-                            (maybeToList item)
-                        )
-                    )
+            let told = ChiefEvent.Told (ChiefEvent.LeadOf root.state.run address) text
+            orStop =<< onChiefInbox (Acted (Did told (maybeToList item)))
             pure (messageText address (verbatimText text))
-        Reach.Gone -> do
-            fix' <- reviveFixOf root (InboxText.handleText <$> item)
-            throwError
-                ( Failure
-                    BadInput
-                    what
-                    "its session is gone, so there is nobody to tell"
-                    (pure fix')
-                )
-        Reach.Unreached why ->
-            throwError
-                ( Failure
-                    Outage
-                    what
-                    ("where it takes messages is not known: " <> why)
-                    (pure "run the same command again")
-                )
+        Reach.Gone -> throwError . gone =<< reviveFixOf root (InboxText.handleText <$> item)
+        Reach.Unreached why -> throwError (unreached why)
   where
     what = "run " <> runIdText run
+    notUsers = Failure BadInput what "no session of the user's leads it" (pure "chief open")
+    gone =
+        Failure BadInput what "its session is gone, so there is nobody to tell" . pure
+    unreached why =
+        Failure
+            Outage
+            what
+            ("where it takes messages is not known: " <> why)
+            (pure "run the same command again")
 
 {- | A message this session sent, logged in the run it leads as chief unless a
 command logged it. Where the leads take messages is asked before the lock. A
@@ -5598,31 +5531,24 @@ itemOfRun ::
     RunId ->
     Handle ->
     Eff es (Either Failure ItemKey)
-itemOfRun form to = itemWhere $ \logged key -> case Inbox.runShownFor logged key of
-    Just run
-        | run /= to ->
-            Left
-                ( Failure
-                    BadInput
-                    ("item " <> InboxText.handleText key)
-                    ("it is about run " <> runIdText run <> ", so nothing was logged")
-                    (pure (form (runIdText run) (Just (InboxText.handleText key))))
-                )
-    _ -> Right ()
+itemOfRun form to = itemWhere $ \logged key ->
+    for_ (Inbox.runShownFor logged key) $ \run ->
+        Monad.when (run /= to) . Left $
+            Failure
+                BadInput
+                ("item " <> InboxText.handleText key)
+                ("it is about run " <> runIdText run <> ", so nothing was logged")
+                (pure (form (runIdText run) (Just (InboxText.handleText key))))
 
 -- | The item a round on this PR is for, read only: refused for one that is not about it.
 itemOfPr :: (Shell es) => PrAddress -> Handle -> Eff es (Either Failure ItemKey)
 itemOfPr pr = itemWhere $ \logged key ->
-    if Inbox.shownForPr logged url key
-        then Right ()
-        else
-            Left
-                ( Failure
-                    BadInput
-                    ("item " <> InboxText.handleText key)
-                    ("it is not about " <> Artifact.urlText url <> ", so nothing was started")
-                    (pure "name the item of that PR, or leave --item out")
-                )
+    Monad.unless (Inbox.shownForPr logged url key) . Left $
+        Failure
+            BadInput
+            ("item " <> InboxText.handleText key)
+            ("it is not about " <> Artifact.urlText url <> ", so nothing was started")
+            (pure "name the item of that PR, or leave --item out")
   where
     url = Artifact.prUrl pr
 
@@ -5730,12 +5656,11 @@ provenFor chief claim picked relay = runExceptT $ do
             startedThere <-
                 lift (maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session)
             plan <-
-                lift
-                    ( maybe
+                lift $
+                    maybe
                         (pure (Left ProvenAnswer.NotRegistered))
                         planNow
                         (ProvenAnswer.planPath root)
-                    )
             let judged searched =
                     ProvenAnswer.prove
                         Evidence {chief = own, root, startedThere, searched, plan}
@@ -5787,15 +5712,16 @@ fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root
     (top, Just repo) ->
         toplevelAt (absPathText top) >>= \case
             Nothing -> pure (Left (Proven.worktreeGone qid top))
-            Just _ -> FileSystem.inDirectory (absPathText top) $ do
-                origin <- originRepoHere
-                if any (Artifact.sameRepo repo) origin
-                    then
-                        tipHere >>= \case
-                            Left why -> pure (Left (Proven.notFetched qid why))
-                            Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
-                    else pure (Left (Proven.otherRepo qid top repo))
+            Just _ -> FileSystem.inDirectory (absPathText top) (readHere top repo)
   where
+    readHere top repo = do
+        origin <- originRepoHere
+        if any (Artifact.sameRepo repo) origin
+            then
+                tipHere >>= \case
+                    Left why -> pure (Left (Proven.notFetched qid why))
+                    Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
+            else pure (Left (Proven.otherRepo qid top repo))
     tipHere = runExceptT $ do
         tip <- ExceptT (Git.originTip mainBranch)
         tip <$ ExceptT (Git.fetchCommit tip Git.ShaOnOrigin)
@@ -5808,10 +5734,8 @@ relayedInto ::
     Loaded ->
     Either Failure ([Envelope], RunState)
 relayedInto decider relay stamp run =
-    Bifunctor.bimap
-        (explainIn run.g run.state)
-        (Bifunctor.bimap (map (.envelope)) (.state))
-        $ logWith
+    bimap (explainIn run.g run.state) (bimap (map (.envelope)) (.state)) $
+        logWith
             (commit stamp run . map (Cli,))
             (toLog run.state run.logged relay.question.qid relay.reply decider)
 
@@ -5839,12 +5763,8 @@ chiefArchive run ended = runErrorNoCallStack $ do
     (prs, work) <- toEnd scope
     case ended of
         Nothing ->
-            orStop
-                ( Bifunctor.bimap
-                    archiveRefused
-                    ((<> "\n") . ChiefArchive.passJson)
-                    (ChiefArchive.gate scope prs work)
-                )
+            orStop . bimap archiveRefused ((<> "\n") . ChiefArchive.passJson) $
+                ChiefArchive.gate scope prs work
         Just gone -> do
             kept <- unlockedOf scope work
             endObserved scope
@@ -5868,7 +5788,7 @@ chiefArchiveDead = runErrorNoCallStack $ do
     live <-
         liveSessions >>= \case
             LiveSessions.Whole live -> pure live
-            LiveSessions.Partial why _ -> orStop (Left (cannotJudge why))
+            LiveSessions.Partial why _ -> throwError (cannotJudge why)
     members <- traverse memberOf =<< Log.roots
     at <- Clock.now
     let dead = DeadRuns.deadRuns at live members
@@ -5901,13 +5821,12 @@ chiefArchiveDead = runErrorNoCallStack $ do
             <> "\n"
     told dead = \case
         ([], []) ->
-            Said
-                ( "no run to close, "
+            Said $
+                "no run to close, "
                     <> tshow (length dead.young)
                     <> " dead for less than "
                     <> DeadRuns.graceText
                     <> "\n"
-                )
         ([], revivable) -> Said (reviveFix revivable)
         (failures, revivable) ->
             Partly
@@ -5955,7 +5874,7 @@ closeDead launched aim = runErrorNoCallStack $ do
         | DeadRuns.asJudged aim (Lineage loaded.logged loaded.state found.children) =
             either
                 (([],) . Left . explainIn loaded.g loaded.state)
-                (Bifunctor.bimap (map (.envelope)) Right)
+                (bimap (map (.envelope)) Right)
                 (closedBy stamp loaded)
         | otherwise = ([], Right DeadRuns.WentOn)
     closedBy stamp loaded = do
@@ -6105,13 +6024,10 @@ localWorkAt merged place =
     -- A main checkout's own git dir is the repo's common one. None outside a repo.
     checkout = do
         top <- Git.toplevel
-        fmap
-            ( \common ->
-                if common == fromRight "" top </> ".git"
-                    then ChiefArchive.MainCheckout
-                    else ChiefArchive.LinkedWorktree
-            )
-            <$> Git.commonDir
+        fmap (checkoutOf (fromRight "" top </> ".git")) <$> Git.commonDir
+    checkoutOf ownDir common
+        | common == ownDir = ChiefArchive.MainCheckout
+        | otherwise = ChiefArchive.LinkedWorktree
     held = do
         here <- Monad.filterM (fmap isRight . fetched) merged
         Git.localWork (map fst here) >>= \case
@@ -6358,19 +6274,11 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         allowed branch path (ChiefStart.placeNew path found there placed earlier)
     case placing of
         ChiefStart.CutsBranch -> pure ()
-        ChiefStart.ReusesLeftover -> do
-            tip <-
-                orGitFailed ("--base " <> Artifact.branchText base)
-                    =<< inRepo (Git.originTip base)
-            at <- FileSystem.inDirectory (absPathText path) Git.headSha
-            allowed branch path (ChiefStart.leftoverAt base tip at)
+        ChiefStart.ReusesLeftover -> atBase base branch path
     session <- newSession
     prompt <-
-        orStop
-            ( Bifunctor.first
-                (promptTooLong asking)
-                (ChiefStart.newPrompt session repo base branch agent.lead ask.brief ask.goal)
-            )
+        orStop . Bifunctor.first (promptTooLong asking) $
+            ChiefStart.newPrompt session repo base branch agent.lead ask.brief ask.goal
     inRepo . onWorktree path $ \at -> case placing of
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
@@ -6379,6 +6287,13 @@ chiefStartsNew agent = runErrorNoCallStack $ do
   where
     ask = agent.ask
     asking = "chief start new --help"
+    -- The leftover worktree is reused only while it stands at the base's tip.
+    atBase base branch path = do
+        tip <-
+            orGitFailed ("--base " <> Artifact.branchText base)
+                =<< inRepo (Git.originTip base)
+        at <- FileSystem.inDirectory (absPathText path) Git.headSha
+        allowed branch path (ChiefStart.leftoverAt base tip at)
     allowed ::
         (Error Failure :> es') =>
         Branch -> AbsPath -> Either ChiefStart.NewRefusal a -> Eff es' a
@@ -6386,14 +6301,9 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         orStop . Bifunctor.first (newRefused asking ask.dir branch path)
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
-    branchTyped option raw =
-        orStop
-            . maybe
-                ( Left
-                    (startRefused asking (option <> " " <> raw) "git takes no such branch name")
-                )
-                Right
-            =<< Git.branchNamed raw
+    branchTyped option raw = maybe (throwError (noSuchName option raw)) pure =<< Git.branchNamed raw
+    noSuchName option raw =
+        startRefused asking (option <> " " <> raw) "git takes no such branch name"
 
 {- | @state chief start round@: an engineer's session on an open PR's head
 branch, as 'chiefStartsNew' prints one. Its worktree is reused while its
@@ -6728,8 +6638,7 @@ gitCommandIn dir command = Text.unwords ["git -C", shellWord (pathText dir), com
 -- | The launch of this session, as a fleet run logged it last, if one did.
 launchOfSession :: (Log :> es) => Maybe SessionId -> Eff es (Maybe AgentLaunch)
 launchOfSession session =
-    listToMaybe . reverse . filter ((== session) . Just . (.session))
-        <$> fleetLaunches
+    find ((== session) . Just . (.session)) . reverse <$> fleetLaunches
 
 reviveRefused ::
     (Log :> es) => Text -> RunId -> ChiefStart.ReviveRefusal -> Eff es Failure
@@ -7210,36 +7119,31 @@ directory it starts in ('successorDir').
 relaySuccessor ::
     (Shell es) => Steps -> LaunchSite -> Eff es (Either Failure Text)
 relaySuccessor steps site = do
-    ran <-
-        onRun
-            ( \stamp run ->
-                let events = keptEvents run
-                    decided = Relay.relay (Fold.standingOf run.state) (drainOf steps run.state) events
-                    started = run.state.start
-                    title =
-                        Relay.titleText
-                            . Relay.sessionTitle
-                                (runFlowName started.flow)
-                                started.notes
-                                ((.name) <$> started.repo)
-                                run.state.run
-                                (utctDay stamp.ts)
-                    successor restart = Successor (title restart) site.tmux site.platform
-                 in case commit
-                        stamp
-                        run
-                        [(Cli, SelfResumed step) | step <- Relay.relayLogged successor decided events] of
-                        Left refusal -> ([], Left (explainIn run.g run.state refusal))
-                        Right (written, _) ->
-                            ( map (.envelope) written
-                            , (,) (run.state.run, Relay.origin events, worktreeOf started run.logged)
-                                <$> relayOutcome run.state.run title decided
-                            )
-            )
-    case orNoRun ran of
-        Left failure -> pure (Left failure)
-        Right ((run, origin, worktree), text) ->
-            Right . (text <>) <$> successorDir run origin worktree
+    relayed <- orNoRun <$> onRun relaying
+    for relayed $ \((run, origin, worktree), text) ->
+        (text <>) <$> successorDir run origin worktree
+  where
+    -- A refusal to relay is told, and what the relay decided is logged all the same.
+    relaying stamp run =
+        (*> ((starting,) <$> relayOutcome run.state.run title decided))
+            <$> loggedAll
+                stamp
+                run
+                [(Cli, SelfResumed step) | step <- Relay.relayLogged successor decided events]
+      where
+        starting = (run.state.run, Relay.origin events, worktreeOf started run.logged)
+        events = keptEvents run
+        decided = Relay.relay (Fold.standingOf run.state) (drainOf steps run.state) events
+        started = run.state.start
+        title =
+            Relay.titleText
+                . Relay.sessionTitle
+                    (runFlowName started.flow)
+                    started.notes
+                    ((.name) <$> started.repo)
+                    run.state.run
+                    (utctDay stamp.ts)
+        successor restart = Successor (title restart) site.tmux site.platform
 
 {- | The line naming the directory a successor starts in, as
 'Place.successorDir' decides it from what git finds at the run's origin,
@@ -7365,19 +7269,14 @@ relayEnded :: (Shell es) => RunId -> Eff es (Either Failure Text)
 relayEnded named = orNoSuchRun named <$> onRunLog end named
   where
     end stamp run =
-        case commit
-            stamp
-            run
-            [ (Cli, SelfResumed step)
-            | step <- Relay.predecessorEnded (keptEvents run)
-            ] of
-            Left refusal -> ([], Left (explainIn run.g run.state refusal))
-            Right ([], _) ->
-                ( []
-                , Right
-                    "no successor launched since the last predecessor ended: nothing recorded\n"
-                )
-            Right (written, _) -> (map (.envelope) written, Right (recordedLines written))
+        fmap endedText
+            <$> loggedAll
+                stamp
+                run
+                [(Cli, SelfResumed step) | step <- Relay.predecessorEnded (keptEvents run)]
+    endedText = \case
+        [] -> "no successor launched since the last predecessor ended: nothing recorded\n"
+        written -> recordedLines written
 
 {- | @state relay await bound|idle --seconds N@: polls the worktree's run
 every 'relayPoll' until what the relay's end step waits for holds
@@ -7387,18 +7286,18 @@ the sessions it waits on log meanwhile.
 -}
 relayAwait ::
     (Shell es) => Relay.EndWait -> Natural -> Eff es (Either Failure Told)
-relayAwait wait seconds = Clock.now >>= poll . addUTCTime (fromIntegral seconds)
+relayAwait wait seconds =
+    runExceptT . poll . addUTCTime (fromIntegral seconds) =<< Clock.now
   where
     poll ends =
-        onRun (\_ run -> ([], Right (Relay.endWaitHolds wait (keptLines run)))) >>= \case
-            NoRun -> pure (Left noRun)
-            Ran (Left failure) -> pure (Left failure)
-            Ran (Right True) -> pure (Right (Said (held <> "\n")))
-            Ran (Right False) -> do
-                at <- Clock.now
+        ExceptT (orNoRun <$> onRun holding) >>= \case
+            True -> pure (Said (held <> "\n"))
+            False -> do
+                at <- lift Clock.now
                 if at >= ends
-                    then pure (Right (Unwatched (notYet <> " in " <> tshow seconds <> "s\n")))
-                    else Clock.sleep (min relayPoll (diffUTCTime ends at)) *> poll ends
+                    then pure (Unwatched (notYet <> " in " <> tshow seconds <> "s\n"))
+                    else lift (Clock.sleep (min relayPoll (diffUTCTime ends at))) *> poll ends
+    holding _ run = ([], Right (Relay.endWaitHolds wait (keptLines run)))
     (held, notYet) = case wait of
         Relay.Bound -> ("the successor bound the run", "the successor did not bind the run")
         Relay.Idle -> ("the predecessor's turn ended", "the predecessor's turn did not end")
@@ -7416,33 +7315,22 @@ says so.
 -}
 wake :: (Shell es) => WakeStep -> Eff es (Either Failure Told)
 wake step =
-    resumedRun >>= \case
-        Left failure -> pure (Left failure)
-        Right Nothing -> pure (Right (Unwatched "no run here: no lead to wake\n"))
-        Right (Just found) ->
-            onRunLog act found <&> \case
-                NoRun ->
-                    Right
-                        (Unwatched ("run " <> runIdText found <> " logged nothing: no lead to wake\n"))
-                Ran result -> result
+    runExceptT $
+        ExceptT resumedRun >>= \case
+            Nothing -> pure (Unwatched "no run here: no lead to wake\n")
+            Just found -> ExceptT (ranOn found <$> onRunLog act found)
   where
+    ranOn found = \case
+        NoRun ->
+            Right
+                (Unwatched ("run " <> runIdText found <> " logged nothing: no lead to wake\n"))
+        Ran result -> result
     act stamp run = case step of
         Arm -> case Fold.standingOf run.state of
             Fold.RunActive -> logged stamp run (Observation.WakeArmed (quietOf stallAfter)) Said
             Fold.RunStopped _ -> ([], Right (Unwatched (ended run "is stopped")))
             Fold.RunFinished -> ([], Right (Unwatched (ended run "finished")))
-        Poll ->
-            ( []
-            , Right $ case Wake.childEnded run.logged of
-                Just (SpanId spanSeq) ->
-                    Said ("span " <> tshow spanSeq <> " ended since the wake armed\n")
-                Nothing ->
-                    Unwatched
-                        ( "run "
-                            <> runIdText run.state.run
-                            <> ": no span the lead spawned ended since the wake armed\n"
-                        )
-            )
+        Poll -> ([], Right (polled run.state.run (Wake.childEnded run.logged)))
         Check ->
             let quiet = quietOf (Wake.quietFor stamp.ts run.logged)
                 decision =
@@ -7458,13 +7346,17 @@ wake step =
                     case decision of
                         Observation.Woke reason -> Woken (Wake.reminder quiet reason <> "\n")
                         Observation.Slept _ -> Said line
-    logged stamp run observation told =
-        case commit stamp run [(Cli, Observed observation)] of
-            Left refusal -> ([], Left (explainIn run.g run.state refusal))
-            Right (written, _) ->
-                ( map (.envelope) written
-                , Right (told (Observation.observationLine observation <> "\n"))
+    polled run = \case
+        Just (SpanId spanSeq) -> Said ("span " <> tshow spanSeq <> " ended since the wake armed\n")
+        Nothing ->
+            Unwatched
+                ( "run "
+                    <> runIdText run
+                    <> ": no span the lead spawned ended since the wake armed\n"
                 )
+    logged stamp run observation told =
+        (told (Observation.observationLine observation <> "\n") <$)
+            <$> loggedOnRun stamp run (Observed observation)
     ended run how = "run " <> runIdText run.state.run <> " " <> how <> ": no lead to wake\n"
     quietOf = Observation.Quiet . floor
 
@@ -7478,29 +7370,26 @@ it before it sleeps: the resumed agent's hooks append its hand-back
 meanwhile.
 -}
 awaitResumes :: (Shell es) => Steps -> Eff es (Either Failure Told)
-awaitResumes steps = Clock.now >>= saying . poll . addUTCTime awaitFor
+awaitResumes steps = Clock.now >>= saying . runExceptT . poll . addUTCTime awaitFor
   where
     poll ends =
-        onRun polled >>= \case
-            NoRun -> pure (Left noRun)
-            Ran (Left failure) -> pure (Left failure)
-            Ran (Right (Just stopped)) -> fmap (stopped <>) <$> next
-            Ran (Right Nothing) -> do
-                at <- Clock.now
+        ExceptT (orNoRun <$> onRun polled) >>= \case
+            Just stopped -> (stopped <>) <$> next
+            Nothing -> do
+                at <- lift Clock.now
                 if at >= ends
                     then next
-                    else Clock.sleep (min awaitPoll (diffUTCTime ends at)) *> poll ends
-    next = nextStep steps Advice.resumesSent NextLines
+                    else lift (Clock.sleep (min awaitPoll (diffUTCTime ends at))) *> poll ends
+    next = ExceptT (nextStep steps Advice.resumesSent NextLines)
     polled stamp run = case Advice.awaitStep stamp.ts run.logged run.state of
         Advice.Landed -> ([], Right (Just ""))
         Advice.InWindow -> ([], Right Nothing)
         Advice.Expired slots ->
-            case commit
-                stamp
-                run
-                [(Cli, ReviewerMoved slot ReviewerStopped) | slot <- toList slots] of
-                Left refusal -> ([], Left (explainIn run.g run.state refusal))
-                Right (written, _) -> (map (.envelope) written, Right (Just (recordedLines written)))
+            fmap (Just . recordedLines)
+                <$> loggedAll
+                    stamp
+                    run
+                    [(Cli, ReviewerMoved slot ReviewerStopped) | slot <- toList slots]
 
 {- | @state next@: records what is due, then prints the next step's advice,
 as 'shown' leaves it, or the ready list.
