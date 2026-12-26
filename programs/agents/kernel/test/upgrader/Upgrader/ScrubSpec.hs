@@ -5,6 +5,7 @@ public, so none appears as a literal.
 module Upgrader.ScrubSpec (spec) where
 
 import Control.Exception (evaluate)
+import Data.Bifunctor (first)
 import Data.Either (isLeft)
 import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
@@ -235,7 +236,7 @@ spec = do
                         , "home/" <> userName
                         , "x;Users\\" <> userName <> "\\y"
                         ]
-             in scrub (asked context body) body
+             in scrubAsked context body
                     `shouldBe` Scrubbed
                         ( Text.unwords
                             [ "/data/[redacted:user]/notes"
@@ -453,14 +454,9 @@ spec = do
   where
     coverClasses out = do
         cover 5 "clean body" (null out.hits)
-        traverse_
-            ( \cls ->
-                cover
-                    5
-                    (fromString (Text.unpack (classId cls)))
-                    (cls `elem` map (.hitClass) out.hits)
-            )
-            coveredClasses
+        traverse_ (coverClass (map (.hitClass) out.hits)) coveredClasses
+    coverClass found cls =
+        cover 5 (fromString . Text.unpack . classId $ cls) (cls `elem` found)
 
 -- | The body @see <x> now@ comes back with x replaced whole, as one hit.
 redacts :: Class -> Text -> Expectation
@@ -469,20 +465,20 @@ redacts cls = redactsWhole cls context
 redactsWhole :: Class -> Context -> Text -> Expectation
 redactsWhole cls ctx x =
     let body = "see " <> x <> " now"
-     in scrub (asked ctx body) body
+     in scrubAsked ctx body
             `shouldBe` Scrubbed ("see " <> placeholderOf cls <> " now") [hit cls 1 5]
 
 -- | The body @<prefix><x>@ comes back with x replaced whole, as one hit.
 redactsAfter :: Class -> Text -> Text -> Expectation
 redactsAfter cls prefix x =
     let body = prefix <> x
-     in scrub (asked context body) body
+     in scrubAsked context body
             `shouldBe` Scrubbed
                 (prefix <> placeholderOf cls)
                 [hit cls 1 (Text.length prefix + 1)]
 
 leaves :: Context -> Text -> Expectation
-leaves ctx body = scrub (asked ctx body) body `shouldBe` Scrubbed body []
+leaves ctx body = scrubAsked ctx body `shouldBe` Scrubbed body []
 
 hit :: Class -> Int -> Int -> Hit
 hit cls line column = Hit cls (Line line) (Column column)
@@ -497,6 +493,10 @@ hostLabel = "zq" <> "box"
 server = "zq" <> "srv"
 repo = "zqorg/" <> "zqapp"
 target = "zqowner/" <> "zqrepo"
+
+-- | The scrub of a body after the shell has asked gh about its repositories.
+scrubAsked :: Context -> Text -> Scrubbed
+scrubAsked ctx body = scrub (asked ctx body) body
 
 {- | The context with gh's answer for every repository the body names, as
 the shell asks: a name it holds no answer for is a public one.
@@ -514,7 +514,7 @@ reposOf :: [(Text, Visibility)] -> Text -> Context
 reposOf answers =
     asked
         context
-            { visibility = Map.fromList [(repoNamed r, v) | (r, v) <- answers]
+            { visibility = Map.fromList (map (first repoNamed) answers)
             }
 
 scrubRepos :: [(Text, Visibility)] -> Text -> Scrubbed
