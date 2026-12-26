@@ -51,8 +51,8 @@ import Data.Aeson.Types (Parser, parseEither, parseMaybe)
 import Data.Bifunctor (bimap)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Int (Int64)
-import Data.Map.Strict qualified as Map
 import Data.List (genericLength)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Ratio ((%))
 import Data.Text (Text)

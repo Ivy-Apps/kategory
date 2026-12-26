@@ -1194,7 +1194,8 @@ recordables =
             $ \a -> case a.positional of
                 [] -> do
                     decided <- traverse decisionOn (options "decide" a)
-                    annotated <- Monad.foldM attachNote decided =<< traverse noteOn (options "note" a)
+                    annotated <-
+                        Monad.foldM attachNote decided =<< traverse noteOn (options "note" a)
                     (findings, concerns) <- partitionEithers <$> traverse settled annotated
                     verdicts <- traverse requirementVerdict (options "verdict" a)
                     Right (Triaging findings concerns verdicts (tookIn a.scope . TriageDone))

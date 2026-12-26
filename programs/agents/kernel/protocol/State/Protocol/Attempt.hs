@@ -267,7 +267,8 @@ blockEvents ctx agent block =
     [ FileReviewed ctx.slot.reviewer ctx.slot.shard path
     | path <- Set.toList (Set.fromList block.coverage)
     ]
-        <> concat (zipWith raised ctx.freshIds (sortOn ((.id) . foundFinding) block.findings))
+        <> concat
+            (zipWith raised ctx.freshIds (sortOn ((.id) . foundFinding) block.findings))
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
@@ -352,7 +353,11 @@ settleVerdicts findings logged message = \case
     verified checked fid =
         Map.member fid logged || fid `elem` [passed | (passed, Right _) <- checked]
     rejected checked =
-        Rejected . knownNonBlank . Text.intercalate "; " . map (missing checked) . toList
+        Rejected
+            . knownNonBlank
+            . Text.intercalate "; "
+            . map (missing checked)
+            . toList
     missing checked fid =
         findingIdText fid <> ": " <> case (lookup fid checked, lookup fid malformed) of
             (Just (Left refusal), _) -> renderRefusal refusal
