@@ -40,9 +40,10 @@ module State.Protocol.Handback (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Bifunctor qualified as Bifunctor
+import Control.Monad (mfilter)
 import Data.Either (fromRight)
-import Data.List (genericLength)
+import Data.Foldable (fold, traverse_)
+import Data.List (genericLength, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (
     catMaybes,
@@ -121,6 +122,7 @@ import State.Run.Event (
     StopCause (Gave),
     StopReason (Replan),
     Task (..),
+    TaskRef (..),
     TaskState (..),
     TokenWord (..),
     Told (..),
@@ -238,18 +240,13 @@ data Need
 
 parseHandback :: Text -> Either Refusal Handback
 parseHandback message = do
-    run <-
-        traverse
-            ( \raw ->
-                maybe (Left (Why ("Run: " <> raw <> " is no run id"))) Right (parseRunId raw)
-            )
-            (trailer RunLine)
+    run <- traverse runNamed (trailer RunLine)
     written <- parseToken run first
     reviewedHead <- traverse (sha "Reviewed head:") (trailer ReviewedHeadLine)
     simplified <- traverse (sha "Simplified:") (trailer SimplifiedLine)
     -- A pr-simplifier's sha is its done: one that wrote no token handed back READY.
     token <- case (written, simplified) of
-        (Nothing, Just _) -> Just . Ready <$> Bifunctor.first Why (oneLine first)
+        (Nothing, Just _) -> Just . Ready <$> asOneLine first
         _ -> Right written
     touches <- traverse parseTouches (trailer TouchesLine)
     brief <- traverse parseBrief (trailer BriefLine)
@@ -273,13 +270,10 @@ parseHandback message = do
     {- Unlike git, which never reads a trailer in the title: a line 1 with no
     token is no title, and workers put a trailer there.
     -}
-    values prefix =
-        [ value | line <- pastToken message, Just value <- [Text.stripPrefix prefix line]
-        ]
+    values prefix = mapMaybe (Text.stripPrefix prefix) (pastToken message)
     -- The last such line wins, as a re-review's report repeats its head.
-    trailer label = case values (trailerLabel label) of
-        [] -> Nothing
-        found -> Just (last found)
+    trailer = fmap snd . unsnoc . values . trailerLabel
+    runNamed raw = maybe (Left . Why $ "Run: " <> raw <> " is no run id") Right (parseRunId raw)
     sha label raw = case Text.strip raw of
         "" -> Left (Why (label <> " names no sha"))
         named -> Right (Sha named)
@@ -356,36 +350,37 @@ messageGapLines = gapLines . snd . lineOne
 
 -- | A @Brief:@ line's version: @v@ and a number from 1, as the brief names it.
 parseBrief :: Text -> Either Refusal Natural
-parseBrief raw = case Slice.parseVersion raw of
-    Just version -> Right version
-    Nothing ->
-        Left
-            ( Why
-                ( "Brief: "
-                    <> Text.strip raw
-                    <> " is no brief version: v<n>, as its brief names it"
-                )
-            )
+parseBrief raw = maybe (Left refused) Right (Slice.parseVersion raw)
+  where
+    refused =
+        Why $
+            "Brief: "
+                <> Text.strip raw
+                <> " is no brief version: v<n>, as its brief names it"
 
 -- | Line 1's token, of the hand-back whose @Run:@ line names this run, if any.
 parseToken :: Maybe RunId -> Text -> Either Refusal (Maybe Token)
 parseToken run line = case tokenWordOf line of
-    Just ReadyWord -> Just . Ready <$> line1 payload
-    Just NeedsDecisionWord -> Just . NeedsDecision <$> Bifunctor.first Why (parseNeed payload)
-    Just AwaitWord -> case (parseByName waitingText what, handover) of
-        (Just waiting, _) -> Just . Await waiting <$> line1 refs
-        (Nothing, Just reason) -> Right (Just (AwaitHandover reason))
-        (Nothing, Nothing) -> Left (NotAwaitable what run)
-    Just BlockedWord -> Just . Blocked <$> line1 payload
-    Just FailedWord -> Just . Failed <$> line1 payload
+    Just ReadyWord -> Just . Ready <$> asOneLine payload
+    Just NeedsDecisionWord -> Just . NeedsDecision <$> parseNeed payload
+    Just AwaitWord -> Just <$> parseAwait run payload
+    Just BlockedWord -> Just . Blocked <$> asOneLine payload
+    Just FailedWord -> Just . Failed <$> asOneLine payload
     Nothing -> Right Nothing
   where
     payload = snd (tokenSplit line)
-    (what, refs) = Text.drop 1 <$> Text.breakOn " " payload
+
+-- | What an @AWAIT@ waits on, of the hand-back whose @Run:@ line names this run, if any.
+parseAwait :: Maybe RunId -> Text -> Either Refusal Token
+parseAwait run payload = case (parseByName waitingText what, handover) of
+    (Just waiting, _) -> Await waiting <$> asOneLine refs
+    (Nothing, Just reason) -> Right (AwaitHandover reason)
+    (Nothing, Nothing) -> Left (NotAwaitable what run)
+  where
+    (what, refs) = tokenSplit payload
     handover
         | what == handoverWord = parseByName handoverReasonText refs
         | otherwise = Nothing
-    line1 = Bifunctor.first Why . oneLine
 
 -- | The token word a line 1 opens with, if any.
 tokenWordOf :: Text -> Maybe TokenWord
@@ -398,25 +393,25 @@ tokenWordOf line = parseByName tokenWordText (fromMaybe written (Text.stripSuffi
 tokenSplit :: Text -> (Text, Text)
 tokenSplit = fmap (Text.drop 1) . Text.breakOn " "
 
-parseNeed :: Text -> Either Text Need
-parseNeed payload = case (labelled "stuck:", labelled "plan wrong:", asks) of
-    (Just why, _, _) -> StuckOn <$> oneLine why
-    (_, Just finding, _) -> PlanWrong <$> oneLine finding
-    (_, _, Just question) -> Right (Asks question)
-    (Nothing, Nothing, Nothing) -> Untyped <$> oneLine payload
+parseNeed :: Text -> Either Refusal Need
+parseNeed payload =
+    fromMaybe (Untyped <$> asOneLine payload) $
+        (fmap StuckOn . asOneLine <$> labelled "stuck:")
+            <|> (fmap PlanWrong . asOneLine <$> labelled "plan wrong:")
+            <|> (Right . Asks <$> parseAsked payload)
   where
-    labelled label =
-        (\after -> Text.stripPrefix " " after `orElse` after)
-            <$> Text.stripPrefix label payload
-    -- questionLine's shape: @<Kind> <qid>: <question>@.
-    asks = do
-        let (kindWord, afterKind) = Text.breakOn " " payload
-            (qidWord, afterQId) = Text.breakOn ": " (Text.drop 1 afterKind)
-        kind <- parseKind kindWord
-        qid <- parseQId qidWord
-        text <- parseOneLine =<< Text.stripPrefix ": " afterQId
-        Just (Question qid kind text)
-    orElse stripped whole = fromMaybe whole stripped
+    labelled label = lessSpace <$> Text.stripPrefix label payload
+    lessSpace after = fromMaybe after (Text.stripPrefix " " after)
+
+-- | A question in 'questionLine''s shape: @<Kind> <qid>: <question>@.
+parseAsked :: Text -> Maybe Question
+parseAsked payload = do
+    let (kindWord, afterKind) = tokenSplit payload
+        (qidWord, afterQId) = Text.breakOn ": " afterKind
+    kind <- parseKind kindWord
+    qid <- parseQId qidWord
+    text <- parseOneLine =<< Text.stripPrefix ": " afterQId
+    Just (Question qid kind text)
 
 parseTouches :: Text -> Either Refusal (Set Area)
 parseTouches = parseNamesOrNone area
@@ -428,8 +423,8 @@ touchesText areas = case Set.toList areas of
     [] -> "none"
     named -> Text.intercalate ", " (map areaText named)
 
-oneLine :: Text -> Either Text OneLine
-oneLine raw = maybe (Left (raw <> " holds a line break")) Right (parseOneLine raw)
+asOneLine :: Text -> Either Refusal OneLine
+asOneLine raw = maybe (Left . Why $ raw <> " holds a line break") Right (parseOneLine raw)
 
 renderHandback :: Handback -> Text
 renderHandback handback =
@@ -535,18 +530,12 @@ typeHandback ::
     Handback ->
     Either Refusal Typed
 typeHandback steps g state worktreeHead next agent agentId slice message handback =
-    case [fan | Just child <- [handback.run], Just fan <- [childFan state child]]
-        <> [ ScopedFan place.scope fan
-           | Just _ <- [leads agent]
-           , At place <- [state.at]
-           , Just fan <- [Fan.fanNamed place.name]
-           ] of
-        here : _ -> case handback.run of
+    case (childFan state =<< handback.run) <|> ledFan state agent of
+        Just here
             -- Its end is heard already: hearing it again is a goal that holds, and writes nothing.
-            Just child | childOver state child -> Right (Typed [] Nothing)
-            _ ->
-                closed [] <$> fromChild state (fanIn state.fans here) handback
-        [] -> do
+            | any (childOver state) handback.run -> Right (recorded [])
+            | otherwise -> closed [] <$> fromChild state (fanIn state.fans here) handback
+        Nothing -> do
             typed <- fromWorker steps g state worktreeHead next agent handback
             ended <- sliceEnded state (familyOf steps agent) agent slice handback
             Right
@@ -565,6 +554,16 @@ typeHandback steps g state worktreeHead next agent agentId slice message handbac
             )
             agent
             handback.gaps
+
+-- | The fan-out the run is at, when a flow's lead hands back.
+ledFan :: RunState -> AgentRole -> Maybe ScopedFan
+ledFan state agent =
+    listToMaybe
+        [ ScopedFan place.scope fan
+        | isJust (leads agent)
+        , At place <- [state.at]
+        , Just fan <- [Fan.fanNamed place.name]
+        ]
 
 -- | Where a gap was met: the step's name, on one line.
 stepArea :: StateName -> GapArea
@@ -594,49 +593,47 @@ sliceEnded state family agent slice handback = case (Set.member family Slice.kin
     (False, _) -> Right []
     (True, Nothing)
         | family == Slice.roleOf Builds ->
-            Left
-                ( Why
-                    ( "an implementer's hand-back ends its slice: state handback "
-                        <> roleText agent
-                        <> " --slice <id>"
-                    )
-                )
+            Left . Why $
+                "an implementer's hand-back ends its slice: state handback "
+                    <> roleText agent
+                    <> " --slice <id>"
         | otherwise -> Right []
-    (True, Just named) -> case Slice.roleOf . (.job) <$> live named of
-        Just worker
-            | worker /= family ->
-                Left
-                    ( Why
-                        ( Slice.sliceText named
-                            <> " is worked by its "
-                            <> roleText worker
-                            <> ": state handback "
-                            <> roleText worker
-                            <> " --slice "
-                            <> sliceIdText named
-                        )
-                    )
-        _ ->
-            ( \ending -> [SliceMoved named (WorkerEnded (version named) ending (touched named))]
-            )
-                <$> endingOf
+    (True, Just named) -> do
+        let job = (.job) <$> Work.lookupNode Slice.kind state.slices named
+            version = fromMaybe (Slice.briefedAt state.slices named) handback.brief
+        traverse_ (Left . workedBy named) . mfilter (/= family) $ Slice.roleOf <$> job
+        ending <- sliceEnding handback.remaining handback.token
+        Right [SliceMoved named (WorkerEnded version ending (touched job))]
   where
-    live = Work.lookupNode Slice.kind state.slices
-    version named = fromMaybe (Slice.briefedAt state.slices named) handback.brief
     -- A slice the plan lacks touches nothing: its record is refused by name.
-    touched named = case (.job) <$> live named of
-        Just (Fixes _) -> fromMaybe Set.empty handback.touches
+    touched = \case
+        Just (Fixes _) -> fold handback.touches
         Just Builds -> Set.empty
         Nothing -> Set.empty
-    endingOf = case (handback.remaining, handback.token) of
-        (Just _, _) -> Right BriefHandedOver
-        (Nothing, Just (Ready _)) -> Right BriefDone
-        (Nothing, Just (Failed _)) -> Right BriefFailed
-        (Nothing, Just (Blocked _)) -> Right BriefFailed
-        (Nothing, Just (NeedsDecision _)) -> Right BriefHandedOver
-        (Nothing, Just (Await _ _)) -> Right BriefHandedOver
-        (Nothing, Just (AwaitHandover _)) -> Right BriefHandedOver
-        (Nothing, Nothing) -> Left NoToken
+
+-- | The refusal of a slice's hand-back from another role than its worker's.
+workedBy :: SliceId -> AgentRole -> Refusal
+workedBy slice worker =
+    Why $
+        Slice.sliceText slice
+            <> " is worked by its "
+            <> roleText worker
+            <> ": state handback "
+            <> roleText worker
+            <> " --slice "
+            <> sliceIdText slice
+
+-- | How a slice's worker ended, by its @Remaining:@ line, else its token.
+sliceEnding :: Maybe Text -> Maybe Token -> Either Refusal SliceEnding
+sliceEnding remaining token = case (remaining, token) of
+    (Just _, _) -> Right BriefHandedOver
+    (Nothing, Just (Ready _)) -> Right BriefDone
+    (Nothing, Just (Failed _)) -> Right BriefFailed
+    (Nothing, Just (Blocked _)) -> Right BriefFailed
+    (Nothing, Just (NeedsDecision _)) -> Right BriefHandedOver
+    (Nothing, Just (Await _ _)) -> Right BriefHandedOver
+    (Nothing, Just (AwaitHandover _)) -> Right BriefHandedOver
+    (Nothing, Nothing) -> Left NoToken
 
 {- | A direct child's hand-back, wherever this run is: only a question is
 this run's, which joins its pending to rule on or forward up. The rest
@@ -647,15 +644,15 @@ typeDirectHandback :: RunState -> RunId -> Handback -> Either Refusal Typed
 typeDirectHandback state child handback = case handback.token of
     Nothing -> Left NoToken
     Just (NeedsDecision need) -> case need of
-        Asks question -> Right (Typed [childAsked state child question] Nothing)
+        Asks question -> Right (recorded [childAsked state child question])
         StuckOn _ -> Left unaskedByChild
         Untyped _ -> Left unaskedByChild
-        PlanWrong _ -> Right (Typed [] Nothing)
-    Just (Ready _) -> Right (Typed [] Nothing)
-    Just (Await _ _) -> Right (Typed [] Nothing)
+        PlanWrong _ -> Right (recorded [])
+    Just (Ready _) -> Right (recorded [])
+    Just (Await _ _) -> Right (recorded [])
     Just (AwaitHandover _) -> Left (NotAwaitable handoverWord handback.run)
-    Just (Blocked _) -> Right (Typed [] Nothing)
-    Just (Failed _) -> Right (Typed [] Nothing)
+    Just (Blocked _) -> Right (recorded [])
+    Just (Failed _) -> Right (recorded [])
 
 -- | A question a child run asked in its own run, put to this one.
 childAsked :: RunState -> RunId -> Question -> Event
@@ -679,39 +676,41 @@ fromChild state fan handback = case handback.run of
     Just child -> case handback.token of
         Nothing -> Left NoToken
         Just (Ready summary) ->
-            Right
-                (Typed (said (Finished summary (weightOf handback)) : prMoved summary) Nothing)
+            Right . recorded $
+                said (Finished summary (weightOf handback)) : foldMap (prMoved fan summary) ref
         Just token@(NeedsDecision need) -> case need of
             Asks question ->
-                Right
-                    (Typed [said (AsksUp question.qid), childAsked state child question] Nothing)
+                Right (recorded [said (AsksUp question.qid), childAsked state child question])
             PlanWrong _ -> ended token
             StuckOn _ -> Left unaskedByChild
             Untyped _ -> Left unaskedByChild
-        Just (Await waiting ref) -> Right (Typed [said (Awaits waiting ref)] Nothing)
+        Just (Await waiting awaited) -> Right (recorded [said (Awaits waiting awaited)])
         -- Its parent records nothing once the child's agent is gone ('childGone'), which its caller decides.
         Just (AwaitHandover _) -> Left (NotAwaitable handoverWord (Just child))
         Just token@(Blocked _) -> ended token
         Just token@(Failed _) -> ended token
       where
-        said = HandedBack child (childRef fan child)
-        -- A round's READY keeps its PR; any other naming its PR first puts the task in review.
-        -- Neither moves a task merged by that PR already, as a merged task moves no more.
-        prMoved summary = case childRef fan child >>= \ref -> (ref,) <$> lookupTask fan ref.task of
-            Just (ref, task) -> case (task.shape, saidPr summary) of
-                (RoundOn pr, named) -> movedUnlessMerged ref (fromMaybe pr named) (Kept pr)
-                (OwnPr, Just pr) -> movedUnlessMerged ref pr (InReview pr)
-                (OwnPr, Nothing) -> []
-            Nothing -> []
-        movedUnlessMerged ref pr state'
-            | Task.holds ref.task (Merged pr) fan = []
-            | otherwise = [TaskMoved ref state']
+        ref = childRef fan child
+        said = HandedBack child ref
         -- Read back as the log reads it, so an out-of-rounds stop stays one.
         ended token = case parseStopLine (tokenLine token) of
-            Just stop ->
-                Typed [said (Ended stop)] . Just
-                    <$> Bifunctor.first Why (oneLine (tokenLine token))
-            Nothing -> Left (Why ("line 1 is no stop: " <> tokenLine token))
+            Just stop -> Typed [said (Ended stop)] . Just <$> tokenAsLine token
+            Nothing -> Left . Why $ "line 1 is no stop: " <> tokenLine token
+
+{- | The move of a child's task once it is done: a round's @READY@ keeps its
+PR, any other naming its PR first puts the task in review. Neither moves a
+task merged by that PR already, as a merged task moves no more.
+-}
+prMoved :: TaskWork -> OneLine -> TaskRef -> [Event]
+prMoved fan summary ref = case (.shape) <$> lookupTask fan ref.task of
+    Just (RoundOn pr) -> movedUnlessMerged (fromMaybe pr named) (Kept pr)
+    Just OwnPr -> foldMap (\pr -> movedUnlessMerged pr (InReview pr)) named
+    Nothing -> []
+  where
+    named = saidPr summary
+    movedUnlessMerged pr moved
+        | Task.holds ref.task (Merged pr) fan = []
+        | otherwise = [TaskMoved ref moved]
 
 -- | A hand-back's weightiest ruling: 'Important' when it carries any such line.
 weightOf :: Handback -> Weight
@@ -819,8 +818,9 @@ fromWorker steps g state worktreeHead next agent handback = case handback.token 
         runsStep steps agent step
         Right (doneOf commits place.scope step)
     done = snd =<< handedBack
-    {- The done of a worker whose token does not say it. A forked worker reports in its own shape (a researcher's opens
-    with its index): any hand-back closes its child. Any other's step must take a report.
+    {- The done of a worker whose token does not say it. A forked worker reports
+    in its own shape (a researcher's opens with its index): any hand-back
+    closes its child. Any other worker's step must take a report.
     -}
     doneUnsaid
         | forked = done
@@ -861,7 +861,7 @@ triage agent token = do
 
 -- | The token as line 1 says it.
 tokenAsLine :: Token -> Either Refusal OneLine
-tokenAsLine = Bifunctor.first Why . oneLine . tokenLine
+tokenAsLine = asOneLine . tokenLine
 
 {- | One arm per layer, each total over its steps: how the step's worker
 hands back, and its outcome in the step's scope.
