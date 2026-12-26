@@ -67,7 +67,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                     concat beforeBoth `shouldNotContain` [spawnOf "S3"]
                     mergedBoth `shouldContain` [spawnOf "S3"]
                 (_, []) -> expectationFailure "no output after S2's merge"
-            recorded (concat (drop (length atSliceStep + 1) outs))
+            recordedPastSliceStep outs
                 `shouldBe` [ "slice_added -> slice"
                            , "slice_added -> slice"
                            , "slice_added -> slice"
@@ -204,8 +204,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 `shouldReturn` (1, 1)
 
         it "log a hand-back once, the hook's first" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             hookSucceeds world "handback" (handedBack "implementer")
             piped <- handBack world "s1" "READY\nDone.\n"
 
@@ -214,8 +213,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             count "slice_handed_back" world `shouldReturn` 1
 
         it "log a hand-back once, the lead's first: the hook's is held, no refusal" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             _ <- handBack world "s1" "READY\nDone.\n"
             piped <- loggedEvents world
             late <- hook world "handback" (handedBack "implementer")
@@ -228,8 +226,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
         it
             "refuses a change of a slice's job once its implementer was sent, its fix adding a new fix slice"
             $ \world -> do
-                _ <- drive world drawnOnly
-                sentByHook world
+                drawnAndSent world
                 _ <- handBack world "s1" "READY\nDone.\n"
                 before' <- loggedEvents world
 
@@ -248,8 +245,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                     `shouldReturn` [Builds, Fixes (Row (Label "A") :| [])]
 
         it "log a stop once, the hook's first" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             hookSucceeds world "stop" (stopCall "a1")
             again <- called world ["slice", "stopped", "s1"]
 
@@ -259,8 +255,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 `shouldReturn` (1, 1)
 
         it "log a stop once, the lead's first" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             succeeds world ["slice", "stopped", "s1"]
             hookSucceeds world "stop" (stopCall "a1")
 
@@ -301,7 +296,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                         )
                 events <- loggedEvents world
 
-                recorded (concat (drop (length atSliceStep + 1) outs))
+                recordedPastSliceStep outs
                     `shouldBe` [ "slice_added -> slice"
                                , "slice_added -> slice"
                                , "slice_added -> slice"
@@ -333,8 +328,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
 
     describe "a worker that ended with no hand-back recorded" $ do
         it "is flagged by next until its hand-back is piped in" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             hookSucceeds world "stop" (agentStop "implementer" "a1" [])
             flagged <- called world ["next"]
             _ <- handBack world "s1" "READY\nDone.\n"
@@ -348,8 +342,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             filter ("no hand-back recorded" `Text.isInfixOf`) piped `shouldBe` []
 
         it "keeps its pipe ahead of the handover while the run drains" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             hookSucceeds world "stop" (agentStop "implementer" "a1" [])
             drained world
 
@@ -381,8 +374,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                 ]
 
         it "shows the closing message its worker stopped with, its first line cut short" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             let closing = "\n" <> Text.replicate 130 "x" <> "\nmore"
             hookSucceeds world "stop" (agentStopSaying "implementer" "a1" closing)
             flagged <- called world ["next"]
@@ -394,8 +386,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                 ]
 
         it "is not flagged once its real hand-back follows its closing message" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             hookSucceeds world "stop" (agentStopSaying "implementer" "a1" "All done.")
             hookSucceeds world "handback" (handedBackBy "implementer" "a1" "READY\nDone.\n")
             said <- called world ["next"]
@@ -404,16 +395,14 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             filter ("no hand-back recorded" `Text.isInfixOf`) said `shouldBe` []
 
         it "is not flagged once its stop is recorded" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             hookSucceeds world "stop" (stopCall "a1")
             said <- called world ["next"]
 
             filter ("no hand-back recorded" `Text.isInfixOf`) said `shouldBe` []
 
         it "ends a worker's span the lead stops after the run stopped, moving no slice" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             succeeds world ["stop", "blocked", "no", "access"]
 
             hookSucceeds world "stop" (stopCall "a1")
@@ -578,7 +567,9 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
     sentByHook world = do
         hookSucceeds world "spawn" (spawnedSlice "s1")
         hookSucceeds world "bind" (spawnResult "implementer")
-        pure ()
+    drawnAndSent world = drive world drawnOnly *> sentByHook world
+    -- What each act after the slice step recorded, of 'driveOut' from the start.
+    recordedPastSliceStep = recorded . concat . drop (length atSliceStep + 1)
     count kind world = length . filter (== kind) <$> loggedEvents world
     spawnOf slice = "SPAWN implementer --slice " <> slice <> " background: yes"
     sentDoneMerged slice = [Slicing ["spawned", slice], SliceHandback slice ready, Merged slice]
