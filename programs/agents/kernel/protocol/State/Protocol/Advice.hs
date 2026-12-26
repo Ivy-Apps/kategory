@@ -776,294 +776,358 @@ advise steps g facts state =
             leads
             (factLines g facts state)
             prompt
-            notify
+            (not (Text.null prompt) && notifies)
             (planSources state)
   where
+    (action, prompt) = nextAction steps g facts state
+    more = besides facts.ended state action
     (at, missed) = atLine steps g state action more
-    plain next = (next, "")
-    askedKinds = map (.kind) state.askedHere
-    more = case (state.stopped, fanHere, state.at) of
-        (Nothing, Just here, _) -> alsoAtFan here facts.ended state action
-        (Nothing, Nothing, At place)
-            | Fan.awaitsSlices place.name ->
-                filter
-                    (/= action)
-                    (slicesAtOnce (fuelOf state) askedKinds state.endedUnreported state.slices)
-            | place.name == reviewersAwait ->
-                filter (/= action) (reviewersAtOnce state)
-            | place.name == verifiersAwait ->
-                filter
-                    (/= action)
-                    (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
-        (Nothing, Nothing, _) -> []
-        (Just _, _, _) -> []
-    -- Where the step's outcomes lead, for an action at a step that takes none of them itself.
-    leads = case (state.stopped, waitedOn state, state.at, action) of
-        (Nothing, [], At place, Spawn _ Nothing) -> stepLeads place
+    leads = leadsBeside steps g state action
+    notifies = case state.at of
+        At place -> any (.notifies) (rowNamed steps place.name)
+        Out -> False
+        Exit -> False
+
+-- | The row of the step this state is; none at a state that is no step.
+rowNamed :: Steps -> StateName -> Maybe Row
+rowNamed steps name = (\(AnyStep _ (SomeStep s)) -> row steps s) <$> stepNamed name
+
+-- | The kinds of question the run has asked at this state.
+askedKinds :: RunState -> [Kind]
+askedKinds state = map (.kind) state.askedHere
+
+-- | The fan-out whose children this state awaits.
+awaitedFan :: Node -> Maybe ScopedFan
+awaitedFan = \case
+    At place -> ScopedFan place.scope <$> fanNamed place.name
+    Out -> Nothing
+    Exit -> Nothing
+
+-- | What the lead can do at once beside the action.
+besides :: [RunId] -> RunState -> Action -> [Action]
+besides ended state action = case (state.stopped, awaitedFan state.at, state.at) of
+    (Just _, _, _) -> []
+    (Nothing, Just fan, _) -> alsoAtFan fan ended state action
+    (Nothing, Nothing, At place)
+        | Fan.awaitsSlices place.name ->
+            others
+                ( slicesAtOnce
+                    (fuelOf state)
+                    (askedKinds state)
+                    state.endedUnreported
+                    state.slices
+                )
+        | place.name == reviewersAwait -> others (reviewersAtOnce state)
+        | place.name == verifiersAwait ->
+            others (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
+        | otherwise -> []
+    (Nothing, Nothing, Out) -> []
+    (Nothing, Nothing, Exit) -> []
+  where
+    others = filter (/= action)
+
+-- | Where the step's outcomes lead, for an action at a step that takes none of them itself.
+leadsBeside :: Steps -> OpenGraph -> RunState -> Action -> [Option]
+leadsBeside steps g state action = case (state.stopped, waitedOn state, state.at) of
+    (Nothing, [], At place) -> leadsFrom place
+    (Nothing, [], Out) -> []
+    (Nothing, [], Exit) -> []
+    (Nothing, _ : _, _) -> []
+    (Just _, _, _) -> []
+  where
+    leadsFrom place = case action of
+        Spawn _ Nothing -> stepLeads steps g state place
         -- A slice's worker to send: its own records are the hook's, only a stuck loop's exit leads beside it.
-        (Nothing, [], At place, Spawn _ (Just _)) -> stuckLeads place
-        (Nothing, [], At place, Ask Ask.Confirm _) -> stepLeads place
-        (Nothing, [], At place, AwaitOn _) -> stepLeads place
+        Spawn _ (Just _) -> stuckLeads g state place
+        Ask kind _
+            | kind == Ask.Confirm -> stepLeads steps g state place
+            | otherwise -> []
+        AwaitOn _ -> stepLeads steps g state place
         -- An inline step's own records are its action: only a stuck loop's exit leads beside them.
-        (Nothing, [], At place, Run _) -> stuckLeads place
-        _ -> []
-    stepLeads place = case stepNamed place.name of
-        Just (AnyStep _ (SomeStep s)) ->
-            ( case (row steps s).runner of
-                -- A hook records these from the worker's spawn and hand-back: no command of the agent's.
-                Agent _ _ ->
-                    [ commandOption (outcomeWords event.outcome) (goes g edge)
-                    | (event, edge) <- shownEdges g place
-                    , along edge
-                    ]
-                Inline ->
-                    [recordOption g event edge | (event, edge) <- shownEdges g place, along edge]
-            )
-                <> stuckLeads place
-        Nothing -> []
-    -- The run records a stuck loop's exit itself: no worker's hand-back takes it.
-    -- Each live fix slice is dropped first: a stuck round's Stuck answer counts for it, and the exit fixes nothing.
-    stuckLeads place =
-        [ droppingLiveFixes (recordOption g event edge)
-        | (event, edge) <- stuckExits g state place
-        , along edge
-        ]
+        Run _ -> stuckLeads g state place
+        Triage _ _ -> []
+        AwaitAnswer _ -> []
+        OnHold _ _ -> []
+        Resume _ _ -> []
+        ResumeReviewer {} -> []
+        TriageStop {} -> []
+        TriageHandback _ _ -> []
+        AwaitWorker _ -> []
+        AwaitChildren _ -> []
+        AwaitMerge _ -> []
+        Stopped _ -> []
+        Done _ -> []
+
+-- | Each outcome that moves the run on from this step, then its stuck loop's exits.
+stepLeads :: Steps -> OpenGraph -> RunState -> Place -> [Option]
+stepLeads steps g state place = foldMap (leadsOf . (.runner)) (rowNamed steps place.name)
+  where
+    leadsOf runner =
+        [lead runner event edge | (event, edge) <- shownEdges g place, along edge]
+            <> stuckLeads g state place
+    lead runner event edge = case runner of
+        -- A hook records these from the worker's spawn and hand-back: no command of the agent's.
+        Agent _ _ -> commandOption (outcomeWords event.outcome) (goes g edge)
+        Inline -> recordOption g event edge
+
+{- | The run records a stuck loop's exit itself: no worker's hand-back takes it.
+Each live fix slice is dropped first: a stuck round's Stuck answer counts for it, and the exit fixes nothing.
+-}
+stuckLeads :: OpenGraph -> RunState -> Place -> [Option]
+stuckLeads g state place =
+    [ droppingLiveFixes (recordOption g event edge)
+    | (event, edge) <- stuckExits g state place
+    , along edge
+    ]
+  where
+    drops = map (Slice.dropCommand . fst) (Slice.liveFixes state.slices)
     droppingLiveFixes option =
         Option
-            ( Text.intercalate
-                " && "
-                (map (Slice.dropCommand . fst) (Slice.liveFixes state.slices) <> [option.command])
-            )
+            (Text.intercalate " && " (drops <> [option.command]))
             option.means
             option.starts
-    along edge = case edge.arrow of
-        Along _ -> True
-        Stay -> False
-    notify = case (state.at, Text.null prompt) of
-        (At place, False)
-            | Just (AnyStep _ (SomeStep s)) <- stepNamed place.name ->
-                (row steps s).notifies
-        _ -> False
-    (action, prompt) = case (state.stopped, waitedOn state) of
-        (Just stop, _) -> plain (Stopped stop)
-        -- At a fan-out, a question waits beside the children's work: 'atFan' orders it.
-        (Nothing, _ : _) | Just fan <- fanHere -> plain (atFan fan facts.ended state)
-        (Nothing, oldest : _) -> plain $ case oldest.waits of
-            ForTriage -> Triage oldest.asking.question (triaging state oldest.asking)
-            ForAnswer -> AwaitAnswer oldest.asking.question
-            ForLater why -> OnHold oldest.asking.question why
-        (Nothing, []) -> case state.untriaged of
-            (role, line) : _ -> plain (TriageHandback role line)
-            [] -> going
-    output = endOf facts state
-    fanHere = case state.at of
-        At place -> ScopedFan place.scope <$> fanNamed place.name
-        Out -> Nothing
-        Exit -> Nothing
-    going = case (state.at, stuck state) of
-        (Out, _) -> plain (Done output)
-        (Exit, _) -> plain (Done output)
-        (At _, found : _) | Ask.Stuck `notElem` askedKinds -> plain (Ask Ask.Stuck (stuckText found))
-        (At place, _)
-            | isPick place.name
-            , Map.member (place, enoughAt place) g.edges ->
-                (atChoice place, choicePrompt place)
-        (At place, _)
-            | isPick place.name ->
-                ( Run
-                    (someOptions [recordOption g event edge | (event, edge) <- shownEdges g place])
-                , routePrompt
-                )
-        (At _, _) | Just fan <- fanHere -> plain (atFan fan facts.ended state)
-        (At place, _)
-            | place.name == stepName SliceS ->
-                (atSlicing g place state.slices, promptOf (row steps SliceS))
-        (At place, _)
-            | Fan.awaitsSlices place.name ->
-                ( atSlices
-                    (addUsageAt place.name)
-                    (fuelOf state)
-                    askedKinds
-                    state.endedUnreported
-                    (sliceWorkersRunning state)
-                    state.slices
-                , -- The forked work's row: implement_slice's, or fix_slice's.
-                  foldMap
-                    (\(_, AnyStep _ (SomeStep s)) -> promptOf (row steps s))
-                    (awaitedStep g state)
-                )
-        (At place, _)
-            | place.name == reviewersAwait ->
-                ( atReviewers state
-                , promptOf (row steps ReviewGroup)
-                )
-        (At place, _)
-            | place.name == verifiersAwait ->
-                ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
-                , promptOf (row steps Verify)
-                )
-        (At place, _) | Just (Awaiting _) <- Map.lookup place g.groupStates -> plain (atAwait place)
-        (At place, _)
-            | place.name == stepName Fuel ->
-                (atStep place Fuel, promptOf (row steps Fuel) <> fuelGiven)
-        (At place, _)
-            | Just _ <- skipHere place.name ->
-                plain
-                    ( Run
-                        ( someOptions
-                            [ recordOption g event edge
-                            | (event, edge) <- shownEdges g place
-                            , fuelTakes (fuelOf state) place.name event
-                            ]
-                        )
-                    )
-        -- A step that asks Confirm asks it even at the cap: its own answer is the user's go-on.
-        (At place, _)
-            | Just budget <- usedUpAt place
-            , Extend <- budget.cap.atCap
-            , not (confirmsAt place) ->
-                plain (extendOrGo place budget)
-        (At place, _) -> case stepNamed place.name of
-            Just (AnyStep _ (SomeStep s)) -> (atStep place s, promptOf (row steps s))
-            Nothing -> plain . Run $ case childFlowAt g place of
-                Just flow -> spawnChildOption (runFlowName state.start.flow) flow :| []
-                Nothing ->
-                    one
-                        ("state record the " <> stateNameText (placeName place) <> " state's outcome")
-                        "goes on"
-    confirmsAt place = case stepNamed place.name of
-        Just (AnyStep _ (SomeStep s)) -> any confirms (opsOf s)
-        Nothing -> False
+
+-- | Whether the edge leaves its state.
+along :: Edge Node -> Bool
+along edge = case edge.arrow of
+    Along _ -> True
+    Stay -> False
+
+-- | The next action, and the prompt of the step it works on: empty when it works on none.
+nextAction :: Steps -> OpenGraph -> Facts -> RunState -> (Action, Text)
+nextAction steps g facts state = case (state.stopped, waitedOn state) of
+    (Just stop, _) -> (Stopped stop, "")
+    -- At a fan-out, a question waits beside the children's work: 'atFan' orders it.
+    (Nothing, oldest : _) ->
+        ( maybe
+            (atQuestion oldest)
+            (\fan -> atFan fan facts.ended state)
+            (awaitedFan state.at)
+        , ""
+        )
+    (Nothing, []) -> case (state.untriaged, state.at) of
+        ((role, line) : _, _) -> (TriageHandback role line, "")
+        ([], At place) -> atPlaceNext steps g facts state place
+        ([], Out) -> (Done (endOf facts state), "")
+        ([], Exit) -> (Done (endOf facts state), "")
+  where
+    atQuestion pending = case pending.waits of
+        ForTriage -> Triage pending.asking.question (triaging state pending.asking)
+        ForAnswer -> AwaitAnswer pending.asking.question
+        ForLater why -> OnHold pending.asking.question why
+
+-- | 'nextAction' at a state with no question or hand-back left to triage. The first guard that holds wins.
+atPlaceNext ::
+    Steps -> OpenGraph -> Facts -> RunState -> Place -> (Action, Text)
+atPlaceNext steps g facts state place
+    | found : _ <- stuck state
+    , Ask.Stuck `notElem` asked =
+        plain (Ask Ask.Stuck (stuckText found))
+    | isPick place.name
+    , Map.member (place, EventName (placeName place) enoughOutcome) g.edges =
+        (atChoice steps g state place, choicePrompt steps g place)
+    | isPick place.name = (Run (recordsWhere (const True)), routePrompt asked)
+    | Just fan <- awaitedFan (At place) = plain (atFan fan facts.ended state)
+    | place.name == stepName SliceS =
+        (atSlicing g place state.slices, promptOf (row steps SliceS))
+    | Fan.awaitsSlices place.name =
+        ( atSlices
+            (addUsageAt place.name)
+            (fuelOf state)
+            asked
+            state.endedUnreported
+            (sliceWorkersRunning state)
+            state.slices
+        , -- The forked work's row: implement_slice's, or fix_slice's.
+          foldMap
+            (\(_, AnyStep _ (SomeStep s)) -> promptOf (row steps s))
+            (awaitedStep g state)
+        )
+    | place.name == reviewersAwait =
+        (atReviewers state, promptOf (row steps ReviewGroup))
+    | place.name == verifiersAwait =
+        ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
+        , promptOf (row steps Verify)
+        )
+    | Just (Awaiting _) <- Map.lookup place g.groupStates =
+        plain (atAwait (awaitedOpen g state place))
+    | place.name == stepName Fuel =
+        ( atStep steps g facts state place Fuel
+        , promptOf (row steps Fuel) <> fuelGiven state.fuel
+        )
+    | Just _ <- skipHere place.name =
+        plain (Run (recordsWhere (fuelTakes (fuelOf state) place.name)))
+    -- A step that asks Confirm asks it even at the cap: its own answer is the user's go-on.
+    | Just budget <- usedUpAt g state place
+    , Extend <- budget.cap.atCap
+    , not (confirmsAt place.name) =
+        plain $
+            if Ask.Stuck `elem` asked
+                then Run (someOptions (capRecords g place budget.cap.atCap))
+                else askGoOn budget
+    | otherwise = case stepNamed place.name of
+        Just (AnyStep _ (SomeStep s)) -> (atStep steps g facts state place s, promptOf (row steps s))
+        Nothing -> plain (Run (atNoStep g state.start.flow place))
+  where
+    plain next = (next, "")
+    asked = askedKinds state
+    recordsWhere takes =
+        someOptions
+            [recordOption g event edge | (event, edge) <- shownEdges g place, takes event]
+
+-- | At a state that is no step: spawn the child run it forks, else record its outcome.
+atNoStep :: OpenGraph -> RunFlow -> Place -> NonEmpty Option
+atNoStep g parent place = case childFlowAt g place of
+    Just flow -> spawnChildOption (runFlowName parent) flow :| []
+    Nothing ->
+        one
+            ("state record the " <> stateNameText (placeName place) <> " state's outcome")
+            "goes on"
+
+-- | Whether the step of this name asks the user to confirm.
+confirmsAt :: StateName -> Bool
+confirmsAt name = case stepNamed name of
+    Just (AnyStep _ (SomeStep s)) -> any confirms (opsOf s)
+    Nothing -> False
+  where
     confirms = \case
         Op.Confirms _ -> True
         Op.Picks -> False
         Op.Discusses -> False
         Op.Awaits _ -> False
-    usedUpAt place = mfilter usedUp (listToMaybe [budget | (_, budget) <- budgetsAt place])
-    budgetsAt place =
-        [ (metered.step, budget)
-        | (metered, budget) <- shownBudgets g state
-        , metered.place == place
-        ]
-    {- At a choice's pick: the user says whether to go on at a used-up
-    budget, once; then each action its budget leaves, extend, and enough.
-    A used-up budget that stops the run offers the stop too.
-    -}
-    atChoice place = case [budget | (_, budget) <- spentOn, budget.cap.atCap == Extend] of
-        used : _ | Ask.Stuck `notElem` askedKinds -> goOn used
-        used ->
-            Run
-                ( someOptions
-                    ( [ pickOption event edge
-                      | (event, edge) <- shownEdges g place
-                      , isNothing (usedUpOn edge)
-                      ]
-                        <> [extendOption | not (null used)]
-                        <> [stopOption slotName | any ((== Meter.Stop) . (.cap.atCap) . snd) spentOn]
-                    )
-                )
-      where
-        spentOn =
-            [ (event, budget)
-            | (event, edge) <- shownEdges g place
-            , Just budget <- [usedUpOn edge]
+
+-- | The first budget shown at this place, when it is used up.
+usedUpAt :: OpenGraph -> RunState -> Place -> Maybe Budget
+usedUpAt g state place =
+    mfilter usedUp . listToMaybe $
+        [budget | (metered, budget) <- shownBudgets g state, metered.place == place]
+
+{- | At a choice's pick: the user says whether to go on at a used-up
+budget, once; then each action its budget leaves, extend, and enough.
+A used-up budget that stops the run offers the stop too.
+-}
+atChoice :: Steps -> OpenGraph -> RunState -> Place -> Action
+atChoice steps g state place = case filter ((== Extend) . (.cap.atCap)) spent of
+    used : _ | Ask.Stuck `notElem` askedKinds state -> askGoOn used
+    used ->
+        Run . someOptions $
+            [ pickOption steps g event edge
+            | (event, edge) <- picks
+            , isNothing (usedUpOn edge)
             ]
-    -- An action that forks an agent's child says so, and how it runs, as a spawn's option does.
-    pickOption event edge = case edge.to of
-        At next
-            | Just (Forking _) <- Map.lookup next g.groupStates
-            , Just (AnyStep _ (SomeStep s)) <- stepNamed next.name
-            , Agent (AgentRole role) _ <- (row steps s).runner ->
-                (recordOption g event edge)
-                    { means = goes g edge <> ", which spawns " <> withArticle role
-                    , starts = SpawnsAgent
-                    }
-        _ -> recordOption g event edge
+                <> [extendOption | not (null used)]
+                <> [stopOption slotName | any ((== Meter.Stop) . (.cap.atCap)) spent]
+  where
+    picks = shownEdges g place
+    spent = mapMaybe (usedUpOn . snd) picks
     usedUpOn edge = case edge.to of
-        At next -> usedUpAt next
+        At next -> usedUpAt g state next
         Out -> Nothing
         Exit -> Nothing
-    enoughAt place = EventName (placeName place) enoughOutcome
-    {- At a group's await, children are open: the run goes on by itself
-    once the last hands back, so it only waits.
-    -}
-    atAwait place =
-        Run
-            ( commandOption
-                "end your turn"
-                ( "until the "
-                    <> tshow (awaitedOpen g state place)
-                    <> " open hand back: each hand-back is recorded, and the last moves the run on"
-                )
-                :| []
+
+-- | An action that forks an agent's child says so, and how it runs, as a spawn's option does.
+pickOption :: Steps -> OpenGraph -> EventName -> Edge Node -> Option
+pickOption steps g event edge = case edge.to of
+    At next
+        | Just (Forking _) <- Map.lookup next g.groupStates
+        , Just (Agent (AgentRole role) _) <- (.runner) <$> rowNamed steps next.name ->
+            recorded
+                { means = goes g edge <> ", which spawns " <> withArticle role
+                , starts = SpawnsAgent
+                }
+        | otherwise -> recorded
+    Out -> recorded
+    Exit -> recorded
+  where
+    recorded = recordOption g event edge
+
+-- | One line per action, so one action's task never reads as another's.
+choicePrompt :: Steps -> OpenGraph -> Place -> Text
+choicePrompt steps g place =
+    Text.intercalate
+        "\n"
+        [ promptOf found
+        | (_, Edge {to = At next}) <- shownEdges g place
+        , Just found <- [rowNamed steps next.name]
+        ]
+
+-- | A pick asks the user its branch at most once, and only when the request leaves it open.
+routePrompt :: [Kind] -> Text
+routePrompt asked
+    | Ask.Pick `elem` asked =
+        "The user was asked the branch once: record the branch the answer names."
+    | otherwise =
+        "Guess the branch from the request and say which you picked. Ask the user only when the request is ambiguous, once: state ask --kind Pick <question>, with your guess as the recommended option. Then record the branch."
+
+{- | At a group's await, this many children are open: the run goes on by itself
+once the last hands back, so it only waits.
+-}
+atAwait :: Natural -> Action
+atAwait open =
+    Run $
+        one
+            "end your turn"
+            ( "until the "
+                <> tshow open
+                <> " open hand back: each hand-back is recorded, and the last moves the run on"
             )
-    -- Fuel is an input: the level a caller gave is recorded as given; the user is asked only when none is.
-    fuelGiven = case state.fuel of
-        Just level ->
-            "\nThe Fuel given: "
-                <> fuelName level
-                <> ". Record it, unless the request names another."
-        Nothing ->
-            "\nNo Fuel given yet: take your brief's or the request's Fuel line; with none, ask the user once: "
-                <> Text.intercalate ", " (map fuelName [minBound .. maxBound])
-                <> "."
-    -- A pick asks the user its branch at most once, and only when the request leaves it open.
-    routePrompt
-        | Ask.Pick `elem` askedKinds =
-            "The user was asked the branch once: record the branch the answer names."
-        | otherwise =
-            "Guess the branch from the request and say which you picked. Ask the user only when the request is ambiguous, once: state ask --kind Pick <question>, with your guess as the recommended option. Then record the branch."
-    -- One line per action, so one action's task never reads as another's.
-    choicePrompt place =
-        Text.intercalate
-            "\n"
-            [ promptOf (row steps s)
-            | (_, Edge {to = At next}) <- shownEdges g place
-            , Just (AnyStep _ (SomeStep s)) <- [stepNamed next.name]
-            ]
-    confirmAsked = Ask.Confirm `elem` askedKinds
-    -- At a used-up budget the user says whether to go on, once; then extend, or leave the loop.
-    extendOrGo place budget
-        | Ask.Stuck `notElem` askedKinds = goOn budget
-        | otherwise = Run (someOptions (capRecords g place budget.cap.atCap))
-    goOn budget = Ask Ask.Stuck (spentText budget <> ": go on?")
-    {- At a used-up budget the step's question still comes first; it records
-    only what the budget leaves, and an agent is not spawned to spend past it.
-    A step raises at most one entry operation; were there two, the first wins.
-    -}
-    atStep :: (StepSet k, KnownOps (Raises s)) => Place -> Sing (s :: k) -> Action
-    atStep place s = fromMaybe works (listToMaybe (mapMaybe onEntry (opsOf s)))
-      where
-        works = case ((row steps s).runner, usedUpAt place) of
-            (Agent role _, Nothing) -> Spawn role Nothing
-            (Agent _ _, Just _) -> Run records
-            (Inline, _) -> Run records
-        onEntry = \case
-            -- A pick is answered at its choice ('atChoice').
-            Op.Picks -> Nothing
-            Op.Confirms what
-                | confirmAsked -> Just (Run records)
-                | otherwise -> Just (Ask Ask.Confirm (confirmText s what))
-            -- A used-up budget asks no more: only its records are left.
-            Op.Discusses -> Just $ case usedUpAt place of
-                Nothing -> Run (discussAsk NonEmpty.<| records)
-                Just _ -> Run records
-            Op.Awaits Ci ->
-                Just (AwaitOn (CiOn (maybe PrUnknown (PrsKnown . pure) (prUrl facts state))))
-            Op.Awaits Merge -> Just (atMerge records (currentFan state))
-        records =
-            maybe
-                (recordOutcomes g place s)
-                (someOptions . capRecords g place . (.cap.atCap))
-                (usedUpAt place)
-    -- A discussion's question is about the design or its scope: a fact is the researchers' to find.
-    discussAsk =
-        commandOption
-            ( "state ask --kind <"
-                <> Text.intercalate "|" (map kindName [Ask.Design, Ask.Scope])
-                <> "> <question>"
-            )
-            "one question to the user, explained first and answered before the next"
+
+-- | Fuel is an input: the level a caller gave is recorded as given; the user is asked only when none is.
+fuelGiven :: Maybe Fuel -> Text
+fuelGiven = \case
+    Just level ->
+        "\nThe Fuel given: "
+            <> fuelName level
+            <> ". Record it, unless the request names another."
+    Nothing ->
+        "\nNo Fuel given yet: take your brief's or the request's Fuel line; with none, ask the user once: "
+            <> Text.intercalate ", " (map fuelName [minBound .. maxBound])
+            <> "."
+
+-- | At a used-up budget the user says whether to go on, once.
+askGoOn :: Budget -> Action
+askGoOn budget = Ask Ask.Stuck (spentText budget <> ": go on?")
+
+{- | At a used-up budget the step's question still comes first; it records
+only what the budget leaves, and an agent is not spawned to spend past it.
+A step raises at most one entry operation; were there two, the first wins.
+-}
+atStep ::
+    (StepSet k, KnownOps (Raises s)) =>
+    Steps -> OpenGraph -> Facts -> RunState -> Place -> Sing (s :: k) -> Action
+atStep steps g facts state place s = fromMaybe works . listToMaybe . mapMaybe onEntry $ opsOf s
+  where
+    spent = usedUpAt g state place
+    works = case ((row steps s).runner, spent) of
+        (Agent role _, Nothing) -> Spawn role Nothing
+        (Agent _ _, Just _) -> Run records
+        (Inline, _) -> Run records
+    onEntry = \case
+        -- A pick is answered at its choice ('atChoice').
+        Op.Picks -> Nothing
+        Op.Confirms what
+            | Ask.Confirm `elem` askedKinds state -> Just (Run records)
+            | otherwise -> Just (Ask Ask.Confirm (confirmText s what))
+        -- A used-up budget asks no more: only its records are left.
+        Op.Discusses -> Just . Run $ maybe (discussAsk NonEmpty.<| records) (const records) spent
+        Op.Awaits Ci ->
+            Just . AwaitOn . CiOn . maybe PrUnknown (PrsKnown . pure) $ prUrl facts state
+        Op.Awaits Merge -> Just (atMerge records (currentFan state))
+    records =
+        maybe
+            (recordOutcomes g place s)
+            (someOptions . capRecords g place . (.cap.atCap))
+            spent
+
+-- | A discussion's question is about the design or its scope: a fact is the researchers' to find.
+discussAsk :: Option
+discussAsk =
+    commandOption
+        ( "state ask --kind <"
+            <> Text.intercalate "|" (map kindName [Ask.Design, Ask.Scope])
+            <> "> <question>"
+        )
+        "one question to the user, explained first and answered before the next"
 
 {- | Options the graph guarantees: a state always has an edge out, and a
 used-up budget always a way on ('State.Category.Graph.RefuseWithoutWayOut').
