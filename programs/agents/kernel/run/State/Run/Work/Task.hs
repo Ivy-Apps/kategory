@@ -1,3 +1,5 @@
+{-# LANGUAGE DerivingVia #-}
+
 {- | The 10x's task as a kind of work ("State.Run.Work"): the tasks of the
 breakdown, the child run spawned for each, what each child said, and where
 each task's PR stands. A task is settled when its latest child finished and
@@ -67,7 +69,7 @@ module State.Run.Work.Task (
 ) where
 
 import Data.Bifunctor (first)
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -76,6 +78,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
 import State.Category.Flow (AgentRole (..))
 import State.Category.Fuel (Fuel, always)
@@ -125,17 +128,8 @@ data Notes = Notes
     -- ^ The commit each task's branch was last seen at: a task never seen is absent.
     , draft :: Draft
     }
-    deriving stock (Eq, Show)
-
-instance Semigroup Notes where
-    one <> other =
-        Notes
-            (one.held <> other.held)
-            (one.heads <> other.heads)
-            (one.draft <> other.draft)
-
-instance Monoid Notes where
-    mempty = Notes [] Map.empty Closed
+    deriving stock (Eq, Generic, Show)
+    deriving (Semigroup, Monoid) via Generically Notes
 
 {- | Whether the plan is open to the breakdown step's tasks: drafted there
 until @breakdown.done@ closes it. A closed plan is in force, or none is
@@ -148,6 +142,9 @@ data Draft = Drafting | Closed
 instance Semigroup Draft where
     Drafting <> _ = Drafting
     Closed <> other = other
+
+instance Monoid Draft where
+    mempty = Closed
 
 -- | Where the run stands at the fan-out a task is added to.
 data Adding = AtBreakdown | PastBreakdown
@@ -270,9 +267,8 @@ neither a plan a later one replaced nor a dropped task. So a task event,
 found by its id alone, finds one task (#527).
 -}
 unnamed :: [TaskWork] -> TaskId -> Either Refusal ()
-unnamed fans task = case mapMaybe (\fan -> Work.namedBy kind fan task) fans of
-    listed : _ -> Left (Taken task listed)
-    [] -> Right ()
+unnamed fans task =
+    traverse_ (Left . Taken task) (mapMaybe (\fan -> Work.namedBy kind fan task) fans)
 
 {- | The task of its id is this one from here on, at any step: refused for a
 task the plan lacks, a dependency or base it lacks, or a cycle.
@@ -388,7 +384,7 @@ actedOn task url work =
 
 -- | The round may end: every task is merged, kept, delivered or parked.
 closed :: TaskWork -> Either Refusal ()
-closed work = maybe (Right ()) (Left . Unmerged) (NonEmpty.nonEmpty (unmerged work))
+closed = traverse_ (Left . Unmerged) . NonEmpty.nonEmpty . unmerged
 
 {- | A child of the task handed back a @READY@ carrying an 'Important'
 ruling, or the lead ruled one on a child's question: its PR body shows
