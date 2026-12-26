@@ -960,7 +960,7 @@ reviewer raises when it raises this many ('childHandback'): a child
 review's first round, numbered from 1. Each is a row of its judgement.
 -}
 childFindings :: Int -> [Text]
-childFindings kept = ["1.blockers." <> tshow k |k <- [1 .. kept]]
+childFindings kept = ["1.blockers." <> tshow k | k <- [1 .. kept]]
 
 -- | The @triage.done@ arguments keeping each of 'childFindings'.
 keeping :: Int -> [Text]
