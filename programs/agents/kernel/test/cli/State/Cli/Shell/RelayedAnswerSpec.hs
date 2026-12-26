@@ -55,7 +55,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "says a same answer again is recorded already, and logs nothing" $ \world -> do
         (_, other) <- asked world
-        let answer = state world ["answer", other <> " 3", "--said", "3"]
+        let answer = state world (saying other "3")
         _ <- answer
         before' <- everyLog world
 
@@ -72,7 +72,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             before' <- loggedEventsIn world otherNotes
 
             answered <-
-                state world ["answer", codeOf other <> " " <> reply, "--said", reply]
+                state world (saying (codeOf other) reply)
 
             gained <- loggedEventsIn world otherNotes `gainedSince` before'
             (answered.code, gained)
@@ -82,9 +82,9 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "logs the user's later words beside the user's answer, which stands" $ \world -> do
         (_, other) <- asked world
-        _ <- state world ["answer", other <> " A", "--said", "A"]
+        _ <- state world (saying other "A")
 
-        later' <- state world ["answer", codeOf other <> " B", "--said", "B"]
+        later' <- state world (saying (codeOf other) "B")
 
         events <- loggedEventsIn world otherNotes
         (later'.code, last events) `shouldBe` (0, "instructed")
@@ -95,7 +95,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (_, other) <- asked world
         reopenedAfter world other (pure ())
 
-        ran <- state world ["answer", other <> " C", "--said", "C"]
+        ran <- state world (saying other "C")
 
         resumed <- byOthersAgent world ["resume"]
         (ran.code, map (Text.isPrefixOf "answered: ") ran.out) `shouldBe` (0, [True])
@@ -138,7 +138,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "records the other answers when one run is over, and says which is not" $ \world -> do
         (fleet, other) <- asked world
-        _ <- state world ["answer", other <> " A", "--said", "A"]
+        _ <- state world (saying other "A")
         stoppedAt world "/other"
         before' <- loggedEventsIn world otherNotes
 
@@ -156,10 +156,10 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         "names the revive for a later answer to a run chief closed, which then takes it"
         $ \world -> do
             (_, other) <- asked world
-            _ <- state world ["answer", other <> " A", "--said", "A"]
+            _ <- state world (saying other "A")
             closedByChiefIn world otherNotes
             let revive = ["chief", "start", "revive", Text.takeWhile (/= ':') other]
-                answer = state world ["answer", other <> " B", "--said", "B"]
+                answer = state world (saying other "B")
 
             ran <- answer
 
@@ -195,7 +195,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
             own <- loggedEvents world
             after' <- loggedEventsIn world otherNotes
-            (ran.code, reverse (take 2 (reverse own)), after')
+            (ran.code, lastTwo own, after')
                 `shouldBe` (1, ["answered", "answered"], before')
             zipWith Text.isInfixOf [fleet, second] ran.out `shouldBe` [True, True]
             ran.err `shouldSatisfy` any (Text.isInfixOf (other <> " is NOT recorded"))
@@ -311,7 +311,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
                 let words' = "use S3, " <> word <> " is new"
 
                 (why, fixes) <-
-                    refusal world "" ["answer", codeOf other <> " " <> words', "--said", words']
+                    refusal world "" (saying (codeOf other) words')
                 answered <-
                     state world ["answer", codeOf other, "--other", words', "--said", words']
 
@@ -331,8 +331,8 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
                 world
                 ["rule", ruling, "--answer", "A", "--why", "it follows", "--cost", "none"]
 
-        (_, fixes) <- refusal world "" ["answer", codeOf ruling <> " B", "--said", "B"]
-        answered <- state world ["answer", ruling <> " B", "--said", "B"]
+        (_, fixes) <- refusal world "" (saying (codeOf ruling) "B")
+        answered <- state world (saying ruling "B")
 
         (ruled.code, ruled.err, answered.code) `shouldBe` (0, [], 0)
         answered.out `shouldSatisfy` any (Text.isSuffixOf ", as the question is closed")
@@ -343,9 +343,9 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (fleet, other) <- sharingCode world
         before' <- everyLog world
 
-        (why, fixes) <- refusal world "" ["answer", codeOf fleet <> " A", "--said", "A"]
+        (why, fixes) <- refusal world "" (saying (codeOf fleet) "A")
         after' <- everyLog world
-        answered <- state world ["answer", other <> " A", "--said", "A"]
+        answered <- state world (saying other "A")
 
         [Text.isInfixOf qid why | qid <- [fleet, other]] `shouldBe` [True, True]
         [any (Text.isInfixOf qid) fixes | qid <- [fleet, other]] `shouldBe` [True, True]
@@ -361,11 +361,11 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             sessionExported world
             before' <- rowsOfBoth world
 
-            (why, _) <- refusal world "" ["answer", qid <> " A", "--said", "A"]
+            (why, _) <- refusal world "" (saying qid "A")
             after' <- rowsOfBoth world
             atWorktree world "/work"
             succeeds world ["forward", qid]
-            answered <- state world ["answer", qid <> " A", "--said", "A"]
+            answered <- state world (saying qid "A")
 
             own <- loggedEvents world
             why `shouldSatisfy` Text.isInfixOf "its agent has yet to rule on it"
@@ -376,7 +376,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         (fleet, _) <- sharingCode world
         editLogIn world otherNotes appendUnread
 
-        answered <- state world ["answer", codeOf fleet <> " A", "--said", "A"]
+        answered <- state world (saying (codeOf fleet) "A")
 
         own <- loggedEvents world
         (answered.code, answered.err, last own) `shouldBe` (0, [], "answered")
@@ -395,19 +395,18 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         it ("replaces chief's own answer in every " <> name <> " child below") $ \world -> do
             qid <- chiefsAllTheWayDown levels world
 
-            ran <- state world ["answer", qid <> " B", "--said", "B"]
+            ran <- state world (saying qid "B")
 
             (ran.code, length ran.out, ran.err) `shouldBe` (0, 1, [])
             newestBelow world `shouldReturn` replicate 3 (usersOwn "B")
             below <- traverse (loggedEventsIn world) [midNotes, grandNotes]
-            map (reverse . take 2 . reverse) below
-                `shouldBe` replicate 2 ["voided", "answered"]
+            map lastTwo below `shouldBe` replicate 2 ["voided", "answered"]
 
     it "gives the children the user's reply where the root could only log the words" $ \world -> do
         qid <- chiefsAllTheWayDown threeLevels world
         restingOnLast world "/work" notes
 
-        ran <- state world ["answer", qid <> " B", "--said", "B"]
+        ran <- state world (saying qid "B")
 
         logs <- traverse (loggedEventsIn world) [notes, midNotes, grandNotes]
         (ran.code, map last logs) `shouldBe` (0, ["instructed", "answered", "answered"])
@@ -416,7 +415,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     it "writes below what an earlier relay left out, and nothing where it landed" $ \world -> do
         ((_, _, grand), qid) <- askedFromBelow directLevels world
         editLogIn world grandNotes appendUnread
-        let answer = state world ["answer", qid <> " B", "--said", "B"]
+        let answer = state world (saying qid "B")
 
         failed <- answer
         landed <- traverse (loggedEventsIn world) [notes, midNotes]
@@ -433,7 +432,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         ((_, mid, _), qid) <- askedFromBelow threeLevels world
         storeDownFor world midNotes
 
-        ran <- state world ["answer", qid <> " B", "--said", "B"]
+        ran <- state world (saying qid "B")
 
         shouldSucceedCleanly ran
         drop 1 ran.out `shouldSatisfy` \case
@@ -450,7 +449,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         stoppedAt world grandWorktree
         before' <- loggedEventsIn world grandNotes
 
-        ran <- state world ["answer", qid <> " B", "--said", "B"]
+        ran <- state world (saying qid "B")
 
         shouldSucceedCleanly ran
         loggedEventsIn world grandNotes `shouldReturn` before'
@@ -464,7 +463,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         succeeds world ["answer", qid, "A"]
         stoppedAt world midWorktree
 
-        ran <- state world ["answer", qid <> " B", "--said", "B"]
+        ran <- state world (saying qid "B")
 
         ran.code `shouldBe` 0
         newestBelow world
@@ -476,7 +475,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         _ <- state world ["forward", qid]
         before' <- loggedEventsIn world midNotes
 
-        ran <- state world ["answer", qid <> " B", "--said", "B"]
+        ran <- state world (saying qid "B")
 
         (ran.code, length ran.out, ran.err) `shouldBe` (0, 1, [])
         loggedEventsIn world midNotes `shouldReturn` before'
@@ -484,7 +483,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
     it "keeps who decided it when the root's own agent repeats it down" $ \world -> do
         (_, qid) <- askedFromBelow threeLevels world
         editLogIn world grandNotes appendUnread
-        _ <- state world ["answer", qid <> " B", "--said", "B"]
+        _ <- state world (saying qid "B")
         editLogIn world grandNotes lessUnread
 
         succeeds world ["answer", qid, "B"]
@@ -594,6 +593,15 @@ stoppedAt world top = do
     stopped <- state world ["stop", "replan", "no", "way", "on"]
     stopped.code `shouldBe` 0
     atWorktree world "/work"
+
+{- | The call that relays this answer to the question of this qid or code, the
+answer itself the user's words.
+-}
+saying :: Text -> Text -> [Text]
+saying question reply = ["answer", question <> " " <> reply, "--said", reply]
+
+lastTwo :: [a] -> [a]
+lastTwo = reverse . take 2 . reverse
 
 -- | The code of a question whose run knows no repo.
 codeOf :: Text -> Text

@@ -11,7 +11,7 @@ spec :: Spec
 spec = describe "state record gap's similar gaps over the doubles" $ before newWorld $ do
     it "lists an open gap of another run alike the new one, its score and the link" $ \world -> do
         _ <- startedRun world
-        [root] <- inOtherRun world (traverse (harnessGap world otherNotes) [timeout])
+        [root] <- harnessGapsElsewhere world [timeout]
         (new, out) <- filedGap world notes "harness" "ghcid session dies on idle"
         similarIn out `shouldBe` alike new [(root, "0.80", timeout)]
 
@@ -24,12 +24,7 @@ spec = describe "state record gap's similar gaps over the doubles" $ before newW
     it "lists at most 3, best first, ties by run:seq" $ \world -> do
         _ <- startedRun world
         [alpha, beta, whole, _] <-
-            inOtherRun
-                world
-                ( traverse
-                    (harnessGap world otherNotes)
-                    [idle " alpha", idle " beta", idle "", idle " gamma"]
-                )
+            harnessGapsElsewhere world [idle " alpha", idle " beta", idle "", idle " gamma"]
         (new, out) <- filedGap world notes "harness" (idle "")
         similarIn out
             `shouldBe` alike
@@ -41,8 +36,7 @@ spec = describe "state record gap's similar gaps over the doubles" $ before newW
 
     it "lists no gap linked to another, only its root" $ \world -> do
         _ <- startedRun world
-        [member, root] <-
-            inOtherRun world (traverse (harnessGap world otherNotes) [timeout, idle ""])
+        [member, root] <- harnessGapsElsewhere world [timeout, idle ""]
         succeeds world ["gap", "same", member, root]
         (new, out) <- filedGap world notes "harness" timeout
         similarIn out `shouldBe` alike new [(root, "0.80", idle "")]
@@ -65,3 +59,5 @@ spec = describe "state record gap's similar gaps over the doubles" $ before newW
   where
     timeout = "ghcid session dies idle timeout"
     idle = ("ghcid session dies idle" <>)
+    -- A harness gap of each of these texts, recorded in another run.
+    harnessGapsElsewhere world = inOtherRun world . traverse (harnessGap world otherNotes)

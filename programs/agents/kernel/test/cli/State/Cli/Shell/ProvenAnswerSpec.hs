@@ -141,10 +141,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             it ("refuses a question of kind " <> Text.unpack kind) $ \world -> do
                 qid <- launchedAsking world kind
                 agreedOn world qid
-                refusesAll
-                    world
-                    ("holds it as " <> kind <> ", a kind only the user answers")
-                    (byUsersWords qid)
+                refusesKind world kind (byUsersWords qid)
 
     describe "a plan's confirm" $ do
         it
@@ -258,10 +255,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             fact <$ called world ["forward", fact, "--raise", "security"]
         _ <- byOthersAgent world ["forward", qid]
         agreedOn world qid
-        refusesAll
-            world
-            "holds it as Security, a kind only the user answers"
-            (byUsersWords qid)
+        refusesKind world "Security" (byUsersWords qid)
 
     it "refuses a question a run below raised to security and then closed" $ \world -> do
         QId root _ <- asQId <$> launchedAsking world "Design"
@@ -276,19 +270,13 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             midNotes
             (appendEvent (answeredHere (asQId qid) (Chose "B") (ParentRun root)))
         agreedOn world qid
-        refusesAll
-            world
-            "holds it as Security, a kind only the user answers"
-            (byUsersWords qid)
+        refusesKind world "Security" (byUsersWords qid)
 
     it "refuses a user's kind without reading the file, as while origin is down" $ \world -> do
         qid <- launchedAsking world "Security"
         agreedOn world qid
         modifyIORef' world (\w -> w {originBranches = []})
-        refusesAll
-            world
-            "holds it as Security, a kind only the user answers"
-            (byFile qid)
+        refusesKind world "Security" (byFile qid)
 
     it "refuses a file for a run that names no repo" $ \world -> do
         mainHolds world rulesOnMain
@@ -615,7 +603,6 @@ chiefSaysRule :: IORef World -> IO ()
 chiefSaysRule world = do
     _ <- chiefOf world
     succeeds world ["record", "instructed", "rule", userRule]
-    pure ()
 
 launched :: IORef World -> IO ()
 launched world =
@@ -677,7 +664,6 @@ closedSaying :: IORef World -> Text -> Text -> Text -> IO ()
 closedSaying world agent qid message = do
     spawnedAndBound world "second-opinion" agent (opinionPrompt qid)
     hookSucceeds world "stop" (agentStopSaying "second-opinion" agent message)
-    pure ()
 
 opinionPrompt :: Text -> Text
 opinionPrompt qid = "Question " <> qid <> ": which store?\nJudge it alone.\n"
@@ -711,7 +697,11 @@ lastSeq world holds =
 
 -- | The answers the run of these notes logged, and who decided each.
 answersIn :: IORef World -> FilePath -> IO [(Reply, Decider)]
-answersIn world dir =
-    ( \run -> [(reply, decider) | Envelope {event = Answered _ reply _ decider} <- run]
-    )
-        <$> loggedIn world dir
+answersIn world dir = do
+    run <- loggedIn world dir
+    pure [(reply, decider) | Envelope {event = Answered _ reply _ decider} <- run]
+
+-- | The answer is refused because the run holds its question as this kind ('refusesAll').
+refusesKind :: IORef World -> Text -> [Text] -> IO ()
+refusesKind world kind =
+    refusesAll world ("holds it as " <> kind <> ", a kind only the user answers")
