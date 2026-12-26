@@ -44,8 +44,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
 
     it "takes a fresh id after a drop, never the dropped one" $ \world -> do
         _ <- startedRun world
-        _ <- requirement world ["add", "--source", "plan", "One"]
-        _ <- requirement world ["add", "--source", "plan", "Two"]
+        addRequirements world
         _ <- requirement world ["drop", "R2"]
         _ <- requirement world ["add", "--source", "decision", "Three"]
         requirementsFile world `shouldReturn` ["- R1 (v1): One", "- R3 (v1): Three"]
@@ -57,7 +56,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
     describe "writes nothing for an edit whose goal holds, and says so" $ do
         it "a change to the text it has" $ \world -> do
             _ <- startedRun world
-            _ <- requirement world ["add", "--source", "plan", "One"]
+            planned world "One"
             unwritten world ["change", "R1", "One"]
                 `shouldReturn` [ "requirement R1 at this text already: nothing written"
                                , "next: state next"
@@ -65,7 +64,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
 
         it "a drop of a dropped requirement" $ \world -> do
             _ <- startedRun world
-            _ <- requirement world ["add", "--source", "plan", "One"]
+            planned world "One"
             _ <- requirement world ["drop", "R1"]
             unwritten world ["drop", "R1"]
                 `shouldReturn` ["requirement R1 dropped already: nothing written", "next: state next"]
@@ -83,7 +82,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
 
         it "a change of a dropped requirement" $ \world -> do
             _ <- startedRun world
-            _ <- requirement world ["add", "--source", "plan", "One"]
+            planned world "One"
             _ <- requirement world ["drop", "R1"]
             refusedWith world ["change", "R1", "Two"]
                 `shouldReturn` ( 2
@@ -110,7 +109,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
                     called world ["record", "pick.final", "--verdict", "R1=met"]
                 events <- map (.event) <$> logged world
                 recorded picked `shouldBe` ["pick.final -> describe"]
-                drop (length events - 1) events
+                take 1 (reverse events)
                     `shouldBe` [ stepTook
                                     ( PickFinal
                                         (Picks Set.empty (Map.singleton (Keyed (requirementId 1) (Version 2)) Met))
@@ -172,18 +171,18 @@ atPick world texts = do
                 <> fixed "f1"
                 <> [Commit, Handback "review-lead" reviewed]
             )
-    traverse_ (\text -> requirement world ["add", "--source", "plan", text]) texts
+    traverse_ (planned world) texts
 
 {- | A refused @state record pick.final@: its exit code and stderr, once
 checked that the log took these events and nothing more: the refusal the
 fold met, none for an id the shell could not key.
 -}
 refusedPick :: IORef World -> [Text] -> [Text] -> IO (Int, [Text])
-refusedPick world written argv = do
-    before' <- loggedEvents world
-    ran <- state world (["record", "pick.final"] <> argv)
-    loggedEvents world `shouldReturn` (before' <> written)
-    pure (ran.code, ran.err)
+refusedPick world written argv = refusedLogging world written (["record", "pick.final"] <> argv)
+
+-- | A requirement of this text added from the plan.
+planned :: IORef World -> Text -> IO ()
+planned world text = succeeds world ["requirement", "add", "--source", "plan", text]
 
 -- | One @state requirement@ call that must succeed: its output.
 requirement :: IORef World -> [Text] -> IO [Text]
@@ -205,8 +204,12 @@ unwritten world argv = do
 checked that the log took the refusal and nothing more.
 -}
 refusedWith :: IORef World -> [Text] -> IO (Int, [Text])
-refusedWith world argv = do
+refusedWith world argv = refusedLogging world ["refused"] ("requirement" : argv)
+
+-- | A call's exit code and stderr, once checked that the log took these events and nothing more.
+refusedLogging :: IORef World -> [Text] -> [Text] -> IO (Int, [Text])
+refusedLogging world written argv = do
     before' <- loggedEvents world
-    ran <- state world ("requirement" : argv)
-    loggedEvents world `shouldReturn` (before' <> ["refused"])
+    ran <- state world argv
+    loggedEvents world `shouldReturn` (before' <> written)
     pure (ran.code, ran.err)
