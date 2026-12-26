@@ -38,7 +38,7 @@ module State.Requirement (
     statusLine,
 ) where
 
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty)
@@ -50,6 +50,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Numeric.Natural (Natural)
 import State.Category.Fuel (PerFuel (..))
+import State.List (repeated)
 import State.Requirement.Id (
     RequirementId,
     Version (..),
@@ -265,21 +266,14 @@ cappedPartition cap whole groups = do
 member of a group an element. An empty set and no group is a partition.
 -}
 partition :: (Ord k) => Set k -> [NonEmpty k] -> Either (GroupingRefusal k) ()
-partition whole groups =
-    case ( NonEmpty.nonEmpty
-            [k | k <- Set.toAscList (Set.fromList grouped), Set.notMember k whole]
-         , NonEmpty.nonEmpty
-            ( Map.keys
-                (Map.filter (> (1 :: Int)) (Map.fromListWith (+) [(k, 1) | k <- grouped]))
-            )
-         , NonEmpty.nonEmpty (Set.toAscList (Set.difference whole (Set.fromList grouped)))
-         ) of
-        (Just unknown, _, _) -> Left (NotLive unknown)
-        (Nothing, Just twice, _) -> Left (Overlapping twice)
-        (Nothing, Nothing, Just left) -> Left (Ungrouped left)
-        (Nothing, Nothing, Nothing) -> Right ()
+partition whole groups = do
+    refuseAny NotLive (Set.toAscList (Set.difference members whole))
+    refuseAny Overlapping (repeated grouped)
+    refuseAny Ungrouped (Set.toAscList (Set.difference whole members))
   where
+    refuseAny refusal = traverse_ (Left . refusal) . NonEmpty.nonEmpty
     grouped = foldMap toList groups
+    members = Set.fromList grouped
 
 liveAt :: RequirementId -> Requirements -> Either Refusal Versioned
 liveAt rid (Requirements entries) = case Map.lookup rid entries of
