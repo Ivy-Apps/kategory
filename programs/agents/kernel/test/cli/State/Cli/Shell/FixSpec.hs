@@ -10,14 +10,15 @@ reached. Every other fix is parse-checked over a sample per code (CodeSpec).
 -}
 module State.Cli.Shell.FixSpec (spec) where
 
-import Control.Monad (replicateM_, (<=<))
+import Control.Monad (replicateM_, void, (<=<))
 import Data.Aeson (Value (..), decodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Event (EventRow (..))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef')
-import Data.List (nub, sort)
+import Data.List (sort, unsnoc)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -87,15 +88,10 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
         it "a chained init: the init alone, after its cd" $ \world -> do
             addWorktree world "/elsewhere"
             said <-
-                hook
-                    world
-                    "route"
-                    ( stateCall
-                        ( "cd /elsewhere && state init --notes "
-                            <> Text.pack notes
-                            <> " && state next"
-                        )
-                    )
+                hook world "route" . stateCall $
+                    "cd /elsewhere && state init --notes "
+                        <> Text.pack notes
+                        <> " && state next"
             let fixes = fixLines (maybe [] Text.lines (denialOf said))
             fixes
                 `shouldBe` [ "cd /elsewhere && state init --notes /notes  # run state init alone: it binds you only when its call succeeds; then follow the lines it prints"
@@ -117,7 +113,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 [ ["requirement", "add", "--source", "plan", "Three"]
                 , ["requirement", "drop", "R3"]
                 ]
-                (succeeded <=< state world)
+                (succeeds world)
             dropSeq <- maximum . map (.seq) <$> logRows world
             succeeds world ["void", Text.pack (show dropSeq), "dropped", "in", "error"]
             fixedAfter world "requirement_ungrouped" (judged <> ["--verdict", "R3=met"])
@@ -150,7 +146,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 , ["record", "fuel.set", "low"]
                 , ["override", "review_plan", "regroup"]
                 ]
-                (succeeded <=< state world)
+                (succeeds world)
             fixedAfter
                 world
                 "too_many_groups"
@@ -165,13 +161,14 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                     , ["record", "fuel.set", "low"]
                     , ["override", "triage", "the", "reviews", "are", "in"]
                     ]
-                    (succeeded <=< state world)
+                    (succeeds world)
                 triaged <-
                     state
                         world
                         ( ["record", "triage.done"]
-                            <> concat
-                                [["--verdict", "R" <> Text.pack (show i) <> "=met"] | i <- [1 .. 6 :: Int]]
+                            <> foldMap
+                                (\verdict -> ["--verdict", verdict])
+                                ["R1=met", "R2=met", "R3=met", "R4=met", "R5=met", "R6=met"]
                         )
 
                 (triaged.code, triaged.err) `shouldBe` (0, [])
@@ -275,10 +272,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
         it
             "at_work: its child running, the run goes on; its agent gone, released; its child stopped, its task retried"
             $ \world -> do
-                parent <- tenXAtFanOut world
-                succeeds world ["record", "spawning", "t1"]
-                child <- childRun world parent "/child" "t1"
-                atWorktree world "/work"
+                child <- childAtWork world =<< tenXAtFanOut world
                 fixes <- refusedWith world "at_work" ["record", "spawning", "t1"]
                 length fixes `shouldBe` 3
                 fixes `shouldSatisfy` any (Text.isPrefixOf ("state record gone " <> child))
@@ -293,7 +287,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             _ <- tenXAtFanOut world
             for_
                 [["record", "spawning", "t1"], ["override", "breakdown", "re-plan"]]
-                (succeeded <=< state world)
+                (succeeds world)
             fixedAfter world "busy" (taskAddArgs (plainTask "t3" []))
             -- The edits its comment names.
             for_
@@ -302,22 +296,14 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 , ["task", "drop", "t3"]
                 , ["record", "task", "t2", "parked", "dropped"]
                 ]
-                (succeeded <=< state world)
+                (succeeds world)
 
         it "stop_untriaged: a question from the stopped child" $ \world -> do
-            parent <- tenXAtFanOut world
-            succeeds world ["record", "spawning", "t1"]
-            _ <- childRun world parent "/child" "t1"
-            succeeds world ["stop", "failed", "one"]
-            atWorktree world "/work"
+            _ <- stoppedChild world =<< tenXAtFanOut world
             fixedAfter world "stop_untriaged" ["record", "spawning", "t1"]
 
         it "awaits_user: the retry waits for the answer to its child's question" $ \world -> do
-            parent <- tenXAtFanOut world
-            succeeds world ["record", "spawning", "t1"]
-            child <- childRun world parent "/child" "t1"
-            succeeds world ["stop", "failed", "one"]
-            atWorktree world "/work"
+            child <- stoppedChild world =<< tenXAtFanOut world
             qid <- askedQId world ["--kind", "Stuck", "--from", child, "retry?"]
             succeeds world ["forward", qid]
             fixedAfter world "awaits_user" ["record", "spawning", "t1"]
@@ -338,21 +324,12 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
         it
             "no_edge at engineers: no await's done; an unknown event's hand-back piped in"
             $ \world -> do
-                parent <- tenXAtFanOut world
-                succeeds world ["record", "spawning", "t1"]
-                child <- childRun world parent "/child" "t1"
-                atWorktree world "/work"
+                child <- childAtWork world =<< tenXAtFanOut world
                 fixedAfter world "no_edge" ["record", "breakdown.done"]
                 -- Uncoded, its fix names a role: the 10x pipes the child's hand-back in.
                 unknown <- fixesOf world ["record", "engineers.done"]
                 unknown `shouldBe` ["state handback <role>"]
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            (readyFrom child)
-                            ["handback", "engineer"]
-                pure ()
+                succeedsIn world (readyFrom child) ["handback", "engineer"]
 
         it "the epic's refusals: each fixed by the move its stage takes" $ \world -> do
             _ <- tenXAtFanOut world
@@ -366,11 +343,8 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             fixedAfter world "epic_not_open" ["epic", "ready", "auth", "--pr", prUrl]
 
         it "epic_unmerged: the run ends once its epic merged" $ \world -> do
-            parent <- tenXAtFanOutOf world [plainTask "t1" []]
-            succeeds world ["record", "spawning", "t1"]
-            child <- childRun world parent "/child" "t1"
-            atWorktree world "/work"
-            _ <- succeeded =<< stateIn world (readyFrom child) ["handback", "engineer"]
+            child <- childAtWork world =<< tenXAtFanOutOf world [plainTask "t1" []]
+            succeedsIn world (readyFrom child) ["handback", "engineer"]
             succeeds world ["record", "task", "t1", "merged", prUrl]
             succeeds
                 world
@@ -378,7 +352,6 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             succeeds world ["epic", "ready", "auth", "--pr", prUrl]
             fixedAfter world "epic_unmerged" ["record", "merge.done", prUrl]
             succeeds world ["record", "merge.done", prUrl]
-            pure ()
 
         it "task_cycle: a base change on none of the cycle" $ \world -> do
             _ <- tenXAtFanOut world
@@ -417,8 +390,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             "a context handover before the warn limit, an agent at work: state next, naming the agent, keeps leading"
             $ \world -> do
                 _ <- drive world atResearch
-                hookSucceeds world "spawn" (spawned "researcher")
-                _ <- hook world "bind" (spawnResult "researcher")
+                researcherAtWork world
                 succeeds world ["record", "instructed", "goal", "build it"]
                 fixes <-
                     fixesOf
@@ -432,8 +404,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             "a context handover while the run drains, an agent at work: state next naming handover mode and the agent, then its FAILED hand-back"
             $ \world -> do
                 _ <- drive world atResearch
-                hookSucceeds world "spawn" (spawned "researcher")
-                _ <- hook world "bind" (spawnResult "researcher")
+                researcherAtWork world
                 drained world
                 succeeds world ["record", "instructed", "goal", "build it"]
                 let handover = reviewedHandover "s"
@@ -453,10 +424,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
         it
             "a context handover while the run drains, a child lead at work: naming handover mode and its task"
             $ \world -> do
-                parent <- tenXAtFanOut world
-                succeeds world ["record", "spawning", "t1"]
-                child <- childRun world parent "/child" "t1"
-                atWorktree world "/work"
+                child <- childAtWork world =<< tenXAtFanOut world
                 drained world
                 succeeds world ["record", "instructed", "goal", "build it"]
                 fixes <- fixesOf world (reviewedHandover "s")
@@ -470,33 +438,27 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
         it
             "an AWAIT of what no parent waits on, from a tasked child: its agent released"
             $ \world -> do
-                parent <- tenXAtFanOut world
-                succeeds world ["record", "spawning", "t1"]
-                child <- childRun world parent "/child" "t1"
-                atWorktree world "/work"
+                child <- childAtWork world =<< tenXAtFanOut world
                 -- Its own handover, not yet heard here, and an AWAIT of nothing known.
                 refused <-
                     traverse
                         ( \line1 ->
                             refusal
                                 world
-                                (encodeUtf8 (Text.unlines [line1, "Run: " <> child]))
+                                (encodeUtf8 . Text.unlines $ [line1, "Run: " <> child])
                                 ["handback", "engineer"]
                         )
                         ["AWAIT handover context", "AWAIT handover context full"]
                 for_ refused $ \(said, fixes) -> do
                     said `shouldSatisfy` Text.isInfixOf "only ci or merge is awaited"
                     fixes `shouldSatisfy` any (Text.isPrefixOf ("state record gone " <> child))
-                for_ (take 1 refused) $ \(_, fixes) -> for_ fixes (ranAsWritten world)
+                for_ (foldMap snd (take 1 refused)) (ranAsWritten world)
 
         it
             "a spent retry: the stopped child's Stuck question, forwarded to the user, then a new spawn"
             $ \world -> do
                 parent <- tenXAtFanOut world
-                succeeds world ["record", "spawning", "t1"]
-                _ <- childRun world parent "/child" "t1"
-                succeeds world ["stop", "failed", "one"]
-                atWorktree world "/work"
+                _ <- stoppedChild world parent
                 succeeds world ["retry", "t1", "--why", "again"]
                 atWorktree world "/child-two"
                 second <-
@@ -524,11 +486,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 named world fixes ["record", "spawning", "t1"]
 
         it "a stopped child recorded resumed: its reopen" $ \world -> do
-            parent <- tenXAtFanOut world
-            succeeds world ["record", "spawning", "t1"]
-            child <- childRun world parent "/child" "t1"
-            succeeds world ["stop", "failed", "one"]
-            atWorktree world "/work"
+            child <- stoppedChild world =<< tenXAtFanOut world
             fixes <- fixesOf world ["record", "resumed", child]
             fixes `shouldBe` ["state retry t1 --reopen --why <why>"]
             named world fixes ["retry", "t1", "--reopen", "--why", "the plan holds"]
@@ -591,7 +549,7 @@ goingOn =
             _ <- startedIn world ["--flow", "review", "--pr", prUrl]
             for_
                 [["record", "fuel.set", "balanced"], ["next"], ["record", "risk.research"]]
-                (succeeded <=< state world)
+                (succeeds world)
             fixedAfter world code ["record", "risk.enough"]
         )
     ,
@@ -615,7 +573,7 @@ goingOn =
                 , ["record", "review_plan.done", "code", "R1,R2"]
                 , ["override", "review_plan", "regroup the requirements"]
                 ]
-                (succeeded <=< state world)
+                (succeeds world)
             fixedAfter world code ["shard", "drop", "api"]
         )
     ,
@@ -658,8 +616,7 @@ goingOn =
         ( "concern_settled"
         , \code world -> do
             concerning world
-            _ <-
-                succeeded =<< stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
+            succeedsIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
             fixedAfterIn world code raisedBlock ["concern", "raise", "1.blockers.c1"]
         )
     ,
@@ -727,27 +684,22 @@ goingOn =
     ,
         ( "asked_twice"
         , \code world -> do
-            parent <- tenXAtFanOut world
-            succeeds world ["record", "spawning", "t1"]
-            child <- childRun world parent "/child" "t1"
+            child <- taskedChild world =<< tenXAtFanOut world
             qid <- askedQId world ["--kind", "Design", "--to", "user", "which?"]
             atWorktree world "/work"
             -- The child's question reached the parent as it was asked: its hand-back asks it again.
             fixedAfterIn
                 world
                 code
-                ( encodeUtf8
-                    (Text.unlines ["NEEDS_DECISION Design " <> qid <> ": which?", "Run: " <> child])
+                ( encodeUtf8 . Text.unlines $
+                    ["NEEDS_DECISION Design " <> qid <> ": which?", "Run: " <> child]
                 )
                 ["handback", "engineer"]
         )
     ,
         ( "still_running"
         , \code world -> do
-            parent <- tenXAtFanOutOf world [plainTask "t1" []]
-            succeeds world ["record", "spawning", "t1"]
-            _ <- childRun world parent "/child" "t1"
-            atWorktree world "/work"
+            _ <- childAtWork world =<< tenXAtFanOutOf world [plainTask "t1" []]
             fixedAfter world code ["task", "drop", "t1"]
         )
     ,
@@ -767,21 +719,15 @@ goingOn =
     ,
         ( "child_over"
         , \code world -> do
-            parent <- tenXAtFanOut world
-            succeeds world ["record", "spawning", "t1"]
-            child <- childRun world parent "/child" "t1"
-            atWorktree world "/work"
-            _ <- succeeded =<< stateIn world (readyFrom child) ["handback", "engineer"]
+            child <- childAtWork world =<< tenXAtFanOut world
+            succeedsIn world (readyFrom child) ["handback", "engineer"]
             fixedAfter world code ["record", "resumed", child]
         )
     ,
         ( "unmerged"
         , \code world -> do
-            parent <- tenXAtFanOutOf world [plainTask "t1" []]
-            succeeds world ["record", "spawning", "t1"]
-            child <- childRun world parent "/child" "t1"
-            atWorktree world "/work"
-            _ <- succeeded =<< stateIn world (readyFrom child) ["handback", "engineer"]
+            child <- childAtWork world =<< tenXAtFanOutOf world [plainTask "t1" []]
+            succeedsIn world (readyFrom child) ["handback", "engineer"]
             fixedAfter world code ["record", "merge.done", prUrl]
         )
     ,
@@ -939,12 +885,40 @@ reviewerEnded :: IORef World -> Int -> ByteString -> IO ()
 reviewerEnded world times report =
     replicateM_ times $ do
         succeeds world ["reviewer", "spawned", "G1"]
-        succeeded
-            =<< stateIn world report ["handback", "requirement-reviewer", "--reviewer", "G1"]
+        succeedsIn world report ["handback", "requirement-reviewer", "--reviewer", "G1"]
+
+{- | The child of this 10x run's task t1, recorded spawning: its run's id.
+Later calls run in the child's worktree.
+-}
+taskedChild :: IORef World -> Text -> IO Text
+taskedChild world parent = do
+    succeeds world ["record", "spawning", "t1"]
+    childRun world parent "/child" "t1"
+
+-- | 'taskedChild', later calls running in the 10x run's worktree again.
+childAtWork :: IORef World -> Text -> IO Text
+childAtWork world parent = taskedChild world parent <* atWorktree world "/work"
+
+-- | 'childAtWork', but the child stopped as failed first.
+stoppedChild :: IORef World -> Text -> IO Text
+stoppedChild world parent =
+    taskedChild world parent
+        <* succeeds world ["stop", "failed", "one"]
+        <* atWorktree world "/work"
+
+-- | A researcher the lead spawned, at work.
+researcherAtWork :: IORef World -> IO ()
+researcherAtWork world = do
+    hookSucceeds world "spawn" (spawned "researcher")
+    void $ hook world "bind" (spawnResult "researcher")
+
+-- | 'succeeds' of a call fed this on stdin.
+succeedsIn :: IORef World -> ByteString -> [Text] -> IO ()
+succeedsIn world input = void . succeeded <=< stateIn world input
 
 -- | A child's READY hand-back with its PR, as its parent's lead pipes it in.
 readyFrom :: Text -> ByteString
-readyFrom child = encodeUtf8 (Text.unlines ["READY " <> prUrl, "Run: " <> child])
+readyFrom child = encodeUtf8 . Text.unlines $ ["READY " <> prUrl, "Run: " <> child]
 
 -- | @state rule@ of this question, every flag it needs given.
 ruling :: Text -> [Text]
@@ -965,10 +939,9 @@ groupedIn world groups = do
         [ ["record", "fuel.set", "balanced"]
         , ["override", "review_plan", "the sources are gathered"]
         ]
-        (succeeded <=< state world)
-    requirementsAdded world (length (nub (foldMap (Text.splitOn ",") groups)))
+        (succeeds world)
+    requirementsAdded world (length . nubOrd . foldMap (Text.splitOn ",") $ groups)
     succeeds world (["record", "review_plan.done", "code"] <> groups)
-    pure ()
 
 -- | Two groups of six requirements: Balanced allows two, Low one.
 twoGroups :: [Text]
@@ -1002,22 +975,19 @@ handedBackIn world groups unread = do
     tasks <- succeeded =<< state world ["tasks"]
     for_ (plantedReviewers tasks) $ \reviewer -> do
         succeeds world ["reviewer", "spawned", reviewer]
-        succeeded
-            =<< stateIn
-                world
-                (encodeUtf8 (cleanHandback tasks reviewer <> unread reviewer))
-                ["handback", reviewerRole reviewer, "--reviewer", reviewer]
+        succeedsIn
+            world
+            (encodeUtf8 (cleanHandback tasks reviewer <> unread reviewer))
+            ["handback", reviewerRole reviewer, "--reviewer", reviewer]
 
 -- | A finding block the lead raises from blockers' concern.
 raisedBlock :: ByteString
 raisedBlock =
-    encodeUtf8
-        ( Text.unlines
-            [ "F1 src/Lib.hs:1 Major the check is gone"
-            , "   a blank input reaches the write"
-            , "   Fix: check the input again"
-            ]
-        )
+    encodeUtf8 . Text.unlines $
+        [ "F1 src/Lib.hs:1 Major the check is gone"
+        , "   a blank input reaches the write"
+        , "   Fix: check the input again"
+        ]
 
 -- | The call refused with this code, then its first fix line run as written.
 fixedAfter :: IORef World -> Text -> [Text] -> IO ()
@@ -1026,9 +996,7 @@ fixedAfter world code = fixedAfterIn world code ""
 -- | 'fixedAfter' of a call fed this on stdin.
 fixedAfterIn :: IORef World -> Text -> ByteString -> [Text] -> IO ()
 fixedAfterIn world code input argv =
-    refusedWithIn world code input argv >>= \case
-        fix : _ -> ranAsWritten world fix
-        [] -> pure ()
+    traverse_ (ranAsWritten world) . take 1 =<< refusedWithIn world code input argv
 
 {- | 'fixesOf' a call refused with this code: the run logs it, or a refusal
 the run never logs names it first in what it refused.
@@ -1050,15 +1018,13 @@ loggedCode :: IORef World -> IO (Maybe Text)
 loggedCode world = do
     run <- runShown world
     rows <- succeeded =<< state world ["dump", run]
-    pure $ case decodeStrictText =<< lastOf rows of
+    pure $ case decodeStrictText . snd =<< unsnoc rows of
         Just (Object row)
             | Just (String "refused") <- KeyMap.lookup "type" row
             , Just (Object note) <- KeyMap.lookup "data" row
             , Just (String code) <- KeyMap.lookup "code" note ->
                 Just code
         _ -> Nothing
-  where
-    lastOf = foldl (\_ row -> Just row) Nothing
 
 -- | The id of the run of the worktree calls run in, as @state show@ names it.
 runShown :: IORef World -> IO Text
