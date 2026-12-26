@@ -16,7 +16,9 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 ### Before you write a function
 
 1. Name its shape: map, fold, choice, first failure, merge.
-2. Look for that shape in the table below, then in this repo with `rg`.
+2. Look for that shape in the table below, then in this repo with `rg`. Does a
+   neighbour already do the step in its `where`? Lift it to the top level and
+   call it from both. Never write it a second time.
 3. Not there: search base and our dependencies by type, with
    `nix run .#hoogle -- "(a -> Maybe b) -> [a] -> [b]"`. It finds one function,
    not a composition, so search one step at a time. Use only this command,
@@ -27,6 +29,8 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 
 - Chain functions with dots, the value at the end: `f . g . h $ x`, not
   `f (g (h x))`. One pair of brackets, `f (g x)`, is fine.
+- As an operand, as in `a <> b`, a chain of three or more gets a name in a
+  `where`.
 - When the value is the function's own last argument, drop it on both sides:
   `run = f . g . h`. hlint asks for this.
 - Chain functions that return an effect with `>=>`, `=<<` or `traverse`.
@@ -75,6 +79,7 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 | `Map.fromList [(k, f k) \| k <- Set.toList ks]` | `Map.fromSet f ks` | Data.Map.Strict |
 | `Map.filterWithKey (\k _ -> Set.member k ks) m` | `Map.restrictKeys m ks` | Data.Map.Strict |
 | `Map.lookup`, then insert or delete that key | `Map.alter change k m` | Data.Map.Strict |
+| `Text.pack (show x)` | `tshow x` | State.Show, in a library that depends on `kategory:category` |
 | `if c then f x else x` | `applyWhen c f x` | Data.Function |
 | `(f x, g x)` for a sort key or a map | `f &&& g`, as in `sortOn (f &&& g)` | Control.Arrow |
 | `\a b -> f a == f b` | ``(==) `on` f`` | Data.Function |
