@@ -24,7 +24,7 @@ import Control.Exception (Exception, IOException)
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
+import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Aeson qualified as Aeson
 import Data.Bifunctor (bimap)
 import Data.Bifunctor qualified as Bifunctor
@@ -8697,31 +8697,10 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
                     gap
                 )
             )
-    AtHead event -> case worktreeHead of
-        Just sha -> Right (event sha)
-        Nothing ->
-            Left
-                ( Failure
-                    BadInput
-                    "no commit"
-                    "the event records HEAD and the worktree has none"
-                    (pure "git commit")
-                )
+    AtHead event -> maybe (Left noCommit) (Right . event) worktreeHead
     NamesFile _ _ event -> Right event
     OnTask task event -> onTask task event
-    -- A stopped child is resumed only by a reopen, which writes its own log's reopened first.
-    OnChild child event -> case Fold.childRefIn state child of
-        Just ref
-            | Just (Event.Ended _) <-
-                Work.latest =<< Work.lookupChild (Fold.taskFan state ref.task) child ->
-                Left
-                    ( Failure
-                        BadInput
-                        ("resuming child " <> runIdText child)
-                        "it stopped: only a reopen resumes it, and writes its own log too"
-                        (pure (Advice.reopenRetry ref.task))
-                    )
-        ref -> Right (event ref)
+    OnChild child event -> event <$> resumableRef state child
     AddsTask task -> Right (TaskAdded (Fold.addedTo state n) task)
     ChangesTask task edit ->
         (\(ref, found) -> TaskChanged ref.breakdown (edit found))
@@ -8768,18 +8747,16 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
     childPicked picks rows verdicts = do
         found <- Bifunctor.first unjudgedBy (Requirement.judgedAgainst reviewed picks)
         _ <- keyed verdicts
-        case ( [ (rid, typed, theirs)
-               | (rid, typed) <- verdicts
-               , Just theirs <- [Map.lookup rid found.verdicts]
-               , typed /= theirs
-               ]
-             , Set.toList (rows `Set.difference` found.rows)
-             ) of
-            (overruled : _, _) -> Left (overrules overruled)
-            ([], unfound : _) -> Left (unfoundRow found.rows unfound)
-            ([], []) ->
-                Picks (if Set.null rows then found.rows else rows)
-                    <$> keyed (Map.toList found.verdicts)
+        traverse_
+            (Left . overrules)
+            [ (rid, typed, theirs)
+            | (rid, typed) <- verdicts
+            , Just theirs <- [Map.lookup rid found.verdicts]
+            , typed /= theirs
+            ]
+        traverse_ (Left . unfoundRow found.rows) (rows `Set.difference` found.rows)
+        Picks (if Set.null rows then found.rows else rows)
+            <$> keyed (Map.toList found.verdicts)
     childRefusal why fix = Failure BadInput "the child review's judgement" why (pure fix)
     unjudgedBy unjudged =
         childRefusal
@@ -8814,6 +8791,32 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
     taskRef = refusedAs . Fold.taskRefIn state
     refusedAs :: Either Fold.Refusal a -> Either Failure a
     refusedAs = Bifunctor.first (explainIn g state)
+
+noCommit :: Failure
+noCommit =
+    Failure
+        BadInput
+        "no commit"
+        "the event records HEAD and the worktree has none"
+        (pure "git commit")
+
+{- | The task of the child to resume, none for a child no task holds. A
+stopped child is refused: only a reopen resumes it, which writes its own
+log's reopened first.
+-}
+resumableRef :: RunState -> RunId -> Either Failure (Maybe Event.TaskRef)
+resumableRef state child = case Fold.childRefIn state child of
+    Just ref
+        | Just (Event.Ended _) <-
+            Work.latest =<< Work.lookupChild (Fold.taskFan state ref.task) child ->
+            Left
+                ( Failure
+                    BadInput
+                    ("resuming child " <> runIdText child)
+                    "it stopped: only a reopen resumes it, and writes its own log too"
+                    (pure (Advice.reopenRetry ref.task))
+                )
+    ref -> Right ref
 
 {- | A worker's hand-back as the run records it, or why it records nothing
 ('handbackFailure' tells it). One with no kind on its question, or a
@@ -9969,21 +9972,19 @@ initRun here args = do
     home <- stateHomeHere
     budget <- runDeadline
     offered <- toolsOffered
-    case (,,) <$> topPath here <*> began <*> budget of
-        Left failure -> pure (Left failure)
-        Right (worktree, Begin {principal, flow, fuel}, deadline) -> case notesHeld home worktree inThese of
-            Left failure -> pure (Left failure)
+    runExceptT $ do
+        worktree <- except (topPath here)
+        Begin {principal, flow, fuel} <- except began
+        deadline <- except budget
+        held <- except (heldByNotes notes home worktree inThese)
+        lift (FileSystem.createDirectory notes)
+        stamp <- lift now
+        (verb, run, at) <- case held of
             -- A retry after the parent's spawned or the worktree's add failed does it now.
-            Right (Just (run, at)) -> do
-                FileSystem.createDirectory notes
-                stamp <- now
-                opened home principal "resumed" run at stamp.head
-            Right Nothing -> do
-                FileSystem.createDirectory notes
-                stamp <- now
-                fresh <- newRunId
-                let own = ownWorktree home fresh
-                    start at =
+            Just (run, at) -> pure ("resumed", run, at)
+            Nothing -> do
+                fresh <- lift newRunId
+                let start at =
                         Start
                             { flow
                             , notes = notes
@@ -9993,98 +9994,133 @@ initRun here args = do
                             , repo
                             , deadline
                             }
-                    -- The goal is the user's first instruction. The run starts at
-                    -- its root's Fuel step: a Fuel given takes it at once.
-                    begun at =
-                        concat
-                            [ [Started (start at)]
-                            , [ Instructed (Instruction GoalInstruction text Nothing) Nothing
-                              | text <- toList args.goal
-                              ]
-                            , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
-                            ]
-                result <- Log.appendingBeside (Log.PlacedAt here) fresh $ \others -> \case
-                    Right Log.Logged {rows = 0} ->
-                        case placed principal worktree own (Place.heldBy fresh (heldIn others)) of
-                            Right at -> (eventsOnly (zipWith (stamped stamp Cli fresh) [1 ..] (begun at)), Right at)
-                            Left failure -> (eventsOnly [], Left failure)
-                    -- Eight random hex digits may meet a run of the same id.
-                    _ ->
-                        ( eventsOnly []
-                        , Left
-                            ( Failure
-                                Outage
-                                ("run id " <> runIdText fresh)
-                                "another run in the store has it"
-                                (pure "retry the same state init")
-                            )
-                        )
-                either
-                    (pure . Left)
-                    (\at -> opened home principal "started" fresh at stamp.head)
-                    result
-  where
-    -- Its own worktree added before the parent takes the child, as the parent's spawned names it.
-    opened home principal verb run at sha = do
+                at <-
+                    ExceptT $
+                        startedAt
+                            here
+                            stamp
+                            fresh
+                            (placed principal worktree (ownWorktree home fresh))
+                            (firstEvents args.goal fuel . start)
+                pure ("started", fresh, at)
+        -- Its own worktree added before the parent takes the child, as the parent's spawned names it.
         next <-
             if Just at == ownWorktree home run
-                then fmap (const (cdLine at)) <$> ownWorktreeAdded at sha
-                else pure (Right nextLine)
-        case next of
-            Left failure -> pure (Left failure)
-            Right line ->
-                fmap (const (runLines verb run <> line))
-                    <$> takenBy principal run at
-    -- The run line only once the parent took the child: a refused child binds nothing.
-    takenBy principal run at = case principal of
-        ByRole parent _ _ -> case parent.link of
-            InFan task -> (() <$) <$> spawnedIn parent.run run task (absPathText at)
-            -- No fan-out to tell: the store's runs.parent links it.
-            Direct -> pure (Right ())
-        ByUser _ -> pure (Right ())
-        ByCaller _ -> pure (Right ())
+                then cdLine at <$ ExceptT (ownWorktreeAdded at stamp.head)
+                else pure nextLine
+        -- The run line only once the parent took the child: a refused child binds nothing.
+        ExceptT (takenBy principal run at)
+        pure (runLines verb run <> next)
+  where
     notes = shellPathText args.notes
-    -- A subagent has no wakes, notifications or background of its own (#351 s4). Hooks
-    -- run in it, but a child's hand-back is its own state's to record in the parent.
-    interfaceOf = \case
-        ByUser _ -> Set.fromList [Ask.AskUser, Ask.Await, Ask.Notify, Ask.Hooks, Ask.Background]
-        ByRole {} -> Set.empty
-        ByCaller _ -> Set.empty
     -- Where the new run starts, by 'Place.place': its own worktree needs the kernel's directory.
     placed principal worktree own held = case Place.place principal held of
         Place.Here -> Right worktree
         Place.Own -> maybe (Left noStateHome) Right own
         Place.Refuse holder -> Left (initRefused principal ("--notes " <> Text.pack notes) holder)
-    notesHeld home worktree runs =
-        case ( [ (state, at)
-               | (state, Fold.RunActive, at) <- runs
-               , at == worktree || Just at == ownWorktree home state.run
-               ]
-             , [(state, at) | (state, Fold.RunActive, at) <- runs, at /= worktree]
-             , [ (state, refusal)
-               | (state, standing, at) <- runs
-               , at == worktree || Just at == ownWorktree home state.run
-               , Just refusal <- [Place.ended state.run standing]
-               ]
-             ) of
-            ((state, at) : _, _, _) -> Right (Just (state.run, at))
-            -- Live elsewhere: init --resume takes it over, in its worktree while that is one, else here.
-            ([], (state, at) : _, _) ->
-                Left
-                    ( Failure
-                        BadInput
-                        ("--notes " <> Text.pack notes)
-                        ("unfinished run " <> runIdText state.run <> " keeps them in " <> pathText at)
-                        (pure (resumeInit state.run))
-                    )
-            -- One that ended leaves its notes to no other start here: a 10x's next round gives its engineer a fresh dir.
-            ([], [], (state, refusal) : _) ->
-                Left
-                    ( placeRefused
-                        ("--notes " <> Text.pack notes <> ", run " <> runIdText state.run)
-                        refusal
-                    )
-            ([], [], []) -> Right Nothing
+
+{- | The live run in these notes at this worktree or at its own, and where it
+works; none where they are free. The refusal names the run that keeps them:
+one live elsewhere, or one that ended here.
+-}
+heldByNotes ::
+    FilePath ->
+    Maybe Place.StateHome ->
+    AbsPath ->
+    [(RunState, Fold.Standing, AbsPath)] ->
+    Either Failure (Maybe (RunId, AbsPath))
+heldByNotes notes home worktree runs =
+    case ( [(state, at) | (state, Fold.RunActive, at) <- runs, atThis state at]
+         , [(state, at) | (state, Fold.RunActive, at) <- runs, at /= worktree]
+         , [ (state, refusal)
+           | (state, standing, at) <- runs
+           , atThis state at
+           , Just refusal <- [Place.ended state.run standing]
+           ]
+         ) of
+        ((state, at) : _, _, _) -> Right (Just (state.run, at))
+        -- Live elsewhere: init --resume takes it over, in its worktree while that is one, else here.
+        ([], (state, at) : _, _) ->
+            Left
+                ( Failure
+                    BadInput
+                    ("--notes " <> Text.pack notes)
+                    ("unfinished run " <> runIdText state.run <> " keeps them in " <> pathText at)
+                    (pure (resumeInit state.run))
+                )
+        -- One that ended leaves its notes to no other start here: a 10x's next round gives its engineer a fresh dir.
+        ([], [], (state, refusal) : _) ->
+            Left
+                ( placeRefused
+                    ("--notes " <> Text.pack notes <> ", run " <> runIdText state.run)
+                    refusal
+                )
+        ([], [], []) -> Right Nothing
+  where
+    atThis state at = at == worktree || Just at == ownWorktree home state.run
+
+{- | What the kernel itself offers a run of this principal. A subagent has no
+wakes, notifications or background of its own (#351 s4). Hooks run in it, but
+a child's hand-back is its own state's to record in the parent.
+-}
+interfaceOf :: Principal -> Set Ask.Op
+interfaceOf = \case
+    ByUser _ -> Set.fromList [Ask.AskUser, Ask.Await, Ask.Notify, Ask.Hooks, Ask.Background]
+    ByRole {} -> Set.empty
+    ByCaller _ -> Set.empty
+
+{- | The new run's first events. The goal is the user's first instruction. The
+run starts at its root's Fuel step: a Fuel given takes it at once.
+-}
+firstEvents :: Maybe Verbatim -> Maybe Fuel -> Start -> [Event]
+firstEvents goal fuel start =
+    concat
+        [ [Started start]
+        , [ Instructed (Instruction GoalInstruction text Nothing) Nothing
+          | text <- toList goal
+          ]
+        , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
+        ]
+
+{- | The new run's first events written, where the live runs beside it, read
+under the store's write lock, leave it a place; its worktree is returned.
+-}
+startedAt ::
+    (Shell es) =>
+    FilePath ->
+    Stamp ->
+    RunId ->
+    (Maybe Place.Held -> Either Failure AbsPath) ->
+    (AbsPath -> [Event]) ->
+    Eff es (Either Failure AbsPath)
+startedAt here stamp fresh placed events =
+    Log.appendingBeside (Log.PlacedAt here) fresh $ \others -> \case
+        Right Log.Logged {rows = 0} -> case placed (Place.heldBy fresh (heldIn others)) of
+            Right at ->
+                (eventsOnly (zipWith (stamped stamp Cli fresh) [1 ..] (events at)), Right at)
+            Left failure -> (eventsOnly [], Left failure)
+        -- Eight random hex digits may meet a run of the same id.
+        _ ->
+            ( eventsOnly []
+            , Left
+                ( Failure
+                    Outage
+                    ("run id " <> runIdText fresh)
+                    "another run in the store has it"
+                    (pure "retry the same state init")
+                )
+            )
+
+-- | The started child told to the parent task that spawned it; nothing for any other run.
+takenBy ::
+    (Shell es) => Principal -> RunId -> AbsPath -> Eff es (Either Failure ())
+takenBy principal run at = case principal of
+    ByRole parent _ _ -> case parent.link of
+        InFan task -> spawnedIn parent.run run task (absPathText at)
+        -- No fan-out to tell: the store's runs.parent links it.
+        Direct -> pure (Right ())
+    ByUser _ -> pure (Right ())
+    ByCaller _ -> pure (Right ())
 
 {- | The kernel's directory ('stateHome'), its symlinks resolved, as a child
 run's own worktree is named under it ('Place.StateHome'); none where neither
