@@ -54,7 +54,6 @@ mid-deploy), observability, cost. `None` if none apply>
   assumption or your recommendation alone. A recommendation the user has
   not confirmed is an Open question.
 - **Non-goals**, what this could do but deliberately does not, are Known gaps.
-  Each starts with "Out of scope:".
 - **Design** carries the talk's levels as `levels.md` says, at the depth the
   talk reached. The labelled notes (`state sql`, as the skill shows) are
   where you find them.

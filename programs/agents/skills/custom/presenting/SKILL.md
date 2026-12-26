@@ -11,24 +11,25 @@ can judge if it makes sense.
 ## The six blocks
 
 Always all six: What, Approach, Risks, Key acceptance criteria, Trade-offs, Known gaps.
-Each is a `##` heading. `None` means "I looked and found none".
+Each is a `##` heading, unless a pull request collapses it. `None` means "I looked and found none".
 
 - **🎯 What:** what changes for the reader, and how it was before. One or two
   sentences.
-- **🧭 Approach:** the most important block. Five parts, a few sentences in all
-  for a tiny change:
+- **🧭 Approach:** the most important block. It has five parts. A tiny
+  change needs only a few sentences and no parts:
   1. The key idea: why this works, in one or two sentences.
   2. 🚧 Before: what was not possible or not good, and what exactly stopped it.
   3. 🔧 What we change: each piece and what it does, with a short real excerpt
      of the key parts.
-  4. ⛓️ End to end: the chain from trigger to result. Each hop names the real
-     part that does it.
+  4. ⛓️ End to end: the chain from what sets it off to the result. Each hop names
+     the real part that does it.
   5. 🔒 What keeps it safe, where it matters: what is enforced, what is only
      text.
 - **🔴 Risks:** what can go wrong for the reader if they say yes.
 - **✅ Key acceptance criteria:** only those the reader cares about most.
 - **⚖️ Trade-offs:** a price paid for sure.
-- **🕳️ Known gaps:** what is left undone.
+- **🕳️ Known gaps:** what is left undone. What the change leaves out on purpose
+  starts with `Out of scope:`.
 
 A short message is the same layout with less text: a line or a few bullets per
 block, then the link. One set per change, shortened from its full text. If that
@@ -40,8 +41,8 @@ text lacks the blocks, fill them from its facts and the diff.
 - Name each choice the user made or would argue about. Leave out the rest.
 - Make a choice concrete: a real name or a tiny code example, never "better
   style". The case decides which details matter.
-- Explain each new word in one plain sentence and a small example of its parts,
-  such as `engineer: interview → plan → build`.
+- The reader does not know the code. Explain each inner name or leave it out:
+  one plain sentence and a small example of its parts, such as `engineer: interview → plan → build`.
 - Draw a small diagram when the order or the relation is the point. Put it
   where it explains, with one plain sentence on what it shows.
 - Say nothing twice.
@@ -52,8 +53,9 @@ text lacks the blocks, fill them from its facts and the diff.
 - Never write what CI shows, such as "20 tests passed", as proof or criterion.
 - No file lists, task lists or step numbers in the blocks. A file tree only
   when the structure is the point.
-- Never describe an unfixed security hole in public. Tell the user in the
-  session, and never write `None` for it.
+- Never describe in public a security hole an attacker can still use. Tell the
+  user in the session, and never write `None` for it. Any other limit is an
+  ordinary known gap: tell it openly.
 - Put a blank line around each table, list and code block.
 
 ## Check

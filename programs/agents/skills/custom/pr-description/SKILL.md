@@ -72,8 +72,7 @@ Security-sensitive: <topics>
   there.
 - **Approach** - a long part may sit in its own `<details>` under its bold
   lead. The key idea and the end-to-end chain always stay open.
-- **Known gaps** - each with why it is accepted. An item the plan leaves out
-  starts with `Out of scope:`.
+- **Known gaps** - each with why it is accepted.
 - **Bottom line** - `Security-sensitive: <topics>` only when set.
 
 ### Extras
