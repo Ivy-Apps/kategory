@@ -2821,168 +2821,195 @@ atLine ::
     (NonEmpty Text, Maybe Text)
 atLine steps g state action more = case state.at of
     At place
-        | Fan.awaitsSlices place.name -> case slices of
-            [] -> (atPlace place ("no slice in the plan" <> stillRunning) :| [], Nothing)
-            _ : _ ->
-                ( atPlace
-                    place
-                    ( tshow (length (filter merged slices))
-                        <> " of "
-                        <> tshow (length slices)
-                        <> " slices merged"
-                    )
-                    :| ( "next: the await ends by itself once every live slice is merged or dropped"
-                            : batchLines Slice.kind.noun
-                       )
-                , Just
-                    ( missedHook
-                        id
-                        (Just (spawnedId "state slice spawned "))
-                        (sliceRole <> " --slice " <> spawnedId "")
-                    )
-                )
-    At place
-        | place.name == stepName ReviewPlanS ->
-            stepLines
-                place
-                ( reviewsLines state.start.flow
-                    <> [ seededLine
-                       , groupsCapLine
-                            (fuelOf state)
-                            (genericLength (Requirement.live state.requirements))
-                       ]
-                    <> shardsLines
-                    <> causesLines state.review.causes state.review.owners
-                )
-        | place.name == stepName TriageS -> stepLines place (triageLines state.review)
-        | place.name == stepName DeriskResearch
-        , Reviews PrReview _ <- state.start.flow ->
-            stepLines place [skepticBudgetLine (fuelOf state)]
+        | Fan.awaitsSlices place.name ->
+            atSlicesLine place spawned (sliceWorkersRunning state) state.slices
         | place.name == reviewersAwait ->
-            ( atPlace
-                place
-                ( tshow
-                    (length reviewers - length (Reviewer.unsettled (fuelOf state) state.reviewers))
-                    <> " of "
-                    <> tshow (length reviewers)
-                    <> " reviewers done"
-                )
-                :| ( "next: the await ends by itself once every reviewer is done"
-                        : batchLines Reviewer.kind.noun
-                            <> [ "each reviewer's brief holds, after the shared block, the line "
-                                    <> Reviewer.briefPrefix
-                                    <> " "
-                                    <> slotName IdSlot
-                                    <> ", the id SPAWN names: its spawn and hand-back move that reviewer"
-                               ]
-                            <> [ "a reviewer that reads two shards needs the files and causes of both in its prompt: "
-                                    <> Log.slotReadsText slot (Just ((.id) <$> shards))
-                               | slot <- Reviewer.liveSlots state.reviewers
-                               , Just shards@(_ :| _ : _) <- [Log.slotShards state.review slot]
-                               ]
-                   )
-            , Just
-                ( missedHook
-                    id
-                    (Just (spawnedId "state reviewer spawned "))
-                    (spawnedRole <> " --reviewer " <> spawnedId "")
-                )
-            )
+            atReviewersLine place spawned (fuelOf state) state.review state.reviewers
         | place.name == verifiersAwait ->
-            ( atPlace
-                place
-                ( tshow
-                    ( length groups
-                        - length (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
-                    )
-                    <> " of "
-                    <> tshow (length groups)
-                    <> " verifier groups done"
-                )
-                :| ( "next: the await ends by itself once every verifier group is done"
-                        : batchLines Verifier.kind.noun
-                            <> [ "each verifier's prompt is the whole output of state brief "
-                                    <> spawnedRole
-                                    <> " --verifier "
-                                    <> slotName IdSlot
-                                    <> ", pasted as printed: the spawn hook refuses any other prompt"
-                               , "its line "
-                                    <> Verifier.briefPrefix
-                                    <> " "
-                                    <> slotName IdSlot
-                                    <> " names the group SPAWN names: its spawn and hand-back move that group"
-                               ]
-                   )
-            , -- The spawn hook alone records a verifier's span: no command records it by hand.
-              Just (missedHook id Nothing (spawnedRole <> " --verifier " <> spawnedId ""))
-            )
-    At place -> stepLines place []
-    Out -> ("at the end: the flow is done" :| [], Nothing)
-    Exit -> ("at the end: the flow is done" :| [], Nothing)
+            atVerifiersLine place spawned (fuelOf state) (verifiedOf state) state.verifiers
+        | otherwise -> atStepLine steps g action place (stepFacts state place.name)
+    Out -> ended
+    Exit -> ended
   where
-    -- The role and id the one advised SPAWN names; with several, or none, the agent's to fill.
+    ended = ("at the end: the flow is done" :| [], Nothing)
     spawned = case [(role, assignmentId a) | Spawn role (Just a) <- action : more] of
         [roleAndId] -> Just roleAndId
         _ -> Nothing
-    spawnedId command = command <> maybe (slotName IdSlot) snd spawned
-    spawnedRole = maybe "<role>" (roleText . fst) spawned
-    -- A slice's worker's role: the one SPAWN names, else the one every slice's job takes.
-    sliceRole = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slices)) of
-        (Just (role, _), _) -> roleText role
-        (Nothing, [role]) -> roleText role
-        (Nothing, _) -> spawnedRole
-    atPlace place what = "at " <> stateNameText (placeName place) <> ": " <> what
-    -- What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.
-    stepLines place facts =
-        let (what, how, missed) = meaning place
-         in (atPlace place what :| (("next: " <> how) : facts), missed)
-    meaning place
-        | isPick place.name =
-            ("a branch you pick", "take one option below, then state next", Nothing)
-        | Just _ <- skipHere place.name =
-            ("an optional block", "take one option below, then state next", Nothing)
-        | otherwise = case stepNamed place.name of
-            Just (AnyStep _ (SomeStep s)) -> case (row steps s).runner of
-                Inline
-                    | awaits action ->
-                        ( "a wait"
-                        , "do what the first line says; once the wait ends, do the task below, run the option that fits its result, then state next"
-                        , Nothing
-                        )
-                    | otherwise ->
-                        ( "a step you run"
-                        , "do the task below, run the option that fits its result, then state next"
-                        , Nothing
-                        )
-                Agent role _ ->
-                    ( "a step " <> withArticle (roleText role) <> " subagent runs"
-                    , "spawn it with the task below, then state next"
-                    , -- A background worker's hand-back line lands in its own
-                      -- transcript, not the lead's: a hook can miss it.
-                      Just
-                        ( missedHook
-                            id
-                            (("state record " <>) . eventText <$> spawnedAt place)
-                            (roleText role)
-                        )
-                    )
-            Nothing ->
-                ( "children at work"
-                , "each runs on its own; do what each unindented line says, then state next"
-                , Nothing
-                )
-    spawnedAt place =
-        listToMaybe
-            [event | (event, _) <- shownEdges g place, event.outcome == spawnedOutcome]
-    slices = Work.nodesOf Slice.kind state.slices
-    stillRunning = case sliceWorkersRunning state of
+
+-- | The role and id the one advised SPAWN names; with several, or none, the agent's to fill.
+type Spawned = Maybe (AgentRole, Text)
+
+spawnedRole :: Spawned -> Text
+spawnedRole = maybe "<role>" (roleText . fst)
+
+spawnedId :: Spawned -> Text
+spawnedId = maybe (slotName IdSlot) snd
+
+atPlace :: Place -> Text -> Text
+atPlace place what = "at " <> stateNameText (placeName place) <> ": " <> what
+
+-- | 'atLine' at a slices' await, with this many slice workers running.
+atSlicesLine ::
+    Place -> Spawned -> Int -> SliceWork -> (NonEmpty Text, Maybe Text)
+atSlicesLine place spawned running work = case slices of
+    [] -> (atPlace place ("no slice in the plan" <> stillRunning) :| [], Nothing)
+    _ : _ ->
+        ( atPlace
+            place
+            ( tshow (length (filter merged slices))
+                <> " of "
+                <> tshow (length slices)
+                <> " slices merged"
+            )
+            :| "next: the await ends by itself once every live slice is merged or dropped"
+            : batchLines Slice.kind.noun
+        , Just $
+            missedHook
+                id
+                (Just ("state slice spawned " <> spawnedId spawned))
+                (sliceRole <> " --slice " <> spawnedId spawned)
+        )
+  where
+    slices = Work.nodesOf Slice.kind work
+    -- A slice's merge is the status that frees the slices waiting on it.
+    merged slice = Work.enabled Slice.kind work slice.id
+    stillRunning = case running of
         0 -> " - add one"
         1 -> ", 1 slice worker still running"
         n -> ", " <> tshow n <> " slice workers still running"
-    reviewers = Work.nodesOf Reviewer.kind state.reviewers
-    groups = Work.nodesOf Verifier.kind state.verifiers
-    -- A slice's merge is the status that frees the slices waiting on it.
-    merged slice = Work.enabled Slice.kind state.slices slice.id
+    -- A slice's worker's role: the one SPAWN names, else the one every slice's job takes.
+    sliceRole = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slices)) of
+        (Nothing, [role]) -> roleText role
+        (Nothing, _) -> spawnedRole spawned
+        (Just _, _) -> spawnedRole spawned
+
+-- | 'atLine' at the reviewers' await.
+atReviewersLine ::
+    Place ->
+    Spawned ->
+    Fuel ->
+    ReviewLog ->
+    Reviewer.ReviewerWork ->
+    (NonEmpty Text, Maybe Text)
+atReviewersLine place spawned fuel review work =
+    ( atPlace
+        place
+        (tshow (total - unsettled) <> " of " <> tshow total <> " reviewers done")
+        :| "next: the await ends by itself once every reviewer is done"
+        : batchLines Reviewer.kind.noun
+            <> [ "each reviewer's brief holds, after the shared block, the line "
+                    <> Reviewer.briefPrefix
+                    <> " "
+                    <> slotName IdSlot
+                    <> ", the id SPAWN names: its spawn and hand-back move that reviewer"
+               ]
+            <> [ "a reviewer that reads two shards needs the files and causes of both in its prompt: "
+                    <> Log.slotReadsText slot (Just ((.id) <$> shards))
+               | slot <- Reviewer.liveSlots work
+               , Just shards@(_ :| _ : _) <- [Log.slotShards review slot]
+               ]
+    , Just $
+        missedHook
+            id
+            (Just ("state reviewer spawned " <> spawnedId spawned))
+            (spawnedRole spawned <> " --reviewer " <> spawnedId spawned)
+    )
+  where
+    total = length (Work.nodesOf Reviewer.kind work)
+    unsettled = length (Reviewer.unsettled fuel work)
+
+-- | 'atLine' at the verifiers' await.
+atVerifiersLine ::
+    Place ->
+    Spawned ->
+    Fuel ->
+    Set FindingId ->
+    VerifierWork ->
+    (NonEmpty Text, Maybe Text)
+atVerifiersLine place spawned fuel verified work =
+    ( atPlace
+        place
+        (tshow (total - unsettled) <> " of " <> tshow total <> " verifier groups done")
+        :| "next: the await ends by itself once every verifier group is done"
+        : batchLines Verifier.kind.noun
+            <> [ "each verifier's prompt is the whole output of state brief "
+                    <> spawnedRole spawned
+                    <> " --verifier "
+                    <> slotName IdSlot
+                    <> ", pasted as printed: the spawn hook refuses any other prompt"
+               , "its line "
+                    <> Verifier.briefPrefix
+                    <> " "
+                    <> slotName IdSlot
+                    <> " names the group SPAWN names: its spawn and hand-back move that group"
+               ]
+    , -- The spawn hook alone records a verifier's span: no command records it by hand.
+      Just
+        ( missedHook
+            id
+            Nothing
+            (spawnedRole spawned <> " --verifier " <> spawnedId spawned)
+        )
+    )
+  where
+    total = length (Work.nodesOf Verifier.kind work)
+    unsettled = length (Verifier.unsettled fuel verified work)
+
+-- | The facts of the run a step's lines add to what the step is.
+stepFacts :: RunState -> StateName -> [Text]
+stepFacts state name
+    | name == stepName ReviewPlanS =
+        reviewsLines state.start.flow
+            <> [ seededLine
+               , groupsCapLine
+                    (fuelOf state)
+                    (genericLength (Requirement.live state.requirements))
+               ]
+            <> shardsLines
+            <> causesLines state.review.causes state.review.owners
+    | name == stepName TriageS = triageLines state.review
+    | name == stepName DeriskResearch
+    , Reviews PrReview _ <- state.start.flow =
+        [skepticBudgetLine (fuelOf state)]
+    | otherwise = []
+
+-- | What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.
+atStepLine ::
+    Steps -> OpenGraph -> Action -> Place -> [Text] -> (NonEmpty Text, Maybe Text)
+atStepLine steps g action place facts
+    | isPick place.name =
+        told "a branch you pick" "take one option below, then state next" Nothing
+    | Just _ <- skipHere place.name =
+        told "an optional block" "take one option below, then state next" Nothing
+    | otherwise = case (.runner) <$> rowNamed steps place.name of
+        Just Inline
+            | awaits action ->
+                told
+                    "a wait"
+                    "do what the first line says; once the wait ends, do the task below, run the option that fits its result, then state next"
+                    Nothing
+            | otherwise ->
+                told
+                    "a step you run"
+                    "do the task below, run the option that fits its result, then state next"
+                    Nothing
+        Just (Agent role _) ->
+            told
+                ("a step " <> withArticle (roleText role) <> " subagent runs")
+                "spawn it with the task below, then state next"
+                -- A background worker's hand-back line lands in its own
+                -- transcript, not the lead's: a hook can miss it.
+                ( Just
+                    (missedHook id (("state record " <>) . eventText <$> spawnEvent) (roleText role))
+                )
+        Nothing ->
+            told
+                "children at work"
+                "each runs on its own; do what each unindented line says, then state next"
+                Nothing
+  where
+    told what how missed = (atPlace place what :| ("next: " <> how) : facts, missed)
+    spawnEvent = find ((== spawnedOutcome) . (.outcome)) (map fst (shownEdges g place))
 
 {- | How an await's ready units, named by the noun, are spawned: all at once,
 in as few messages as the harness's cap on concurrent agents allows. The cap
