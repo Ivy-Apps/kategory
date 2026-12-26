@@ -2,6 +2,7 @@
 module State.Review.FindingSpec (spec) where
 
 import Data.Either (isRight)
+import Data.Foldable (for_)
 import Data.List (find)
 import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as Text
@@ -94,6 +95,7 @@ import State.Review.Fixtures (
     text,
  )
 import State.Review.Reviewer (Lane (..), ReviewerId (..), ruleText)
+import State.Show (tshow)
 import State.Step.Artifact (Judgement (..), NonBlank, Sha (..), nonBlankText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -156,12 +158,9 @@ spec = describe "State.Review.Finding" $ do
             after <- forAll (Gen.list (Range.linear 0 4) genSeverity)
             lower <- forAll (Gen.element [minBound .. changed])
             judged <- forAll genJudgements
-            let verdict kept = mergeVerdict kept judged
-            assert (verdict (before <> after) <= verdict (before <> [changed] <> after))
-            assert
-                ( verdict (before <> [lower] <> after)
-                    <= verdict (before <> [changed] <> after)
-                )
+            let verdictWith between = mergeVerdict (before <> between <> after) judged
+            assert (verdictWith [] <= verdictWith [changed])
+            assert (verdictWith [lower] <= verdictWith [changed])
 
     describe "enoughCoverage" $ do
         -- 70% of each total, rounded up by hand: 4 files need 2.8 read, so 3.
@@ -177,24 +176,22 @@ spec = describe "State.Review.Finding" $ do
             $ do
                 coverage@(Coverage read' total) <- forAll genCoverage
                 cover 10 "enough" (enoughCoverage coverage)
-                assert
-                    ( not (enoughCoverage coverage)
+                assert $
+                    not (enoughCoverage coverage)
                         || enoughCoverage (Coverage (min total (read' + 1)) total)
-                    )
 
         it "law: one more file read never makes enough coverage short" . hedgehog $ do
             coverage@(Coverage read' total) <- forAll genCoverage
             cover 10 "enough" (enoughCoverage coverage)
-            assert
-                ( not (enoughCoverage coverage)
+            assert $
+                not (enoughCoverage coverage)
                     || enoughCoverage (Coverage (read' + 1) (total + 1))
-                )
 
         it "law: one more file unread never makes short coverage enough" . hedgehog $ do
             coverage@(Coverage read' total) <- forAll genCoverage
             cover 10 "short" (not (enoughCoverage coverage))
-            assert
-                (enoughCoverage coverage || not (enoughCoverage (Coverage read' (total + 1))))
+            assert $
+                enoughCoverage coverage || not (enoughCoverage (Coverage read' (total + 1)))
 
     describe "Category" $ do
         it "groups correctness, efficiency and evolvability by the category's case" $
@@ -219,7 +216,7 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads a CWE id back" . hedgehog $ do
             n <- forAll (Gen.integral (Range.linear 1 2000))
-            fmap cweIdText (cweIdFrom n) === Just ("CWE-" <> Text.pack (show n))
+            fmap cweIdText (cweIdFrom n) === Just ("CWE-" <> tshow n)
             (cweIdFrom n >>= parseCweId . cweIdText) === cweIdFrom n
 
         it "refuses CWE 0, a leading zero and a bare number" $
@@ -248,10 +245,8 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads an Exposure only from a text that holds its name" . hedgehog $ do
             junk <- forAll (Gen.text (Range.linear 0 24) Gen.unicode)
-            case exposureOf junk of
-                Just exposure ->
-                    assert (Text.toLower (exposureText exposure) `Text.isInfixOf` Text.toLower junk)
-                Nothing -> pure ()
+            for_ (exposureOf junk) $ \exposure ->
+                assert (Text.toLower (exposureText exposure) `Text.isInfixOf` Text.toLower junk)
 
         it "reads no Exposure from a synonym, a part, a phrase or nothing" $
             map exposureOf ["public", "Store", "Stored data", "**", ""]
@@ -310,7 +305,7 @@ spec = describe "State.Review.Finding" $ do
 
         it "reads a reviewer's place leniently" $
             map
-                (fmap locationText . readLocation)
+                readBack
                 [ "a.ts:64-72"
                 , "a.ts:72-64"
                 , "a.ts:4-4"
@@ -349,7 +344,7 @@ spec = describe "State.Review.Finding" $ do
 
         it "guesses no line from a word that only holds one" $
             map
-                (fmap locationText . readLocation)
+                readBack
                 [ "v1:2/x"
                 , "v1:2/"
                 , "a#L"
@@ -381,7 +376,7 @@ spec = describe "State.Review.Finding" $ do
 
         it "keeps the brackets a path's own name holds" $
             map
-                (fmap locationText . readLocation)
+                readBack
                 [ "[slug].tsx:12"
                 , "(auth)/a.ts:L12"
                 , "([slug]/a.ts:12)"
@@ -476,53 +471,33 @@ spec = describe "State.Review.Finding" $ do
             map
                 parseMarker
                 [ "<!-- review:summary round:2 exposure:stored -->"
-                , "<!-- review:part sha:"
-                    <> shaHex
-                    <> " progress:complete part:1/1 round:2 exposure:stored -->"
+                , completePart "1/1 round:2 exposure:stored"
                 ]
                 `shouldBe` [Nothing, Nothing]
 
         it "spells a part's marker with its head, progress, place and comment count" $
             map
                 (fmap renderMarker)
-                [ (\index -> PartMarker sha round2 (InProgress Triaged) index Uncounted)
-                    <$> partIndex 1 2
-                , (\index -> PartMarker sha round2 Complete index (Counted 3)) <$> partIndex 2 2
+                [ PartMarker sha round2 (InProgress Triaged) <$> partIndex 1 2 <*> pure Uncounted
+                , PartMarker sha round2 Complete <$> partIndex 2 2 <*> pure (Counted 3)
                 ]
-                `shouldBe` [ Just
-                                ("<!-- review:part sha:" <> shaHex <> " progress:triaged part:1/2 round:2 -->")
-                           , Just
-                                ( "<!-- review:part sha:"
-                                    <> shaHex
-                                    <> " progress:complete part:2/2 comments:3 round:2 -->"
-                                )
-                           ]
+                `shouldBe` map
+                    Just
+                    [ "<!-- review:part sha:" <> shaHex <> " progress:triaged part:1/2 round:2 -->"
+                    , "<!-- review:part sha:"
+                        <> shaHex
+                        <> " progress:complete part:2/2 comments:3 round:2 -->"
+                    ]
 
         it "reads no part marker whose comment count is not a number from 0" $
             map
-                ( \count ->
-                    parseMarker
-                        ( "<!-- review:part sha:"
-                            <> shaHex
-                            <> " progress:complete part:1/1 comments:"
-                            <> count
-                            <> " round:1 -->"
-                        )
-                )
+                (\count -> parseMarker (completePart ("1/1 comments:" <> count <> " round:1")))
                 ["", "-1", "01", "x"]
                 `shouldBe` [Nothing, Nothing, Nothing, Nothing]
 
         it "reads no part marker whose number is past its total or zero" $
             map
-                ( \place ->
-                    parseMarker
-                        ( "<!-- review:part sha:"
-                            <> shaHex
-                            <> " progress:complete part:"
-                            <> place
-                            <> " round:1 -->"
-                        )
-                )
+                (\place -> parseMarker (completePart (place <> " round:1")))
                 ["3/2", "0/1"]
                 `shouldBe` [Nothing, Nothing]
 
@@ -572,14 +547,13 @@ spec = describe "State.Review.Finding" $ do
                 retitled = finding {title = text (nonBlankText finding.title <> " also")}
             assert (all ((/= fingerprint finding) . fingerprint) [moved, ruled, retitled])
 
-        it "is the SHA-256 of path, rule and folded title joined by NUL, frozen as v1" $
-            fingerprintText
-                ( fingerprint
+        it "is the SHA-256 of path, rule and folded title joined by NUL, frozen as v1" $ do
+            let finding =
                     (findingAt "2.G3.1" (atLine (path "src/a.ts") (line 4)) Major)
                         { title = text "  Leaks   the KEY "
                         }
-                )
-                -- printf 'src/a.ts\0requirements\0leaks the key' | sha256sum
+            -- printf 'src/a.ts\0requirements\0leaks the key' | sha256sum
+            fingerprintText (fingerprint finding)
                 `shouldBe` "179db7f084faf9fb7285330019382de87911456b893e77d247c6f1dfda8421bd"
 
     describe "titleKey" $
@@ -596,6 +570,14 @@ spec = describe "State.Review.Finding" $ do
             (origin round2 (raisedIn round2), origin round2 (raisedIn round1))
                 `shouldBe` (ThisRound, Earlier round1)
   where
+    readBack = fmap locationText . readLocation
+    -- A marker of a complete part: @rest@ is its place and what follows.
+    completePart rest =
+        "<!-- review:part sha:"
+            <> shaHex
+            <> " progress:complete part:"
+            <> rest
+            <> " -->"
     round1 = round' 1
     round2 = round' 2
     shaHex = "0123456789abcdef0123456789abcdef01234567"
@@ -636,8 +618,8 @@ otherRule reviewer = Gen.filter ((/= ruleText reviewer) . ruleText) genReviewerI
 respelled :: NonBlank -> Gen NonBlank
 respelled title = do
     words' <- traverse cased (Text.words (nonBlankText title))
-    gaps <- traverse (const blanks) (() : map (const ()) words')
-    pure (text (mconcat (zipWith (<>) gaps (words' <> [""]))))
+    gaps <- traverse (const blanks) ("" : words')
+    pure . text . mconcat . zipWith (<>) gaps $ words' <> [""]
   where
     cased word = Gen.element [word, Text.toUpper word, Text.toLower word]
     blanks = Gen.text (Range.linear 1 3) (Gen.element [' ', '\t'])
@@ -716,15 +698,12 @@ genPlaceText :: Gen Text.Text
 genPlaceText = (<>) <$> Gen.element ["", "a.ts", "src/b:12"] <*> pieces
   where
     pieces =
-        Text.concat
-            <$> Gen.list
-                (Range.linear 0 5)
-                ( Gen.frequency
-                    [ (4, Gen.element ["a.ts", ":12", ":0", "-", ",", "7"])
-                    , (4, Gen.element [" ", " line ", " (line ", ")", "`", "**", "L3", "/"])
-                    , (1, Gen.text (Range.linear 0 3) (Gen.filter (/= '#') Gen.unicode))
-                    ]
-                )
+        fmap Text.concat . Gen.list (Range.linear 0 5) $
+            Gen.frequency
+                [ (4, Gen.element ["a.ts", ":12", ":0", "-", ",", "7"])
+                , (4, Gen.element [" ", " line ", " (line ", ")", "`", "**", "L3", "/"])
+                , (1, Gen.text (Range.linear 0 3) (Gen.filter (/= '#') Gen.unicode))
+                ]
 
 -- | A whole file, or one line of it: what the strict reader takes.
 oneLineAtMost :: Location -> Bool
