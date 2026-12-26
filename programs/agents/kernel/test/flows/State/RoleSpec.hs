@@ -70,10 +70,13 @@ effectsRaised = (Refl, Refl, Refl, Refl, Refl, Refl)
 
 -- | A registered flow, at the root, leaves nothing: its principal answers its questions, its waits settle there.
 rootsHandled ::
-    ( Effects (HandleS AskE (HandleS AwaitE (HandleS PickE EngineerS))) :~: '[]
-    , Effects (HandleS AskE (HandleS AwaitE (HandleS PickE TenXS))) :~: '[]
-    , Effects (HandleS AskE (HandleS AwaitE (HandleS PickE ArchitectS))) :~: '[]
-    , Effects (HandleS AskE (HandleS AwaitE (HandleS PickE UpgraderS))) :~: '[]
-    , Effects (HandleS AskE (HandleS AwaitE (HandleS PickE FleetS))) :~: '[]
+    ( Effects (AtRoot EngineerS) :~: '[]
+    , Effects (AtRoot TenXS) :~: '[]
+    , Effects (AtRoot ArchitectS) :~: '[]
+    , Effects (AtRoot UpgraderS) :~: '[]
+    , Effects (AtRoot FleetS) :~: '[]
     )
 rootsHandled = (Refl, Refl, Refl, Refl, Refl)
+
+-- | A flow under the handlers its root adds.
+type AtRoot s = HandleS AskE (HandleS AwaitE (HandleS PickE s))

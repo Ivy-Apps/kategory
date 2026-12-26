@@ -60,12 +60,12 @@ spec = do
     describe "adr" $ do
         it "is a Markdown file under docs/adr, docs/decisions or doc/adr" $
             map
-                (\path -> present Adr [(path, "")])
+                (shownBy Adr)
                 ["docs/adr/0001-x.md", "docs/decisions/0001-x.md", "doc/adr/old/0001-x.md"]
                 `shouldBe` [True, True, True]
         it "is not a file beside those directories or of another kind" $
             map
-                (\path -> present Adr [(path, "")])
+                (shownBy Adr)
                 ["docs/adr-notes.md", "docs/adr/README.txt", "adr/0001-x.md"]
                 `shouldBe` [False, False, False]
 
@@ -82,7 +82,7 @@ spec = do
     describe "pr-template" $ do
         it "is GitHub's file at the root, in .github or docs, in any case" $
             map
-                (\path -> present PrTemplate [(path, "")])
+                (shownBy PrTemplate)
                 [ "pull_request_template.md"
                 , ".github/PULL_REQUEST_TEMPLATE.md"
                 , "docs/Pull_Request_Template.md"
@@ -93,7 +93,7 @@ spec = do
                 `shouldBe` True
         it "is not a template anywhere else" $
             map
-                (\path -> present PrTemplate [(path, "")])
+                (shownBy PrTemplate)
                 ["src/pull_request_template.md", "src/PULL_REQUEST_TEMPLATE/feature.md"]
                 `shouldBe` [False, False]
 
@@ -277,7 +277,7 @@ spec = do
             , inFile UnitTests "package.json" "{\"scripts\": {\"test\": \"vitest run\"}}\n"
             ]
                 <> map
-                    (\path -> present UnitTests [(path, "")])
+                    (shownBy UnitTests)
                     ["src/testing.py", "src/main.rs", "lib/latest.ts"]
                 `shouldBe` [False, False, False, False, False]
 
@@ -428,16 +428,20 @@ justfileHas = justfile JustfileCheck
 inFile :: Item -> FilePath -> Text -> Bool
 inFile item path content = present item [(path, content)]
 
+-- | Whether the item is present with an empty file at the path as the only file.
+shownBy :: Item -> FilePath -> Bool
+shownBy item path = inFile item path ""
+
 justfile :: Item -> Text -> Bool
 justfile item = inFile item "Justfile"
 
 -- | The paths that, each alone in a tree, do not show the item.
 missedPaths :: Item -> [FilePath] -> [FilePath]
-missedPaths item = filter (\path -> not (present item [(path, "")]))
+missedPaths item = filter (not . shownBy item)
 
 -- | The lines that, each alone in the file at the path, do not show the item.
 missedLines :: Item -> FilePath -> [Text] -> [Text]
-missedLines item path = filter (\line -> not (inFile item path (line <> "\n")))
+missedLines item path = filter (not . inFile item path . (<> "\n"))
 
 -- | Whether a UI repository with these files has snapshot tests.
 snapshotsWith :: [(FilePath, Text)] -> Bool

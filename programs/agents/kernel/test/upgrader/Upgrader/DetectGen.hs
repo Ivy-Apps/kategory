@@ -9,6 +9,7 @@ module Upgrader.DetectGen (
     genGrowths,
 ) where
 
+import Data.Bifunctor (bimap)
 import Data.ByteString (ByteString)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -61,9 +62,7 @@ files that show nothing.
 pool :: [(RepoPath, ByteString)]
 pool =
     -- One content per path, as the shell reads each file once.
-    [ (pathOf path, encodeUtf8 content)
-    | (path, content) <- Map.toList (Map.fromList files)
-    ]
+    map (bimap pathOf encodeUtf8) . Map.toList . Map.fromList $ files
   where
     files :: [(FilePath, Text)]
     files =

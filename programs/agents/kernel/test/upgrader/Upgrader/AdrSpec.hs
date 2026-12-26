@@ -1,6 +1,7 @@
 -- | The ADR check on file sets: each reference form, stale line and index rule.
 module Upgrader.AdrSpec (spec) where
 
+import Data.Bifunctor (first)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
@@ -117,7 +118,7 @@ spec = do
             problems (("plain.txt", text) : tree) === problems tree
 
 problems :: [(FilePath, Text)] -> [Text]
-problems files = map renderProblem (checkAdrs adrDirs [(pathOf p, t) | (p, t) <- files])
+problems = map renderProblem . checkAdrs adrDirs . map (first pathOf)
 
 -- | Two current ADRs and their index.
 current :: [(FilePath, Text)]
@@ -143,7 +144,7 @@ index ns =
     )
 
 number :: Int -> Text
-number n = Text.justifyRight 4 '0' (Text.pack (show n))
+number = Text.justifyRight 4 '0' . Text.pack . show
 
 {- | Lines near a reference that hold none: three, five or glued digits, an
 ADR word with no number, a path beside, below or outside an ADR directory or
