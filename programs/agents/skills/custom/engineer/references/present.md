@@ -7,7 +7,7 @@ their rules.
 
 ## Layout
 
-In this order, and nothing else:
+A `#` title, then in this order, and nothing else:
 
 1. **The six blocks**, copied from the top of the plan.
 2. `## 📁 Files`: a tree of the files the plan adds or changes, a short note

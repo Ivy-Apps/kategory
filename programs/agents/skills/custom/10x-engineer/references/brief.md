@@ -61,7 +61,8 @@ sees.
 ## Plan
 
 <decided plan: the six blocks of `~/.claude/skills/presenting/SKILL.md` for this
-task, then its decisions and the shared interfaces from the pre-flight>
+task, one heading level down, as `###`, then its decisions and the shared
+interfaces from the pre-flight>
 
 ## Rulings
 

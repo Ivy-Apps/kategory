@@ -10,9 +10,8 @@ at every Fuel. At Low nothing runs after you: your body is the final one.
 Above it, row V0 only fills a missing visual and row S0 only checks the text.
 
 Fix the picked rows your prompt names, the final round's. Nothing
-reviews your fix. Read "Final rows" in
-`~/.claude/skills/engineer/references/review.md`: it says which rows you fix
-and where the rest go in the body.
+reviews your fix. Read `~/.claude/skills/engineer/references/review.md`. Its
+"Final rows" says which rows you fix and where the rest go in the body.
 
 ## Where to look
 

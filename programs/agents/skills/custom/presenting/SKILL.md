@@ -31,8 +31,8 @@ Each is a `##` heading, unless a pull request collapses it. `None` means "I look
 - **🕳️ Known gaps:** what is left undone. What the change leaves out on purpose
   starts with `Out of scope:`.
 
-A short message is the same layout with less text: a line or a few bullets per
-block, then the link. One set per change, shortened from its full text. If that
+A short message keeps the six `##` headings, with a line or a few bullets under
+each, then the link. One set per change, shortened from its full text. If that
 text lacks the blocks, fill them from its facts and the diff.
 
 ## Rules
@@ -45,17 +45,18 @@ text lacks the blocks, fill them from its facts and the diff.
   one plain sentence and a small example of its parts, such as `engineer: interview → plan → build`.
 - Draw a small diagram when the order or the relation is the point. Put it
   where it explains, with one plain sentence on what it shows.
-- Say nothing twice.
+- Say nothing twice. Only a full acceptance criteria list repeats the key ones.
 - State as a fact only what is enforced or checked. Say so when only text asks
   for it.
 - Take each claim from the code or a source. Research a missing fact first.
   Never leave a hole, never guess.
-- Never write what CI shows, such as "20 tests passed", as proof or criterion.
+- Never write what CI shows, such as "20 tests passed", anywhere.
 - No file lists, task lists or step numbers in the blocks. A file tree only
   when the structure is the point.
 - Never describe in public a security hole an attacker can still use. Tell the
-  user in the session, and never write `None` for it. Any other limit is an
-  ordinary known gap: tell it openly.
+  user in the session. Where it is a block's only entry, write
+  `Told in the session.` there, never `None`. Any other limit is an ordinary
+  known gap: tell it openly.
 - Put a blank line around each table, list and code block.
 
 ## Check

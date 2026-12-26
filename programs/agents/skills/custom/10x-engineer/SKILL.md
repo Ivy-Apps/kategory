@@ -206,6 +206,7 @@ whole breakdown: read it first. Then each task:
 | QA | yes or no |
 | Heavy | Gradle or Next.js build: yes or no, for the record only |
 | Security-sensitive | topics from `ci`, `auth`, `database`, `secrets`, or none |
+| What and Approach | its own, short, for its brief's six blocks |
 | Risks and gaps | its own risks, trade-offs and known gaps, for its brief's six blocks |
 
 Add the pre-flight table: one row for every pair of tasks sharing a file or an

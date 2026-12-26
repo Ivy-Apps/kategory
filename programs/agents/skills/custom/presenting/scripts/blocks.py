@@ -32,9 +32,12 @@ BLOCKS = (
     "Known gaps",
 )
 
-# CommonMark 0.31.2, 4.5: up to three spaces, then three or more backticks or
-# tildes. A backtick in the rest of a backtick line makes it a code span.
-FENCE = re.compile(r" {0,3}(?P<run>`{3,}(?!.*`)|~{3,})(?P<info>.*)")
+# CommonMark 0.31.2, 4.5: three or more backticks or tildes. A backtick in the
+# rest of a backtick line makes it a code span. A list item (5.2) may open one
+# on its marker line or indent it, so any indent counts, as lists are not tracked.
+FENCE = re.compile(
+    r" *(?P<marker>(?:(?:[-+*]|\d{1,9}[.)]) +)*)(?P<run>`{3,}(?!.*`)|~{3,})(?P<info>.*)"
+)
 # A heading, or a summary that opens its line, bare or right after <details>.
 TITLE = re.compile(
     r"""
@@ -91,16 +94,25 @@ def _blocks(text: str) -> Iterator[tuple[int, str]]:
 
 def _prose(text: str) -> Iterator[tuple[int, str]]:
     """The numbered lines outside fenced code. An unclosed fence runs to the end."""
-    fence = ""
+    opening: re.Match[str] | None = None
     for number, line in enumerate(text.splitlines(), start=1):
         mark = FENCE.fullmatch(line)
-        if mark is None:
-            if not fence:
+        if opening is None:
+            if mark is None:
                 yield number, line
-        elif not fence:
-            fence = mark["run"]
-        elif mark["run"].startswith(fence) and not mark["info"].strip():
-            fence = ""
+            opening = mark
+        elif mark is not None and _closes(opening, mark):
+            opening = None
+
+
+def _closes(opening: re.Match[str], mark: re.Match[str]) -> bool:
+    """Whether `mark` ends the fence: bare, as long, and under four spaces deeper."""
+    return (
+        mark["run"].startswith(opening["run"])
+        and not mark["marker"]
+        and not mark["info"].strip()
+        and mark.start("run") < opening.start("run") + 4
+    )
 
 
 if __name__ == "__main__":
