@@ -63,4 +63,4 @@ the gone items.
    ```
 
 5. Tell the user in one line which agents go on and which wait for their word.
-6. The setup changed too: hand over now, as the last act (`handover.md`).
+6. The setup changed too: drain, then hand over (`SKILL.md`, Handover).

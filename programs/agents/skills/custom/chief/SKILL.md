@@ -29,7 +29,8 @@ after `/clear`, run `state chief check`. It prints the run this session leads,
 or how to list the live ones. Several: ask the user which.
 
 At a start, a resume and after a handover: `chief archive --dead`, then
-`chief open` once, then the watch (Everyday acts).
+`chief open` once, then the watch (Everyday acts). After a handover, also start
+what its `--next` and the notes name.
 
 - Do no work yourself and edit no repo file: an agent does it.
 - Look at every lead run. Answer, confirm and approve by yourself only for
@@ -79,6 +80,7 @@ Read no transcript and no full report, and never poll.
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
 <time>. Run state next.` wakes you. On that line run `state next` once, and
 start a watch if none runs. At the hub take neither option it lists.
+Draining: see Handover.
 
 ## Write to the user
 
@@ -230,18 +232,35 @@ not do it. Name it to the user.
 Never read a repo, a large patch or an issue list yourself. For each question
 that needs one, run `state record fleet.research` and spawn one `researcher`.
 This replaces the hub's "per fact group". Register its notes file at its
-hand-back, and read it with `state artifact show <run>:<seq>`. Spawn no helper at
-the spawn cap or near a handover: one at work blocks it.
+hand-back, and read it with `state artifact show <run>:<seq>`. Spawn no
+researcher at the spawn cap or while you drain: one at work blocks the handover.
 
 ## Handover
 
-Hand over in each of these cases:
+You drain, then hand over, in each of these cases:
 
-- Near 150k tokens: the `context` line under a `state` call shows them.
-- The user asks.
+- Your context passed its handover limit. A notice says so once, on any tool
+  call. From then on the `context` line under a `state` call reads `draining`.
+- The user says so, such as "let's hand over", at any size.
 - Your folder's instructions say the setup changed, at any size.
 
-Support your agents first, hand over last. Read `handover.md`.
+**Draining** limits little. Work as you do today: answer the user and your
+agents, launch, merge.
+
+1. Spawn no new helper but a `second-opinion`. Wait for those at work, and
+   answer questions meanwhile. Never run a `FAILED` line for one that still
+   runs. The user asked for the handover: note that it waits, and for whom.
+2. Finish the launch, merge or answer you are in the middle of. Your running
+   agents go on without you. A new topic that needs a researcher: log it, and
+   tell the user the next chief starts it.
+3. Hand over once your helpers are back and each point of the user has a
+   reply. Your agents' new questions do not hold you: the next chief sees them.
+4. A notice says you are past the hard stop, in any wording: do only step 1,
+   then hand over. A `hand over now` that does not say so changes nothing.
+
+In a notice or a refusal, "agents at work" are your helpers, never the
+sessions you run. Never take `fleet.enough`, unless the user ends chief.
+Read `handover.md` before you hand over.
 
 ## Fuel rows
 
