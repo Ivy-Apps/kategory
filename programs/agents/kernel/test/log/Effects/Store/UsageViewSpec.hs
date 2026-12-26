@@ -17,7 +17,7 @@ import Effectful (Eff, runPureEff, (:>))
 import Effectful.State.Static.Local (evalState)
 import Effects.Log (Log, locked, shipped)
 import Effects.Log qualified as Log
-import Effects.Store.Fixtures (atStore, cellsOf, column, contextRun)
+import Effects.Store.Fixtures (atStore, cellsOf, column, contextRun, writeLogs)
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -167,7 +167,7 @@ spec = describe "v_usage" $ do
         "puts an agent's row in its span's run, with the span's role and step, past the span's end"
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
-            atStore dir (locked run (const (toList contextRun, ())))
+            atStore dir (writeLogs [contextRun])
             view <- viewAt dir [boundAgentRow]
             map (`column` view) ["run_id", "role", "step"]
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
@@ -177,7 +177,7 @@ spec = describe "v_usage" $ do
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
             atStore dir $ do
-                locked run (const (toList contextRun, ()))
+                writeLogs [contextRun]
                 locked child (const (childLedBy "a0123456789abcdef", ()))
             view <- viewAt dir [boundAgentRow]
             map (`column` view) ["run_id", "role", "step", "span_id"]
@@ -186,7 +186,7 @@ spec = describe "v_usage" $ do
     it "puts a child run's lead's row from before its state init in the child run" $
         withSystemTempDirectory "state-usage" $ \dir -> do
             atStore dir $ do
-                locked run (const (toList contextRun, ()))
+                writeLogs [contextRun]
                 locked child (const (childLedBy "a0123456789abcdef", ()))
             view <- viewAt dir [boundAgentRow {time = addUTCTime (-10) epoch}]
             column "run_id" view `shouldBe` [runIdText child]
@@ -194,7 +194,7 @@ spec = describe "v_usage" $ do
     describe "v_spans totals" $ do
         it "sums a span's tokens over its requests in v_usage" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
+                atStore dir (writeLogs [contextRun])
                 stored dir [boundAgentRow, boundAgentRow {requestId = "r2"}]
                 spanTotals dir
                     `shouldReturn` [ ["3", "200", "40", "20", "0"]
@@ -203,7 +203,7 @@ spec = describe "v_usage" $ do
 
         it "reads each span's totals of a run back for state report review" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
+                atStore dir (writeLogs [contextRun])
                 stored dir [boundAgentRow]
                 atStore dir (Log.spanTotals run)
                     `shouldReturn` Map.fromList
@@ -227,7 +227,7 @@ spec = describe "v_usage" $ do
                         ]
                     totals :: (Log :> es) => Eff es (Map.Map SpanId Event.Usage)
                     totals = do
-                        locked run (const (toList contextRun, ()))
+                        writeLogs [contextRun]
                         appendAll rows
                         Log.spanTotals run
                 inStore <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> atStore dir totals
@@ -277,7 +277,7 @@ spec = describe "v_usage" $ do
                                 (summed (\(_, _, cacheWrite, _) -> cacheWrite))
                                 Nothing
                 new <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
-                    atStore dir (locked run (const (toList contextRun, ())))
+                    atStore dir (writeLogs [contextRun])
                     stored dir rows
                     spanTotals dir
                 old <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
@@ -314,7 +314,7 @@ spec = describe "v_usage" $ do
             "counts the requests of a subagent no span binds, as no span's end reports totals"
             $ withSystemTempDirectory "state-usage"
             $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
+                atStore dir (writeLogs [contextRun])
                 stored
                     dir
                     [ (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
@@ -403,7 +403,7 @@ spec = describe "v_usage" $ do
                             <> [boundAgentRow | agentBound]
                 inputs <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
                     atStore dir $ do
-                        locked run (const (toList contextRun, ()))
+                        writeLogs [contextRun]
                         locked child (const (childLedBy "a0123456789abcdef", ()))
                         locked first (const ([begin first 0 (ByUser OwnPr)], ()))
                         locked second (const ([begin second 100 (ByUser OwnPr)], ()))
@@ -432,7 +432,7 @@ spec = describe "v_usage" $ do
             withSystemTempDirectory "state-usage" $
                 \dir -> do
                     atStore dir $ do
-                        locked run (const (toList contextRun, ()))
+                        writeLogs [contextRun]
                         locked child (const (childLedBy "a0123456789abcdef", ()))
                     stored dir [boundAgentRow]
                     atStore
@@ -446,7 +446,7 @@ spec = describe "v_usage" $ do
         it "groups an agent's row by the role and step of the span it was bound to" $
             withSystemTempDirectory "state-usage" $
                 \dir -> do
-                    atStore dir (locked run (const (toList contextRun, ())))
+                    atStore dir (writeLogs [contextRun])
                     stored dir [boundAgentRow]
                     atStore
                         dir
@@ -459,7 +459,7 @@ spec = describe "v_usage" $ do
         it "names the lead's role lead, apart from an agent no span binds" $
             withSystemTempDirectory "state-usage" $
                 \dir -> do
-                    atStore dir (locked run (const (toList contextRun, ())))
+                    atStore dir (writeLogs [contextRun])
                     stored
                         dir
                         [ boundAgentRow

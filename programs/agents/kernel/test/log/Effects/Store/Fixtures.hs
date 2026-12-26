@@ -7,6 +7,7 @@ module Effects.Store.Fixtures (
     atStore,
     atStoreWith,
     writeLogs,
+    record,
     appended,
     appendedAll,
     shippedProjections,
@@ -92,6 +93,7 @@ import State.Run.Event (
     Harness (..),
     Model (..),
     Provider (..),
+    RunId,
     Session (..),
     SessionId (..),
     SpanEnding (..),
@@ -442,8 +444,11 @@ atStoreWith upcasts dir program =
 -- | Appends each run's whole log to the store, under that run's lock.
 writeLogs :: (Log :> es) => [NonEmpty Envelope] -> Eff es ()
 writeLogs logs =
-    for_ logs $ \logged ->
-        locked (NonEmpty.head logged).run (const (toList logged, ()))
+    for_ logs $ \logged -> record (NonEmpty.head logged).run (toList logged)
+
+-- | Appends these lines to the run's log, whatever it holds.
+record :: (Log :> es) => RunId -> [Envelope] -> Eff es ()
+record ofRun events = locked ofRun (const (events, ()))
 
 -- | A report's lines, each split into its cells: no cell holds a raw tab.
 cellsOf :: Text -> [[Text]]

@@ -52,7 +52,7 @@ import Effects.Store.Connection (
  )
 import Effects.Store.Events (Batch (..), Write (Append))
 import Effects.Store.Events qualified as Store
-import Effects.Store.Fixtures (atStore, atStoreWith)
+import Effects.Store.Fixtures (atStore, atStoreWith, record)
 import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -113,7 +113,7 @@ spec = describe "Effects.Log" $ do
                 let perWriter = 25 :: Int
                     -- Each append on its own connection, as each process has one.
                     writer = replicateM_ perWriter (atStore dir (locked top appendOne))
-                atStore dir (locked top (const ([started top], ())))
+                atStore dir (record top [started top])
 
                 bothAtOnce writer writer
 
@@ -124,7 +124,7 @@ spec = describe "Effects.Log" $ do
             withSystemTempDirectory "state-store" $ \dir -> do
                 let path = dir </> "state" </> "kernel-v2.db"
                     deciding store = Store.locked store (runIdText top) (const (Nothing, ()))
-                atStore dir (locked top (const ([started top], ())))
+                atStore dir (record top [started top])
 
                 failed <- SQLite.withConnection path $ \holder -> do
                     SQLite.execute_ holder "BEGIN IMMEDIATE"
@@ -159,7 +159,7 @@ spec = describe "Effects.Log" $ do
         it "throws on a stored blob whose content does not hash to its key" $
             withSystemTempDirectory "state-store" $ \dir -> do
                 let key = blobKey (Blob "the plan")
-                atStore dir (locked top (const ([started top], ())))
+                atStore dir (record top [started top])
                 storeExecute
                     dir
                     "INSERT INTO blobs (sha256, size_bytes, content) VALUES (?, 9, ?)"

@@ -19,7 +19,8 @@ module Doubles.Log (
     written,
 ) where
 
-import Data.Aeson (Object, Value (String), decodeStrictText)
+import Control.Monad (when)
+import Data.Aeson (Object,Value (String), decodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow (..))
@@ -27,7 +28,7 @@ import Data.Entity.Event (EventRow (..))
 import Data.Entity.Run (RunRow (..))
 import Data.Entity.Usage qualified as Stored
 import Data.Field qualified as Field
-import Data.Foldable (for_, toList)
+import Data.Foldable (for_, toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List (minimumBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -473,12 +474,11 @@ written run Batch {write, blobs = new} (Runs access kept blobs requests) =
 
 -- | The run's rows with these after them, held to the store's keys: seq and hook digest.
 appended :: [EventRow] -> NonEmpty EventRow -> Either String [EventRow]
-appended logged new = case misnumbered (length logged) new of
-    Just why -> Left why
-    Nothing
-        | length (nubOrd digests) /= length digests ->
-            Left "UNIQUE constraint failed: events.run_id, events.hook_digest"
-        | otherwise -> Right whole
+appended logged new = do
+    traverse_ Left (misnumbered (length logged) new)
+    when (length (nubOrd digests) /= length digests) $
+        Left "UNIQUE constraint failed: events.run_id, events.hook_digest"
+    pure whole
   where
     whole = logged <> toList new
     digests = mapMaybe (.hookDigest) whole

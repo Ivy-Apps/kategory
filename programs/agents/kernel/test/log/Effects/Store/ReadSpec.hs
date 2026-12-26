@@ -5,14 +5,13 @@ temp dir. The in-memory double has no SQL.
 module Effects.Store.ReadSpec (spec) where
 
 import Data.Field qualified as Field
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
-import Effects.Log (Log, locked)
+import Effects.Log (Log)
 import Effects.Log qualified as Log
 import Effects.Store.Fixtures (
     asking,
@@ -310,7 +309,7 @@ spec = describe "the store's read side" $ do
             logged <- forAll (genAccepted >>= asking)
             let final = snd (NonEmpty.last (either (error . show) id (Fold.trace g logged)))
             (runs, waits, signals, counts) <- evalIO . withSystemTempDirectory "state-read" $ \dir -> do
-                atStore dir (locked run (const (toList logged, ())))
+                atStore dir (writeLogs [logged])
                 reports <-
                     atStore dir $
                         (,,)
