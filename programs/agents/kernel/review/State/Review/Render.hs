@@ -47,11 +47,13 @@ module State.Review.Render (
     partsText,
 ) where
 
+import Control.Arrow ((&&&))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
 import Data.Either (isRight, partitionEithers)
 import Data.Foldable (toList)
+import Data.Function (applyWhen)
 import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -312,19 +314,19 @@ data ReviewPart = ReviewPart
 opens with the verdict, and no bullet nor comment is lost.
 -}
 reviewParts :: Hunks -> ReviewView -> NonEmpty ReviewPart
-reviewParts hunks view =
-    ( \part ->
-        ReviewPart
-            { body = Markdown (partsText part)
-            , inline = partInline part
-            , fileLevel = [comment | OnFile comment <- partComments part]
-            }
-    )
-        <$> spilled hunks view
+reviewParts hunks = fmap reviewPart . spilled hunks
+
+reviewPart :: [Part] -> ReviewPart
+reviewPart parts =
+    ReviewPart
+        { body = Markdown (partsText parts)
+        , inline = partInline parts
+        , fileLevel = [comment | OnFile comment <- partComments parts]
+        }
 
 -- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
-spilled hunks view = fitParts bodyLimit (summaryParts (keptComments hunks shown) shown)
+spilled hunks view = fitParts bodyLimit $ summaryParts (keptComments hunks shown) shown
   where
     shown = postable view
 
@@ -392,16 +394,11 @@ whatever the input order: its head, the most severe, is the anchor its
 comment posts at.
 -}
 repeats :: Hunks -> Round -> [Kept] -> [NonEmpty Kept]
-repeats hunks current keptAll =
-    NonEmpty.sortOn placeOrder
-        <$> Map.elems
-            ( Map.fromListWith
-                (<>)
-                [ ((categoryCase kept.category, titleKey kept.finding.title), kept :| [])
-                | kept <- keptAll
-                , posts (placement hunks current kept)
-                ]
-            )
+repeats hunks current =
+    map (NonEmpty.sortOn placeOrder)
+        . NonEmpty.groupAllWith
+            (categoryCase . (.category) &&& titleKey . (.finding.title))
+        . filter (posts . placement hunks current)
   where
     posts = \case
         Posts (Inline _ _) -> True
@@ -416,11 +413,15 @@ placeOrder :: Kept -> (Down Severity, Path, Maybe (Line, Line), FindingId)
 placeOrder kept =
     ( Down (shownSeverity kept.treatment)
     , locationPath kept.finding.location
-    , case kept.finding.location of
-        InFile _ -> Nothing
-        AtLines _ lines' -> Just (linesStart lines', linesEnd lines')
+    , (linesStart &&& linesEnd) <$> linesAt kept.finding.location
     , kept.finding.id
     )
+
+-- | The lines a location names: none for a whole file.
+linesAt :: Location -> Maybe Lines
+linesAt = \case
+    InFile _ -> Nothing
+    AtLines _ lines' -> Just lines'
 
 {- | A group's places, one line each, in its order, its severity shown where
 it differs from the anchor's: none for a group of one, whose comment stays a
@@ -433,18 +434,14 @@ placesBlock :: (Location -> Text) -> NonEmpty Kept -> Maybe Text
 placesBlock link (anchor :| members) = case members of
     [] -> Nothing
     _ : _ ->
-        Just
-            ( Text.intercalate
-                "\n"
-                ( ("**Found in " <> tshow (length group) <> " places:**")
-                    : listed
-                        <> [ "- and "
-                                <> counted (length group - length listed) "more place" "more places"
-                                <> ", listed in the summary"
-                           | length listed < length group
-                           ]
-                )
-            )
+        Just . Text.intercalate "\n" $
+            ("**Found in " <> tshow (length group) <> " places:**")
+                : listed
+                    <> [ "- and "
+                            <> counted (length group - length listed) "more place" "more places"
+                            <> ", listed in the summary"
+                       | length listed < length group
+                       ]
   where
     group = anchor : members
     listed = withinBytes placesCap (map placeLine (take placesShown group))
@@ -832,10 +829,9 @@ settled ('UnsettledFindings'), which only a pr-review's treatment leaves.
 shortfallsOf :: ReviewView -> [Shortfall]
 shortfallsOf view =
     view.shortfalls
-        <> maybe
-            []
+        <> foldMap
             (pure . UnsettledFindings)
-            (NonEmpty.nonEmpty (unsettledBlocking (keptFindings view)))
+            (NonEmpty.nonEmpty . unsettledBlocking . keptFindings $ view)
 
 -- | The kept findings no verifier settled whose severity, under its caps, would block.
 unsettledBlocking :: [Kept] -> [FindingId]
@@ -1000,12 +996,10 @@ shortfallText kind n = case kind of
 -- | @**3 findings** · 1 nit · read 47 of 50 files@: deferred files count in the total.
 countsLine :: Int -> Int -> Coverage -> Text
 countsLine findings' nits coverage =
-    Text.intercalate
-        " · "
-        ( ["**" <> counted findings' "finding" "findings" <> "**"]
+    dotted $
+        ["**" <> counted findings' "finding" "findings" <> "**"]
             <> [counted nits "nit" "nits" | nits > 0]
             <> ["read " <> readOf coverage]
-        )
 
 -- | @47 of 50 files@.
 readOf :: Coverage -> Text
@@ -1048,10 +1042,8 @@ diffAnchor :: Url -> Location -> Text
 diffAnchor pr location =
     urlText pr
         <> "/files#diff-"
-        <> sha256Text (sha256Of (encodeUtf8 (pathText (locationPath location))))
-        <> case location of
-            InFile _ -> ""
-            AtLines _ lines' -> lineAnchor R lines'
+        <> (sha256Text . sha256Of . encodeUtf8 . pathText . locationPath $ location)
+        <> foldMap (lineAnchor R) (linesAt location)
 
 {- | The finding's place in its file at a commit, as GitHub's permanent link
 to a file: @https://github.com/O/R/blob/<sha>/<path>?plain=1#L3-L5@. The
@@ -1068,9 +1060,7 @@ permalink repo sha location =
         <> "/"
         <> escapedPath (locationPath location)
         <> "?plain=1"
-        <> case location of
-            InFile _ -> ""
-            AtLines _ lines' -> "#" <> lineAnchor L lines'
+        <> foldMap (("#" <>) . lineAnchor L) (linesAt location)
 
 {- | Which lines a GitHub line fragment names: @R@ the diff's new side in a
 PR's Files tab, @L@ a file's own lines in a blob view.
@@ -1285,8 +1275,13 @@ discarded current findings concerns =
                 <> "**: a reviewer's note the review could not read"
                 <> discardDetail discard
                 <> "\n\n"
-                <> indented
-                    (collapsed "The note" (map (fenced . pingless) (toList (concernItems concern))))
+                <> ( indented
+                        . collapsed "The note"
+                        . map (fenced . pingless)
+                        . toList
+                        . concernItems
+                        $ concern
+                   )
            | (concern, discard) <- concerns
            ]
 
@@ -1308,7 +1303,7 @@ droppedLine kept why =
         DroppedUnsettled _ _ -> "Not verified"
 
 discardLabel :: Discard -> Text
-discardLabel discard = dropReasonCaseLabel (dropReasonCase (Discarded discard))
+discardLabel = dropReasonCaseLabel . dropReasonCase . Discarded
 
 discardDetail :: Discard -> Text
 discardDetail discard =
@@ -1329,13 +1324,13 @@ fenced :: Text -> Text
 fenced body =
     Text.intercalate "\n" ([fence] <> lines' <> [fence])
   where
-    lines' = Text.lines (Text.replace "\r" "\n" (Text.replace "\r\n" "\n" body))
+    lines' = Text.lines . Text.replace "\r" "\n" . Text.replace "\r\n" "\n" $ body
     fence = Text.replicate (max 3 (longestBacktickRun body + 1)) "`"
 
 -- | The length of the longest run of backticks in the text, 0 for none.
 longestBacktickRun :: Text -> Int
-longestBacktickRun text =
-    maximum (0 : map Text.length (filter ("`" `Text.isPrefixOf`) (Text.group text)))
+longestBacktickRun =
+    maximum . (0 :) . map Text.length . filter ("`" `Text.isPrefixOf`) . Text.group
 
 -- | The fate of each finding since the last round: new, still open, fixed or refuted.
 sinceLastReview :: Round -> [(Finding FindingId, Decision)] -> [Text]
@@ -1380,8 +1375,7 @@ and each spender's tokens when known.
 -}
 howItRan :: Round -> Fuel -> RunFacts -> Coverage -> Maybe Text -> [Text]
 howItRan round' fuel ran coverage funnel =
-    [ Text.intercalate
-        " · "
+    [ dotted
         [ "Round " <> roundText round'
         , "Fuel " <> fuelLabel fuel
         , durationText ran.wallTime
@@ -1391,13 +1385,11 @@ howItRan round' fuel ran coverage funnel =
             [] -> ""
             _ ->
                 ": "
-                    <> Text.intercalate
-                        " · "
+                    <> dotted
                         [spenderCount spender (length spent.models) | (spender, spent) <- bySpender]
     ]
         <> [ "Models: "
-                <> Text.intercalate
-                    " · "
+                <> dotted
                     [tshow n <> " on " <> reviewerText model | (model, n) <- onModels]
            | let onModels = tally (map modelOf spawns)
            , not (null onModels)
@@ -1464,8 +1456,7 @@ funnelLine current findings discardedConcerns verifications =
             [] -> ""
             counts ->
                 " → "
-                    <> Text.intercalate
-                        " · "
+                    <> dotted
                         [tshow n <> " " <> bucketText bucket | (bucket, n) <- counts]
   where
     thisRound =
@@ -1501,6 +1492,10 @@ durationText span' =
   where
     (minutesTotal, seconds) = (floor span' :: Integer) `divMod` 60
     (hours, minutes) = minutesTotal `divMod` 60
+
+-- | Short facts on one line, a middle dot between each.
+dotted :: [Text] -> Text
+dotted = Text.intercalate " · "
 
 -- | Each value that occurs, in its order, with how often it occurs.
 tally :: (Ord a) => [a] -> [(a, Int)]
@@ -1671,26 +1666,22 @@ confidence of a category that has one. 'parseHeader' reads it back.
 -}
 header :: Severity -> Category -> Text
 header severity category =
-    Text.intercalate
-        " · "
-        ( [severityLabel severity, categoryShown (categoryCase category)]
+    dotted $
+        [severityLabel severity, categoryShown (categoryCase category)]
             <> map confidenceLabel (toList (categoryConfidence category))
-        )
 
 -- | 'header' undone, each field by its label exactly.
 parseHeader :: Text -> Maybe (Severity, CategoryCase, Maybe Confidence)
 parseHeader line = case Text.splitOn " · " line of
-    [severity, kind] ->
-        (,,)
-            <$> parseByName severityLabel severity
-            <*> parseByName categoryShown kind
-            <*> pure Nothing
-    [severity, kind, confidence] ->
-        (,,)
-            <$> parseByName severityLabel severity
-            <*> parseByName categoryShown kind
-            <*> (Just <$> parseByName confidenceLabel confidence)
+    [severity, kind] -> fields severity kind Nothing
+    [severity, kind, confidence] -> fields severity kind (Just confidence)
     _ -> Nothing
+  where
+    fields severity kind confidence =
+        (,,)
+            <$> parseByName severityLabel severity
+            <*> parseByName categoryShown kind
+            <*> traverse (parseByName confidenceLabel) confidence
 
 severityLabel :: Severity -> Text
 severityLabel severity = emoji <> " " <> severityText severity
@@ -1918,7 +1909,7 @@ parseInline body = case withoutPlaces (Text.splitOn "\n\n" (Text.strip body)) of
             _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
-            (if reached then readWhy else id)
+            applyWhen reached readWhy
                 <$> parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
         pure
@@ -1949,9 +1940,7 @@ locationMarker :: Location -> Text
 locationMarker location =
     "<!-- review-location: "
         <> escapedPath (locationPath location)
-        <> case location of
-            InFile _ -> ""
-            AtLines _ lines' -> ":" <> linesText lines'
+        <> foldMap ((":" <>) . linesText) (linesAt location)
         <> " -->"
 
 {- | A path percent-encoded (RFC 3986 §2.1) past its unreserved characters
@@ -1961,7 +1950,7 @@ for the location marker, where a colon must not end the path, and for a
 permalink, which GitHub decodes either way.
 -}
 escapedPath :: Path -> Text
-escapedPath path = Text.pack (escapeURIString unescaped (Text.unpack (pathText path)))
+escapedPath = Text.pack . escapeURIString unescaped . Text.unpack . pathText
   where
     unescaped c = isUnreserved c || c == '/'
 
@@ -1970,7 +1959,7 @@ parseLocationMarker line = do
     inner <-
         Text.stripPrefix "<!-- review-location: " line >>= Text.stripSuffix " -->"
     let (encoded, colonLines) = Text.breakOn ":" inner
-    path <- parsePath (Text.pack (unEscapeString (Text.unpack encoded)))
+    path <- parsePath . Text.pack . unEscapeString . Text.unpack $ encoded
     case Text.stripPrefix ":" colonLines of
         Nothing -> Just (InFile path)
         Just lines' -> AtLines path <$> readLines lines'
