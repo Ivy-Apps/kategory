@@ -5,7 +5,6 @@ import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
-
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
@@ -48,6 +47,7 @@ import State.Cli.Poster.Fixtures (
     midnight,
     notPostedCounts,
     number,
+    onePart,
     partComments,
     partMarker,
     partReviews,
@@ -514,10 +514,6 @@ genFaults = do
             ]
 
 -- * Plans
-
--- | A plan of one part whose one comment is on a.hs's line 2.
-onePart :: PostPlan
-onePart = planOf ([("a.hs", oneLine (line 2))], []) []
 
 partReview :: PostPlan -> Int -> [PartInline] -> Write
 partReview plan n = Review (partReviews plan !! (n - 1))

@@ -7,6 +7,7 @@ module State.Cli.Poster.Fixtures (
     stoppedNotes,
     notPostedCounts,
     planOf,
+    onePart,
     partComments,
     partReviews,
     partMarker,
@@ -170,6 +171,10 @@ planOf firstPart later =
          in ( (n + 1, next + fromIntegral (length files))
             , known (postPart (body ("Summary " <> tshow (n :: Natural))) inline fileLevel)
             )
+
+-- | A plan of one part whose one comment is on a.hs's line 2.
+onePart :: PostPlan
+onePart = planOf ([("a.hs", oneLine (line 2))], []) []
 
 -- | Each part's summary with its marker, as the poster posts it.
 partReviews :: PostPlan -> [Text]

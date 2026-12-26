@@ -31,6 +31,7 @@ import Doubles.GitHubFake (
 import Doubles.Random (runRandomFixed)
 import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
+import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -41,6 +42,7 @@ import State.Cli.Poster.Fixtures (
     findingBody,
     genPlan,
     midnight,
+    onePart,
     placed,
     placements,
     planOf,
@@ -58,7 +60,7 @@ import State.Review.Post (
  )
 import State.Step.Artifact (Sha, parseSha, shaText)
 import System.Exit (ExitCode (..))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -81,13 +83,7 @@ spec = describe "poster" $ do
                         { headSha = reviewed
                         }
                 ran = posting Map.empty start plan
-                after =
-                    runPoster
-                        repoEnv
-                        Map.empty
-                        ran.pr
-                        plan
-                        ["posted", "--pr", "65", "--sha", shaText reviewed]
+                after = runPoster repoEnv Map.empty ran.pr plan (postedArgv reviewed)
             ran.exit `shouldBe` Right ExitSuccess
             map (.commitId) ran.pr.reviews `shouldSatisfy` all (== shaText reviewed)
             map (.originalCommitId) ran.pr.comments
@@ -99,8 +95,7 @@ spec = describe "poster" $ do
         -- verified findings as line comments.
         let plan = onePart {headSha = reviewed, progress = InProgress Verified}
             ran = posting Map.empty start plan
-        ran.exit `shouldBe` Right ExitSuccess
-        placed ran.pr (findingBody 1) `shouldBe` Just Inline
+        shouldPostInline ran
         map (.originalCommitId) ran.pr.comments `shouldBe` [shaText reviewed]
     it "says false for a part posted short of its plan" $ do
         let plan = planOf ([("a.hs", oneLine (line 2))], []) [([], [])]
@@ -128,8 +123,7 @@ spec = describe "poster" $ do
             ]
         $ \(refusal, wait) -> it (show refusal) $ do
             let ran = posting (Map.singleton 3 (Throttle refusal 30)) start onePart
-            ran.exit `shouldBe` Right ExitSuccess
-            placed ran.pr (findingBody 1) `shouldBe` Just Inline
+            shouldPostInline ran
             -- Two lists and the refused write, the wait, the write again.
             diffUTCTime ran.ended midnight `shouldBe` 3 + wait + 1
     it "gives up after the sixth try, exit 1" $ do
@@ -159,17 +153,13 @@ spec = describe "poster" $ do
         ran.ended `shouldSatisfy` (< addUTCTime 600 midnight)
     describe "posts everything once a list that failed answers" $
         for_ [BadGateway, TimeOut, Unreachable] $
-            \fault -> it (show fault) $ do
-                let ran = posting (Map.singleton 1 fault) start onePart
-                ran.exit `shouldBe` Right ExitSuccess
-                placed ran.pr (findingBody 1) `shouldBe` Just Inline
+            \fault -> it (show fault) $
+                shouldPostInline $ posting (Map.singleton 1 fault) start onePart
     describe "posts everything once a write that failed answers" $
         -- Two lists, then the write that fails.
         for_ [BadGateway, TimeOut, Unreachable] $
-            \fault -> it (show fault) $ do
-                let ran = posting (Map.singleton 3 fault) start onePart
-                ran.exit `shouldBe` Right ExitSuccess
-                placed ran.pr (findingBody 1) `shouldBe` Just Inline
+            \fault -> it (show fault) $
+                shouldPostInline $ posting (Map.singleton 3 fault) start onePart
     it "posts part 1's summary with its line comments when no list answers, exit 1" $ do
         let ran = posting (Map.fromList [(n, Unreachable) | n <- [1 .. 6]]) start onePart
         ran.exit `shouldBe` Right (ExitFailure 1)
@@ -191,14 +181,7 @@ spec = describe "poster" $ do
         it "with no plan" $
             refused
                 repoEnv
-                [ "post"
-                , "--pr"
-                , "65"
-                , "--report"
-                , "none.json"
-                , "--deadline"
-                , deadlineText
-                ]
+                ["post", "--pr", "65", "--report", "none.json", "--deadline", deadlineText]
     it "posts each part and comment once, rerun after a crash at any request" $ hedgehog $ do
         plan <- forAll genPlan
         k <- forAll (Gen.integral (Range.linear 1 40))
@@ -213,13 +196,15 @@ spec = describe "poster" $ do
         let ran = posting faults start plan
         annotateShow (ran.exit, ran.stderr)
         assert (ran.exit `elem` [Right ExitSuccess, Right (ExitFailure 1)])
-        assert (all (\r -> r.state == Commented) ran.pr.reviews)
+        assert (all ((== Commented) . (.state)) ran.pr.reviews)
         assert
             (diffUTCTime ran.ended midnight <= fromIntegral (writeBound plan) * perWrite)
 
--- | One part, one line comment on the diff.
-onePart :: PostPlan
-onePart = planOf ([("a.hs", oneLine (line 2))], []) []
+-- | The post ends well, with finding 1 on its line.
+shouldPostInline :: (HasCallStack) => Ran -> Expectation
+shouldPostInline ran = do
+    ran.exit `shouldBe` Right ExitSuccess
+    placed ran.pr (findingBody 1) `shouldBe` Just Inline
 
 {- | The most writes a plan takes: a review a part, and for each line comment
 two halves split, a file-level comment and its own review; for each
@@ -271,13 +256,7 @@ posting faults before plan = runPoster repoEnv faults before plan (postArgv dead
 
 -- | @poster posted@ on the pull request.
 asked :: PullRequest -> Ran
-asked before =
-    runPoster
-        repoEnv
-        Map.empty
-        before
-        onePart
-        ["posted", "--pr", "65", "--sha", shaText aSha]
+asked before = runPoster repoEnv Map.empty before onePart (postedArgv aSha)
 
 -- | The poster on this argv, environment and pull request, the plan at @/w/plan.json@.
 runPoster ::
@@ -303,28 +282,24 @@ runPoster env faults before plan argv =
     disk =
         Disk
             { files =
-                Map.singleton "/w/plan.json" (LBS.toStrict (Aeson.encode (postPlanJson plan)))
+                Map.singleton "/w/plan.json" (LBS.toStrict . Aeson.encode . postPlanJson $ plan)
             , dirs = Set.fromList ["/", "/w"]
             , cwd = "/w"
             }
 
 postArgv :: Text -> [Text]
 postArgv deadline =
-    [ "post"
-    , "--pr"
-    , "65"
-    , "--report"
-    , "plan.json"
-    , "--deadline"
-    , deadline
-    ]
+    ["post", "--pr", "65", "--report", "plan.json", "--deadline", deadline]
+
+postedArgv :: Sha -> [Text]
+postedArgv sha = ["posted", "--pr", "65", "--sha", shaText sha]
 
 deadlineText :: Text
 deadlineText = "2026-12-15T10:00:00Z"
 
 -- | A head the run reviewed, other than the fixtures' 'aSha'.
 reviewed :: Sha
-reviewed = known (parseSha (Text.replicate 40 "c"))
+reviewed = known . parseSha $ Text.replicate 40 "c"
 
 repoEnv :: Map String String
 repoEnv = Map.singleton "GH_REPO" "o/r"
