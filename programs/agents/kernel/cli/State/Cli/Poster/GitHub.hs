@@ -22,6 +22,7 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import State.Cli.Poster.Ledger (Login (..), Posted (..), PrNumber, prNumberText)
 import State.Cli.Rest (ApiPath (..))
 import State.Review.Finding (
@@ -99,16 +100,10 @@ commentsPath repo number = pullPath repo number "comments"
 
 pullPath :: Repo -> PrNumber -> Text -> ApiPath
 pullPath repo number endpoint =
-    ApiPath
-        ( "repos/"
-            <> repo.owner
-            <> "/"
-            <> repo.name
-            <> "/pulls/"
-            <> prNumberText number
-            <> "/"
-            <> endpoint
-        )
+    ApiPath $
+        Text.intercalate
+            "/"
+            ["repos", repo.owner, repo.name, "pulls", prNumberText number, endpoint]
 
 -- | Which of the pull request's lists: its reviews or its review comments.
 data Listing = ReviewList | CommentList
