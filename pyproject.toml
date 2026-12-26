@@ -55,7 +55,7 @@ pythonpath = [
   "programs/agents/hooks/guards/shared",
   "programs/claude-code/statusline",
   "programs/agents/analyze",
-  "programs/agents/skills/custom/pr-description/scripts",
+  "programs/agents/skills/custom/presenting/scripts",
   "programs/mutation",
   "programs/agents/ctx",
   # The hook contract, and Claude's and OpenCode's adapters, which import it as
@@ -108,7 +108,7 @@ root = "programs/agents/analyze"
 extraPaths = ["programs/agents/hooks/guards/shared", "programs/agents/hooks"]
 
 [[tool.basedpyright.executionEnvironments]]
-root = "programs/agents/skills/custom/pr-description/scripts"
+root = "programs/agents/skills/custom/presenting/scripts"
 
 [[tool.basedpyright.executionEnvironments]]
 root = "programs/mutation"

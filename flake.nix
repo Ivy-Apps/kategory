@@ -413,19 +413,23 @@
         // import ./programs/tech-checks {
           inherit pkgs;
           root = ./.;
-          # The TypeScript files mutation-targets.toml names, which
-          # test_mutation_diff.py checks exist. Read from the table so the two
-          # cannot drift. The table is optional: a repo with no TypeScript has
-          # none. Built here, as Deslop reads an interpolated path in a program
-          # as an import of every file.
-          extraFiles =
+          # The skill whose samples test_blocks.py checks, then the TypeScript
+          # files mutation-targets.toml names, which test_mutation_diff.py checks
+          # exist. Read from the table so the two cannot drift. The table is
+          # optional: a repo with no TypeScript has none. Built here, as Deslop
+          # reads an interpolated path in a program as an import of every file.
+          extraFiles = [
+            ./programs/agents/skills/custom/presenting/SKILL.md
+          ]
+          ++ (
             let
               typescript = (pkgs.lib.importTOML ./mutation-targets.toml).typescript or null;
             in
             if typescript == null then
               [ ]
             else
-              map (file: ./. + "/${typescript.root}/${file}") (typescript.files ++ [ "package.json" ]);
+              map (file: ./. + "/${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
+          );
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
