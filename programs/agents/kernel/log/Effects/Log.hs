@@ -63,6 +63,7 @@ import Data.Entity.Blob (BlobRow)
 import Data.Entity.Event (EventRow (..))
 import Data.Entity.Usage qualified as Usage
 import Data.Field qualified as Field
+import Data.Foldable (traverse_)
 import Data.Int (Int64)
 import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -89,7 +90,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Tsv (terminalLines, tsv)
+import Data.Time (UTCTime)
+import Data.Tsv (Result, terminalLines, tsv)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -306,16 +308,14 @@ still names its run: one more read, never a wrong one.
 -}
 linkedRoots :: RunId -> [(RunId, Either Unread Logged)] -> [RunId]
 linkedRoots root holding =
-    filter
-        (`Set.notMember` Set.fromList (map fst holding))
-        ( nubOrd
-            ( root
-                : [ named.run
-                  | (_, Right logged) <- holding
-                  , Envelope {event = GapSame _ named} <- logged.events
-                  ]
-            )
-        )
+    filter (`Set.notMember` given) . nubOrd $
+        root
+            : [ named.run
+              | (_, Right logged) <- holding
+              , Envelope {event = GapSame _ named} <- logged.events
+              ]
+  where
+    given = Set.fromList (map fst holding)
 
 {- | The blob stored under this key, if any. A stored blob whose content
 does not hash to its key throws: the store was edited, an outage.
@@ -469,23 +469,19 @@ runLogIO ::
     Upcasts -> OnStale -> Durability -> Eff (Log : es) a -> Eff es a
 runLogIO upcasts onStale durability = interpret $ \_ op -> do
     path <- runStore <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME"
-    case path of
-        Nothing ->
-            liftIO
-                ( throwIO
-                    (userError "no run store: neither XDG_STATE_HOME nor HOME is an absolute path")
-                )
-        Just db ->
-            liftIO
-                ( withStore
-                    patience
-                    onStale
-                    durability
-                    db
-                    (projected upcasts)
-                    (onStore upcasts db op)
-                )
-                >>= either throwError pure
+    db <- maybe (liftIO (throwIO noStore)) pure path
+    liftIO
+        ( withStore
+            patience
+            onStale
+            durability
+            db
+            (projected upcasts)
+            (onStore upcasts db op)
+        )
+        >>= either throwError pure
+  where
+    noStore = userError "no run store: neither XDG_STATE_HOME nor HOME is an absolute path"
 
 onStore :: Upcasts -> FilePath -> Log m a -> Store -> IO a
 onStore upcasts path op store = case op of
@@ -497,12 +493,11 @@ onStore upcasts path op store = case op of
     LockedAt beside run decide ->
         Store.lockedWith
             store
-            (besideOf beside)
+            (besideLogs beside)
             (runIdText run)
             (decision upcasts . decide)
     ReadBlob key ->
-        Store.blob store (Field.encode Field.sha256 key)
-            >>= either (throwIO . userError) pure . blobRead key
+        Store.blob store (Field.encode Field.sha256 key) >>= orThrow . blobRead key
     AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
     Open -> pure ()
     Children run -> Store.children store (runIdText run) >>= runIds
@@ -521,47 +516,60 @@ onStore upcasts path op store = case op of
             <$> Sql.readOnly path (Report.spanTotals (runIdText run))
     OpenGaps ->
         Sql.readOnly path (Report.openGaps Gaps.openStatuses)
-            >>= either (throwIO . userError) pure . traverse openRootRead
+            >>= orThrow . traverse openRootRead
     -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
         Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window.since window.run)
     ReportedGaps window ->
         Sql.readOnly path (\ro -> Report.gaps ro (filterOf window.since window.run))
-            >>= either (throwIO . userError . ("a report's gaps: " <>) . Text.unpack) pure
-                . GapsReport.reported
+            >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     ReportUsage bounds run groups ->
-        Sql.readOnly path $ \ro ->
-            tsv
-                <$> Report.usage
-                    (map groupName groups)
-                    ro
-                    (filterOf bounds.since run)
-                    (Field.encode Field.time <$> bounds.until)
-    Sql text -> Sql.readOnly path $ \ro -> bimap refusal tsv <$> Sql.select ro text []
+        Sql.readOnly path $ \ro -> tsv <$> usageOf bounds run groups ro
+    Sql text -> Sql.readOnly path $ \ro -> bimap sqlRefusal tsv <$> Sql.select ro text []
   where
-    active = statusName ActiveCase
-    besideOf = \case
+    orThrow = either (throwIO . userError) pure
+    -- Local: a signature would name SQLite's connection, which only the store's modules may.
+    besideLogs = \case
         PlacedAt worktree -> logsOf <=< Store.placedRows active (Text.pack worktree)
         GapLinked root -> \conn -> do
             holding <- logsOf =<< Store.holdingRows linkingType conn
-            (holding <>)
-                <$> (logsOf =<< Store.runRows conn (map runIdText (linkedRoots root holding)))
+            linked <-
+                logsOf =<< Store.runRows conn (map runIdText (linkedRoots root holding))
+            pure (holding <> linked)
     logsOf = traverse (\(raw, logged) -> (,loggedOf upcasts logged) <$> runIdIn raw)
-    reportOf = \case
-        RunsReport -> Report.runs Gaps.openStatuses
-        StepsReport -> Report.steps
-        SignalsReport -> Report.signals
-        FeedbackReport -> Report.feedback
-        WaitsReport -> Report.waits
-    filterOf since run =
-        Report.Filter
-            { since = Field.encode Field.time <$> since
-            , run = runIdText <$> run
-            }
-    refusal = \case
-        Sql.NotReadOnly -> SqlNotReadOnly
-        Sql.NotOneStatement -> SqlNotOneStatement
-        Sql.Failed why -> SqlError why
+
+-- | An active run's status, as the projection spells it.
+active :: Text
+active = statusName ActiveCase
+
+reportOf :: Report -> Sql.ReadOnly -> Report.Filter -> IO Result
+reportOf = \case
+    RunsReport -> Report.runs Gaps.openStatuses
+    StepsReport -> Report.steps
+    SignalsReport -> Report.signals
+    FeedbackReport -> Report.feedback
+    WaitsReport -> Report.waits
+
+usageOf :: Bounds -> Maybe RunId -> [Group] -> Sql.ReadOnly -> IO Result
+usageOf bounds run groups ro =
+    Report.usage
+        (map groupName groups)
+        ro
+        (filterOf bounds.since run)
+        (Field.encode Field.time <$> bounds.until)
+
+filterOf :: Maybe UTCTime -> Maybe RunId -> Report.Filter
+filterOf since run =
+    Report.Filter
+        { since = Field.encode Field.time <$> since
+        , run = runIdText <$> run
+        }
+
+sqlRefusal :: Sql.Refused -> SqlRefusal
+sqlRefusal = \case
+    Sql.NotReadOnly -> SqlNotReadOnly
+    Sql.NotOneStatement -> SqlNotOneStatement
+    Sql.Failed why -> SqlError why
 
 {- | The projections the store keeps, a run's rows in them folded from its
 rows read through these upcasts: none for a run with a row it cannot read
@@ -613,14 +621,12 @@ decision upcasts decide logged =
 content does not hash to its key.
 -}
 blobRead :: Sha256 -> Maybe BlobRow -> Either String (Maybe Blob)
-blobRead key = traverse $ \row -> case blobOf row of
-    Just found -> Right found
-    Nothing ->
-        Left
-            ( "the blob stored under "
-                <> Text.unpack (digestText key)
-                <> " does not hash to its key: the store was edited"
-            )
+blobRead key = traverse (maybe (Left edited) Right . blobOf)
+  where
+    edited =
+        "the blob stored under "
+            <> Text.unpack (digestText key)
+            <> " does not hash to its key: the store was edited"
 
 {- | A request's counts as a @usage@ row, its totals derived from their parts.
 It lives here, not under "Data.Payload": the domain type is the protocol's,
@@ -668,17 +674,16 @@ loggedUntil upcasts k =
         . maybe id (\n -> takeWhile ((<= toInteger n) . toInteger . (.seq))) k
 
 loggedOf :: Upcasts -> [EventRow] -> Either Unread Logged
-loggedOf upcasts logged = case [unread row u | (row, Unknown u) <- decoded] of
-    bad : _ -> Left bad
-    [] ->
-        Right
-            Logged
-                { events = [e | (_, Known e) <- decoded]
-                , seen =
-                    Set.fromList
-                        [Hashed d | (_, Retired RetiredEvent {digest = Just d}) <- decoded]
-                , rows = genericLength logged
-                }
+loggedOf upcasts logged = do
+    traverse_ Left [unread row u | (row, Unknown u) <- decoded]
+    pure
+        Logged
+            { events = [e | (_, Known e) <- decoded]
+            , seen =
+                Set.fromList
+                    [Hashed d | (_, Retired RetiredEvent {digest = Just d}) <- decoded]
+            , rows = genericLength logged
+            }
   where
     decoded = [(row, decodeRow upcasts row) | row <- logged]
 
