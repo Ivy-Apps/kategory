@@ -91,37 +91,33 @@ spec = describe "State.Protocol.Pull.Query" $ do
                             }
                     )
         it "reads a merged PR though its mergeability is unknown" $
-            stageOf
-                ( with
-                    ["state" .= t "MERGED", "mergedAt" .= at 300, "mergeStateStatus" .= t "UNKNOWN"]
-                )
+            stageWith
+                ["state" .= t "MERGED", "mergedAt" .= at 300, "mergeStateStatus" .= t "UNKNOWN"]
                 `shouldBe` Right (MergedAt (at 300))
         it
             "reads a closed PR, a draft and one on another base, though nobody knows if they merge"
             $ map
-                (stageOf . with . (("mergeStateStatus" .= t "UNKNOWN") :))
+                (stageWith . (("mergeStateStatus" .= t "UNKNOWN") :))
                 [["state" .= t "CLOSED"], ["isDraft" .= True], ["baseRefName" .= t "epic/x"]]
                 `shouldBe` [Right ClosedUnmerged, Right InDraft, Right (BasedOn (Branch "epic/x"))]
         it "reads a PR on another base as that, merged, closed or a draft" $
             map
-                (stageOf . with . (["baseRefName" .= t "epic/x", "mergedAt" .= at 300] <>))
+                (stageWith . (["baseRefName" .= t "epic/x", "mergedAt" .= at 300] <>))
                 [["state" .= t "MERGED"], ["state" .= t "CLOSED"], ["isDraft" .= True]]
                 `shouldBe` replicate 3 (Right (BasedOn (Branch "epic/x")))
         it "reads a dismissed review as no opinion" $
             fmap
                 opinionsOf
-                ( stageOf
-                    ( with
-                        ["latestOpinionatedReviews" .= page [opinionNode "DISMISSED" PullGen.approval]]
-                    )
+                ( stageWith
+                    ["latestOpinionatedReviews" .= page [opinionNode "DISMISSED" PullGen.approval]]
                 )
                 `shouldBe` Right (Just [])
         it "reads a check of an app that has no workflows" $ do
             let scan = Reported "scan" (CheckRun (Just 9) Nothing Nothing) (Just (at 60)) Failed
             fmap
                 checksOf
-                ( stageOf
-                    (with ["statusCheckRollup" .= rollup [runNode "COMPLETED" (Just "FAILURE") scan]])
+                ( stageWith
+                    ["statusCheckRollup" .= rollup [runNode "COMPLETED" (Just "FAILURE") scan]]
                 )
                 `shouldBe` Right (Just [scan])
         it "maps every merge state GitHub gives an open PR" $
@@ -134,18 +130,16 @@ spec = describe "State.Protocol.Pull.Query" $ do
         it "refuses an open PR whose merge state is not computed or new" $
             map (isLeft . stageOf . inMergeState) ["UNKNOWN", "NEW"] `shouldBe` [True, True]
         it "reads a commit nothing ran on as one with no checks" $
-            fmap checksOf (stageOf (with ["statusCheckRollup" .= Null]))
+            fmap checksOf (stageWith ["statusCheckRollup" .= Null])
                 `shouldBe` Right (Just [])
         it "refuses a further page of reviews, of checks or of rules" $ do
-            stageOf
-                ( with
-                    [ "latestOpinionatedReviews"
-                        .= cut "hasNextPage" [opinionNode "APPROVED" PullGen.approval]
-                    ]
-                )
+            stageWith
+                [ "latestOpinionatedReviews"
+                    .= cut "hasNextPage" [opinionNode "APPROVED" PullGen.approval]
+                ]
                 `shouldSatisfy` isLeft
-            stageOf
-                (with ["statusCheckRollup" .= object ["contexts" .= cut "hasNextPage" [ciNode]]])
+            stageWith
+                ["statusCheckRollup" .= object ["contexts" .= cut "hasNextPage" [ciNode]]]
                 `shouldSatisfy` isLeft
             parsed (7 :| []) [] (repository (cut "hasNextPage" []) [("p7", openPull)])
                 `shouldSatisfy` isLeft
@@ -154,32 +148,25 @@ spec = describe "State.Protocol.Pull.Query" $ do
             $ do
                 let awaited suites =
                         fmap (awaitedSince [PullGen.ciOk]) . openOf
-                            <$> stageOf
-                                (with ["statusCheckRollup" .= Null, headCommit (Just (at 20)) suites])
+                            <$> stageWith ["statusCheckRollup" .= Null, headCommit (Just (at 20)) suites]
                 map awaited [[(Just agent, at 50), (Nothing, at 40)], []]
                     `shouldBe` [Right (Just (Just (at 40))), Right (Just (Just (at 20)))]
         it "says up to when the comments left out were touched" $
             fmap
                 sinceOf
-                ( stageOf
-                    ( with
-                        [ "comments"
-                            .= cut
-                                "hasPreviousPage"
-                                [commentNode (ghostSaid 90 95), commentNode (ghostSaid 80 85)]
-                        ]
-                    )
+                ( stageWith
+                    [ "comments"
+                        .= cut
+                            "hasPreviousPage"
+                            [commentNode (ghostSaid 90 95), commentNode (ghostSaid 80 85)]
+                    ]
                 )
                 `shouldBe` Right (Just (at 85))
         it "blocks a PR whose approver edited an inline comment after the approval" $ do
             let editedAt seconds =
                     with
                         [ reviews
-                            [ reviewNode
-                                (Just approver)
-                                (at 100)
-                                ""
-                                [(Just (at seconds), "Do not merge.")]
+                            [ reviewNode (Just approver) (at 100) "" [(Just (at seconds), "Do not merge.")]
                             , agentReply
                             ]
                         ]
@@ -192,12 +179,8 @@ spec = describe "State.Protocol.Pull.Query" $ do
         it "takes a bare approval as no words" $
             fmap
                 saidOf
-                ( stageOf
-                    ( with
-                        [ reviews [reviewNode (Just approver) (at 100) "" []]
-                        , "comments" .= page []
-                        ]
-                    )
+                ( stageWith
+                    [reviews [reviewNode (Just approver) (at 100) "" []], "comments" .= page []]
                 )
                 `shouldBe` Right (Just [])
         it "maps every value GitHub documents for a check, and refuses another" $ do
@@ -281,6 +264,10 @@ stageOf node =
         (_, [(True, stage)]) -> Right stage
         other -> Left (show other)
 
+-- | The stage of the open, approved PR with these fields instead.
+stageWith :: [Pair] -> Either String Stage
+stageWith = stageOf . with
+
 pullsOf :: PullsReply -> [(Integer, Bool)]
 pullsOf = \case
     RepoNotFound -> []
@@ -291,8 +278,8 @@ stateOf :: Value -> Either String PullState
 stateOf node = do
     (facts, _) <- readOne node
     stage <- stageOf node
-    pure
-        (PullGen.settled NobodyAtWork (Approver approver) facts (PullGen.pull stage))
+    pure . PullGen.settled NobodyAtWork (Approver approver) facts . PullGen.pull $
+        stage
 
 sinceOf :: Stage -> Maybe UTCTime
 sinceOf = openOf >=> (.saidSince)
@@ -320,7 +307,7 @@ openOf = \case
 checksOutcome :: Value -> Maybe [Outcome]
 checksOutcome node =
     either (const Nothing) (fmap (map (.outcome)) . checksOf) $
-        stageOf (with ["statusCheckRollup" .= rollup [node]])
+        stageWith ["statusCheckRollup" .= rollup [node]]
 
 ciRun :: Outcome -> Reported
 ciRun = PullGen.check "ci-ok"
