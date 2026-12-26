@@ -670,15 +670,7 @@ Each bullet carries its finding's comments.
 -}
 summaryParts :: (Kept -> [Comment]) -> ReviewView -> [Part]
 summaryParts commentsOf view =
-    [ Stays (verdictHeading verdict)
-    , Stays
-        ( impactOf
-            verdict
-            counts
-            (countedJudgements view)
-        )
-    ]
-        <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
+    verdictParts verdict counts (countedJudgements view)
         <> [Stays line | Just line <- [commitLine view.pr view.headSha]]
         <> [ Stays
                 ( countsLine
@@ -688,48 +680,34 @@ summaryParts commentsOf view =
                 )
            , Section (Open (titled "Blocking" blockers)) blockers
            , Section (Open (titled "Unverified, not blocking" flagged)) flagged
-           , section (Collapsed (titled "Files not read" unread)) unread
-           , section (Collapsed (titled "Skipped noise files" noise)) noise
-           , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
-           , section (Collapsed (titled "Not verified, not counted" unverified)) unverified
-           , section (Collapsed (titled "Deferred files" deferred)) deferred
-           , Section (Open (titled "Not blocking" others)) shown
-           , Section (Collapsed (counted (length more) "more finding" "more findings")) more
-           , section
+           , countedSection "Files not read" $
+                unreadFiles view.toCover view.checked view.uncovered view.skipped
+           , countedSection "Skipped noise files" (noiseLines view.skipped)
+           , countedSection "Dropped by the verifier" dropped
+           , countedSection "Not verified, not counted" unverified
+           , countedSection "Deferred files" (deferredLines view.skipped)
+           ]
+        <> notBlockingParts others
+        <> [ section
                 (Collapsed "What this PR does")
                 (map reviewerText (toList view.assessment))
-           , section (Collapsed (titled "Requirements" requirements)) requirements
-           , section
-                (Collapsed "Why this verdict")
-                (whyThisVerdict view.flow verdict counts)
-           , section (Collapsed (titled discardsTitle discards)) discards
+           , countedSection "Requirements" (requirementLines view.requirements)
+           , section (Collapsed "Why this verdict") (whyThisVerdict view.flow verdict counts)
+           , countedSection (discardsTitle view.flow) $
+                discarded view.round view.findings view.discardedConcerns
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
                 (Collapsed "Since last review")
                 (sinceLastReview view.round view.findings)
-           , section
-                (Collapsed "How this review ran")
-                ( howItRan
-                    view.round
-                    view.fuel
-                    view.ran
-                    view.filesRead
-                    -- Before triage the view holds no decided finding, so no funnel.
-                    ( funnelLine
-                        view.round
-                        view.findings
-                        (length view.discardedConcerns)
-                        view.verifications
-                        <$ guard (NotTerminal Untriaged `notElem` view.shortfalls)
-                    )
-                )
+           , section (Collapsed "How this review ran") $
+                howItRan view.round view.fuel view.ran view.filesRead funnel
            ]
   where
     verdict = verdictOf view
     keptAll = keptFindings view
     counts = countedSeverities keptAll
     onShelf shelf =
-        [ detailed kept
+        [ bulletItem commentsOf view.pr view.round kept
         | kept <- sortOn keptOrder keptAll
         , shelfOf kept.treatment == Just shelf
         ]
@@ -737,34 +715,78 @@ summaryParts commentsOf view =
     flagged = onShelf Flags
     others = onShelf Lists
     nits = onShelf Nits
-    (unverified, dropped) =
-        partitionEithers
-            [ case why of
-                DroppedUnsettled _ _ -> Left line
-                DroppedUnproven _ -> Right line
-                DroppedDisproven _ -> Right line
-            | kept <- keptAll
-            , Treatment.Collapsed why <- [kept.treatment]
-            , let line = droppedLine kept why
-            ]
-    detailed kept =
-        Item
-            { text = bullet view.pr view.round kept
-            , comments = commentsOf kept
-            , priority = priorityOf kept.treatment
-            }
+    (unverified, dropped) = partitionEithers (mapMaybe collapsedLine keptAll)
+    -- Before triage the view holds no decided finding, so no funnel.
+    funnel =
+        funnelLine
+            view.round
+            view.findings
+            (length view.discardedConcerns)
+            view.verifications
+            <$ guard (NotTerminal Untriaged `notElem` view.shortfalls)
+
+-- | The verdict, its impact, and each way an incomplete review fell short.
+verdictParts :: Verdict -> [Severity] -> [Judgement] -> [Part]
+verdictParts verdict severities judgements =
+    [Stays (verdictHeading verdict), Stays (impactOf verdict severities judgements)]
+        <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
+
+-- | The findings not blocking: the first 'visibleBullets' open, the rest collapsed.
+notBlockingParts :: [Item] -> [Part]
+notBlockingParts others =
+    [ Section (Open (titled "Not blocking" others)) shown
+    , Section (Collapsed (counted (length more) "more finding" "more findings")) more
+    ]
+  where
     (shown, more) = splitAt visibleBullets others
-    unread = unreadFiles view.toCover view.checked view.uncovered view.skipped
-    noise = [fileLine file (filterName kind) | (file, Filtered kind) <- view.skipped]
-    deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
-    fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
-    discards = discarded view.round view.findings view.discardedConcerns
-    -- 'postable' leaves a pr-review no discard outside the diff.
-    discardsTitle = case view.flow of
-        Review -> "Outside the diff · Discarded"
-        PrReview -> "Discarded"
-    requirements = requirementLines view.requirements
-    titled title items = title <> " (" <> tshow (length items) <> ")"
+
+-- | A kept finding's bullet and the comments posted with it.
+bulletItem :: (Kept -> [Comment]) -> Url -> Round -> Kept -> Item
+bulletItem commentsOf pr current kept =
+    Item
+        { text = bullet pr current kept
+        , comments = commentsOf kept
+        , priority = priorityOf kept.treatment
+        }
+
+{- | The line of a finding its verifier collapsed: 'Left' for one never
+settled, 'Right' for one dropped, and none for any other finding.
+-}
+collapsedLine :: Kept -> Maybe (Either Text Text)
+collapsedLine kept = case kept.treatment of
+    Treatment.Collapsed why -> Just $ case why of
+        DroppedUnsettled _ _ -> Left (droppedLine kept why)
+        DroppedUnproven _ -> Right (droppedLine kept why)
+        DroppedDisproven _ -> Right (droppedLine kept why)
+    Treatment.Counts {} -> Nothing
+    Treatment.CountsPending _ -> Nothing
+    Treatment.CountsUnchecked _ _ -> Nothing
+    Treatment.Flagged _ -> Nothing
+
+-- | The files a filter left out as noise, each with the filter's name.
+noiseLines :: [(Path, Skip)] -> [Text]
+noiseLines skipped = [skippedLine file (filterName kind) | (file, Filtered kind) <- skipped]
+
+-- | The files the lead deferred, each with why.
+deferredLines :: [(Path, Skip)] -> [Text]
+deferredLines skipped = [skippedLine file (reviewerText why) | (file, Deferred why) <- skipped]
+
+skippedLine :: Path -> Text -> Text
+skippedLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
+
+-- | 'postable' leaves a pr-review no discard outside the diff.
+discardsTitle :: ReviewedFlow -> Text
+discardsTitle = \case
+    Review -> "Outside the diff · Discarded"
+    PrReview -> "Discarded"
+
+-- | A collapsed section of text items, how many in its title.
+countedSection :: Text -> [Text] -> Part
+countedSection title texts = section (Collapsed (titled title texts)) texts
+
+-- | @Nits (3)@: a section's title with how many items it holds.
+titled :: Text -> [item] -> Text
+titled title items = title <> " (" <> tshow (length items) <> ")"
 
 -- | Which list of the summary a kept finding goes in, if it posts.
 data Shelf
