@@ -630,6 +630,7 @@ import State.Run.SelfResume (
     SelfResume (..),
     SpawnRefusal,
     Successor (..),
+    Tokens,
  )
 import State.Run.Stall (
     Activity (..),
@@ -2378,116 +2379,11 @@ runAnswer :: (Shell es) => Steps -> Call -> RunId -> Want -> Eff es Answer
 runAnswer steps call found want = case want of
     -- A hook reads no registered file, so a flow its advice ends re-snapshots none (a known gap).
     ResumeRun opened -> resumeAnswer steps call found opened
-    SpawnRole spawned spawn origin earlier -> do
-        parent <- callerSpan call
-        (facts, told) <- readFacts
-        tools <- harnessTools
-        checked <-
-            traverse (\started -> (started,) <$> spawnCheckout steps found started) spawn
-        let refusedText run refusal = failureText "spawn" (explainIn run.g run.state refusal)
-            spawnLogged stamp run =
-                -- At a fork, or a choice with one pick into it, the spawn of its worker opens a child; elsewhere it records nothing.
-                let opening =
-                        [ (Cli, event)
-                        | Just role <- [spawned]
-                        , event <- spawnedAt steps run.g run.state.at role
-                        ]
-                    spanAlone refusal =
-                        ( either
-                            (const [])
-                            (map (.envelope) . fst)
-                            (commit stamp run (spanStarted run parent checked))
-                        , refusedText run refusal
-                        )
-                 in case verifierUnbriefed spawn of
-                        {- Denied, so the lead spawns it again on its brief: a verifier
-                        run on the lead's own prompt lacks the sources it checks against. -}
-                        Just refusal ->
-                            let denied = refusedText run refusal in ([], Denies denied denied)
-                        Nothing ->
-                            Says <$> case ( reviewerSpent run spawn
-                                          , reviewerUnplanned run spawn
-                                          , commit
-                                                stamp
-                                                run
-                                                (opening <> spanStarted run parent checked <> sliceSent run spawn)
-                                          ) of
-                                (Just refusal, _, _) -> ([], refusedText run refusal)
-                                {- A refused opening (a budget used up), slice's worker or
-                                reviewer's slot still records its span: the agent runs either way. -}
-                                (Nothing, Just refusal, _) -> spanAlone refusal
-                                (Nothing, Nothing, Left refusal) -> spanAlone refusal
-                                (Nothing, Nothing, Right (written, after)) ->
-                                    let opened = take (length opening) written
-                                        (new, advice, _) = adviceOf steps id facts told Nothing tools stamp after
-                                        warning = case (advice.action, spawned) of
-                                            (Advice.Spawn advised _, Just role) -> offAdvice steps after.state.at advised role
-                                            _ -> Nothing
-                                        {- A spawn tells what it recorded, and a recorded child its
-                                        budget, never the advice: the lead read it at state next, and
-                                        parallel spawns would each repeat it. Its events are still written. -}
-                                        shown = case opened of
-                                            [] -> recordedLines written
-                                            _ : _ ->
-                                                (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
-                                     in ( map (.envelope) written <> new
-                                        , shown <> foldMap (<> "\n") warning
-                                        )
-            {- The ready list before this spawn admits it, read under the lock its span
-            is logged under, so two starts of one slot never both pass. A hook fired
-            again for a spawn it admitted finds that spawn's own span: admitted. -}
-            unadmitted stamp run
-                | any
-                    (\started -> isJust (spanOfCall run.state.run started.toolCall run.logged))
-                    spawn =
-                    Nothing
-                | otherwise =
-                    let (_, settled, _, advice) = settledAdvice steps facts stamp run
-                     in Ready.admit
-                            (spawning run.state.start)
-                            (Ready.listed settled.g (keptLines settled) settled.state advice)
-                            origin
-                            ( ( \started -> Ready.askedOf (familyOf steps started.role) started.role started.brief
-                              )
-                                <$> spawn
-                            )
-        onHook facts.pr $ \stamp run ->
-            case spawnRefusalIn stamp.session run spawned ((.toolCall) <$> spawn)
-                <|> unadmitted stamp run of
-                {- The route hook denies a relay's refusal, the spawn hook the ready list's
-                ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
-                Just why ->
-                    Says
-                        <$> either
-                            (\refusal -> ([], refusedText run refusal))
-                            (\(written, _) -> (map (.envelope) written, recordedLines written))
-                            ( commit
-                                stamp
-                                run
-                                [ ( selfResumeSource run.state.run ((.toolCall) <$> spawn) refusal
-                                  , SelfResumed refusal
-                                  )
-                                | let refusal = SpawnRefused spawned why
-                                ]
-                            )
-                {- No agent runs a call an earlier hook denied, and no event tells of it
-                again: a span or step logged for it would stay open for good. -}
-                Nothing -> case earlier of
-                    EarlierAllowed -> spawnLogged stamp run
-                    EarlierDenied -> ([], Says "")
-    StartsSpan spawn -> do
-        parent <- callerSpan call
-        checkout <- spawnCheckout steps found spawn
-        -- A subagent's spawn is no step of the flow, so GitHub is not asked.
-        onHook Nothing $ \stamp run ->
-            Says <$> case commit stamp run (spanStarted run parent (Just (spawn, checkout))) of
-                Left refusal ->
-                    ( []
-                    , failureText "spawn" (explainIn run.g run.state refusal)
-                    )
-                Right (written, _) -> (map (.envelope) written, "")
+    SpawnRole role spawn origin earlier ->
+        spawnAnswer steps call found (HookSpawn role spawn origin earlier)
+    StartsSpan spawn -> subagentSpan steps call found spawn
     Hook.HandedBack message agent role usage ->
-        handbackAnswer steps call found message agent role usage
+        handbackAnswer steps call found (HookHandback message agent role usage)
     -- Recorded at its span alone ('wantAt'): no run's flow reads it.
     SpanHandback _ _ -> pure (Says "")
     {- The log is read only for a call that may tell of the context
@@ -2498,130 +2394,351 @@ runAnswer steps call found want = case want of
     the call told.
     -}
     ContextGrew toolCall called tokens ->
-        Says <$> contextTold toolCall called tokens
+        Says <$> contextTold steps call found (GrownContext toolCall called tokens)
+
+-- | A role the lead spawns, as its hook told it ('SpawnRole').
+data HookSpawn = HookSpawn
+    { role :: Maybe AgentRole
+    , spawn :: Maybe Spawn
+    , origin :: Hook.Origin
+    , earlier :: Earlier
+    }
+
+-- | What is read for a lead's spawn before its run is locked.
+data SpawnReads = SpawnReads
+    { parent :: Maybe SpanLink
+    , started :: Maybe (Spawn, Checkout)
+    , advice :: AdviceReads
+    }
+
+-- | A role the lead spawns: its span and what its start moves logged, or its refusal told.
+spawnAnswer ::
+    (Shell es) => Steps -> Call -> RunId -> HookSpawn -> Eff es Answer
+spawnAnswer steps call found hooked = do
+    parent <- callerSpan call
+    advice <- readForAdvice
+    started <-
+        traverse (\spawn -> (spawn,) <$> spawnCheckout steps found spawn) hooked.spawn
+    onHookRun found call.session advice.facts.pr $
+        spawnSettled steps call.harness hooked (SpawnReads parent started advice)
+
+-- | The lines a lead's spawn logs, and what its hook answers.
+spawnSettled ::
+    Steps ->
+    Event.Harness ->
+    HookSpawn ->
+    SpawnReads ->
+    LockedRun ->
+    ([Envelope], Answer)
+spawnSettled steps harness hooked reads' locked@(LockedRun stamp run) =
+    case spawnRefusalIn stamp.session run hooked.role toolCall
+        <|> notReady steps reads'.advice.facts hooked locked of
+        {- The route hook denies a relay's refusal, the spawn hook the ready list's
+        ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
+        Just why -> Says <$> spawnRefused hooked.role toolCall why locked
+        {- No agent runs a call an earlier hook denied, and no event tells of it
+        again: a span or step logged for it would stay open for good. -}
+        Nothing -> case hooked.earlier of
+            EarlierAllowed -> spawnLogged steps harness hooked reads' locked
+            EarlierDenied -> ([], Says "")
   where
-    contextTold toolCall called tokens =
-        contextLimits >>= \case
-            Left why -> (why <>) <$> grownAt toolCall called tokens Nothing
-            Right Nothing -> grownAt toolCall called tokens Nothing
-            Right (Just limits) ->
-                let own = Relay.limitsFor limits ((.role) =<< call.agent)
-                    line = Relay.contextLine own tokens
-                    shown = if calledState called then line else ""
-                 in case Relay.reached own tokens of
-                        [] -> (shown <>) <$> grownAt toolCall called tokens Nothing
-                        -- The run says something only at a crossing: its notice or refusal follows the line.
-                        _ ->
-                            (\said -> (if Text.null said then shown else line) <> said)
-                                <$> grownAt toolCall called tokens (Just own)
+    toolCall = (.toolCall) <$> hooked.spawn
+
+{- | Why the ready list before this spawn does not admit it, read under the
+lock its span is logged under, so two starts of one slot never both pass. A
+hook fired again for a spawn it admitted finds that spawn's own span: admitted.
+-}
+notReady :: Steps -> Facts -> HookSpawn -> LockedRun -> Maybe SpawnRefusal
+notReady steps facts hooked (LockedRun stamp run)
+    | any admittedBefore hooked.spawn = Nothing
+    | otherwise =
+        Ready.admit
+            (spawning run.state.start)
+            (Ready.listed settled.g (keptLines settled) settled.state advice)
+            hooked.origin
+            (asked <$> hooked.spawn)
+  where
+    admittedBefore spawn =
+        isJust (spanOfCall run.state.run spawn.toolCall run.logged)
+    asked spawn = Ready.askedOf (familyOf steps spawn.role) spawn.role spawn.brief
+    (_, settled, _, advice) = settledAdvice steps facts stamp run
+
+-- | A refused spawn, logged in place of its span.
+spawnRefused ::
+    Maybe AgentRole ->
+    Maybe ToolCallId ->
+    SpawnRefusal ->
+    LockedRun ->
+    ([Envelope], Text)
+spawnRefused role toolCall why (LockedRun stamp run) =
+    case commit stamp run [(source, SelfResumed refused')] of
+        Left refusal -> ([], refusedText "spawn" run refusal)
+        Right (written, _) -> (map (.envelope) written, recordedLines written)
+  where
+    refused' = SpawnRefused role why
+    source = selfResumeSource run.state.run toolCall refused'
+
+{- | An admitted spawn: its span, the child its worker opens and the slice it
+is sent to, logged in one write.
+-}
+spawnLogged ::
+    Steps ->
+    Event.Harness ->
+    HookSpawn ->
+    SpawnReads ->
+    LockedRun ->
+    ([Envelope], Answer)
+spawnLogged steps harness hooked reads' (LockedRun stamp run) =
+    case verifierUnbriefed steps =<< hooked.spawn of
+        {- Denied, so the lead spawns it again on its brief: a verifier
+        run on the lead's own prompt lacks the sources it checks against. -}
+        Just refusal -> let denied = refusedHere refusal in ([], Denies denied denied)
+        Nothing ->
+            Says <$> case ( reviewerSpent run.state =<< slot
+                          , reviewerUnplanned run.state =<< slot
+                          , commit
+                                stamp
+                                run
+                                (opening <> span' <> foldMap (sliceSent steps run.state) hooked.spawn)
+                          ) of
+                (Just refusal, _, _) -> ([], refusedHere refusal)
+                {- A refused opening (a budget used up), slice's worker or
+                reviewer's slot still records its span: the agent runs either way. -}
+                (Nothing, Just refusal, _) -> spanAlone refusal
+                (Nothing, Nothing, Left refusal) -> spanAlone refusal
+                (Nothing, Nothing, Right (written, after)) ->
+                    let (new, warning) = besideAdvice steps reads'.advice hooked.role (LockedRun stamp after)
+                     in ( map (.envelope) written <> new
+                        , spawnTold after written <> warning
+                        )
+  where
+    refusedHere = refusedText "spawn" run
+    slot = reviewerSlot steps =<< hooked.spawn
+    -- At a fork, or a choice with one pick into it, the spawn of its worker opens a child; elsewhere it records nothing.
+    opening = (Cli,) <$> foldMap (spawnedAt steps run.g run.state.at) hooked.role
+    span' = spanStarted steps harness run.state reads'.parent <$> toList reads'.started
+    spanAlone refusal =
+        ( either (const []) (map (.envelope) . fst) (commit stamp run span')
+        , refusedHere refusal
+        )
+    {- A spawn tells what it recorded, and a recorded child its
+    budget, never the advice: the lead read it at state next, and
+    parallel spawns would each repeat it. Its events are still written. -}
+    spawnTold after written = case take (length opening) written of
+        [] -> recordedLines written
+        opened@(_ : _) ->
+            (childrenTold after.g (const (printed . recordedLines)) after.state opened).text
+
+-- | What the advice after a spawn records, and the warning when the role spawned is not the one advised.
+besideAdvice ::
+    Steps -> AdviceReads -> Maybe AgentRole -> LockedRun -> ([Envelope], Text)
+besideAdvice steps reads' spawned (LockedRun stamp after) =
+    ( new
+    , foldMap
+        (<> "\n")
+        [ warning
+        | Advice.Spawn advised _ <- [advice.action]
+        , Just role <- [spawned]
+        , Just warning <- [offAdvice steps after.state.at advised role]
+        ]
+    )
+  where
+    (new, advice, _) = hookAdvice steps reads' stamp after
+
+{- | A worker briefed for a slice its job takes is the slice's worker
+sent, at the version its brief names, as @state slice spawned@ records
+it: a spawn the lead recorded too holds already ('Slice.holds'), so it
+logs once.
+-}
+sliceSent :: Steps -> RunState -> Spawn -> [(Source, Event)]
+sliceSent steps state spawn =
+    [ (sliceSentSource state.run spawn.toolCall, SliceMoved slice sent)
+    | Just slice <-
+        [Slice.sliceWorked state.slices (familyOf steps spawn.role) spawn.brief]
+    , let sent =
+            WorkerSent
+                ( fromMaybe
+                    (Slice.liveVersion state.slices slice)
+                    (Slice.briefVersion spawn.brief)
+                )
+    , not (Slice.holds (Fold.fuelOf state) slice sent state.slices)
+    ]
+
+-- | The reviewer's slot a spawn's brief names, if its role takes one.
+reviewerSlot :: Steps -> Spawn -> Maybe Review.Slot
+reviewerSlot steps spawn = Reviewer.briefSlot (familyOf steps spawn.role) spawn.brief
+
+{- | A reviewer briefed for a slot the run's plan lacks, refused as it is
+recorded: the fold skips such a span, so the lead would never learn its
+brief names no slot.
+-}
+reviewerUnplanned :: RunState -> Review.Slot -> Maybe Fold.Refusal
+reviewerUnplanned state slot =
+    Fold.ReviewerRefused <$> Reviewer.unplanned slot state.reviewers
+
+{- | A reviewer's worker its slot takes no more, as one past its cap of
+workers, refused as it starts and never logged: the fold skips such a
+span ('Reviewer.spanned'), so an older log written under looser caps
+replays.
+-}
+reviewerSpent :: RunState -> Review.Slot -> Maybe Fold.Refusal
+reviewerSpent state slot =
+    Fold.ReviewerRefused <$> Reviewer.spent (Fold.fuelOf state) slot state.reviewers
+
+{- | A verifier spawned on a prompt the lead wrote itself, not its brief as
+printed, refused as it starts and never logged: the lead's own brief
+drops the gathered sources the verifier checks against.
+-}
+verifierUnbriefed :: Steps -> Spawn -> Maybe Fold.Refusal
+verifierUnbriefed steps spawn =
+    Fold.VerifierUnbriefed
+        <$> Verifier.unbriefed (familyOf steps spawn.role) spawn.brief
+
+{- | The span a spawn starts. The caller's own span is the parent only in this
+run ('spanIn'). Its step is the run's before the batch: the step that
+spawned it, not one the spawn's own events move to.
+-}
+spanStarted ::
+    Steps ->
+    Event.Harness ->
+    RunState ->
+    Maybe SpanLink ->
+    (Spawn, Checkout) ->
+    (Source, Event)
+spanStarted steps harness state parent (spawn, checkout) =
+    ( spanStartedSource state.run spawn.toolCall
+    , SpanStarted
+        ( spanStartOf
+            steps
+            harness
+            (spanIn state.run parent)
+            (askedAt state)
+            checkout
+            spawn
+        )
+    )
+
+-- | A subagent's own spawn: only its span is logged.
+subagentSpan :: (Shell es) => Steps -> Call -> RunId -> Spawn -> Eff es Answer
+subagentSpan steps call found spawn = do
+    parent <- callerSpan call
+    checkout <- spawnCheckout steps found spawn
+    -- A subagent's spawn is no step of the flow, so GitHub is not asked.
+    onHookRun found call.session Nothing $ \(LockedRun stamp run) ->
+        Says <$> case commit
+            stamp
+            run
+            [spanStarted steps call.harness run.state parent (spawn, checkout)] of
+            Left refusal -> ([], refusedText "spawn" run refusal)
+            Right (written, _) -> (map (.envelope) written, "")
+
+-- | A lead's context after a tool's call, as its hook told it ('ContextGrew').
+data GrownContext = GrownContext
+    { toolCall :: Maybe ToolCallId
+    , called :: Called
+    , tokens :: Tokens
+    }
+
+-- | What a lead's grown context says: its own line, then what the run it leads says.
+contextTold ::
+    (Shell es) => Steps -> Call -> RunId -> GrownContext -> Eff es Text
+contextTold steps call found grown =
+    contextLimits >>= \case
+        Left why -> (why <>) <$> logged Nothing
+        Right Nothing -> logged Nothing
+        Right (Just limits) ->
+            let own = Relay.limitsFor limits ((.role) =<< call.agent)
+                line = Relay.contextLine own grown.tokens
+                shown = if calledState grown.called then line else ""
+             in case Relay.reached own grown.tokens of
+                    [] -> (shown <>) <$> logged Nothing
+                    -- The run says something only at a crossing: its notice or refusal follows the line.
+                    _ : _ ->
+                        (\said -> (if Text.null said then shown else line) <> said)
+                            <$> logged (Just own)
+  where
     -- One write, so one failure to read the log is told once.
-    grownAt toolCall called tokens reached = case (Resume.contextCalls steps called, reached) of
+    logged reached = case (Resume.contextCalls steps grown.called, reached) of
         ([], Nothing) -> pure ""
         _ ->
             answerText
-                <$> onHook
+                <$> onHookRun
+                    found
+                    call.session
                     Nothing
-                    (\stamp run -> Says <$> contextAt toolCall called tokens reached stamp run)
-    {- What the lead's call told of its context, then the limits it crossed,
-    each logged once in its own run (a seq is per run), and what the
-    crossings tell it.
-    -}
-    contextAt toolCall called tokens reached stamp run =
-        let seen =
-                [ (observedSource run.state.run toolCall o, Observed o)
-                | o <-
-                    Resume.contextObserved
-                        steps
-                        call.session
-                        run.state
-                        (keptLines run)
-                        called
-                        tokens
-                ]
-            crossed =
-                foldMap
-                    (\own -> Relay.crossings own tokens call.session (keptLines run))
-                    reached
-            logged =
-                [ (selfResumeSource run.state.run toolCall step, SelfResumed step)
-                | step <- Relay.crossedStep tokens <$> crossed
-                ]
-            written = do
-                (observed, after) <- commit stamp run seen
-                (\(selfResumed, _) -> (observed, selfResumed)) <$> commit stamp after logged
-         in case written of
-                Left refusal -> ([], failureText "context" (explainIn run.g run.state refusal))
-                Right (observed, selfResumed) ->
-                    ( map (.envelope) (observed <> selfResumed)
-                    , recordedLines selfResumed <> foldMap Relay.crossingText crossed
-                    )
-    calledState = \case
-        CalledShell command -> Route.callsState command
-        CalledRead _ -> False
-        CalledTool _ -> False
-    {- A worker briefed for a slice its job takes is the slice's worker
-    sent, at the version its brief names, as @state slice spawned@ records
-    it: a spawn the lead recorded too holds already ('Slice.holds'), so it
-    logs once.
-    -}
-    sliceSent run spawn =
-        [ (sliceSentSource run.state.run started.toolCall, SliceMoved slice sent)
-        | Just started <- [spawn]
-        , Just slice <-
-            [Slice.sliceWorked run.state.slices (familyOf steps started.role) started.brief]
-        , let sent =
-                WorkerSent
-                    ( fromMaybe
-                        (Slice.liveVersion run.state.slices slice)
-                        (Slice.briefVersion started.brief)
-                    )
-        , not (Slice.holds (Fold.fuelOf run.state) slice sent run.state.slices)
+                    (fmap Says . contextLogged steps grown reached)
+
+calledState :: Called -> Bool
+calledState = \case
+    CalledShell command -> Route.callsState command
+    CalledRead _ -> False
+    CalledTool _ -> False
+
+{- | What the lead's call told of its context, then the limits it crossed,
+each logged once in its own run (a seq is per run), and what the
+crossings tell it.
+-}
+contextLogged ::
+    Steps ->
+    GrownContext ->
+    Maybe Relay.Limits ->
+    LockedRun ->
+    ([Envelope], Text)
+contextLogged steps grown reached (LockedRun stamp run) =
+    case written of
+        Left refusal -> ([], refusedText "context" run refusal)
+        Right (observed, selfResumed) ->
+            ( map (.envelope) (observed <> selfResumed)
+            , recordedLines selfResumed <> foldMap Relay.crossingText crossed
+            )
+  where
+    kept = keptLines run
+    seen =
+        [ (observedSource run.state.run grown.toolCall o, Observed o)
+        | o <-
+            Resume.contextObserved
+                steps
+                stamp.session
+                run.state
+                kept
+                grown.called
+                grown.tokens
         ]
-    {- A reviewer briefed for a slot the run's plan lacks, refused as it is
-    recorded: the fold skips such a span, so the lead would never learn its
-    brief names no slot. -}
-    reviewerUnplanned run spawn =
-        listToMaybe
-            [ Fold.ReviewerRefused refusal
-            | Just slot <- [spawnSlot spawn]
-            , Just refusal <- [Reviewer.unplanned slot run.state.reviewers]
-            ]
-    {- A reviewer's worker its slot takes no more, as one past its cap of
-    workers, refused as it starts and never logged: the fold skips such a
-    span ('Reviewer.spanned'), so an older log written under looser caps
-    replays. -}
-    reviewerSpent run spawn =
-        listToMaybe
-            [ Fold.ReviewerRefused refusal
-            | Just slot <- [spawnSlot spawn]
-            , Just refusal <-
-                [Reviewer.spent (Fold.fuelOf run.state) slot run.state.reviewers]
-            ]
-    spawnSlot spawn = do
-        started <- spawn
-        Reviewer.briefSlot (familyOf steps started.role) started.brief
-    {- A verifier spawned on a prompt the lead wrote itself, not its brief as
-    printed, refused as it starts and never logged: the lead's own brief
-    drops the gathered sources the verifier checks against. -}
-    verifierUnbriefed spawn = do
-        started <- spawn
-        Fold.VerifierUnbriefed
-            <$> Verifier.unbriefed (familyOf steps started.role) started.brief
-    {- The caller's own span is the parent only in this run: a span names none
-    of another. Its step is the run's before the batch: the step that
-    spawned it, not one the spawn's own events move to. -}
-    spanStarted run parent checked =
-        [ ( spanStartedSource run.state.run started.toolCall
-          , SpanStarted
-                (spanStartOf steps call.harness parentIn (askedAt run.state) checkout started)
-          )
-        | Just (started, checkout) <- [checked]
+    crossed =
+        foldMap (\own -> Relay.crossings own grown.tokens stamp.session kept) reached
+    crossings =
+        [ (selfResumeSource run.state.run grown.toolCall step, SelfResumed step)
+        | step <- Relay.crossedStep grown.tokens <$> crossed
         ]
-      where
-        parentIn = case parent of
-            Just link | link.run == run.state.run -> Just link.spanId
-            _ -> Nothing
-    onHook = onHookRun found call.session
+    written = do
+        (observed, after) <- commit stamp run seen
+        (\(selfResumed, _) -> (observed, selfResumed)) <$> commit stamp after crossings
+
+-- | What a hook's advice needs, read before the lock, as @state next@ does: GitHub may take its whole timeout.
+data AdviceReads = AdviceReads
+    { facts :: Facts
+    , told :: [Text]
+    , tools :: Tools
+    }
+
+readForAdvice :: (Shell es) => Eff es AdviceReads
+readForAdvice = uncurry AdviceReads <$> readFacts <*> harnessTools
+
+-- | The advice a hook reads: a hook names no top directory.
+hookAdvice ::
+    Steps -> AdviceReads -> Stamp -> Loaded -> ([Envelope], Advice, Output)
+hookAdvice steps reads' = adviceOf steps id reads'.facts reads'.told Nothing reads'.tools
+
+-- | A run as a hook found it under its lock, and the stamp of the lines the hook logs there.
+data LockedRun = LockedRun Stamp Loaded
+
+-- | The span a link names in this run: a span names none of another run.
+spanIn :: RunId -> Maybe SpanLink -> Maybe SpanId
+spanIn run = fmap (.spanId) . Monad.mfilter ((== run) . (.run))
+
+-- | A refusal of the run's own as a hook tells it.
+refusedText :: Text -> Loaded -> Fold.Refusal -> Text
+refusedText sub run = failureText sub . explainIn run.g run.state
 
 {- | What the run found says to a hook, its log locked. A run that is over, bound
 to another branch or whose PR is merged or closed is silent; the hook's session
@@ -2632,7 +2749,7 @@ onHookRun ::
     RunId ->
     Maybe SessionId ->
     Maybe PullRequest ->
-    (Stamp -> Loaded -> ([Envelope], Answer)) ->
+    (LockedRun -> ([Envelope], Answer)) ->
     Eff es Answer
 onHookRun found session pr act = do
     branch <- Git.headBranch
@@ -2641,21 +2758,19 @@ onHookRun found session pr act = do
             then ([], Right (Says ""))
             else
                 Right . mapSaid (aboutRun run.state.run)
-                    <$> act (Stamp stamp.ts stamp.head session) run
+                    <$> act (LockedRun (Stamp stamp.ts stamp.head session) run)
     pure (either (Says . aboutKnown (Just found) . failureText "hook") id result)
 
 -- | A session started on the run: logged, and told where the run is and what is next.
 resumeAnswer ::
     (Shell es) => Steps -> Call -> RunId -> Hook.Opened -> Eff es Answer
 resumeAnswer steps call found opened = do
-    -- Read before the lock, as @state next@ does: GitHub may take its whole timeout.
-    (facts, told) <- readFacts
-    tools <- harnessTools
-    onHookRun found call.session facts.pr $ \stamp run ->
+    reads' <- readForAdvice
+    onHookRun found call.session reads'.facts.pr $ \(LockedRun stamp run) ->
         Says <$> case commit stamp run (map (Cli,) (startedOn run.state)) of
-            Left refusal -> ([], failureText "resume" (explainIn run.g run.state refusal))
+            Left refusal -> ([], refusedText "resume" run refusal)
             Right (restart, after) ->
-                let (new, _, out) = adviceOf steps id facts told Nothing tools stamp after
+                let (new, _, out) = hookAdvice steps reads' stamp after
                  in ( map (.envelope) restart <> new
                     , recordedLines restart
                         <> showRun steps after.g after.state after.logged
@@ -2672,29 +2787,25 @@ resumeAnswer steps call found opened = do
             ("\n" <>)
             (Render.fuelBlock (runFlowName state.start.flow) =<< state.fuel)
 
--- | A step runner's hand-back ('Hook.HandedBack'), with what is read of its span before the run is locked.
+-- | A step runner's hand-back, as its hook told it ('Hook.HandedBack').
 data HookHandback = HookHandback
     { message :: Text
     , agent :: Hook.Agent
     , role :: AgentRole
     , usage :: Event.Response
-    , link :: Maybe SpanLink
+    }
+
+-- | What is read of a hand-back's span before its run is locked.
+data HandbackSpan = HandbackSpan
+    { link :: Maybe SpanLink
     , head :: Maybe Sha
     , ahead :: ReadAhead
     }
 
 -- | A step runner's hand-back, recorded in the run found: its span is read first, then the run is locked.
 handbackAnswer ::
-    (Shell es) =>
-    Steps ->
-    Call ->
-    RunId ->
-    Text ->
-    Hook.Agent ->
-    AgentRole ->
-    Event.Response ->
-    Eff es Answer
-handbackAnswer steps call found message agent role usage = do
+    (Shell es) => Steps -> Call -> RunId -> HookHandback -> Eff es Answer
+handbackAnswer steps call found handback = do
     link <- callerSpan call
     head' <- maybe (pure Nothing) spanHead link
     ahead <- maybe (pure (Right NoneAhead)) spanAhead link
@@ -2704,16 +2815,17 @@ handbackAnswer steps call found message agent role usage = do
         Right read' -> do
             pr <- runPr
             onHookRun found call.session pr $
-                handbackSettled steps (HookHandback message agent role usage link head' read')
+                handbackSettled steps handback (HandbackSpan link head' read')
   where
-    spanAhead link = readAhead link.run (\state -> Fold.spanNode state link.spanId) message
+    spanAhead link =
+        readAhead link.run (\state -> Fold.spanNode state link.spanId) handback.message
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
 
 -- | The lines a step runner's hand-back logs, and what its hook answers.
 handbackSettled ::
-    Steps -> HookHandback -> Stamp -> Loaded -> ([Envelope], Answer)
-handbackSettled steps handback stamp run =
+    Steps -> HookHandback -> HandbackSpan -> LockedRun -> ([Envelope], Answer)
+handbackSettled steps handback read' locked@(LockedRun stamp run) =
     case ( loggedAlready run.logged sources || pipedFirst
          , Fold.childRunsAwaited run.g run.state (familyOf steps role)
          , followedAt steps run.g run.state role
@@ -2732,8 +2844,7 @@ handbackSettled steps handback stamp run =
     role = handback.role
     agentId = handback.agent.agentId
     sources = hookSources run.state.run handback.agent role message
-    own =
-        (.spanId) <$> Monad.mfilter (\link -> link.run == run.state.run) handback.link
+    own = spanIn run.state.run read'.link
     node = Fold.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
     pipedFirst = any (endedWithHandback (keptLines run)) own
@@ -2742,7 +2853,7 @@ handbackSettled steps handback stamp run =
     hand-back still ends its span, rejected, through 'reviewerTold'. -}
     planned child =
         either
-            (handbackRefused stamp run agentId role own child message)
+            (handbackRefused locked handback own child)
             settled
             ( handbackPlan
                 steps
@@ -2758,12 +2869,12 @@ handbackSettled steps handback stamp run =
             )
     settled plan =
         Says . either (failureText "handback") (.text)
-            <$> recordEnding stamp run sources added ended plan
-    (added, spanEnding) = spanSettled stamp run role own node handback.ahead message
+            <$> recordEnding locked sources added ended plan
+    (added, spanEnding) = spanSettled locked handback own node read'.ahead
     -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
     ended = maybeToList $ do
         spanId <- own
-        spanEnd run.state spanId spanEnding handback.usage handback.head
+        spanEnd run.state spanId spanEnding handback.usage read'.head
 
 -- | The slice a span's worker works: the one its brief names, if its job takes it.
 sliceOf :: WorkerNode -> Maybe SliceId
@@ -2778,21 +2889,21 @@ settled first ('reviewerTold'), then a verifier's verdicts ('verifierTold'), and
 any other's is told by its token.
 -}
 spanSettled ::
-    Stamp ->
-    Loaded ->
-    AgentRole ->
+    LockedRun ->
+    HookHandback ->
     Maybe SpanId ->
     Maybe WorkerNode ->
     ReadAhead ->
-    Text ->
     ([Event], SpanEnding)
-spanSettled stamp run role own node ahead message = case node of
-    Just (OnReviewer slot) -> told (reviewerTold stamp run role slot own ahead message)
+spanSettled (LockedRun stamp run) handback own node ahead = case node of
+    Just (OnReviewer slot) ->
+        told (reviewerTold stamp run handback.role slot own ahead message)
     Just (OnSlice _) -> verifiedOrToken
     Just (OnVerifier _) -> verifiedOrToken
     Just OnNoNode -> verifiedOrToken
     Nothing -> verifiedOrToken
   where
+    message = handback.message
     told = fmap (`WithHandback` message)
     verifiedOrToken = maybe ([], endingOf message) told (verifierTold run.state ahead message)
 
@@ -2801,14 +2912,13 @@ end. The block's events only when that end moves the reviewer or the verifier:
 the lead's pipe may have logged them.
 -}
 recordEnding ::
-    Stamp ->
-    Loaded ->
+    LockedRun ->
     [Source] ->
     [Event] ->
     [(Source, Event)] ->
     Plan ->
     ([Envelope], Either Failure Output)
-recordEnding stamp run sources added ended plan =
+recordEnding (LockedRun stamp run) sources added ended plan =
     record
         stamp
         run
@@ -2832,24 +2942,24 @@ recordEnding stamp run sources added ended plan =
 it, so @state sql@ shows what the stop then ends with no hand-back.
 -}
 handbackRefused ::
-    Stamp ->
-    Loaded ->
-    Maybe AgentId ->
-    AgentRole ->
+    LockedRun ->
+    HookHandback ->
     Maybe SpanId ->
     Maybe RunId ->
-    Text ->
     Handback.Refusal ->
     ([Envelope], Answer)
-handbackRefused stamp run agentId role own child message refusal =
+handbackRefused (LockedRun stamp run) handback own child refusal =
     case commit stamp run [(source, Observed seen)] of
         Right (written, _) -> (map (.envelope) written, answer)
         -- Denied only once its refusal is logged: the retry reads it.
         Left refused' ->
             ( []
-            , Says (failure <> failureText "handback" (explainIn run.g run.state refused'))
+            , Says (failure <> refusedText "handback" run refused')
             )
   where
+    message = handback.message
+    role = handback.role
+    agentId = handback.agent.agentId
     source = handbackRefusedSource run.state.run agentId role message
     seen = Observation.HandbackRefused key role own refusal message
     key = maybe Main AgentKey agentId
