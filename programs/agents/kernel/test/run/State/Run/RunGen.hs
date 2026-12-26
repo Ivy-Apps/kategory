@@ -50,6 +50,7 @@ module State.Run.RunGen (
     pickOf,
     runAt,
     runUnder,
+    replayedOn,
     loadSteps,
     loadStepsWith,
     genAccepted,
@@ -280,7 +281,7 @@ flowGraph = \case
 tasks, then these events.
 -}
 tenXAt :: NonEmpty Task -> [Event] -> RunState
-tenXAt tasks = either (error . show) id . tenXReplay tasks
+tenXAt tasks = replayedOn tenXGraph . tenXLog tasks
 
 -- | 'tenXAt', or the fold's refusal of an event.
 tenXReplay :: NonEmpty Task -> [Event] -> Either Refusal RunState
@@ -640,7 +641,11 @@ runAt = runUnder start
 
 -- | 'runAt' for a run started so.
 runUnder :: Start -> [Event] -> RunState
-runUnder from events = either (error . show) id . replay g . logOf $ Started from :| events
+runUnder from events = replayedOn g . logOf $ Started from :| events
+
+-- | The run after this log on this graph; it must be one the fold accepts.
+replayedOn :: OpenGraph -> NonEmpty Envelope -> RunState
+replayedOn on = either (error . show) id . replay on
 
 -- | The flows' step table and the roles' families the build exports as STATE_STEPS and STATE_ROLES (kernel/default.nix).
 loadSteps :: IO Steps

@@ -23,7 +23,7 @@ import State.Protocol.ProvenAnswer
 import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (Quote (..))
-import State.Run.Ask (Above (..), Kind (..), QId (..), Question (..))
+import State.Run.Ask (Above (..), Kind (..), QId (..))
 import State.Run.ChiefEvent (PlanFile (..))
 import State.Run.Event hiding (Parked, Proof (..), Task (..))
 import State.Run.Event qualified as Event (
@@ -34,6 +34,7 @@ import State.Run.Event qualified as Event (
 import State.Run.EventGen (
     absolutePath,
     answeredHere,
+    asksAt,
     asksWhich,
     inSession,
     launchIn,
@@ -592,10 +593,7 @@ forwarded :: Kind -> [Event]
 forwarded kind = [asks kind, Forwarded qid TheUser]
 
 asks :: Kind -> Event
-asks kind =
-    Asked
-        (Asking (Question qid kind (oneLine "Which?")) (StateName "context") Itself)
-        mempty
+asks kind = asksAt (StateName "context") "Which?" qid kind Itself
 
 firstOf :: Text -> Envelope
 firstOf name = inSession (SessionId "a") (lineOf (runId name) 0 (Started start))

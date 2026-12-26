@@ -36,6 +36,7 @@ import State.Run.Event qualified as AgentLaunch (AgentLaunch (..))
 import State.Run.Event qualified as Event (Start (..), Url (..))
 import State.Run.EventGen (
     absolutePath,
+    asksAt,
     fuelSet,
     genText,
     inSession,
@@ -665,10 +666,7 @@ handover =
 
 -- | A question of the run's own, logged at this seq, in triage.
 asks :: RunId -> Natural -> Event
-asks asker n = Asked (Asking (questionOf (QId asker n)) (StateName "context") Itself) mempty
-
-questionOf :: QId -> Question
-questionOf qid = Question qid Pick (oneLine "Which?")
+asks asker n = asksAt (StateName "context") "Which?" (QId asker n) Pick Itself
 
 -- | A commit as GitHub writes it, in full.
 commit :: Text
@@ -676,7 +674,9 @@ commit = Text.replicate 40 "a"
 
 -- | A question of the run @r@, waiting so.
 asksIn :: Standing -> Waits -> Refusal
-asksIn standing waits = Asks run leadSession (questionOf (QId run 2)) waits standing
+asksIn standing waits = Asks run leadSession question waits standing
+  where
+    question = Question (QId run 2) Pick (oneLine "Which?")
 
 -- | GitHub's reply to 'prStateQuery' with these fields of the PR.
 pullRequest :: [Pair] -> Value

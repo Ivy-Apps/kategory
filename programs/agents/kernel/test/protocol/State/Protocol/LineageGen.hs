@@ -72,13 +72,13 @@ import State.Run.EventGen (
     runId,
     start,
  )
-import State.Run.Fold (RunState (..), replay)
+import State.Run.Fold (RunState (..))
 import State.Run.Fold qualified as Fold (over)
 import State.Run.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
-import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, tenXLog)
+import State.Run.RunGen (childOf, flowGraph, plainTask, refTo, replayedOn, tenXLog)
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (Trigger (..))
 import State.Step.Artifact (urlText)
@@ -96,9 +96,7 @@ member of' from events =
         (NonEmpty.zipWith (lineOf of') (0 :| [1 ..]) (Started from :| events))
 
 readFrom :: FlowName -> NonEmpty Envelope -> [Member] -> Member
-readFrom flow logged =
-    Read
-        . Lineage logged (either (error . show) id (replay (flowGraph flow) logged))
+readFrom flow logged = Read . Lineage logged (replayedOn (flowGraph flow) logged)
 
 -- | The run with these children in place of its own.
 holding :: [Member] -> Member -> Member

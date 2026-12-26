@@ -35,9 +35,8 @@ import State.Run.EventGen (
     sessionBegun,
     start,
  )
-import State.Run.Fold (replay)
 import State.Run.Id (AgentId (..))
-import State.Run.RunGen (enoughIn, fleetGraph)
+import State.Run.RunGen (enoughIn, fleetGraph, replayedOn)
 import State.Run.Trigger (StartSource (..), Trigger (..))
 import State.Step.Artifact (PlanCall (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -230,7 +229,7 @@ thenBound session agent logged = logged {begins = logged.begins <> [(session, By
 
 -- | The run as the kernel reads it back: its log replayed.
 fleet :: Logged -> Candidate Text.Text
-fleet logged = either (error . show) (`replayed` lines') (replay fleetGraph lines')
+fleet logged = replayed (replayedOn fleetGraph lines') lines'
   where
     lines' =
         NonEmpty.zipWith
