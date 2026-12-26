@@ -22,6 +22,7 @@ docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
 .claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
 ```
 A rule loads only on a Read of a matching path: read code with Read, or Read its rule yourself.
+It does not load for a file in another worktree: Read that worktree's rule.
 
 ## Reproducibility
 
