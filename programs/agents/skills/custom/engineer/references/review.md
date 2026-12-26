@@ -21,8 +21,8 @@ requirements`, and records its rows and verdicts.
 
 - **Its own worktree.** `state` gives the child a worktree of its own and
   removes it once the child hands back or stops. Add none yourself.
-- **The plan's path** goes in the prompt: its Out of scope and Trade-offs
-  & gaps are the child's assumptions. Hand it no requirements file.
+- **The plan's path** goes in the prompt: its Trade-offs and
+  Known gaps are the child's assumptions. Hand it no requirements file.
 - **Your research** reaches the child by `state`. Your gather and derisk
   researchers' hand-backs become its code context and pre-mortem; a loop
   with none leaves the child to research it. Paste no research or derisk
@@ -109,18 +109,20 @@ fixers' `Touches:` lines with it.
 
 ## Final rows
 
-The loop's one exit, at every Fuel. At describe, one pr-describer gets R0
-and the last review's chosen rows, and nothing reviews it. Of those rows it fixes what is safe and
-small. Security rows are always fixed. Under a limited Re-reviews row,
+The loop's one exit, at every Fuel. At describe, one pr-describer writes the
+body in the full format (R0). It also gets the last review's chosen rows, and
+nothing reviews it.
+
+Of those rows it fixes what is safe and small. Security rows are always fixed. Under a limited Re-reviews row,
 it fixes only what Picking rows keeps. Every other surviving
-house-rule or Major row left for later becomes a follow-up issue, linked in `## Follow-ups`. One ruled won't-fix goes in
+house-rule or Major row left for later becomes a follow-up issue, linked in `Follow-ups`. One ruled won't-fix goes in
 `Known gaps`, with the reason. The fix's size
 decides fix or record, never drop. A row that blocks the feature is a question.
 
 ## Not met always
 
 A Not met verdict on a requirement or a plan decision never goes in
-`## Follow-ups`, at any Fuel: `pick.loop` fixes it and a `re_review`
+`Follow-ups`, at any Fuel: `pick.loop` fixes it and a `re_review`
 checks it. With no Re-review left, the pr-describer fixes it. A Not met it
 cannot fix is a question.
 
