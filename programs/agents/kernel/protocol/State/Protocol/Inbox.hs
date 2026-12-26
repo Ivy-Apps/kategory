@@ -26,6 +26,7 @@ module State.Protocol.Inbox (
     Todo (..),
     actOf,
     todoText,
+    mayAnswer,
 
     -- * What is open
     keyOf,
@@ -835,7 +836,7 @@ described = \case
 todoText :: Todo -> Text
 todoText = \case
     AnswerOrShow ->
-        "answer it if a permission covers it, or it is small and you have proof, else show the user"
+        "answer it " <> mayAnswer <> ", else show the user"
     ShowUser -> "show the user, then `chief seen <handle>`"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
@@ -850,6 +851,10 @@ todoText = \case
     StartFix -> "tell the agent that broke it, or start a fix"
     Merge -> "merge it"
     LeaveAlone -> "nothing"
+
+-- | When chief may answer a question itself, for one it can also answer on proof.
+mayAnswer :: Text
+mayAnswer = "if a permission covers it, or it is small and you have proof"
 
 -- * What is open
 

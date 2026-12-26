@@ -22,6 +22,7 @@ import State.Protocol.Inbox (
     actOf,
     kindOf,
     kindText,
+    mayAnswer,
     rootIn,
     todoText,
  )
@@ -142,7 +143,8 @@ offerOf plans key item = case item of
             plain
                 { ownAnswer =
                     Just
-                        ( "if a permission covers it, or it is small and you have proof: "
+                        ( mayAnswer
+                            <> ": "
                             <> answer open.question.qid
                         )
                 }
