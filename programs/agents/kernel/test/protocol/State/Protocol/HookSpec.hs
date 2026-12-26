@@ -43,6 +43,7 @@ import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
 import State.Protocol.Usage (Reported (..))
 import State.Protocol.Usage qualified as Usage
+import State.Run.Ask (QId (..))
 import State.Run.ChiefEvent (Recipient (..))
 import State.Run.Event (
     AgentRole (..),
@@ -87,6 +88,7 @@ import State.Run.EventGen (
     inSession,
     line,
     logOf,
+    oneLine,
     run,
     runId,
     sessionBegun,
@@ -1280,6 +1282,12 @@ spec = describe "the hooks" $ do
             for_ hookIds $ \(record, sources, digests) ->
                 it record $ sources `shouldBe` map (Hook . Digest) digests
 
+        it "keys an archived session's end on the session and the time to its fraction" $
+            archivedInput
+                (SessionId "s1")
+                (UTCTime (fromGregorian 2026 1 2) 11045.5)
+                `shouldBe` "chief archive s1 2026-01-02 03:04:05.5 UTC"
+
     describe "a hand-back logged already" $ do
         let sources =
                 hookSources
@@ -1973,6 +1981,37 @@ hookIds =
     , ("chief's message sent", [chiefSentSource lead call], ["f189d01659506059"])
     , ("slice sent", [sliceSentSource lead call], ["5862fe5cc7e4fc01"])
     , ("slice stopped", [sliceStoppedSource lead spanned], ["81bd13a2bac792a2"])
+    ,
+        ( "observations of a hook's input"
+        , take 2 (observedInputSources "{}")
+        , ["b7c8825f9eb36b9f", "bddf51f760778c12"]
+        )
+    , ("agent ended", [agentEndedSource lead worker], ["db8ffa997585e2ae"])
+    , ("agent returned", [agentReturnedSource lead worker], ["aef9f92eb2c08d1d"])
+    ,
+        ( "span bound"
+        , [spanBoundSource (SpanLink lead spanned) worker]
+        , ["dd2b2747980a6bd7"]
+        )
+    , ("agent gone", [goneSource child 9], ["b809d05a199cd81d"])
+    ,
+        ( "hand-back up"
+        , take 2 (handedUpSources child "7")
+        , ["5c0e8dbced9b99d4", "5c0e8ebced9b9b87"]
+        )
+    , ("answer down", [answeredDownSource link qid], ["b1a9d6b0856aaf5f"])
+    ,
+        ( "park down"
+        , [parkedDownSource link qid (oneLine "later")]
+        , ["f4cbab249e579702"]
+        )
+    , ("child spawned", [childSpawnedSource link], ["e9c6ef2a1d105b66"])
+    , ("child reopened", [childReopenedSource link (Just 12)], ["405b9c083db1036b"])
+    ,
+        ( "child reopened with no stop"
+        , [childReopenedSource link Nothing]
+        , ["06d57950440f5af6"]
+        )
     ]
   where
     lead = runId "r7f2"
@@ -1980,3 +2019,6 @@ hookIds =
     fixerRole = AgentRole "fixer"
     call = ToolCallId "call_1"
     spanned = SpanId 4
+    child = runId "c1"
+    link = ParentChild {parent = lead, child}
+    qid = QId child 3

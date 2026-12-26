@@ -376,6 +376,7 @@ import State.Protocol.Hook (
     HookName (..),
     Job (..),
     LeadSkill (..),
+    ParentChild (..),
     Reply (..),
     Requests (..),
     Spawn (..),
@@ -612,7 +613,6 @@ import State.Run.GapSimilar qualified as GapSimilar
 import State.Run.HandbackRefusal (refusalCase)
 import State.Run.Id (
     EventRef (..),
-    digestOf,
     eventRefText,
     numberedText,
     shardIdText,
@@ -1916,10 +1916,7 @@ observedInSession input session seen =
                 )
                 run
     events = Observed <$> toList seen
-    sources =
-        [ Hook (digestOf [decodeUtf8Lenient input, tshow n, "observed"])
-        | n <- [0 :: Int ..]
-        ]
+    sources = Hook.observedInputSources (decodeUtf8Lenient input)
 
 -- | The runs the session's bindings name, each once: its lead's and its agents'.
 sessionRuns ::
@@ -1995,7 +1992,7 @@ agentEnded steps session under agent =
                     ( record
                         (sessioned stamp)
                         run
-                        [Hook (digestOf [runIdText run.state.run, agent.agentIdText, "agent_ended"])]
+                        [Hook.agentEndedSource run.state.run agent]
                         (noted [AgentEnded agent])
                     )
         ByRole {} -> ([], Right Nothing)
@@ -2005,7 +2002,7 @@ agentEnded steps session under agent =
         record
             (sessioned stamp)
             run
-            [Hook (digestOf [runIdText run.state.run, agent.agentIdText, "agent_returned"])]
+            [Hook.agentReturnedSource run.state.run agent]
             (noted (maybeToList (Fold.agentEndedIn run.state child agent)))
 
 {- | The run the slot's agent leads: the one it is bound to, when its own init
@@ -2208,7 +2205,7 @@ continuedLines agent head' link stamp run =
                     ( record
                         stamp
                         run
-                        [source, boundSource agent moved]
+                        [source, Hook.spanBoundSource moved agent]
                         ( Right
                             ( Plan
                                 [ SpanStarted
@@ -2340,16 +2337,8 @@ boundLine agent link stamp run =
     record
         stamp
         run
-        [boundSource agent link]
+        [Hook.spanBoundSource link agent]
         (Right (Plan [SpanBound link.spanId agent] (\_ _ -> mempty)))
-
--- | The id of an agent's 'SpanBound' to a span: logged once per span and agent.
-boundSource :: AgentId -> SpanLink -> Source
-boundSource agent link =
-    Hook
-        ( digestOf
-            [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"]
-        )
 
 {- | What the worktree's run says to a hook's want, naming it, a disk or git
 error too. A log holding a row this state cannot read, as a newer one wrote
@@ -4281,7 +4270,7 @@ goneUp up =
     handback =
         "hand back these lines as written: your parent resumes the task with a fresh agent\n"
             <> Handback.handoverHandback up.child up.reason
-    source = Hook (digestOf [runIdText up.child, tshow up.at, "gone"])
+    source = Hook.goneSource up.child up.at
     append stamp run
         | loggedAlready run.logged [source] = ([], Right ())
         | otherwise =
@@ -5748,9 +5737,8 @@ toEnd scope = do
 endObserved :: (Shell es) => ChiefArchive.Scope -> Eff es ()
 endObserved scope = Monad.unless (ChiefArchive.endLogged scope) $ do
     at <- Clock.now
-    -- The time makes a session resumed and ended again a second end.
     observedInSession
-        (encodeUtf8 (Text.unwords ["chief archive", sessionText session, tshow at]))
+        (encodeUtf8 (Hook.archivedInput session at))
         (Just session)
         (pure (Observation.SessionEnded Observation.EndedOtherwise Nothing))
         >>= Console.err
@@ -9321,7 +9309,7 @@ handedUp steps up =
         Right (Left failure) -> told (failure.what <> " - " <> failure.why)
         Left (e :: IOException) -> told (tshow e)
   where
-    sources = [Hook (digestOf [runIdText up.child, up.once, tshow n]) | n <- [0 :: Int ..]]
+    sources = Hook.handedUpSources up.child up.once
     append stamp run
         | loggedAlready run.logged sources = ([], Right ())
         | otherwise = case record stamp run sources (unlogged (planned stamp run)) of
@@ -9435,15 +9423,10 @@ answeredDown down =
         Left (e :: IOException) -> told (tshow e) <$> Log.placeOf down.child
   where
     (event, byHand) = sentEvent down
-    -- An answer keeps the ids it always had; a park's add its reason, so a later park or the answer is new.
-    source =
-        Hook
-            ( digestOf
-                ([runIdText down.above, qidText down.qid, runIdText down.child] <> parkKey)
-            )
-    parkKey = case down.sent of
-        Replied _ _ -> []
-        ParkedFor why -> ["parked", oneLineText why]
+    source = case down.sent of
+        Replied _ _ -> Hook.answeredDownSource link down.qid
+        ParkedFor why -> Hook.parkedDownSource link down.qid why
+    link = ParentChild {parent = down.above, child = down.child}
     write stamp run = case commit stamp run [(source, event)] of
         Right (new, after) -> (map (.envelope) new, Right (run.state, after.state))
         -- The answering run tells the refusal; the child's log does not keep it.
@@ -10208,7 +10191,7 @@ spawnedIn parent child task worktree =
             )
             parent
   where
-    source = Hook (digestOf [runIdText parent, runIdText child])
+    source = Hook.childSpawnedSource ParentChild {parent, child}
 
 {- | A reopen's first write: the child's @reopened@, before the lead's
 records of it, as init writes the child before its parent ('spawnedIn').
@@ -10237,14 +10220,9 @@ reopenedFirst task why =
         record
             stamp
             run
-            [ Hook
-                ( digestOf
-                    [ runIdText parent
-                    , runIdText run.state.run
-                    , maybe "" tshow (lastStop (keptLines run))
-                    , "reopened"
-                    ]
-                )
+            [ Hook.childReopenedSource
+                ParentChild {parent, child = run.state.run}
+                (lastStop (keptLines run))
             ]
             (Right (Plan [Reopened (oneLineText why)] (\_ _ -> mempty)))
             <&> (() <$)

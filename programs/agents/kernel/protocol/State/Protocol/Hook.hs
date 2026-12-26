@@ -110,6 +110,18 @@ module State.Protocol.Hook (
     HandbackVerdict (..),
     handbackVerdict,
     sliceStoppedSource,
+    ParentChild (..),
+    observedInputSources,
+    archivedInput,
+    agentEndedSource,
+    agentReturnedSource,
+    spanBoundSource,
+    goneSource,
+    handedUpSources,
+    answeredDownSource,
+    parkedDownSource,
+    childSpawnedSource,
+    childReopenedSource,
     spanOfCall,
     spanStartOf,
     trackedRole,
@@ -181,6 +193,7 @@ import State.Protocol.Relay (AtWork (..), Drain (..), childLeadTasks)
 import State.Protocol.Usage (Reported (..))
 import State.Protocol.Usage qualified as Usage
 import State.Role (drawnOutcomes, leads)
+import State.Run.Ask (OneLine, QId, oneLineText, qidText)
 import State.Run.ChiefEvent (Recipient (..))
 import State.Run.Codec (
     ijsonNatural,
@@ -228,7 +241,7 @@ import State.Run.Fold (
     unvoided,
  )
 import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
-import State.Run.Id (digestOf)
+import State.Run.Id (digestOf, sessionText)
 import State.Run.Observation (
     ErrorKind,
     Observation (HandbackRefused),
@@ -243,6 +256,7 @@ import State.Run.SelfResume (SelfResume, Tokens (..), selfResumeType)
 import State.Run.Trigger (StartSource (..), Trigger (..), startSourceName)
 import State.Run.Work (Kind (..))
 import State.Run.Work.Slice qualified as Slice
+import State.Show (tshow)
 import State.Step.Build (Outcome (DraftDone))
 import State.Step.Build qualified as Build
 import State.Step.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
@@ -1407,15 +1421,13 @@ appends once (#360 call 18).
 -}
 hookSources :: RunId -> Agent -> AgentRole -> Text -> [Source]
 hookSources run agent (AgentRole role) message =
-    [ Hook
-        ( digestOf
-            [ runIdText run
-            , maybe "" (.agentIdText) agent.agentId
-            , role
-            , message
-            , Text.pack (show n)
-            ]
-        )
+    [ hookId
+        [ runIdText run
+        , maybe "" (.agentIdText) agent.agentId
+        , role
+        , message
+        , tshow n
+        ]
     | n <- [0 :: Int ..]
     ]
 
@@ -1425,15 +1437,13 @@ same message is never read as logged already ('loggedAlready').
 -}
 handbackRefusedSource :: RunId -> Maybe AgentId -> AgentRole -> Text -> Source
 handbackRefusedSource run agent (AgentRole role) message =
-    Hook
-        ( digestOf
-            [ runIdText run
-            , maybe "" (.agentIdText) agent
-            , role
-            , message
-            , "handback_refused"
-            ]
-        )
+    hookId
+        [ runIdText run
+        , maybe "" (.agentIdText) agent
+        , role
+        , message
+        , "handback_refused"
+        ]
 
 -- | What a worker's refused hand-back meets at its hook: let through, or denied with what the worker fixes.
 data HandbackVerdict
@@ -1469,26 +1479,26 @@ log one each.
 -}
 spanStartedSource :: RunId -> ToolCallId -> Source
 spanStartedSource run (ToolCallId toolCall) =
-    Hook (digestOf [runIdText run, toolCall, "span_started"])
+    hookId [runIdText run, toolCall, "span_started"]
 
 -- | The id of a span's end, however it ended: a span ends once, whichever hook fired first.
 spanEndedSource :: RunId -> SpanId -> Source
 spanEndedSource run ended =
-    Hook (digestOf [runIdText run, Text.pack (show ended.spanSeq), "span_ended"])
+    hookId [runIdText run, tshow ended.spanSeq, "span_ended"]
 
 {- | The id of a real hand-back's end replacing the hand-back-less end a
 span had ('State.Run.Fold.endSpan'): logged once, as the first end is.
 -}
 spanReplacedSource :: RunId -> SpanId -> Source
 spanReplacedSource run ended =
-    Hook (digestOf [runIdText run, Text.pack (show ended.spanSeq), "span_replaced"])
+    hookId [runIdText run, tshow ended.spanSeq, "span_replaced"]
 
 {- | The id of a self-resume step a tool's call logged: logged once,
 however often its hook fires. A call with no id logs it as the CLI does.
 -}
 selfResumeSource :: RunId -> Maybe ToolCallId -> SelfResume -> Source
 selfResumeSource run toolCall step = case toolCall of
-    Just (ToolCallId made) -> Hook (digestOf [runIdText run, made, selfResumeType step])
+    Just (ToolCallId made) -> hookId [runIdText run, made, selfResumeType step]
     Nothing -> Cli
 
 {- | The id of an observation a tool's call logged, by what it observed:
@@ -1498,25 +1508,98 @@ CLI does.
 observedSource :: RunId -> Maybe ToolCallId -> Observation -> Source
 observedSource run toolCall seen = case toolCall of
     Just (ToolCallId made) ->
-        Hook
-            (digestOf [runIdText run, made, observationType seen, observationLine seen])
+        hookId [runIdText run, made, observationType seen, observationLine seen]
     Nothing -> Cli
 
 -- | The id of a message chief's call sent: logged once, however often its hook fires.
 chiefSentSource :: RunId -> ToolCallId -> Source
 chiefSentSource run (ToolCallId toolCall) =
-    Hook (digestOf [runIdText run, toolCall, "chief_acted"])
+    hookId [runIdText run, toolCall, "chief_acted"]
 
 -- | The id of a slice's worker sent by a spawn call: logged once, however often the spawn hook fires.
 sliceSentSource :: RunId -> ToolCallId -> Source
 sliceSentSource run (ToolCallId toolCall) =
-    Hook (digestOf [runIdText run, toolCall, "slice_spawned"])
+    hookId [runIdText run, toolCall, "slice_spawned"]
 
 -- | The id of a slice's worker stopped with its span: logged once, as the span's end is.
 sliceStoppedSource :: RunId -> SpanId -> Source
 sliceStoppedSource run stopped =
-    Hook
-        (digestOf [runIdText run, Text.pack (show stopped.spanSeq), "slice_stopped"])
+    hookId [runIdText run, tshow stopped.spanSeq, "slice_stopped"]
+
+{- | The ids of what a hook's input told, one per observation, in order: a
+hash of the whole input, so a hook fired twice logs nothing new.
+-}
+observedInputSources :: Text -> [Source]
+observedInputSources input =
+    [hookId [input, tshow n, "observed"] | n <- [0 :: Int ..]]
+
+{- | The input an archived session's end is keyed on ('observedInputSources'),
+as no hook tells it. The time makes a session resumed and ended again a second end.
+-}
+archivedInput :: SessionId -> UTCTime -> Text
+archivedInput session at =
+    Text.unwords ["chief archive", sessionText session, tshow at]
+
+-- | The id of a child run's agent ended without a hand-back, in the child's log.
+agentEndedSource :: RunId -> AgentId -> Source
+agentEndedSource run agent =
+    hookId [runIdText run, agent.agentIdText, "agent_ended"]
+
+-- | The id of a child run's agent ended, in its parent's log.
+agentReturnedSource :: RunId -> AgentId -> Source
+agentReturnedSource parent agent =
+    hookId [runIdText parent, agent.agentIdText, "agent_returned"]
+
+-- | The id of an agent's 'State.Run.Event.SpanBound' to a span: logged once per span and agent.
+spanBoundSource :: SpanLink -> AgentId -> Source
+spanBoundSource link agent =
+    hookId
+        [runIdText link.run, tshow link.spanId.spanSeq, agent.agentIdText, "span_bound"]
+
+-- | The id, in the parent's log, of a child's agent gone: one per handover, by its line in the child's log.
+goneSource :: RunId -> Natural -> Source
+goneSource child handoverSeq =
+    hookId [runIdText child, tshow handoverSeq, "gone"]
+
+{- | The ids, in the parent's log, of a child's hand-back, one per event it
+appends, in order: a hash of the child and what makes the hand-back one.
+-}
+handedUpSources :: RunId -> Text -> [Source]
+handedUpSources child once =
+    [hookId [runIdText child, once, tshow n] | n <- [0 :: Int ..]]
+
+-- | A run and one it spawned: named, as swapped they hash to another id.
+data ParentChild = ParentChild {parent :: RunId, child :: RunId}
+
+-- | The id of an answer written down in the asking child's log: a retry appends it once.
+answeredDownSource :: ParentChild -> QId -> Source
+answeredDownSource link qid =
+    hookId [runIdText link.parent, qidText qid, runIdText link.child]
+
+-- | 'answeredDownSource' of a park: its reason makes a later park, or the answer, new.
+parkedDownSource :: ParentChild -> QId -> OneLine -> Source
+parkedDownSource link qid why =
+    hookId
+        [ runIdText link.parent
+        , qidText qid
+        , runIdText link.child
+        , "parked"
+        , oneLineText why
+        ]
+
+-- | The id of a child's @spawned@ in its parent's log: a retried init appends it once.
+childSpawnedSource :: ParentChild -> Source
+childSpawnedSource link = hookId [runIdText link.parent, runIdText link.child]
+
+-- | The id of a child's @reopened@, by the line of the stop it undoes, if any: one per stop.
+childReopenedSource :: ParentChild -> Maybe Natural -> Source
+childReopenedSource link stopSeq =
+    hookId
+        [ runIdText link.parent
+        , runIdText link.child
+        , maybe "" tshow stopSeq
+        , "reopened"
+        ]
 
 -- | The span this call started in these lines, if it did ('spanStartedSource').
 spanOfCall :: (Foldable t) => RunId -> ToolCallId -> t Envelope -> Maybe SpanId
@@ -1549,14 +1632,18 @@ continuation of the agent, of the span before it, logs its own.
 -}
 spanContinuedSource :: RunId -> AgentId -> SpanId -> Source
 spanContinuedSource run agent continued =
-    Hook
-        ( digestOf
-            [ runIdText run
-            , agent.agentIdText
-            , Text.pack (show continued.spanSeq)
-            , "span_continued"
-            ]
-        )
+    hookId
+        [ runIdText run
+        , agent.agentIdText
+        , tshow continued.spanSeq
+        , "span_continued"
+        ]
+
+{- | The id these parts hash to. The logs hold it: another part, order or
+spelling logs an old record a second time.
+-}
+hookId :: [Text] -> Source
+hookId = Hook . digestOf
 
 {- | A hand-back the log holds already: its first record's id is logged. The
 hook then records nothing, not even a refusal of the step it moved past.
