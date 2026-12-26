@@ -332,8 +332,9 @@ engineer's Propose on the design, then hands it back to the talk.
    talk skipped.
 2. **Propose.** Write the design in
    `${CLAUDE_SKILL_DIR}/references/deliver.md`'s sections, at the levels the
-   talk settled. `state record plan.done <path>` registers it as the run's
-   plan. The refine passes review it where your Refine row runs them. You
+   talk settled. It opens with the six blocks of
+   `~/.claude/skills/presenting/SKILL.md`: read it first.
+   `state record plan.done <path>` registers it as the run's plan. The refine passes review it where your Refine row runs them. You
    alone edit the design. A finding
    you reject for a real alternative goes into its `## Alternatives
    considered`. Log
@@ -463,8 +464,7 @@ them.
   `state record --help` says.
 - **Fuel** is in your instructions: a `Fuel:` line you are given is
   `fuel.set`. Your Fuel rows cap the talk: see Fuel rows below.
-- **Writing.** Follow "Writing for people". Code blocks stay under ~45
-  characters wide.
+- **Writing.** Follow "Writing for people".
 
 **Hooks are best effort.** A worker's hand-back line lands in its own
 transcript, so the hooks may miss it. If a hook missed: after the spawn, if

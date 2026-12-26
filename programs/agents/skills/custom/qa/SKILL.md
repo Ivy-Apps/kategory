@@ -310,8 +310,8 @@ never `#<n>` (that resolves to this repo) or shorthand.
 
 ## The QA block
 
-One collapsed block, so the body keeps its visible-line budget
-(`pr-description`). The summary line carries the verdict:
+One collapsed block, the last of the body's extras (`pr-description`). The
+summary line carries the verdict:
 
 ```markdown
 <details>

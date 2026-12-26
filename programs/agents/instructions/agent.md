@@ -70,8 +70,10 @@ PR bodies, plans, questions, replies and reports a person reads:
 - Simple words. Short sentences. One idea per sentence.
 - Few commas. Split a long sentence in two.
 - Bullets over paragraphs. No walls of text.
-- Pick the best visual and put it first. Add another only
-  when it shows something new. Many texts need none.
+- A plan, a design, a PR body or a message that presents a
+  change follows `~/.claude/skills/presenting/SKILL.md`.
+- Pick the best visual. Add another only when it shows
+  something new. Many texts need none.
   - Code: an API, a call site, a config.
   - Diagram: a flow, steps in order, who calls whom.
   - Table: options side by side, before and after.
@@ -79,6 +81,7 @@ PR bodies, plans, questions, replies and reports a person reads:
 - In a terminal or chat, draw with text: a code block, a
   table, a vertical `a --> b` flow. Mermaid only where it
   renders, such as a GitHub PR.
+- Keep a text diagram under about 45 characters wide.
 - Text you post (PR comments, reviews, replies) without the
   user approving it opens with `🤖 Posted by an AI agent. No
   human has read it yet.` Text the user approved carries no

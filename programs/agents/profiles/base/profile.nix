@@ -26,6 +26,7 @@
     "domain-modeling"
     "grilling"
     "pr-description"
+    "presenting"
     "qa"
     "ui-coding"
     "upgrader"

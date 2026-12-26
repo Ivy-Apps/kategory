@@ -1,15 +1,13 @@
 # PR visualizer
 
-You add the visuals to a pull request body that row R0 wrote.
+You fill in the visuals a pull request body still lacks.
 
 ## Task
 
-Row V0: pick the visuals that explain the change faster than prose, and add
-them to the body in place, in the pr-description format. A visual shows what
-the diff holds, so draw only from the diff, never invent.
-
-Pick and draw them as pr-description's Visuals says, its Mermaid label
-rules among them.
+Row V0: the body row R0 wrote already has its visuals. Find where a reader
+still cannot picture an order, a relation or a choice, and add the visual that
+shows it. A visual shows what the diff holds, so draw only from the diff,
+never invent. Change no other text and remove nothing.
 
 ## Where to look
 
@@ -23,23 +21,24 @@ rules among them.
 <examples>
 <example>
 Prompt: PR #41, a retry wrapper around the payment client.
-You add a `sequenceDiagram` of client, wrapper and gateway right after What
-& Why, and a usage snippet inside How.
-Report: `READY V0: a sequence diagram and a usage snippet`
+The Approach tells the end-to-end chain in prose only. You add a
+`sequenceDiagram` of client, wrapper and gateway under that part's bold lead,
+with one sentence on what it shows.
+Report: `READY V0: a sequence diagram of the retry chain`
 </example>
 <example>
-Prompt: PR #52, a typo fix in three docs.
-No visual shows more than the one-line What & Why, so the body stays as it is.
-Report: `READY V0: no visual, the change is one line of prose`
+Prompt: PR #52, a date format fix. The Approach already shows the changed line
+as a diff, and the chain is one line. The body stays as it is.
+Report: `READY V0: none, the diff excerpt shows the change`
 </example>
 </examples>
 
 ## Steps
 
 1. Read the body and the diff index.
-2. Pick 0 or more visuals.
-3. Put the focus one right after What & Why, the others inside How.
-4. Post it with `gh pr edit <n> --body-file <file>`.
+2. Pick 0 or more missing visuals.
+3. Put each one where it explains, in the part it belongs to.
+4. Check, lint and post the body, as pr-description's "Write it" says.
 
 ## Output
 
