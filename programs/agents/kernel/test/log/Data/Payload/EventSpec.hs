@@ -2120,6 +2120,12 @@ eventGoldens =
                 (Chose "v1")
                 TheUser
                 (provenBy "small plans" (PermittedPlan 3 confirmedPlan))
+           , Answered qid (Chose "v1") TheUser . ByProof $
+                Proof
+                    (runId "f1")
+                    (PermittedPlan 3 confirmedPlan)
+                    (Verification.Quote (titled "small plans"))
+                    Nothing
            ]
     , QuestionParked qid (oneLine "waits on the user") :| []
     , Spawning t1 :| []
