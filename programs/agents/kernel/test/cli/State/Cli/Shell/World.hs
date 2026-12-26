@@ -292,7 +292,7 @@ import Doubles.Random (runRandomFixed)
 import Doubles.Sessions (runSessionsScripted)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
-import Effectful.Error.Static (runErrorNoCallStack)
+import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
 import Effects.Clock (Clock (..))
 import Effects.Ctx (CtxDiff (..))
@@ -369,6 +369,8 @@ data World = World
     , disk :: Disk
     , runs :: Runs
     -- ^ The run store's runs, apart from the disk as the real store's are.
+    , storeRefuses :: Maybe OpenRefusal
+    -- ^ Why every open of the run store is refused, as the real one's is on a file it cannot take.
     , gitDir :: Either Text FilePath
     , others :: [FilePath]
     -- ^ The tops of other worktrees, apart from the one calls run in.
@@ -431,6 +433,7 @@ newWorld = do
                     , cwd = "/work"
                     }
             , runs = noRuns
+            , storeRefuses = Nothing
             , gitDir = Right "/work/.git"
             , others = []
             , checkouts = noCheckouts
@@ -558,12 +561,18 @@ withDoubles input program w =
                     . runState w.runs
                     . runLogInMemory shipped
                     . runRandomFixed w.entropy
-                    $ program
-        -- The double opens no file, so it refuses none.
+                    $ maybe program (`refusingStore` program) w.storeRefuses
+        -- Only 'refusingStore' refuses an open, and the program tells it.
         ((a, entropy), runs) = either (error . show) id opened
      in ( (a, streams)
         , w {clock, entropy, runs, disk, others, checkouts, tracker, github}
         )
+
+-- | The program, each of its opens of the run store refused so.
+refusingStore ::
+    (Error OpenRefusal :> es, RunLog.Log :> es) =>
+    OpenRefusal -> Eff es a -> Eff es a
+refusingStore why = interpose @RunLog.Log (\_ _ -> throwError why)
 
 worktreeOf :: World -> Worktree
 worktreeOf w =

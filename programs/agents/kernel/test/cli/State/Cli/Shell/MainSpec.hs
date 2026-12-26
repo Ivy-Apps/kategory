@@ -13,6 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
+import Effects.Store.Connection (Foreign (..), OpenRefusal (..))
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -2513,6 +2514,111 @@ spec = describe "state over the doubles" $ do
                                    , "fix: state brief reviewer --section <step>"
                                    ]
                                )
+
+            it "refuses a section of a role that runs no step" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "upgrader", "--section", "implement"]
+
+                (refused.code, refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state brief: section implement - the role runs no step"
+                                   , "fix: state brief upgrader --section <step>"
+                                   ]
+                               )
+
+            it "refuses the brief of a verifier group the run planted none of" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "verifier", "--verifier", "9"]
+
+                (refused.code, refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state brief: verifier 9 - the run planted no such verifier group"
+                                   , "fix: state show"
+                                   ]
+                               )
+
+        describe "ask" $ do
+            it "refuses --to user on a kind the run answers itself, logging no question" $ \world -> do
+                _ <- startedRun world
+
+                refused <-
+                    state world ["ask", "--kind", "Fact", "--to", "user", "which", "driver?"]
+
+                events <- loggedEvents world
+                (refused.code, refused.err, events)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state ask: --to user on a Fact question - this run answers a Fact question itself"
+                                   , "fix: state ask --kind Fact <question>, without --to: the run answers it"
+                                   ]
+                               , ["started"]
+                               )
+
+        describe "record gap" $ do
+            it "refuses evidence naming no stored line, logging no gap" $ \world -> do
+                _ <- startedRun world
+
+                refused <-
+                    state
+                        world
+                        ["record", "gap", "--source", "harness", "--evidence", "nope:9", "a", "gap"]
+
+                events <- loggedEvents world
+                (refused.code, refused.err, events)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state record: event nope:9 - no run in the store has such a line"
+                                   , "fix: state dump nope  # name a line it prints"
+                                   ]
+                               , ["started", "refused"]
+                               )
+
+        describe "a run store it cannot open" $ do
+            for_
+                [
+                    ( NotAStateStore "/s.db" (ApplicationId 42)
+                    , "/s.db - not a state store (application_id 42, expected application_id 1263685196)"
+                    , "move the file aside: state makes a fresh store in its place"
+                    )
+                ,
+                    ( NotAStateStore "/s.db" NotSQLite
+                    , "/s.db - not a state store (not an SQLite database, expected application_id 1263685196)"
+                    , "move the file aside: state makes a fresh store in its place"
+                    )
+                ,
+                    ( NewerSchema "/s.db" 9 2
+                    , "/s.db - schema version 9, newer than this state (2)"
+                    , "upgrade state"
+                    )
+                ,
+                    ( StaleProjections "/s.db"
+                    , "/s.db - projections differ from this state's, and this open rebuilds none"
+                    , "restart the process with the state now installed: its open rebuilds them"
+                    )
+                ]
+                $ \(why, said, fix) -> do
+                    it ("is refused by a command, exit 2 with its fix: " <> show why) $ \world -> do
+                        modifyIORef' world (\w -> w {storeRefuses = Just why})
+
+                        refused <- state world ["show"]
+
+                        (refused.code, refused.out, refused.err)
+                            `shouldBe` (2, [], ["state show: " <> said, "fix: " <> fix])
+
+                    it ("is told by a hook as context, exit 0: " <> show why) $ \world -> do
+                        modifyIORef' world (\w -> w {storeRefuses = Just why})
+
+                        told <- hook world "resume" sessionStart
+
+                        (told.code, contextOf told)
+                            `shouldBe` ( 0
+                                       , Just
+                                            ("state hook resume: " <> said <> "\nfix: " <> fix <> "\n")
+                                       )
 
         describe "render" $ do
             it "prints a block of the flow without a run" $ \world -> do
