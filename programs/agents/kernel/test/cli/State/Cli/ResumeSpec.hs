@@ -46,6 +46,7 @@ import State.Cli.Shell.World (
     drive,
     editLog,
     hook,
+    hookSucceeds,
     initRan,
     logRows,
     newWorld,
@@ -57,6 +58,7 @@ import State.Cli.Shell.World (
     reviewedHandover,
     runOf,
     sessionStart,
+    shouldRefuseWith,
     spawnResultOf,
     spawnedAs,
     startedIn,
@@ -64,6 +66,7 @@ import State.Cli.Shell.World (
     state,
     stateIn,
     succeeded,
+    succeeds,
     tenXAtFanOutBy,
     toImplement,
     unknownType,
@@ -230,19 +233,17 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     [ Record ["fuel.set", "balanced"]
                     , Record ["instructed", "goal", "fix the build"]
                     ]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        [ "handover"
-                        , "--reason"
-                        , "context"
-                        , "--summary"
-                        , "researched\nthe cache is cold"
-                        , "--next"
-                        , "plan the fix"
-                        , "--reviewed"
-                        ]
+            succeeds
+                world
+                [ "handover"
+                , "--reason"
+                , "context"
+                , "--summary"
+                , "researched\nthe cache is cold"
+                , "--next"
+                , "plan the fix"
+                , "--reviewed"
+                ]
             for_
                 [ ["record", "gather.research"]
                 , ["ask", "--kind", "Design", "which", "store?"]
@@ -250,11 +251,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 ]
                 (succeeded <=< state world)
             picked <- askedQId world ["--kind", "Pick", "which", "lib?"]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ["rule", picked, "--answer", "zod", "--why", "already used", "--cost", "none"]
+            succeeds
+                world
+                ["rule", picked, "--answer", "zod", "--why", "already used", "--cost", "none"]
             ran <- state world ["resume"]
             pure (golden "resume/since.txt" (decodeUtf8Lenient ran.stdout))
 
@@ -277,7 +276,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     ]
             case demotes of
                 ["state" : argv] -> do
-                    _ <- succeeded =<< state world argv
+                    succeeds world argv
                     after <- succeeded =<< state world ["resume"]
                     ( filter (Text.isInfixOf "dump.bin") (tierOf "useful" after)
                         , filter (Text.isPrefixOf "core is over") after
@@ -357,11 +356,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         putFile world "/work/big.md" (Text.replicate 48000 "b")
         putFile world "/work/ci-logs.txt" "the logs\n"
         putFile world "/work/ci-digest.md" (Text.replicate 48000 "d")
-        _ <-
-            succeeded
-                =<< state
-                    world
-                    ["note", "--tier", "core", "--topic", "big", Text.replicate 48000 "n"]
+        succeeds
+            world
+            ["note", "--tier", "core", "--topic", "big", Text.replicate 48000 "n"]
         _ <-
             registered world ["artifact", "big.md", "--kind", "research", "--tier", "core"]
         logs <-
@@ -406,9 +403,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 noted <- for (zip [1 :: Int ..] tiers) $ \(i, (tier, retier)) -> do
                     n <- (+ 1) . length <$> logRows world
                     let body = "body-" <> Text.pack (show i)
-                    _ <-
-                        succeeded
-                            =<< state world ["note", "--tier", tierText tier, "--topic", "t", body]
+                    succeeds world ["note", "--tier", tierText tier, "--topic", "t", body]
                     for_ retier $ \later ->
                         succeeded
                             =<< state world ["retier", Text.pack (show n), "--tier", tierText later]
@@ -430,23 +425,22 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
     it "prints the brief a spawned lead was spawned with as its run's goal" $ \world -> do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
-        _ <- succeeded =<< hook world "spawn" (spawnedAs "engineer" "e1")
-        _ <- succeeded =<< hook world "bind" (spawnResultOf "engineer" "e1")
+        hookSucceeds world "spawn" (spawnedAs "engineer" "e1")
+        hookSucceeds world "bind" (spawnResultOf "engineer" "e1")
         atWorktree world childWorktree
         started <-
             succeeded
                 =<< state world ["init", "--notes", "/child", "--parent", tenX, "--task", "t1"]
-        _ <-
-            succeeded =<< hook world "bind" (initRan "engineer" "e1" (Text.unlines started))
+        hookSucceeds world "bind" (initRan "engineer" "e1" (Text.unlines started))
         ran <- state world ["resume"]
         pure (golden "resume/child.txt" (decodeUtf8Lenient ran.stdout))
 
     describe "since the handover" $ do
         it "prints nothing for a run with no handover, or none since it" $ \world -> do
             _ <- startedIn world ["--goal", "fix the build"]
-            _ <- succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
+            succeeds world ["ask", "--kind", "Design", "which", "store?"]
             before' <- succeeded =<< state world ["resume"]
-            _ <- succeeded =<< state world handover
+            succeeds world handover
             after <- succeeded =<< state world ["resume"]
             (sinceLines before', sinceLines after) `shouldBe` ([], [])
 
@@ -454,7 +448,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             "prints the newest 15 open questions asked since, after a count of the earlier ones"
             $ \world -> do
                 run <- startedIn world ["--goal", "fix the build"]
-                _ <- succeeded =<< state world handover
+                succeeds world handover
                 for_ [1 :: Int .. 17] $ \i ->
                     succeeded
                         =<< state world ["ask", "--kind", "Design", "question", Text.pack (show i)]
@@ -473,21 +467,19 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
     it "keeps a file's labels on the snapshot a handover takes of it" $ \world -> do
         run <- startedIn world ["--goal", "fix the build"]
         putFile world "/notes/notes.md" "v1\n"
-        _ <-
-            succeeded
-                =<< state
-                    world
-                    [ "artifact"
-                    , "/notes/notes.md"
-                    , "--kind"
-                    , "notes"
-                    , "--tier"
-                    , "useful"
-                    , "--label"
-                    , "design"
-                    ]
+        succeeds
+            world
+            [ "artifact"
+            , "/notes/notes.md"
+            , "--kind"
+            , "notes"
+            , "--tier"
+            , "useful"
+            , "--label"
+            , "design"
+            ]
         putFile world "/notes/notes.md" "v2\n"
-        _ <- succeeded =<< state world handover
+        succeeds world handover
         out <- succeeded =<< state world ["resume"]
         filter (Text.isPrefixOf "labels: ") out
             `shouldBe` ["labels: design 2 (last " <> run <> ":4)"]
@@ -507,7 +499,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
     it "names the reopen, not the take-over, for a stopped run" $ \world -> do
         _ <- startedRun world
         run <- runOf world
-        _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+        succeeds world ["stop", "failed", "no", "access"]
         out <- succeeded =<< state world ["resume"]
         filter (\line -> any (`Text.isPrefixOf` line) ["take over: ", "reopen: "]) out
             `shouldBe` [ "reopen: state init --resume "
@@ -519,7 +511,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
     it "lists an older goal in force by its seq, but not the goal line's" $ \world -> do
         _ <- startedIn world ["--goal", "first"]
-        _ <- succeeded =<< state world ["record", "instructed", "goal", "second"]
+        succeeds world ["record", "instructed", "goal", "second"]
         out <- succeeded =<< state world ["resume"]
         take 3 (dropWhile (not . Text.isPrefixOf "goal: ") out)
             `shouldBe` ["goal: second", "instructions (1, newest first):", "  2 goal \"first\""]
@@ -574,7 +566,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             for_
                 [["goal", "second"], ["goal", "third"]]
                 (\said -> succeeded =<< state world (["record", "instructed"] <> said))
-            _ <- succeeded =<< state world ["retier", "3", "--tier", "archive"]
+            succeeds world ["retier", "3", "--tier", "archive"]
 
             aGoal <- state world ["retier", "2", "--tier", "useful"]
             noItem <- state world ["retier", "99", "--tier", "archive"]
@@ -648,7 +640,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
     it "lists what the user must do by hand in a run the user did not start" $ \world -> do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
         _ <- childRun world tenX "/child" "t1"
-        _ <- succeeded =<< state world ["record", "user_needed", "grant repo access"]
+        succeeds world ["record", "user_needed", "grant repo access"]
         out <- succeeded =<< state world ["resume"]
         take 2 (dropWhile (/= "owed to the user:") out)
             `shouldSatisfy` \case
@@ -712,10 +704,10 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             moved <- startedIn world ["--notes", "/moved"]
             atWorktree world "/work"
             _ <- startedRun world
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
             removeWorktree world "/other"
-            _ <- succeeded =<< state world ["init", "--resume", moved]
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["init", "--resume", moved]
+            succeeds world ["stop", "failed", "no", "access"]
 
             out <- succeeded =<< state world ["resume"]
 
@@ -723,13 +715,10 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         it "refuses with no run named, bound or in the worktree" $ \world -> do
             ran <- state world ["resume"]
-            (ran.code, ran.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state resume: no run in this worktree - no state init ran here"
-                               , "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\""
-                               ]
-                           )
+            ran
+                `shouldRefuseWith` [ "state resume: no run in this worktree - no state init ran here"
+                                   , "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\""
+                                   ]
 
     describe "--until" $ do
         it "refuses 0: a seq counts from 1" $ \world -> do
@@ -748,10 +737,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         it "keeps the line a void after the cut names" $ \world -> do
             run <- startedRun world
-            _ <-
-                succeeded
-                    =<< state world ["note", "--tier", "useful", "--topic", "traps", "cold", "cache"]
-            _ <- succeeded =<< state world ["void", "2", "wrong", "note"]
+            succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold", "cache"]
+            succeeds world ["void", "2", "wrong", "note"]
             voided <- succeeded =<< state world ["resume"]
             cut <- succeeded =<< state world ["resume", "--until", "2"]
             (noteLines voided, noteLines cut)
@@ -887,9 +874,7 @@ loggedRun ops = do
                 state world ["note", "--tier", "useful", "--topic", "live", "later"]
             Voided -> do
                 seq' <- (+ 1) . length <$> logRows world
-                _ <-
-                    succeeded
-                        =<< state world ["note", "--tier", "useful", "--topic", "traps", "wrong"]
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "wrong"]
                 state world ["void", Text.pack (show seq'), "noted", "in", "error"]
             File -> do
                 putFile world "/work/plan.md" (Text.pack (show i))
@@ -950,42 +935,32 @@ packedRun world = do
         ]
         (succeeded <=< state world)
     putFile world "/work/plan.md" "v1\n"
-    _ <-
-        succeeded
-            =<< state world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+    succeeds world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
     putFile world "/work/plan.md" "v2\n"
-    _ <-
-        succeeded
-            =<< state world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
-    _ <-
-        succeeded
-            =<< state
-                world
-                [ "artifact"
-                , "https://github.com/o/r/issues/7"
-                , "--kind"
-                , "ticket"
-                , "--tier"
-                , "useful"
-                ]
-    _ <-
-        succeeded
-            =<< state
-                world
-                ["note", "--tier", "useful", "--topic", "traps", "the", "cache", "is", "cold"]
+    succeeds world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+    succeeds
+        world
+        [ "artifact"
+        , "https://github.com/o/r/issues/7"
+        , "--kind"
+        , "ticket"
+        , "--tier"
+        , "useful"
+        ]
+    succeeds
+        world
+        ["note", "--tier", "useful", "--topic", "traps", "the", "cache", "is", "cold"]
     later
-    _ <-
-        succeeded
-            =<< state world ["note", "--tier", "useful", "--topic", "live", "CI", "is", "slow"]
-    _ <- succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
+    succeeds
+        world
+        ["note", "--tier", "useful", "--topic", "live", "CI", "is", "slow"]
+    succeeds world ["ask", "--kind", "Design", "which", "store?"]
     picked <- askedQId world ["--kind", "Pick", "which", "lib?"]
-    _ <-
-        succeeded
-            =<< state
-                world
-                ["rule", picked, "--answer", "zod", "--why", "already used", "--cost", "none"]
+    succeeds
+        world
+        ["rule", picked, "--answer", "zod", "--why", "already used", "--cost", "none"]
     forwarded <- askedQId world ["--kind", "Scope", "ship", "t2", "too?"]
-    _ <- succeeded =<< state world ["forward", forwarded]
+    succeeds world ["forward", forwarded]
     first <- (+ 1) . length <$> logRows world
     let line n = Text.pack (show (first + n))
     for_
@@ -1017,25 +992,23 @@ packedRun world = do
         ]
         (succeeded <=< state world)
     addWorktree world "/work2"
-    _ <- succeeded =<< state world ["move", "/work2"]
+    succeeds world ["move", "/work2"]
     atWorktree world "/work2"
     removeFile world "/work/plan.md"
     later
-    _ <-
-        succeeded
-            =<< state
-                world
-                [ "handover"
-                , "--reason"
-                , "context"
-                , "--summary"
-                , "half"
-                , "--next"
-                , "merge t1"
-                , "--next"
-                , "spawn t2"
-                , "--reviewed"
-                ]
+    succeeds
+        world
+        [ "handover"
+        , "--reason"
+        , "context"
+        , "--summary"
+        , "half"
+        , "--next"
+        , "merge t1"
+        , "--next"
+        , "spawn t2"
+        , "--reviewed"
+        ]
     editLog world (appendSpan "Explore" . appendSpan "engineer")
     pure tenX
   where
@@ -1049,9 +1022,7 @@ the handover and one after it.
 tieredRun :: IORef World -> IO Text
 tieredRun world = do
     run <- tieredUntilHandover world
-    _ <-
-        succeeded
-            =<< state world (reviewedHandover "half")
+    succeeds world (reviewedHandover "half")
     researched world
     pure run
 
@@ -1142,16 +1113,14 @@ digestRun world = do
                 ]
     putFile world "/work/ci-logs.txt" (Text.replicate 48000 "m")
     putFile world "/work/plan-digest.md" "a newer digest of plan.md\n"
-    _ <-
-        succeeded
-            =<< state world (reviewedHandover "half")
+    succeeds world (reviewedHandover "half")
     pure run
 
 -- | The seq the command logs at, once it succeeded.
 registered :: IORef World -> [Text] -> IO Int
 registered world argv = do
     n <- (+ 1) . length <$> logRows world
-    _ <- succeeded =<< state world argv
+    succeeds world argv
     pure n
 
 -- | A tier's section of a packet: its title line, up to the next title.

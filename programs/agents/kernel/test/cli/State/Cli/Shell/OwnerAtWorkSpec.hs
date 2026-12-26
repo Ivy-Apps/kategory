@@ -147,8 +147,7 @@ alsoUnread world url = do
     addWorktree world "/third"
     atWorktree world "/third"
     takenOverBy world "s3" Null =<< startedIn world ["--notes", "/third-notes"]
-    _ <-
-        succeeded =<< state world ["artifact", url, "--kind", "pr", "--tier", "useful"]
+    succeeds world ["artifact", url, "--kind", "pr", "--tier", "useful"]
     editLogIn world "/third-notes" appendUnread
     atWorktree world "/work"
 

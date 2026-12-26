@@ -643,13 +643,10 @@ oldFlowGapsSpec old = describe "a log of the flow before derisk, with gaps" $ do
                     (take 1 rows)
                     (map (.event) (NonEmpty.tail (logOf old)))
             )
-        _ <-
-            World.succeeded
-                =<< World.state
-                    world
-                    ["gap", "fixed", run <> ":23", "--pr", "https://github.com/o/r/pull/2"]
-        _ <-
-            World.succeeded =<< World.state world ["gap", "source", run <> ":9", "code"]
+        World.succeeds
+            world
+            ["gap", "fixed", run <> ":23", "--pr", "https://github.com/o/r/pull/2"]
+        World.succeeds world ["gap", "source", run <> ":9", "code"]
         after <- World.logged world
         gapRows (Registry.rows (NonEmpty.fromList after))
             `shouldBe` [

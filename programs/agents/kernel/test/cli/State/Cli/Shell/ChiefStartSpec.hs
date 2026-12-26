@@ -3,7 +3,7 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module State.Cli.Shell.ChiefStartSpec (spec) where
 
-import Control.Monad (join, replicateM_, void)
+import Control.Monad (join, replicateM_)
 import Data.Aeson (
     FromJSON,
     Key,
@@ -133,7 +133,7 @@ spec = describe "state chief start over the doubles" $ do
                 "goes on with a leftover no run started in, naming the session of that start as dead"
                 $ \world -> do
                     brief <- briefed world
-                    _ <- succeeded =<< state world (newOf brief)
+                    succeeds world (newOf brief)
                     launchedBy world "s7"
                     before' <- made world
 
@@ -148,7 +148,7 @@ spec = describe "state chief start over the doubles" $ do
                 onOrigin world ["epic/x"]
                 modifyIORef' world (\w -> w {originTips = [(Branch "epic/x", headOf 1)]})
                 let onEpic = replacing "--base" "epic/x" (newOf brief)
-                _ <- succeeded =<< state world onEpic
+                succeeds world onEpic
 
                 again <- state world onEpic
 
@@ -156,7 +156,7 @@ spec = describe "state chief start over the doubles" $ do
 
             it "names the session an earlier chief's run launched there too" $ \world -> do
                 brief <- briefed world
-                _ <- succeeded =<< state world (newOf brief)
+                succeeds world (newOf brief)
                 launchedBy world "s7"
                 addWorktree world "/other"
                 cdInto world "/other"
@@ -170,7 +170,7 @@ spec = describe "state chief start over the doubles" $ do
 
             it "refuses a leftover once a run started there" $ \world -> do
                 brief <- briefed world
-                _ <- succeeded =<< state world (newOf brief)
+                succeeds world (newOf brief)
                 cdInto world (Text.unpack leftover)
                 run <- startedIn world ["--notes", "/theirs"]
                 cdInto world "/work"
@@ -184,7 +184,7 @@ spec = describe "state chief start over the doubles" $ do
 
             it "refuses a leftover once its session started a run elsewhere" $ \world -> do
                 brief <- briefed world
-                _ <- succeeded =<< state world (newOf brief)
+                succeeds world (newOf brief)
                 launchedBy world "s7"
                 addWorktree world "/other"
                 cdInto world "/other"
@@ -316,7 +316,7 @@ spec = describe "state chief start over the doubles" $ do
 
             it "refuses a leftover that is not at the tip of the base asked now" $ \world -> do
                 brief <- briefed world
-                _ <- succeeded =<< state world (newOf brief)
+                succeeds world (newOf brief)
                 onOrigin world ["epic/x"]
                 modifyIORef' world (\w -> w {originTips = [(Branch "epic/x", headOf 1)]})
 
@@ -480,9 +480,9 @@ spec = describe "state chief start over the doubles" $ do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
                 run <- startedAtOther world ["--flow", "10x"]
-                _ <-
-                    succeeded
-                        =<< state world ["epic", "open", "a", "--repo", "acme/widget", "--branch", "fix/a"]
+                succeeds
+                    world
+                    ["epic", "open", "a", "--repo", "acme/widget", "--branch", "fix/a"]
                 cdInto world "/work"
 
                 refusesRound
@@ -494,11 +494,9 @@ spec = describe "state chief start over the doubles" $ do
             it "takes the PR once that run stopped, though chief's own run registered it" $ \world -> do
                 brief <- briefed world
                 showsRoundPr world "OPEN" "acme/widget"
-                _ <-
-                    succeeded
-                        =<< state world ["artifact", roundUrl, "--kind", "pr", "--tier", "useful"]
+                succeeds world ["artifact", roundUrl, "--kind", "pr", "--tier", "useful"]
                 _ <- startedAtOther world ["--pr", roundUrl]
-                _ <- succeeded =<< state world ["stop", "failed", "no access"]
+                succeeds world ["stop", "failed", "no access"]
                 cdInto world "/work"
 
                 ran <- state world (roundOf brief)
@@ -917,7 +915,7 @@ spec = describe "state chief start over the doubles" $ do
                 _ <- briefed world
                 run <- deadAtOther world
                 cdInto world "/other"
-                _ <- succeeded =<< state world ["stop", "failed", "no access"]
+                succeeds world ["stop", "failed", "no access"]
                 cdInto world "/work"
 
                 (said, fixes) <- refusal world "" ["chief", "start", "revive", run]
@@ -1362,7 +1360,7 @@ onHead tops top =
 
 -- | The launch of 'newOf' logged as this session's.
 launchedBy :: IORef World -> Text -> IO ()
-launchedBy world session = void (succeeded =<< state world launch)
+launchedBy world session = succeeds world launch
   where
     launch =
         replacing "--session" session

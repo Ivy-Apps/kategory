@@ -63,7 +63,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         reviewUnder world engineer "balanced"
         listed <- succeeded =<< state world ["requirements"]
         partial <- state world ["record", "review_plan.done", "code", "R1"]
-        _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+        succeeds world ["record", "review_plan.done", "code", "R1,R2"]
 
         listed `shouldBe` ["- R1 (v1): One", "- R2 (v1): Two"]
         (partial.code, take 1 partial.err)
@@ -80,7 +80,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             parent <-
                 maybe (fail ("no run id: " <> show engineer)) pure (parseRunId engineer)
             reviewUnder world parent "balanced"
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code"]
+            succeeds world ["record", "review_plan.done", "code"]
             listed <-
                 filter ("reviewer " `Text.isPrefixOf`) <$> (succeeded =<< state world ["tasks"])
 
@@ -114,8 +114,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             engineer <- engineerWithRequirements world
             -- 'reviewUnder' moves it by state override.
             reviewUnder world engineer "low"
-            _ <-
-                succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
+            succeeds world ["record", "review_plan.done", "docs-only", "R1,R2"]
             advice <- succeeded =<< state world ["next"]
             sent <- state world ["reviewer", "spawned", "house-rules"]
             handed <-
@@ -137,17 +136,15 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "as the child's triage derived it" $ \world -> do
             engineer <- engineerWithRequirements world
             reviewedCleanly world engineer
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        [ "record"
-                        , "triage.done"
-                        , "--verdict"
-                        , "R1=met"
-                        , "--verdict"
-                        , "R2=not-met"
-                        ]
+            succeeds
+                world
+                [ "record"
+                , "triage.done"
+                , "--verdict"
+                , "R1=met"
+                , "--verdict"
+                , "R2=not-met"
+                ]
             judged <- inWorld world (Shell.childJudgement engineer)
             judged
                 `shouldBe` Right
@@ -203,11 +200,9 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     ["R1,R2"]
                     1
                     ["--verdict", "R1=met", "--verdict", "R2=not-met"]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ["slice", "add", "f1", "--row", "1.blockers.1", "--unmet", "R2", "Fix", "it"]
+            succeeds
+                world
+                ["slice", "add", "f1", "--row", "1.blockers.1", "--unmet", "R2", "Fix", "it"]
             picked <- succeeded =<< state world ["record", "pick.loop"]
 
             recorded picked `shouldBe` ["pick.loop -> fixers"]
@@ -227,8 +222,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                         0
                         ["--verdict", "R1=met", "--verdict", "R2=not-met"]
                 refused <- state world ["record", "pick.loop"]
-                _ <-
-                    succeeded =<< state world ["slice", "add", "f1", "--unmet", "R2", "Fix", "it"]
+                succeeds world ["slice", "add", "f1", "--unmet", "R2", "Fix", "it"]
                 picked <- succeeded =<< state world ["record", "pick.loop"]
 
                 (refused.code, take 1 refused.err)
@@ -248,8 +242,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     ["R1,R2"]
                     0
                     ["--verdict", "R1=met", "--verdict", "R2=met"]
-            _ <-
-                succeeded =<< state world ["requirement", "add", "--source", "plan", "Three"]
+            succeeds world ["requirement", "add", "--source", "plan", "Three"]
             refused <- state world ["record", "pick.final"]
 
             (refused.code, take 1 refused.err)
@@ -266,8 +259,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     ["R1,R2"]
                     0
                     ["--verdict", "R1=met", "--verdict", "R2=met"]
-            _ <-
-                succeeded =<< state world ["requirement", "add", "--source", "plan", "Three"]
+            succeeds world ["requirement", "add", "--source", "plan", "Three"]
             refused <-
                 state
                     world
@@ -322,13 +314,10 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 refused <- state world ["record", "pick.final"]
 
                 drop (length before') <$> loggedEvents world `shouldReturn` ["refused"]
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: pick.final - a Re-review is left and the pick judges R2 not met: a Not met requirement is fixed and reviewed again"
-                                   , "fix: state record pick.loop --verdict R2=not-met  # with the same --row flags: a fixer fixes them, then a re_review checks the fix"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state record: pick.final - a Re-review is left and the pick judges R2 not met: a Not met requirement is fixed and reviewed again"
+                                       , "fix: state record pick.loop --verdict R2=not-met  # with the same --row flags: a fixer fixes them, then a re_review checks the fix"
+                                       ]
 
         it "refuses a later final pick typing R2 not met while a Re-review is left" $ \world -> do
             atSecondPick "balanced" world
@@ -360,11 +349,9 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "takes a final pick typing R2 not met after a Stuck question at the pick" $ \world -> do
             atSecondPick "balanced" world
             asked : _ <- succeeded =<< state world ["ask", "--kind", "Stuck", "go", "on?"]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ["answer", Text.drop (Text.length "asked ") asked, "stop", "the", "loop"]
+            succeeds
+                world
+                ["answer", Text.drop (Text.length "asked ") asked, "stop", "the", "loop"]
 
             picked <-
                 succeeded
@@ -387,11 +374,9 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     , "--verdict"
                     , "R2=not-met"
                     ]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ["slice", "add", "f1", "--row", "1.blockers.2", "--unmet", "R2", "Fix", "it"]
+            succeeds
+                world
+                ["slice", "add", "f1", "--row", "1.blockers.2", "--unmet", "R2", "Fix", "it"]
             picked <-
                 succeeded =<< state world ["record", "pick.loop", "--row", "1.blockers.2"]
 
@@ -445,7 +430,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             parent <-
                 maybe (fail ("no run id: " <> show engineer)) pure (parseRunId engineer)
             reviewUnder world parent "low"
-            _ <- succeeded =<< state world ["stop", "blocked", "no", "access"]
+            succeeds world ["stop", "blocked", "no", "access"]
             atWorktree world "/work"
             picked <-
                 succeeded
@@ -497,25 +482,22 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             cdInto world "/work"
             deleteWorktreeDir world (ownWorktreeOf child)
             refused <- state world ["init", "--resume", child]
-            (refused.code, refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state init: run "
-                                    <> child
-                                    <> " - its own worktree "
-                                    <> Text.pack (ownWorktreeOf child)
-                                    <> " is gone"
-                               , "fix: git worktree prune && git worktree add --detach "
-                                    <> Text.pack (ownWorktreeOf child)
-                                    <> ", then state init --resume "
-                                    <> child
-                               ]
-                           )
+            refused
+                `shouldRefuseWith` [ "state init: run "
+                                        <> child
+                                        <> " - its own worktree "
+                                        <> Text.pack (ownWorktreeOf child)
+                                        <> " is gone"
+                                   , "fix: git worktree prune && git worktree add --detach "
+                                        <> Text.pack (ownWorktreeOf child)
+                                        <> ", then state init --resume "
+                                        <> child
+                                   ]
 
         it "is told how to add its worktree back once stopped, the reopen kept" $ \world -> do
             engineer <- engineerAtReview world
             child <- reviewHere world engineer
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
             cdInto world "/work"
             refused <- state world ["init", "--resume", child, "--reopen", "access granted"]
             (refused.code, drop 1 refused.err)
@@ -531,7 +513,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "removes its worktree once it hands back, which moves the engineer to pick" $ \world -> do
             engineer <- engineerAtReview world
-            _ <- succeeded =<< state world ["next"]
+            succeeds world ["next"]
             child <-
                 childJudged
                     world
@@ -549,7 +531,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "removes its worktree once it stops" $ \world -> do
             engineer <- engineerAtReview world
             child <- reviewHere world engineer
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
             w <- readIORef world
             ownWorktreeGone w child
 
@@ -566,7 +548,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "is not started again by a retried init once it stopped" $ \world -> do
             engineer <- engineerAtReview world
             child <- reviewHere world engineer
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
             cdInto world "/work"
             again <- state world ("init" : reviewInit engineer)
             w <- readIORef world
@@ -591,7 +573,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                         ["R1,R2"]
                         0
                         ["--verdict", "R1=met", "--verdict", "R2=met"]
-                _ <- succeeded =<< state world ["record", "handback.done"]
+                succeeds world ["record", "handback.done"]
                 leadBound world child
                 cdInto world "/work"
                 stopped <- hook world "stop" (agentStop "review-lead" "r1" [])
@@ -601,16 +583,14 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "ends its lead's span with its hand-back, sent once its worktree is gone" $ \world -> do
             engineer <- engineerAtReview world
-            _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "r1")
-            _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "r1")
+            hookSucceeds world "spawn" (spawnedAs "review-lead" "r1")
+            hookSucceeds world "bind" (spawnResultOf "review-lead" "r1")
             child <- reviewOver world engineer
             leadBound world child
             cdInto world "/work"
 
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
-            _ <- succeeded =<< hook world "stop" (agentStop "review-lead" "r1" [])
+            hookSucceeds world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
+            hookSucceeds world "stop" (agentStop "review-lead" "r1" [])
 
             spanEndings world
                 `shouldReturn` [WithHandback (Told ReadyWord) "READY\nDone.\n"]
@@ -619,16 +599,14 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             "ends its foreground lead's span with its hand-back, stashed until the spawner's bind after its stop"
             $ \world -> do
                 engineer <- engineerAtReview world
-                _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "r1")
+                hookSucceeds world "spawn" (spawnedAs "review-lead" "r1")
                 child <- reviewOver world engineer
                 leadBound world child
                 cdInto world "/work"
 
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
-                _ <- succeeded =<< hook world "stop" (agentStop "review-lead" "r1" [])
-                _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "r1")
+                hookSucceeds world "handback" (handedBackBy "review-lead" "r1" "READY\nDone.\n")
+                hookSucceeds world "stop" (agentStop "review-lead" "r1" [])
+                hookSucceeds world "bind" (spawnResultOf "review-lead" "r1")
 
                 spanEndings world
                     `shouldReturn` [WithHandback (Told ReadyWord) "READY\nDone.\n"]
@@ -644,7 +622,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                         ["R1,R2"]
                         0
                         ["--verdict", "R1=met", "--verdict", "R2=met"]
-                _ <- succeeded =<< state world ["record", "handback.done"]
+                succeeds world ["record", "handback.done"]
                 other <- startedIn world ["--notes", "/other"]
                 leadBound world child
                 cdInto world "/work"
@@ -673,17 +651,14 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 cdInto world "/work"
                 user <- startedIn world ["--notes", "/user"]
                 refused <- state world ["init", "--notes", "/child", "--parent", architect]
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: --notes /child - the worktree holds unfinished run "
-                                        <> user
-                                        <> " in /user"
-                                   , "fix: run this init from run "
-                                        <> architect
-                                        <> "'s worktree, where its child gets a worktree of its own, or from a worktree no run holds"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: --notes /child - the worktree holds unfinished run "
+                                            <> user
+                                            <> " in /user"
+                                       , "fix: run this init from run "
+                                            <> architect
+                                            <> "'s worktree, where its child gets a worktree of its own, or from a worktree no run holds"
+                                       ]
 
     describe "its gather under an engineer" $ do
         it
@@ -723,20 +698,16 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             "at code, briefs its first group to check for unasked scope and heads its requirements with the engineer's plan, goal and decisions"
             $ \world -> do
                 engineer <- engineerResearchedAtReview world
-                _ <-
-                    succeeded
-                        =<< state world ["record", "instructed", "goal", "parse the config"]
+                succeeds world ["record", "instructed", "goal", "parse the config"]
                 [asked, _] <-
                     succeeded =<< state world ["ask", "--kind", "Pick", "which", "lib?"]
                 let qid = Text.drop (Text.length "asked ") asked
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ["rule", qid, "--answer", "zod", "--why", "already used", "--cost", "none"]
+                succeeds
+                    world
+                    ["rule", qid, "--answer", "zod", "--why", "already used", "--cost", "none"]
                 baseReview world engineer
-                _ <- succeeded =<< state world ["next"]
-                _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+                succeeds world ["next"]
+                succeeds world ["record", "review_plan.done", "code", "R1,R2"]
 
                 brief <- succeeded =<< state world ["brief", "reviewer", "--reviewer", "G1"]
                 listed <- succeeded =<< state world ["requirements"]
@@ -830,8 +801,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "refuses an owner on a shard no plant makes" $ \world -> do
             twoCausesAtPlan world
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers@api"]
-            _ <- succeeded =<< state world ["cause", "C2", "--owner", "blockers"]
+            succeeds world ["cause", "C1", "--owner", "blockers@api"]
+            succeeds world ["cause", "C2", "--owner", "blockers"]
             refused <- state world ["record", "review_plan.done", "code", "R1,R2"]
 
             (refused.code, take 1 refused.err)
@@ -861,8 +832,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                             , "--assign"
                             , assigned
                             ]
-                _ <- succeeded =<< state world ["cause", "C1", "--owner", "house-rules@api"]
-                _ <- succeeded =<< state world ["cause", "C2", "--owner", "house-rules@ui"]
+                succeeds world ["cause", "C1", "--owner", "house-rules@api"]
+                succeeds world ["cause", "C2", "--owner", "house-rules@ui"]
                 refused <- state world ["record", "review_plan.done", "code", "R1,R2"]
 
                 (refused.code, take 1 refused.err)
@@ -874,9 +845,9 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "takes a cause's latest owner" $ \world -> do
             twoCausesAtPlan world
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers@api"]
-            _ <- succeeded =<< state world ["cause", "C2", "--owner", "blockers"]
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
+            succeeds world ["cause", "C1", "--owner", "blockers@api"]
+            succeeds world ["cause", "C2", "--owner", "blockers"]
+            succeeds world ["cause", "C1", "--owner", "blockers"]
             planted <- state world ["record", "review_plan.done", "code", "R1,R2"]
 
             (planted.code, planted.err) `shouldBe` (0, [])
@@ -906,7 +877,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "refuses an owner once review_plan is done" $ \world -> do
             twoCausesAtPlan world
             ownedAndSettled world
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+            succeeds world ["record", "review_plan.done", "code", "R1,R2"]
             late <- state world ["cause", "C1", "--owner", "blockers@api"]
 
             (late.code, take 1 late.err)
@@ -918,11 +889,10 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "keeps a cause's owner through a regroup, as its lane stays planted" $ \world -> do
             twoCausesAtPlan world
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
-            _ <- succeeded =<< state world ["cause", "C2", "--owner", "blockers"]
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
-            _ <-
-                succeeded =<< state world ["override", "review_plan", "the", "groups", "change"]
+            succeeds world ["cause", "C1", "--owner", "blockers"]
+            succeeds world ["cause", "C2", "--owner", "blockers"]
+            succeeds world ["record", "review_plan.done", "code", "R1,R2"]
+            succeeds world ["override", "review_plan", "the", "groups", "change"]
             -- The regroup plants G2 alone: blockers was planted before it.
             regrouped <- state world ["record", "review_plan.done", "code", "R2,R1"]
 
@@ -930,12 +900,11 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "keeps a cause's owner through triage.regroup, as its lane stays planted" $ \world -> do
             twoCausesAtPlan world
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
-            _ <- succeeded =<< state world ["cause", "C2", "--owner", "blockers"]
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
-            _ <-
-                succeeded =<< state world ["override", "triage", "the", "reviews", "are", "in"]
-            _ <- succeeded =<< state world ["record", "triage.regroup"]
+            succeeds world ["cause", "C1", "--owner", "blockers"]
+            succeeds world ["cause", "C2", "--owner", "blockers"]
+            succeeds world ["record", "review_plan.done", "code", "R1,R2"]
+            succeeds world ["override", "triage", "the", "reviews", "are", "in"]
+            succeeds world ["record", "triage.regroup"]
             regrouped <- state world ["record", "review_plan.done", "code", "R2,R1"]
 
             (regrouped.code, regrouped.err) `shouldBe` (0, [])
@@ -943,7 +912,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "lists a cause in its owner's packet" $ \world -> do
             twoCausesAtPlan world
             ownedAndSettled world
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+            succeeds world ["record", "review_plan.done", "code", "R1,R2"]
             owner <-
                 succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers"]
 
@@ -963,7 +932,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "lists no cause in a reviewer's packet that owns none" $ \world -> do
             twoCausesAtPlan world
             ownedAndSettled world
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+            succeeds world ["record", "review_plan.done", "code", "R1,R2"]
             other <- succeeded =<< state world ["brief", "reviewer", "--reviewer", "G1"]
 
             filter ("## Causes" `Text.isPrefixOf`) other `shouldBe` []
@@ -981,7 +950,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             engineer <- engineerResearchedAtReview world
             baseReview world engineer
             modifyIORef' world (withChanges [(Review.path "src/Api.hs", Hunk 1 1)])
-            _ <- succeeded =<< state world ["next"]
+            succeeds world ["next"]
             refused <-
                 state
                     world
@@ -1010,7 +979,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
     it "a standalone review run still lists its own requirements" $ \world -> do
         _ <- startedIn world ["--flow", "review", "--pr", prUrl]
-        _ <- succeeded =<< state world ["requirement", "add", "--source", "plan", "Own"]
+        succeeds world ["requirement", "add", "--source", "plan", "Own"]
         listed <- succeeded =<< state world ["requirements"]
         listed `shouldBe` ["- R1 (v1): Own"]
 
@@ -1034,18 +1003,16 @@ twoCausesAtPlanOver changes world = do
     engineer <- engineerDeriskedAtReview world twoCauses
     baseReview world engineer
     modifyIORef' world (withChanges changes)
-    _ <- succeeded =<< state world ["next"]
+    succeeds world ["next"]
     pure ()
 
 -- | C1 owned by blockers, C2 settled as no lane's.
 ownedAndSettled :: IORef World -> IO ()
 ownedAndSettled world = do
-    _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
-    _ <-
-        succeeded
-            =<< state
-                world
-                ["cause", "C2", "--settled", "--why", "no lane reads the cache config"]
+    succeeds world ["cause", "C1", "--owner", "blockers"]
+    succeeds
+        world
+        ["cause", "C2", "--settled", "--why", "no lane reads the cache config"]
     pure ()
 
 -- | A skeptic's hand-back listing causes C1 and C2, in two styles.
@@ -1095,7 +1062,7 @@ baseReview world parent = do
                     )
                 ]
             }
-    _ <- succeeded =<< state world ["record", "fuel.set", "balanced"]
+    succeeds world ["record", "fuel.set", "balanced"]
     pure ()
 
 -- | The duty line of the first group of an engineer's code review.
@@ -1114,12 +1081,10 @@ reviewInit parent = ["--notes", "/review", "--parent", parent, "--flow", "review
 -- | The child's lead, review-lead @r1@, bound to it by its init, as the bind hook records it.
 leadBound :: IORef World -> Text -> IO ()
 leadBound world child = do
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "bind"
-                (initRan "review-lead" "r1" ("started " <> child <> "\nrun " <> child <> "\n"))
+    hookSucceeds
+        world
+        "bind"
+        (initRan "review-lead" "r1" ("started " <> child <> "\nrun " <> child <> "\n"))
     pure ()
 
 {- | A child review of this run judged R1 and R2 met and handed back by its
@@ -1134,7 +1099,7 @@ reviewOver world engineer = do
             ["R1,R2"]
             0
             ["--verdict", "R1=met", "--verdict", "R2=met"]
-    _ <- succeeded =<< state world ["record", "handback.done"]
+    succeeds world ["record", "handback.done"]
     pure child
 
 -- | How each span the run here logged ended, in order.
@@ -1219,10 +1184,8 @@ reviewUnder world parent fuel = do
             , "--pr"
             , prUrl
             ]
-    _ <- succeeded =<< state world ["record", "fuel.set", fuel]
-    _ <-
-        succeeded
-            =<< state world ["override", "review_plan", "the sources are gathered"]
+    succeeds world ["record", "fuel.set", fuel]
+    succeeds world ["override", "review_plan", "the sources are gathered"]
     pure ()
 
 {- | A review run under this run at its triage: a docs-only diff at Low
@@ -1232,12 +1195,11 @@ cleanly.
 reviewedCleanly :: IORef World -> RunId -> IO ()
 reviewedCleanly world parent = do
     reviewUnder world parent "low"
-    _ <-
-        succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
+    succeeds world ["record", "review_plan.done", "docs-only", "R1,R2"]
     tasks <- succeeded =<< state world ["tasks"]
     traverse_
         ( \reviewer -> do
-            _ <- succeeded =<< state world ["reviewer", "spawned", reviewer]
+            succeeds world ["reviewer", "spawned", reviewer]
             succeeded
                 =<< stateIn
                     world

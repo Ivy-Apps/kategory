@@ -474,7 +474,7 @@ spec = before newWorld . describe "chief's acts" $ do
             $ \(command, given) -> it command $ \world -> do
                 (args, deed) <- given world
 
-                _ <- succeeded =<< state world ("chief" : args)
+                succeeds world ("chief" : args)
 
                 deeds world >>= (`shouldBe` [deed])
 
@@ -516,16 +516,16 @@ spec = before newWorld . describe "chief's acts" $ do
         _ <- printed world
         run' <- otherRun world
         let telling = ["chief", "tell", runIdText run', "go on"]
-        _ <- succeeded =<< state world telling
+        succeeds world telling
         lastVoided world
 
-        _ <- succeeded =<< state world telling
+        succeeds world telling
 
         deeds world >>= (`shouldBe` replicate 2 (toldS2 run' "go on"))
 
     it "wakes chief again for an item once the act that hid it was voided" $ \world -> do
         handle <- printed world
-        _ <- succeeded =<< state world ["chief", "seen", handle]
+        succeeds world ["chief", "seen", handle]
         lastVoided world
 
         again <- watchedAWhile world

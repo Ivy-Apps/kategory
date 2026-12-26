@@ -43,7 +43,7 @@ spec = describe "state record gap's similar gaps over the doubles" $ before newW
         _ <- startedRun world
         [member, root] <-
             inOtherRun world (traverse (harnessGap world otherNotes) [timeout, idle ""])
-        _ <- succeeded =<< state world ["gap", "same", member, root]
+        succeeds world ["gap", "same", member, root]
         (new, out) <- filedGap world notes "harness" timeout
         similarIn out `shouldBe` alike new [(root, "0.80", idle "")]
 

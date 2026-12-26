@@ -57,7 +57,7 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
 
     it "posts no second line for a closed issue, and succeeds" $ \world -> do
         told world "acme/widget"
-        _ <- succeeded =<< state world closing12
+        succeeds world closing12
         once <- entryAt world 12
 
         again <- succeeded =<< state world closing12
@@ -69,9 +69,9 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
     describe "whose word it needs" $ do
         it "refuses a repository no instruction names, asking for the user's word" $ \world -> do
             run <- chiefOf world
-            _ <-
-                succeeded
-                    =<< state world ["record", "instructed", "rule", "close issues in acme/widget-old"]
+            succeeds
+                world
+                ["record", "instructed", "rule", "close issues in acme/widget-old"]
 
             refused <- refusal world "" closing12
 
@@ -91,17 +91,15 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
         it "refuses once the instruction that named it is replaced" $ \world -> do
             told world "acme/widget"
             seq' <- length <$> loggedEvents world
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        [ "record"
-                        , "instructed"
-                        , "permission"
-                        , "none"
-                        , "--replaces"
-                        , Text.pack (show seq')
-                        ]
+            succeeds
+                world
+                [ "record"
+                , "instructed"
+                , "permission"
+                , "none"
+                , "--replaces"
+                , Text.pack (show seq')
+                ]
 
             (said, _) <- refusal world "" closing12
 
@@ -290,7 +288,7 @@ entry new t = t {entries = Map.insert 12 new t.entries}
 told :: IORef World -> Text -> IO ()
 told world words' = do
     _ <- chiefOf world
-    _ <- succeeded =<< state world ["record", "instructed", "permission", words']
+    succeeds world ["record", "instructed", "permission", words']
     pure ()
 
 closing12 :: [Text]
