@@ -1191,7 +1191,7 @@ spawnRefusalIn session run spawned toolCall
     | Fold.over run.state = Nothing
     | otherwise =
         Relay.spawnRefusal
-            (Relay.spawnMode (drainPace run.state.start) (Relay.modeOf session logged))
+            (Relay.spawnMode (drainPace run.state.start.flow) (Relay.modeOf session logged))
             (Relay.owing session (filter (not . ownSpan) logged))
             (Relay.childLeadsAtWork run.state)
             spawned
@@ -1200,9 +1200,9 @@ spawnRefusalIn session run spawned toolCall
     ownSpan envelope =
         Just envelope.source == (spanStartedSource run.state.run <$> toolCall)
 
--- | What a drain does to the lead of a run started so, by its flow.
-drainPace :: Start -> Relay.DrainPace
-drainPace start = Relay.paceOf (runFlowName start.flow)
+-- | What a drain does to the lead of a run of this flow.
+drainPace :: RunFlow -> Relay.DrainPace
+drainPace = Relay.paceOf . runFlowName
 
 -- | Marks the caller a lead of the skill it began; a disk error is told, the skill begins regardless.
 markLead :: (Shell es) => Call -> LeadSkill -> Eff es Text
@@ -2722,7 +2722,7 @@ runAnswer steps call found want = case want of
                 Right (observed, selfResumed) ->
                     ( map (.envelope) (observed <> selfResumed)
                     , recordedLines selfResumed
-                        <> foldMap (Relay.crossingText (drainPace run.state.start)) crossed
+                        <> foldMap (Relay.crossingText (drainPace run.state.start.flow)) crossed
                     )
     calledState = \case
         CalledShell command -> Route.callsState command
@@ -4202,7 +4202,7 @@ handOver steps handover review = do
                                 handover.reason
                     drain = drainOf steps run.state
                     draining = Relay.draining (keptEvents run)
-                    pace = drainPace run.state.start
+                    pace = drainPace run.state.start.flow
                     -- The drain finished only once no agent is at work, whatever the reason.
                     drained =
                         [ SelfResumed DrainFinished
@@ -8849,10 +8849,12 @@ settledAdvice steps facts stamp run =
     -- A lead in handover mode starts no new work, but one that paces its own
     -- drain keeps its whole advice until it handed over ("State.Protocol.Relay").
     drainedIf advice =
-        case (Relay.modeOf stamp.session (keptLines settled), drainPace settled.state.start) of
+        case ( Relay.modeOf stamp.session (keptLines settled)
+             , drainPace settled.state.start.flow
+             ) of
             (Relay.Leads, _) -> advice
             (Relay.HandsOver Relay.Drains, Relay.LeadPaces) ->
-                advice {Advice.facts = Relay.leadPacedFact : advice.facts}
+                advice {Advice.facts = Relay.drainFact Relay.LeadPaces : advice.facts}
             (Relay.HandsOver Relay.Drains, Relay.HoldsNewWork) -> held Relay.Drains advice
             (Relay.HandsOver Relay.HandedOn, _) -> held Relay.HandedOn advice
     held handing =

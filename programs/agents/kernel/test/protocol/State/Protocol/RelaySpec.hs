@@ -316,21 +316,14 @@ spec = describe "State.Protocol.Relay" $ do
                 === if role == Just researcher then Nothing else Just Draining
 
         it
-            "refuses a draining fleet lead only what a leading one is refused, every other lead and mode as before"
-            . hedgehog
-            $ do
-                flow <- forAll Gen.enumBounded
-                mode <- forAll (Gen.element [Leads, HandsOver Drains, HandsOver HandedOn])
-                owed <-
-                    forAll
-                        (Gen.choice [Owes <$> Gen.nonEmpty (Range.linear 1 3) genTaskId, pure OwesNone])
-                leadsAtWork <- forAll (Gen.integral (Range.linear 0 20))
-                role <- forAll (Gen.maybe genRole)
-                let paced = flow == FleetFlow && mode == HandsOver Drains
-                    judged = if paced then Leads else mode
-                cover 3 "a draining fleet lead" paced
-                spawnRefusal (spawnMode (paceOf flow) mode) owed leadsAtWork role
-                    === spawnRefusal judged owed leadsAtWork role
+            "judges a draining fleet lead's spawn as a leading one's, and changes no other lead or mode"
+            $ [ (flow, mode, judged)
+              | flow <- [minBound .. maxBound]
+              , mode <- [Leads, HandsOver Drains, HandsOver HandedOn]
+              , let judged = spawnMode (paceOf flow) mode
+              , judged /= mode
+              ]
+                `shouldBe` [(FleetFlow, HandsOver Drains, Leads)]
 
     describe "owing" $ do
         it

@@ -63,7 +63,7 @@ module State.Protocol.Relay (
     spawnHeldText,
     unadmittedText,
     drainRule,
-    leadPacedFact,
+    drainFact,
     drainFix,
     handoverCommand,
     maxChildLeads,
@@ -627,13 +627,16 @@ drainRule = \case
         "spawn what is already recorded as owed (each task recorded spawning), then nothing new but a researcher"
     LeadPaces -> "work on as usual, start no new subagent but a second-opinion"
 
--- | What @state next@ adds to the whole advice of a lead that paces its own drain.
-leadPacedFact :: Text
-leadPacedFact =
+{- | The fact @state next@ tells a lead that drains. One that paces its own
+drain keeps its whole advice, so the fact also says how to hand over.
+-}
+drainFact :: DrainPace -> Text
+drainFact pace =
     "handover mode, context past its handover limit: "
-        <> drainRule LeadPaces
-        <> "; let those at work hand back, then run "
-        <> quotedHandover
+        <> drainRule pace
+        <> case pace of
+            HoldsNewWork -> ""
+            LeadPaces -> "; let those at work hand back, then run " <> quotedHandover
 
 {- | How a lead in handover mode ends its drain: its successor session takes
 on the work it holds back. An agent that ended with no hand-back no hook

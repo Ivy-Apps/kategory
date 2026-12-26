@@ -2205,9 +2205,7 @@ drained end handing owing workers fans advice =
                 "no agent is at work: hand the run over to a fresh session"
             )
     drainFact = case handing of
-        Relay.Drains ->
-            "handover mode, context past its handover limit: "
-                <> Relay.drainRule Relay.HoldsNewWork
+        Relay.Drains -> Relay.drainFact Relay.HoldsNewWork
         Relay.HandedOn ->
             "handover mode: the lead's context is past its handover limit, so it starts no new work, a researcher at most"
     kept action = case handing of
