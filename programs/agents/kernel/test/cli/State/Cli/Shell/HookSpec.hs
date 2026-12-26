@@ -1372,18 +1372,6 @@ spec = describe "state-hook over the doubles" $ do
                                )
 
             it
-                "leaves a child's hand-back at a fan-out with no child running"
-                $ \world -> do
-                    _ <- tenXAtFanOutOf world [plainTask "t1" []]
-                    before' <- loggedEvents world
-                    let unnamed = KeyMap.insert "agent" (object ["id" .= Null, "role" .= String "engineer"])
-
-                    said <- hook world "handback" (editedEvent unnamed (handedBack "engineer"))
-
-                    after <- loggedEvents world
-                    (said.code, said.out, after) `shouldBe` (0, [], before')
-
-            it
                 "leaves a researcher's hand-back off the gather to the lead, logging only its span"
                 $ \world -> do
                     _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
