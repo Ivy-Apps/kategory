@@ -66,12 +66,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         succeeds world planDone
 
         listed `shouldBe` ["- R1 (v1): One", "- R2 (v1): Two"]
-        (partial.code, take 1 partial.err)
-            `shouldBe` ( 2
-                       ,
-                           [ "state record: the requirement groups - R2 sit in no group: each live requirement sits in one"
-                           ]
-                       )
+        partial
+            `shouldRefuseSaying` "state record: the requirement groups - R2 sit in no group: each live requirement sits in one"
 
     it
         "with no requirement group under a parent of none, plants the regressions reviewer too"
@@ -184,12 +180,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 succeeds world ["slice", "add", "f1", "--unmet", "R2", "Fix", "it"]
                 picked <- called world ["record", "pick.loop"]
 
-                (refused.code, take 1 refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: pick.loop - R2 (v1) not met sit in no fix slice: each picked problem sits in one"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseSaying` "state record: pick.loop - R2 (v1) not met sit in no fix slice: each picked problem sits in one"
                 recorded picked `shouldBe` ["pick.loop -> fixers"]
 
         it "refuses a pick from a child's judgement lacking a requirement's verdict" $ \world -> do
@@ -197,10 +189,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             succeeds world ["requirement", "add", "--source", "plan", "Three"]
             refused <- state world ["record", "pick.final"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           , ["state record: the child review's judgement - it has no verdict on R3"]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R3"
 
         it "refuses a typed verdict on a requirement the child never judged" $ \world -> do
             pastChildReview world 0 (judging "met" "met")
@@ -209,21 +199,15 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 state world $
                     ["record", "pick.final"] <> judging "met" "met" <> ["--verdict", "R3=met"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           , ["state record: the child review's judgement - it has no verdict on R3"]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R3"
 
         it "refuses a typed verdict that overrules the child's" $ \world -> do
             pastChildReview world 1 (judging "met" "not-met")
             refused <- state world $ ["record", "pick.final"] <> judging "met" "met"
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the child review's judgement - it judged R2 not-met, not met: the first pick's verdicts are the child's"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it judged R2 not-met, not met: the first pick's verdicts are the child's"
 
         it
             "refuses a final pick, logging the refusal, while R2 is not met and a Re-review is left"
@@ -242,12 +226,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             atSecondPick "balanced" world
             refused <- state world $ ["record", "pick.final"] <> judging "met" "not-met"
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: pick.final - a Re-review is left and the pick judges R2 not met: a Not met requirement is fixed and reviewed again"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: pick.final - a Re-review is left and the pick judges R2 not met: a Not met requirement is fixed and reviewed again"
 
         it "takes a final pick typing R2 not met once no Re-review is left" $ \world -> do
             -- Low allows one Re-review, which the first pick.loop spent.
@@ -286,12 +266,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             pastChildReview world 1 (judging "met" "met")
             refused <- state world ["record", "pick.loop", "--row", "X9"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the child review's judgement - it found no row X9: the first pick keeps a subset of the child's rows"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it found no row X9: the first pick keeps a subset of the child's rows"
 
         it "settles the await by the parent's hand-back of a child whose own never came" $ \world -> do
             engineer <- engineerAtReview world
@@ -613,12 +589,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             twoCausesAtPlan world
             refused <- state world planDone
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1, C2"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1, C2"
 
         it "lists each cause's owner or settled reason at review_plan" $ \world -> do
             twoCausesAtPlan world
@@ -645,12 +617,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             succeeds world ["cause", "C2", "--owner", "blockers"]
             refused <- state world planDone
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (blockers@api not planted); planted on the same lane: blockers"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (blockers@api not planted); planted on the same lane: blockers"
 
         it
             "refuses a paired lane's second shard as owner, naming the slot that reads it"
@@ -675,12 +643,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 succeeds world ["cause", "C2", "--owner", "house-rules@ui"]
                 refused <- state world planDone
 
-                (refused.code, take 1 refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (house-rules@api not planted); planted on the same lane: house-rules@ui (shards ui and api), house-rules@seams (shard seams)"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseSaying` "state record: review_plan.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1 (house-rules@api not planted); planted on the same lane: house-rules@ui (shards ui and api), house-rules@seams (shard seams)"
 
         it "takes a cause's latest owner" $ \world -> do
             twoCausesAtPlan world
@@ -695,23 +659,15 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             twoCausesAtPlan world
             unknown <- state world ["cause", "C3", "--owner", "blockers"]
 
-            (unknown.code, take 1 unknown.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state cause: C3 - the review's skeptics listed no such cause: state next lists each one at review_plan"
-                               ]
-                           )
+            unknown
+                `shouldRefuseSaying` "state cause: C3 - the review's skeptics listed no such cause: state next lists each one at review_plan"
 
         it "refuses a group's reviewer as an owner" $ \world -> do
             twoCausesAtPlan world
             grouped <- state world ["cause", "C1", "--owner", "G1"]
 
-            (grouped.code, take 1 grouped.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state cause: --owner G1 - an owner is a lane's reviewer, then @<shard> on a planned shard, as state show lists it: never a group's G<n>"
-                               ]
-                           )
+            grouped
+                `shouldRefuseSaying` "state cause: --owner G1 - an owner is a lane's reviewer, then @<shard> on a planned shard, as state show lists it: never a group's G<n>"
 
         it "refuses an owner once review_plan is done" $ \world -> do
             twoCausesAtPlan world
@@ -719,12 +675,8 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             succeeds world planDone
             late <- state world ["cause", "C1", "--owner", "blockers@api"]
 
-            (late.code, take 1 late.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state cause: a cause's owner - a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
-                               ]
-                           )
+            late
+                `shouldRefuseSaying` "state cause: a cause's owner - a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
 
         it "keeps a cause's owner through a regroup, as its lane stays planted" $ \world -> do
             twoCausesAtPlan world
@@ -804,7 +756,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     , "ui"
                     ]
 
-            (refused.code, take 1 refused.err) `shouldBe` (2, ["Invalid option `--after'"])
+            refused `shouldRefuseSaying` "Invalid option `--after'"
 
         it "refuses its gather, writing nothing, when the parent's log does not read" $ \world -> do
             baseReview world =<< engineerAtReview world

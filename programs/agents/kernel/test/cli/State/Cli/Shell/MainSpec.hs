@@ -561,7 +561,7 @@ spec = describe "state over the doubles" $ do
 
                 ran <- state world ["record"]
 
-                (ran.code, take 1 ran.err) `shouldBe` (2, ["Missing: EVENT"])
+                ran `shouldRefuseSaying` "Missing: EVENT"
                 ran.err `shouldSatisfy` any (Text.isPrefixOf "  fuel.set ")
                 loggedEvents world `shouldReturn` ["started"]
 
@@ -725,7 +725,7 @@ spec = describe "state over the doubles" $ do
             it "needs a state and why" $ \world -> do
                 ran <- state world ["override", "review"]
 
-                (ran.code, take 1 ran.err) `shouldBe` (2, ["Missing: <why>"])
+                ran `shouldRefuseSaying` "Missing: <why>"
 
         describe "void" $ do
             it "voids a line, the run replaying as if it was never logged" $ \world -> do
@@ -1982,12 +1982,8 @@ spec = describe "state over the doubles" $ do
                 envelopes <- logged world
 
                 ran `shouldBe` ["task t1 head " <> sha, "next: state next"]
-                (short.code, take 1 short.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: record task - 0123456 is not a full commit sha, 40 or 64 lowercase hex characters"
-                                   ]
-                               )
+                short
+                    `shouldRefuseSaying` "state record: record task - 0123456 is not a full commit sha, 40 or 64 lowercase hex characters"
                 [ref.task | TaskHead ref _ <- map (.event) envelopes] `shouldBe` [TaskId "t1"]
 
             it

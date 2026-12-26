@@ -1946,7 +1946,7 @@ spec = describe "state-hook over the doubles" $ do
             it "exits 2 on a hook name it does not know, printing its help" $ \world -> do
                 said <- hook world "nowhere" sessionStart
 
-                (said.code, take 1 said.err) `shouldBe` (2, ["Invalid argument `nowhere'"])
+                said `shouldRefuseSaying` "Invalid argument `nowhere'"
                 said.err `shouldSatisfy` elem "Usage: state-hook COMMAND"
 
             it "exits 2 at an event its hook does not run at" $ \world -> do

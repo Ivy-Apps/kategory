@@ -170,12 +170,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                , "SPAWN blockers-reviewer --reviewer blockers background: no"
                                , "SPAWN requirement-reviewer --reviewer G1 background: no"
                                ]
-                (locked.code, take 1 locked.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state reviewer: reviewer blockers - locked reviewers cannot be dropped: the kernel's rule seeded it"
-                                   ]
-                               )
+                locked
+                    `shouldRefuseSaying` "state reviewer: reviewer blockers - locked reviewers cannot be dropped: the kernel's rule seeded it"
                 listed
                     `shouldBe` [ "reviewer house-rules (locked): planned"
                                , "reviewer blockers (locked, standard): planned"
@@ -237,12 +233,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             _ <- atPlanAt "low" world ["--pr", prUrl]
             addRequirements world
             refused <- state world ["record", "review_plan.done", "code", "R1", "R2"]
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the requirement groups - 2 groups, past the cap of 1 for 2 live requirements at the run's Fuel"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - 2 groups, past the cap of 1 for 2 live requirements at the run's Fuel"
 
         it "at Balanced, refuses a second group for 5 requirements, and a fifth for 21" $ \world -> do
             _ <- atPlan world ["--pr", prUrl]
@@ -283,12 +275,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             over <-
                 state world ["record", "review_plan.done", "code", "R1,R2", "R3,R4", "R5,R6"]
             succeeds world ["record", "review_plan.done", "code", "R1,R2,R3", "R4,R5,R6"]
-            (over.code, take 1 over.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the requirement groups - 3 groups, past the cap of 2 for 6 live requirements at the run's Fuel"
-                               ]
-                           )
+            over
+                `shouldRefuseSaying` "state record: the requirement groups - 3 groups, past the cap of 2 for 6 live requirements at the run's Fuel"
             filter ("requirement groups:" `Text.isInfixOf`) advice
                 `shouldBe` ["  requirement groups: up to 2 for 6 live requirements"]
 
@@ -374,12 +362,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     "READY\nOk.\n"
                     ["handback", "tests-reviewer", "--reviewer", "blockers"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state handback: --reviewer blockers - only the role a reviewer runs as ends it: state handback blockers-reviewer --reviewer blockers"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state handback: --reviewer blockers - only the role a reviewer runs as ends it: state handback blockers-reviewer --reviewer blockers"
 
         it
             "refuses the triage while a finding has no decision, naming each, then rows the kept ones"
@@ -390,8 +374,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeds world ["record", "handback.done"]
                 ended <- called world ["next"]
 
-                (undecided.code, take 1 undecided.err)
-                    `shouldBe` (2, [unsettledLine "1.tests.1 2.blockers.1"])
+                undecided `shouldRefuseSaying` unsettledLine "1.tests.1 2.blockers.1"
                 take 1 ended `shouldBe` ["DONE R1=met R2=not-met findings: 2.blockers.1"]
 
         it "refuses a keep with no category, naming every form" $ \world -> do
@@ -401,12 +384,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     world
                     (["record", "triage.done", "--decide", "2.blockers.1=kept:major"] <> verdicts)
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: record triage.done - kept:major is not a <decision>; <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>; <category>: bug:<proof>|security:<proof>[:CWE-<number>]|data_integrity:<proof>|requirement:R<number>|performance|design|rule:<path>|tests|other; <proof>: confirmed|potential; <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: record triage.done - kept:major is not a <decision>; <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>; <category>: bug:<proof>|security:<proof>[:CWE-<number>]|data_integrity:<proof>|requirement:R<number>|performance|design|rule:<path>|tests|other; <proof>: confirmed|potential; <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding"
 
         describe "a keep's requirement" $ do
             let keptOn requirement =
@@ -510,24 +489,16 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         (triageWith "2.G1.1=dropped:false_positive:src/Api.hs:18446744073709551617")
 
-                (refused.code, take 1 refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 18446744073709551617 is past its end"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseSaying` "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 18446744073709551617 is past its end"
 
             it "refuses a false positive whose file the reviewed head lacks" $ \world -> do
                 atHeadHolding world
                 refused <-
                     state world (triageWith "2.G1.1=dropped:false_positive:src/Gone.hs:1")
 
-                (refused.code, take 1 refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: 2.G1.1 - a false positive names a line of a file at the reviewed head, and src/Gone.hs is no file there"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseSaying` "state record: 2.G1.1 - a false positive names a line of a file at the reviewed head, and src/Gone.hs is no file there"
 
             it "takes a duplicate of a finding the same triage keeps" $ \world -> do
                 atHeadHolding world
@@ -552,16 +523,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 raisedThisRound world raisedLate
                 refused <- state world ["record", "handback.done"]
 
-                (refused.code, take 1 refused.err) `shouldBe` (2, [unsettledLine "2.G1.1"])
+                refused `shouldRefuseSaying` unsettledLine "2.G1.1"
 
         it "refuses the triage once a requirement added since sits in no group" $ \world -> do
             refused <- outgrownTriage world
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the requirement groups - R3 sit in no group: each live requirement sits in one"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - R3 sit in no group: each live requirement sits in one"
 
         it "regroups legally: triage.regroup then review_plan.done, no override" $ \world -> do
             refused <- outgrownTriage world
@@ -671,12 +638,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
             refused <- state world ["shard", "drop", "ui"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state shard: a shard or deferral - a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state shard: a shard or deferral - a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
 
         it "refuses a plan leaving a file of the diff in no shard, naming it" $ \world -> do
             atShards world
@@ -816,12 +779,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             succeeds world ["record", "triage.regroup"]
             refused <- state world ["shard", "drop", "seams"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
 
     describe "each reviewer's brief" $ do
         let spawn world agent reviewer =
@@ -1009,8 +968,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
                 filter (`elem` ["file_reviewed", "finding"]) events
                     `shouldBe` ["file_reviewed", "finding", "file_reviewed", "file_reviewed", "file_reviewed"]
-                (undecided.code, take 1 undecided.err)
-                    `shouldBe` (2, [unsettledLine "1.blockers.1"])
+                undecided `shouldRefuseSaying` unsettledLine "1.blockers.1"
 
         it "names the span of the reviewer's worker that raised each finding" $ \world -> do
             grouped world
@@ -1066,8 +1024,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atConcern world
             undecided <- state world (["record", "triage.done"] <> verdicts)
 
-            (undecided.code, take 1 undecided.err)
-                `shouldBe` (2, [unsettledLine "1.blockers.c1"])
+            undecided `shouldRefuseSaying` unsettledLine "1.blockers.c1"
 
         it "lists each open concern at the triage, with what its hand-back said" $ \world -> do
             atConcern world
@@ -1094,8 +1051,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 rows <- logRows world
 
                 raised.code `shouldBe` 0
-                (undecided.code, take 1 undecided.err)
-                    `shouldBe` (2, [unsettledLine "1.blockers.1"])
+                undecided `shouldRefuseSaying` unsettledLine "1.blockers.1"
                 map
                     (\row -> (payloadAt "finding" row, payloadAt "from_concern" row))
                     (ofType "finding" rows)
@@ -1145,8 +1101,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 report <- state world ["report", "review", "--pr", prUrl]
                 run <- runOf world
 
-                (ended.code, take 1 ended.err)
-                    `shouldBe` (2, [unsettledLine "1.blockers.c1"])
+                ended `shouldRefuseSaying` unsettledLine "1.blockers.c1"
                 (report.code, report.err)
                     `shouldBe` ( 3
                                ,
@@ -2414,12 +2369,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             refused <-
                 stateIn world "READY\nOk.\n" ["handback", "implementer", "--reviewer", "G1"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state handback: --reviewer G1 - only the role a reviewer runs as ends it: state handback requirement-reviewer --reviewer G1"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state handback: --reviewer G1 - only the role a reviewer runs as ends it: state handback requirement-reviewer --reviewer G1"
 
     describe "state report review" $ do
         it "prints a finished review's report as text, exit 0" $ \world -> do
@@ -2728,7 +2679,7 @@ refusedPlanOf world switches line = do
         state world (["record", "review_plan.done", "code", "R1,R2"] <> switches)
     events <- loggedEvents world
 
-    (refused.code, take 1 refused.err) `shouldBe` (2, [line])
+    refused `shouldRefuseSaying` line
     filter (== "reviewer_planted") events `shouldBe` []
 
 {- | Each step of a review that spawns, reached in a fresh world: titled,

@@ -96,12 +96,8 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
     it "refuses an id spelled other than R<n> before reading the run" $ \world -> do
         _ <- startedRun world
         ran <- state world ["requirement", "drop", "R01"]
-        (ran.code, take 1 ran.err)
-            `shouldBe` ( 2
-                       ,
-                           [ "state requirement: requirement R01 - a requirement's id is R<number>, as state requirements prints it"
-                           ]
-                       )
+        ran
+            `shouldRefuseSaying` "state requirement: requirement R01 - a requirement's id is R<number>, as state requirements prints it"
 
     describe "verdicts by id at a pick" $ do
         it
@@ -155,10 +151,8 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
         it "refuses a verdict keyed by text, as logs before ids held them" $ \world -> do
             atPick world []
             ran <- state world ["record", "pick.final", "--verdict", "tests pass=met"]
-            (ran.code, take 1 ran.err)
-                `shouldBe` ( 2
-                           , ["state record: record pick.final - tests pass=met is not R<number>=<verdict>"]
-                           )
+            ran
+                `shouldRefuseSaying` "state record: record pick.final - tests pass=met is not R<number>=<verdict>"
 
 {- | At the review's second pick, past a child review that judged none, a
 fix and a re-review: its verdicts are the lead's, the first pick's the

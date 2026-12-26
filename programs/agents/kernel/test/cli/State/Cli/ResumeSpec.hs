@@ -60,6 +60,7 @@ import State.Cli.Shell.World (
     runOf,
     saysAll,
     sessionStart,
+    shouldRefuseSaying,
     shouldRefuseWith,
     spawnResultOf,
     spawnedAs,
@@ -722,10 +723,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         it "refuses 0: a seq counts from 1" $ \world -> do
             _ <- startedRun world
             ran <- state world ["resume", "--until", "0"]
-            (ran.code, take 1 ran.err)
-                `shouldBe` ( 2
-                           , ["state resume: --until 0 - a seq is a line's number in the log, from 1"]
-                           )
+            ran
+                `shouldRefuseSaying` "state resume: --until 0 - a seq is a line's number in the log, from 1"
 
         it "prints the whole packet for a seq past the last line" $ \world -> do
             _ <- packedRun world

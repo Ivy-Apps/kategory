@@ -46,6 +46,7 @@ import State.Cli.Shell.World (
     removeFile,
     sessionExported,
     sessionStart,
+    shouldRefuseSaying,
     shouldRefuseWith,
     startedIn,
     startedRun,
@@ -149,12 +150,8 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
             _ <- startedRun world
             ran <-
                 state world ["artifact", "gone.md", "--kind", "notes", "--tier", "useful"]
-            (ran.code, take 1 ran.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state artifact: file_unreadable /work/gone.md - it does not exist, or may not be read"
-                               ]
-                           )
+            ran
+                `shouldRefuseSaying` "state artifact: file_unreadable /work/gone.md - it does not exist, or may not be read"
             refusedCodes world `shouldReturn` [RefusalCode "file_unreadable"]
 
         it "registers a URL as given and shows it" $ \world -> do
