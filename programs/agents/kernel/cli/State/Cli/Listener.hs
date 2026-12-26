@@ -30,7 +30,7 @@ import Codec.Compression.Zlib.Internal (
     foldDecompressStreamWithInput,
     gzipFormat,
  )
-import Data.Aeson (encode, object, (.=))
+import Data.Aeson (Value, encode, object, (.=))
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -73,6 +73,7 @@ import State.Protocol.Usage (
     decodeOtlpLogs,
     envelopeErrorText,
  )
+import State.Show (tshow)
 import Text.Read (readMaybe)
 
 -- | A TCP port the listener binds, from 1: 0 asks the OS for any.
@@ -83,7 +84,7 @@ portNumber :: Port -> Int
 portNumber (Port n) = fromIntegral n
 
 portText :: Port -> Text
-portText = Text.pack . show . portNumber
+portText = tshow . portNumber
 
 -- | OTLP/HTTP's default port, which the exporter's endpoint names.
 defaultPort :: Port
@@ -197,10 +198,10 @@ inflatedCap = 64 * 1024 * 1024
 -- | A body read within 'wireCap', in this encoding, as the requests it holds.
 batch :: Encoding -> LBS.ByteString -> Either BodyRefusal OtlpUsage
 batch encoding body = do
-    json <- case encoding of
+    logs <- case encoding of
         Identity -> Right body
         Gzip -> inflated body
-    first BadEnvelope (decodeOtlpLogs json)
+    first BadEnvelope (decodeOtlpLogs logs)
 
 -- | A gzip body inflated, up to 'inflatedCap'.
 inflated :: LBS.ByteString -> Either BodyRefusal LBS.ByteString
@@ -237,58 +238,65 @@ data Reply = Reply {status :: Status, headers :: ResponseHeaders, body :: LBS.By
 reply :: Answer -> Reply
 reply = \case
     Stored 0 -> json status200 [] (object [])
-    Stored dropped ->
-        json
-            status200
-            []
-            ( object
-                [ "partialSuccess"
-                    .= object
-                        [ -- An int64 is a string in OTLP JSON.
-                          "rejectedLogRecords" .= show dropped
-                        , "errorMessage"
-                            .= ( Text.pack (show dropped)
-                                    <> " model request log records were malformed and dropped"
-                               )
-                        ]
-                ]
-            )
-    Refused (HeadRefused refusal) -> case refusal of
-        NotFound -> refused status404 [] "no such path: the OTLP logs export is POST /v1/logs"
-        NotPost -> refused status405 [(hAllow, "POST")] "only POST is served"
-        FromBrowser ->
-            refused
-                status403
-                []
-                "a request with an Origin header is refused: no web page may post here"
-        ForeignHost ->
-            refused
-                status403
-                []
-                "the Host header must name this loopback port, as 127.0.0.1:<port> or localhost:<port>"
-        NoSingleHost -> refused status400 [] "one Host header is required"
-        NotJson -> refused status415 [] "only application/json is served (OTLP/HTTP JSON)"
-        UnknownEncoding ->
-            refused
-                status415
-                [(hAcceptEncoding, "gzip")]
-                "Content-Encoding must be gzip or identity"
-    Refused (BodyRefused refusal) -> case refusal of
-        TooLarge ->
-            refused
-                status413
-                []
-                ( "the body is over "
-                    <> mebibytes wireCap
-                    <> ", or over "
-                    <> mebibytes inflatedCap
-                    <> " inflated"
-                )
-        CorruptGzip -> refused status400 [] "the gzip body does not inflate"
-        BadEnvelope why -> refused status400 [] (envelopeErrorText why)
+    Stored dropped -> json status200 [] (partialSuccess dropped)
+    Refused (HeadRefused refusal) -> headRefused refusal
+    Refused (BodyRefused refusal) -> bodyRefused refusal
     Refused StoreUnavailable -> refused status503 [] "the run store cannot take the batch now: retry"
+
+-- | OTLP's answer to a batch stored without this many of its records.
+partialSuccess :: Natural -> Value
+partialSuccess dropped =
+    object
+        [ "partialSuccess"
+            .= object
+                [ -- An int64 is a string in OTLP JSON.
+                  "rejectedLogRecords" .= tshow dropped
+                , "errorMessage"
+                    .= (tshow dropped <> " model request log records were malformed and dropped")
+                ]
+        ]
+
+headRefused :: HeadRefusal -> Reply
+headRefused = \case
+    NotFound -> refused status404 [] "no such path: the OTLP logs export is POST /v1/logs"
+    NotPost -> refused status405 [(hAllow, "POST")] "only POST is served"
+    FromBrowser ->
+        refused
+            status403
+            []
+            "a request with an Origin header is refused: no web page may post here"
+    ForeignHost ->
+        refused
+            status403
+            []
+            "the Host header must name this loopback port, as 127.0.0.1:<port> or localhost:<port>"
+    NoSingleHost -> refused status400 [] "one Host header is required"
+    NotJson -> refused status415 [] "only application/json is served (OTLP/HTTP JSON)"
+    UnknownEncoding ->
+        refused
+            status415
+            [(hAcceptEncoding, "gzip")]
+            "Content-Encoding must be gzip or identity"
+
+bodyRefused :: BodyRefusal -> Reply
+bodyRefused = \case
+    TooLarge ->
+        refused
+            status413
+            []
+            ( "the body is over "
+                <> mebibytes wireCap
+                <> ", or over "
+                <> mebibytes inflatedCap
+                <> " inflated"
+            )
+    CorruptGzip -> refused status400 [] "the gzip body does not inflate"
+    BadEnvelope why -> refused status400 [] (envelopeErrorText why)
   where
-    refused status extra message = json status extra (object ["message" .= (message :: Text)])
-    json status extra value =
-        Reply status ((hContentType, "application/json") : extra) (encode value)
-    mebibytes bytes = Text.pack (show (bytes `div` (1024 * 1024))) <> " MiB"
+    mebibytes bytes = tshow (bytes `div` (1024 * 1024)) <> " MiB"
+
+refused :: Status -> ResponseHeaders -> Text -> Reply
+refused status extra message = json status extra (object ["message" .= message])
+
+json :: Status -> ResponseHeaders -> Value -> Reply
+json status extra = Reply status ((hContentType, "application/json") : extra) . encode
