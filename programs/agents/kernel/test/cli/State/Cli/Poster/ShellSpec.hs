@@ -153,13 +153,15 @@ spec = describe "poster" $ do
         ran.ended `shouldSatisfy` (< addUTCTime 600 midnight)
     describe "posts everything once a list that failed answers" $
         for_ [BadGateway, TimeOut, Unreachable] $
-            \fault -> it (show fault) $
-                shouldPostInline $ posting (Map.singleton 1 fault) start onePart
+            \fault ->
+                it (show fault) . shouldPostInline $
+                    posting (Map.singleton 1 fault) start onePart
     describe "posts everything once a write that failed answers" $
         -- Two lists, then the write that fails.
         for_ [BadGateway, TimeOut, Unreachable] $
-            \fault -> it (show fault) $
-                shouldPostInline $ posting (Map.singleton 3 fault) start onePart
+            \fault ->
+                it (show fault) . shouldPostInline $
+                    posting (Map.singleton 3 fault) start onePart
     it "posts part 1's summary with its line comments when no list answers, exit 1" $ do
         let ran = posting (Map.fromList [(n, Unreachable) | n <- [1 .. 6]]) start onePart
         ran.exit `shouldBe` Right (ExitFailure 1)
