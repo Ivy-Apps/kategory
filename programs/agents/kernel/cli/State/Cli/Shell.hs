@@ -4725,10 +4725,11 @@ chiefMerge ::
 chiefMerge pr judged = runErrorNoCallStack $ do
     runs <- orStop =<< foldedRuns Nothing
     held <-
-        maybe
-            (throwError notHandedOver)
-            pure
-            (find ((== prKey url) . prKey . (.url) . snd) (Waiting.usersPrs (membersOf runs)))
+        maybe (throwError notHandedOver) pure
+            . find ((== prKey url) . prKey . (.url) . snd)
+            . Waiting.usersPrs
+            . membersOf
+            $ runs
     case (snd held).claim of
         PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
         PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
@@ -4738,55 +4739,75 @@ chiefMerge pr judged = runErrorNoCallStack $ do
     url = Artifact.prUrl pr
     notHandedOver = mergeRefused url "no run holds it handed over"
     mergeBy verdict runs held = do
-        now' <- readPull runs held
+        now' <- heldPullNow url runs held
         case verdict (foundIn now') of
-            ChiefMerge.Refuse why -> throwError (mergeRefused url (mergeRefusedText why))
-            ChiefMerge.AlreadyMerged head' -> pure (mergedLine head')
+            ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
+            ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
             ChiefMerge.MayMerge mergeable -> do
-                change <- changeOf runs now'.mainHeads mergeable.commits
-                let merging = mergeNow runs held mergeable (approvedIn now')
-                case ChiefMerge.going judged change of
-                    ChiefMerge.MergeNow -> merging
-                    ChiefMerge.NoteThenMerge why ->
-                        (noteJudged pr mergeable.commits why >>= orStop)
-                            *> merging
-                    ChiefMerge.AskJudged unjudged ->
-                        askJudged pr mergeable unjudged >>= throwError
-    mergeNow runs held mergeable approved = do
-        let head' = mergeable.commits.head
-        gh <- Gh.prMerge (snd held).url head'
-        after' <- readPull runs held
-        case ChiefMerge.landed head' (foundIn after') of
-            ChiefMerge.Landed ->
-                (wordsText mergeable.words <> mergedLine head')
-                    <$ noteActed (ChiefEvent.Merged url head') approved
-            ChiefMerge.LandedOther other ->
-                throwError
-                    (mergeFailed url ("it merged at another head, " <> Artifact.shaText other))
-            ChiefMerge.NotLanded state ->
-                throwError
-                    ( mergeRefused
-                        url
-                        ( mergeRefusedText (ChiefMerge.NotApproved state)
-                            <> " now (gh said: "
-                            <> gh
-                            <> ")"
-                        )
-                    )
-            ChiefMerge.Unexplained -> throwError (mergeUnexplained url gh)
-    readPull runs held =
-        readPulls runs [held]
-            >>= orStop
-                . Bifunctor.first
-                    (mergeFailed url . ("GitHub did not tell where it stands: " <>))
-    -- As the watch showed it: once merged, GitHub tells another state.
-    approvedIn pulls = foldMap (Inbox.pullKeys . (.read)) pulls.pulls
-    foundIn pulls = maybe NotFound (.read.found) (listToMaybe pulls.pulls)
-    mergedLine head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
-    changeOf runs mains commits =
-        changeSince pr.repo (membersOf runs) mains commits
-            >>= orStop
-                . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
+                change <-
+                    orStop
+                        . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
+                        =<< changeSince pr.repo (membersOf runs) now'.mainHeads mergeable.commits
+                changeJudged pr judged mergeable change
+                -- The keys as the watch showed them: once merged, GitHub tells another state.
+                mergeNow url runs held mergeable (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+
+{- | Chief's judgement of the change since the approval, noted if there is one: a
+change it did not judge ends the merge.
+-}
+changeJudged ::
+    (Error Failure :> es, Shell es) =>
+    PrAddress -> Maybe Judged -> Mergeable -> Maybe Change -> Eff es ()
+changeJudged pr judged mergeable change = case ChiefMerge.going judged change of
+    ChiefMerge.MergeNow -> pure ()
+    ChiefMerge.NoteThenMerge why -> orStop =<< noteJudged pr mergeable.commits why
+    ChiefMerge.AskJudged unjudged -> throwError =<< askJudged pr mergeable unjudged
+
+{- | The merge at the head that was read, then what a new read of the PR tells of
+it. One that landed is logged in chief's run, with the items its approval showed.
+-}
+mergeNow ::
+    (Error Failure :> es, Shell es) =>
+    Artifact.Url ->
+    Runs ->
+    (Lineage, HeldPr) ->
+    Mergeable ->
+    [ItemKey] ->
+    Eff es Text
+mergeNow url runs held mergeable approved = do
+    gh <- Gh.prMerge (snd held).url head'
+    after' <- heldPullNow url runs held
+    case ChiefMerge.landed head' (foundIn after') of
+        ChiefMerge.Landed ->
+            (wordsText mergeable.words <> mergedLine url head')
+                <$ noteActed (ChiefEvent.Merged url head') approved
+        ChiefMerge.LandedOther other ->
+            throwError . mergeFailed url $
+                "it merged at another head, " <> Artifact.shaText other
+        ChiefMerge.NotLanded state ->
+            throwError . mergeRefused url $
+                mergeRefusedText (ChiefMerge.NotApproved state)
+                    <> " now (gh said: "
+                    <> gh
+                    <> ")"
+        ChiefMerge.Unexplained -> throwError (mergeUnexplained url gh)
+  where
+    head' = mergeable.commits.head
+
+-- | Where the held PR stands on GitHub now, or the failure that it did not tell.
+heldPullNow ::
+    (Error Failure :> es, Shell es) =>
+    Artifact.Url -> Runs -> (Lineage, HeldPr) -> Eff es (Reads.Replied PullNow)
+heldPullNow url runs held =
+    orStop
+        . Bifunctor.first (mergeFailed url . ("GitHub did not tell where it stands: " <>))
+        =<< readPulls runs [held]
+
+foundIn :: Reads.Replied PullNow -> Found
+foundIn = maybe NotFound (.read.found) . listToMaybe . (.pulls)
+
+mergedLine :: Artifact.Url -> Artifact.Sha -> Text
+mergedLine url head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
 
 -- | The value, or the failure ends the steps it is in.
 orStop :: (Error e :> es, Show e) => Either e a -> Eff es a
@@ -6128,82 +6149,91 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
                 "this GitHub account may not close it"
                 "ask the user to close it, or to give this account the triage role"
         CloseIssue.CanClose -> do
-            close issue.id
+            closeOnGitHub closing issue.id
             -- Before the comment: one that fails leaves the issue closed.
             noteActed (ChiefEvent.IssueClosed (CloseIssue.issueUrl closing.issue)) []
-            postLine $> (shown <> " is closed, its reason posted\n")
+            postReason closing $> (shown <> " is closed, its reason posted\n")
   where
     repo = closing.issue.repo
     shown = CloseIssue.issueRefText closing.issue
-    refused why fix = throwError (Failure BadInput shown why (pure fix))
-    close issue = do
-        reason <-
-            traverse (fmap (.id) . issueAt . CloseIssue.IssueRef repo) closing.reason
-        try (Gh.graphql (CloseIssue.closeMutation issue reason)) >>= \case
-            Left (Gh.GhOutage why) ->
-                throwError
-                    ( unfinished
-                        ("it may be closed, no comment posted: " <> Text.strip why)
-                        "only if it is closed: else run the close again"
-                    )
-            Right reply -> case CloseIssue.parseCloseReply reply of
-                CloseIssue.Closed -> pure ()
-                CloseIssue.NotClosed why ->
-                    throwError
-                        ( Failure
-                            Outage
-                            shown
-                            ("not closed: " <> why)
-                            (pure "run it again once GitHub allows it")
-                        )
+    refused why = throwError . Failure BadInput shown why . pure
     mayClose loaded
         | any
             ((`CloseIssue.namedIn` repo) . verbatimText . (.text))
             loaded.state.instructions =
             Right ()
         | otherwise = Left (repoNotNamed loaded.state.run repo)
-    postLine =
-        Gh.restPost
-            ( ApiPath
-                ( "repos/"
-                    <> Artifact.repoText repo
-                    <> "/issues/"
-                    <> tshow closing.issue.number
-                    <> "/comments"
+
+-- | The issue closed for its reason, a duplicate's target read first.
+closeOnGitHub ::
+    (Error Failure :> es, Gh :> es) =>
+    CloseIssue.Closing -> CloseIssue.IssueId -> Eff es ()
+closeOnGitHub closing issue = do
+    reason <-
+        traverse
+            (fmap (.id) . issueAt . CloseIssue.IssueRef closing.issue.repo)
+            closing.reason
+    try (Gh.graphql (CloseIssue.closeMutation issue reason)) >>= \case
+        Left (Gh.GhOutage why) ->
+            throwError
+                ( outage
+                    ("it may be closed, no comment posted: " <> Text.strip why)
+                    (commentByHand closing "only if it is closed: else run the close again")
                 )
+        Right reply -> case CloseIssue.parseCloseReply reply of
+            CloseIssue.Closed -> pure ()
+            CloseIssue.NotClosed why ->
+                throwError
+                    (outage ("not closed: " <> why) "run it again once GitHub allows it")
+  where
+    outage why = Failure Outage (CloseIssue.issueRefText closing.issue) why . pure
+
+-- | The one public line of a closed issue, posted.
+postReason ::
+    (Error Failure :> es, Gh :> es) => CloseIssue.Closing -> Eff es ()
+postReason closing =
+    Gh.restPost
+        ( ApiPath
+            ( "repos/"
+                <> Artifact.repoText closing.issue.repo
+                <> "/issues/"
+                <> tshow closing.issue.number
+                <> "/comments"
             )
-            (Aeson.object ["body" Aeson..= CloseIssue.commentText closing.why])
-            >>= \case
-                Responded response
-                    | response.status.statusCode == 201 -> pure ()
-                    | otherwise ->
-                        throwError
-                            ( unfinished
-                                ("closed, comment not posted: HTTP " <> tshow response.status.statusCode)
-                                "posts it"
-                            )
-                RestTimeout -> throwError (unheard "no reply in time")
-                RestFailed why -> throwError (unheard (Text.strip why))
+        )
+        (Aeson.object ["body" Aeson..= CloseIssue.commentText closing.why])
+        >>= \case
+            Responded response
+                | response.status.statusCode == 201 -> pure ()
+                | otherwise ->
+                    throwError
+                        ( unposted
+                            ("closed, comment not posted: HTTP " <> tshow response.status.statusCode)
+                            "posts it"
+                        )
+            RestTimeout -> throwError (unheard "no reply in time")
+            RestFailed why -> throwError (unheard (Text.strip why))
+  where
     -- No reply is no proof that nothing was posted, and the line must never stand there twice.
     unheard why =
-        unfinished
+        unposted
             ("closed, comment perhaps not posted: " <> why)
             "only if the issue does not show it yet"
-    unfinished why when' =
-        Failure
-            Outage
-            shown
-            why
-            ( pure
-                ( Text.unwords
-                    [ "gh issue comment"
-                    , tshow closing.issue.number
-                    , "--repo " <> Artifact.repoText repo
-                    , "--body " <> shellWord (CloseIssue.commentText closing.why)
-                    ]
-                    `commented` when'
-                )
-            )
+    unposted why =
+        Failure Outage (CloseIssue.issueRefText closing.issue) why
+            . pure
+            . commentByHand closing
+
+-- | The fix that posts the closed issue's line, and when to run it.
+commentByHand :: CloseIssue.Closing -> Text -> Text
+commentByHand closing when' =
+    Text.unwords
+        [ "gh issue comment"
+        , tshow closing.issue.number
+        , "--repo " <> Artifact.repoText closing.issue.repo
+        , "--body " <> shellWord (CloseIssue.commentText closing.why)
+        ]
+        `commented` when'
 
 -- | The issue GitHub has at this reference, else why it can be neither closed nor a duplicate's target.
 issueAt ::
@@ -6361,32 +6391,21 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     _ <- orStop =<< chiefRunHere
     item <- traverse (orStop <=< itemOfPr asked.pr) asked.item
     _ <- orStop =<< storedArtifact ask.brief
-    (mainCheckout, repo) <- orStop =<< repositoryAt asking ask.dir
-    allowed (ChiefStart.ofRepository repo asked.pr)
-    branches <-
-        allowed . ChiefStart.takesRound repo =<< orStop =<< prShown asked.pr
-    -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
-    members <- traverse memberOf =<< Log.activeRoots
+    (mainCheckout, repo) <- orStop =<< repositoryAt roundHelp ask.dir
+    branches <- roundBranches asked.pr repo
     let branch = branches.head
-    allowed
-        (ChiefStart.notHeld asked.pr branch [root | Read root <- members])
     path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
     found <- inRepo (branchFound mainCheckout branch)
     there <- inRepo (atPath path)
-    -- A run may have the PR's branch checked out before it logs the PR.
-    working <- case found of
-        ChiefStart.StandingAt at -> traverse rootRun =<< liveAt (absPathText at)
-        ChiefStart.GoneAt _ -> pure Nothing
-        ChiefStart.InMainCheckout _ -> pure Nothing
-        ChiefStart.InNoWorktree -> pure Nothing
-        ChiefStart.NoBranch -> pure Nothing
-    placing <- allowed (ChiefStart.placeRound path there found working)
+    working <- workingAt found
+    placing <-
+        roundAllowed asked.pr (ChiefStart.placeRound path there found working)
     earlier <- launchedOn repo branch
     session <- newSession
     prompt <-
         orStop
             ( Bifunctor.first
-                (promptTooLong asking)
+                (promptTooLong roundHelp)
                 ( ChiefStart.roundPrompt
                     session
                     repo
@@ -6397,28 +6416,63 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                     ask.goal
                 )
             )
-    worktree <- inRepo (place placing path branch)
+    worktree <- inRepo (roundPlaced path branch placing)
     pure (launchText session ask.title repo worktree prompt earlier branch item)
   where
     ask = asked.ask
-    asking = "chief start round --help"
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
-    allowed ::
-        (Error Failure :> es') => Either ChiefStart.RoundRefusal a -> Eff es' a
-    allowed = orStop . Bifunctor.first (roundRefused asking (Artifact.prUrl asked.pr))
-    place placing path branch = case placing of
-        ChiefStart.Reuses at -> at <$ onWorktree at (Git.worktreeLock byChief)
-        ChiefStart.Places -> made
-        ChiefStart.Replaces gone -> do
-            onWorktree gone (`Git.worktreeRemove` Git.RecordOnly)
-            made
-      where
-        made =
-            path
-                <$ onWorktree
-                    path
-                    (\at -> Git.worktreePlace byChief at (Git.Existing (Git.OnBranch branch)))
+
+-- | The branches of the PR, once GitHub shows it can take a round and no run at work holds it.
+roundBranches ::
+    (Error Failure :> es, Shell es) =>
+    PrAddress -> Repo -> Eff es ChiefStart.RoundBranches
+roundBranches pr repo = do
+    roundAllowed pr (ChiefStart.ofRepository repo pr)
+    branches <-
+        roundAllowed pr . ChiefStart.takesRound repo =<< orStop =<< prShown pr
+    -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
+    members <- traverse memberOf =<< Log.activeRoots
+    roundAllowed
+        pr
+        (ChiefStart.notHeld pr branches.head [root | Read root <- members])
+    pure branches
+
+{- | The root of the live run at the worktree that has the PR's branch: a run may
+have it checked out before it logs the PR.
+-}
+workingAt :: (Log :> es) => ChiefStart.BranchFound -> Eff es (Maybe RunId)
+workingAt = \case
+    ChiefStart.StandingAt at -> traverse rootRun =<< liveAt (absPathText at)
+    ChiefStart.GoneAt _ -> pure Nothing
+    ChiefStart.InMainCheckout _ -> pure Nothing
+    ChiefStart.InNoWorktree -> pure Nothing
+    ChiefStart.NoBranch -> pure Nothing
+
+-- | The round's worktree, git run in the repository: the one that stands locked, or a new one made at the path.
+roundPlaced ::
+    (Error Failure :> es, Git :> es) =>
+    AbsPath -> Branch -> ChiefStart.RoundPlacing -> Eff es AbsPath
+roundPlaced path branch = \case
+    ChiefStart.Reuses at -> at <$ onWorktree at (Git.worktreeLock byChief)
+    ChiefStart.Places -> made
+    ChiefStart.Replaces gone -> do
+        onWorktree gone (`Git.worktreeRemove` Git.RecordOnly)
+        made
+  where
+    made =
+        path
+            <$ onWorktree
+                path
+                (\at -> Git.worktreePlace byChief at (Git.Existing (Git.OnBranch branch)))
+
+roundAllowed ::
+    (Error Failure :> es) =>
+    PrAddress -> Either ChiefStart.RoundRefusal a -> Eff es a
+roundAllowed pr = orStop . Bifunctor.first (roundRefused roundHelp (Artifact.prUrl pr))
+
+roundHelp :: Text
+roundHelp = "chief start round --help"
 
 {- | @state chief start revive@: a new session for a run whose own is dead, as
 'chiefStartsNew' prints one, in the worktree the run's log last names. It is
@@ -6437,71 +6491,30 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
     item <- traverse (orStop <=< itemOfRun reviveForm asked.run) asked.item
     logged <- orStop =<< wholeLog asked.run
     (_, state) <- orStop (replayed asked.run logged)
-    revival <- allowed (ChiefStart.revivable own state logged)
+    revival <- reviveAllowed asked.run (ChiefStart.revivable own state logged)
     launched <- launchOfSession (NonEmpty.head logged).session
     at <- Clock.now
-    let kept = fst (Fold.unvoided (toList logged))
-        (worktree, placedRepo) = revival.place
+    named' <- traverse repositoryNamed asked.dir
+    let (worktree, placedRepo) = revival.place
         known = placedRepo <|> (.repo) <$> launched
-        title =
-            fromMaybe
-                ( Relay.sessionTitle
-                    (runFlowName state.start.flow)
-                    state.start.notes
-                    ((.name) <$> placedRepo)
-                    asked.run
-                    (utctDay at)
-                    (Relay.restarts (map (.event) kept))
-                )
-                (Relay.parseTitle . nonBlankText . (.title) =<< launched)
-    named' <- traverse (orStop <=< repositoryAt asking) asked.dir
-    -- Before git locks or makes anything, as a refusal must leave nothing behind. The
-    -- reopen judges it again under the store's lock.
-    case revival.from of
-        ChiefStart.FromActive -> pure ()
-        ChiefStart.FromClosed -> do
-            live <- heldAt (absPathText worktree)
-            for_ (Place.heldBy asked.run live) $
-                throwError . placeRefused what . Place.HeldBy
+        branch = ((.branch) <$> state.drafted) <|> ((.branch) <$> launched)
+    reviveUnheld asked.run worktree revival.from
     isWorktree worktree >>= \case
-        True -> FileSystem.inDirectory (absPathText worktree) $ do
-            -- It stands, so no repository has to be known: a 10x's run directory has none.
-            for_ named' $ \(_, other) -> do
-                origin <- originRepoHere
-                for_ (known <|> origin) $ \repo ->
-                    allowed (ChiefStart.reviveRepo (Just repo) other)
-            onWorktree worktree (Git.worktreeLock byChief)
-        False -> do
-            occupied <- FileSystem.exists (absPathText worktree)
-            Monad.when occupied (allowed (Left ChiefStart.NoWorktreeThere))
-            (dir, (mainCheckout, other)) <-
-                allowed (maybe (Left ChiefStart.NeedsRepo) Right ((,) <$> asked.dir <*> named'))
-            allowed (ChiefStart.reviveRepo known other)
-            remade
-                dir
-                mainCheckout
-                worktree
-                (((.branch) <$> state.drafted) <|> ((.branch) <$> launched))
+        True -> reviveStanding asked.run worktree known named'
+        False -> reviveGone asked.run worktree known named' branch
     -- After every refusal above, as it opens the run and its questions again. A launch
     -- that fails after it leaves a run that merely goes on, which a revive again takes.
-    case revival.from of
-        ChiefStart.FromActive ->
-            allowed =<< orStop =<< onLog (stillReviving own revival) asked.run
-        ChiefStart.FromClosed ->
-            Monad.void . allowed
-                =<< orStop
-                =<< relocatedIf
-                    (unchanged own revival)
-                    what
-                    asked.run
-                    (Just "chief revived it")
-                    worktree
+    goesOnAgain
+        asked.run
+        worktree
+        (\run -> ChiefStart.unchangedSince own revival run.state run.logged)
+        revival.from
     session <- newSession
     pure
         ( startText
             ChiefStart.Starting
                 { session
-                , title
+                , title = revivedTitle state logged placedRepo launched at
                 , worktree
                 , prompt = ChiefStart.revivePrompt revival.flow asked.run
                 , dead = [revival.leader]
@@ -6509,41 +6522,143 @@ chiefStartsRevive asked = runErrorNoCallStack $ do
                 , kind = ChiefStart.TakesOver asked.run revival.successors
                 }
         )
+
+-- | The repository a revive names, by a directory in it.
+data NamedRepo = NamedRepo
+    { dir :: AbsPath
+    , mainCheckout :: FilePath
+    , repo :: Repo
+    }
+
+repositoryNamed ::
+    (Error Failure :> es, Git :> es, RoFileSystem :> es) =>
+    AbsPath -> Eff es NamedRepo
+repositoryNamed dir =
+    uncurry (NamedRepo dir) <$> (orStop =<< repositoryAt reviveHelp dir)
+
+-- | The title its dead session was launched with, else one made of the run's log at this time.
+revivedTitle ::
+    RunState ->
+    NonEmpty Envelope ->
+    Maybe Repo ->
+    Maybe AgentLaunch ->
+    UTCTime ->
+    Relay.Title
+revivedTitle state logged placedRepo launched at =
+    fromMaybe
+        ( Relay.sessionTitle
+            (runFlowName state.start.flow)
+            state.start.notes
+            ((.name) <$> placedRepo)
+            state.run
+            (utctDay at)
+            (Relay.restarts (map (.event) (keptOf logged)))
+        )
+        (Relay.parseTitle . nonBlankText . (.title) =<< launched)
+
+{- | Refused if another live run is at the worktree of a run to reopen. Before git
+locks or makes anything, as a refusal must leave nothing behind. The reopen
+judges it again under the store's lock.
+-}
+reviveUnheld ::
+    (Error Failure :> es, Log :> es) =>
+    RunId -> AbsPath -> ChiefStart.RevivedFrom -> Eff es ()
+reviveUnheld run worktree = \case
+    ChiefStart.FromActive -> pure ()
+    ChiefStart.FromClosed -> do
+        live <- heldAt (absPathText worktree)
+        for_ (Place.heldBy run live) $
+            throwError . placeRefused (revivedText run) . Place.HeldBy
+
+{- | The standing worktree locked as it is. No repository has to be known: a
+10x's run directory has none.
+-}
+reviveStanding ::
+    (Error Failure :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
+    RunId -> AbsPath -> Maybe Repo -> Maybe NamedRepo -> Eff es ()
+reviveStanding run worktree known named' =
+    FileSystem.inDirectory (absPathText worktree) $ do
+        for_ named' $ \other -> do
+            origin <- originRepoHere
+            for_ (known <|> origin) $ \repo ->
+                reviveAllowed run (ChiefStart.reviveRepo (Just repo) other.repo)
+        onWorktree worktree (Git.worktreeLock byChief)
+
+-- | The gone worktree made anew in the repository named, which must be the run's.
+reviveGone ::
+    (Error Failure :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
+    RunId -> AbsPath -> Maybe Repo -> Maybe NamedRepo -> Maybe Branch -> Eff es ()
+reviveGone run worktree known named' branch = do
+    occupied <- FileSystem.exists (absPathText worktree)
+    Monad.when occupied (reviveAllowed run (Left ChiefStart.NoWorktreeThere))
+    other <- reviveAllowed run (maybe (Left ChiefStart.NeedsRepo) Right named')
+    reviveAllowed run (ChiefStart.reviveRepo known other.repo)
+    remade run other worktree branch
+
+{- | The gone worktree made anew, on what git records it was on, else on the
+branch the log names. The record comes first: it is where the worktree truly
+was, and commits a detached HEAD alone held would else be left to git's garbage
+collection.
+-}
+remade ::
+    (Error Failure :> es, Git :> es, Log :> es, RoFileSystem :> es) =>
+    RunId -> NamedRepo -> AbsPath -> Maybe Branch -> Eff es ()
+remade run named' worktree branch = FileSystem.inDirectory (absPathText dir) $ do
+    path <- FileSystem.resolved (absPathText worktree)
+    headThere <- onWorktree path Git.worktreeRecord
+    (holder, start) <- case headThere <|> (Git.OnBranch <$> branch) of
+        Just (Git.OnBranch on) -> do
+            holder <-
+                reviveAllowed run . ChiefStart.dropsHolder on
+                    =<< branchFound named'.mainCheckout on
+            pure (holder, Git.Existing (Git.OnBranch on))
+        Just at@(Git.Detached _) -> pure (Nothing, Git.Existing at)
+        Nothing ->
+            (Nothing,) . Git.AtOrigin
+                <$> (orGitFailed "origin's default branch" =<< Git.defaultBranch)
+    for_ (Set.fromList (toList holder <> (path <$ toList headThere))) $ \gone ->
+        onWorktree gone (`Git.worktreeRemove` Git.RecordOnly)
+    placed <- Git.worktreePlace byChief (absPathText path) start
+    let refused = case headThere of
+            Just (Git.Detached sha) -> commitUnnamed run dir path sha
+            Just (Git.OnBranch on) -> branchUnnamed dir path on
+            Nothing -> worktreeFailed path
+    orStop (Bifunctor.first refused placed)
   where
-    asking = "chief start revive --help"
-    what = "run " <> runIdText asked.run
-    allowed ::
-        (Error Failure :> es', Log :> es') =>
-        Either ChiefStart.ReviveRefusal a -> Eff es' a
-    allowed = either (throwError <=< reviveRefused asking asked.run) pure
-    stillReviving own revival stamp run =
-        case unchanged own revival run of
-            Left refusal -> ([], Right (Left refusal))
-            Right () -> fmap Right <$> loggedOnRun stamp run (SelfResumed Revived)
-    unchanged own revival run =
-        ChiefStart.unchangedSince own revival run.state run.logged
-    -- The gone worktree made anew, on what git records it was on, else on the branch the log
-    -- names. The record comes first: it is where the worktree truly was, and commits a
-    -- detached HEAD alone held would else be left to git's garbage collection.
-    remade dir mainCheckout worktree branch = FileSystem.inDirectory (absPathText dir) $ do
-        path <- FileSystem.resolved (absPathText worktree)
-        headThere <- onWorktree path Git.worktreeRecord
-        (holder, start) <- case headThere <|> (Git.OnBranch <$> branch) of
-            Just (Git.OnBranch on) -> do
-                holder <- allowed . ChiefStart.dropsHolder on =<< branchFound mainCheckout on
-                pure (holder, Git.Existing (Git.OnBranch on))
-            Just at@(Git.Detached _) -> pure (Nothing, Git.Existing at)
-            Nothing ->
-                (Nothing,) . Git.AtOrigin
-                    <$> (orGitFailed "origin's default branch" =<< Git.defaultBranch)
-        for_ (Set.fromList (toList holder <> [path | Just _ <- [headThere]])) $ \gone ->
-            onWorktree gone (`Git.worktreeRemove` Git.RecordOnly)
-        placed <- Git.worktreePlace byChief (absPathText path) start
-        let refused = case headThere of
-                Just (Git.Detached sha) -> commitUnnamed asked.run dir path sha
-                Just (Git.OnBranch on) -> branchUnnamed dir path on
-                Nothing -> worktreeFailed path
-        orStop (Bifunctor.first refused placed)
+    dir = named'.dir
+
+{- | The run goes on, logged as revived, or reopened if chief closed it: refused
+if this check of its log, read under the lock, refuses it.
+-}
+goesOnAgain ::
+    (Error Failure :> es, Shell es) =>
+    RunId ->
+    AbsPath ->
+    (Loaded -> Either ChiefStart.ReviveRefusal ()) ->
+    ChiefStart.RevivedFrom ->
+    Eff es ()
+goesOnAgain run worktree unchanged = \case
+    ChiefStart.FromActive -> reviveAllowed run =<< orStop =<< onLog revivedNow run
+    ChiefStart.FromClosed ->
+        Monad.void . reviveAllowed run
+            =<< orStop
+            =<< relocatedIf unchanged (revivedText run) run (Just "chief revived it") worktree
+  where
+    revivedNow stamp loaded = case unchanged loaded of
+        Left refusal -> ([], Right (Left refusal))
+        Right () -> fmap Right <$> loggedOnRun stamp loaded (SelfResumed Revived)
+
+reviveAllowed ::
+    (Error Failure :> es, Log :> es) =>
+    RunId -> Either ChiefStart.ReviveRefusal a -> Eff es a
+reviveAllowed run = either (throwError <=< reviveRefused reviveHelp run) pure
+
+reviveHelp :: Text
+reviveHelp = "chief start revive --help"
+
+-- | The run as a refusal of its revival names it.
+revivedText :: RunId -> Text
+revivedText run = "run " <> runIdText run
 
 {- | Why git placed no worktree at this commit, once its record of the gone one
 there was dropped: the fixes name the commit again, as a retry reads no record.
