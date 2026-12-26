@@ -30,7 +30,7 @@ or how to list the live ones. Several: ask the user which.
 
 At a start, a resume and after a handover: `chief archive --dead`, then
 `chief open` once, then the watch (Everyday acts). After a handover, also start
-what its `--next` and the notes name.
+what its `--next` names and each topic noted for the next chief.
 
 - Do no work yourself and edit no repo file: an agent does it.
 - Look at every lead run. Answer, confirm and approve by yourself only for
@@ -250,9 +250,10 @@ agents, launch, merge.
 1. Spawn no new helper but a `second-opinion`. Wait for those at work, and
    answer questions meanwhile. Never run a `FAILED` line for one that still
    runs. The user asked for the handover: note that it waits, and for whom.
+   Tell the user too.
 2. Finish the launch, merge or answer you are in the middle of. Your running
-   agents go on without you. A new topic that needs a researcher: log it, and
-   tell the user the next chief starts it.
+   agents go on without you. Anything that needs a new researcher, work in hand
+   too: log it, and tell the user the next chief starts it.
 3. Hand over once your helpers are back and each point of the user has a
    reply. Your agents' new questions do not hold you: the next chief sees them.
 4. A notice says you are past the hard stop, in any wording: do only step 1,
