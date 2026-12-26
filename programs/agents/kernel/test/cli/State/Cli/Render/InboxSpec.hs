@@ -130,7 +130,7 @@ spec = describe "State.Cli.Render.Inbox" $ do
             `shouldBe` [["chief seen", "chief answer"], ["chief seen"], ["chief tell"], ["chief seen"]]
 
     it
-        "has the user shown a plan that cannot be read, naming its path and no digest"
+        "has the user shown a plan that cannot be read, naming its path"
         $ filter
             (\line -> any (`Text.isInfixOf` line) ["plan", "chief answer"])
             (Text.lines (wake [] (showingsOf [planConfirm])))
