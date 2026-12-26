@@ -2844,8 +2844,7 @@ handbackSettled steps handback read' locked@(LockedRun stamp run) =
     role = handback.role
     agentId = handback.agent.agentId
     sources = hookSources run.state.run handback.agent role message
-    own =
-        spanIn run.state.run read'.link
+    own = spanIn run.state.run read'.link
     node = Fold.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
     pipedFirst = any (endedWithHandback (keptLines run)) own
@@ -2870,7 +2869,7 @@ handbackSettled steps handback read' locked@(LockedRun stamp run) =
             )
     settled plan =
         Says . either (failureText "handback") (.text)
-            <$> recordEnding stamp run sources added ended plan
+            <$> recordEnding locked sources added ended plan
     (added, spanEnding) = spanSettled locked handback own node read'.ahead
     -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
     ended = maybeToList $ do
@@ -2913,14 +2912,13 @@ end. The block's events only when that end moves the reviewer or the verifier:
 the lead's pipe may have logged them.
 -}
 recordEnding ::
-    Stamp ->
-    Loaded ->
+    LockedRun ->
     [Source] ->
     [Event] ->
     [(Source, Event)] ->
     Plan ->
     ([Envelope], Either Failure Output)
-recordEnding stamp run sources added ended plan =
+recordEnding (LockedRun stamp run) sources added ended plan =
     record
         stamp
         run
