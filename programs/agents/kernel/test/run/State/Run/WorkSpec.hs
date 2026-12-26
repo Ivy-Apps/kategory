@@ -4,14 +4,15 @@ import Control.Monad (foldM)
 import Data.Bifunctor (first)
 import Data.Char (isAlphaNum, isSpace)
 import Data.Either (fromRight, isLeft, isRight)
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.Function ((&))
-import Data.List (sort)
+import Data.List (mapAccumL, partition, sort)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Hedgehog (Gen, cover, evalEither, forAll, (===))
+import Hedgehog (Gen, PropertyT, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -90,13 +91,8 @@ spec = describe "State.Run.Work" $ do
                     , startable (sceneOf node.id)
                     , all (\other -> (sceneOf other).status == Just Merged) node.deps
                     ]
-            cover
-                5
-                "a node waits"
-                ( any
-                    (\node -> startable (sceneOf node.id) && node.id `notElem` expected)
-                    (nodesOf items graph)
-                )
+                waits node = startable (sceneOf node.id) && node.id `notElem` expected
+            cover 5 "a node waits" (any waits (nodesOf items graph))
             cover 10 "a node is ready" (not (null expected))
             map (.id) (ready items [] staged) === expected
 
@@ -120,9 +116,8 @@ spec = describe "State.Run.Work" $ do
             graph <-
                 forAll (Gen.filter (not . null . nodesOf items) (built <$> genEdits))
             let live = nodesOf items graph
-            (node, deps) <-
-                forAll
-                    ((,) <$> Gen.element (map (.id) live) <*> Gen.subsequence (map (.id) live))
+                liveIds = map (.id) live
+            (node, deps) <- forAll ((,) <$> Gen.element liveIds <*> Gen.subsequence liveIds)
             let naive = [if other.id == node then other {deps} else other | other <- live]
                 verdict = first ChildGraph (edit items (Depend node deps) graph)
             cover 10 "refused as a cycle" (isCycle verdict)
@@ -136,7 +131,7 @@ spec = describe "State.Run.Work" $ do
             fuel <- forAll Gen.enumBounded
             steps <-
                 forAll ((map Grow spanIds <>) <$> Gen.list (Range.linear 10 80) genSpanStep)
-            let graph = foldl (\now step -> fromRight now (stepped fuel step now)) planned steps
+            let graph = lenient (stepped fuel) steps
                 perVersion =
                     Map.fromListWith
                         (+)
@@ -177,9 +172,7 @@ spec = describe "State.Run.Work" $ do
             cover 10 "a task seen at two commits" (any (uncurry (/=)) shared)
             cover 10 "one draft open" (one.draft /= other.draft)
             both.held === one.held <> other.held
-            Map.restrictKeys both.heads (Map.keysSet one.heads) === one.heads
-            Map.withoutKeys both.heads (Map.keysSet one.heads)
-                === Map.withoutKeys other.heads (Map.keysSet one.heads)
+            leftWins one.heads other.heads both.heads
             (both.draft == Task.Drafting)
                 === (Task.Drafting `elem` [one.draft, other.draft])
             both <> third === one <> (other <> third)
@@ -197,9 +190,7 @@ spec = describe "State.Run.Work" $ do
                 shared = Map.intersectionWith (,) one.rejected other.rejected
             cover 10 "a group rejected twice" (any (uncurry (/=)) shared)
             both.pastCap === Set.union one.pastCap other.pastCap
-            Map.restrictKeys both.rejected (Map.keysSet one.rejected) === one.rejected
-            Map.withoutKeys both.rejected (Map.keysSet one.rejected)
-                === Map.withoutKeys other.rejected (Map.keysSet one.rejected)
+            leftWins one.rejected other.rejected both.rejected
             both <> third === one <> (other <> third)
             (none <> one, one <> none) === (one, one)
 
@@ -339,16 +330,16 @@ spec = describe "State.Run.Work" $ do
                     ]
                 `shouldBe` Right Nothing
         it "makes the live version ready once an older version's worker hands back" $
-            ( \steps ->
-                map (.id) . ready spanItems []
-                    <$> spanned ([grown 1, after 2 [1], send 2 1, rebrief 2 []] <> steps)
-            )
-                <$> [[], [back 2 1 Completed]]
+            map
+                ( fmap (map (.id) . ready spanItems [])
+                    . spanned
+                    . ([grown 1, after 2 [1], send 2 1, rebrief 2 []] <>)
+                )
+                [[], [back 2 1 Completed]]
                 `shouldBe` [Right [1], Right [1, 2]]
         it "is not dropped while its worker runs, until its stop is recorded" $
             map
-                ( \steps -> map (.id) . nodesOf spanItems <$> spanned ([grown 1, send 1 1] <> steps)
-                )
+                (fmap (map (.id) . nodesOf spanItems) . spanned . ([grown 1, send 1 1] <>))
                 [ [dropSpan spanItems 1]
                 , [first SpanGraph . halt spanItems 1, dropSpan spanItems 1]
                 ]
@@ -396,31 +387,22 @@ spec = describe "State.Run.Work" $ do
         let freed = spanItems {releases = OnDoneOrDrop}
             readyIn kind steps = map (.id) . ready kind [] <$> foldM (&) planned steps
             onOne kind = [grow kind Low 1 (Item 1 []), grow kind Low 1 (Item 2 [1])]
+            readyAfter kind ending =
+                readyIn kind $
+                    onOne kind
+                        <> [sent kind Low 1 (Revision 1), ended kind 1 (Revision 1) ending]
         it "takes a drop of a node another waits on, and frees it" $
             map
                 (\kind -> readyIn kind (onOne kind <> [dropSpan kind 1]))
                 [spanItems, freed]
                 `shouldBe` [Left (SpanGraph (Needed 1 (2 :| []))), Right [2]]
         it "frees a node waiting on one whose worker completed, with no status recorded" $
-            map
-                ( \kind ->
-                    readyIn
-                        kind
-                        ( onOne kind
-                            <> [sent kind Low 1 (Revision 1), ended kind 1 (Revision 1) Completed]
-                        )
-                )
-                [spanItems, freed]
+            map (`readyAfter` Completed) [spanItems, freed]
                 `shouldBe` [Right [], Right [2]]
         it "keeps a node waiting on one whose worker failed" $
-            readyIn
-                freed
-                ( onOne freed
-                    <> [sent freed Low 1 (Revision 1), ended freed 1 (Revision 1) Failed]
-                )
-                `shouldBe` Right [1]
+            readyAfter freed Failed `shouldBe` Right [1]
   where
-    applied = foldl (\graph change -> graph >>= operated change) (Right planned)
+    applied = foldM (flip operated) planned
     added node deps = Edit (Add 1 (Item node deps))
     spanned = foldM (&) planned
     grown node = after node []
@@ -533,6 +515,16 @@ genVerifierNotes =
   where
     genGroup = VerifierGroup . fromIntegral <$> genId
 
+-- | The merge of two maps holds every key of either, a shared key's value the left one's.
+leftWins ::
+    (Ord k, Show k, Eq v, Show v) =>
+    Map k v -> Map k v -> Map k v -> PropertyT IO ()
+leftWins one other both = do
+    Map.restrictKeys both leftKeys === one
+    Map.withoutKeys both leftKeys === Map.withoutKeys other leftKeys
+  where
+    leftKeys = Map.keysSet one
+
 planned :: Items
 planned = empty
 
@@ -569,10 +561,11 @@ operated = \case
 
 -- | The graph the edits make: a refused one changes nothing.
 built :: [Op] -> Items
-built =
-    foldl
-        (\graph change -> fromRight graph (operated change graph))
-        planned
+built = lenient operated
+
+-- | The graph the steps make from an empty plan, a refused step changing nothing.
+lenient :: (step -> Items -> Either e Items) -> [step] -> Items
+lenient take' = foldl (\now step -> fromRight now (take' step now)) planned
 
 {- | Each edit's verdict and the live nodes after it, the edits folded by
 this step from this start.
@@ -583,12 +576,11 @@ trail ::
     s ->
     [Op] ->
     [(Either e (), [Item])]
-trail step view = go
+trail step view start = snd . mapAccumL verdict start
   where
-    go _ [] = []
-    go now (change : rest) = case step now change of
-        Right next -> (Right (), view next) : go next rest
-        Left refusal -> (Left refusal, view now) : go now rest
+    verdict now change = case step now change of
+        Right next -> (next, (Right (), view next))
+        Left refusal -> (now, (Left refusal, view now))
 
 -- | A refusal as the model can tell it: a cycle's ring is Tarjan's pick, so only that it is one.
 data Refused = Refused (ChildRefusal Int) | Cyclic
@@ -617,29 +609,26 @@ modelEdit model = \case
     Drop node
         | node `elem` model.tombs -> Right model
         | node `notElem` liveIds -> Left (graph (Unknown node))
-        | otherwise -> case [other.id | other <- model.live, node `elem` other.deps] of
-            needing : more -> Left (graph (Needed node (needing :| more)))
-            [] ->
-                Right
-                    Model
-                        { live = filter ((/= node) . (.id)) model.live
-                        , tombs = node : model.tombs
-                        }
+        | otherwise -> dropped node
   where
     graph = Refused . ChildGraph
     liveIds = map (.id) model.live
-    named deps = case filter (`notElem` liveIds) deps of
-        unknown : _ -> Left (graph (Unknown unknown))
-        [] -> Right ()
+    named = traverse_ (Left . graph . Unknown) . filter (`notElem` liveIds)
+    dropped node = case [other.id | other <- model.live, node `elem` other.deps] of
+        needing : more -> Left (graph (Needed node (needing :| more)))
+        [] ->
+            Right
+                Model
+                    { live = filter ((/= node) . (.id)) model.live
+                    , tombs = node : model.tombs
+                    }
     changed item
         | item.id `elem` model.tombs = Left (graph (Dropped item.id))
         | item.id `notElem` liveIds = Left (graph (Unknown item.id))
         | otherwise = do
             named item.deps
             let next = [if other.id == item.id then item else other | other <- model.live]
-            case acyclic next of
-                True -> Right model {live = next}
-                False -> Left Cyclic
+            if acyclic next then Right model {live = next} else Left Cyclic
 
 -- | Records of any node and revision, each stamped by a distinct seq, as each event is.
 genRecords :: Gen [(Int, (Int, Revision, Status))]
@@ -662,12 +651,8 @@ recorded =
 
 sharesKey :: [(Int, (Int, Revision, Status))] -> Bool
 sharesKey records =
-    any
-        (> 1)
-        ( Map.fromListWith
-            (+)
-            [((node, revision), 1 :: Int) | (_, (node, revision, _)) <- records]
-        )
+    any (> 1) . Map.fromListWith (+) $
+        [((node, revision), 1 :: Int) | (_, (node, revision, _)) <- records]
 
 -- | What one live node went through: at most one worker, then a status or none.
 data Scene = Scene {worker :: Worker, status :: Maybe Status}
@@ -765,22 +750,16 @@ edgeless = \case
     Edit (Depend node _) -> Edit (Depend node [])
     Drop node -> Drop node
 
-{- | No node builds on itself: Kahn's order, taking a node once every node it
-waits on is taken, takes them all. An oracle apart from the graph's own
+{- | No node builds on itself: Kahn's order, taking a node once no node left
+is one it waits on, takes them all. An oracle apart from the graph's own
 strongly connected components.
 -}
 acyclic :: [Item] -> Bool
-acyclic = go []
+acyclic left = case partition waits left of
+    (stuck, []) -> null stuck
+    (blocked, _ : _) -> acyclic blocked
   where
-    go taken left = case [ node
-                         | node <- left
-                         , all (`elem` taken) (filter (`elem` map (.id) left <> taken) node.deps)
-                         ] of
-        [] -> null left
-        free ->
-            go
-                (taken <> map (.id) free)
-                [node | node <- left, node.id `notElem` map (.id) free]
+    waits node = any (`elem` map (.id) left) node.deps
 
 -- | One step a lead or a hook takes on a span kind's plan, taken or refused.
 data SpanStep
