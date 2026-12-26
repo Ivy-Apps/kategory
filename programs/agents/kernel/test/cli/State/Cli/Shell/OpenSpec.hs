@@ -19,7 +19,15 @@ import State.Protocol.Pull (Stage (..))
 import State.Protocol.Pull qualified as Pull (OpenFacts (branch))
 import State.Protocol.PullGen (approvable, at, pull)
 import State.Run.Event (Branch (..), runIdText)
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = describe "state chief open over the doubles" $ before newWorld $ do
@@ -51,7 +59,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
                            , ["dependabot", "o/r", "2", "9, 8"]
                            ]
                        )
-        logs world run >>= (`shouldBe` before')
+        logs world run `shouldReturn` before'
 
     it "counts a run whose session is gone, and shows its question still" $ \world -> do
         (_, qid) <- working world
@@ -80,17 +88,14 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
                            )
 
     it "shows the questions of two roots, each with the code of its repository" $ \world -> do
-        _ <- chiefOf world
-        besideChief world []
+        chiefAlone world
         first <- askedIn world "alpha"
         second <- askedIn world "beta"
 
         questions world
-            >>= ( `shouldBe`
-                    [ ["question", codeFor "A" first, first]
-                    , ["question", codeFor "B" second, second]
-                    ]
-                )
+            `shouldReturn` [ ["question", codeFor "A" first, first]
+                           , ["question", codeFor "B" second, second]
+                           ]
 
     it "shows a child's question only once its root forwarded it to the user" $ \world -> do
         (root, qid) <- childAsking world
@@ -104,13 +109,12 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
         (unforwarded, forwarded) `shouldBe` ([], [["question", codeFor "X" qid, qid]])
 
     it "shows the other questions when a root's log does not read" $ \world -> do
-        _ <- chiefOf world
-        besideChief world []
+        chiefAlone world
         _ <- askedIn world "alpha"
         second <- askedIn world "beta"
         editLogIn world "/alpha-notes" newerStart
 
-        questions world >>= (`shouldBe` [["question", codeFor "B" second, second]])
+        questions world `shouldReturn` [["question", codeFor "B" second, second]]
 
     it "shows a root's question when its child's log does not read" $ \world -> do
         _ <- childAsking world
@@ -118,11 +122,10 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
         qid <- askedToUser world
         editLogIn world "/child" newerStart
 
-        questions world >>= (`shouldBe` [["question", codeFor "X" qid, qid]])
+        questions world `shouldReturn` [["question", codeFor "X" qid, qid]]
 
     it "shows a question's escape sequences as text, never raw" $ \world -> do
-        _ <- chiefOf world
-        besideChief world []
+        chiefAlone world
         _ <- askedQId world ["--kind", "Design", "--to", "user", "\ESC[2Kwhich?"]
 
         opened <- state world ["chief", "open"]
@@ -191,8 +194,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
                            )
 
     it "says so when it knows no repository to ask about" $ \world -> do
-        _ <- chiefOf world
-        besideChief world []
+        chiefAlone world
 
         opened <- state world ["chief", "open"]
 
@@ -239,6 +241,12 @@ working world = do
     pure (run, qid)
   where
     dependabots = approvable {Pull.branch = Branch "dependabot/npm/left-pad"}
+
+-- | A chief whose session is the only one that runs.
+chiefAlone :: IORef World -> IO ()
+chiefAlone world = do
+    _ <- chiefOf world
+    besideChief world []
 
 -- | A root run in the repository @o/<name>@ asks the user: its question's id.
 askedIn :: IORef World -> Text -> IO Text

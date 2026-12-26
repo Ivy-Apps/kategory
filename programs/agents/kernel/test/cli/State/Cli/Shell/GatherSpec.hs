@@ -8,7 +8,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bifunctor (bimap, first)
 import Data.Either (isLeft)
 import Data.Foldable (for_)
-import Data.IORef (modifyIORef')
+import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -22,6 +22,7 @@ import Effects.Git (Git (ListBlobs))
 import State.Category.Flow (Branches (End), Flow (..))
 import State.Category.Graph (Node (At), OpenGraph (..), graph)
 import State.Category.Meter (AtCap (Stop))
+import State.Cli.Command (Failure)
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World (
     World (..),
@@ -62,9 +63,7 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 spec :: Spec
 spec = describe "State.Cli.Shell gather" $ do
     it "logs every mechanical source of a PR, its body from GitHub" $ do
-        world <- newWorld
-        modifyIORef' world onGitHub
-        gathered <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+        gathered <- gatherWith id
         fmap (sourcesOf . fst) gathered
             `shouldBe` Right
                 [ ("diff_index", "")
@@ -89,12 +88,7 @@ spec = describe "State.Cli.Shell gather" $ do
                     "Earlier commits on the changed paths, newest first:\n\n- `ccccccc` Add a limiter"
                 )
     it "logs a diff with no PR's three PR sources empty, and asks GitHub nothing" $ do
-        world <- newWorld
-        modifyIORef'
-            world
-            (\w -> w {ctxDiffs = [((Branch "main", headOf 0), World.prDiff)]})
-        gathered <-
-            inWorld world (Shell.gatherSources (atGather (ReviewsFrom (Branch "main"))))
+        gathered <- gatherFrom (Branch "main")
         fmap (sourcesOf . fst) gathered
             `shouldBe` Right
                 [ ("diff_index", "")
@@ -107,18 +101,11 @@ spec = describe "State.Cli.Shell gather" $ do
     it
         "logs the PR's lines added and removed from its base to its head, as git counts them"
         $ do
-            world <- newWorld
-            modifyIORef' world onGitHub
-            gathered <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+            gathered <- gatherWith id
             fmap (first diffLines) gathered
                 `shouldBe` Right ([Just (Lines 12 3)], [])
     it "logs a diff git cannot count with no lines, and says why" $ do
-        world <- newWorld
-        modifyIORef'
-            world
-            (\w -> w {ctxDiffs = [((Branch "gone", headOf 0), World.prDiff)]})
-        gathered <-
-            inWorld world (Shell.gatherSources (atGather (ReviewsFrom (Branch "gone"))))
+        gathered <- gatherFrom (Branch "gone")
         fmap (bimap diffLines (map (Text.takeWhile (/= ':')))) gathered
             `shouldBe` Right
                 ( [Nothing]
@@ -150,17 +137,14 @@ spec = describe "State.Cli.Shell gather" $ do
                         , ("CONTEXT.md", "Terms.\n")
                         ]
                 )
-        fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
+        fmap adrsTold gathered
             `shouldBe` Right
-                ( Just
-                    ( Text.intercalate
-                        "\n"
-                        [ adrHeading
-                        , "- docs/adrs/0002-y.md - Y [changed in this PR]"
-                        , "- docs/adrs/0001-use-x.md - Use X"
-                        , "Glossary: CONTEXT.md"
-                        ]
-                    )
+                ( Just . Text.intercalate "\n" $
+                    [ adrHeading
+                    , "- docs/adrs/0002-y.md - Y [changed in this PR]"
+                    , "- docs/adrs/0001-use-x.md - Use X"
+                    , "Glossary: CONTEXT.md"
+                    ]
                 , []
                 )
     it "reads the ADRs in the directory .adr-dir names" $ do
@@ -179,8 +163,7 @@ spec = describe "State.Cli.Shell gather" $ do
             `shouldBe` Right (Just (adrHeading <> "\n- docs/adrs/0001-a.md - A"))
     it "logs no ADR index for a repo with no ADR, and says nothing" $ do
         gathered <- gatherWith id
-        fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
-            `shouldBe` Right (Nothing, [])
+        fmap adrsTold gathered `shouldBe` Right (Nothing, [])
     it
         "still gathers when git cannot list the head, logging no ADR index and saying why"
         $ do
@@ -188,7 +171,7 @@ spec = describe "State.Cli.Shell gather" $ do
             modifyIORef' world (atHead [("docs/adrs/0001-a.md", "# A\n")] . onGitHub)
             gathered <-
                 inWorld world (failingListing (Shell.gatherSources (atGather (ReviewsPr pr))))
-            fmap (bimap (lookup "adr_index" . sourcesOf) (filter adrLine)) gathered
+            fmap adrsTold gathered
                 `shouldBe` Right
                     ( Nothing
                     , ["ADR index skipped: user error (git ls-tree: fatal: not a tree object)"]
@@ -209,23 +192,14 @@ spec = describe "State.Cli.Shell gather" $ do
                     (Fixtures.path "docs/adrs/0001-a.md")
                     (Shell.gatherSources (atGather (ReviewsPr pr)))
                 )
-        fmap
-            ( bimap
-                ( fmap (Text.isSuffixOf "ADRs in docs/adrs left out." . last . Text.lines)
-                    . lookup "adr_index"
-                    . sourcesOf
-                )
-                (filter adrLine)
-            )
-            gathered
+        let leavesOut = Text.isSuffixOf "ADRs in docs/adrs left out." . last . Text.lines
+        fmap (first (fmap leavesOut) . adrsTold) gathered
             `shouldBe` Right (Just True, [])
     it
         "walks a review run by state next from its gather, through review_plan, its reviewers and triage, to its hand-back"
         $ do
-            world <- newWorld
-            modifyIORef' world (withEarlier . onGitHub)
+            world <- reviewStarted withEarlier
             let ran = World.called world
-            _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
             World.addRequirements world
             fuel <- ran ["record", "fuel.set", "balanced"]
             gathered <- ran ["next"]
@@ -242,16 +216,9 @@ spec = describe "State.Cli.Shell gather" $ do
                     (World.cleanHandback tasks reviewer)
             -- The earlier round's finding the gather read is decided, or the triage is refused.
             judged <-
-                ran
-                    [ "record"
-                    , "triage.done"
-                    , "--decide"
-                    , "1.tests.1=kept:minor:other"
-                    , "--verdict"
-                    , "R1=met"
-                    , "--verdict"
-                    , "R2=met"
-                    ]
+                ran $
+                    ["record", "triage.done", "--decide", "1.tests.1=kept:minor:other"]
+                        <> World.bothMet
             handedBack <- ran ["record", "handback.done"]
             ended <- ran ["next"]
 
@@ -275,10 +242,8 @@ spec = describe "State.Cli.Shell gather" $ do
     it
         "shows the lead an injected PR body at review_plan inside one pr_body fence, after the task, and no hook shows it"
         $ do
-            world <- newWorld
-            modifyIORef' world (withBody injection . onGitHub)
+            world <- reviewStarted (withBody injection)
             let ran = World.called world
-            _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
             _ <- ran ["record", "fuel.set", "balanced"]
             _ <- ran ["next"]
             _ <- World.researchedLoops world
@@ -315,10 +280,8 @@ spec = describe "State.Cli.Shell gather" $ do
     it
         "prints the record at review_plan with one line for all the reviewers it plants"
         $ do
-            world <- newWorld
-            modifyIORef' world onGitHub
+            world <- reviewStarted id
             let ran = World.called world
-            _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
             World.addRequirements world
             _ <- ran ["record", "fuel.set", "max"]
             _ <- ran ["next"]
@@ -336,23 +299,16 @@ spec = describe "State.Cli.Shell gather" $ do
     it
         "counts a PR review's changed lines from the PR's base commit, its base branch gone"
         $ do
-            world <- newWorld
-            modifyIORef' world (\w -> (onGitHub w) {pr = World.prOn "gone" IsReady})
-            _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
+            world <- reviewStarted (\w -> w {pr = World.prOn "gone" IsReady})
             advice <- World.called world ["next"]
             map Text.strip (filter (Text.isInfixOf "changed lines") advice)
                 `shouldBe` ["changed lines: 0"]
     it
         "takes a run past gather in one write, with every source it reads and our earlier finding"
         $ do
-            world <- newWorld
-            modifyIORef' world (withEarlier . onGitHub)
-            written <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
-            let after =
-                    either
-                        (Left . show)
-                        (first show . replay gatherGraph . logOf . (started :|) . ownWrite . fst)
-                        written
+            written <- gatherWith withEarlier
+            let replayed = replay gatherGraph . logOf . (started :|) . ownWrite . fst
+                after = first show . replayed =<< first show written
             fmap
                 ( \state ->
                     ( state.at == At gatherGraph.inPort
@@ -363,9 +319,7 @@ spec = describe "State.Cli.Shell gather" $ do
                 after
                 `shouldBe` Right (False, 7, ["1.tests.1"])
     it "reads at a review run's gather only, and not once past it" $ do
-        world <- newWorld
-        modifyIORef' world onGitHub
-        written <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+        written <- gatherWith id
         let targetAfter first' events =
                 fmap (.target) . Shell.gatherAt
                     <$> replay gatherGraph (logOf (first' :| events))
@@ -379,11 +333,36 @@ spec = describe "State.Cli.Shell gather" $ do
             )
             written
             `shouldBe` Right (Right (Just (ReviewsPr pr)), Right Nothing, Right Nothing)
-  where
-    gatherWith broken = do
-        world <- newWorld
-        modifyIORef' world (broken . onGitHub)
-        inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+
+type Gathered = Either Failure ([Event], [Text])
+
+-- | The PR's gather, the world changed so once the PR is on GitHub.
+gatherWith :: (World -> World) -> IO Gathered
+gatherWith changed = do
+    world <- newWorld
+    modifyIORef' world (changed . onGitHub)
+    inWorld world (Shell.gatherSources . atGather $ ReviewsPr pr)
+
+-- | The gather of the diff from this branch, with no PR.
+gatherFrom :: Branch -> IO Gathered
+gatherFrom from = do
+    world <- newWorld
+    modifyIORef' world (\w -> w {ctxDiffs = [((from, headOf 0), World.prDiff)]})
+    inWorld world (Shell.gatherSources . atGather $ ReviewsFrom from)
+
+{- | A review run started on the PR, its fuel not set: the world changed so
+once the PR is on GitHub.
+-}
+reviewStarted :: (World -> World) -> IO (IORef World)
+reviewStarted changed = do
+    world <- newWorld
+    modifyIORef' world (changed . onGitHub)
+    _ <- World.startedIn world ["--flow", "review", "--pr", World.prUrl]
+    pure world
+
+-- | The ADR index a gather logs, and what it tells about it.
+adrsTold :: ([Event], [Text]) -> (Maybe Text, [Text])
+adrsTold = bimap (lookup "adr_index" . sourcesOf) (filter adrLine)
 
 {- | The steps a write's @recorded <seq> <event> -> <state>@ lines move the
 run by, the sources it gathers left out.
@@ -440,20 +419,14 @@ refusing path w = w {graphql = [(query, partial reply) | (query, reply) <- w.gra
   where
     partial = \case
         Object o ->
-            Object
-                ( KeyMap.insert
-                    "errors"
-                    ( toJSON
-                        [ object
-                            [ "type" .= ("FORBIDDEN" :: Text)
-                            , "path" .= path
-                            , "message" .= ("Resource not accessible by integration" :: Text)
-                            ]
-                        ]
-                    )
-                    o
-                )
+            Object (KeyMap.insert "errors" (toJSON [forbidden]) o)
         other -> other
+    forbidden =
+        object
+            [ "type" .= ("FORBIDDEN" :: Text)
+            , "path" .= path
+            , "message" .= ("Resource not accessible by integration" :: Text)
+            ]
 
 -- | The similar PRs a PR's gather logs, GitHub linking ctx's one earlier commit to these PR nodes.
 similarGathered :: [Value] -> IO (Either String (Maybe Text))

@@ -87,7 +87,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (_, qid) <- inLaunchedRun world (askedHere world)
             change world (\hub -> hub {down = Just "HTTP 502"})
 
-            (watched, took) <- timed world (state world ["chief", "watch"])
+            (watched, took) <- timedWatch world
 
             (watched.code, took) `shouldBe` (0, 0)
             watched.out `startsWith` toAnswer
@@ -110,7 +110,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
     it "counts what GitHub tells once a second read, a minute later, tells it too" $ \world -> do
         _ <- handedOver world
 
-        (watched, took) <- timed world (state world ["chief", "watch"])
+        (watched, took) <- timedWatch world
 
         (watched.code, filter ("a PR" `Text.isPrefixOf`) watched.out)
             `shouldBe` (0, ["a PR is approved: chief merge " <> prUrl])
@@ -122,12 +122,12 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             world
             [(5, \hub -> hub {down = Just "HTTP 502"}), (300, \hub -> hub {down = Nothing})]
 
-        (watched, took) <- timed world (state world ["chief", "watch"])
+        (watched, took) <- timedWatch world
 
         -- One read before the outage and one after it, at 480 seconds, tell of the PR.
         readAt <- readsOf world
         (headings watched.out, took) `shouldBe` (["a PR is approved"], 490)
-        zipWith (flip diffUTCTime) readAt (drop 1 readAt) `shouldSatisfy` all (>= 60)
+        gapsBetween readAt `shouldSatisfy` all (>= 60)
 
     for_
         [ ("GitHub answers", const id)
@@ -143,7 +143,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 $ \world -> do
                     _ <- workedOn world
                     asker <- otherRun world
-                    start' <- (.clock) <$> readIORef world
+                    start' <- clockOf world
                     change world (github start')
 
                     (watched, took) <-
@@ -157,7 +157,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
     it "asks GitHub nothing until its spent limit resets" $ \world -> do
         _ <- workedOn world
-        start' <- (.clock) <$> readIORef world
+        start' <- clockOf world
         let reset = addUTCTime 1000 start'
         change world (\hub -> hub {down = Just "limited", limit = RateLimit 0 reset})
         plan
@@ -179,7 +179,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         readAt <- readsOf world
         headings watched.out `shouldBe` ["a PR has a conflict"]
-        zipWith (flip diffUTCTime) readAt (drop 1 readAt)
+        gapsBetween readAt
             `shouldBe` [60, 120, 240, 300, 300, 60]
 
     it "asks for one repository a tick, and for each once a minute" $ \world -> do
@@ -200,7 +200,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         readAt <- readsOf world
         headings watched.out `shouldBe` ["GitHub does not show a PR"]
-        zipWith (flip diffUTCTime) readAt (drop 1 readAt) `shouldBe` [10, 50]
+        gapsBetween readAt `shouldBe` [10, 50]
 
     it "wakes for no conflict that one read alone found" $ \world -> do
         _ <- workedOn world
@@ -211,7 +211,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             , (290, conflicted)
             ]
 
-        (watched, took) <- timed world (state world ["chief", "watch"])
+        (watched, took) <- timedWatch world
 
         (headings watched.out, took) `shouldBe` (["a PR has a conflict"], 370)
 
@@ -232,7 +232,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
     describe "once another session took chief over" $ do
         it "ends as not chief at the next tick" $ \world -> do
             chief <- parsedRunId =<< workedOn world
-            start' <- (.clock) <$> readIORef world
+            start' <- clockOf world
 
             (watched, took) <-
                 timed world $
@@ -254,9 +254,8 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 _ <- inOtherRun world (askedHere world)
 
                 watched <-
-                    ranProgram
-                        world
-                        (asSessionsAreRead (takenOver "s3" chief) (Shell.main ["chief", "watch"]))
+                    ranProgram world $
+                        asSessionsAreRead (takenOver "s3" chief) (Shell.main ["chief", "watch"])
 
                 shown <- filter isShown . map (.event) <$> logged world
                 (watched.code, watched.out, last watched.err, shown)
@@ -265,14 +264,14 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
     it "says the sessions cannot be read once that lasts 5 minutes" $ \world -> do
         _ <- handedOverThen world []
 
-        (watched, took) <- timed world (state world ["chief", "watch"])
+        (watched, took) <- timedWatch world
 
         (headings watched.out, took)
             `shouldBe` (["the sessions cannot all be read"], 300)
 
     it "wakes for no short failure to read the sessions, however long after another" $ \world -> do
         _ <- workedOn world
-        start' <- (.clock) <$> readIORef world
+        start' <- clockOf world
         let from `to` until' = (addUTCTime from start', addUTCTime until' start')
 
         (watched, took) <-
@@ -308,12 +307,9 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
     it "says a check has no result an hour after the push" $ \world -> do
         _ <- workedOn world
-        pushedAt <- addUTCTime (-3300) . (.clock) <$> readIORef world
-        change
-            world
-            ( onOpen
-                (\o -> (blocked [check "ci-ok" Unfinished] o) {pushes = [(agent, pushedAt)]})
-            )
+        pushedAt <- addUTCTime (-3300) <$> clockOf world
+        change world . onOpen $ \o ->
+            (blocked [check "ci-ok" Unfinished] o) {pushes = [(agent, pushedAt)]}
 
         (watched, took) <-
             timed world (ranFor 600 world (Shell.main ["chief", "watch"]))
@@ -323,7 +319,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
     it "counts that hour from the start of a check run again long after the push" $ \world -> do
         _ <- workedOn world
-        start' <- (.clock) <$> readIORef world
+        start' <- clockOf world
         let ago seconds = addUTCTime (-seconds) start'
             rerun = (check "ci-ok" Unfinished) {started = Just (ago 3300)}
         change world (onOpen (\o -> (blocked [rerun] o) {pushes = [(agent, ago 7200)]}))
@@ -341,11 +337,11 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         inOtherRun world $
             takenOverBy world "s2" Null . runIdText =<< otherRun world
         approverSet world
-        restsSince <- (.clock) <$> readIORef world
+        restsSince <- clockOf world
         besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
         let after wait = do
                 modifyIORef' world $ \w -> w {clock = addUTCTime wait restsSince}
-                ran <- ranFor 300 world (Shell.main ["chief", "watch"])
+                ran <- watchedAWhile world
                 headings ran.out <$ when (headings ran.out /= []) (sawAll world)
 
         woken <- traverse after [2000, 3000, 9000, 22000, 30000]
@@ -359,7 +355,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         inWorld world (asksIn asker)
         open <- state world ["chief", "watch"]
         sawAll world
-        start' <- (.clock) <$> readIORef world
+        start' <- clockOf world
 
         left <-
             ranFor 300 world $
@@ -465,7 +461,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             modifyIORef' world $ \w ->
                 w {live = Whole (LineageGen.running "/t" [LineageGen.live "s1" Resting])}
             other <- newIORef =<< readIORef world
-            start' <- (.clock) <$> readIORef world
+            start' <- clockOf world
             (,)
                 <$> ended world (amid start' moves (Shell.main ["chief", "watch"]))
                 <*> ended other (amid start' moves (readingAll (Shell.main ["chief", "watch"])))
@@ -497,10 +493,21 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 -- | What the calls give, and how long they took on the world's clock.
 timed :: IORef World -> IO a -> IO (a, NominalDiffTime)
 timed world calls = do
-    before' <- (.clock) <$> readIORef world
+    before' <- clockOf world
     done <- calls
-    after' <- (.clock) <$> readIORef world
+    after' <- clockOf world
     pure (done, diffUTCTime after' before')
+
+-- | 'timed', of one @state chief watch@.
+timedWatch :: IORef World -> IO (Ran, NominalDiffTime)
+timedWatch world = timed world (state world ["chief", "watch"])
+
+clockOf :: IORef World -> IO UTCTime
+clockOf world = (.clock) <$> readIORef world
+
+-- | The time from each of these to the next.
+gapsBetween :: [UTCTime] -> [NominalDiffTime]
+gapsBetween times = zipWith (flip diffUTCTime) times (drop 1 times)
 
 -- | The disk fails each list of the root runs.
 brokenStore :: (Log :> es) => Eff es a -> Eff es a
@@ -598,12 +605,16 @@ amid start' moves program = foldr duringTick program moves
             begins rootRun (ByUser OwnPr)
             for_ childRun' (`begins` ByRole (Parent rootRun Direct) OwnPr minBound)
             let mover = fromMaybe rootRun childRun'
-            appendsIn mover $ \line ->
-                let asks = [asksWhich (QId mover line) Pick Itself, Forwarded (QId mover line) TheUser]
-                 in case does of
-                        Notes -> [LineageGen.note]
-                        Asks -> asks
-                        AsksAndHears -> asks <> [answeredA (QId mover line)]
+            appendsIn mover (logsAs does . QId mover)
+
+-- | What a move logs, a question of its own under this id.
+logsAs :: Does -> QId -> [Event]
+logsAs does qid = case does of
+    Notes -> [LineageGen.note]
+    Asks -> asks
+    AsksAndHears -> asks <> [answeredA qid]
+  where
+    asks = [asksWhich qid Pick Itself, Forwarded qid TheUser]
 
 begins :: (Clock :> es, Log :> es) => RunId -> Principal -> Eff es ()
 begins run' principal = do

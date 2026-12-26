@@ -2,6 +2,7 @@
 module State.Cli.Shell.OwnerAtWorkSpec (spec) where
 
 import Data.Aeson (Value (Null))
+import Data.Bifunctor (first)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
@@ -11,7 +12,7 @@ import State.Cli.Shell.ChiefWorld
 import State.Cli.Shell.World
 import State.Protocol.PullGen (approvedSha)
 import State.Run.Event (SessionId (..), runIdText)
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (Spec, before, describe, it, shouldReturn)
 
 spec :: Spec
 spec = describe "an approved PR" $ before newWorld $ do
@@ -27,89 +28,73 @@ spec = describe "an approved PR" $ before newWorld $ do
                     alsoHandedOver world (takenOverBy world "s3" Null)
                     sessionsAre world states
 
-                    standing world >>= (`shouldBe` ("held", "someone is at work"))
+                    standing world `shouldReturn` ("held", "someone is at work")
 
     it "is not held by the busy lead of a 10x, which serves its other tasks too" $ \world -> do
         _ <- handedOver world
-        addWorktree world "/third"
-        atWorktree world "/third"
-        tenX <- startedIn world ["--notes", "/third-notes", "--flow", "10x"]
+        tenX <- startedAtThird world ["--flow", "10x"]
         takenOverBy world "s3" Null tenX
         _ <- untaskedChild world tenX
         handsOver world
         atWorktree world "/work"
         sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
 
-        standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+        standing world `shouldReturn` ("approved", "bbbbbbb")
 
     it "is held by a run that no session took over" $ \world -> do
         _ <- handedOver world
         alsoHandedOver world (const (pure ()))
 
-        standing world >>= (`shouldBe` ("held", "a session cannot be read"))
+        standing world `shouldReturn` ("held", "a session cannot be read")
 
-    for_ [("the newer", "/third-notes"), ("the older", otherNotes)] $ \(which, itsNotes) ->
+    for_ [("the newer", thirdNotes), ("the older", otherNotes)] $ \(which, itsNotes) ->
         it ("is held by an open fixer of " <> which <> " of two idle runs that hold it") $ \world -> do
             _ <- handedOver world
             alsoHandedOver world (takenOverBy world "s3" Null)
             sessionsAre world [("s2", Idle), ("s3", Idle)]
-            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+            standing world `shouldReturn` ("approved", "bbbbbbb")
 
             editLogIn world itsNotes (appendSpan "ci-fixer")
 
-            standing world >>= (`shouldBe` ("held", "someone is at work"))
+            standing world `shouldReturn` ("held", "someone is at work")
 
     it "is held by an unreadable run below the older of two runs that hold it" $ \world -> do
         _ <- handedOver world
-        parent <- otherRun world
-        _ <- untaskedChild world (runIdText parent)
-        handsOver world
-        editLogIn world "/child" appendUnread
+        unreadBelowOther world
         later world 10
         alsoHandedOver world (takenOverBy world "s3" Null)
         sessionsAre world [("s2", Idle), ("s3", Idle)]
 
-        standing world >>= (`shouldBe` ("held", "a run cannot be read"))
+        standing world `shouldReturn` ("held", "a run cannot be read")
 
     it "is held by an unreadable run below the one that holds it" $ \world -> do
         _ <- handedOver world
-        parent <- otherRun world
-        _ <- untaskedChild world (runIdText parent)
-        handsOver world
-        editLogIn world "/child" appendUnread
+        unreadBelowOther world
         atWorktree world "/work"
 
-        standing world >>= (`shouldBe` ("held", "a run cannot be read"))
+        standing world `shouldReturn` ("held", "a run cannot be read")
 
     describe "with an agent launched on its branch that shows no run yet" $ do
-        for_
-            [ (AtWork "busy", ("held", "someone is at work"))
-            , (CannotTell "no answer", ("held", "a session cannot be read"))
-            , (Idle, ("approved", "bbbbbbb"))
-            , (Dead, ("approved", "bbbbbbb"))
-            ]
-            $ \(is, stands) ->
-                it ("is " <> Text.unpack (fst stands) <> " while its session is " <> show is) $ \world -> do
-                    _ <- handedOver world
-                    launchedOnto world "o/r" "fix/a"
-                    sessionsAre world [("s2", Idle), ("s9", is)]
+        for_ standsBySession $ \(is, stands) ->
+            it ("is " <> Text.unpack (fst stands) <> " while its session is " <> show is) $ \world -> do
+                _ <- handedOver world
+                launchedOnto world "o/r" "fix/a"
+                sessionsAre world [("s2", Idle), ("s9", is)]
 
-                    standing world >>= (`shouldBe` stands)
+                standing world `shouldReturn` stands
 
         it "is held no more once that agent's run shows, whatever its session does" $ \world -> do
             _ <- handedOver world
             launchedOnto world "o/r" "fix/a"
             sessionsAre world [("s2", Idle), ("s9", AtWork "busy")]
-            standing world >>= (`shouldBe` ("held", "someone is at work"))
+            standing world `shouldReturn` ("held", "someone is at work")
 
-            addWorktree world "/third"
-            atWorktree world "/third"
             exported world "STATE_SESSION" "s9"
-            _ <- startedIn world ["--notes", "/third-notes"]
+            _ <- startedAtThird world []
             exported world "STATE_SESSION" "s1"
             atWorktree world "/work"
 
-            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+            standing world `shouldReturn` ("approved", "bbbbbbb")
 
     for_ [("branch", "o/r", "fix/b"), ("repository", "o/other", "fix/a")] $ \(what, repo, branch) ->
         it ("is not held by an agent launched on another " <> what) $ \world -> do
@@ -117,52 +102,69 @@ spec = describe "an approved PR" $ before newWorld $ do
             launchedOnto world repo branch
             sessionsAre world [("s2", Idle), ("s9", AtWork "busy")]
 
-            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+            standing world `shouldReturn` ("approved", "bbbbbbb")
 
     describe "that a run which does not read names" $ do
-        for_
-            [ (AtWork "busy", ("held", "someone is at work"))
-            , (CannotTell "no answer", ("held", "a session cannot be read"))
-            , (Idle, ("approved", "bbbbbbb"))
-            , (Dead, ("approved", "bbbbbbb"))
-            ]
-            $ \(is, stands) ->
-                it ("is " <> Text.unpack (fst stands) <> " while its session is " <> show is) $ \world -> do
-                    _ <- handedOver world
-                    alsoUnread world prUrl
-                    sessionsAre world [("s2", Idle), ("s3", is)]
+        for_ standsBySession $ \(is, stands) ->
+            it ("is " <> Text.unpack (fst stands) <> " while its session is " <> show is) $ \world -> do
+                _ <- handedOver world
+                alsoUnread world prUrl
+                sessionsAre world [("s2", Idle), ("s3", is)]
 
-                    standing world >>= (`shouldBe` stands)
+                standing world `shouldReturn` stands
 
         it "is not held when the run names a PR whose number only starts with its own" $ \world -> do
             _ <- handedOver world
             alsoUnread world (prUrl <> "1")
             sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
 
-            standing world >>= (`shouldBe` ("approved", "bbbbbbb"))
+            standing world `shouldReturn` ("approved", "bbbbbbb")
+
+-- | How the PR stands, by the state of the one session that may be at work on it.
+standsBySession :: [(SessionState, (Text, Text))]
+standsBySession =
+    [ (AtWork "busy", ("held", "someone is at work"))
+    , (CannotTell "no answer", ("held", "a session cannot be read"))
+    , (Idle, ("approved", "bbbbbbb"))
+    , (Dead, ("approved", "bbbbbbb"))
+    ]
 
 -- | One more run, of session @s3@, registers this PR, then logs what this kernel does not read.
 alsoUnread :: IORef World -> Text -> IO ()
 alsoUnread world url = do
-    addWorktree world "/third"
-    atWorktree world "/third"
-    takenOverBy world "s3" Null =<< startedIn world ["--notes", "/third-notes"]
+    takenOverBy world "s3" Null =<< startedAtThird world []
     succeeds world ["artifact", url, "--kind", "pr", "--tier", "useful"]
-    editLogIn world "/third-notes" appendUnread
+    editLogIn world thirdNotes appendUnread
     atWorktree world "/work"
 
 -- | One more run, in a worktree of its own, hands the same PR over and finishes, once bound so.
 alsoHandedOver :: IORef World -> (Text -> IO ()) -> IO ()
 alsoHandedOver world bound = do
-    addWorktree world "/third"
-    atWorktree world "/third"
-    bound =<< startedIn world ["--notes", "/third-notes"]
+    bound =<< startedAtThird world []
     handsOver world
     atWorktree world "/work"
 
+-- | One more run, started with these flags in a worktree of its own, where later calls run: its id.
+startedAtThird :: IORef World -> [Text] -> IO Text
+startedAtThird world flags = do
+    addWorktree world "/third"
+    atWorktree world "/third"
+    startedIn world $ ["--notes", Text.pack thirdNotes] <> flags
+
+thirdNotes :: FilePath
+thirdNotes = "/third-notes"
+
+-- | A child of the 'otherRun' hands the PR over too, then logs what this kernel does not read.
+unreadBelowOther :: IORef World -> IO ()
+unreadBelowOther world = do
+    parent <- otherRun world
+    _ <- untaskedChild world (runIdText parent)
+    handsOver world
+    editLogIn world "/child" appendUnread
+
 sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =
-    modifyIORef' world $ \w -> w {sessions = [(SessionId session, is) | (session, is) <- states]}
+    modifyIORef' world $ \w -> w {sessions = map (first SessionId) states}
 
 {- | How the PR stands, and why, as a merge of its approved head reads it. In a
 copy of the world: the merge changes nothing here.

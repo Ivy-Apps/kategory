@@ -3,6 +3,7 @@
 -}
 module State.Cli.Shell.ReviewerSpec (spec) where
 
+import Data.Foldable (traverse_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text qualified as Text
@@ -48,10 +49,12 @@ spec = describe "a run's reviewers over the doubles" $ before newWorld $ do
 planted :: IORef World -> IO ()
 planted world = do
     _ <- startedRun world
-    editLog world $
-        appendEvent (ReviewerDropped (Slot (GroupId 1) WholeDiff))
-            . appendEvent
-                (ReviewerPlanted (wholeDiff (Grouped 2 (requirementId 2 :| [requirementId 3]))))
-            . appendEvent (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| []))))
-            . appendEvent (ReviewerPlanted (wholeDiff (Locked Tests)))
-            . appendEvent (ReviewerPlanted (wholeDiff (Locked (Blockers Deep))))
+    traverse_ (editLog world . appendEvent) $
+        map
+            (ReviewerPlanted . wholeDiff)
+            [ Locked (Blockers Deep)
+            , Locked Tests
+            , Grouped 1 (requirementId 1 :| [])
+            , Grouped 2 (requirementId 2 :| [requirementId 3])
+            ]
+            <> [ReviewerDropped (Slot (GroupId 1) WholeDiff)]
