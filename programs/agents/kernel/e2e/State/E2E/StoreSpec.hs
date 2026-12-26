@@ -582,7 +582,7 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "prints a SELECT as TSV, the schema with its comments" $ \repo -> do
             _ <- called bin repo ["init", "--notes", repo.notes]
-            (called bin repo ["sql", "SELECT 'a' || char(9) || 'b' AS x, NULL AS y"])
+            called bin repo ["sql", "SELECT 'a' || char(9) || 'b' AS x, NULL AS y"]
                 `shouldReturn` ["x\ty", "a\\tb\t\\N"]
             schema <-
                 called bin repo ["sql", "SELECT sql FROM sqlite_schema WHERE name = 'runs'"]

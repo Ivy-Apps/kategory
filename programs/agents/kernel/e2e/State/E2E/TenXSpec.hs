@@ -495,7 +495,7 @@ spec = stateSpec $ \bin hookBin -> do
                 ( [ printsRejoin child.run out
                     | (child, out) <- zip children reopened
                     ]
-                    , map (reopens) childRows
+                    , map reopens childRows
                     , [ child.run
                       | child <- children
                       , any
