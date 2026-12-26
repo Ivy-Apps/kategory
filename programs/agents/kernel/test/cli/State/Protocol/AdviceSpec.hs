@@ -1731,6 +1731,12 @@ spec = describe "State.Protocol.Advice" $ do
         it "lets an agent at work, a hand-back to pipe in or the run's end come first" $
             map (after Relay.Drains []) (waits <> over)
                 `shouldBe` [(action, []) | action <- waits <> over]
+        it "waits on a worker at work where it holds back what comes next" $
+            [ after handing [Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode] action
+            | handing <- [Relay.Drains, Relay.HandedOn]
+            , action <- starting
+            ]
+                `shouldBe` replicate 8 (fixer, [])
         it "leaves all but the run's end to the successor once handed over" $
             map (after Relay.HandedOn []) (left <> starting <> waits <> over)
                 `shouldBe` replicate 17 (ended, [])
