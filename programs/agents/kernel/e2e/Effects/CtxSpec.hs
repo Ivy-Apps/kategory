@@ -42,7 +42,7 @@ branchSpec = around withBranch $ do
     it
         "reads the folder ctx writes: each change, its rule files, earlier commits on its paths"
         $ \branch -> do
-            diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
+            diff <- diffOf branch
 
             ( diff.folder.status
                 , diff.rules
@@ -54,7 +54,7 @@ branchSpec = around withBranch $ do
                            )
 
     it "leaves the lockfile and SQLx query files a PR adds out of the review" $ \branch -> do
-        diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
+        diff <- diffOf branch
 
         map (\file -> (pathText file.path, file.filtered)) <$> diffIndex diff.folder
             `shouldBe` Right
@@ -65,7 +65,7 @@ branchSpec = around withBranch $ do
                 ]
 
     it "reads the attributes the base tree gives the changed paths" $ \branch -> do
-        diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
+        diff <- diffOf branch
 
         diff.folder.attributes `shouldBe` "b.txt\0linguist-vendored\0set\0"
 
@@ -78,13 +78,13 @@ branchSpec = around withBranch $ do
                     traverse
                         (fmap outcome . try @CtxFailed . uncurry branchDiff)
                         [(baseRef branch, branch.head), (baseRef branch, missing)]
-            diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
+            diff <- diffOf branch
 
             real <- inRepo branch program
 
             real `shouldBe` [Done, Failed]
             real
-                `shouldBe` runPureEff (runCtxScripted [((baseRef branch, branch.head), diff)] program)
+                `shouldBe` (runPureEff . runCtxScripted [((baseRef branch, branch.head), diff)] $ program)
 
 -- | Not on the shared branch: its own repo, so the other cases' paths stay as they are.
 testMarksSpec :: Spec
@@ -93,13 +93,12 @@ testMarksSpec =
         withSystemTempDirectory "state-ctx-marks" $ \root -> do
             let work = root </> "work"
                 lib edited =
-                    Text.unpack . Text.unlines $
-                        ( ["pub fn a() {}"]
-                            <> ["// " <> Text.pack (show n) | n <- [2 .. 11 :: Int]]
+                    unlines $
+                        ["pub fn a() {}"]
+                            <> ["// " <> show n | n <- [2 .. 11 :: Int]]
                             <> ["#[cfg(test)]", "mod tests {", "    fn one() {}"]
-                            <> ["    // " <> Text.pack (show n) | n <- [15 .. 22 :: Int]]
+                            <> ["    // " <> show n | n <- [15 .. 22 :: Int]]
                             <> ["    fn t() {", "        assert!(" <> edited <> ");", "    }", "}"]
-                        )
             _ <- gitIn root ["init", "--quiet", work]
             base <-
                 commitIn
@@ -112,13 +111,17 @@ testMarksSpec =
                     [("src/lib.rs", lib "false"), ("helpers.rs", "fn h() {}\n")]
                     "branch"
             let branch = Branch {work, base, head = head'}
-            diff <- inRepo branch (branchDiff (baseRef branch) branch.head)
+            diff <- diffOf branch
 
             map (\file -> (pathText file.path, file.marks)) <$> diffIndex diff.folder
                 `shouldBe` Right
                     [ ("helpers.rs", noMarks {testAttr = Set})
                     , ("src/lib.rs", noMarks {testSpans = [spanning (line 21) (line 26)]})
                     ]
+
+-- | The branch's diff from its base, as the real ctx gives it.
+diffOf :: Branch -> IO CtxDiff
+diffOf branch = inRepo branch (branchDiff (baseRef branch) branch.head)
 
 -- | The base as a ref: ctx takes its sha as git does any ref.
 baseRef :: Branch -> Event.Branch
