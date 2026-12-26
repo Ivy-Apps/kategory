@@ -190,18 +190,19 @@ typing = describe "typeHandback" $ do
     steps <- runIO loadSteps
     -- The id of the line the hand-back's first event takes.
     let next = QId run 7
-        typedOn slice at role message =
+        typedFrom agent roles slice at role message =
             typeHandback
-                steps
+                roles
                 g
                 at
                 (Just sha)
                 next
                 (AgentRole role)
-                Nothing
+                agent
                 slice
                 message
                 (parsed message)
+        typedOn = typedFrom Nothing steps
         typed = typedOn (Just s1)
 
     it
@@ -249,32 +250,17 @@ typing = describe "typeHandback" $ do
 
     it "ends its slice on a READY by a role in the implementer's family" $ do
         builders <- loadStepsWith (Map.singleton "builder" "implementer")
-        typeHandback
-            builders
-            g
-            atImplement
-            (Just sha)
-            next
-            (AgentRole "builder")
+        typedFrom
             Nothing
+            builders
             (Just s1)
+            atImplement
+            "builder"
             "READY built\nBrief: v1"
-            (parsed "READY built\nBrief: v1")
             `shouldBe` Right (Typed [slicesEnd 1 BriefDone] Nothing)
 
     it "refuses an implementer's hand-back that names no slice" $
-        typeHandback
-            steps
-            g
-            atImplement
-            (Just sha)
-            next
-            (AgentRole "implementer")
-            Nothing
-            Nothing
-            "READY built"
-            (parsed "READY built")
-            `shouldSatisfy` isLeft
+        typedOn Nothing atImplement "implementer" "READY built" `shouldSatisfy` isLeft
 
     it
         "records no implement.done on an implementer's READY while another's slice is still at work (gap 194)"
@@ -314,17 +300,7 @@ typing = describe "typeHandback" $ do
     it
         "ends no span for a hand-back by a known agent, whose span ends through its link"
         $ (\result -> [ended | ended@Event.SpanEnded {} <- result.events])
-            <$> typeHandback
-                steps
-                g
-                fixing
-                (Just sha)
-                next
-                (AgentRole "fixer")
-                (Just (AgentId "a1"))
-                Nothing
-                "READY fixed"
-                (parsed "READY fixed")
+            <$> typedFrom (Just (AgentId "a1")) steps Nothing fixing "fixer" "READY fixed"
             `shouldBe` Right []
 
     it
@@ -332,17 +308,7 @@ typing = describe "typeHandback" $ do
         $ do
             let ending message =
                     (\result -> [end | Event.SpanEnded _ end _ _ <- result.events])
-                        <$> typeHandback
-                            steps
-                            g
-                            fixing
-                            (Just sha)
-                            next
-                            (AgentRole "fixer")
-                            Nothing
-                            Nothing
-                            message
-                            (parsed message)
+                        <$> typedOn Nothing fixing "fixer" message
             map ending ["READY fixed", "BLOCKED no access\nmore"]
                 `shouldBe` [ Right [Event.WithHandback (Event.Told Event.ReadyWord) "READY fixed"]
                            , Right
@@ -386,7 +352,7 @@ typing = describe "typeHandback" $ do
 
     it
         "records each refine pass done on its runner's findings, which open with no token"
-        $ [ typed (runAt (fuelSet Balanced : take n happyPath)) role findings
+        $ [ typed (atEvent n) role findings
           | (n, role) <-
                 [ (9, "simplify-plan")
                 , (10, "generalizer")
@@ -401,16 +367,11 @@ typing = describe "typeHandback" $ do
                        ]
 
     it "records a refine pass done on a NEEDS_DECISION, then triages its decision" $
-        typed
-            (runAt (fuelSet Balanced : take 11 happyPath))
-            "standards-plan"
-            "NEEDS_DECISION keep both?"
+        typed (atEvent 11) "standards-plan" "NEEDS_DECISION keep both?"
             `shouldBe` Right
                 ( Typed
                     [ stepTook StandardsPlanDone
-                    , Event.WorkerHandedBack
-                        (AgentRole "standards-plan")
-                        (oneLine "NEEDS_DECISION keep both?")
+                    , saysOf "standards-plan" "NEEDS_DECISION keep both?"
                     ]
                     (Just (oneLine "NEEDS_DECISION keep both?"))
                 )
@@ -419,44 +380,26 @@ typing = describe "typeHandback" $ do
         typed atReReview "review-lead" "NEEDS_DECISION which rows?"
             `shouldBe` Right
                 ( Typed
-                    [ Event.WorkerHandedBack
-                        (AgentRole "review-lead")
-                        (oneLine "NEEDS_DECISION which rows?")
-                    ]
+                    [saysOf "review-lead" "NEEDS_DECISION which rows?"]
                     (Just (oneLine "NEEDS_DECISION which rows?"))
                 )
 
     it "leaves a refine pass's BLOCKED to triage alone" $
-        typed
-            (runAt (fuelSet Balanced : take 11 happyPath))
-            "standards-plan"
-            "BLOCKED no access"
+        typed (atEvent 11) "standards-plan" "BLOCKED no access"
             `shouldBe` Right
                 ( Typed
-                    [ Event.WorkerHandedBack
-                        (AgentRole "standards-plan")
-                        (oneLine "BLOCKED no access")
-                    ]
+                    [saysOf "standards-plan" "BLOCKED no access"]
                     (Just (oneLine "BLOCKED no access"))
                 )
 
     it "refuses a refine pass's findings from a role that does not run it" $
-        typed (runAt (fuelSet Balanced : take 12 happyPath)) "researcher" findings
-            `shouldSatisfy` isLeft
+        typed (atEvent 12) "researcher" findings `shouldSatisfy` isLeft
 
     it "asks a stuck question under the id of the line that asks it" $
         typed atImplement "implementer" "NEEDS_DECISION stuck: the same test fails"
             `shouldBe` Right
                 ( Typed
-                    [ Asked
-                        ( Asking
-                            (Question (QId run 7) Stuck (oneLine "the same test fails"))
-                            slicesAwait
-                            (Subagent (AgentRole "implementer"))
-                        )
-                        mempty
-                    , slicesEnd 1 BriefHandedOver
-                    ]
+                    [stuckAsked "the same test fails", slicesEnd 1 BriefHandedOver]
                     Nothing
                 )
 
@@ -486,27 +429,14 @@ typing = describe "typeHandback" $ do
         typed atImplement "implementer" "BLOCKED no access"
             `shouldBe` Right
                 ( Typed
-                    [ Event.WorkerHandedBack (AgentRole "implementer") (oneLine "BLOCKED no access")
-                    , slicesEnd 1 BriefFailed
-                    ]
+                    [saysOf "implementer" "BLOCKED no access", slicesEnd 1 BriefFailed]
                     (Just (oneLine "BLOCKED no access"))
                 )
 
     it "records a stuck question as asked by the worker, where it is" $
         typed atImplement "implementer" "NEEDS_DECISION stuck: two stores"
             `shouldBe` Right
-                ( Typed
-                    [ Asked
-                        ( Asking
-                            (Question (QId run 7) Stuck (oneLine "two stores"))
-                            slicesAwait
-                            (Subagent (AgentRole "implementer"))
-                        )
-                        mempty
-                    , slicesEnd 1 BriefHandedOver
-                    ]
-                    Nothing
-                )
+                (Typed [stuckAsked "two stores", slicesEnd 1 BriefHandedOver] Nothing)
 
     it
         "keeps a question's qid when its hand-back names gaps, each well-formed one met at the step it closes"
@@ -544,10 +474,7 @@ typing = describe "typeHandback" $ do
         typedOn Nothing atFix "fixer" "NEEDS_DECISION plan wrong: no such table"
             `shouldBe` Right
                 ( Typed
-                    [ Event.WorkerHandedBack
-                        (AgentRole "fixer")
-                        (oneLine "NEEDS_DECISION plan wrong: no such table")
-                    ]
+                    [saysOf "fixer" "NEEDS_DECISION plan wrong: no such table"]
                     (Just (oneLine "NEEDS_DECISION plan wrong: no such table"))
                 )
 
@@ -626,6 +553,7 @@ typing = describe "typeHandback" $ do
     describe "a child's hand-back at the fan-out" $ do
         let fromChild = typed atFanOut "engineer"
             c1 = runId "c1"
+            fromC1 = HandedBack c1 (Just (refTo "t1"))
         it "refuses one that does not name its run" $
             fromChild "READY https://pr/1"
                 `shouldSatisfy` either
@@ -635,7 +563,7 @@ typing = describe "typeHandback" $ do
             fromChild "READY https://pr/1\nRun: c1"
                 `shouldBe` Right
                     ( Typed
-                        [ HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "https://pr/1") Routine)
+                        [ fromC1 (Finished (oneLine "https://pr/1") Routine)
                         , TaskMoved (refTo "t1") (InReview (Url "https://pr/1"))
                         ]
                         Nothing
@@ -643,20 +571,14 @@ typing = describe "typeHandback" $ do
         it "records only the finish of a READY naming the PR its task merged by" $
             typed (atMerged (plainTask "t1" [])) "engineer" "READY https://pr/1\nRun: c1"
                 `shouldBe` Right
-                    ( Typed
-                        [HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "https://pr/1") Routine)]
-                        Nothing
-                    )
+                    (Typed [fromC1 (Finished (oneLine "https://pr/1") Routine)] Nothing)
         it "records only the finish of a round's READY once its PR merged" $
             typed
                 (atMerged (roundTask "t1" "https://pr/1"))
                 "engineer"
                 "READY https://pr/1\nRun: c1"
                 `shouldBe` Right
-                    ( Typed
-                        [HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "https://pr/1") Routine)]
-                        Nothing
-                    )
+                    (Typed [fromC1 (Finished (oneLine "https://pr/1") Routine)] Nothing)
         it
             "still moves a merged task for a READY naming another PR, which the fold refuses"
             $ map
@@ -672,23 +594,17 @@ typing = describe "typeHandback" $ do
         it "records only the finish of a READY that names no PR" $
             fromChild "READY done\nRun: c1"
                 `shouldBe` Right
-                    ( Typed
-                        [HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "done") Routine)]
-                        Nothing
-                    )
+                    (Typed [fromC1 (Finished (oneLine "done") Routine)] Nothing)
         it "records a READY carrying an IMPORTANT ruling line as finished, important" $
             fromChild
                 "READY done\nRun: c1\nRuling c1:1 Pick: zod - used - none\nRuling IMPORTANT c1:2 Design: sqlite - one file - a migration"
                 `shouldBe` Right
-                    ( Typed
-                        [HandedBack c1 (Just (refTo "t1")) (Finished (oneLine "done") Important)]
-                        Nothing
-                    )
+                    (Typed [fromC1 (Finished (oneLine "done") Important)] Nothing)
         it "records a question as asked up by the child, which joins this run's pending" $
             fromChild "NEEDS_DECISION Design c1:2: which store?\nRun: c1"
                 `shouldBe` Right
                     ( Typed
-                        [ HandedBack c1 (Just (refTo "t1")) (AsksUp (QId c1 2))
+                        [ fromC1 (AsksUp (QId c1 2))
                         , Asked
                             ( Asking
                                 (Question (QId c1 2) Design (oneLine "which store?"))
@@ -706,17 +622,10 @@ typing = describe "typeHandback" $ do
                 , "AWAIT merge https://pr/1 https://pr/2\nRun: c1"
                 ]
                 `shouldBe` [ Right
-                                ( Typed
-                                    [HandedBack c1 (Just (refTo "t1")) (Awaits Ci (oneLine "https://pr/1"))]
-                                    Nothing
-                                )
+                                (Typed [fromC1 (Awaits Ci (oneLine "https://pr/1"))] Nothing)
                            , Right
                                 ( Typed
-                                    [ HandedBack
-                                        c1
-                                        (Just (refTo "t1"))
-                                        (Awaits Merge (oneLine "https://pr/1 https://pr/2"))
-                                    ]
+                                    [fromC1 (Awaits Merge (oneLine "https://pr/1 https://pr/2"))]
                                     Nothing
                                 )
                            ]
@@ -728,20 +637,12 @@ typing = describe "typeHandback" $ do
                 ]
                 `shouldBe` [ Right
                                 ( Typed
-                                    [ HandedBack
-                                        c1
-                                        (Just (refTo "t1"))
-                                        (Ended (Event.Stop Event.Blocked "no access"))
-                                    ]
+                                    [fromC1 (Ended (Event.Stop Event.Blocked "no access"))]
                                     (Just (oneLine "BLOCKED no access"))
                                 )
                            , Right
                                 ( Typed
-                                    [ HandedBack
-                                        c1
-                                        (Just (refTo "t1"))
-                                        (Ended (Event.Stop Event.Replan "no such table"))
-                                    ]
+                                    [fromC1 (Ended (Event.Stop Event.Replan "no such table"))]
                                     (Just (oneLine "NEEDS_DECISION plan wrong: no such table"))
                                 )
                            ]
@@ -749,56 +650,58 @@ typing = describe "typeHandback" $ do
             fromChild "BLOCKED out of rounds: three rounds\nRun: c1"
                 `shouldBe` Right
                     ( Typed
-                        [ HandedBack
-                            c1
-                            (Just (refTo "t1"))
-                            (Ended (Event.Stop Event.OutOfRounds "three rounds"))
-                        ]
+                        [fromC1 (Ended (Event.Stop Event.OutOfRounds "three rounds"))]
                         (Just (oneLine "BLOCKED out of rounds: three rounds"))
                     )
         it "refuses a question the child did not ask in its own run" $
             fromChild "NEEDS_DECISION stuck: same rows\nRun: c1" `shouldSatisfy` isLeft
   where
     -- A run at its Fuel, at each step of the happy path, then at its end.
-    alongTheRun =
-        runAt []
-            : [runAt (fuelSet Balanced : take n happyPath) | n <- [0 .. length happyPath]]
+    alongTheRun = runAt [] : map atEvent [0 .. length happyPath]
+    -- The run at its Fuel after these events.
+    fuelled events = runAt (fuelSet Balanced : events)
+    -- The happy path's first events, then these.
+    after n events = fuelled (take n happyPath <> events)
+    atEvent n = after n []
     -- The happy path up to this event.
-    before done = runAt (fuelSet Balanced : takeWhile (/= done) happyPath)
+    before done = fuelled (takeWhile (/= done) happyPath)
     atHead =
         [ ("refactorer", stepTook (RefactorDone sha))
         , ("pr-describer", stepTook (DescribeDone sha))
         ]
-    atGather = runAt (fuelSet Balanced : take 2 happyPath)
+    atGather = atEvent 2
     findings = "| Concern | Finding | Change | Source | Confidence |"
     -- At the slices' await, slice s1's implementer at work.
-    atImplement = runAt (fuelSet Balanced : take 19 happyPath)
+    atImplement = atEvent 19
     -- At the slices' await, s1's brief changed while its implementer works on version 1.
     atImplementV2 =
-        runAt
-            ( fuelSet Balanced
-                : take 19 happyPath
-                    <> [SliceChanged (Slice s1 [] (titled "a new brief") Event.Builds)]
-            )
+        after 19 [SliceChanged (Slice s1 [] (titled "a new brief") Event.Builds)]
     -- At the slices' await, two implementers at work, one per slice of the plan.
     twoImplementing =
-        runAt
-            ( fuelSet Balanced
-                : take 16 happyPath
-                    <> [ SliceAdded (sliceOf "s1" [])
-                       , SliceAdded (sliceOf "s2" [])
-                       , stepTook SliceDone
-                       , SliceMoved s1 (WorkerSent 1)
-                       , SliceMoved (sliceId "s2") (WorkerSent 1)
-                       ]
-            )
+        after
+            16
+            [ SliceAdded (sliceOf "s1" [])
+            , SliceAdded (sliceOf "s2" [])
+            , stepTook SliceDone
+            , SliceMoved s1 (WorkerSent 1)
+            , SliceMoved s2 (WorkerSent 1)
+            ]
     -- At the slices' await, slice s1 a fix slice with its worker sent.
     atImplementFix =
-        runAt
-            ( fuelSet Balanced
-                : take 16 happyPath
-                    <> [SliceAdded (fixSlice s1), stepTook SliceDone, SliceMoved s1 (WorkerSent 1)]
+        after
+            16
+            [SliceAdded (fixSlice s1), stepTook SliceDone, SliceMoved s1 (WorkerSent 1)]
+    -- This role's worker handed back this line 1.
+    saysOf role = Event.WorkerHandedBack (AgentRole role) . oneLine
+    -- The implementer's stuck question, under the id of the run's next line.
+    stuckAsked text =
+        Asked
+            ( Asking
+                (Question (QId run 7) Stuck (oneLine text))
+                slicesAwait
+                (Subagent (AgentRole "implementer"))
             )
+            mempty
     -- At the fixers' await: the pick drew fix slice s2, its worker sent.
     atFixSliced = runAt fixSliced
     fixSliced = picked [SliceAdded (fixSlice s2)] <> [SliceMoved s2 (WorkerSent 1)]
@@ -809,9 +712,7 @@ typing = describe "typeHandback" $ do
     implementDone =
         stepTook (ImplementDone (Commit sha (Set.fromList [minBound .. maxBound])))
     atReReview = runAt (fixEvents <> [stepTook (FixDone (Commit sha Set.empty))])
-    atSimplifyPr =
-        runAt
-            (fuelSet Balanced : takeWhile (/= stepTook (SimplifyPrDone sha)) happyPath)
+    atSimplifyPr = before (stepTook (SimplifyPrDone sha))
     -- At the fix: a pick that drew no fix slice passes the fixers' await at once.
     atFix = runAt fixEvents
     -- At the fixers' await, a fixer at work: its span open.
@@ -901,17 +802,13 @@ genHandback =
             <*> Gen.maybe (Set.fromList <$> Gen.subsequence [minBound .. maxBound])
             <*> Gen.maybe (Gen.integral (Range.linear 1 9))
             -- A Remaining: line that says none parses as no line.
-            <*> Gen.maybe
-                ( Gen.mapMaybe nonNone $
-                    Text.unwords
-                        <$> Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) Gen.alphaNum)
-                )
+            <*> Gen.maybe (Gen.mapMaybe nonNone genWords)
             <*> Gen.list (Range.linear 0 3) genGapLine
-            <*> Gen.list
-                (Range.linear 0 2)
-                ( Text.unwords
-                    <$> Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) Gen.alphaNum)
-                )
+            <*> Gen.list (Range.linear 0 2) genWords
+  where
+    genWords =
+        Text.unwords
+            <$> Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) Gen.alphaNum)
 
 genToken :: Gen Token
 genToken =
