@@ -119,6 +119,13 @@ run writes the output beside its golden as a gitignored `.actual`. To accept
 a changed output, run the suite, then `just kernel accept`, then read
 `git diff`.
 
+The frozen events are no goldens, and `accept` never touches them:
+`test/golden/events/` holds one payload per event type and version, and
+`test/golden/event-cases.tsv` one case per line for every shape the kernel
+writes. Both are append-only. A red `SnapshotSpec` on an old line means stored
+rows no longer read the same: fix the code, or bump the type's version with an
+upcaster (ADR 0023). For a new shape it prints the line to append.
+
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `programs/agents/kernel/default.nix` does:
 

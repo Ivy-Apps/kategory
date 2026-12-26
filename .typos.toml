@@ -6,10 +6,10 @@
 
 [files]
 # A lock file holds generated names and hashes, not prose; so do the kernel's
-# golden v4 logs, its replay logs and its old-log fixtures, whose random shas and ids (`DBE`,
-# `Ba`) read as typos, and the live
+# golden v4 logs, its replay logs, its old-log fixtures and its frozen event
+# cases, whose random shas, ids and texts (`DBE`, `Ba`) read as typos, and the live
 # hook probe's recorded run, whose tool use ids do too.
-extend-exclude = ["pnpm-lock.yaml", "/programs/agents/kernel/test/golden/v4-logs/*.jsonl", "/programs/agents/kernel/test/golden/replay/*.jsonl", "/programs/agents/kernel/test/fixtures/*.jsonl", "/programs/claude-code/hooks/contract/fixtures/live-run.json"]
+extend-exclude = ["pnpm-lock.yaml", "/programs/agents/kernel/test/golden/event-cases.tsv", "/programs/agents/kernel/test/golden/v4-logs/*.jsonl", "/programs/agents/kernel/test/golden/replay/*.jsonl", "/programs/agents/kernel/test/fixtures/*.jsonl", "/programs/claude-code/hooks/contract/fixtures/live-run.json"]
 
 [default]
 # The handles of chief's inbox items, 16 hex digits, whose runs of letters read

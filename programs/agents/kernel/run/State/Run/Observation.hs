@@ -12,7 +12,8 @@ The pattern, for a new observation:
   'Data.Payload.Event.eventDecoders');
 * a generator in @test/run/State/Run/EventGen.hs@ and a payload golden
   @test/golden/payload/<type>.json@ with one line per case of its unions;
-* its frozen fixture @test/golden/events/<type>/v1.json@, one payload, which
+* its frozen fixture @test/golden/events/<type>/v1.json@, one payload, and its
+  lines in @test/golden/event-cases.tsv@, one per shape, which
   "Data.Payload.SnapshotSpec" asks for.
 
 Old logs hold none, so replay is unchanged; an old binary reads one as
