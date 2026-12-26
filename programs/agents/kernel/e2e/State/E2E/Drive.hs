@@ -426,8 +426,8 @@ briefedInit bin parent briefArgs from notes = do
     said <- called bin parent briefArgs
     line <- case filter ("state init " `Text.isInfixOf`) said of
         [one] ->
-            pure
-                (Text.replace "<dir>" (Text.pack notes) (Text.replace "<branch>" "main" one))
+            pure . Text.replace "<dir>" (Text.pack notes) . Text.replace "<branch>" "main" $
+                one
         _ -> fail ("not one init line: " <> show said)
     succeeded =<< shellLine bin from line
 
@@ -456,7 +456,7 @@ reachingFork :: OpenGraph -> Place -> ([[Text]], [Text])
 reachingFork g place = case Fold.childFork g place of
     Just (_, scoped)
         | scoped.fan `elem` fanOuts ->
-            let breakdown = stateNameText (qualify place.scope (breakdownName scoped.fan))
+            let breakdown = stateNameText . qualify place.scope . breakdownName $ scoped.fan
              in (
                     [ ["override", breakdown, "the", "plan", "is", "agreed"]
                     , taskAddArgs (plainTask "t1" [])
@@ -520,14 +520,7 @@ relay :: FilePath -> Repo -> [Text] -> IO ()
 relay bin parent output = case dropWhile (not . ("HANDBACK " `Text.isPrefixOf`)) output of
     handback : run : _
         | Just report <- Text.stripPrefix "HANDBACK " handback ->
-            void
-                ( succeeded
-                    =<< stateIn
-                        bin
-                        parent
-                        (Text.unpack (Text.unlines [report, run]))
-                        ["handback", "engineer"]
-                )
+            void . pipedBack bin parent ["engineer"] . Text.unlines $ [report, run]
     _ -> expectationFailure ("no hand-back in " <> show output)
 
 -- | What a scenario does between two @state next@ calls.
@@ -590,9 +583,7 @@ driveOn bin repo acts = do
     next = called bin repo ["next"]
     perform = \case
         Record argv -> called bin repo ("record" : argv)
-        Handback role report -> do
-            sha <- revision repo "HEAD"
-            succeeded =<< stateIn bin repo (Text.unpack (report sha)) ["handback", role]
+        Handback role report -> backAtHead [role] report
         Commit -> [] <$ commitLine repo
         OpenPr -> [] <$ writeFile repo.prJson (pullRequest True "OPEN")
         Override to ->
@@ -612,33 +603,29 @@ driveOn bin repo acts = do
             path <- writtenPlan repo
             called bin repo ["record", "plan.done", path]
         Slicing argv -> called bin repo ("slice" : argv)
-        SliceHandback slice report -> slicedBack "implementer" slice report
-        FixerHandback slice report -> slicedBack "fixer" slice report
-        Merged slice -> do
-            sha <- revision repo "HEAD"
-            called bin repo ["slice", "merged", slice, Text.unpack sha]
-        FixJoined -> do
-            sha <- revision repo "HEAD"
-            called bin repo ["record", "fix.done", Text.unpack sha]
+        SliceHandback slice report -> backAtHead ["implementer", "--slice", slice] report
+        FixerHandback slice report -> backAtHead ["fixer", "--slice", slice] report
+        Merged slice -> calledAtHead ["slice", "merged", slice]
+        FixJoined -> calledAtHead ["record", "fix.done"]
         ChildReview groups kept judgement -> [] <$ childReview bin repo groups kept judgement
-    slicedBack role slice report = do
+    backAtHead from report = pipedBack bin repo from . report =<< revision repo "HEAD"
+    calledAtHead argv = do
         sha <- revision repo "HEAD"
-        succeeded
-            =<< stateIn
-                bin
-                repo
-                (Text.unpack (report sha))
-                ["handback", role, "--slice", slice]
+        called bin repo (argv <> [Text.unpack sha])
     -- The context a hook replies with, line by line, as the CLI prints it.
     fired name event = do
         hookBin <- getEnv "STATE_HOOK_BIN"
         said <- hooked hookBin repo name event
         pure (foldMap contextLines said)
     contextLines reply =
-        maybe
-            []
+        foldMap
             (map (unstated . aboutNoRun) . Text.lines)
             (replyField "context" [reply])
+
+-- | This report piped into @state handback@ with these arguments, which must succeed: what it printed.
+pipedBack :: FilePath -> Repo -> [String] -> Text -> IO [Text]
+pipedBack bin repo from report =
+    succeeded =<< stateIn bin repo (Text.unpack report) ("handback" : from)
 
 {- | A child review run of the worktree's run, at its review fork, with no
 hook: started by its brief's init line, run as written in the parent's
@@ -675,22 +662,15 @@ reviewedIn bin lead groups kept judgement = do
         , ["record", "review_plan.done", "code"] <> groups
         ]
     tasks <- run ["tasks"]
-    let reviewers = map Text.unpack (plantedReviewers tasks)
-    traverse_ (\reviewer -> run ["reviewer", "spawned", reviewer]) reviewers
-    traverse_
-        ( \reviewer ->
-            succeeded
-                =<< stateIn
-                    bin
-                    lead
-                    (Text.unpack (childHandback kept tasks (Text.pack reviewer)))
-                    [ "handback"
-                    , Text.unpack (reviewerRole (Text.pack reviewer))
-                    , "--reviewer"
-                    , reviewer
-                    ]
-        )
-        reviewers
+    let reviewers = plantedReviewers tasks
+    for_ reviewers $ \reviewer ->
+        run ["reviewer", "spawned", Text.unpack reviewer]
+    for_ reviewers $ \reviewer ->
+        pipedBack
+            bin
+            lead
+            [Text.unpack (reviewerRole reviewer), "--reviewer", Text.unpack reviewer]
+            (childHandback kept tasks reviewer)
     traverse_
         run
         [ ["record", "triage.done"] <> map Text.unpack (keeping kept) <> judgement
