@@ -2831,7 +2831,7 @@ handbackAnswer steps call found handback = do
 -- | The lines a step runner's hand-back logs, and what its hook answers.
 handbackSettled ::
     Steps -> HookHandback -> HandbackSpan -> LockedRun -> ([Envelope], Answer)
-handbackSettled steps handback read' locked@(LockedRun stamp run) =
+handbackSettled steps handback read' locked@(LockedRun _ run) =
     case ( loggedAlready run.logged sources || pipedFirst
          , Fold.childRunsAwaited run.g run.state (familyOf steps role)
          , followedAt steps run.g run.state role
@@ -2861,18 +2861,7 @@ handbackSettled steps handback read' locked@(LockedRun stamp run) =
         either
             (handbackRefused locked handback own child)
             settled
-            ( handbackPlan
-                steps
-                stamp.head
-                run.g
-                run.state
-                (nextAsk run)
-                role
-                agentId
-                child
-                (sliceOf =<< node)
-                message
-            )
+            (handbackPlan steps locked role agentId child (sliceOf =<< node) message)
     settled plan =
         Says . either (failureText "handback") (.text)
             <$> recordEnding locked sources added ended plan
@@ -3243,10 +3232,7 @@ pipedWorkerPlan steps piped slice (LockedRun stamp run)
             (handbackFailure run.state piped.role piped.child)
             ( handbackPlan
                 steps
-                stamp.head
-                run.g
-                run.state
-                (nextAsk run)
+                (LockedRun stamp run)
                 piped.role
                 Nothing
                 piped.child
@@ -7476,31 +7462,22 @@ worktree. Refused as 'showArtifact' says.
 -}
 storedArtifact ::
     (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
-storedArtifact ref =
-    storedLine ref
-        >>= \case
-            Left unread -> pure (Left (unreadRefusal ref.run unread))
-            Right NoSuchRun -> pure (Left (noArtifact "no such run in the run store"))
-            Right NoSuchLine -> pure (Left (noArtifact "the run has no such line"))
-            Right (StoredLine line) -> case [artifact | ArtifactLogged artifact _ _ _ _ <- [line.event]] of
-                [] -> pure (Left (noArtifact ("it is a " <> eventType line.event <> " line")))
-                artifact : _ -> case artifact of
-                    Url _ uri -> pure (Right (StoredUrl uri))
-                    File file ->
-                        Log.blob file.ref.sha256 >>= \case
-                            Just blob -> pure (Right (StoredFile blob))
-                            Nothing ->
-                                pure
-                                    ( Left
-                                        ( Failure
-                                            NotStored
-                                            (pathText file.ref.path)
-                                            ( digestText file.ref.sha256
-                                                <> ", its bytes not stored: a transcript, or over the cap"
-                                            )
-                                            (pure ("read the file at " <> pathText file.ref.path))
-                                        )
-                                    )
+storedArtifact ref = runExceptT $ do
+    stored <- ExceptT (Bifunctor.first (unreadRefusal ref.run) <$> storedLine ref)
+    artifact <- except . Bifunctor.first noArtifact $ case stored of
+        NoSuchRun -> Left "no such run in the run store"
+        NoSuchLine -> Left "the run has no such line"
+        StoredLine line ->
+            maybe
+                (Left ("it is a " <> eventType line.event <> " line"))
+                Right
+                (listToMaybe [artifact | ArtifactLogged artifact _ _ _ _ <- [line.event]])
+    case artifact of
+        Url _ uri -> pure (StoredUrl uri)
+        File file ->
+            ExceptT $
+                maybe (Left (notStored file.ref)) (Right . StoredFile)
+                    <$> Log.blob file.ref.sha256
   where
     noArtifact why =
         Failure
@@ -7508,6 +7485,14 @@ storedArtifact ref =
             ("artifact " <> eventRefText ref)
             why
             (pure "state resume")
+    notStored file =
+        Failure
+            NotStored
+            (pathText file.path)
+            ( digestText file.sha256
+                <> ", its bytes not stored: a transcript, or over the cap"
+            )
+            (pure ("read the file at " <> pathText file.path))
 
 {- | @state tasks@: the worktree's run's reviewers, then a line per child
 run in the store, with how long ago it last logged an event. Only a child
@@ -7517,21 +7502,14 @@ other's agent to its run.
 tasks :: (Shell es) => Eff es (Either Failure Text)
 tasks = do
     time <- Clock.now
-    onRun (\_ run -> ([], Right run.state)) >>= \case
-        NoRun -> pure (Left noRun)
-        Ran (Left failure) -> pure (Left failure)
-        Ran (Right state) -> do
-            children <- Log.children state.run
-            lines' <- traverse (childLine time state.start) children
-            pure
-                ( Right
-                    ( Text.unlines
-                        ( ("notes " <> Text.pack state.start.notes)
-                            : map ("reviewer " <>) (View.reviewerLines state)
-                                <> lines'
-                        )
-                    )
-                )
+    runExceptT $ do
+        state <- ExceptT (orNoRun <$> onRun (\_ run -> ([], Right run.state)))
+        children <- lift (Log.children state.run)
+        lines' <- lift (traverse (childLine time state.start) children)
+        pure . Text.unlines $
+            ("notes " <> Text.pack state.start.notes)
+                : map ("reviewer " <>) (View.reviewerLines state)
+                    <> lines'
   where
     childLine time start child =
         either (\failure -> "child " <> runIdText child <> ": " <> failure.why) id
@@ -7539,34 +7517,36 @@ tasks = do
                 ( \_ run ->
                     ( []
                     , Right
-                        (childText start (View.minutesSince time (NonEmpty.last run.logged).ts) run.state)
+                        (childTold start (View.minutesSince time (NonEmpty.last run.logged).ts) run.state)
                     )
                 )
                 child
-    childText start since child =
-        let at = stateNameText (askedAt child) <> ", last event " <> since <> " ago"
-            line =
-                "child "
-                    <> runIdText child.run
-                    <> " "
-                    <> Codec.flowText (runFlowName child.start.flow)
-         in case (Fold.over child, child.agentEnded) of
-                (True, _) -> line <> " over at " <> at
-                (False, Nothing) -> line <> " at " <> at
-                (False, Just _) ->
-                    line
-                        <> " stopped, no hand-back at "
-                        <> at
-                        <> "\n  "
-                        <> deliver
-                            Map.empty
-                            start
-                            ( Advice.resumeFresh
-                                child.run
-                                "stopped, no hand-back"
-                                (Role.role (runFlowName child.start.flow)).name
-                                ("from its notes " <> Text.pack child.start.notes)
-                            )
+
+{- | A child run's line in @state tasks@, its last event this long ago: under
+the parent's start, the resume advice of one whose agent ended first.
+-}
+childTold :: Start -> Text -> RunState -> Text
+childTold parent since child = case (Fold.over child, child.agentEnded) of
+    (True, _) -> line <> " over at " <> at
+    (False, Nothing) -> line <> " at " <> at
+    (False, Just _) ->
+        line
+            <> " stopped, no hand-back at "
+            <> at
+            <> "\n  "
+            <> deliver
+                Map.empty
+                parent
+                ( Advice.resumeFresh
+                    child.run
+                    "stopped, no hand-back"
+                    (Role.role flow).name
+                    ("from its notes " <> Text.pack child.start.notes)
+                )
+  where
+    flow = runFlowName child.start.flow
+    line = "child " <> runIdText child.run <> " " <> Codec.flowText flow
+    at = stateNameText (askedAt child) <> ", last event " <> since <> " ago"
 
 {- | @state dump <run>@: the run's rows as stored, one JSON Lines line each in
 seq order, read in one statement without the lock. A row of any type or
@@ -7600,21 +7580,17 @@ unreadable line refuses nothing here.
 -}
 resumePacket ::
     (Shell es) => Maybe RunId -> Maybe Until -> Eff es (Either Failure Text)
-resumePacket named k =
-    maybe resumedRun (pure . Right . Just) named >>= \case
-        Left failure -> pure (Left failure)
-        Right Nothing -> pure (Left noRun)
-        Right (Just run) ->
-            Log.readUntil run ((.seq) <$> k) >>= \case
-                Left unread -> pure (Left (unreadRefusal run unread))
-                Right Log.Logged {events = []} -> pure (Left (noSuchRun run))
-                Right Log.Logged {events = first : rest} -> case replayed run (first :| rest) of
-                    Left failure -> pure (Left failure)
-                    Right (_, state) -> do
-                        let logged = first :| rest
-                        beside <- besideOf state logged
-                        dumped <- maybe id (take . fromIntegral . (.seq)) k <$> Log.rows run
-                        pure (Right (Resume.packet (packetInput beside dumped state logged)))
+resumePacket named k = runExceptT $ do
+    run <-
+        maybe (except . maybe (Left noRun) Right =<< ExceptT resumedRun) pure named
+    stored <-
+        ExceptT
+            (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run ((.seq) <$> k))
+    logged <- except (maybe (Left (noSuchRun run)) Right (nonEmpty stored.events))
+    (_, state) <- except (replayed run logged)
+    beside <- lift (besideOf state logged)
+    dumped <- maybe id (take . fromIntegral . (.seq)) k <$> lift (Log.rows run)
+    pure (Resume.packet (packetInput beside dumped state logged))
 
 {- | What a packet reads beside its log: each child run's notes dir, from its
 first line, and the stored bytes of the core files, under their keys.
@@ -7770,18 +7746,14 @@ recordedAs after alike recording written = case recording of
 <text>@ or @R1 dropped@, so the lead learns the id an add took.
 -}
 requirementsEdited :: RunState -> [Written] -> Output
-requirementsEdited after written =
-    printed
-        ( foldMap
-            (foldMap (<> "\n") . Requirement.statusLine after.requirements)
-            ( concat
-                [ [rid | RequirementAdded rid _ <- [event]]
-                    <> [rid | RequirementChanged rid _ <- [event]]
-                    <> [rid | RequirementDropped rid <- [event]]
-                | event <- map (.envelope.event) written
-                ]
-            )
-        )
+requirementsEdited after =
+    printed . foldMap standing . foldMap (editedBy . (.envelope.event))
+  where
+    standing = foldMap (<> "\n") . Requirement.statusLine after.requirements
+    editedBy event =
+        [rid | RequirementAdded rid _ <- [event]]
+            <> [rid | RequirementChanged rid _ <- [event]]
+            <> [rid | RequirementDropped rid <- [event]]
 
 -- | What every write that prints no advice of its own says to run next.
 nextLine :: Text
@@ -7860,21 +7832,20 @@ Refused, writing nothing, for blocks that do not all read, and as
 -}
 raisedFrom ::
     RunFlow -> ReviewLog.ReviewLog -> ConcernId -> Text -> Either Unplanned Plan
-raisedFrom flow review cid input = case findingBlocks diffPaths input of
-    Left why ->
-        Left
-            ( Told
-                ( Failure
-                    BadInput
-                    ("the findings of " <> concernIdText cid)
-                    why
-                    (pure (concernRaiseCommand (concernIdText cid)))
-                )
-            )
-    Right findings -> case ReviewLog.raiseFrom cid findings review of
-        Left refusal -> Left (Refusing (FoldRefused (Fold.ReviewRefused refusal)))
-        Right raises -> Right (Plan (foldMap logged raises) (const recorded))
+raisedFrom flow review cid input = do
+    findings <- Bifunctor.first (Told . unreadable) (findingBlocks diffPaths input)
+    raises <-
+        Bifunctor.first
+            (Refusing . FoldRefused . Fold.ReviewRefused)
+            (ReviewLog.raiseFrom cid findings review)
+    Right (Plan (foldMap logged raises) (const recorded))
   where
+    unreadable why =
+        Failure
+            BadInput
+            ("the findings of " <> concernIdText cid)
+            why
+            (pure (concernRaiseCommand (concernIdText cid)))
     logged (raise, finding) =
         FindingRaised raise finding
             : toList
@@ -8119,7 +8090,7 @@ recordPlan reads' locked@(LockedRun stamp run) recording = do
             )
     eventTaken reads'.reviewing locked n event
     let plants = Fold.plantedBy g state n event
-        verifying = Fold.verifiersBy state n (findingDecisions recording) event
+        verifying = Fold.verifiersBy state n (foldMap fst (triageOf recording)) event
     -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
     traverse_ (Left . Refusing) (planRefusal reads'.reviewing state =<< plants)
     traverse_ (Left . Refusing) (ownersRefusal state event)
@@ -8384,17 +8355,16 @@ triageRefused ::
     RunState ->
     Recording ->
     Maybe CommandRefusal
-triageRefused reviewed atHead state = \case
-    Triaging findings concerns _ _ ->
-        TriageRefused
-            <$> ReviewLog.triageRefusal
-                state.start.flow
-                (map fst (Requirement.live reviewed))
-                state.review
-                findings
-                concerns
-                atHead
-    _ -> Nothing
+triageRefused reviewed atHead state recording = do
+    (findings, concerns) <- triageOf recording
+    TriageRefused
+        <$> ReviewLog.triageRefusal
+            state.start.flow
+            (map fst (Requirement.live reviewed))
+            state.review
+            findings
+            concerns
+            atHead
 
 -- | A review run under a parent reviews the parent's requirements: it edits none of its own.
 parentsEdit :: RequirementsAt a -> Recording -> Maybe Failure
@@ -8475,52 +8445,46 @@ already holds logs nothing and prints the brief that rejoins that child.
 retryPlan ::
     RunState -> QId -> TaskId -> Retrying -> OneLine -> Either Failure Plan
 retryPlan state next task retrying why = case (retrying, retryOf retrying state task) of
-    (Afresh, found) -> ruled "retry" "another child run on the task" [] <$> found
-    (Reopen, Right found@(_, child, _)) ->
+    (Afresh, stopped) -> ruled "retry" "another child run on the task" [] <$> stopped
+    (Reopen, Right stopped@(_, child, _)) ->
         Right
             ( ruled
                 "reopen"
                 "the stopped child run again, under its id"
                 [Event.Resumed child.run (Fold.childRefIn state child.run)]
-                found
+                stopped
             )
-    (Reopen, Left failure) -> case reopenedAlready state task of
-        Just (found, child) -> Right (Plan [] (\_ _ -> printed (rejoinBrief state.epics found child)))
-        Nothing -> Left failure
+    (Reopen, Left failure) ->
+        maybe (Left failure) (Right . uncurry rejoined) (reopenedAlready state task)
   where
+    rejoined found child =
+        Plan [] (\_ _ -> printed (rejoinBrief state.epics found child))
     ruled answer cost after (found, child, stop) =
-        let question =
-                Question
-                    next
-                    Ask.Stuck
-                    ( Ask.flattened
-                        ( "retry task "
-                            <> taskIdText task
-                            <> "? child "
-                            <> runIdText child.run
-                            <> ": "
-                            <> Handback.stopLine (Event.Gave <$> stop)
-                        )
-                    )
-         in Plan
-                ( [ Asked (Asking question (askedAt state) (ChildRun child.run)) mempty
-                  , RuledOn
-                        question.qid
-                        (Proposal (Ask.flattened answer) why (Ask.flattened cost) Nothing Ask.Routine)
-                  ]
-                    <> after
-                )
-                ( \later _ ->
-                    askedLine question
-                        <> printed
-                            ( "ruled "
-                                <> qidText question.qid
-                                <> " "
-                                <> answer
-                                <> "\n\n"
-                                <> taskBrief later (Fold.taskFan later found.id) found
-                            )
-                )
+        Plan
+            ( [ Asked (Asking question (askedAt state) (ChildRun child.run)) mempty
+              , RuledOn
+                    question.qid
+                    (Proposal (Ask.flattened answer) why (Ask.flattened cost) Nothing Ask.Routine)
+              ]
+                <> after
+            )
+            ( \later _ ->
+                askedLine question
+                    <> printed (ruling answer)
+                    <> printed (taskBrief later (Fold.taskFan later found.id) found)
+            )
+      where
+        question = Question next Ask.Stuck (stuckText child.run stop)
+        ruling given = "ruled " <> qidText question.qid <> " " <> given <> "\n\n"
+    stuckText child stop =
+        Ask.flattened
+            ( "retry task "
+                <> taskIdText task
+                <> "? child "
+                <> runIdText child
+                <> ": "
+                <> Handback.stopLine (Event.Gave <$> stop)
+            )
 
 {- | What a recording takes from the file it names, read before the lock:
 the artifact it registers and the line naming a file it may not read. The
@@ -8528,26 +8492,7 @@ file is registered when it can be, and refuses nothing.
 -}
 fileRead :: Recording -> Maybe (AbsPath, Contents) -> ([Event], Text)
 fileRead recording file = case recording of
-    NamesFile kind _ _ -> case file of
-        Just (path, Unreadable) ->
-            ( []
-            , "file_unreadable "
-                <> pathText path
-                <> ": gone or unreadable, no artifact logged\n"
-            )
-        -- Only @plan.done@ names a file, and a fresh agent must read its plan: core.
-        Just (path, Readable bytes) ->
-            (
-                [ ArtifactLogged
-                    (File (register kind path bytes).file)
-                    Nothing
-                    Nothing
-                    mempty
-                    Core
-                ]
-            , ""
-            )
-        Nothing -> ([], "")
+    NamesFile kind _ _ -> foldMap (uncurry (registeredAs kind)) file
     Plain _ -> ([], "")
     AtHead _ -> ([], "")
     Filing _ -> ([], "")
@@ -8567,57 +8512,63 @@ fileRead recording file = case recording of
     JoinsFix _ -> ([], "")
     Triaging {} -> ([], "")
     Picking {} -> ([], "")
+  where
+    registeredAs kind path = \case
+        Unreadable ->
+            ( []
+            , "file_unreadable "
+                <> pathText path
+                <> ": gone or unreadable, no artifact logged\n"
+            )
+        -- Only @plan.done@ names a file, and a fresh agent must read its plan: core.
+        Readable bytes ->
+            (
+                [ ArtifactLogged
+                    (File (register kind path bytes).file)
+                    Nothing
+                    Nothing
+                    mempty
+                    Core
+                ]
+            , ""
+            )
 
--- | The decisions on findings a triage records, in the order given.
-findingDecisions :: Recording -> [(Finding.FindingId, Finding.Decision)]
-findingDecisions = \case
-    Triaging decisions _ _ _ -> decisions
-    Plain _ -> []
-    AtHead _ -> []
-    NamesFile {} -> []
-    Filing _ -> []
-    OnTask _ _ -> []
-    AddsTask _ -> []
-    ChangesTask _ _ -> []
-    OnChild _ _ -> []
-    HeadOf _ _ -> []
-    OnTasks _ _ -> []
-    NeedDone _ _ -> []
-    MovesTask _ _ -> []
-    AddsSlice {} -> []
-    ChangesSlice {} -> []
-    MovesSlice _ _ -> []
-    AddsRequirement _ -> []
-    Judging _ _ -> []
-    JoinsFix _ -> []
-    Picking {} -> []
+{- | What a triage decides, in the order given: each finding's decision, and
+each concern's drop. No other recording decides any.
+-}
+triageOf ::
+    Recording ->
+    Maybe ([(Finding.FindingId, Finding.Decision)], [(ConcernId, Finding.Discard)])
+triageOf = \case
+    Triaging findings concerns _ _ -> Just (findings, concerns)
+    Plain _ -> Nothing
+    AtHead _ -> Nothing
+    NamesFile {} -> Nothing
+    Filing _ -> Nothing
+    OnTask _ _ -> Nothing
+    AddsTask _ -> Nothing
+    ChangesTask _ _ -> Nothing
+    OnChild _ _ -> Nothing
+    HeadOf _ _ -> Nothing
+    OnTasks _ _ -> Nothing
+    NeedDone _ _ -> Nothing
+    MovesTask _ _ -> Nothing
+    AddsSlice {} -> Nothing
+    ChangesSlice {} -> Nothing
+    MovesSlice _ _ -> Nothing
+    AddsRequirement _ -> Nothing
+    Judging _ _ -> Nothing
+    JoinsFix _ -> Nothing
+    Picking {} -> Nothing
 
 {- | The decisions a triage logs before its outcome, each its own event, in
 the order given: the findings', then the concerns' drops.
 -}
 decisionsOf :: Recording -> [Event]
-decisionsOf = \case
-    Triaging decisions drops _ _ ->
-        map (uncurry FindingTriaged) decisions <> map (uncurry ConcernDropped) drops
-    Plain _ -> []
-    AtHead _ -> []
-    NamesFile {} -> []
-    Filing _ -> []
-    OnTask _ _ -> []
-    AddsTask _ -> []
-    ChangesTask _ _ -> []
-    OnChild _ _ -> []
-    HeadOf _ _ -> []
-    OnTasks _ _ -> []
-    NeedDone _ _ -> []
-    MovesTask _ _ -> []
-    AddsSlice {} -> []
-    ChangesSlice {} -> []
-    MovesSlice _ _ -> []
-    AddsRequirement _ -> []
-    Judging _ _ -> []
-    JoinsFix _ -> []
-    Picking {} -> []
+decisionsOf = foldMap decided . triageOf
+  where
+    decided (findings, concerns) =
+        map (uncurry FindingTriaged) findings <> map (uncurry ConcernDropped) concerns
 
 -- | The events of an answer: forwarded first if still in triage, so one command takes it from triage to closed.
 answerEvents ::
@@ -8842,63 +8793,76 @@ worker's BLOCKED or FAILED, is the run's to triage.
 -}
 handbackPlan ::
     Steps ->
-    Maybe Sha ->
-    OpenGraph ->
-    RunState ->
-    QId ->
+    LockedRun ->
     AgentRole ->
     Maybe AgentId ->
     Maybe RunId ->
     Maybe SliceId ->
     Text ->
     Either Handback.Refusal Plan
--- A tasked child's AWAIT of its own handover, which already told this run its agent is gone.
-handbackPlan _ _ _ state _ _ _ child _ message
-    | Right parsed <- parseHandback message
-    , Just (Handback.AwaitHandover _) <- parsed.token
-    , Just gone <- find (Handback.childGone state) (parsed.run <|> child) =
-        Right (heldAlready ("child " <> runIdText gone <> "'s agent gone"))
-handbackPlan steps worktreeHead g state next role agent child slice message = do
+handbackPlan steps (LockedRun stamp run) role agent child slice message = do
     parsed <- parseHandback message
-    let run = parsed.run <|> child
-    typed <-
-        typeHandback
-            steps
-            g
-            state
-            worktreeHead
-            next
-            role
-            agent
-            slice
-            message
-            parsed {Handback.run = run}
-    let from = maybe (roleText role) runIdText run
-        triage line =
-            "triage: "
-                <> oneLineText line
-                <> "\nfix: state ask --kind <kind> --from "
-                <> from
-                <> " <question>\n"
-    -- The hook and the lead both record one hand-back: the second finds its slice's end held.
-    Right $ case [ (slice', move)
-                 | SliceMoved slice' move <- typed.events
-                 , Slice.holds (Fold.fuelOf state) slice' move state.slices
-                 ] of
-        (held, move) : _ -> sliceAlready held move
-        -- The child's own hand-back or stop came first: the lead's fallback finds it held.
-        []
-            | null typed.events
-            , Just over <- run
-            , Handback.childOver state over ->
-                heldAlready ("child " <> runIdText over <> " handed back")
-        [] ->
-            Plan
-                typed.events
-                ( \_ new ->
-                    printed
-                        (recordedLines new <> foldMap triage typed.untriaged <> unloggedGaps parsed.gaps)
+    let from = parsed.run <|> child
+        -- A tasked child's AWAIT of its own handover, which already told this run its agent is gone.
+        goneAlready = do
+            Handback.AwaitHandover _ <- parsed.token
+            find (Handback.childGone run.state) from
+    case goneAlready of
+        Just gone -> Right (heldAlready ("child " <> runIdText gone <> "'s agent gone"))
+        Nothing -> do
+            typed <-
+                typeHandback
+                    steps
+                    run.g
+                    run.state
+                    stamp.head
+                    (nextAsk run)
+                    role
+                    agent
+                    slice
+                    message
+                    parsed {Handback.run = from}
+            Right
+                ( fromMaybe
+                    (typedPlan (maybe (roleText role) runIdText from) parsed.gaps typed)
+                    (typedAlready run.state from typed)
                 )
+
+{- | The plan of a typed hand-back: its events, then each line of it left to
+triage, as asked by @from@, and each gap it could not log.
+-}
+typedPlan :: Text -> [Gap.GapLine] -> Handback.Typed -> Plan
+typedPlan from gaps typed =
+    Plan
+        typed.events
+        ( \_ new ->
+            printed
+                (recordedLines new <> foldMap triage typed.untriaged <> unloggedGaps gaps)
+        )
+  where
+    triage line =
+        "triage: "
+            <> oneLineText line
+            <> "\nfix: state ask --kind <kind> --from "
+            <> from
+            <> " <question>\n"
+
+-- | The plan of a typed hand-back the run holds already, if it does.
+typedAlready :: RunState -> Maybe RunId -> Handback.Typed -> Maybe Plan
+typedAlready state child typed = sliceHeld <|> childHeld
+  where
+    -- The hook and the lead both record one hand-back: the second finds its slice's end held.
+    sliceHeld =
+        listToMaybe
+            [ sliceAlready slice move
+            | SliceMoved slice move <- typed.events
+            , Slice.holds (Fold.fuelOf state) slice move state.slices
+            ]
+    -- The child's own hand-back or stop came first: the lead's fallback finds it held.
+    childHeld = do
+        Monad.guard (null typed.events)
+        over <- find (Handback.childOver state) child
+        Just (heldAlready ("child " <> runIdText over <> " handed back"))
 
 {- | Each malformed @Gap:@ line, which logs no gap and never refuses its
 hand-back: its text, the words it lacks and the fix that logs it.
@@ -9116,25 +9080,16 @@ settledAdvice steps facts stamp run =
     , settled
     , unsynced
     , drainedIf
-        ( Advice.heldBy
-            settled.state.start
-            -- A child run's lead holds the run by its child run alone: its span is telemetry.
-            ( filter
-                (not . Fold.leadsChildRuns settled.g . (.family))
-                (Hook.atWork steps settled.state)
-            )
-            ( researchStoppedIf
-                ( Advice.resumesLapsed
-                    stamp.ts
-                    settled.logged
-                    settled.state
-                    (advise steps settled.g facts settled.state)
-                )
-            )
-        )
+        . Advice.heldBy settled.state.start holding
+        . researchStoppedIf
+        . Advice.resumesLapsed stamp.ts settled.logged settled.state
+        $ advise steps settled.g facts settled.state
     )
   where
     (new, settled, unsynced) = settledRun facts stamp run
+    atWork = Hook.atWork steps settled.state
+    -- A child run's lead holds the run by its child run alone: its span is telemetry.
+    holding = filter (not . Fold.leadsChildRuns settled.g . (.family)) atWork
     researchStoppedIf advice =
         case ( Fold.researchStops (keptLines settled) settled.state
              , strictness settled.state.start
@@ -9158,7 +9113,7 @@ settledAdvice steps facts stamp run =
                 )
                 handing
                 (Relay.owing stamp.session (keptLines settled))
-                (Hook.atWork steps settled.state)
+                atWork
                 settled.state.fans
                 advice
 
@@ -9234,23 +9189,18 @@ directory: the launcher ends the old session from where it ran, and
 -}
 relayEnding :: Maybe Text -> RunState -> AbsPath -> [Event] -> Relay.Ending
 relayEnding launcher state place events =
-    case ( launcher
-         , Ask.deliver state.start.principal
-         , ledOf (runFlowName state.start.flow)
-         ) of
-        (Just command, Ask.TheUser, Just flow) ->
-            Relay.Launches
-                ( cdThen
-                    (absPathText place)
-                    ( Relay.launchLine
-                        command
-                        (runIdText state.run)
-                        (Relay.restarts events)
-                        (resumePrompt flow state.run)
-                    )
-                )
-        (Nothing, Ask.TheUser, Just flow) -> Relay.UserResumes (resumePrompt flow state.run)
-        _ -> Relay.EndsByHand
+    case (Ask.deliver state.start.principal, ledOf (runFlowName state.start.flow)) of
+        (Ask.TheUser, Just flow) ->
+            let prompt = resumePrompt flow state.run
+             in maybe (Relay.UserResumes prompt) (Relay.Launches . launched prompt) launcher
+        (Ask.TheUser, Nothing) -> Relay.EndsByHand
+        (Ask.TheCaller, _) -> Relay.EndsByHand
+        (ParentRun _, _) -> Relay.EndsByHand
+  where
+    launched prompt command =
+        cdThen
+            (absPathText place)
+            (Relay.launchLine command (runIdText state.run) (Relay.restarts events) prompt)
 
 {- | A hand-back line under a parent carries the run, a line per task ruled
 IMPORTANT and its rulings (law Audit), and is delivered.
@@ -9563,18 +9513,17 @@ every path that ends a run, each of which then removes them
 ('runWorktreesRemoved').
 -}
 leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
-leaving lead run new = case replay run.g (NonEmpty.appendList run.logged new) of
-    Left _ -> Nothing
-    Right after ->
-        let standing = Fold.standingOf after
-            relay
-                | Place.relayWorktreeGoes standing =
-                    (`Place.launchRelayWorktree` run.state.run)
-                        =<< Relay.origin (keptEvents run <> map (.event) new)
-                | otherwise = Nothing
-         in case (Place.ownWorktreeGoes lead standing, relay) of
-                (False, Nothing) -> Nothing
-                (own, _) -> Just Over {run = run.state.run, own, relay}
+leaving lead run new = do
+    after <-
+        either (const Nothing) Just (replay run.g (NonEmpty.appendList run.logged new))
+    let standing = Fold.standingOf after
+        own = Place.ownWorktreeGoes lead standing
+        relay = do
+            Monad.guard (Place.relayWorktreeGoes standing)
+            origin <- Relay.origin (keptEvents run <> map (.event) new)
+            Place.launchRelayWorktree origin run.state.run
+    Monad.guard (own || isJust relay)
+    Just Over {run = run.state.run, own, relay}
 
 {- | A run whose worktrees go: its own, if it goes and the run has one,
 and the relay worktree its launch dir names, if one stands there.
@@ -9614,7 +9563,7 @@ upOf run new text = case run.state.start.principal of
   where
     once =
         maybe
-            (tshow (nextSeq run - 1 + fromIntegral (length new)))
+            (tshow (run.rows + genericLength new))
             qidText
             (asks =<< either (const Nothing) (.token) (parseHandback text))
     asks = \case
@@ -9660,10 +9609,7 @@ handedUp steps up =
                 (handbackFailure run.state up.role (Just up.child))
                 ( handbackPlan
                     steps
-                    stamp.head
-                    run.g
-                    run.state
-                    (nextAsk run)
+                    (LockedRun stamp run)
                     up.role
                     Nothing
                     (Just up.child)
@@ -9843,16 +9789,16 @@ loadedBy ::
     (Loaded -> (Appending, Either Failure a)) ->
     Either Log.Unread Log.Logged ->
     (Appending, Ran a)
-loadedBy replaying run act = \case
-    Left unread -> (eventsOnly [], Ran (Left (unreadRefusal run unread)))
-    Right logged -> case logged.events of
-        [] -> (eventsOnly [], NoRun)
-        first : rest -> case replaying run (first :| rest) of
-            Left failure -> (eventsOnly [], Ran (Left failure))
-            Right (g, state) ->
-                Ran
-                    <$> act
-                        (Loaded g state {seen = state.seen <> logged.seen} (first :| rest) logged.rows)
+loadedBy replaying run act stored = case loaded of
+    Left failure -> (eventsOnly [], Ran (Left failure))
+    Right Nothing -> (eventsOnly [], NoRun)
+    Right (Just found) -> Ran <$> act found
+  where
+    loaded = do
+        logged <- Bifunctor.first (unreadRefusal run) stored
+        for (nonEmpty logged.events) $ \events -> do
+            (g, state) <- replaying run events
+            Right (Loaded g state {seen = state.seen <> logged.seen} events logged.rows)
 
 {- | The live runs among these logs, with their notes: one that does not read
 or replay holds no worktree, as a dead run must never block one.
@@ -9950,16 +9896,14 @@ replayedBy ::
     RunId ->
     NonEmpty Envelope ->
     Either Failure (OpenGraph, RunState)
-replayedBy replaying run logged@(first :| _) = case Fold.runStart first.event of
-    Nothing -> Left (unreplayed run notStarted)
-    Just start ->
-        let current = graphOf (runFlowName start.flow)
-         in case replaying current logged of
-                Right state -> Right (current, state)
-                -- Any Fuel: only what and why are read.
-                Left refusal ->
-                    Left
-                        (unreplayed run (explain current (strictness start) unrecorded Out refusal))
+replayedBy replaying run logged@(first :| _) = do
+    start <-
+        maybe (Left (unreplayed run notStarted)) Right (Fold.runStart first.event)
+    let current = graphOf (runFlowName start.flow)
+        -- Any Fuel: only what and why are read.
+        told = explain current (strictness start) unrecorded Out
+    state <- Bifunctor.first (unreplayed run . told) (replaying current logged)
+    Right (current, state)
 
 {- | @state init@: idempotent, as a retried brief runs it again: the live
 run in these notes at this worktree, or at its own ('Place.childWorktree'),
@@ -10200,12 +10144,12 @@ worktreeAdded ::
 worktreeAdded at sha =
     isWorktree at >>= \case
         True -> pure (Right ())
-        False -> case sha of
-            Nothing -> pure (Left NoCommit)
-            Just commit' ->
-                Git.worktreePrune >>= \case
-                    Left why -> pure (Left (GitRefused why))
-                    Right () -> Bifunctor.first GitRefused <$> Git.worktreeAdd (absPathText at) commit'
+        False -> runExceptT $ do
+            commit' <- except (maybe (Left NoCommit) Right sha)
+            byGit Git.worktreePrune
+            byGit (Git.worktreeAdd (absPathText at) commit')
+  where
+    byGit = ExceptT . fmap (Bifunctor.first GitRefused)
 
 {- | The worktrees of a run that is over removed: its own with its
 changes, and its relay worktree only while it has none ('Git.IfClean': no
@@ -10251,9 +10195,10 @@ worktreeRemoved run at removal =
                 Nothing ->
                     FileSystem.inDirectory
                         (absPathText at)
-                        ( Git.worktreeUnlock byChief (absPathText at) >>= \case
-                            Left why -> pure (Left why)
-                            Right _ -> Git.worktreeRemove (absPathText at) removal
+                        ( Git.worktreeUnlock byChief (absPathText at)
+                            >>= either
+                                (pure . Left)
+                                (const (Git.worktreeRemove (absPathText at) removal))
                         )
                         <&> either stays (const "")
   where
@@ -10352,17 +10297,13 @@ takeOverRun run reopen here = do
         Left _ -> takenOverHere
   where
     takenOverHere = takenOver (topPath here) ""
-    takenOver top cd =
-        either (pure . Left) (relocated ("run " <> runIdText run) run reopen) top >>= \case
-            Left failure -> pure (Left failure)
-            Right loaded -> do
-                files <- restored loaded
-                packet <- resumePacket (Just run) Nothing
-                pure
-                    ( ( \text -> runLines "resumed" run <> files <> cd <> text <> renderBinding run <> "\n"
-                      )
-                        <$> packet
-                    )
+    takenOver top cd = runExceptT $ do
+        loaded <-
+            ExceptT . relocated ("run " <> runIdText run) run reopen =<< except top
+        files <- lift (restored loaded)
+        text <- ExceptT (resumePacket (Just run) Nothing)
+        pure
+            (runLines "resumed" run <> files <> cd <> text <> renderBinding run <> "\n")
     ownGone path =
         Failure
             BadInput
@@ -10470,16 +10411,16 @@ moveRun here target = do
     -- Every read before the first write, the first refusal told.
     run <- runAt here
     to <- worktreeAt target
-    case (,)
-        <$> maybe (Left noRun) Right run
-        <*> (topPath =<< elsewhere =<< to) of
-        Left failure -> pure (Left failure)
-        Right (moving, toTop) ->
-            relocated (Text.pack target) moving Nothing toTop
-                <&> fmap
-                    ( const
-                        ("moved " <> runIdText moving <> " to " <> pathText toTop <> "\n" <> nextLine)
-                    )
+    runExceptT $ do
+        moving <- except (maybe (Left noRun) Right run)
+        toTop <- except (topPath =<< elsewhere =<< to)
+        ExceptT (relocated (Text.pack target) moving Nothing toTop)
+            $> "moved "
+                <> runIdText moving
+                <> " to "
+                <> pathText toTop
+                <> "\n"
+                <> nextLine
   where
     elsewhere toTop
         | equalFilePath toTop here =
@@ -10568,12 +10509,10 @@ writes it once and goes on to the lead's records. A reopen that already
 holds writes nothing here.
 -}
 reopenedFirst :: (Shell es) => TaskId -> OneLine -> Eff es (Either Failure ())
-reopenedFirst task why =
-    onRun (\stamp run -> ([], reopenTarget stamp run)) >>= \case
-        NoRun -> pure (Left noRun)
-        Ran (Left failure) -> pure (Left failure)
-        Ran (Right Nothing) -> pure (Right ())
-        Ran (Right (Just (parent, child))) -> onLog (childReopened parent) child
+reopenedFirst task why = runExceptT $ do
+    target <-
+        ExceptT (orNoRun <$> onRun (\stamp run -> ([], reopenTarget stamp run)))
+    for_ target $ \(parent, child) -> ExceptT (onLog (childReopened parent) child)
   where
     reopenTarget stamp run = do
         plan <- retryPlan run.state (nextAsk run) task Reopen why
@@ -10610,9 +10549,9 @@ startOf args = case args.origin of
     FromUser shape -> pure (Right (atFixedFuel (ByUser shape)))
     FromCaller shape -> pure (Right (atFixedFuel (ByCaller shape)))
     FromParent parent ->
-        parentStarts parent >>= \case
-            Left failure -> pure (Left failure)
-            Right () ->
+        runExceptT $ do
+            ExceptT (parentStarts parent)
+            ExceptT $
                 onLog (\_ run -> ([], childStart parent args.flow run.g run.state)) parent.run
   where
     atFixedFuel principal = atItsFuel principal (namedOrDefault args.flow)
@@ -10846,12 +10785,15 @@ readFacts = do
         Left why -> pure (facts Nothing Nothing, ["PR sync skipped - " <> why])
         Right Nothing -> pure (facts Nothing Nothing, [])
         Right (Just pr) ->
-            Git.headSha >>= \case
-                Nothing -> pure (facts Nothing (Just pr), [unknownLines "HEAD has no commit"])
-                Just head' ->
-                    Git.diffCounts (changedSince (fst <$> here) pr) head' >>= \case
-                        Right counts -> pure (facts (Just (changed counts.lines)) (Just pr), [])
-                        Left why -> pure (facts Nothing (Just pr), [unknownLines why])
+            changedLines (changedSince (fst <$> here) pr) <&> \case
+                Right counted -> (facts (Just counted) (Just pr), [])
+                Left why -> (facts Nothing (Just pr), [unknownLines why])
+
+-- | The lines HEAD changes since there, or why git counts none.
+changedLines :: (Git :> es) => Git.Since -> Eff es (Either Text Natural)
+changedLines since = runExceptT $ do
+    head' <- ExceptT (maybe (Left "HEAD has no commit") Right <$> Git.headSha)
+    changed . (.lines) <$> ExceptT (Git.diffCounts since head')
 
 {- | What the slice's workers changed, read from git before its merge is
 logged: from its first worker's base to its last one's head
@@ -10860,18 +10802,15 @@ Read here, as every worktree shares the repo's commits and the slice's may be
 gone. None with no run here or no revisions logged; a git failure warns.
 -}
 sliceCounts :: (Shell es) => SliceId -> Eff es (Maybe LineCounts, Text)
-sliceCounts slice =
-    runHere >>= \case
+sliceCounts slice = do
+    stored <- traverse (`Log.readUntil` Nothing) =<< runHere
+    let logged = either (const Nothing) Just =<< stored
+    case Slice.revisionsIn slice . (.events) =<< logged of
         Nothing -> pure (Nothing, "")
-        Just run ->
-            Log.readUntil run Nothing >>= \case
-                Left _ -> pure (Nothing, "")
-                Right logged -> case Slice.revisionsIn slice logged.events of
-                    Nothing -> pure (Nothing, "")
-                    Just (base, head') ->
-                        Git.diffCounts (Git.BaseCommit base) head' <&> \case
-                            Right counted -> (Just counted, "")
-                            Left why -> (Nothing, unknownLines why <> "\n")
+        Just (base, head') ->
+            Git.diffCounts (Git.BaseCommit base) head' <&> \case
+                Right counted -> (Just counted, "")
+                Left why -> (Nothing, unknownLines why <> "\n")
 
 -- | Why a diff's lines were not counted, as a command prints it.
 unknownLines :: Text -> Text
@@ -10899,25 +10838,25 @@ a parent log that does not read refuses, and nothing is written. Beside
 the write, the lines the gather tells ('gatherSources').
 -}
 gatheredHere :: (Shell es) => Eff es (Either Failure ([Event], [Text]))
-gatheredHere =
+gatheredHere = maybe (pure (Right mempty)) gathered =<< reviewHere
+  where
+    gathered (principal, at) = runExceptT $ do
+        parent <- ExceptT (parentLog (parentRun principal))
+        Bifunctor.first (Fold.gatherWrite at.scope parent)
+            <$> ExceptT (gatherSources at)
+
+-- | Who started the review run here that stands at its @gather@, and where it stands.
+reviewHere :: (Shell es) => Eff es (Maybe (Principal, AtGather))
+reviewHere =
     runHere >>= \case
-        Nothing -> pure (Right mempty)
+        Nothing -> pure Nothing
         Just run ->
             startedAs run >>= \case
-                Just start@Start {flow = Reviews _ _} ->
-                    replayedRun run >>= \case
-                        Right state -> case gatherAt state of
-                            Nothing -> pure (Right mempty)
-                            Just at ->
-                                parentLog (parentRun start.principal) >>= \case
-                                    Left failure -> pure (Left failure)
-                                    Right parent ->
-                                        fmap (Bifunctor.first (Fold.gatherWrite at.scope parent))
-                                            <$> gatherSources at
-                        -- The locked read tells a log that does not replay.
-                        Left _ -> pure (Right mempty)
-                Just Start {flow = Leads _} -> pure (Right mempty)
-                Nothing -> pure (Right mempty)
+                Just Start {flow = Reviews _ _, principal} ->
+                    -- The locked read tells a log that does not replay.
+                    either (const Nothing) (fmap (principal,) . gatherAt) <$> replayedRun run
+                Just Start {flow = Leads _} -> pure Nothing
+                Nothing -> pure Nothing
 
 -- | The log of the run that started a review, read without the lock: none with no parent.
 parentLog :: (Log :> es) => Maybe RunId -> Eff es (Either Failure [Envelope])
