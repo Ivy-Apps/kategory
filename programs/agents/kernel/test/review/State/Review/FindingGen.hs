@@ -142,10 +142,10 @@ genPath :: Gen Path
 genPath = do
     parts <- Gen.list (Range.linear 1 4) (Gen.text (Range.linear 1 8) part)
     pure
-        ( fromMaybe
-            (error "a path's parts hold no space or colon")
-            (parsePath (Text.intercalate "/" parts))
-        )
+        . fromMaybe (error "a path's parts hold no space or colon")
+        . parsePath
+        . Text.intercalate "/"
+        $ parts
   where
     part = Gen.frequency [(8, Gen.alphaNum), (1, Gen.element ['-', '_', '.'])]
 
@@ -189,8 +189,7 @@ genReviewTextUpTo most = do
         Gen.list
             (Range.linear 1 most)
             (Gen.frequency [(4, plain), (1, Gen.element hostile)])
-    pure
-        (knownNonBlank (Text.unwords words'))
+    pure . knownNonBlank . Text.unwords $ words'
   where
     plain = Gen.text (Range.linear 1 10) Gen.alphaNum
     hostile :: [Text]
@@ -321,10 +320,12 @@ genCategory =
 
 -- | @R<n>@, n from 1.
 requirementId :: Natural -> RequirementId
-requirementId n =
-    fromMaybe
-        (error "R<n> from 1 is an id")
-        (parseRequirementId ("R" <> Text.pack (show n)))
+requirementId =
+    fromMaybe (error "R<n> from 1 is an id")
+        . parseRequirementId
+        . ("R" <>)
+        . Text.pack
+        . show
 
 genCweId :: Gen CweId
 genCweId = positiveOf cweIdFrom 1 1500

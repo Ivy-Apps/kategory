@@ -131,7 +131,7 @@ diffFile path' change filtered hunks =
 
 -- | One @git check-attr -z@ entry: path, attribute and value, each NUL-ended.
 attribute :: Text -> Text -> Text -> Text
-attribute p name value = Text.concat [p, "\0", name, "\0", value, "\0"]
+attribute p name value = foldMap (<> "\0") [p, name, value]
 
 -- The pr-review-adversarial probe's verifier hand-backs (PR #123), verbatim.
 

@@ -62,7 +62,7 @@ spec = describe "State.Review.Conversation" $ do
             c <- forAll (genConversation genJunkBody)
             let text = render c
             annotate (Text.unpack text)
-            [b | b <- conversationBodies c, not (capped b `Text.isInfixOf` text)] === []
+            conversationBodies c `notCappedIn` text === []
             closingTags (fenced "earlier_threads" text) === 1
 
     it
@@ -76,7 +76,7 @@ spec = describe "State.Review.Conversation" $ do
             cover
                 30
                 "the conversation holds a comment of ours"
-                (any ((== Viewer) . (.author)) (allComments c))
+                (any isOurs (allComments c))
             cover 30 "the conversation holds an app bot's comment" (not (null c.bots))
             sortOn show (allComments (whole viewed)) === sortOn show (allComments c)
             viewed.rest.bots === c.bots
@@ -105,11 +105,11 @@ spec = describe "State.Review.Conversation" $ do
                 (own, c) <- forAll genOwn
                 let viewed = forVerifier own c
                     text = renderView viewed
-                    (ours, humans) = partition ((== Viewer) . (.author)) (allComments (whole viewed))
+                    (ours, humans) = partition isOurs . allComments . whole $ viewed
                     claims = map (.body) ours <> map (.body) viewed.rest.bots
                 cover 10 "a thread on the files given" (not (null viewed.ownThreads))
                 annotate (Text.unpack text)
-                [b | b <- map (.body) humans, not (capped b `Text.isInfixOf` text)] === []
+                map (.body) humans `notCappedIn` text === []
                 [ b
                   | b <- claims
                   , l <- Text.splitOn "\n" (cappedAt claimCap (lfBreaks b))
@@ -207,29 +207,26 @@ spec = describe "State.Review.Conversation" $ do
             when (claimsIn fitted > 0) (humansIn fitted === humansIn v)
 
         it "drops an app bot's claim before ours, though ours is older" $
-            let v =
-                    forVerifier
-                        Set.empty
-                        (emptyConversation [entry Viewer 0 "Fixed."])
-                            { bots = [BotComment "coderabbitai" (at 1) "Fixed." Shown]
-                            }
-             in kept (fitView (escapedLength v - 1) v) `shouldBe` [(1, show Viewer, at 0)]
+            keptOneShort
+                Set.empty
+                (emptyConversation [entry Viewer 0 "Fixed."])
+                    { bots = [BotComment "coderabbitai" (at 1) "Fixed." Shown]
+                    }
+                `shouldBe` [(1, show Viewer, at 0)]
 
         it "drops the older of two claims of one voice first" $
-            let v =
-                    forVerifier
-                        Set.empty
-                        (emptyConversation [entry Viewer 0 "Fixed.", entry Viewer 1 "Fixed."])
-             in kept (fitView (escapedLength v - 1) v) `shouldBe` [(1, show Viewer, at 1)]
+            keptOneShort
+                Set.empty
+                (emptyConversation [entry Viewer 0 "Fixed.", entry Viewer 1 "Fixed."])
+                `shouldBe` [(1, show Viewer, at 1)]
 
         it "drops a claim off the group's files before an older one on them" $
-            let v =
-                    forVerifier
-                        (Set.fromList [path "src/own.ts"])
-                        (emptyConversation [])
-                            { threads = [ourThread "src/own.ts" 0, ourThread "src/other.ts" 1]
-                            }
-             in kept (fitView (escapedLength v - 1) v) `shouldBe` [(0, show Viewer, at 0)]
+            keptOneShort
+                (Set.fromList [path "src/own.ts"])
+                (emptyConversation [])
+                    { threads = [ourThread "src/own.ts" 0, ourThread "src/other.ts" 1]
+                    }
+                `shouldBe` [(0, show Viewer, at 0)]
 
         it
             "cuts the longest human body, not the newest, before it drops a human's comment"
@@ -258,6 +255,14 @@ genBudgeted = do
 escapedLength :: VerifierView -> Int
 escapedLength = Text.length . escapeClosing . renderView
 
+{- | What the group's view of the conversation keeps at a budget one character
+too small for all of it.
+-}
+keptOneShort :: Set Path -> Conversation -> [(Int, String, UTCTime)]
+keptOneShort own c = kept (fitView (escapedLength v - 1) v)
+  where
+    v = forVerifier own c
+
 -- | Each comment a view keeps, by its place, author and time, in order.
 kept :: VerifierView -> [(Int, String, UTCTime)]
 kept v =
@@ -269,13 +274,18 @@ kept v =
         <> [(2, Text.unpack b.login, b.createdAt) | b <- v.rest.bots]
 
 humansIn :: VerifierView -> Int
-humansIn = length . filter ((/= Viewer) . (.author)) . allComments . whole
+humansIn = length . filter (not . isOurs) . allComments . whole
 
 -- | Our comments and the app bots' a view keeps.
 claimsIn :: VerifierView -> Int
-claimsIn v =
-    length (filter ((== Viewer) . (.author)) (allComments (whole v)))
-        + length v.rest.bots
+claimsIn v = length (filter isOurs . allComments . whole $ v) + length v.rest.bots
+
+isOurs :: Comment -> Bool
+isOurs = (== Viewer) . (.author)
+
+-- | The bodies whose text, cut to the cap, the rendered text does not hold.
+notCappedIn :: [Text] -> Text -> [Text]
+notCappedIn bodies rendered = filter (not . (`Text.isInfixOf` rendered) . capped) bodies
 
 -- | A conversation of these entries and nothing more.
 emptyConversation :: [Entry] -> Conversation
