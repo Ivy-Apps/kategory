@@ -98,7 +98,6 @@ import State.Artifact (
     absPath,
     absPathText,
     fileKindText,
-    parseSha256,
     parseUri,
     uriRule,
     uriText,
@@ -2546,7 +2545,7 @@ commandInfo steps scope argv =
                 ( textOption
                     "quote"
                     "<line>"
-                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. An engineer's confirm of its plan takes only a line of a permission of the user's"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question"
                 )
             <*> optional
                 ( textOption
@@ -2554,19 +2553,11 @@ commandInfo steps scope argv =
                     "<path>"
                     "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                 )
-            <*> optional
-                ( textOption
-                    "plan-sha256"
-                    "<hex>"
-                    "with --quote, on an engineer's confirm of its plan: the sha256 of the plan file you and the second opinion read"
-                )
-    answerOf qid mode given by userWords quoted file plan = case (quoted, file, plan) of
-        (Just line, _, _) -> provenAnswer whole mode by userWords line file plan
-        (Nothing, Just _, _) ->
+    answerOf qid mode given by userWords quoted file = case (quoted, file) of
+        (Just line, _) -> provenAnswer whole mode by userWords line file
+        (Nothing, Just _) ->
             Left (provenUsage "--file" "it says where a --quote stands, and there is none")
-        (Nothing, Nothing, Just _) ->
-            Left (provenUsage "--plan-sha256" "it goes with a --quote, and there is none")
-        (Nothing, Nothing, Nothing)
+        (Nothing, Nothing)
             | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
             | otherwise -> plainAnswer qid mode (Text.unwords given) by
       where
@@ -2599,7 +2590,7 @@ commandInfo steps scope argv =
                 Right
                 (parseVerbatim =<< userWords)
         Right (RelayAnswers (InTheirWords verbatim answers))
-    provenAnswer whole mode by userWords line file plan = do
+    provenAnswer whole mode by userWords line file = do
         case (mode, by, userWords) of
             (AsChosen, Nothing, Nothing) -> Right ()
             (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
@@ -2613,7 +2604,6 @@ commandInfo steps scope argv =
                         <$> ( Claim
                                 <$> quote
                                 <*> maybe (Right UsersOwnLine) fromFile file
-                                <*> traverse planHash plan
                             )
                         <*> pure answer.to
                         <*> parsedOr
@@ -2629,14 +2619,6 @@ commandInfo steps scope argv =
                 (no "--quote" "it is one line of text, not blank")
                 (Right . Quote)
                 (parseNonBlank line)
-        planHash raw =
-            maybe
-                ( no
-                    ("--plan-sha256 " <> raw)
-                    "it is 64 lowercase hex digits, as sha256sum prints"
-                )
-                Right
-                (parseSha256 raw)
         fromFile raw =
             maybe
                 ( no
@@ -3079,7 +3061,7 @@ relays :: [Text] -> Bool
 relays argv =
     or
         [ flag `Text.isPrefixOf` word
-        | flag <- ["--said", "--quote", "--file", "--plan-sha256"]
+        | flag <- ["--said", "--quote", "--file"]
         , word <- argv
         ]
         || any namesCode (take 1 (drop 1 argv))

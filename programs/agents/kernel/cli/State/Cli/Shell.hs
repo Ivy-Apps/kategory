@@ -4747,7 +4747,7 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
                                 )
     wakeFor showings = do
         plans <- traverse planNow (Inbox.plansIn showings)
-        pure (Said (InboxText.wake (rights plans) showings))
+        pure (Said (InboxText.wake (catMaybes plans) showings))
     sessionsTold at blind = \case
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
@@ -5463,18 +5463,13 @@ provenFor chief claim picked relay = do
             | otherwise -> do
                 startedThere <-
                     maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
-                plan <-
-                    maybe
-                        (pure (Left ProvenAnswer.NotRegistered))
-                        planNow
-                        (ProvenAnswer.planPath root)
+                plan <- maybe (pure Nothing) planNow (ProvenAnswer.planPath root)
                 let judged searched =
                         ProvenAnswer.prove
                             Evidence {chief = own, root, startedThere, searched, plan}
                             qid
                             picked
                             claim.quote
-                            claim.planRead
                     said =
                         Bifunctor.bimap
                             (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
@@ -5489,14 +5484,14 @@ provenFor chief claim picked relay = do
   where
     qid = relay.question.qid
 
--- | The plan file as it is now.
+-- | The plan file as it is now, if it reads.
 planNow ::
     (RoFileSystem :> es) =>
-    AbsPath -> Eff es (Either ProvenAnswer.PlanUnread ChiefEvent.PlanFile)
+    AbsPath -> Eff es (Maybe ChiefEvent.PlanFile)
 planNow path =
     FileSystem.readContents path <&> \case
-        Readable bytes -> Right (ChiefEvent.PlanFile path (sha256Of bytes))
-        Unreadable -> Left (ProvenAnswer.Unreadable path)
+        Readable bytes -> Just (ChiefEvent.PlanFile path (sha256Of bytes))
+        Unreadable -> Nothing
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
 Origin itself names the commit, so no local ref is trusted. One that does not
