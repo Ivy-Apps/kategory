@@ -10896,12 +10896,15 @@ readFacts = do
         Left why -> pure (facts Nothing Nothing, ["PR sync skipped - " <> why])
         Right Nothing -> pure (facts Nothing Nothing, [])
         Right (Just pr) ->
-            Git.headSha >>= \case
-                Nothing -> pure (facts Nothing (Just pr), [unknownLines "HEAD has no commit"])
-                Just head' ->
-                    Git.diffCounts (changedSince (fst <$> here) pr) head' >>= \case
-                        Right counts -> pure (facts (Just (changed counts.lines)) (Just pr), [])
-                        Left why -> pure (facts Nothing (Just pr), [unknownLines why])
+            changedLines (changedSince (fst <$> here) pr) <&> \case
+                Right counted -> (facts (Just counted) (Just pr), [])
+                Left why -> (facts Nothing (Just pr), [unknownLines why])
+
+-- | The lines HEAD changes since there, or why git counts none.
+changedLines :: (Git :> es) => Git.Since -> Eff es (Either Text Natural)
+changedLines since = runExceptT $ do
+    head' <- ExceptT (maybe (Left "HEAD has no commit") Right <$> Git.headSha)
+    changed . (.lines) <$> ExceptT (Git.diffCounts since head')
 
 {- | What the slice's workers changed, read from git before its merge is
 logged: from its first worker's base to its last one's head
@@ -10910,18 +10913,15 @@ Read here, as every worktree shares the repo's commits and the slice's may be
 gone. None with no run here or no revisions logged; a git failure warns.
 -}
 sliceCounts :: (Shell es) => SliceId -> Eff es (Maybe LineCounts, Text)
-sliceCounts slice =
-    runHere >>= \case
+sliceCounts slice = do
+    stored <- traverse (`Log.readUntil` Nothing) =<< runHere
+    let logged = either (const Nothing) Just =<< stored
+    case Slice.revisionsIn slice . (.events) =<< logged of
         Nothing -> pure (Nothing, "")
-        Just run ->
-            Log.readUntil run Nothing >>= \case
-                Left _ -> pure (Nothing, "")
-                Right logged -> case Slice.revisionsIn slice logged.events of
-                    Nothing -> pure (Nothing, "")
-                    Just (base, head') ->
-                        Git.diffCounts (Git.BaseCommit base) head' <&> \case
-                            Right counted -> (Just counted, "")
-                            Left why -> (Nothing, unknownLines why <> "\n")
+        Just (base, head') ->
+            Git.diffCounts (Git.BaseCommit base) head' <&> \case
+                Right counted -> (Just counted, "")
+                Left why -> (Nothing, unknownLines why <> "\n")
 
 -- | Why a diff's lines were not counted, as a command prints it.
 unknownLines :: Text -> Text
@@ -10949,25 +10949,25 @@ a parent log that does not read refuses, and nothing is written. Beside
 the write, the lines the gather tells ('gatherSources').
 -}
 gatheredHere :: (Shell es) => Eff es (Either Failure ([Event], [Text]))
-gatheredHere =
+gatheredHere = maybe (pure (Right mempty)) gathered =<< reviewHere
+  where
+    gathered (principal, at) = runExceptT $ do
+        parent <- ExceptT (parentLog (parentRun principal))
+        Bifunctor.first (Fold.gatherWrite at.scope parent)
+            <$> ExceptT (gatherSources at)
+
+-- | Who started the review run here that stands at its @gather@, and where it stands.
+reviewHere :: (Shell es) => Eff es (Maybe (Principal, AtGather))
+reviewHere =
     runHere >>= \case
-        Nothing -> pure (Right mempty)
+        Nothing -> pure Nothing
         Just run ->
             startedAs run >>= \case
-                Just start@Start {flow = Reviews _ _} ->
-                    replayedRun run >>= \case
-                        Right state -> case gatherAt state of
-                            Nothing -> pure (Right mempty)
-                            Just at ->
-                                parentLog (parentRun start.principal) >>= \case
-                                    Left failure -> pure (Left failure)
-                                    Right parent ->
-                                        fmap (Bifunctor.first (Fold.gatherWrite at.scope parent))
-                                            <$> gatherSources at
-                        -- The locked read tells a log that does not replay.
-                        Left _ -> pure (Right mempty)
-                Just Start {flow = Leads _} -> pure (Right mempty)
-                Nothing -> pure (Right mempty)
+                Just Start {flow = Reviews _ _, principal} ->
+                    -- The locked read tells a log that does not replay.
+                    either (const Nothing) (fmap (principal,) . gatherAt) <$> replayedRun run
+                Just Start {flow = Leads _} -> pure Nothing
+                Nothing -> pure Nothing
 
 -- | The log of the run that started a review, read without the lock: none with no parent.
 parentLog :: (Log :> es) => Maybe RunId -> Eff es (Either Failure [Envelope])
