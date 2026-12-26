@@ -41,6 +41,7 @@ module State.Protocol.Handback (
 
 import Control.Applicative ((<|>))
 import Data.Bifunctor qualified as Bifunctor
+import Data.Either (fromRight)
 import Data.List (genericLength)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (
@@ -503,6 +504,10 @@ handbackWord = maybe ReadyWord wordOf
 data Typed = Typed {events :: [Event], untriaged :: Maybe OneLine}
     deriving stock (Eq, Show)
 
+-- | These events, with nothing to triage.
+recorded :: [Event] -> Typed
+recorded events = Typed events Nothing
+
 {- | A worker's hand-back as the run at its step records it. @READY@ is the
 step's done outcome, from the step's own runner only; a question is asked;
 @BLOCKED@, @FAILED@, a plan found wrong and a question with no kind are the
@@ -766,6 +771,15 @@ no token (a reviewer's table, a refine pass's findings), or a token line.
 -}
 data HandsBack = AsReport | WithToken
 
+{- | The commits a step's done may name: the worktree's HEAD, and those the
+hand-back's own lines name.
+-}
+data Commits = Commits
+    { worktreeHead :: Maybe Sha
+    , reviewedHead :: Maybe Sha
+    , simplified :: Maybe Sha
+    }
+
 fromWorker ::
     Steps ->
     OpenGraph ->
@@ -776,158 +790,173 @@ fromWorker ::
     Handback ->
     Either Refusal Typed
 fromWorker steps g state worktreeHead next agent handback = case handback.token of
-    -- A forked worker reports in its own shape (a researcher's opens with its index): any hand-back closes its child.
-    Nothing -> recorded <$> done (not forked)
-    Just (Ready _) -> recorded <$> done False
+    Nothing -> recorded <$> doneUnsaid
+    Just (Ready _) -> recorded <$> done
     Just token@(NeedsDecision need) ->
-        deciding <$> case need of
-            Asks question -> Right (recorded (asked question))
-            StuckOn why -> Right (recorded (asked (Question stuckQId Stuck why)))
-            PlanWrong _ -> triage token
-            Untyped _ -> triage token
+        prefixed decidedPrefix <$> case need of
+            Asks question -> Right (asked question)
+            StuckOn why -> Right . asked $ Question stuckQId Stuck why
+            PlanWrong _ -> triage agent token
+            Untyped _ -> triage agent token
     -- The parent waits: nothing changes in this run.
     Just (Await _ _) -> Right (recorded [])
     Just (AwaitHandover _) -> Left (NotAwaitable handoverWord handback.run)
-    Just token@(Blocked _) -> closing <$> triage token
-    Just token@(Failed _) -> closing <$> triage token
+    Just token@(Blocked _) -> closing <$> triage agent token
+    Just token@(Failed _) -> closing <$> triage agent token
   where
-    recorded events = Typed events Nothing
+    forked = isJust (forkedStep steps g state agent)
+    commits =
+        Commits
+            { worktreeHead
+            , reviewedHead = handback.reviewedHead
+            , simplified = handback.simplified
+            }
+    -- How the step here hands back, once its runner is known to be this agent.
+    handedBack = do
+        (place, step) <-
+            maybe (Left (Why "the run is at no step a subagent runs")) Right $
+                stepHere steps g state agent
+        runsStep steps agent step
+        Right (doneOf commits place.scope step)
+    done = snd =<< handedBack
+    {- The done of a worker whose token does not say it. A forked worker reports in its own shape (a researcher's opens
+    with its index): any hand-back closes its child. Any other's step must take a report.
+    -}
+    doneUnsaid
+        | forked = done
+        | otherwise =
+            handedBack >>= \case
+                (WithToken, _) -> Left NoToken
+                (AsReport, events) -> events
     -- A forked worker is done whatever it says: its child hands back first.
-    closing = prefixed (donePrefix forked)
+    closing = prefixed (if forked then fromRight [] done else [])
     {- A report step's worker delivered its findings beside its decision: the
     step is done too. One whose done needs a field it lacks (a review's head) is not.
     -}
-    deciding = prefixed decidedPrefix
-    decidedPrefix = donePrefix (forked || reports)
+    decidedPrefix = fromRight [] doneUnsaid
     prefixed prefix typed = typed {events = prefix <> typed.events}
-    donePrefix closes = case (closes, done False) of
-        (True, Right events) -> events
-        _ -> []
     -- The question's line comes after the done prefix: its qid is that line's id.
     stuckQId = case next of
         QId run n -> QId run (n + genericLength decidedPrefix)
-    forked = isJust (forkedStep steps g state agent)
-    reports = case stepHere steps g state agent of
-        Just (place, step) -> case fst (doneOf place.scope step) of
-            AsReport -> True
-            WithToken -> False
-        Nothing -> False
-    -- Logged, so @state next@ advises the triage until the run asks it.
-    triage token =
-        (\line -> Typed [Event.WorkerHandedBack agent line] (Just line))
-            <$> Bifunctor.first Why (oneLine (tokenLine token))
-    asked question = [Asked (Asking question (askedAt state) asker) mempty]
+    asked question = recorded [Asked (Asking question (askedAt state) asker) mempty]
     asker = maybe (Subagent agent) ChildRun handback.run
-    done isReport = do
-        (place, step@(AnyStep _ (SomeStep s))) <-
-            maybe
-                (Left (Why "the run is at no step a subagent runs"))
-                Right
-                (stepHere steps g state agent)
-        let StateName label = stepName s
-            AgentRole roleName = agent
-        case (row steps s).runner of
-            Agent runner _ | runner == familyOf steps agent -> Right ()
-            Agent (AgentRole runner) _ -> Left (Why (label <> " is run by " <> runner <> ", not " <> roleName))
-            Inline -> Left (Why (label <> " runs inline, not by " <> roleName))
-        let (handsBack, events) = doneOf place.scope step
-        case handsBack of
-            WithToken | isReport -> Left NoToken
-            WithToken -> events
-            AsReport -> events
-    {- One arm per layer, each total over its steps: how the step's worker
-    hands back, and its outcome in the step's scope.
-    -}
-    doneOf :: ScopePath -> AnyStep -> (HandsBack, Either Refusal [Event])
-    doneOf scope (AnyStep l (SomeStep s)) = case l of
-        GatherLayer -> case s of
-            Gather.Research -> tokened (took Gather.ResearchHandedBack)
-            Gather.Interview -> inline s
-            Gather.DeriskResearch -> tokened (took Gather.DeriskResearchHandedBack)
-            Gather.DeriskInterview -> inline s
-            Gather.Discuss -> inline s
-            Gather.Notes -> inline s
-            Gather.Detect -> inline s
-        PlanLayer -> case s of
-            Plan.SimplifyP -> reported (took SimplifyPlanDone)
-            Plan.GeneralizeP -> reported (took GeneralizePlanDone)
-            Plan.StandardsP -> reported (took StandardsPlanDone)
-            Plan.AlignP -> reported (took AlignPlanDone)
-            Plan.PlanS -> inline s
-            Plan.Present -> inline s
-            Plan.Confirm -> inline s
-            Plan.Adjust -> inline s
-            Plan.Adopt -> inline s
-        BuildLayer -> case s of
-            -- A forked child: a hand-back ends its slice's worker alone ('sliceEnded'), and the slices' await moves on by itself.
-            Build.ImplementSlice -> tokened (Right [])
-            Build.Implement -> inline s
-            Build.Refactor -> tokened (took . RefactorDone =<< atHead)
-            Build.Draft -> inline s
-            Build.SliceS -> inline s
-        ReviewLayer -> case s of
-            -- Historical: no flow draws it, so no worker hands it back.
-            Review.Review -> inline s
-            -- The child review run's hand-back settles the review await, then this join passes.
-            Review.Judged -> inline s
-            -- A forked child: a hand-back ends its fix slice's fixer alone ('sliceEnded'), and the fixers' await moves on by itself.
-            Review.FixSlice -> tokened (Right [])
-            -- The join: the lead records it once every fixer's branch is merged.
-            Review.Fix -> inline s
-            Review.PickRows -> inline s
-            Review.ReReview ->
-                reported
-                    (took . ReReviewRows =<< required "Reviewed head: <sha>" handback.reviewedHead)
-        -- The review-lead runs each of its run's steps itself, but the forked one.
-        ReviewRunLayer -> case s of
-            -- A forked child: a hand-back ends its reviewer's worker alone, and the reviewers' await moves on by itself.
-            ReviewRun.ReviewGroup -> reported (Right [])
-            -- A verifier's hand-back ends its group's worker alone, and the verifiers' await moves on by itself.
-            ReviewRun.Verify -> reported (Right [])
-            -- The kernel takes these: verify_plan in triage.done's write, verified as the await leaves.
-            ReviewRun.VerifyPlan -> inline s
-            ReviewRun.Verified -> inline s
-            ReviewRun.GatherSources -> inline s
-            ReviewRun.ReviewPlanS -> inline s
-            ReviewRun.Owners -> inline s
-            ReviewRun.TriageS -> inline s
-            ReviewRun.HandBack -> inline s
-        ShipLayer -> case s of
-            Ship.Describe -> tokened (took . DescribeDone =<< atHead)
-            Ship.Visual -> tokened (took . VisualDone =<< atHead)
-            Ship.SimplifyPR ->
-                tokened
-                    ( took . SimplifyPrDone
-                        =<< maybe (Left (NoSimplified worktreeHead)) Right handback.simplified
-                    )
-            Ship.FixPR -> tokened (took . FixPrDone =<< atHead)
-            Ship.AwaitCi -> inline s
-            Ship.Ready -> inline s
-            Ship.Gaps -> inline s
-        TicketLayer -> case s of
-            Ticket.WriteTicket -> inline s
-            Ticket.Explain -> inline s
-            Ticket.Doc -> inline s
-            Ticket.Brief -> inline s
-            Ticket.ReviewCode -> reported (took Ticket.ReviewCodeHandedBack)
-        FanLayer -> case s of
-            Fan.Breakdown _ -> inline s
-            Fan.Merge _ -> inline s
-        PickLayer -> inline s
-        FuelLayer -> inline s
-      where
-        took :: (KnownLayer k) => Outcome (s :: k) l -> Either Refusal [Event]
-        took outcome = Right [tookIn scope outcome]
+
+-- | Refuses an agent whose family does not run the step.
+runsStep :: Steps -> AgentRole -> AnyStep -> Either Refusal ()
+runsStep steps agent (AnyStep _ (SomeStep s)) = case (row steps s).runner of
+    Agent runner _
+        | runner == familyOf steps agent -> Right ()
+        | otherwise ->
+            Left . Why $
+                label <> " is run by " <> roleText runner <> ", not " <> roleText agent
+    Inline -> Left . Why $ label <> " runs inline, not by " <> roleText agent
+  where
+    label = stateNameText (stepName s)
+
+-- | A token for the run itself to triage, logged so @state next@ advises the triage until the run asks it.
+triage :: AgentRole -> Token -> Either Refusal Typed
+triage agent token = do
+    line <- tokenAsLine token
+    Right (Typed [Event.WorkerHandedBack agent line] (Just line))
+
+-- | The token as line 1 says it.
+tokenAsLine :: Token -> Either Refusal OneLine
+tokenAsLine = Bifunctor.first Why . oneLine . tokenLine
+
+{- | One arm per layer, each total over its steps: how the step's worker
+hands back, and its outcome in the step's scope.
+-}
+doneOf :: Commits -> ScopePath -> AnyStep -> (HandsBack, Either Refusal [Event])
+doneOf commits scope (AnyStep l (SomeStep s)) = case l of
+    GatherLayer -> case s of
+        Gather.Research -> tokened (took Gather.ResearchHandedBack)
+        Gather.Interview -> inline s
+        Gather.DeriskResearch -> tokened (took Gather.DeriskResearchHandedBack)
+        Gather.DeriskInterview -> inline s
+        Gather.Discuss -> inline s
+        Gather.Notes -> inline s
+        Gather.Detect -> inline s
+    PlanLayer -> case s of
+        Plan.SimplifyP -> reported (took SimplifyPlanDone)
+        Plan.GeneralizeP -> reported (took GeneralizePlanDone)
+        Plan.StandardsP -> reported (took StandardsPlanDone)
+        Plan.AlignP -> reported (took AlignPlanDone)
+        Plan.PlanS -> inline s
+        Plan.Present -> inline s
+        Plan.Confirm -> inline s
+        Plan.Adjust -> inline s
+        Plan.Adopt -> inline s
+    BuildLayer -> case s of
+        -- A forked child: a hand-back ends its slice's worker alone ('sliceEnded'), and the slices' await moves on by itself.
+        Build.ImplementSlice -> tokened (Right [])
+        Build.Implement -> inline s
+        Build.Refactor -> tokened (took . RefactorDone =<< atHead)
+        Build.Draft -> inline s
+        Build.SliceS -> inline s
+    ReviewLayer -> case s of
+        -- Historical: no flow draws it, so no worker hands it back.
+        Review.Review -> inline s
+        -- The child review run's hand-back settles the review await, then this join passes.
+        Review.Judged -> inline s
+        -- A forked child: a hand-back ends its fix slice's fixer alone ('sliceEnded'), and the fixers' await moves on by itself.
+        Review.FixSlice -> tokened (Right [])
+        -- The join: the lead records it once every fixer's branch is merged.
+        Review.Fix -> inline s
+        Review.PickRows -> inline s
+        Review.ReReview ->
+            reported
+                (took . ReReviewRows =<< required "Reviewed head: <sha>" commits.reviewedHead)
+    -- The review-lead runs each of its run's steps itself, but the forked one.
+    ReviewRunLayer -> case s of
+        -- A forked child: a hand-back ends its reviewer's worker alone, and the reviewers' await moves on by itself.
+        ReviewRun.ReviewGroup -> reported (Right [])
+        -- A verifier's hand-back ends its group's worker alone, and the verifiers' await moves on by itself.
+        ReviewRun.Verify -> reported (Right [])
+        -- The kernel takes these: verify_plan in triage.done's write, verified as the await leaves.
+        ReviewRun.VerifyPlan -> inline s
+        ReviewRun.Verified -> inline s
+        ReviewRun.GatherSources -> inline s
+        ReviewRun.ReviewPlanS -> inline s
+        ReviewRun.Owners -> inline s
+        ReviewRun.TriageS -> inline s
+        ReviewRun.HandBack -> inline s
+    ShipLayer -> case s of
+        Ship.Describe -> tokened (took . DescribeDone =<< atHead)
+        Ship.Visual -> tokened (took . VisualDone =<< atHead)
+        Ship.SimplifyPR ->
+            tokened
+                ( took . SimplifyPrDone
+                    =<< maybe (Left (NoSimplified commits.worktreeHead)) Right commits.simplified
+                )
+        Ship.FixPR -> tokened (took . FixPrDone =<< atHead)
+        Ship.AwaitCi -> inline s
+        Ship.Ready -> inline s
+        Ship.Gaps -> inline s
+    TicketLayer -> case s of
+        Ticket.WriteTicket -> inline s
+        Ticket.Explain -> inline s
+        Ticket.Doc -> inline s
+        Ticket.Brief -> inline s
+        Ticket.ReviewCode -> reported (took Ticket.ReviewCodeHandedBack)
+    FanLayer -> case s of
+        Fan.Breakdown _ -> inline s
+        Fan.Merge _ -> inline s
+    PickLayer -> inline s
+    FuelLayer -> inline s
+  where
+    took :: (KnownLayer k) => Outcome (s :: k) l -> Either Refusal [Event]
+    took outcome = Right [tookIn scope outcome]
     reported events = (AsReport, events)
     tokened events = (WithToken, events)
     inline :: (StepSet k) => Sing (s :: k) -> (HandsBack, Either Refusal [Event])
-    inline s =
-        let StateName label = stepName s
-         in (WithToken, Left (Why (label <> " has no done a subagent hands back")))
-    atHead :: Either Refusal Sha
-    atHead = required "HEAD (run it in the worktree)" worktreeHead
+    inline step =
+        ( WithToken
+        , Left . Why $
+            stateNameText (stepName step) <> " has no done a subagent hands back"
+        )
+    atHead = required "HEAD (run it in the worktree)" commits.worktreeHead
     required :: Text -> Maybe a -> Either Refusal a
-    required what = maybe (Left (Why ("no " <> what))) Right
+    required what = maybe (Left . Why $ "no " <> what) Right
 
 {- | A tasked child whose agent is gone already, its run live: its own
 handover, or the lead, recorded it, so a fresh agent resumes it.
