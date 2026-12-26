@@ -11087,80 +11087,108 @@ instance Exception GatherFailed
 gathering ::
     (Gh :> es, Git :> es, Ctx :> es) => ReviewTarget -> Eff es ([Event], [Text])
 gathering = \case
-    ReviewsPr url -> do
-        pr <-
-            readOr
-                "a GitHub PR URL"
-                (maybe (Left (Text.unpack (Codec.urlText url))) Right (prAddress url))
-        reply <-
-            readOr "the Gather reply" . Gather.parseGather
-                =<< Gh.graphql (Gather.gatherQuery pr)
-        fetched reply.baseOid Git.ShaOnOrigin
-        fetched reply.headOid (Git.PullHead pr.number)
-        let base = Event.Branch (Codec.shaText reply.baseOid)
-        diff <- Ctx.branchDiff base reply.headOid
-        commits <- readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
-        similar <- case nonEmpty commits of
-            Nothing -> pure ""
-            Just found ->
-                Gather.readableBody Gather.similarPrsBody
-                    . Gather.parseSimilarPrs found
-                    <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
-        let fromPr = Gather.fromPr reply
-        mechanical
-            base
-            (Git.BaseCommit reply.baseOid)
-            diff
-            reply.headOid
-            fromPr.lastPosted
-            similar
-            fromPr.sources
-            <&> Bifunctor.first
-                ( <>
-                    [ FindingRaised (ReviewLog.At (ReviewLog.PostedIn e.posted)) e.finding
-                    | e <- fromPr.earlier
-                    ]
-                )
-    ReviewsFrom base -> do
-        head' <-
-            maybe (throwIO (GatherFailed "HEAD has no commit")) pure =<< Git.headSha
-        diff <- Ctx.branchDiff base head'
-        commits <- readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
-        mechanical
-            base
-            (Git.NamedRef base)
-            diff
-            head'
-            Nothing
-            (Gather.similarCommitsBody commits)
-            [ReviewLog.Body kind "" | kind <- Gather.prKinds]
+    ReviewsPr url -> gatheringPr url
+    ReviewsFrom base -> gatheringFrom base
+
+-- | A PR's gather: its similar commits are told by the PRs that merged them.
+gatheringPr ::
+    (Gh :> es, Git :> es, Ctx :> es) => Artifact.Url -> Eff es ([Event], [Text])
+gatheringPr url = do
+    pr <-
+        readOr
+            "a GitHub PR URL"
+            (maybe (Left (Text.unpack (Codec.urlText url))) Right (prAddress url))
+    reply <-
+        readOr "the Gather reply" . Gather.parseGather
+            =<< Gh.graphql (Gather.gatherQuery pr)
+    fetched reply.baseOid Git.ShaOnOrigin
+    fetched reply.headOid (Git.PullHead pr.number)
+    let base = Event.Branch (Codec.shaText reply.baseOid)
+    diff <- Ctx.branchDiff base reply.headOid
+    commits <- similarCommits diff
+    similar <- case nonEmpty commits of
+        Nothing -> pure ""
+        Just found ->
+            Gather.readableBody Gather.similarPrsBody
+                . Gather.parseSimilarPrs found
+                <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
+    gatheringDiff
+        Compared
+            { base
+            , since = Git.BaseCommit reply.baseOid
+            , headSha = reply.headOid
+            , diff
+            }
+        similar
+        (Gather.fromPr reply)
   where
-    mechanical base since diff headSha lastPosted similar fromPr = do
-        files <- readOr "ctx's diff folder" (Gather.diffIndex diff.folder)
-        adr <- adrIndex headSha (Set.fromList (map (.path) files))
-        let sources lines' =
-                [ ReviewGathered ReviewLog.Gathered source
-                | source <-
-                    ReviewLog.DiffIndex
-                        ReviewLog.Diff
-                            { base = Just base
-                            , headSha = Just headSha
-                            , lastPosted
-                            , files
-                            , lines = lines'
-                            }
-                        : ReviewLog.Body ReviewLog.RepoRules diff.rules
-                        : ReviewLog.Body ReviewLog.SimilarPrs similar
-                        : fromPr
-                            <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
-                ]
-            adrTold = ["ADR index skipped: " <> why | Left why <- [adr]]
-        Git.diffCounts since headSha <&> \case
-            Right counts -> (sources (Just counts.lines), adrTold)
-            Left why -> (sources Nothing, unknownLines why : adrTold)
     fetched sha from =
         Git.fetchCommit sha from >>= either (throwIO . GatherFailed) pure
-    readOr what = either (\why -> throwIO (GatherFailed (what <> ": " <> Text.pack why))) pure
+
+-- | The gather of a diff with no PR: each of a PR's sources is empty.
+gatheringFrom ::
+    (Git :> es, Ctx :> es) => Branch -> Eff es ([Event], [Text])
+gatheringFrom base = do
+    headSha <-
+        maybe (throwIO (GatherFailed "HEAD has no commit")) pure =<< Git.headSha
+    diff <- Ctx.branchDiff base headSha
+    commits <- similarCommits diff
+    gatheringDiff
+        Compared {base, since = Git.NamedRef base, headSha, diff}
+        (Gather.similarCommitsBody commits)
+        Gather.FromPr
+            { sources = [ReviewLog.Body kind "" | kind <- Gather.prKinds]
+            , earlier = []
+            , lastPosted = Nothing
+            }
+
+-- | The diff a review reads, and the two ends it is taken between.
+data Compared = Compared
+    { base :: Branch
+    , since :: Git.Since
+    -- ^ The same base, as git counts the diff's lines from it.
+    , headSha :: Sha
+    , diff :: Ctx.CtxDiff
+    }
+
+{- | The sources read from the diff itself, among them the text that tells its
+similar commits, then what its PR holds.
+-}
+gatheringDiff ::
+    (Git :> es) => Compared -> Text -> Gather.FromPr -> Eff es ([Event], [Text])
+gatheringDiff compared similar fromPr = do
+    files <- readOr "ctx's diff folder" (Gather.diffIndex compared.diff.folder)
+    adr <- adrIndex compared.headSha (Set.fromList (map (.path) files))
+    counts <- Git.diffCounts compared.since compared.headSha
+    let sources =
+            ReviewLog.DiffIndex
+                ReviewLog.Diff
+                    { base = Just compared.base
+                    , headSha = Just compared.headSha
+                    , lastPosted = fromPr.lastPosted
+                    , files
+                    , lines = either (const Nothing) (Just . (.lines)) counts
+                    }
+                : ReviewLog.Body ReviewLog.RepoRules compared.diff.rules
+                : ReviewLog.Body ReviewLog.SimilarPrs similar
+                : fromPr.sources
+                    <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
+    pure
+        ( map (ReviewGathered ReviewLog.Gathered) sources
+            <> [ FindingRaised (ReviewLog.At (ReviewLog.PostedIn e.posted)) e.finding
+               | e <- fromPr.earlier
+               ]
+        , [unknownLines why | Left why <- [counts]]
+            <> ["ADR index skipped: " <> why | Left why <- [adr]]
+        )
+
+-- | The earlier commits on the changed paths, as ctx lists them.
+similarCommits :: Ctx.CtxDiff -> Eff es [Gather.SimilarCommit]
+similarCommits diff = readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
+
+-- | What was read, or the gather's failure naming what does not read.
+readOr :: Text -> Either String a -> Eff es a
+readOr what = either (\why -> throwIO (GatherFailed (what <> ": " <> Text.pack why))) pure
 
 {- | The repo's ADR index at this commit ('Adr.indexBody'), each ADR among
 the changed paths marked: none when it has no ADR and no glossary. A git
