@@ -8,7 +8,11 @@ build-type:    Simple
 -- minus the extensions olog does not use.
 common shared-properties
   default-language:   GHC2024
-  ghc-options:        -Wall -Werror -Wunused-packages
+  ghc-options:
+    -Wall -Werror -Wunused-packages -Wmissing-deriving-strategies
+    -Wprepositive-qualified-module -Wmissing-export-lists -Widentities
+    -Wincomplete-record-selectors
+
   default-extensions:
     DerivingStrategies
     DuplicateRecordFields

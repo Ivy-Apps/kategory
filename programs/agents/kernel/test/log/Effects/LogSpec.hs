@@ -701,7 +701,7 @@ childOf parent run =
 -- | An event past the start, at this seq.
 followed :: RunId -> Integer -> Envelope
 followed run n =
-    envelope run (fromIntegral n) (Refused (Note (RefusalCode "no_edge") "n" "f"))
+    envelope run n (Refused (Note (RefusalCode "no_edge") "n" "f"))
 
 -- | One more event after those logged.
 appendOne :: Either a Logged -> ([Envelope], ())

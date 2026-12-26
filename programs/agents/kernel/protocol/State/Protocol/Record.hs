@@ -55,7 +55,6 @@ module State.Protocol.Record (
     shardDropCommand,
     causeOwnerCommand,
     causeSettledCommand,
-    requirementAddUsage,
     gapSourceUsage,
     recordGapCommand,
     Slot (..),
@@ -679,12 +678,6 @@ reason already shell words or slots: a concern is never kept, only raised.
 -}
 concernDropFlag :: Text -> Text -> Text
 concernDropFlag cid reason = "--decide " <> cid <> "=dropped:" <> reason
-
-requirementAddUsage :: Text
-requirementAddUsage =
-    "state requirement add --source "
-        <> choices Requirement.sourceText
-        <> " \"<text>\""
 
 {- | What the run may record at a used-up budget of the step at this state:
 the ways out of its loop, then as its 'AtCap' says - nothing more, a stop,
