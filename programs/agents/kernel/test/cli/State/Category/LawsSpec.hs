@@ -77,7 +77,14 @@ import State.Category.Step (
  )
 import State.Category.Ty (NotSum, TyOf (..))
 import State.Cli.Render (workCaps)
-import State.Flow.Combinator (choice, choiceLoop, nameOf, parallel, upTo)
+import State.Flow.Combinator (
+    ChoiceLoopS,
+    choice,
+    choiceLoop,
+    nameOf,
+    parallel,
+    upTo,
+ )
 import State.Flow.Triage (Sing (..), TriageStep (..))
 import State.FlowName (FlowName (EngineerFlow))
 import State.Role (RoleDef (..), SomeFlow (..), roles)
@@ -118,14 +125,9 @@ spec = describe "laws" $ do
     describe "sums" $ do
         it "case_beta_each_summand_walks_as_its_branch" . hedgehog $ do
             (AnyFlow f, AnyFlow g) <- forAll genCase
-            let walked label = case graph (triaged f g) of
-                    Right whole
-                        | Just (Edge {to = At entry}) <-
-                            Map.lookup
-                                (whole.inPort, EventName (StateName "triage") (OutcomeName label))
-                                whole.edges ->
-                            Right whole {inPort = entry}
-                    other -> other
+            let walked label =
+                    enteredBy (EventName (StateName "triage") (OutcomeName label))
+                        <$> graph (triaged f g)
             ( bisimilar <$> walked "small" <*> graph f
                 , bisimilar <$> walked "big" <*> graph (Do ImplementSlice :> g)
                 )
@@ -156,14 +158,9 @@ spec = describe "laws" $ do
 
         it "a_sum_exit_s_each_label_walks_as_its_case_branch" . hedgehog $ do
             (AnyFlow f, AnyFlow g) <- forAll genSorted
-            let walked label = case graph (sorted sorts f g) of
-                    Right whole
-                        | Just (Edge {to = At entry}) <-
-                            Map.lookup
-                                (whole.inPort, EventName (StateName "sort") (OutcomeName label))
-                                whole.edges ->
-                            Right whole {inPort = entry}
-                    other -> other
+            let walked label =
+                    enteredBy (EventName (StateName "sort") (OutcomeName label))
+                        <$> graph (sorted sorts f g)
             ( bisimilar <$> walked "small" <*> graph f
                 , bisimilar <$> walked "big" <*> graph (Do ImplementSlice :> g)
                 )
@@ -249,8 +246,7 @@ spec = describe "laws" $ do
                         "polish"
                         (#enough :-> Flow.Exit :& #fix :-> fixCapped :> f :& #simplify :-> g :& End)
             ( bisimilar
-                    <$> graph
-                        (choiceLoop "polish" Id (#fix :-> fixCapped :> f :& #simplify :-> g :& End))
+                    <$> graph (polishLoop f g)
                     <*> graph (Catch (Scope copy body :> Loop "polish" body))
                 )
                 === Right []
@@ -259,8 +255,7 @@ spec = describe "laws" $ do
         it "the_order_of_the_actions_changes_nothing_a_run_walks" . hedgehog $ do
             (AnyFlow f, AnyFlow g) <- forAll genPolishActions
             ( bisimilar
-                    <$> graph
-                        (choiceLoop "polish" Id (#fix :-> fixCapped :> f :& #simplify :-> g :& End))
+                    <$> graph (polishLoop f g)
                     <*> graph
                         (choiceLoop "polish" Id (#simplify :-> g :& #fix :-> fixCapped :> f :& End))
                 )
@@ -369,13 +364,24 @@ builds: a clash inside either refuses the whole term.
 genPolishActions :: Gen (AnyFlow 'PR 'Nothing 'PR, AnyFlow 'PR 'Nothing 'PR)
 genPolishActions =
     Gen.filter
-        ( \(AnyFlow f, AnyFlow g) ->
-            isRight
-                ( graph
-                    (choiceLoop "polish" Id (#fix :-> fixCapped :> f :& #simplify :-> g :& End))
-                )
-        )
+        (\(AnyFlow f, AnyFlow g) -> isRight (graph (polishLoop f g)))
         ((,) <$> genEndo prKit <*> genEndo prKit)
+
+-- | A choice loop of two actions on a PR, the first after a capped fix.
+polishLoop ::
+    Flow f 'PR 'Nothing 'PR ->
+    Flow g 'PR 'Nothing 'PR ->
+    Flow
+        ( ChoiceLoopS
+            'PR
+            '[ '("fix", 'PR), '("simplify", 'PR)]
+            IdS
+            '[CappedS (DoS FixPR) :>> f, g]
+        )
+        'PR
+        'Nothing
+        'PR
+polishLoop f g = choiceLoop "polish" Id (#fix :-> fixCapped :> f :& #simplify :-> g :& End)
 
 -- | A triage, then a case of its two summands.
 triaged ::
@@ -412,6 +418,12 @@ engineers = Group "engineers" (ChildRuns EngineerFlow)
 -- | A capped fix of a PR: what bounds a choice loop over PRs.
 fixCapped :: Flow (CappedS (DoS FixPR)) 'PR 'Nothing 'PR
 fixCapped = upTo 5 Stop (Step FixPR)
+
+-- | The graph walked from where this event leaves its in port, or as it is when the event reaches no state.
+enteredBy :: EventName -> OpenGraph -> OpenGraph
+enteredBy event whole = case Map.lookup (whole.inPort, event) whole.edges of
+    Just (Edge {to = At entry}) -> whole {inPort = entry}
+    _ -> whole
 
 -- | The graph with each state's path its rank, or the clash that refuses the term.
 drawn :: (NotSum i, NotSum o) => Flow s i e o -> Either Clash OpenGraph

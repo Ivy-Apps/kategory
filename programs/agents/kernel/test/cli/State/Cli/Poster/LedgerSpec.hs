@@ -94,7 +94,7 @@ spec = do
                 `shouldBe` within'
                     (withParts partsCap)
                         { parts =
-                            known (postPart (body "only") [anInline] [aFile])
+                            aPart "only" [anInline] [aFile]
                                 :| replicate (partsCap - 1) (summaryOnly "more")
                         }
                     1
@@ -104,8 +104,8 @@ spec = do
                 `shouldBe` within'
                     twoParts
                         { parts =
-                            known (postPart (body "first") [] [aFile])
-                                :| [known (postPart (body "crowded") [] (replicate commentsPerReview aFile))]
+                            aPart "first" [] [aFile]
+                                :| [aPart "crowded" [] (replicate commentsPerReview aFile)]
                         }
                     0
                     0
@@ -178,9 +178,8 @@ spec = do
                         , body = body inlineBody
                         }
                 spread =
-                    with
-                        (onePart (known (postPart (body "s") [anInline, again] [aFile])))
-                        [known (postPart (body "t") [anInline] [])]
+                    onePart (aPart "s" [anInline, again] [aFile])
+                        `with` [aPart "t" [anInline] []]
             posted aSha (allPosts spread) `shouldBe` True
         it "is false with a part missing" $
             posted aSha (reviewsOnly [bot (partReview 2)]) `shouldBe` False
@@ -372,30 +371,22 @@ twoParts =
         , round = round' 2
         , progress = Complete
         , parts =
-            known
-                ( postPart
-                    (body "**Changes requested.**")
-                    [ PartInline
-                        { path = path "src/Parser.hs"
-                        , lines = oneLine (line 10)
-                        , body = body inlineBody
-                        }
-                    ]
-                    [aFile]
-                )
-                :| [ known
-                        ( postPart
-                            (body "Part 2 of 2.")
-                            [ PartInline
-                                { path = path "src/Lexer.hs"
-                                , lines = oneLine (line 7)
-                                , body = body "An unused import."
-                                }
-                            ]
-                            []
-                        )
+            aPart "**Changes requested.**" [anInline] [aFile]
+                :| [ aPart
+                        "Part 2 of 2."
+                        [ PartInline
+                            { path = path "src/Lexer.hs"
+                            , lines = oneLine (line 7)
+                            , body = body "An unused import."
+                            }
+                        ]
+                        []
                    ]
         }
+
+-- | A part of this summary, these line comments and these file-level ones.
+aPart :: Text -> [PartInline] -> [PartFile] -> PostPart
+aPart summary inlines files = known (postPart (body summary) inlines files)
 
 withParts :: Int -> PostPlan
 withParts count =
@@ -404,7 +395,7 @@ withParts count =
         }
 
 summaryOnly :: Text -> PostPart
-summaryOnly summary = known (postPart (body summary) [] [])
+summaryOnly summary = aPart summary [] []
 
 -- | A capping 'capping' should give: this plan, this many parts and comments cut.
 within' :: PostPlan -> Int -> Int -> (PostPlan, NotPosted)
@@ -426,7 +417,7 @@ crowded :: Int -> PostPlan
 crowded count = twoParts {parts = summaryOnly "first" :| [crowdedPart count]}
 
 crowdedPart :: Int -> PostPart
-crowdedPart count = known (postPart (body "crowded") [] (replicate count aFile))
+crowdedPart count = aPart "crowded" [] (replicate count aFile)
 
 anInline :: PartInline
 anInline =
