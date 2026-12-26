@@ -4125,61 +4125,49 @@ registerPlan ::
 registerPlan run found from by labels tier = do
     for_ from derivable
     for_ by spanned
-    Right
-        ( Plan
-            [ArtifactLogged artifact from by labels tier]
-            ( \_ written ->
-                printed
-                    ( foldMap
-                        ( \(n, logged) ->
-                            artifactLine run.state.run n logged
-                                <> "show: state artifact show "
-                                <> numberedText run.state.run n
-                                <> "\n"
-                        )
-                        (artifactsWritten written)
-                    )
-            )
-        )
+    pure $
+        Plan
+            [ArtifactLogged (artifactAt found) from by labels tier]
+            (\_ -> printed . foldMap (uncurry registeredLines) . artifactsWritten)
   where
-    artifact = case found of
-        AtUrl kind uri -> Url kind uri
-        AtPath kind (path, bytes) -> File (register kind path bytes).file
+    registeredLines n logged =
+        artifactLine run.state.run n logged
+            <> "show: state artifact show "
+            <> numberedText run.state.run n
+            <> "\n"
     derivable n
         | n `elem` map fst (artifactsOf run.logged) = Right ()
         | otherwise =
-            Left
-                ( Failure
-                    BadInput
-                    ("--from " <> tshow n)
-                    ("line " <> tshow n <> " of run " <> runIdText run.state.run <> " is no artifact")
-                    ( pure
-                        ( "state artifact <path|url> --kind <k> "
-                            <> tierChoice
-                            <> " --from <the seq state artifact printed>"
-                        )
-                    )
-                )
+            notThere "--from" n "is no artifact" "<the seq state artifact printed>"
     spanned span'
         | span' `elem` map fst (spansOf run.logged) = Right ()
         | otherwise =
-            Left
-                ( Failure
-                    BadInput
-                    ("--span " <> tshow span'.spanSeq)
-                    ( "line "
-                        <> tshow span'.spanSeq
-                        <> " of run "
-                        <> runIdText run.state.run
-                        <> " starts no span"
-                    )
-                    ( pure
-                        ( "state artifact <path|url> --kind <k> "
-                            <> tierChoice
-                            <> " --span <the seq of the agent's span_started>"
-                        )
-                    )
+            notThere
+                "--span"
+                span'.spanSeq
+                "starts no span"
+                "<the seq of the agent's span_started>"
+    notThere option n why value =
+        Left
+            ( Failure
+                BadInput
+                (option <> " " <> tshow n)
+                ("line " <> tshow n <> " of run " <> runIdText run.state.run <> " " <> why)
+                ( pure $
+                    "state artifact <path|url> --kind <k> "
+                        <> tierChoice
+                        <> " "
+                        <> option
+                        <> " "
+                        <> value
                 )
+            )
+
+-- | The artifact at a location, a file's named by the bytes read.
+artifactAt :: Location (AbsPath, ByteString) -> Artifact
+artifactAt = \case
+    AtUrl kind uri -> Url kind uri
+    AtPath kind (path, bytes) -> File (register kind path bytes).file
 
 {- | @artifact 7f3a:14 plan sha256:3b9c... 14212 bytes, content stored@, or
 @path only@ when its bytes are not kept; a URL's names the URL instead.
