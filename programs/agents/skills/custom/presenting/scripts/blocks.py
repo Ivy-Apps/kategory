@@ -71,7 +71,7 @@ def findings(path: str, text: str) -> list[str]:
         rank = BLOCKS.index(block)
         if rank in seen:
             found.append(f"{path}:{number}: {block} is doubled")
-        elif seen and rank < max(seen):
+        elif rank < max(seen, default=rank):
             found.append(f"{path}:{number}: {block} is out of order")
         seen.append(rank)
     missing = [block for rank, block in enumerate(BLOCKS) if rank not in seen]
@@ -93,17 +93,14 @@ def _prose(text: str) -> Iterator[tuple[int, str]]:
     """The numbered lines outside fenced code. An unclosed fence runs to the end."""
     fence = ""
     for number, line in enumerate(text.splitlines(), start=1):
-        match FENCE.fullmatch(line):
-            case None if not fence:
+        mark = FENCE.fullmatch(line)
+        if mark is None:
+            if not fence:
                 yield number, line
-            case None:
-                pass
-            case mark if not fence:
-                fence = mark["run"]
-            case mark if mark["run"].startswith(fence) and not mark["info"].strip():
-                fence = ""
-            case _:
-                pass
+        elif not fence:
+            fence = mark["run"]
+        elif mark["run"].startswith(fence) and not mark["info"].strip():
+            fence = ""
 
 
 if __name__ == "__main__":

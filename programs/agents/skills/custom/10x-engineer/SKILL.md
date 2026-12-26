@@ -368,9 +368,9 @@ with none named, `state next` prints the record. Record its branch's head,
 task is delivered when its work is done and its PR is left open for the user,
 not merged: `state record task <id> delivered <url>`. An IMPORTANT ruling
 never holds a merge: it is a bold line in the PR body. Notify as the engineer skill's Ship
-does in a run with no parent. Show the PR as a short message, as
-`~/.claude/skills/presenting/SKILL.md` says. For a UI or runtime change,
-add the optional next step `/qa <PR>` in a fresh session, ready to paste. Only the user runs it. Never offer to run the app. Run it only
+does in a run with no parent, with the PR as a short message. For a UI or
+runtime change, add the optional next step `/qa <PR>` in a fresh session, ready
+to paste. Only the user runs it. Never offer to run the app. Run it only
 when the user asks, on a port in 3000-3098 (3099 is apk-serve's), and give
 the URL. A QA Fail the user reports is a comment from the user.
 

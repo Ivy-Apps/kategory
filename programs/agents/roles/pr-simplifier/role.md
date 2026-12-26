@@ -46,9 +46,7 @@ Report: `READY body unchanged`
 2. Compare that with the diff index and the plan. Fix the open part wherever
    you got lost or the retelling is wrong.
 3. Bring the rest to the shape. Say a repeated point once.
-4. Run `python3 -I ~/.claude/skills/presenting/scripts/blocks.py <file>` on the
-   body file and fix each finding. Skip it when the repository's own format
-   sets the layout.
+4. Run the check `presenting` names on the body file and fix each finding.
 5. If you changed the body, lint and post it, as pr-description's "Write it"
    says.
 

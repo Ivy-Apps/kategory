@@ -256,12 +256,10 @@ On the user's yes at `confirm`, add the requirements as
 
 ### Build: draft, slice, implement, refactor
 
-**Draft.** Open it as `state next` says; `<base>` is `main` unless your
-brief names one. The draft PR's body is the plan's six blocks in
-`pr-description`'s shape, the full **acceptance criteria** and the `Fuel:`
-line. Each criterion is a checkable statement, input to observable outcome. A
-plan touching auth, sessions, authorization, databases, secrets or CI states
-`Security-sensitive: <topics>`
+**Draft.** Open it with the body `state next` says; `<base>` is `main` unless
+your brief names one. Each **acceptance criterion** is a checkable statement,
+input to observable outcome. A plan touching auth, sessions, authorization,
+databases, secrets or CI states `Security-sensitive: <topics>`
 from `ci`, `auth`, `database`, `secrets`. A round (`--pr`,
 a `Round on PR:` brief) stays on the PR's branch, opens no PR:
 `state next` records the draft.
@@ -279,9 +277,8 @@ dependents' `--after`, then `state slice drop`. A respawn spends a retry,
 unless for a new brief version. Add a security-sensitive topic a worker
 reports to the plan's line.
 
-**Refactor.** Keep only the refactorer's hand-back. Ask its `Scope`
-question as the Asking rules say. It offers each bigger refactor in this PR,
-as a follow-up, or dropped.
+**Refactor.** Keep only the refactorer's hand-back. Its `Scope` question
+offers each bigger refactor in this PR, as a follow-up, or dropped.
 
 ### Review: spawn_review, review, judged, pick, fix_slice, fixers, fix, re_review
 

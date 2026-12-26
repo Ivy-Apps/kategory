@@ -42,7 +42,7 @@ def lines(*rows: str) -> str:
 
 
 def test_missing_block_is_named() -> None:
-    text = lines(*(row for row in HEADINGS if "Risks" not in row))
+    text = lines(*HEADINGS[:2], *HEADINGS[3:])
 
     assert findings("plan.md", text) == ["plan.md: Risks is missing"]
 
@@ -54,7 +54,7 @@ def test_doubled_block_is_named_at_its_second_line() -> None:
 
 
 def test_block_after_a_later_one_is_out_of_order() -> None:
-    text = lines(*(row for row in HEADINGS if "Risks" not in row), "## 🔴 Risks")
+    text = lines(*HEADINGS[:2], *HEADINGS[3:], "## 🔴 Risks")
 
     assert findings("plan.md", text) == ["plan.md:6: Risks is out of order"]
 

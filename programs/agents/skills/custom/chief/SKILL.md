@@ -155,8 +155,8 @@ Reply like: `K52 A`
   chief answer K52 --other '<the whole answer>' --said '<the user's words>'
   ```
 
-- **A PR to review:** its six blocks as `presenting` says, shortened from the body
-  (`gh pr view <url> --json title,body`), then the full link.
+- **A PR to review:** a short message as `presenting` says, from its body
+  (`gh pr view <url> --json title,body`), with the full link.
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
 - **A PR its agent must fix:** send the fact with the command the item prints. A

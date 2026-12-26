@@ -60,7 +60,7 @@ text lacks the blocks, fill them from its facts and the diff.
 
 `python3 -I ~/.claude/skills/presenting/scripts/blocks.py <file>` names each
 block that is missing, doubled or out of order. Run it on a text you wrote to a
-file, unless a repository's own template sets the layout.
+file, unless the repository's own format sets the layout.
 
 ## Sample: a big change
 

@@ -364,7 +364,7 @@ SPAWN pr-visualizer background: no
   outcomes:
     done - on to simplify_pr
   fuel: low
-Describe: one pr-visualizer on row V0. Add row V0's visuals to the PR your prompt names.
+Describe: one pr-visualizer on row V0. Fill a missing visual in the body of the PR your prompt names, row V0.
 
 == simplify_pr
 SPAWN pr-simplifier background: no
@@ -785,7 +785,7 @@ SPAWN pr-visualizer background: no
   outcomes:
     done - on to simplify_pr
   fuel: balanced
-Describe: one pr-visualizer on row V0. Add row V0's visuals to the PR your prompt names.
+Describe: one pr-visualizer on row V0. Fill a missing visual in the body of the PR your prompt names, row V0.
 
 == simplify_pr
 SPAWN pr-simplifier background: no
@@ -1204,7 +1204,7 @@ SPAWN pr-visualizer background: no
   outcomes:
     done - on to simplify_pr
   fuel: max
-Describe: one pr-visualizer on row V0. Add row V0's visuals to the PR your prompt names.
+Describe: one pr-visualizer on row V0. Fill a missing visual in the body of the PR your prompt names, row V0.
 
 == simplify_pr
 SPAWN pr-simplifier background: no

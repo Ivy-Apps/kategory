@@ -662,7 +662,7 @@ in
     visual = {
       runner = "pr-visualizer";
       lead = "Describe: one pr-visualizer on row V0.";
-      task = "Add row V0's visuals to the PR your prompt names.";
+      task = "Fill a missing visual in the body of the PR your prompt names, row V0.";
       tools = [
         "read"
         "edit"
