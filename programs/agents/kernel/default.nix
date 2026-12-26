@@ -120,6 +120,7 @@ let
       temporary,
       text,
       time,
+      transformers,
       unix,
       wai,
       warp,
@@ -174,6 +175,7 @@ let
         temporary
         text
         time
+        transformers
         unix
         wai
         warp
