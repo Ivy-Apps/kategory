@@ -52,6 +52,7 @@ import Data.Bifunctor (bimap)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Int (Int64)
 import Data.Map.Strict qualified as Map
+import Data.List (genericLength)
 import Data.Maybe (fromMaybe)
 import Data.Ratio ((%))
 import Data.Text (Text)
@@ -381,22 +382,22 @@ decodeOtlpLogs body =
 data LogRecord = OtherEvent | Rejected | Row UsageRow
 
 tally :: [LogRecord] -> OtlpUsage
-tally = foldr add OtlpUsage {rows = [], rejected = 0}
-  where
-    add = \case
-        OtherEvent -> id
-        Rejected -> \decoded -> decoded {rejected = decoded.rejected + 1}
-        Row row -> \decoded -> decoded {rows = row : decoded.rows}
+tally records =
+    OtlpUsage
+        { rows = [row | Row row <- records]
+        , rejected = genericLength [() | Rejected <- records]
+        }
 
 -- | Every log record of the request, across its resources and scopes. An absent or null list holds none.
 logRecords :: Value -> Parser [Object]
-logRecords = withObject "ExportLogsServiceRequest" $ \request -> do
-    resources <- listed "resourceLogs" request
-    scopes <-
-        concat <$> traverse (withObject "ResourceLogs" (listed "scopeLogs")) resources
-    records <-
-        concat <$> traverse (withObject "ScopeLogs" (listed "logRecords")) scopes
-    traverse (withObject "LogRecord" pure) records
+logRecords =
+    withObject "ExportLogsServiceRequest" $
+        listed "resourceLogs"
+            >=> eachListed "ResourceLogs" "scopeLogs"
+            >=> eachListed "ScopeLogs" "logRecords"
+            >=> traverse (withObject "LogRecord" pure)
+  where
+    eachListed name key = fmap concat . traverse (withObject name (listed key))
 
 listed :: Aeson.Key -> Object -> Parser [Value]
 listed key object = fromMaybe [] <$> object .:? key

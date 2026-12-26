@@ -38,11 +38,12 @@ module State.Protocol.CloseIssue (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
+import Control.Monad (guard, join)
 import Data.Aeson (Object, Value (Null), withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Char (isAlphaNum)
-import Data.List (find)
+import Data.Bifunctor (first)
+import Data.Foldable (find, traverse_)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -175,13 +176,14 @@ data Unusable
 
 -- | 'issueQuery''s reply to this reference.
 parseIssue :: IssueRef -> Value -> Either Unusable Issue
-parseIssue ref reply = case errorsOf reply of
-    Left why -> Left (Unread (Text.pack why))
-    Right errors
-        | Just other <- find ((/= Just "NOT_FOUND") . (.kind)) errors ->
-            Left (Unread other.message)
-        | otherwise -> either (Left . Unread . Text.pack) id (parseEither found reply)
+parseIssue ref reply = do
+    errors <- first unreadable (errorsOf reply)
+    traverse_
+        (Left . Unread . (.message))
+        (find ((/= Just "NOT_FOUND") . (.kind)) errors)
+    join (first unreadable (parseEither found reply))
   where
+    unreadable = Unread . Text.pack
     found = withObject "reply" $ \o -> do
         repository <- o .: "data" >>= (.: "repository")
         case repository of
