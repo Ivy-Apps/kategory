@@ -128,8 +128,7 @@ spec = stateSpec $ \bin hookBin -> do
         "closes a child's need from the parent's worktree, logging the close in the child only"
         $ \repo -> do
             parent <- tenXAtFanOut bin repo
-            w1 <- worktree repo "w1"
-            child <- childRun bin w1 parent "n1" "t1"
+            (w1, child) <- childOn bin repo parent 1 "t1"
             need <- (+ 1) . length <$> loggedTypes bin w1
             _ <- called bin w1 ["record", "user_needed", "grant access"]
             _ <-
@@ -137,10 +136,7 @@ spec = stateSpec $ \bin hookBin -> do
                     bin
                     repo
                     ["record", "user_needed", Text.unpack child <> ":" <> show need, "--done"]
-            let closes run =
-                    length . filter ("\"type\":\"user_needed_done\"" `Text.isInfixOf`)
-                        <$> dumpOf bin repo run
-            closed <- traverse closes [child, parent]
+            closed <- traverse (rowsOf "user_needed_done" bin repo) [child, parent]
             closed `shouldBe` [1, 0]
 
     it
@@ -236,8 +232,7 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- drive bin repo []
             _ <- called bin repo ["record", "gap", "--source", "harness", "a gap"]
             filer <- runOf bin repo
-            w1 <- worktree repo "w1"
-            mover <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+            (w1, mover) <- runInW1 bin repo
             _ <-
                 called
                     bin
@@ -248,10 +243,7 @@ spec = stateSpec $ \bin hookBin -> do
                     , "--pr"
                     , "https://github.com/o/r/pull/3"
                     ]
-            let fixes run =
-                    length . filter ("\"type\":\"gap_fixed\"" `Text.isInfixOf`)
-                        <$> dumpOf bin repo run
-            moves <- traverse fixes [filer, mover]
+            moves <- traverse (rowsOf "gap_fixed" bin repo) [filer, mover]
             (filer /= mover, moves) `shouldBe` (True, [1, 0])
 
     it
@@ -261,7 +253,7 @@ spec = stateSpec $ \bin hookBin -> do
             let link = ["gap", "same", Text.unpack dupRun <> ":2", Text.unpack rootRun <> ":2"]
             _ <- called bin repo link
             again <- called bin w1 link
-            links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
+            links <- traverse (rowsOf "gap_same" bin repo) [dupRun, rootRun]
             (any ("already: nothing written" `Text.isInfixOf`) again, links)
                 `shouldBe` (True, [1, 0])
 
@@ -270,8 +262,7 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             _ <- drive bin repo []
             new <- runOf bin repo
-            w1 <- worktree repo "w1"
-            other <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+            (w1, other) <- runInW1 bin repo
             let idle = ("ghcid session dies idle" <>)
             for_
                 [ ("harness", idle " alpha")
@@ -306,7 +297,7 @@ spec = stateSpec $ \bin hookBin -> do
                 traverse
                     (fmap (.code) . state bin repo . (\(dup, root) -> ["gap", "same", dup, root]))
                     [(a, a), (b, a), (a, "nope:1"), (b, closed)]
-            links <- traverse (gapLinksIn bin repo) [dupRun, rootRun]
+            links <- traverse (rowsOf "gap_same" bin repo) [dupRun, rootRun]
             rows <- concat <$> traverse (dumpOf bin repo) [dupRun, rootRun]
             ( refused
                 , links
@@ -527,19 +518,7 @@ spec = stateSpec $ \bin hookBin -> do
             child <- childRun bin w1 parent "child" "t1"
             qid <- askedQid bin w1 "Pick" ["which", "lib?"]
             let ruling = "Ruling " <> qid <> " Pick: zod - already used - none"
-            _ <-
-                called
-                    bin
-                    w1
-                    [ "rule"
-                    , Text.unpack qid
-                    , "--answer"
-                    , "zod"
-                    , "--why"
-                    , "already used"
-                    , "--cost"
-                    , "none"
-                    ]
+            _ <- called bin w1 (ruleOn qid [] "zod" "already used" "none")
             shown <- called bin w1 ["show"]
             shown `shouldContain` ["rulings:", "  " <> ruling]
             forwarded <- called bin w1 ["ask", "--kind", "Design", "which", "store?"]
@@ -558,40 +537,19 @@ spec = stateSpec $ \bin hookBin -> do
                 routine <- askedQid bin w1 "Pick" ["which", "lib?"]
                 important <- askedQid bin w1 "Pick" ["which", "store?"]
                 for_
-                    [
-                        [ "rule"
-                        , Text.unpack routine
-                        , "--answer"
-                        , "zod"
-                        , "--why"
-                        , "already used"
-                        , "--cost"
-                        , "none"
-                        ]
-                    ,
-                        [ "rule"
-                        , Text.unpack important
-                        , "--important"
-                        , "--answer"
-                        , "sqlite"
-                        , "--why"
-                        , "one file"
-                        , "--cost"
-                        , "a migration"
-                        ]
+                    [ ruleOn routine [] "zod" "already used" "none"
+                    , ruleOn important ["--important"] "sqlite" "one file" "a migration"
                     ]
                     (called bin w1)
                 shown <- called bin w1 ["show"]
-                let rulings = takeWhile ("  " `Text.isPrefixOf`) (drop 1 (dropWhile (/= "rulings:") shown))
+                let rulings =
+                        takeWhile ("  " `Text.isPrefixOf`)
+                            . drop 1
+                            . dropWhile (/= "rulings:")
+                            $ shown
                 _ <-
-                    succeeded
-                        =<< stateIn
-                            bin
-                            repo
-                            ( Text.unpack
-                                (Text.unlines (["READY " <> prUrl, "Run: " <> child] <> map Text.strip rulings))
-                            )
-                            ["handback", "engineer"]
+                    pipedBack bin repo ["engineer"] . Text.unlines $
+                        ["READY " <> prUrl, "Run: " <> child] <> map Text.strip rulings
                 _ <- called bin repo ["record", "task", "t1", "merged", prUrlString]
                 rulings
                     `shouldBe` [ "  Ruling IMPORTANT " <> important <> " Pick: sqlite - one file - a migration"
@@ -734,13 +692,25 @@ gapsInTwoRuns bin repo = do
     _ <- drive bin repo []
     _ <- called bin repo ["record", "gap", "--source", "harness", "a gap"]
     dup <- runOf bin repo
-    w1 <- worktree repo "w1"
-    root <- startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+    (w1, root) <- runInW1 bin repo
     _ <- called bin w1 ["record", "gap", "--source", "harness", "the same gap"]
     pure (dup, root, w1)
 
--- | How many @gap_same@ rows a run's log holds.
-gapLinksIn :: FilePath -> Repo -> Text -> IO Int
-gapLinksIn bin repo run =
-    length . filter ("\"type\":\"gap_same\"" `Text.isInfixOf`)
+-- | A run started in a new worktree @w1@: that worktree and the run's id.
+runInW1 :: FilePath -> Repo -> IO (Repo, Text)
+runInW1 bin repo = do
+    w1 <- worktree repo "w1"
+    (w1,) <$> startedIn bin w1 ["--notes", repo.root </> "w1-notes"]
+
+-- | How many rows of this event type a run's log holds.
+rowsOf :: Text -> FilePath -> Repo -> Text -> IO Int
+rowsOf kind bin repo run =
+    length . filter (("\"type\":\"" <> kind <> "\"") `Text.isInfixOf`)
         <$> dumpOf bin repo run
+
+-- | @state rule@ on this question, with these flags, then its answer, why and cost.
+ruleOn :: Text -> [String] -> String -> String -> String -> [String]
+ruleOn qid flags answer why cost =
+    ["rule", Text.unpack qid]
+        <> flags
+        <> ["--answer", answer, "--why", why, "--cost", cost]
