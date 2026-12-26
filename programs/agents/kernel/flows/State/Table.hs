@@ -29,9 +29,10 @@ module State.Table (
 ) where
 
 import Data.Aeson (FromJSON (..), eitherDecode, withObject, (.:), (.:?))
+import Data.Bifunctor (first)
 import Data.ByteString.Lazy (ByteString)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Either (lefts, rights)
-import Data.List (nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
@@ -46,8 +47,6 @@ import State.Category.Step (
     StateName (..),
     StepSet,
     eventText,
-    outcomeNames,
-    outcomes,
     stateNameText,
     stepName,
  )
@@ -64,6 +63,7 @@ import State.Step.Catalog (
     allSteps,
     historicalSteps,
     outcomeDecoders,
+    stepEvents,
  )
 import State.Step.Fan qualified as Fan
 import State.Step.ReviewRun (Sing (ReviewGroup))
@@ -123,7 +123,7 @@ in another's family.
 -}
 parseRoles :: ByteString -> Either [Text] Roles
 parseRoles raw = do
-    written <- either (\why -> Left [Text.pack why]) Right (eitherDecode raw)
+    written <- first (pure . Text.pack) (eitherDecode raw)
     let listed =
             Map.fromList
                 [ (AgentRole name, AgentRole family)
@@ -186,13 +186,13 @@ one out or name another's.
 -}
 parseSteps :: Roles -> ByteString -> Either [Text] Steps
 parseSteps roles raw = do
-    written <- either (\why -> Left [Text.pack why]) Right (eitherDecode raw)
+    written <- first (pure . Text.pack) (eitherDecode raw)
     let rows = Map.mapKeys StateName (written :: Map Text Written)
         known = Set.fromList stepNames
         unknown =
-            [ name <> ": no such step"
-            | StateName name <- Map.keys rows
-            , not (Set.member (StateName name) known)
+            [ stateNameText name <> ": no such step"
+            | name <- Map.keys rows
+            , Set.notMember name known
             ]
         checked = map (check roles rows) allSteps
     case catalogProblems <> unknown <> concat (lefts checked) of
@@ -209,11 +209,10 @@ catalogProblems = namingProblems stepNames readers declared
     readers = map fst (outcomeDecoders <> drawnDecoders)
     declared =
         Set.fromList
-            ( concat
-                [ stepEvents s
-                | AnyStep _ (SomeStep s) <- allSteps <> drawnSteps <> historicalSteps
-                ]
-            )
+            [ event
+            | AnyStep _ (SomeStep s) <- allSteps <> drawnSteps <> historicalSteps
+            , event <- stepEvents s
+            ]
 
 {- | Every way these names clash or miss an outcome: the steps' names, the
 event each outcome reader reads, and the events the steps declare.
@@ -224,16 +223,12 @@ namingProblems steps readers declared =
         <> [eventText event <> ": two readers read this event" | event <- repeated readers]
         <> [ eventText event <> ": no step has this outcome"
            | event <- readers
-           , not (Set.member event declared)
+           , Set.notMember event declared
            ]
         <> [ eventText event <> ": no layer reads this outcome"
            | event <- Set.toList declared
            , event `notElem` readers
            ]
-
--- | A step's events: its exit and continuing ones, or one per branch.
-stepEvents :: (StepSet k) => Sing (s :: k) -> [EventName]
-stepEvents s = map (EventName (stepName s)) (outcomeNames (outcomes s))
 
 check ::
     Roles -> Map StateName Written -> AnyStep -> Either [Text] (StateName, Row)
@@ -317,7 +312,7 @@ securityReferences steps = (row steps ReviewGroup).references
 -- | The roles a subagent runs a step as, each once, in the order of the steps.
 agentRoles :: Steps -> [AgentRole]
 agentRoles steps =
-    nub
+    nubOrd
         [ role
         | AnyStep _ (SomeStep s) <- allSteps
         , Agent role _ <- [(row steps s).runner]

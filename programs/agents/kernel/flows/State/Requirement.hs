@@ -38,6 +38,7 @@ module State.Requirement (
     statusLine,
 ) where
 
+import Control.Monad (when)
 import Data.Foldable (toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List (genericLength)
@@ -134,28 +135,22 @@ added ::
     RequirementId -> Requirement -> Requirements -> Either Refusal Requirements
 added rid requirement (Requirements entries)
     | Map.member rid entries = Left (Taken rid)
-    | otherwise =
-        Right
-            (Requirements (Map.insert rid (Live (Versioned (Version 1) requirement)) entries))
+    | otherwise = Right . Requirements $ Map.insert rid (Live first) entries
+  where
+    first = Versioned (Version 1) requirement
 
 {- | A live requirement's text from here on, at its next version. The text
 it has already holds as it is: the requirements come back the same.
 -}
 changed ::
     RequirementId -> NonBlank -> Requirements -> Either Refusal Requirements
-changed rid text requirements@(Requirements entries) =
-    liveAt rid requirements >>= \(Versioned (Version n) requirement) ->
+changed rid text requirements@(Requirements entries) = do
+    Versioned (Version n) requirement <- liveAt rid requirements
+    let next = Versioned (Version (n + 1)) requirement {text}
+    pure $
         if requirement.text == text
-            then Right requirements
-            else
-                Right
-                    ( Requirements
-                        ( Map.insert
-                            rid
-                            (Live (Versioned (Version (n + 1)) requirement {text}))
-                            entries
-                        )
-                    )
+            then requirements
+            else Requirements (Map.insert rid (Live next) entries)
 
 {- | A live requirement leaves: its tombstone keeps the id. One dropped
 already stays so: the requirements come back the same.
@@ -197,15 +192,15 @@ judgedAgainst requirements picks =
         Just unjudged -> Left unjudged
         Nothing ->
             Right
-                ( Judged
-                    picks.rows
-                    ( Map.fromList
-                        [ (rid, judgement)
-                        | (rid, versioned) <- live requirements
-                        , Just judgement <- [Map.lookup (Keyed rid versioned.version) picks.verdicts]
-                        ]
-                    )
-                )
+                Judged
+                    { rows = picks.rows
+                    , verdicts =
+                        Map.fromList
+                            [ (rid, judgement)
+                            | (rid, versioned) <- live requirements
+                            , Just judgement <- [Map.lookup (Keyed rid versioned.version) picks.verdicts]
+                            ]
+                    }
 
 {- | How many requirement groups a review of @n@ live requirements draws at
 most, by Fuel: one group per 'groupSize' requirements, rounded up, at Max;
@@ -255,10 +250,7 @@ cappedPartition ::
     (Ord k) => Natural -> Set k -> [NonEmpty k] -> Either (GroupingRefusal k) ()
 cappedPartition cap whole groups = do
     partition whole groups
-    case compare count cap of
-        GT -> Left (TooManyGroups count cap)
-        EQ -> Right ()
-        LT -> Right ()
+    when (count > cap) $ Left (TooManyGroups count cap)
   where
     count = genericLength groups
 

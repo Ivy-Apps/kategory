@@ -31,8 +31,9 @@ module State.Category.Graph (
     eventLabel,
 ) where
 
+import Data.Bifunctor (first, second)
 import Data.Foldable (minimumBy, traverse_)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (comparing)
@@ -373,29 +374,39 @@ part = \case
     Handle _ body -> part body
 
 {- | Series: each of the left part's out edges goes on to the in port of the
-right part's summand it names, and the two exits are one ('joinExits'). The
-paths of each side get their own prefix, so no state of one side is a state
-of the other, and only a loop name can clash.
+right part's summand it names, and the two exits are one ('joinExits').
 -}
 glue :: Part a e b -> Part b e c -> Either Clash (Part a e c)
-glue left right = do
-    loops <- unionLoops first.loops second.loops
-    pure
-        Part
-            { inPorts = into . first.inPorts
-            , edges = Map.union (fmap (fmap into) first.edges) second.edges
-            , loops
-            , caps = Map.union first.caps second.caps
-            , groups = Map.union first.groups second.groups
-            , joins = Map.union first.joins second.joins
-            }
+glue left right = beside before.inPorts before after
   where
-    first = within 0 left
-    second = within 1 right
+    before = retarget into (within 0 left)
+    after = within 1 right
     into = \case
-        ToOut sel -> second.inPorts sel
+        ToOut sel -> after.inPorts sel
         ToState place -> ToState place
         ToExit exit -> ToExit exit
+
+{- | Two parts as one, entered as given. The paths of each have their own
+prefix ('within'), so no state of one is a state of the other, and only a loop
+name can clash.
+-}
+beside ::
+    (Sel i -> To e o) -> Part a e o -> Part b e o -> Either Clash (Part i e o)
+beside inPorts left right = do
+    loops <- unionLoops left.loops right.loops
+    pure
+        Part
+            { inPorts
+            , edges = Map.union left.edges right.edges
+            , loops
+            , caps = Map.union left.caps right.caps
+            , groups = Map.union left.groups right.groups
+            , joins = Map.union left.joins right.joins
+            }
+
+-- | The part with every way on, of its in ports and its edges, sent elsewhere.
+retarget :: (To e o -> To e' o') -> Part i e o -> Part i e' o'
+retarget to p = p {inPorts = to . p.inPorts, edges = fmap (fmap to) p.edges}
 
 -- | Two sides' parts, of a series or a case, each with the whole's exit.
 joinExits ::
@@ -420,12 +431,10 @@ rightJoin = \case
 -- | The part's exit as the whole's around it, given that its exit, if any, is the whole's.
 exitAs ::
     (forall x. (e ~ 'Just x) => e' :~: 'Just x) -> Part i e o -> Part i e' o
-exitAs same p = p {inPorts = to . p.inPorts, edges = fmap (fmap to) p.edges}
-  where
-    to = \case
-        ToState place -> ToState place
-        ToOut sel -> ToOut sel
-        ToExit exit -> case same of Refl -> ToExit exit
+exitAs same = retarget $ \case
+    ToState place -> ToState place
+    ToOut sel -> ToOut sel
+    ToExit exit -> case same of Refl -> ToExit exit
 
 {- | Case: each summand's in port is its branch's, the branches beside each
 other, the @n@th under path prefix @n@.
@@ -436,19 +445,11 @@ casePart n = \case
     (_ :-> f) :& rest -> do
         branch <- within n <$> part f
         later <- casePart (n + 1) rest
-        let (first, others) = joinExits joined branch later
-        loops <- unionLoops first.loops others.loops
-        pure
-            Part
-                { inPorts = \(In e) -> case e of
-                    First -> first.inPorts Here
-                    Next e' -> others.inPorts (In e')
-                , edges = Map.union first.edges others.edges
-                , loops
-                , caps = Map.union first.caps others.caps
-                , groups = Map.union first.groups others.groups
-                , joins = Map.union first.joins others.joins
-                }
+        let (this, others) = joinExits joined branch later
+            enter (In e) = case e of
+                First -> this.inPorts Here
+                Next e' -> others.inPorts (In e')
+        beside enter this others
 
 -- | 'Id' or 'Exit': no state, each summand of its in passes on to where it enters.
 passing :: (Sel i -> To e o) -> Part i e o
@@ -463,14 +464,11 @@ passing inPorts =
         }
 
 -- | The codiagonal: the body's exit edges, and an in port straight to its exit, go on as its out.
-caught :: forall a b. Part a ('Just b) b -> Part a 'Nothing b
-caught body = body {inPorts = out . body.inPorts, edges = fmap (fmap out) body.edges}
-  where
-    out :: To ('Just b) b -> To 'Nothing b
-    out = \case
-        ToExit exit -> ToOut exit
-        ToOut sel -> ToOut sel
-        ToState place -> ToState place
+caught :: Part a ('Just b) b -> Part a 'Nothing b
+caught = retarget $ \case
+    ToExit exit -> ToOut exit
+    ToOut sel -> ToOut sel
+    ToState place -> ToState place
 
 {- | Every name inside the part prefixed with the scope's: its states, their
 events, its loops, skips and groups.
@@ -479,11 +477,7 @@ inScope :: Name -> Part i e o -> Part i e o
 inScope scope p =
     Part
         { inPorts = moved.inPorts
-        , edges =
-            Map.fromList
-                [ ((from, eventIn event), edgeIn edge)
-                | ((from, event), edge) <- Map.toList moved.edges
-                ]
+        , edges = Map.mapKeys (second eventIn) (fmap edgeIn moved.edges)
         , loops = Map.mapKeys (scoped scope) moved.loops
         , caps = moved.caps
         , groups = fmap groupIn moved.groups
@@ -513,16 +507,13 @@ stepPart ::
     Sing s -> Either Clash (Part i e o)
 stepPart s = do
     (edges, joins) <- case outcomes s of
-        Continues continue -> Right ([edge continue (ToOut Here) (tyVal @o)], Map.empty)
-        ExitsOr exit continue ->
-            Right ([exitEdge exit, edge continue (ToOut Here) (tyVal @o)], Map.empty)
-        exits@(ExitsOneOf continue) ->
-            Right (exitEdges exits <> [edge continue (ToOut Here) (tyVal @o)], Map.empty)
+        Continues continue -> Right ([onward continue], Map.empty)
+        ExitsOr exit continue -> Right ([exitEdge exit, onward continue], Map.empty)
+        exits@(ExitsOneOf continue) -> Right (exitEdges exits <> [onward continue], Map.empty)
         branches@Branches -> Right (branchEdges branches, Map.empty)
         OpensChildren -> Left (StaysOutside place)
-        PureJoin join ->
-            Right ([edge join (ToOut Here) (tyVal @o)], Map.singleton place join)
-        ChildDone done -> Right ([edge done (ToOut Here) (tyVal @o)], Map.empty)
+        PureJoin join -> Right ([onward join], Map.singleton place join)
+        ChildDone done -> Right ([onward done], Map.empty)
     Right
         Part
             { inPorts = \Here -> ToState place
@@ -534,6 +525,8 @@ stepPart s = do
             }
   where
     place = rootPlace (stepName s)
+    onward :: (NotSum o) => OutcomeName -> ((Place, EventName), Edge (To e o))
+    onward outcome = edge outcome (ToOut Here) (tyVal @o)
     branchEdges ::
         forall ss.
         (o ~ 'Sum ss) =>
@@ -569,20 +562,24 @@ rootPlace = Place [] mempty
 cappedPart ::
     (StepSet k, Meter s, Sig s ~ '(i, e, o), KnownTy i, KnownTy o, NotSum i) =>
     PerFuel Limit -> AtCap -> Sing (s :: k) -> Either Clash (Part i e o)
-cappedPart limit atCap s = do
-    p <- stepPart s
-    Right
-        Part
-            { inPorts = p.inPorts
-            , edges = p.edges
-            , loops = p.loops
-            , caps =
-                Map.singleton
-                    (Metered (rootPlace (stepName s)) (stepName s))
-                    (Cap (SomeMeter s) limit atCap 0)
-            , groups = p.groups
-            , joins = p.joins
-            }
+cappedPart limit atCap s = metering limit atCap s <$> stepPart s
+
+-- | The part of this one step, with the step's meter capped at its state.
+metering ::
+    (StepSet k, Meter s) =>
+    PerFuel Limit -> AtCap -> Sing (s :: k) -> Part i e o -> Part i e o
+metering limit atCap s p =
+    Part
+        { inPorts = p.inPorts
+        , edges = p.edges
+        , loops = p.loops
+        , caps =
+            Map.singleton
+                (Metered (rootPlace (stepName s)) (stepName s))
+                (Cap (SomeMeter s) limit atCap 0)
+        , groups = p.groups
+        , joins = p.joins
+        }
 
 summandTy :: forall ss l a. (KnownTy a) => Elem ss l a -> TyVal
 summandTy _ = tyVal @a
@@ -699,20 +696,7 @@ cappedFork ::
     forall k (s :: k) a.
     (StepSet k, Meter s, KnownTy a, NotSum a) =>
     PerFuel Limit -> AtCap -> GroupOf -> Sing s -> Part a 'Nothing a
-cappedFork limit atCap group s =
-    Part
-        { inPorts = p.inPorts
-        , edges = p.edges
-        , loops = p.loops
-        , caps =
-            Map.singleton
-                (Metered (rootPlace (stepName s)) (stepName s))
-                (Cap (SomeMeter s) limit atCap 0)
-        , groups = p.groups
-        , joins = p.joins
-        }
-  where
-    p = forkPart group (stepName s)
+cappedFork limit atCap group s = metering limit atCap s (forkPart group (stepName s))
 
 {- | One state, the group's: a child's @handed_back@ stays, @done@ goes on
 with every child's result once all have handed back.
@@ -763,9 +747,9 @@ places g = sources g.edges
 nested loop's body is inside its enclosing loop's.
 -}
 innermost :: OpenGraph -> Place -> Maybe LoopAt
-innermost g place = case [loop | loop <- Map.elems g.loops, Set.member place loop.body] of
-    [] -> Nothing
-    loop : others -> Just (minimumBy (comparing (Set.size . (.body))) (loop :| others))
+innermost g place =
+    fmap (minimumBy (comparing (Set.size . (.body)))) . nonEmpty $
+        [loop | loop <- Map.elems g.loops, Set.member place loop.body]
 
 -- | The edges out of the state that leave the innermost loop around it: every one, for a state in no loop.
 leaving :: OpenGraph -> Place -> [(EventName, Edge Node)]
@@ -796,7 +780,7 @@ outOf place =
 
 -- | The states these edges leave.
 sources :: Map (Place, EventName) a -> Set Place
-sources edges = Set.fromList (map fst (Map.keys edges))
+sources = Set.map fst . Map.keysSet
 
 -- | Prefixes every path, so the part can sit beside another.
 within :: Int -> Part i e o -> Part i e o
@@ -807,11 +791,7 @@ movePlaces :: (Place -> Place) -> Part i e o -> Part i e o
 movePlaces move p =
     Part
         { inPorts = node . p.inPorts
-        , edges =
-            Map.fromList
-                [ ((move from, event), fmap node edge)
-                | ((from, event), edge) <- Map.toList p.edges
-                ]
+        , edges = Map.mapKeys (first move) (fmap (fmap node) p.edges)
         , loops =
             fmap (\at -> at {entry = move at.entry, body = Set.map move at.body}) p.loops
         , caps = Map.mapKeys (\metered -> metered {place = move metered.place}) p.caps
@@ -826,9 +806,9 @@ movePlaces move p =
 
 unionLoops ::
     Map Name LoopAt -> Map Name LoopAt -> Either Clash (Map Name LoopAt)
-unionLoops left right = case Map.keys (Map.intersection left right) of
-    [] -> Right (Map.union left right)
-    name : _ -> Left (SameLoop name)
+unionLoops left right = do
+    traverse_ (Left . SameLoop) (Map.keys (Map.intersection left right))
+    pure (Map.union left right)
 
 insertNew ::
     (Place, EventName) ->
