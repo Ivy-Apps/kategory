@@ -72,6 +72,7 @@ import Data.Aeson.Key qualified as Key
 import Data.Bifunctor qualified as Bifunctor
 import Data.Char (ord)
 import Data.Either (partitionEithers)
+import Data.Foldable (find, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -111,6 +112,7 @@ import State.Category.Step (
     stateNameText,
  )
 import State.FlowName (FlowName (..))
+import State.List (lastMaybe)
 import State.Requirement (RequirementId)
 import State.Requirement qualified as Requirement
 import State.Review.Finding (
@@ -187,7 +189,7 @@ import State.Run.IJson (IJsonRefusal (..), ijsonCap, parseIJson)
 import State.Run.Id (EventRef (..), parseEventRef, parseSeq)
 import State.Run.Stopgap (StopgapAt (..), parseStopgapKey, stopgapKeyRule)
 import State.Run.Strictness (Strictness (..), byHand)
-import State.Show (spanText)
+import State.Show (spanText, tshow)
 import State.Step.Artifact (
     NonBlank,
     nonBlankText,
@@ -510,9 +512,9 @@ slotName = \case
 fillWith :: (Slot -> Maybe Text) -> Text -> Text
 fillWith value line =
     foldr
-        (\s filled -> maybe filled (\v -> Text.replace (slotName s) v filled) (value s))
+        ($)
         line
-        [minBound .. maxBound]
+        [Text.replace (slotName s) v | s <- [minBound .. maxBound], Just v <- [value s]]
 
 {- | The fix that releases a child run whose agent is gone while its run
 does not say so: it ended without a hand-back, or its handover never
@@ -845,7 +847,7 @@ caseNamed name raw =
 
 -- | A case that takes no data has nothing after its name.
 noData :: Text -> Maybe ()
-noData rest = if Text.null rest then Just () else Nothing
+noData = Monad.guard . Text.null
 
 -- | The user's yes to one more interview round, and why.
 extend :: Recordable
@@ -1026,10 +1028,7 @@ recordables =
              the log holds each: SQL and older readers see it on this event. -}
              outcome (builtEvent Fix FixDone) (slotName ShaSlot) [ShaSlot] [] $ \a -> case a.positional of
                 [raw] ->
-                    maybe
-                        (Left (raw <> " is not " <> shaRule))
-                        (\sha -> Right (JoinsFix (tookIn a.scope . FixDone . Commit sha)))
-                        (parseSha raw)
+                    (\sha -> JoinsFix (tookIn a.scope . FixDone . Commit sha)) <$> commitSha raw
                 _ -> Left "the PR branch's head once every fix slice is merged"
            , atHead ReReview ReReviewClean
            , atHead ReReview ReReviewRows
@@ -1083,10 +1082,7 @@ recordables =
                 $ \a -> case a.positional of
                     -- Before a move: no task state is named head.
                     ["head", task, raw] ->
-                        maybe
-                            (Left (raw <> " is not " <> shaRule))
-                            (Right . HeadOf (TaskId task))
-                            (parseSha raw)
+                        HeadOf (TaskId task) <$> commitSha raw
                     [task, "round", pr] ->
                         maybe
                             (Left (pr <> " is not " <> prUrlRule))
@@ -1113,18 +1109,13 @@ recordables =
                 [task] -> Right (OnTask (TaskId task) Spawning)
                 _ -> Left "the task the engineer you spawn takes"
            , named "resumed" "<child run>" $ \case
-                [child] ->
-                    maybe
-                        (Left (child <> " is no run id"))
-                        (\run -> Right (OnChild run (Resumed run)))
-                        (parseRunId child)
+                [child] -> (\run -> OnChild run (Resumed run)) <$> childRun child
                 _ -> Left "the child run you resume"
            , named "gone" "<child run> <why>" $ \case
-                child : why@(_ : _) -> case parseRunId child of
-                    Just run ->
-                        Plain . Gone run . Released . flattened . nonBlankText
-                            <$> oneLine "why its agent is gone" (Text.unwords why)
-                    Nothing -> Left (child <> " is no run id")
+                child : why@(_ : _) -> do
+                    run <- childRun child
+                    Plain . Gone run . Released . flattened . nonBlankText
+                        <$> oneLine "why its agent is gone" (Text.unwords why)
                 _ -> Left "the child run whose agent is gone, and why"
            ]
         <> concat
@@ -1171,7 +1162,7 @@ recordables =
                         verdicts
                         (tookIn a.scope . done)
                 )
-                    <$> traverse verdict (options "verdict" a)
+                    <$> traverse requirementVerdict (options "verdict" a)
             _ -> Left "rows and verdicts are options"
     -- The tier, then each argument one group, its ids by commas; no group argument, no group.
     reviewPlan =
@@ -1182,13 +1173,13 @@ recordables =
             [Flag switch "" Switch | switch <- factSwitches]
             $ \a -> case a.positional of
                 raw : groups -> do
-                    tiered <- case tieredBy (`switched` a) raw of
-                        Right tiered -> Right tiered
-                        Left (NoTier _) -> Left ("no tier " <> raw)
-                        Left SweepOffDocs -> Left "only a docs-only diff is swept: drop --sweep-hit"
+                    tiered <- Bifunctor.first (tierRefused raw) (tieredBy (`switched` a) raw)
                     Plain . tookIn a.scope . ReviewPlanDone tiered
                         <$> traverse requirementGroup groups
                 [] -> Left ("the tier first, one of " <> tierChoices <> ", then the groups")
+    tierRefused raw = \case
+        NoTier _ -> "no tier " <> raw
+        SweepOffDocs -> "only a docs-only diff is swept: drop --sweep-hit"
     -- The kept findings are the judgement's rows ('State.Run.Fold.picksFrom').
     triage =
         outcome
@@ -1202,84 +1193,119 @@ recordables =
             ]
             $ \a -> case a.positional of
                 [] -> do
-                    decided <- traverse decide (options "decide" a)
-                    annotated <- Monad.foldM attach decided =<< traverse noteOf (options "note" a)
-                    (findings, concerns) <- partitionEithers <$> traverse settle annotated
-                    verdicts <- traverse verdict (options "verdict" a)
+                    decided <- traverse decisionOn (options "decide" a)
+                    annotated <-
+                        Monad.foldM attachNote decided =<< traverse noteOn (options "note" a)
+                    (findings, concerns) <- partitionEithers <$> traverse settled annotated
+                    verdicts <- traverse requirementVerdict (options "verdict" a)
                     Right (Triaging findings concerns verdicts (tookIn a.scope . TriageDone))
                 _ -> Left "decisions, notes and verdicts are options"
     url noun filled s done = outcome (builtEvent s done) (slotName filled) [filled] [] $ \a -> case a.positional of
         [raw] -> Right (Plain (tookIn a.scope (done (Url raw))))
         _ -> Left noun
-    requirementGroup raw =
-        traverse
-            (known "requirement id" Requirement.parseRequirementId)
-            (Text.splitOn "," raw)
-            >>= maybe (Left "a requirement group names one id at least") Right
-                . NonEmpty.nonEmpty
-    verdict raw = case Text.breakOn "=" raw of
-        (requirement, judgement)
-            | Just rid <- Requirement.parseRequirementId requirement
-            , Just j <- Text.stripPrefix "=" judgement ->
-                (rid,) <$> known "verdict" (parseByName judgementText) j
-        _ -> Left (raw <> " is not R<number>=<verdict>")
-    -- A finding's or a concern's decision. A wrong one is refused with every form, the lines the triage advice lists.
-    decide raw = case Text.breakOn "=" raw of
-        (undecided, decision)
-            | Just target <- parseUndecided undecided
-            , Just call <- Text.stripPrefix "=" decision ->
-                maybe
-                    (Left (Text.intercalate "; " ((call <> " is not a <decision>") : decisionUsage)))
-                    (Right . (target,))
-                    (parseDecision call)
-        _ -> Left (raw <> " is not <finding-id>=<decision>")
-    noteOf raw = case Text.breakOn "=" raw of
-        (undecided, text)
-            | Just target <- parseUndecided undecided
-            , Just note <- parseNonBlank =<< Text.stripPrefix "=" text ->
-                Right (target, note)
-        _ -> Left (raw <> " is not <finding-id>=<why>, the why one non-blank line")
-    -- The note joins each discard of its id in this call, which has none yet: one note per id.
-    attach decided (target, note) =
-        case [ discard
-             | (on, Finding.Dropped (Finding.Discarded discard)) <- decided
-             , on == target
-             ] of
-            [] ->
-                Left
-                    ( undecidedText target
-                        <> " is not discarded in this call: a --note goes with --decide "
-                        <> undecidedText target
-                        <> "=dropped:<reason>, one of "
-                        <> discardForms
-                    )
-            discards
-                | any (isJust . (.note)) discards ->
-                    Left (undecidedText target <> " has a --note already: one per id")
-                | otherwise ->
-                    Right [(on, if on == target then noted note d else d) | (on, d) <- decided]
-    noted note = \case
+
+-- | A group's requirement ids, joined by commas.
+requirementGroup :: Text -> Either Text (NonEmpty RequirementId)
+requirementGroup raw =
+    traverse
+        (known "requirement id" Requirement.parseRequirementId)
+        (Text.splitOn "," raw)
+        >>= maybe (Left "a requirement group names one id at least") Right
+            . NonEmpty.nonEmpty
+
+-- | @R1=met@, as @--verdict@ takes it.
+requirementVerdict :: Text -> Either Text (RequirementId, Judgement)
+requirementVerdict raw = case Text.breakOn "=" raw of
+    (requirement, judgement)
+        | Just rid <- Requirement.parseRequirementId requirement
+        , Just j <- Text.stripPrefix "=" judgement ->
+            (rid,) <$> known "verdict" (parseByName judgementText) j
+    _ -> Left (raw <> " is not R<number>=<verdict>")
+
+{- | A finding's or a concern's decision. A wrong one is refused with every
+form, the lines the triage advice lists.
+-}
+decisionOn :: Text -> Either Text (Undecided, Finding.Decision)
+decisionOn raw = case Text.breakOn "=" raw of
+    (undecided, decision)
+        | Just target <- parseUndecided undecided
+        , Just call <- Text.stripPrefix "=" decision ->
+            maybe
+                (Left (Text.intercalate "; " ((call <> " is not a <decision>") : decisionUsage)))
+                (Right . (target,))
+                (parseDecision call)
+    _ -> Left (raw <> " is not <finding-id>=<decision>")
+
+noteOn :: Text -> Either Text (Undecided, NonBlank)
+noteOn raw = case Text.breakOn "=" raw of
+    (undecided, text)
+        | Just target <- parseUndecided undecided
+        , Just note <- parseNonBlank =<< Text.stripPrefix "=" text ->
+            Right (target, note)
+    _ -> Left (raw <> " is not <finding-id>=<why>, the why one non-blank line")
+
+-- | The note joins each discard of its id in this call, which has none yet: one note per id.
+attachNote ::
+    [(Undecided, Finding.Decision)] ->
+    (Undecided, NonBlank) ->
+    Either Text [(Undecided, Finding.Decision)]
+attachNote decided (target, note) =
+    case [ discard
+         | (on, Finding.Dropped (Finding.Discarded discard)) <- decided
+         , on == target
+         ] of
+        [] ->
+            Left
+                ( undecidedText target
+                    <> " is not discarded in this call: a --note goes with --decide "
+                    <> undecidedText target
+                    <> "=dropped:<reason>, one of "
+                    <> discardForms
+                )
+        discards
+            | any (isJust . (.note)) discards ->
+                Left (undecidedText target <> " has a --note already: one per id")
+            | otherwise ->
+                Right [(on, if on == target then noted d else d) | (on, d) <- decided]
+  where
+    noted = \case
         Finding.Dropped (Finding.Discarded discard) ->
             Finding.Dropped (Finding.Discarded (Finding.Discard discard.reason (Just note)))
         Finding.Dropped Finding.Fixed -> Finding.Dropped Finding.Fixed
         Finding.Dropped Finding.Refuted -> Finding.Dropped Finding.Refuted
         Finding.Kept severity category -> Finding.Kept severity category
-    -- A finding's decision, or the discard a concern is dropped with: a concern is never kept.
-    settle (target, decision) = case target of
-        OnFinding fid -> Right (Left (fid, decision))
-        OnConcern cid -> case Finding.parseNewDecision decision of
-            Just (Finding.Reject discard) -> Right (Right (cid, discard))
-            Just (Finding.KeepNew _ _) -> Left (concernOnly cid)
-            Nothing -> Left (concernOnly cid)
+
+-- | A finding's decision, or the discard a concern is dropped with: a concern is never kept.
+settled ::
+    (Undecided, Finding.Decision) ->
+    Either Text (Either (FindingId, Finding.Decision) (ConcernId, Discard))
+settled (target, decision) = case target of
+    OnFinding fid -> Right (Left (fid, decision))
+    OnConcern cid -> case Finding.parseNewDecision decision of
+        Just (Finding.Reject discard) -> Right (Right (cid, discard))
+        Just (Finding.KeepNew _ _) -> Left (concernOnly cid)
+        Nothing -> Left (concernOnly cid)
+  where
     concernOnly cid =
         concernIdText cid
             <> " is a concern: raise findings from it with state concern raise, or drop it with "
             <> concernDropFlag (concernIdText cid) "<reason>"
             <> ", one of "
             <> discardForms
-    discardForms = Text.intercalate "|" [dropForm r | r <- [minBound .. maxBound], discarding r]
-    known :: Text -> (Text -> Maybe a) -> Text -> Either Text a
-    known what parse raw = maybe (Left ("no " <> what <> " " <> raw)) Right (parse raw)
+
+-- | Every reason that discards, as a drop takes it.
+discardForms :: Text
+discardForms = Text.intercalate "|" [dropForm r | r <- [minBound .. maxBound], discarding r]
+
+-- | The value this parser takes, or that there is no such one.
+known :: Text -> (Text -> Maybe a) -> Text -> Either Text a
+known what parse raw = maybe (Left ("no " <> what <> " " <> raw)) Right (parse raw)
+
+commitSha :: Text -> Either Text Sha
+commitSha raw = maybe (Left (raw <> " is not " <> shaRule)) Right (parseSha raw)
+
+childRun :: Text -> Either Text RunId
+childRun raw = maybe (Left (raw <> " is no run id")) Right (parseRunId raw)
 
 {- | A gap's draft from its text and flags: the defaults where a flag is not
 given, but its source, which the reporter must name. An unknown source, kind
@@ -1422,16 +1448,16 @@ ijsonRefusalText = \case
     OutOfRange _ -> "a number past a double's range: quote it as a string"
     Noncharacter c ->
         "a key or string holds the noncharacter U+"
-            <> Text.justifyRight 4 '0' (Text.toUpper (Text.pack (showHex (ord c) "")))
+            <> (Text.justifyRight 4 '0' . Text.toUpper . Text.pack $ showHex (ord c) "")
             <> ", which I-JSON forbids: drop it"
     TopLevelNull ->
         "the value is null: to clear the key, state record stopgap <key> --unset --reason "
             <> slotName WhySlot
     OverCap octets ->
         "the value takes "
-            <> Text.pack (show octets)
+            <> tshow octets
             <> " octets, past the cap of "
-            <> Text.pack (show ijsonCap)
+            <> tshow ijsonCap
             <> ": keep a stopgap small"
 
 -- | A line's seq in the run's log.
@@ -1447,9 +1473,9 @@ oneLine what = maybe (Left (what <> ", one line")) Right . parseNonBlank
 
 -- | Refuses any of these flags: they belong to another form of the event, named.
 without :: [Text] -> Text -> Args -> Either Text ()
-without names form a = case [name | name <- names, not (null (options name a))] of
-    [] -> Right ()
-    name : _ -> Left ("--" <> name <> " has no place in " <> form)
+without names form a = traverse_ misplaced (find (`switched` a) names)
+  where
+    misplaced name = Left ("--" <> name <> " has no place in " <> form)
 
 -- | The reason a lead gives, its words joined back.
 because :: [Text] -> Either Text Text
@@ -1464,13 +1490,11 @@ data Args = Args {scope :: ScopePath, positional :: [Text], options :: [(Text, T
 
 -- | The last value given, as a shell user retyping an option expects.
 option :: Text -> Args -> Maybe Text
-option name a = case options name a of
-    [] -> Nothing
-    values -> Just (last values)
+option name = lastMaybe . options name
 
 options :: Text -> Args -> [Text]
 options name a = [value | (key, value) <- a.options, key == name]
 
--- | Whether a 'Switch' flag is given.
+-- | Whether a flag is given.
 switched :: Text -> Args -> Bool
 switched name a = not (null (options name a))

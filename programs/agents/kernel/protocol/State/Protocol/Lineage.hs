@@ -409,10 +409,10 @@ prKey url = (\pr -> (repoKey pr.repo, pr.number)) <$> prAddress url
 
 -- | What the run's tasks make of a claim of this child run.
 underTasks :: RunState -> RunId -> PrClaim -> PrClaim
-underTasks state run =
+underTasks state run claim =
     foldr
-        (.)
-        id
+        ($)
+        claim
         [ underTask plan sent.child
         | plan <- plansOf state
         , sent <- plan.children

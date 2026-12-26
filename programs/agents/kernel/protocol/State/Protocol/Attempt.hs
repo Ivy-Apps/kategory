@@ -268,22 +268,20 @@ blockEvents ctx agent block =
     | path <- Set.toList (Set.fromList block.coverage)
     ]
         <> concat
-            ( zipWith
-                ( \fid found ->
-                    let finding = (foundFinding found) {id = fid}
-                     in withRepairs
-                            agent
-                            fid
-                            (foundRepairs found)
-                            (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding)
-                            <> toList (kernelDrop ctx.flow ctx.hunks fid finding.location)
-                )
-                ctx.freshIds
-                (sortOn ((.id) . foundFinding) block.findings)
-            )
+            (zipWith raised ctx.freshIds (sortOn ((.id) . foundFinding) block.findings))
         <> [ RequirementJudged ctx.slot rid judgement why
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
+  where
+    raised fid found =
+        withRepairs
+            agent
+            fid
+            (foundRepairs found)
+            (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding)
+            <> toList (kernelDrop ctx.flow ctx.hunks fid finding.location)
+      where
+        finding = (foundFinding found) {id = fid}
 
 {- | The discard the kernel logs right after it raises this finding, where
 the run drops it as outside the diff ('Log.outsideDiff'): so no lead
@@ -348,20 +346,18 @@ settleVerdicts findings logged message = \case
                 (FindingVerified fid verdict)
             | (fid, Right verdict) <- checked
             ]
-        , maybe
-            (Told ReadyWord)
-            ( Rejected
-                . knownNonBlank
-                . Text.intercalate "; "
-                . map (missing checked)
-                . toList
-            )
-            (nonEmpty [fid | fid <- toList findings, not (verified checked fid)])
+        , maybe (Told ReadyWord) (rejected checked) $
+            nonEmpty [fid | fid <- toList findings, not (verified checked fid)]
         )
   where
     verified checked fid =
-        Map.member fid logged
-            || or [True | (checkedId, Right _) <- checked, checkedId == fid]
+        Map.member fid logged || fid `elem` [passed | (passed, Right _) <- checked]
+    rejected checked =
+        Rejected
+            . knownNonBlank
+            . Text.intercalate "; "
+            . map (missing checked)
+            . toList
     missing checked fid =
         findingIdText fid <> ": " <> case (lookup fid checked, lookup fid malformed) of
             (Just (Left refusal), _) -> renderRefusal refusal
