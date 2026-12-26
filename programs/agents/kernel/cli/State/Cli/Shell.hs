@@ -5195,16 +5195,9 @@ ownersAtWork runs pulls =
     sessionsNow ::
         (Sessions :> es) => Branch -> Artifact.Url -> Eff es [Maybe SessionState]
     sessionsNow branch url =
-        traverse
-            (traverse sessionState)
-            ( map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
-                <> map
-                    Just
-                    ( foldMap
-                        (Reads.unloggedOn runs.launched (unreadRootsOf runs) branch)
-                        (prAddress url)
-                    )
-            )
+        traverse (traverse sessionState) $
+            map (fmap (.session)) (Reads.leadsOf (membersOf runs) url)
+                <> map Just (foldMap (Reads.unloggedOn runs.launched (unreadRootsOf runs) branch) (prAddress url))
 
 {- | Whether one of the sessions that may work on a PR is at work: only
 one idle or proven dead is not. A run no session took over tells nothing.
@@ -5338,7 +5331,6 @@ chiefAnswer relayed = runErrorNoCallStack $ do
         reach <- leadReach root
         let qid = relay.question.qid
             (asked, untold) = Inbox.answerKeys qid root
-            run = runIdText relay.root
             given = Acts.answerGiven root qid
             message = InboxText.answerMessage qid
         for_ given $ \answer -> noteActed (ChiefEvent.Answered answer) asked
@@ -5351,25 +5343,22 @@ chiefAnswer relayed = runErrorNoCallStack $ do
                     )
                     untold
                 pure (messageText address message)
-            Reach.Gone -> do
-                fix' <- reviveFixOf root Nothing
-                pure
-                    ( "the session of run "
-                        <> run
-                        <> " is gone: the answer waits in its run\nfix: "
-                        <> fix'
-                        <> "\n"
-                    )
-            Reach.Unreached why ->
-                pure
-                    ( "the answer is stored, but where run "
-                        <> run
-                        <> " takes messages is not known: "
-                        <> onOneLine why
-                        <> "\nfix: "
-                        <> Record.tellLine run Nothing message
-                        <> "\n"
-                    )
+            Reach.Gone -> goneText relay.root <$> reviveFixOf root Nothing
+            Reach.Unreached why -> pure (unreachedText relay.root message why)
+    goneText run fix' =
+        "the session of run "
+            <> runIdText run
+            <> " is gone: the answer waits in its run\nfix: "
+            <> fix'
+            <> "\n"
+    unreachedText run message why =
+        "the answer is stored, but where run "
+            <> runIdText run
+            <> " takes messages is not known: "
+            <> onOneLine why
+            <> "\nfix: "
+            <> Record.tellLine (runIdText run) Nothing message
+            <> "\n"
     planLine = \case
         ChiefEvent.PlanPermission plan -> "plan: " <> pathText plan.path <> "\n"
         ChiefEvent.ChiefsProof -> ""
@@ -5385,39 +5374,25 @@ chiefTell run handle text = runErrorNoCallStack $ do
     _ <- orStop =<< chiefHere
     root <- orStop =<< lineageOf run
     Monad.when (null (Waiting.usersRoots [Lineage.Read root])) $
-        throwError
-            (Failure BadInput what "no session of the user's leads it" (pure "chief open"))
+        throwError notUsers
     item <- traverse (orStop <=< itemOfRun Record.tellForm root.state.run) handle
     leadReach root >>= \case
         Reach.ReachedAt address -> do
-            orStop
-                =<< onChiefInbox
-                    ( Acted
-                        ( Did
-                            (ChiefEvent.Told (ChiefEvent.LeadOf root.state.run address) text)
-                            (maybeToList item)
-                        )
-                    )
+            let told = ChiefEvent.Told (ChiefEvent.LeadOf root.state.run address) text
+            orStop =<< onChiefInbox (Acted (Did told (maybeToList item)))
             pure (messageText address (verbatimText text))
-        Reach.Gone -> do
-            fix' <- reviveFixOf root (InboxText.handleText <$> item)
-            throwError
-                ( Failure
-                    BadInput
-                    what
-                    "its session is gone, so there is nobody to tell"
-                    (pure fix')
-                )
-        Reach.Unreached why ->
-            throwError
-                ( Failure
-                    Outage
-                    what
-                    ("where it takes messages is not known: " <> why)
-                    (pure "run the same command again")
-                )
+        Reach.Gone -> throwError . gone =<< reviveFixOf root (InboxText.handleText <$> item)
+        Reach.Unreached why -> throwError (unreached why)
   where
     what = "run " <> runIdText run
+    notUsers = Failure BadInput what "no session of the user's leads it" (pure "chief open")
+    gone = Failure BadInput what "its session is gone, so there is nobody to tell" . pure
+    unreached why =
+        Failure
+            Outage
+            what
+            ("where it takes messages is not known: " <> why)
+            (pure "run the same command again")
 
 {- | A message this session sent, logged in the run it leads as chief unless a
 command logged it. Where the leads take messages is asked before the lock. A
@@ -5526,31 +5501,24 @@ itemOfRun ::
     RunId ->
     Handle ->
     Eff es (Either Failure ItemKey)
-itemOfRun form to = itemWhere $ \logged key -> case Inbox.runShownFor logged key of
-    Just run
-        | run /= to ->
-            Left
-                ( Failure
-                    BadInput
-                    ("item " <> InboxText.handleText key)
-                    ("it is about run " <> runIdText run <> ", so nothing was logged")
-                    (pure (form (runIdText run) (Just (InboxText.handleText key))))
-                )
-    _ -> Right ()
+itemOfRun form to = itemWhere $ \logged key ->
+    for_ (Inbox.runShownFor logged key) $ \run ->
+        Monad.when (run /= to) . Left $
+            Failure
+                BadInput
+                ("item " <> InboxText.handleText key)
+                ("it is about run " <> runIdText run <> ", so nothing was logged")
+                (pure (form (runIdText run) (Just (InboxText.handleText key))))
 
 -- | The item a round on this PR is for, read only: refused for one that is not about it.
 itemOfPr :: (Shell es) => PrAddress -> Handle -> Eff es (Either Failure ItemKey)
 itemOfPr pr = itemWhere $ \logged key ->
-    if Inbox.shownForPr logged url key
-        then Right ()
-        else
-            Left
-                ( Failure
-                    BadInput
-                    ("item " <> InboxText.handleText key)
-                    ("it is not about " <> Artifact.urlText url <> ", so nothing was started")
-                    (pure "name the item of that PR, or leave --item out")
-                )
+    Monad.unless (Inbox.shownForPr logged url key) . Left $
+        Failure
+            BadInput
+            ("item " <> InboxText.handleText key)
+            ("it is not about " <> Artifact.urlText url <> ", so nothing was started")
+            (pure "name the item of that PR, or leave --item out")
   where
     url = Artifact.prUrl pr
 
@@ -5658,12 +5626,8 @@ provenFor chief claim picked relay = runExceptT $ do
             startedThere <-
                 lift (maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session)
             plan <-
-                lift
-                    ( maybe
-                        (pure (Left ProvenAnswer.NotRegistered))
-                        planNow
-                        (ProvenAnswer.planPath root)
-                    )
+                lift $
+                    maybe (pure (Left ProvenAnswer.NotRegistered)) planNow (ProvenAnswer.planPath root)
             let judged searched =
                     ProvenAnswer.prove
                         Evidence {chief = own, root, startedThere, searched, plan}
@@ -5715,15 +5679,16 @@ fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root
     (top, Just repo) ->
         toplevelAt (absPathText top) >>= \case
             Nothing -> pure (Left (Proven.worktreeGone qid top))
-            Just _ -> FileSystem.inDirectory (absPathText top) $ do
-                origin <- originRepoHere
-                if any (Artifact.sameRepo repo) origin
-                    then
-                        tipHere >>= \case
-                            Left why -> pure (Left (Proven.notFetched qid why))
-                            Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
-                    else pure (Left (Proven.otherRepo qid top repo))
+            Just _ -> FileSystem.inDirectory (absPathText top) (readHere top repo)
   where
+    readHere top repo = do
+        origin <- originRepoHere
+        if any (Artifact.sameRepo repo) origin
+            then
+                tipHere >>= \case
+                    Left why -> pure (Left (Proven.notFetched qid why))
+                    Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
+            else pure (Left (Proven.otherRepo qid top repo))
     tipHere = runExceptT $ do
         tip <- ExceptT (Git.originTip mainBranch)
         tip <$ ExceptT (Git.fetchCommit tip Git.ShaOnOrigin)
@@ -5736,10 +5701,8 @@ relayedInto ::
     Loaded ->
     Either Failure ([Envelope], RunState)
 relayedInto decider relay stamp run =
-    Bifunctor.bimap
-        (explainIn run.g run.state)
-        (Bifunctor.bimap (map (.envelope)) (.state))
-        $ logWith
+    bimap (explainIn run.g run.state) (bimap (map (.envelope)) (.state)) $
+        logWith
             (commit stamp run . map (Cli,))
             (toLog run.state run.logged relay.question.qid relay.reply decider)
 
@@ -5767,12 +5730,8 @@ chiefArchive run ended = runErrorNoCallStack $ do
     (prs, work) <- toEnd scope
     case ended of
         Nothing ->
-            orStop
-                ( Bifunctor.bimap
-                    archiveRefused
-                    ((<> "\n") . ChiefArchive.passJson)
-                    (ChiefArchive.gate scope prs work)
-                )
+            orStop . bimap archiveRefused ((<> "\n") . ChiefArchive.passJson) $
+                ChiefArchive.gate scope prs work
         Just gone -> do
             kept <- unlockedOf scope work
             endObserved scope
