@@ -998,12 +998,7 @@ spec = describe "Effects.Store.Projection" $ do
             cover 5 "an artifact made by a span" (anyColumn "span_id" logged)
             cover 5 "a span ended" (anyColumn "ended_at" logged)
             cover 2 "a span under another" (anyColumn "parent_span_id" logged)
-            (incremental, rebuilt) <- evalIO . withSystemTempDirectory "state-store" $ \dir -> do
-                incremental <- opened dir shippedProjections $ \store -> do
-                    traverse_ (appended store) logged
-                    projectionRows store.connection
-                raw dir (`execute_` "DELETE FROM projection_versions")
-                (incremental,) <$> rowsIn dir
+            (incremental, rebuilt) <- evalIO (appendedThenRebuilt logged)
             incremental === rebuilt
 
         it "stores the rows the fold makes, each as it was made" . hedgehog $ do
@@ -1036,12 +1031,7 @@ spec = describe "Effects.Store.Projection" $ do
                     5
                     "a finding triaged twice"
                     (repeated [fid | FindingTriaged fid _ <- events])
-                (incremental, rebuilt) <- evalIO . withSystemTempDirectory "state-store" $ \dir -> do
-                    incremental <- opened dir shippedProjections $ \store -> do
-                        traverse_ (appended store) logged
-                        projectionRows store.connection
-                    raw dir (`execute_` "DELETE FROM projection_versions")
-                    (incremental,) <$> rowsIn dir
+                (incremental, rebuilt) <- evalIO (appendedThenRebuilt logged)
                 incremental === inserted (Registry.rows logged)
                 rebuilt === incremental
 
@@ -1135,6 +1125,15 @@ withRun act = withSystemTempDirectory "state-store" $ \dir -> do
 refusingStale ::
     FilePath -> Projections -> (Store -> IO a) -> IO (Either OpenRefusal a)
 refusingStale dir = withStore patience RefuseStale Unsynced (dir </> "kernel-v2.db")
+
+-- | A new store's rows after each line is appended by itself, then the rows a full rebuild makes.
+appendedThenRebuilt :: NonEmpty Envelope -> IO (Set Row, Set Row)
+appendedThenRebuilt logged = withSystemTempDirectory "state-store" $ \dir -> do
+    incremental <- opened dir shippedProjections $ \store -> do
+        traverse_ (appended store) logged
+        projectionRows store.connection
+    raw dir (`execute_` "DELETE FROM projection_versions")
+    (incremental,) <$> rowsIn dir
 
 rowsIn :: FilePath -> IO (Set Row)
 rowsIn dir = opened dir shippedProjections (projectionRows . (.connection))
