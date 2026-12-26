@@ -32,11 +32,13 @@ module State.Cli.Shell.ChiefWorld (
     onHead,
 ) where
 
-import Control.Monad (void, when, (<=<))
+import Control.Arrow ((&&&))
+import Control.Monad (when)
 import Data.Aeson (Value (Null))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.List (unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -69,6 +71,7 @@ import State.Run.ChiefEvent (
     actCase,
     actItems,
  )
+import State.Run.ChiefEvent qualified as ChiefEvent (Act)
 import State.Run.Event (
     Asker (Itself),
     Envelope (..),
@@ -96,7 +99,7 @@ handedOverThen world events = do
     inOtherRun world $ do
         readied world
         takenOverBy world "s2" Null . runIdText =<< otherRun world
-        for_ events $ \event -> succeeded =<< state world ("record" : event)
+        for_ events (succeeds world . ("record" :))
     approverSet world
     modifyIORef' world $ \w ->
         w
@@ -114,22 +117,15 @@ otherRun world =
 -- | A @/clear@ in the run at @/other@ started this session there.
 clearedTo :: IORef World -> Text -> IO ()
 clearedTo world session =
-    void
-        ( succeeded
-            =<< hook
-                world
-                "resume"
-                ( editedEvent
-                    (KeyMap.insert "source" "clear")
-                    (asSession session (sessionStartIn "/other"))
-                )
-        )
+    hookSucceeds world "resume"
+        . editedEvent (KeyMap.insert "source" "clear")
+        . asSession session
+        $ sessionStartIn "/other"
 
 -- | Chief launched session @s9@ on this branch of this repository.
 launchedOnto :: IORef World -> Text -> Text -> IO ()
 launchedOnto world repo branch =
-    void
-        . (succeeded <=< state world)
+    succeeds world
         . replacing "--repo" repo
         . replacing "--branch" branch
         $ launchOf "a round"
@@ -151,10 +147,7 @@ launchedS2 = launchedSession "s2"
 -- | Chief launched this session.
 launchedSession :: Text -> IORef World -> IO ()
 launchedSession session world =
-    void
-        ( succeeded
-            =<< state world (replacing "--session" session (launchOf "the parser"))
-        )
+    succeeds world . replacing "--session" session $ launchOf "the parser"
 
 approverFile :: FilePath
 approverFile = "/etc/approver"
@@ -196,11 +189,12 @@ allAfter start' ran =
 
 -- | Each act logged, with the handles of its items.
 consumed :: IORef World -> IO [(ActCase, [Text])]
-consumed world =
-    ( \events -> [(actCase act, map handleText (actItems act)) | Chief (Acted act) <- events]
-    )
-        . map (.event)
-        <$> logged world
+consumed world = map (actCase &&& map handleText . actItems) <$> loggedActs world
+
+loggedActs :: IORef World -> IO [ChiefEvent.Act]
+loggedActs world = do
+    events <- map (.event) <$> logged world
+    pure [act | Chief (Acted act) <- events]
 
 -- | Chief acted for good on all it was ever shown.
 sawAll :: IORef World -> IO ()
@@ -216,17 +210,17 @@ sawAll world = do
 lastVoided :: IORef World -> IO ()
 lastVoided world = do
     newest <- (.seq) . last <$> logged world
-    void (succeeded =<< state world ["void", tshow newest, "logged in error"])
+    succeeds world ["void", tshow newest, "logged in error"]
 
 -- | How chief acted, one for each act logged.
 acts :: IORef World -> IO [ActCase]
-acts world = map fst <$> consumed world
+acts world = map actCase <$> loggedActs world
 
 -- | Each deed logged, with its own data.
 deeds :: IORef World -> IO [Deed]
 deeds world = do
-    events <- map (.event) <$> logged world
-    pure [deed | Chief (Acted (Did deed _)) <- events]
+    logged' <- loggedActs world
+    pure [deed | Did deed _ <- logged']
 
 -- | A command told the lead of this run so, at session @s2@'s address.
 toldS2 :: RunId -> Text -> Deed
@@ -277,7 +271,7 @@ appendsIn run' events = do
     ts <- now
     RunLog.locked run' $ \before' ->
         ( [ lastOne {seq = at', ts, event, source = Cli}
-          | lastOne <- take 1 (reverse (foldMap (.events) before'))
+          | Just (_, lastOne) <- [unsnoc (foldMap (.events) before')]
           , (at', event) <- zip [lastOne.seq + 1 ..] (events (lastOne.seq + 1))
           ]
         , ()
@@ -299,16 +293,22 @@ plan world changes = modifyIORef' world $ \w ->
 
 -- | The one PR at another stage.
 onPull :: Stage -> GitHub -> GitHub
-onPull stage hub = hub {pulls = Map.map (\pr -> pr {stage}) hub.pulls}
+onPull stage = onPulls (\pr -> pr {stage})
 
 -- | The one PR with these facts changed, while it is open.
 onOpen :: (OpenFacts -> OpenFacts) -> GitHub -> GitHub
-onOpen f hub = hub {pulls = Map.map (\pr -> pr {stage = opened pr.stage}) hub.pulls}
+onOpen f = onPulls (\pr -> pr {stage = opened pr.stage})
   where
     opened = \case
         UpForMerge facts -> UpForMerge (f facts)
-        other -> other
+        MergedAt at' -> MergedAt at'
+        ClosedUnmerged -> ClosedUnmerged
+        BasedOn base -> BasedOn base
+        InDraft -> InDraft
 
 -- | The one PR at another head.
 onHead :: Sha -> GitHub -> GitHub
-onHead sha hub = hub {pulls = Map.map (\pr -> PullFacts sha pr.stage) hub.pulls}
+onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
+
+onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
+onPulls f hub = hub {pulls = Map.map f hub.pulls}

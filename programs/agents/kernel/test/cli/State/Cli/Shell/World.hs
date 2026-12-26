@@ -15,6 +15,9 @@ module State.Cli.Shell.World (
     ranProgram,
     hook,
     succeeded,
+    succeeds,
+    hookSucceeds,
+    shouldRefuseWith,
     sectionOf,
     askedQId,
     askedToUser,
@@ -216,6 +219,7 @@ import Data.Aeson (
     Object,
     Value (..),
     decode,
+    decodeStrict,
     decodeStrictText,
     encode,
     object,
@@ -231,11 +235,11 @@ import Data.Entity.Event (EventRow (..))
 import Data.Entity.Event qualified as Row
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
-import Data.List (find, isPrefixOf)
+import Data.List (find, isPrefixOf, unsnoc)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Payload.Event (Decoded (..), decodeRow, eventRow)
 import Data.Payload.Upcast (shipped)
 import Data.Set qualified as Set
@@ -355,11 +359,18 @@ import State.Run.Observation (
  )
 import State.Run.RunGen (breakdownArgs, plainTask)
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Show (tshow)
 import State.Step.Artifact (PrAddress (..), Repo (..), parseRepo)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
-import Test.Hspec (expectationFailure, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Expectation,
+    HasCallStack,
+    expectationFailure,
+    shouldBe,
+    shouldSatisfy,
+ )
 
 {- | Everything outside the process. The worktree's commits on @feat@ are
 counted: each changes one line, as the e2e's do.
@@ -472,23 +483,12 @@ rolesFile = "/etc/roles.json"
 
 -- | The world's roles list this role, a member of this family, as a role's @family@ in its role.nix lists it.
 joinFamily :: IORef World -> Text -> Text -> IO ()
-joinFamily world member family = modifyIORef' world $ \w ->
-    let disk = w.disk
-        listed =
-            fromMaybe
-                Map.empty
-                (decode . LBS.fromStrict =<< Map.lookup rolesFile disk.files) ::
-                Map Text Text
-     in w
-            { disk =
-                disk
-                    { files =
-                        Map.insert
-                            rolesFile
-                            (LBS.toStrict (encode (Map.insert member family listed)))
-                            disk.files
-                    }
-            }
+joinFamily world member family =
+    editFiles world (Map.alter (Just . withMember) rolesFile)
+  where
+    withMember = LBS.toStrict . encode . Map.insert member family . listed
+    listed :: Maybe ByteString -> Map Text Text
+    listed = fromMaybe Map.empty . (decodeStrict =<<)
 
 -- | One call: its exit code, its output line by line, and its stdout as written.
 data Ran = Ran {code :: Int, out :: [Text], err :: [Text], stdout :: ByteString}
@@ -602,7 +602,7 @@ worktreeOf w =
 
 -- | HEAD after this many commits on @feat@; 0 is @main@'s.
 headOf :: Int -> Sha
-headOf n = Sha (Text.justifyRight 40 '0' (Text.pack (show n)))
+headOf = Sha . Text.justifyRight 40 '0' . tshow
 
 -- | The section of the output titled so, and its indented lines.
 sectionOf :: Text -> [Text] -> [Text]
@@ -620,6 +620,18 @@ succeeded ran
         []
             <$ expectationFailure
                 ("exit " <> show ran.code <> ": " <> Text.unpack (Text.unlines ran.err))
+
+-- | A @state@ call that must succeed, for what it changes: its output is dropped.
+succeeds :: IORef World -> [Text] -> IO ()
+succeeds world = void . succeeded <=< state world
+
+-- | 'succeeds' of a @state-hook <name>@ call, fed the hook event on stdin.
+hookSucceeds :: IORef World -> Text -> LBS.ByteString -> IO ()
+hookSucceeds world name = void . succeeded <=< hook world name
+
+-- | The call is refused: exit 2, these lines and no other on stderr.
+shouldRefuseWith :: (HasCallStack) => Ran -> [Text] -> Expectation
+shouldRefuseWith ran printed = (ran.code, ran.err) `shouldBe` (2, printed)
 
 -- | @state ask@ with these words, which must succeed: the qid it prints.
 askedQId :: IORef World -> [Text] -> IO Text
@@ -678,7 +690,7 @@ rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
 
 -- | The fix lines among a refusal's lines, each as written.
 fixLines :: [Text] -> [Text]
-fixLines printed = [fix | line <- printed, Just fix <- [Text.stripPrefix "fix: " line]]
+fixLines = mapMaybe (Text.stripPrefix "fix: ")
 
 ranAsWritten :: IORef World -> Text -> IO ()
 ranAsWritten world = ranFilled world filler
@@ -702,7 +714,7 @@ ranFilled world value fix = case segments filled of
         segment : rest -> do
             case segment.tokens of
                 ["cd", dir] -> cdInto world (Text.unpack dir)
-                "state" : argv -> void (succeeded =<< state world argv)
+                "state" : argv -> succeeds world argv
                 _ -> expectationFailure ("neither cd nor state: " <> show segment.written)
             ran rest
 
@@ -716,21 +728,17 @@ there, as its @cd@ line says: later calls run in it.
 -}
 startedIn :: IORef World -> [Text] -> IO Text
 startedIn world argv =
-    ( succeeded
-        =<< state
-            world
-            ( "init"
-                : (if "--notes" `elem` argv then argv else "--notes" : Text.pack notes : argv)
-            )
-    )
-        >>= \case
-            [line, _, "next: state next"] | Just runId <- Text.stripPrefix "started " line -> pure runId
-            [line, _, next]
-                | Just runId <- Text.stripPrefix "started " line
-                , Just top <- ownWorktreeNamed next -> do
-                    cdInto world (Text.unpack top)
-                    pure runId
-            other -> fail ("not started: " <> show other)
+    (succeeded =<< state world ("init" : inNotes)) >>= \case
+        [line, _, "next: state next"] | Just runId <- Text.stripPrefix "started " line -> pure runId
+        [line, _, next]
+            | Just runId <- Text.stripPrefix "started " line
+            , Just top <- ownWorktreeNamed next ->
+                runId <$ cdInto world (Text.unpack top)
+        other -> fail ("not started: " <> show other)
+  where
+    inNotes
+        | "--notes" `elem` argv = argv
+        | otherwise = "--notes" : Text.pack notes : argv
 
 -- | The next line of a child run in its own worktree at this path.
 nextIn :: FilePath -> Text
@@ -774,19 +782,16 @@ cdInto world dir = modifyIORef' world $ \w -> w {disk = w.disk {cwd = dir}}
 
 -- | Requirements R1 and R2, @One@ and @Two@, added to the run here.
 addRequirements :: IORef World -> IO ()
-addRequirements world = do
-    _ <- succeeded =<< state world ["requirement", "add", "--source", "plan", "One"]
-    _ <- succeeded =<< state world ["requirement", "add", "--source", "plan", "Two"]
-    pure ()
+addRequirements world = traverse_ (requirementAdded world) ["One", "Two"]
 
 -- | This many more requirements from the plan, each taking the next id.
 requirementsAdded :: IORef World -> Int -> IO ()
 requirementsAdded world n =
-    for_ [1 .. n] $ \i ->
-        succeeded
-            =<< state
-                world
-                ["requirement", "add", "--source", "plan", "Holds " <> Text.pack (show i)]
+    traverse_ (requirementAdded world . ("Holds " <>) . tshow) [1 .. n]
+
+requirementAdded :: IORef World -> Text -> IO ()
+requirementAdded world text =
+    succeeds world ["requirement", "add", "--source", "plan", text]
 
 {- | A review run of this target at this Fuel, in the world 'onGitHub'
 gives, ctx giving the same diff of the branch from @main@; @state next@'s
@@ -804,8 +809,8 @@ atPlanOf :: (World -> World) -> Text -> IORef World -> [Text] -> IO [Text]
 atPlanOf edit fuel world target = do
     modifyIORef' world (edit . fromMain . onGitHub)
     _ <- startedIn world (["--flow", "review"] <> target)
-    _ <- succeeded =<< state world ["record", "fuel.set", fuel]
-    _ <- succeeded =<< state world ["next"]
+    succeeds world ["record", "fuel.set", fuel]
+    succeeds world ["next"]
     _ <- researchedLoops world
     succeeded =<< state world ["next"]
   where
@@ -849,8 +854,6 @@ changed files =
         [ "diff --git a/" <> pathText path <> " b/" <> pathText path
         , "@@ -1 +" <> tshow hunk.start <> "," <> tshow hunk.count <> " @@"
         ]
-    tshow :: (Show a) => a -> Text
-    tshow = Text.pack . show
 
 notes :: FilePath
 notes = "/notes"
@@ -861,16 +864,16 @@ putFile world path = putBytes world path . encodeUtf8
 
 -- | 'putFile' of bytes, in no encoding.
 putBytes :: IORef World -> FilePath -> ByteString -> IO ()
-putBytes world path content = modifyIORef' world $ \w ->
-    let disk = w.disk
-     in w {disk = disk {files = Map.insert path content disk.files}}
+putBytes world path = editFiles world . Map.insert path
 
 -- | A file deleted outside @state@.
 removeFile :: IORef World -> FilePath -> IO ()
-removeFile world path =
-    modifyIORef'
-        world
-        (\w -> w {disk = w.disk {files = Map.delete path w.disk.files}})
+removeFile world = editFiles world . Map.delete
+
+editFiles ::
+    IORef World -> (Map FilePath ByteString -> Map FilePath ByteString) -> IO ()
+editFiles world edit = modifyIORef' world $ \w ->
+    w {disk = w.disk {files = edit w.disk.files}}
 
 {- | A 10x run at its fan-out with tasks @t1@ and @t2@, @t2@ depending on
 @t1@, @t2@ heavy; the run's id.
@@ -887,7 +890,7 @@ tenXAtFanOutOf world = tenXAtFanOutBy world []
 tenXAtFanOutBy :: IORef World -> [Text] -> [Task] -> IO Text
 tenXAtFanOutBy world argv tasks = do
     tenX <- startedIn world (["--flow", "10x"] <> argv)
-    traverse_ (succeeded <=< state world) (breakdownArgs tasks)
+    traverse_ (succeeds world) (breakdownArgs tasks)
     pure tenX
 
 {- | The child run a parent's brief starts for this task, in the notes dir
@@ -908,7 +911,7 @@ childReview :: IORef World -> Text -> [Text] -> Int -> [Text] -> IO Text
 childReview world parent groups kept judgement = do
     child <- childJudged world parent groups kept judgement
     -- The child's @state next@ past its hand_back is what hands it back.
-    traverse_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
+    traverse_ (succeeds world) [["record", "handback.done"], ["next"]]
     atWorktree world "/work"
     pure child
 
@@ -923,57 +926,41 @@ finding kept. The child's id.
 childJudged :: IORef World -> Text -> [Text] -> Int -> [Text] -> IO Text
 childJudged world parent groups kept judgement = do
     -- A finished run's notes dir starts no other: a later child takes the next one free.
-    taken <- (.disk.dirs) <$> readIORef world
-    let fresh =
-            fromMaybe
-                "/review"
-                ( find
-                    (`Set.notMember` taken)
-                    ("/review" : ["/review-" <> show n | n <- [2 :: Int ..]])
-                )
+    fresh <- freshReviewNotes . (.disk.dirs) <$> readIORef world
     child <-
-        startedIn
-            world
-            [ "--notes"
-            , Text.pack fresh
-            , "--parent"
-            , parent
-            , "--flow"
-            , "review"
-            , "--pr"
-            , prUrl
-            ]
+        startedIn world $
+            ["--notes", Text.pack fresh, "--parent", parent]
+                <> ["--flow", "review", "--pr", prUrl]
     traverse_
-        (succeeded <=< state world)
+        (succeeds world)
         [ ["record", "fuel.set", "low"]
         , ["override", "review_plan", "the sources are gathered"]
         , ["record", "review_plan.done", "code"] <> groups
         ]
     tasks <- succeeded =<< state world ["tasks"]
     let reviewers = plantedReviewers tasks
-    traverse_
-        (\reviewer -> succeeded =<< state world ["reviewer", "spawned", reviewer])
-        reviewers
-    traverse_
-        ( \reviewer ->
-            succeeded
-                =<< stateIn
-                    world
-                    (encodeUtf8 (childHandback kept tasks reviewer))
-                    ["handback", reviewerRole reviewer, "--reviewer", reviewer]
-        )
-        reviewers
-    _ <-
+    for_ reviewers $ \reviewer -> succeeds world ["reviewer", "spawned", reviewer]
+    for_ reviewers $ \reviewer ->
         succeeded
-            =<< state world (["record", "triage.done"] <> keeping kept <> judgement)
+            =<< stateIn
+                world
+                (encodeUtf8 (childHandback kept tasks reviewer))
+                ["handback", reviewerRole reviewer, "--reviewer", reviewer]
+    succeeds world $ ["record", "triage.done"] <> keeping kept <> judgement
     pure child
+
+-- | The first of @/review@, @/review-2@ and so on that is none of these directories.
+freshReviewNotes :: Set.Set FilePath -> FilePath
+freshReviewNotes taken =
+    fromMaybe "/review" . find (`Set.notMember` taken) $
+        "/review" : ["/review-" <> show n | n <- [2 :: Int ..]]
 
 {- | The ids the kernel gives the findings a child review's blockers
 reviewer raises when it raises this many ('childHandback'): a child
 review's first round, numbered from 1. Each is a row of its judgement.
 -}
 childFindings :: Int -> [Text]
-childFindings kept = ["1.blockers." <> Text.pack (show k) | k <- [1 .. kept]]
+childFindings kept = ["1.blockers." <> tshow k |k <- [1 .. kept]]
 
 -- | The @triage.done@ arguments keeping each of 'childFindings'.
 keeping :: Int -> [Text]
@@ -1005,11 +992,7 @@ childHandback kept tasks reviewer =
         ("blockers", n) | n > 0 -> (["src/Lib.hs"], foldMap finding [1 .. n])
         _ -> ([], ["none"])
     finding k =
-        [ "F"
-            <> Text.pack (show k)
-            <> " src/Lib.hs:"
-            <> Text.pack (show k)
-            <> " Major the check is gone"
+        [ "F" <> tshow k <> " src/Lib.hs:" <> tshow k <> " Major the check is gone"
         , "   a blank input reaches the write"
         , "   Fix: check the input again"
         ]
@@ -1037,24 +1020,22 @@ spawnReviewerAs world role agent reviewer =
 spawnedAndBound :: IORef World -> Text -> Text -> Text -> IO ()
 spawnedAndBound world role agent prompt = do
     _ <- succeeded =<< harnessSpawn world (spawnedWith role agent prompt)
-    _ <- succeeded =<< hook world "bind" (spawnResultOf role agent)
-    pure ()
+    hookSucceeds world "bind" (spawnResultOf role agent)
 
 -- | 'spawnedAndBound', then the agent hands back this report, its hook recording it.
 reportedBy :: IORef World -> Text -> Text -> Text -> Text -> IO ()
 reportedBy world role agent prompt report = do
     spawnedAndBound world role agent prompt
-    _ <- succeeded =<< hook world "handback" (handedBackBy role agent report)
-    pure ()
+    hookSucceeds world "handback" (handedBackBy role agent report)
 
 -- | 'spawnReviewer', then the agent hands back this report, its hook recording it.
 reviewerHandsBack :: IORef World -> Text -> Text -> Text -> IO ()
 reviewerHandsBack world agent reviewer report = do
     spawnReviewer world agent reviewer
-    _ <-
-        succeeded
-            =<< hook world "handback" (handedBackBy (reviewerRole reviewer) agent report)
-    pure ()
+    hookSucceeds
+        world
+        "handback"
+        (handedBackBy (reviewerRole reviewer) agent report)
 
 -- | A researcher of this role and agent id spawned and handing back this report, each by its hook.
 researched :: IORef World -> Text -> Text -> Text -> IO ()
@@ -1090,15 +1071,13 @@ delegating :: IORef World -> IO Text
 delegating world = do
     architect <- startedIn world ["--flow", "architect"]
     traverse_
-        (succeeded <=< state world)
-        ( [ ["record", "fuel.set", "balanced"]
-          , ["record", "architect.prompt"]
-          , ["record", "prompt_kind.engineer"]
-          , ["record", "prompt_how.spawn"]
-          , ["record", "spawn/brief.written", "/notes/prompt-store.md"]
-          ] ::
-            [[Text]]
-        )
+        (succeeds world . ("record" :))
+        [ ["fuel.set", "balanced"]
+        , ["architect.prompt"]
+        , ["prompt_kind.engineer"]
+        , ["prompt_how.spawn"]
+        , ["spawn/brief.written", "/notes/prompt-store.md"]
+        ]
     pure architect
 
 -- | A child run of the parent that names no task, in 'childWorktree', where later calls run; its id.
@@ -1167,7 +1146,7 @@ byOthersSession world top calls = do
 handsOver :: IORef World -> IO ()
 handsOver world = do
     readied world
-    void (succeeded =<< state world ["record", "gaps.done"])
+    succeeds world ["record", "gaps.done"]
 
 -- | The run of this worktree has 'prUrl' ready.
 readied :: IORef World -> IO ()
@@ -1181,7 +1160,7 @@ readiedWith world url =
         , ["override", "ready", "to", "hand", "over"]
         , ["record", "ready.done", url]
         ]
-        (succeeded <=< state world)
+        (succeeds world)
 
 -- | Runs started from now on name this remote's repository.
 withOrigin :: IORef World -> Text -> IO ()
@@ -1243,20 +1222,16 @@ logged world = loggedIn world notes
 -- | The log of the run started in these notes as written, decoded row by row; it must read.
 loggedIn :: IORef World -> FilePath -> IO [Envelope]
 loggedIn world dir =
-    either
-        ( \(n, why) ->
-            []
-                <$ expectationFailure
-                    ("the log's row " <> show n <> " does not read: " <> show why)
-        )
-        pure
-        . traverse
-            ( \(n, row) -> case decodeRow shipped row of
-                Known e -> Right e
-                other -> Left (n :: Int, other)
-            )
-        . zip [1 ..]
+    either doesNotRead pure . traverse envelopeOf . zip [1 ..]
         =<< logRowsIn world dir
+  where
+    envelopeOf (n, row) = case decodeRow shipped row of
+        Known e -> Right e
+        other -> Left (n :: Int, other)
+    doesNotRead (n, why) =
+        []
+            <$ expectationFailure
+                ("the log's row " <> show n <> " does not read: " <> show why)
 
 -- | The id of the worktree's notes' run.
 runOf :: IORef World -> IO Text
@@ -1390,7 +1365,7 @@ appendUnread :: [EventRow] -> [EventRow]
 appendUnread rows =
     rows
         <> [ lastRow {Row.seq = lastRow.seq + 1, Row.eventType = unknownType, payload = "{}"}
-           | lastRow <- take 1 (reverse rows)
+           | Just (_, lastRow) <- [unsnoc rows]
            ]
 
 {- | The rows and a @span_started@ of this role after them, as the spawn hook
@@ -1442,26 +1417,30 @@ appendLine :: (Envelope -> Envelope) -> [EventRow] -> [EventRow]
 appendLine change rows =
     rows
         <> [ eventRow (change e) {source = Cli, seq = e.seq + 1}
-           | lastRow <- take 1 (reverse rows)
+           | Just (_, lastRow) <- [unsnoc rows]
            , Known e <- [decodeRow shipped lastRow]
            ]
 
 -- | The rows, each gathered diff with no head commit: as a kernel before the head was logged wrote them.
 forgetReviewedHead :: [EventRow] -> [EventRow]
-forgetReviewedHead = map $ \row -> case decodeRow shipped row of
-    Known e
-        | ReviewGathered origin (Log.DiffIndex diff) <- e.event ->
-            eventRow
-                e {event = ReviewGathered origin (Log.DiffIndex diff {Log.headSha = Nothing})}
-    _ -> row
+forgetReviewedHead = editSources $ \case
+    Log.DiffIndex diff -> Just (Log.DiffIndex diff {Log.headSha = Nothing})
+    _ -> Nothing
 
 -- | The rows, the gathered conversation this one: as a gather of a PR with it would log.
 gatheredConversation :: Conversation.Conversation -> [EventRow] -> [EventRow]
-gatheredConversation conversation = map $ \row -> case decodeRow shipped row of
+gatheredConversation conversation = editSources $ \source ->
+    if Log.sourceKind source == Log.BodyOf Log.EarlierThreads
+        then Just (Log.Conversation conversation)
+        else Nothing
+
+-- | The rows, each review source gathered changed so; one with no change keeps its row as written.
+editSources :: (Log.Source -> Maybe Log.Source) -> [EventRow] -> [EventRow]
+editSources edit = map $ \row -> case decodeRow shipped row of
     Known e
         | ReviewGathered origin source <- e.event
-        , Log.sourceKind source == Log.BodyOf Log.EarlierThreads ->
-            eventRow e {event = ReviewGathered origin (Log.Conversation conversation)}
+        , Just edited <- edit source ->
+            eventRow e {event = ReviewGathered origin edited}
     _ -> row
 
 -- | The rows less those 'appendUnread' added.
@@ -1565,7 +1544,7 @@ editedEvent edit event = case decode event of
 boundRun :: IORef World -> IO Text
 boundRun world = do
     started <- succeeded =<< state world ["init", "--notes", "/notes"]
-    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started))
+    hookSucceeds world "bind" (leadInitRan (Text.unlines started))
     sessionExported world
     runOf world
 
@@ -1573,9 +1552,8 @@ boundRun world = do
 takenOverBy :: IORef World -> Text -> Value -> Text -> IO ()
 takenOverBy world session agent run' = do
     printed <- succeeded =<< state world ["init", "--resume", run']
-    void $
-        succeeded
-            =<< hook world "bind" (asSession session (initRanBy agent (Text.unlines printed)))
+    hookSucceeds world "bind" . asSession session . initRanBy agent $
+        Text.unlines printed
 
 {- | A top 10x at its fan-out over a 10x task, that task's 10x child at its
 own fan-out, and an engineer grandchild under it, each in its own worktree;
@@ -1587,7 +1565,7 @@ threeLevels world = do
     atWorktree world midWorktree
     mid <-
         startedIn world ["--notes", Text.pack midNotes, "--parent", top, "--task", "t1"]
-    traverse_ (succeeded <=< state world) (breakdownArgs [plainTask "t1" []])
+    traverse_ (succeeds world) (breakdownArgs [plainTask "t1" []])
     atWorktree world grandWorktree
     grand <-
         startedIn
@@ -1616,9 +1594,9 @@ climbed :: IORef World -> IO Text
 climbed world = do
     qid <- askedQId world ["--kind", "Design", "which", "store?"]
     atWorktree world midWorktree
-    _ <- succeeded =<< state world ["forward", qid]
+    succeeds world ["forward", qid]
     atWorktree world "/work"
-    _ <- succeeded =<< state world ["forward", qid]
+    succeeds world ["forward", qid]
     pure qid
 
 midNotes, grandNotes, midWorktree, grandWorktree :: FilePath
@@ -1662,14 +1640,14 @@ boundAgain change run' = RunLog.locked run' ((,()) . foldMap bindOf)
   where
     bindOf before' =
         [ (change bound) {seq = lastOne.seq + 1, source = Cli}
-        | lastOne <- take 1 (reverse before'.events)
-        , bound@Envelope {event = SessionStarted _} <-
-            take 1 (reverse [e | e@Envelope {event = SessionStarted _} <- before'.events])
+        | Just (_, lastOne) <- [unsnoc before'.events]
+        , Just (_, bound) <-
+            [unsnoc [e | e@Envelope {event = SessionStarted _} <- before'.events]]
         ]
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.
 sessionExported :: IORef World -> IO ()
-sessionExported world = modifyIORef' world (\w -> w {env = Map.insert "STATE_SESSION" "s1" w.env})
+sessionExported world = exported world "STATE_SESSION" "s1"
 
 -- | An environment variable the commands and hooks the test runs next see.
 exported :: IORef World -> String -> String -> IO ()
@@ -1686,8 +1664,11 @@ launchOf title =
     , "/wt/a"
     , "--branch"
     , "feat-a"
+    , "--title"
+    , title
+    , "--session"
+    , "s9"
     ]
-        <> ["--title", title, "--session", "s9"]
 
 -- | These arguments with this option's value replaced.
 replacing :: Text -> Text -> [Text] -> [Text]
@@ -1699,8 +1680,7 @@ replacing option value argv = case break (== option) argv of
 drained :: IORef World -> IO ()
 drained world = do
     limited world
-    _ <- succeeded =<< hook world "context" (contextAt 90 150)
-    pure ()
+    hookSucceeds world "context" (contextAt 90 150)
 
 -- | A context handover with this summary, its next step "go on", its index not yet reviewed.
 unreviewedHandover :: Text -> [Text]
@@ -2079,9 +2059,7 @@ driveOn world = traverse (\act -> (<>) <$> perform act <*> next)
     next = succeeded =<< state world ["next"]
     perform = \case
         Record argv -> succeeded =<< state world ("record" : argv)
-        Handback role report -> do
-            Sha sha <- headOf . (.commits) <$> readIORef world
-            succeeded =<< stateIn world (encodeUtf8 (report sha)) ["handback", role]
+        Handback role report -> handsBack report [role]
         Commit -> [] <$ modifyIORef' world (\w -> w {commits = w.commits + 1})
         OpenPr -> [] <$ modifyIORef' world (\w -> w {pr = draftPr IsDraft})
         Override to -> succeeded =<< state world ["override", to, "the", "test", "starts", "here"]
@@ -2089,22 +2067,24 @@ driveOn world = traverse (\act -> (<>) <$> perform act <*> next)
             putFile world plan "the plan"
             succeeded =<< state world ["record", "plan.done", Text.pack plan]
         Slicing argv -> succeeded =<< state world ("slice" : argv)
-        SliceHandback slice report -> slicedBack "implementer" slice report
-        FixerHandback slice report -> slicedBack "fixer" slice report
+        SliceHandback slice report -> handsBack report ["implementer", "--slice", slice]
+        FixerHandback slice report -> handsBack report ["fixer", "--slice", slice]
         Merged slice -> do
-            Sha sha <- headOf . (.commits) <$> readIORef world
+            sha <- headSha
             succeeded =<< state world ["slice", "merged", slice, sha]
         FixJoined -> do
-            Sha sha <- headOf . (.commits) <$> readIORef world
+            sha <- headSha
             succeeded =<< state world ["record", "fix.done", sha]
         ChildReview groups kept judgement -> do
             parent <- runOf world
             [] <$ childReview world parent groups kept judgement
     plan = notes </> "plan.md"
-    slicedBack role slice report = do
+    handsBack report argv = do
+        sha <- headSha
+        succeeded =<< stateIn world (encodeUtf8 (report sha)) ("handback" : argv)
+    headSha = do
         Sha sha <- headOf . (.commits) <$> readIORef world
-        succeeded
-            =<< stateIn world (encodeUtf8 (report sha)) ["handback", role, "--slice", slice]
+        pure sha
 
 -- | The @recorded <seq> <event> -> <state>@ lines of an output, without their sequence numbers.
 recorded :: [Text] -> [Text]
