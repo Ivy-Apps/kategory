@@ -1,5 +1,6 @@
 module State.Review.TestCodeSpec (spec) where
 
+import Data.Functor (void)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, assert, eval, forAll, (===))
@@ -56,15 +57,11 @@ spec = describe "State.Review.TestCode" $ do
             markedCode marks {testAttr = Unset} location === Production
         it "decides on any path" . hedgehog $ do
             p <-
-                forAll
-                    ( Gen.mapMaybe
-                        parsePath
-                        (Gen.text (Range.linear 0 40) (Gen.choice [Gen.unicode, pure '/']))
-                    )
+                forAll . Gen.mapMaybe parsePath . Gen.text (Range.linear 0 40) $
+                    Gen.choice [Gen.unicode, pure '/']
             location <- forAll (Gen.element [InFile p, AtLines p (lines' 1 1)])
             marks <- forAll genTestMarks
-            _ <- eval (markedCode marks location)
-            pure ()
+            void . eval $ markedCode marks location
     describe "rustTestSpans" $ do
         it "spans a #[cfg(test)] module to its closing brace" $
             spansOf
@@ -121,8 +118,7 @@ spec = describe "State.Review.TestCode" $ do
                 `shouldBe` []
         it "spans a hunk inside a test module from its start to the module's end" $
             map
-                ( \header -> spansOf header ["     #[test]", "+    fn a() {}", " }", " ", " fn b() {}"]
-                )
+                (`spansOf` ["     #[test]", "+    fn a() {}", " }", " ", " fn b() {}"])
                 [ "mod tests {"
                 , "mod test {"
                 , "pub mod tests {"
@@ -150,53 +146,44 @@ spec = describe "State.Review.TestCode" $ do
                         ]
                     }
                 `shouldBe` [lines' 8 13]
-        it "spans no production edit after a closed test module under its heading" $
-            map
-                ( markedCode
-                    noMarks
-                        { testSpans =
-                            rustTestSpans
-                                HunkText
-                                    { newStart = 8
-                                    , funcname = "mod tests {"
-                                    , body =
-                                        [ " "
-                                        , " fn prod() {"
-                                        , "     let x = 1;"
-                                        , "-    let y = 2;"
-                                        , "+    let y = 20;"
-                                        , "     let z = 3;"
-                                        , " }"
-                                        , " "
-                                        ]
-                                    }
+        it "spans no production edit after a closed test module under its heading" $ do
+            let hunk =
+                    HunkText
+                        { newStart = 8
+                        , funcname = "mod tests {"
+                        , body =
+                            [ " "
+                            , " fn prod() {"
+                            , "     let x = 1;"
+                            , "-    let y = 2;"
+                            , "+    let y = 20;"
+                            , "     let z = 3;"
+                            , " }"
+                            , " "
+                            ]
                         }
-                    . AtLines (path "src/lib.rs")
-                )
+                marks = noMarks {testSpans = rustTestSpans hunk}
+            map
+                (markedCode marks . AtLines (path "src/lib.rs"))
                 [lines' 11 11, lines' 8 15]
                 `shouldBe` [Production, Production]
         it "spans no hunk under a test module heading that it does not show closing" $
             spansOf "mod tests {" ["     #[test]", "+    fn a() {}"] `shouldBe` []
         it "spans no hunk under another or a nested heading" $
             map
-                (\header -> spansOf header ["+    fn a() {}", " }"])
+                (`spansOf` ["+    fn a() {}", " }"])
                 ["mod testing {", "    mod tests {", "fn tests() {", "impl Tests {", ""]
                 `shouldBe` replicate 5 []
         it "decides on any hunk text" . hedgehog $ do
             hunk <- forAll (genHunk (Gen.text (Range.linear 0 30) Gen.unicode))
-            _ <- eval (length (rustTestSpans hunk))
-            pure ()
+            void . eval . length $ rustTestSpans hunk
         it "keeps every span within the hunk's new side" . hedgehog $ do
             hunk <- forAll (genHunk genRustLine)
             let newCount = fromIntegral (length (filter newSide hunk.body)) :: Natural
-            assert
-                ( all
-                    ( \s ->
-                        lineNumber (linesStart s) >= hunk.newStart
-                            && lineNumber (linesEnd s) < hunk.newStart + newCount
-                    )
-                    (rustTestSpans hunk)
-                )
+                onNewSide s =
+                    lineNumber (linesStart s) >= hunk.newStart
+                        && lineNumber (linesEnd s) < hunk.newStart + newCount
+            assert . all onNewSide $ rustTestSpans hunk
         it "reads no deleted line" . hedgehog $ do
             hunk <- forAll (genHunk genRustLine)
             deleted <- forAll (Gen.list (Range.linear 0 6) (("-" <>) <$> genRustText))
@@ -205,12 +192,12 @@ spec = describe "State.Review.TestCode" $ do
             rustTestSpans hunk {body = body} === rustTestSpans hunk {body = kept}
     describe "locationCode" $ do
         it "reads a location by the marks of its own file in the diff" $ do
-            map
-                ( locationCode
+            let files =
                     [ markedFile (path "src/lib.rs") noMarks {testSpans = [lines' 10 20]}
                     , markedFile (path "src/main.rs") noMarks
                     ]
-                )
+            map
+                (locationCode files)
                 [ AtLines (path "src/lib.rs") (lines' 12 14)
                 , AtLines (path "src/main.rs") (lines' 12 14)
                 ]
@@ -298,12 +285,10 @@ genTestLocation =
 -- | Marked diff files at paths other than the location's.
 genOtherFiles :: Location -> Gen [DiffFile]
 genOtherFiles location =
-    Gen.list
-        (Range.linear 0 4)
-        ( markedFile
+    Gen.list (Range.linear 0 4) $
+        markedFile
             <$> Gen.filter (/= locationPath location) genPath
             <*> genTestMarks
-        )
 
 genHunk :: Gen Text -> Gen HunkText
 genHunk genLine' =
