@@ -1,6 +1,7 @@
 module State.Protocol.OpenSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Hedgehog (Gen, cover, forAll, (===))
@@ -131,29 +132,27 @@ spec = describe "State.Protocol.Open" $ do
                 `shouldBe` [Resting, Asking "Which?"]
 
         it "tell of a new question while an older one is parked" $
-            [ agent.activity
-            | agent <-
-                agentsOf
+            map
+                (.activity)
+                ( agentsOf
                     [ledRun "r1" (asked <> [QuestionParked (QId run 2) (oneLine "later")])]
                     []
                     [live "a" (Asking "Where?")]
-            ]
+                )
                 `shouldBe` [Asking "Where?"]
 
-    it "shows the questions of every root oldest first, then the unmoved answers so" $
-        [ shown
-        | row <-
-            rowsAt
-                0
-                [ ledRun "r1" (note : note : asked)
-                , ledRun "r2" (note : asked)
-                , ledRun "r3" (note : asked <> [answer])
-                , ledRun "r4" (asked <> [answer])
-                ]
-                (Whole (running "/t" []))
-                NoRepo
-        , Just shown <- [asking row]
-        ]
+    it "shows the questions of every root oldest first, then the unmoved answers so" $ do
+        let rows =
+                rowsAt
+                    0
+                    [ ledRun "r1" (note : note : asked)
+                    , ledRun "r2" (note : asked)
+                    , ledRun "r3" (note : asked <> [answer])
+                    , ledRun "r4" (asked <> [answer])
+                    ]
+                    (whole [])
+                    NoRepo
+        mapMaybe asking rows
             `shouldBe` [ ("question", runId "r2")
                        , ("question", runId "r1")
                        , ("unmoved", runId "r4")
@@ -161,22 +160,15 @@ spec = describe "State.Protocol.Open" $ do
                        ]
 
     it "shows a question and counts the run when its session is gone" $
-        kinds
-            (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (Whole (running "/t" [])) NoRepo)
+        kinds (rowsAt (24 * 60 * 60 + 60) [ledRun "r1" asked] (whole []) NoRepo)
             `shouldBe` ["question", "dead 1 0", "no_repo"]
 
     it "counts a dead run that was at work today as too young" $
-        kinds (rowsAt 60 [ledRun "r1" [note]] (Whole (running "/t" [])) NoRepo)
+        kinds (rowsAt 60 [ledRun "r1" [note]] (whole []) NoRepo)
             `shouldBe` ["dead 0 1", "no_repo"]
 
     it "counts every dead run, the young ones and those chief may close" $
-        [ kinds
-            ( rowsAt
-                since
-                [ledRun "r1" [note], ledRun "r2" [note]]
-                (Whole (running "/t" []))
-                NoRepo
-            )
+        [ kinds (rowsAt since [ledRun "r1" [note], ledRun "r2" [note]] (whole []) NoRepo)
         | since <- [60, 24 * 60 * 60 + 60]
         ]
             `shouldBe` [["dead 0 2", "no_repo"], ["dead 2 0", "no_repo"]]
@@ -188,14 +180,14 @@ spec = describe "State.Protocol.Open" $ do
             []
             [Unread (runId "u1")]
             [unreadBy ["a", "b"]]
-            (Whole (running "/t" sessions))
+            (whole sessions)
             NoRepo
         | sessions <- [[], [live "b" Resting]]
         ]
             `shouldBe` [[NoRepoRow], [NoRepoRow]]
 
     it "shows a session with no run, as the admin one, as a plain row and no more" $
-        rowsAt (48 * 60 * 60) [] (Whole (running "/t" [live "admin" Resting])) NoRepo
+        rowsAt (48 * 60 * 60) [] (whole [live "admin" Resting]) NoRepo
             `shouldBe` [AgentRow (Agent NoRun Resting (SessionId "admin") Nothing Nothing), NoRepoRow]
 
     it "counts no run as dead when not every session is told, and shows the rest" $
@@ -209,15 +201,9 @@ spec = describe "State.Protocol.Open" $ do
     describe "the PRs" $ do
         it
             "each has a row with its run, Dependabot's share one, and those past the list a count"
-            $ rowsNaming
-                [web]
-                0
-                [engineer "r1" (ready one)]
-                (Whole (running "/t" []))
-                ( Answered
-                    ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
-                        :| [(web, Left RepoNotShown)]
-                    )
+            $ (rowsNaming [web] 0 [engineer "r1" (ready one)] (whole []) . Answered)
+                ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
+                    :| [(web, Left RepoNotShown)]
                 )
                 `shouldBe` [ PrRow (pr 1) (Just (runId "r1"))
                            , PrRow (pr 2) Nothing
@@ -228,12 +214,8 @@ spec = describe "State.Protocol.Open" $ do
 
         it
             "have no error for a repository not shown that only a run named, but one it failed on has"
-            $ [ rowsNaming
-                    named
-                    0
-                    [engineer "r1" (ready one)]
-                    (Whole (running "/t" []))
-                    (Answered (pure (api, Left why)))
+            $ [ (rowsNaming named 0 [engineer "r1" (ready one)] (whole []) . Answered . pure)
+                    (api, Left why)
               | named <- [[], [Repo "Acme" "API"]]
               , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
               ]
@@ -247,11 +229,8 @@ spec = describe "State.Protocol.Open" $ do
             prs <- forAll (Gen.list (Range.linear 0 8) genPr)
             past <- forAll (Gen.int (Range.linear 0 3))
             let rows =
-                    rowsAt
-                        0
-                        []
-                        (Whole (running "/t" []))
-                        (Answered (pure (api, Right (OpenPrs (length prs + past) prs))))
+                    rowsAt 0 [] (whole []) . Answered . pure $
+                        (api, Right (OpenPrs (length prs + past) prs))
             sum (map told rows) === length prs + past
 
         it "are asked of each repository once, whatever its case, a run's too" $
@@ -288,15 +267,12 @@ agentsOf :: [Member] -> [UnreadRoot] -> [LiveSession] -> [Agent]
 agentsOf members unread sessions =
     [ agent
     | AgentRow agent <-
-        openRows
-            (at 0)
-            (SessionId "chief")
-            []
-            members
-            unread
-            (Whole (running "/t" sessions))
-            NoRepo
+        openRows (at 0) (SessionId "chief") [] members unread (whole sessions) NoRepo
     ]
+
+-- | A listing that tells every session, these ones running.
+whole :: [LiveSession] -> Listing
+whole = Whole . running "/t"
 
 rowsAt ::
     NominalDiffTime -> [Member] -> Listing -> Pulls -> [Row]
