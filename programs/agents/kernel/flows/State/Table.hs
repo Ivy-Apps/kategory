@@ -51,6 +51,7 @@ import State.Category.Step (
     stateNameText,
     stepName,
  )
+import State.List (repeated)
 import State.Role (
     AgentRole (..),
     drawnDecoders,
@@ -219,8 +220,8 @@ event each outcome reader reads, and the events the steps declare.
 -}
 namingProblems :: [StateName] -> [EventName] -> Set EventName -> [Text]
 namingProblems steps readers declared =
-    [stateNameText name <> ": two steps have this name" | name <- twice steps]
-        <> [eventText event <> ": two readers read this event" | event <- twice readers]
+    [stateNameText name <> ": two steps have this name" | name <- repeated steps]
+        <> [eventText event <> ": two readers read this event" | event <- repeated readers]
         <> [ eventText event <> ": no step has this outcome"
            | event <- readers
            , not (Set.member event declared)
@@ -229,11 +230,6 @@ namingProblems steps readers declared =
            | event <- Set.toList declared
            , event `notElem` readers
            ]
-  where
-    twice :: (Ord a) => [a] -> [a]
-    twice names =
-        Map.keys
-            (Map.filter (> (1 :: Int)) (Map.fromListWith (+) [(name, 1) | name <- names]))
 
 -- | A step's events: its exit and continuing ones, or one per branch.
 stepEvents :: (StepSet k) => Sing (s :: k) -> [EventName]

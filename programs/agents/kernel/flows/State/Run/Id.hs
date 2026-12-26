@@ -140,13 +140,10 @@ theirs (5.4).
 -}
 newSessionId :: BS.ByteString -> SessionId
 newSessionId random =
-    SessionId
-        ( Text.intercalate
-            "-"
-            [ hexText (BS.take size (BS.drop start marked))
-            | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
-            ]
-        )
+    SessionId . Text.intercalate "-" $
+        [ hexText . BS.take size . BS.drop start $ marked
+        | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
+        ]
   where
     marked = BS.pack (zipWith mark [0 :: Int ..] (BS.unpack random))
     mark at byte = case at of

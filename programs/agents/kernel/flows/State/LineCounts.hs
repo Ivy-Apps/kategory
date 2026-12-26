@@ -53,8 +53,8 @@ lineCountsOf = foldMap row . Text.lines
         Right (n, "") -> n
         -- A binary file's row reads @-@.
         _ -> 0
-    lockfile path = case reverse (Text.splitOn "/" path) of
-        name : _ ->
-            name `elem` ["flake.lock", "package-lock.json", "pnpm-lock.yaml"]
-                || ".lock" `Text.isSuffixOf` name
-        [] -> False
+    lockfile path =
+        name `elem` ["flake.lock", "package-lock.json", "pnpm-lock.yaml"]
+            || ".lock" `Text.isSuffixOf` name
+      where
+        name = Text.takeWhileEnd (/= '/') path

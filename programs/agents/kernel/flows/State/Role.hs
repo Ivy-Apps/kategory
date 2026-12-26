@@ -42,8 +42,8 @@ module State.Role (
 
 import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
-import Data.Function (on)
-import Data.List (find, nub, nubBy)
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (find, nub)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
@@ -211,8 +211,8 @@ table's check finds two readers of one event.
 -}
 drawnSteps :: [AnyStep]
 drawnSteps =
-    nubBy
-        ((==) `on` nameOf)
+    nubOrdOn
+        nameOf
         [step | RoleDef {flow = SomeFlow flow} <- roles, step <- termSteps flow]
   where
     nameOf (AnyStep _ (SomeStep s)) = stepName s

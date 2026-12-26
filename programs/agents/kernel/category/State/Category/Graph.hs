@@ -31,7 +31,7 @@ module State.Category.Graph (
     eventLabel,
 ) where
 
-import Data.Foldable (minimumBy)
+import Data.Foldable (minimumBy, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -104,6 +104,7 @@ import State.Category.Ty (
     TyVal,
     elemLabel,
  )
+import State.List (repeated)
 
 {- | A state where a step, a fork or an await runs next. The path is the step's
 position in the term, so a step used twice is two states. The name is its
@@ -217,62 +218,64 @@ whole p = do
     inPort <- entryOf p
     let edges = fmap (fmap nodeOf) p.edges
         reached = reachable inPort edges
+        isReached place = Set.member place reached
         g =
             OpenGraph
                 { inPort
-                , edges = Map.filterWithKey (\(from, _) _ -> Set.member from reached) edges
+                , edges = Map.filterWithKey (\(from, _) _ -> isReached from) edges
                 , loops =
-                    Map.mapMaybe
-                        ( \at ->
-                            if Set.member at.entry reached
-                                then Just at {body = Set.intersection at.body reached}
-                                else Nothing
-                        )
-                        p.loops
-                , caps = Map.filterWithKey (\metered _ -> Set.member metered.place reached) p.caps
+                    fmap (\at -> at {body = Set.intersection at.body reached})
+                        . Map.filter (isReached . (.entry))
+                        $ p.loops
+                , caps = Map.filterWithKey (\metered _ -> isReached metered.place) p.caps
                 , groupStates = Map.restrictKeys p.groups reached
                 , joins = Map.restrictKeys p.joins reached
                 }
-    case [ name
-         | (name, n) <-
-            Map.toList
-                (Map.fromListWith (+) [(placeName place, 1 :: Int) | place <- Set.toList reached])
-         , n > 1
-         ] of
-        [] -> pure ()
-        name : _ -> Left (SameState name)
-    case [ metered.place
-         | (metered, cap) <- Map.toList g.caps
-         , refuses cap.atCap
-         , null (leaving g metered.place)
-         ] of
-        [] -> pure ()
-        place : _ -> Left (RefuseWithoutWayOut place)
-    case [ place
-         | place <- Map.keys g.joins
-         , place == inPort
-            || or
-                [notAwait from | ((from, _), edge) <- Map.toList g.edges, edge.to == At place]
-         ] of
-        [] -> pure ()
-        place : _ -> Left (JoinNotAwaited place)
-    case [ (place, group)
-         | (place, Forking group) <- Map.toList p.groups
-         , Set.member place reached
-         , escapes g.edges (awaitsOf group) place
-         ] of
-        [] -> pure g
-        (place, group) : _ -> Left (NotAwaited place group.group)
+    -- A flow that breaks two rules is refused by the first: keep the order.
+    traverse_ (Left . SameState) . repeated . map placeName . Set.toList $ reached
+    traverse_ (Left . RefuseWithoutWayOut) (refusingWithoutWayOut g)
+    traverse_ (Left . JoinNotAwaited) (joinsNotAwaited g)
+    traverse_ (Left . uncurry NotAwaited) (forksNotAwaited g)
+    pure g
+
+-- | The states whose cap refuses a spend with no edge out of their innermost loop.
+refusingWithoutWayOut :: OpenGraph -> [Place]
+refusingWithoutWayOut g =
+    [ metered.place
+    | (metered, cap) <- Map.toList g.caps
+    , refuses cap.atCap
+    , null (leaving g metered.place)
+    ]
   where
-    awaitsOf group = Map.keysSet (Map.filter (== Awaiting group) p.groups)
-    notAwait from = case Map.lookup from p.groups of
-        Just (Awaiting _) -> False
-        Just (Forking _) -> True
-        Nothing -> True
     refuses = \case
         Refuse -> True
         Stop -> False
         Extend -> False
+
+-- | The pure joins a run starts at, or enters other than from an await.
+joinsNotAwaited :: OpenGraph -> [Place]
+joinsNotAwaited g =
+    [ place
+    | place <- Map.keys g.joins
+    , place == g.inPort
+        || or
+            [notAwait from | ((from, _), edge) <- Map.toList g.edges, edge.to == At place]
+    ]
+  where
+    notAwait from = case Map.lookup from g.groupStates of
+        Just (Awaiting _) -> False
+        Just (Forking _) -> True
+        Nothing -> True
+
+-- | The forks with a way out of the flow that passes no await of their group, which is named beside each.
+forksNotAwaited :: OpenGraph -> [(Place, Name)]
+forksNotAwaited g =
+    [ (place, group.group)
+    | (place, Forking group) <- Map.toList g.groupStates
+    , escapes g.edges (awaitsOf group) place
+    ]
+  where
+    awaitsOf group = Map.keysSet (Map.filter (== Awaiting group) g.groupStates)
 
 -- | Where an edge goes, as a whole graph draws it.
 nodeOf :: To e o -> Node
