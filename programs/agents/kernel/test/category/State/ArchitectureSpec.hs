@@ -4,12 +4,14 @@ module State.ArchitectureSpec (spec) where
 import Control.Applicative ((<|>))
 import Data.ByteString.Char8 qualified as ByteString
 import Data.Char (isSpace, toLower)
-import Data.List (isPrefixOf, isSuffixOf, nub, sort, stripPrefix)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (isPrefixOf, isSuffixOf, sort, stripPrefix, uncons, unfoldr)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Data.Text qualified as Text
 import State.Files (packageFiles)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -20,9 +22,8 @@ spec = describe "kernel architecture" $ do
         -- other, so a module in two feature dirs would build silently.
         it "puts every module in one feature dir only" $ do
             found <- scan
-            Map.keys
-                (Map.filter (> 1) (Map.fromListWith (+) [(name, 1 :: Int) | (name, _) <- found]))
-                `shouldBe` []
+            let copies = Map.fromListWith (+) [(name, 1 :: Int) | (name, _) <- found]
+            Map.keys (Map.filter (> 1) copies) `shouldBe` []
 
         -- Catches a feature dir the scan never finds a module in.
         it "gives every feature a module" $ do
@@ -48,11 +49,10 @@ spec = describe "kernel architecture" $ do
 
         it "lets every feature library depend only on the libraries it may import" $ do
             libraries <- featureLibraries
-            [ (library.name, outside)
-              | (library, featurePart) <- libraries
-              , let outside = filter (not . mayDepend featurePart) (internalDeps library)
-              , not (null outside)
-              ]
+            offenders
+                [ (library.name, filter (not . mayDepend featurePart) (internalDeps library))
+                | (library, featurePart) <- libraries
+                ]
                 `shouldBe` []
 
         -- Every feature's specs build on the shared helpers: one above
@@ -107,11 +107,8 @@ spec = describe "kernel architecture" $ do
         "keeps Principal and Op out of every flow module's imports (law Principal-blind)"
         $ do
             kernel <- kernelModules
-            reached <- traverse (\name -> (name,) <$> closure kernel name) flowModules
-            [ (name, Set.toList (Set.intersection modules environment))
-              | (name, modules) <- reached
-              , not (Set.disjoint modules environment)
-              ]
+            reached <- forEach flowModules $ closure kernel
+            offenders (fmap (Set.toList . Set.intersection environment) <$> reached)
                 `shouldBe` []
 
     -- The category and its steps never reach the flows, the run or the
@@ -119,24 +116,20 @@ spec = describe "kernel architecture" $ do
     -- or one below.
     it "keeps every layer's imports at its own layer or below" $ do
         kernel <- kernelModules
-        reached <-
-            traverse
-                (\name -> (name,) . Set.toList <$> closure kernel name)
-                (Map.keys kernel)
-        [ (name, upward)
-          | (name, modules) <- reached
-          , let upward = [m | m <- modules, any (`isPrefixOf` m) (higher name)]
-          , not (null upward)
-          ]
+        reached <- forEach (Map.keys kernel) $ closure kernel
+        offenders
+            [ (name, filter (`isIn` higher name) (Set.toList modules))
+            | (name, modules) <- reached
+            ]
             `shouldBe` []
 
     -- Law Principal-blind: the kernel has no word for who started a run, in
     -- any file the package builds from, tests and golden files too. The word
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
-        dirs <- nub . foldMap (.sourceDirs) <$> cabalStanzas
+        dirs <- nubOrd . foldMap (.sourceDirs) <$> cabalStanzas
         files <- (cabalFile :) . concat <$> traverse packageFiles dirs
-        sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
+        sources <- forEach files ByteString.readFile
         [ file
           | (file, source) <- sources
           , ("dele" <> "gated") `ByteString.isInfixOf` ByteString.map toLower source
@@ -149,15 +142,10 @@ spec = describe "kernel architecture" $ do
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
         kernel <- Map.filter (/= Upgrader) <$> kernelModules
         let decisions = filter (\name -> not (name == shell || isEffects name)) (Map.keys kernel)
-        reached <-
-            traverse (\name -> (name,) . Set.toList <$> closure kernel name) decisions
-        effects <-
-            traverse
-                ( \(name, modules) ->
-                    (name,) . foldMap (filter isEffect) <$> traverse (importsOf kernel) modules
-                )
-                reached
-        [found | found@(_, _ : _) <- effects] `shouldBe` []
+        effects <- forEach decisions $ \name -> do
+            modules <- Set.toList <$> closure kernel name
+            foldMap (filter isEffect) <$> traverse (importsOf kernel) modules
+        offenders effects `shouldBe` []
 
     -- The store's layers (#552): Domain (@State.*@) < Data (pure rows and
     -- their mapping) < @Effects.Store.*@ (IO, SQL only). The store speaks rows:
@@ -167,23 +155,17 @@ spec = describe "kernel architecture" $ do
         kernel <- kernelModules
         let data_ = kernelData kernel
         found <-
-            traverse
-                (\name -> (name,) . filter (`Set.member` data_) <$> importsOf kernel name)
-                (filter ("State." `isPrefixOf`) (Map.keys kernel))
-        [bad | bad@(_, _ : _) <- found] `shouldBe` []
+            forEach (filter ("State." `isPrefixOf`) (Map.keys kernel)) $
+                fmap (filter (`Set.member` data_)) . importsOf kernel
+        offenders found `shouldBe` []
 
     it "keeps the domain and the payload mapping out of the store's reach" $ do
         kernel <- kernelModules
-        reached <-
-            traverse
-                (\name -> (name,) . Set.toList <$> closure kernel name)
-                (filter isStore (Map.keys kernel))
-        [ (name, bad)
-          | (name, modules) <- reached
-          , let bad =
-                    filter (\m -> "State." `isPrefixOf` m || "Data.Payload." `isPrefixOf` m) modules
-          , not (null bad)
-          ]
+        reached <- forEach (filter isStore (Map.keys kernel)) $ closure kernel
+        offenders
+            [ (name, filter (`isIn` ["State.", "Data.Payload."]) (Set.toList modules))
+            | (name, modules) <- reached
+            ]
             `shouldBe` []
 
     it "declares no row type in the store" $ do
@@ -204,10 +186,21 @@ spec = describe "kernel architecture" $ do
     it "names SQLite in the store's modules only" $ do
         kernel <- kernelModules
         found <-
-            traverse
-                (\name -> (name,) . filter ("Database." `isPrefixOf`) <$> importsOf kernel name)
-                (filter (not . isStore) (Map.keys kernel))
-        [bad | bad@(_, _ : _) <- found] `shouldBe` []
+            forEach (filter (not . isStore) (Map.keys kernel)) $
+                fmap (filter ("Database." `isPrefixOf`)) . importsOf kernel
+        offenders found `shouldBe` []
+
+-- | Each item with what the action reads for it.
+forEach :: [a] -> (a -> IO b) -> IO [(a, b)]
+forEach items look = traverse (\item -> (item,) <$> look item) items
+
+-- | The items that break a law, each with what breaks it.
+offenders :: [(a, [b])] -> [(a, [b])]
+offenders = filter (not . null . snd)
+
+-- | Whether a module's name starts with one of the prefixes.
+isIn :: String -> [String] -> Bool
+isIn name = any (`isPrefixOf` name)
 
 {- | The kernel's features, one library and source dir each. A feature imports
 its own modules and those of the features 'allowed' names, never another.
@@ -366,22 +359,28 @@ stanzas cabal = do
             , ':' `notElem` header
             , kind : rest <- [words header]
             ]
-    case [ (library.name, common.name)
-         | library <- parsed
-         , library.kind == Library
-         , common <- parsed
-         , common.kind == Common
-         , common.name `elem` library.imports
-         , not (null (internalDeps common))
-         ] of
+    case hiddenDeps parsed of
         [] -> Right parsed
         hidden ->
-            Left
-                ( "a library imports the package's libraries through a common stanza, unread: "
+            Left $
+                "a library imports the package's libraries through a common stanza, unread: "
                     <> show hidden
-                )
   where
     content line = not (all isSpace line || "--" `isPrefixOf` dropWhile isSpace line)
+
+{- | Each library that imports a common stanza listing one of the package's
+own libraries, with that stanza.
+-}
+hiddenDeps :: [Stanza] -> [(String, String)]
+hiddenDeps parsed =
+    [ (library.name, common.name)
+    | library <- parsed
+    , library.kind == Library
+    , common <- parsed
+    , common.kind == Common
+    , common.name `elem` library.imports
+    , not (null (internalDeps common))
+    ]
 
 stanza :: String -> String -> [String] -> Either String Stanza
 stanza header name body = do
@@ -409,7 +408,8 @@ stanza header name body = do
         | otherwise = Right ()
     -- Each field starts at the body's least indent; its value runs on over
     -- the lines indented deeper.
-    fields = blocks (map (drop (minimum (map (length . takeWhile isSpace) body))) body)
+    fields = blocks (map (drop leastIndent) body)
+    leastIndent = minimum . map (length . takeWhile isSpace) $ body
     field key =
         unwords
             [ unwords (value : more)
@@ -430,19 +430,17 @@ stanzaKind = \case
 packageNames :: String -> Either String [String]
 packageNames value
     | '{' `elem` value = Left ("build-depends in the brace form, unread: " <> value)
-    | otherwise = Right (mapMaybe (listToMaybe . words) (commaSeparated value))
+    | otherwise = Right . mapMaybe (listToMaybe . words) . commaSeparated $ value
   where
-    commaSeparated text = case break (== ',') text of
-        (item, _ : rest) -> item : commaSeparated rest
-        (item, []) -> [item]
+    commaSeparated = map Text.unpack . Text.splitOn "," . Text.pack
 
 -- | Each unindented line with the indented lines below it.
 blocks :: [String] -> [(String, [String])]
-blocks = \case
-    [] -> []
-    first : rest ->
+blocks = unfoldr (fmap block . uncons)
+  where
+    block (first, rest) =
         let (body, next) = span (" " `isPrefixOf`) rest
-         in (first, body) : blocks next
+         in ((first, body), next)
 
 -- | Every kernel library module with the feature whose dir holds it, duplicates kept.
 scan :: IO [(String, Feature)]
@@ -495,9 +493,7 @@ layers =
 
 -- | The prefixes of the layers above a module's own; none for a module in no layer.
 higher :: String -> [String]
-higher name = case dropWhile (not . any (`isPrefixOf` name)) layers of
-    _ : above -> concat above
-    [] -> []
+higher name = concat . drop 1 . dropWhile (not . isIn name) $ layers
 
 -- | The modules that define or re-export 'State.Run.Ask.Principal' and 'State.Run.Ask.Op'.
 environment :: Set String
@@ -553,8 +549,8 @@ isEffects = isPrefixOf "Effects."
 -- | A library module that runs effects: files, processes, the environment, exceptions, sockets and HTTP serving, effectful.
 isEffect :: String -> Bool
 isEffect name =
-    any
-        (`isPrefixOf` name)
+    isIn
+        name
         [ "Effectful"
         , "System.IO"
         , "System.Timeout"
