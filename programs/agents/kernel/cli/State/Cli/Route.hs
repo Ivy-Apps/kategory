@@ -38,9 +38,9 @@ module State.Cli.Route (
 
 import Control.Monad (guard)
 import Data.Char (isAlphaNum, isAscii, isDigit, isSpace)
-import Data.List (inits, isInfixOf, tails)
+import Data.List (inits, isInfixOf, mapAccumL, tails)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Command (
@@ -67,6 +67,7 @@ import State.Protocol.Hook (
 import State.Protocol.Record (Recording (NeedDone), commented)
 import State.Role (leads, ledBy)
 import State.Run.Event (RunId, SessionId (..), runIdText)
+import State.Show (tshow)
 import State.Table (Steps)
 import System.FilePath ((</>))
 
@@ -125,11 +126,7 @@ stateCalls steps cwd command =
         Register {} -> True
         -- It writes nothing, whatever run it reads.
         Resume _ _ -> False
-        -- It opens with the run's id, so it reads another run's state safely (#432).
-        OnRun ShowRun -> False
-        -- It names the need's run, whatever directory it runs in, as a gap move does.
-        OnRun (Record (NeedDone _ _)) -> False
-        OnRun _ -> True
+        OnRun command' -> readsItsOwn command'
         -- They read every run and write nothing, whatever directory they run in.
         Report _ _ -> False
         ReportGaps {} -> False
@@ -138,6 +135,29 @@ stateCalls steps cwd command =
         Sql _ -> False
         -- It reads no run: its rows belong to none.
         Listen _ -> False
+    readsItsOwn = \case
+        -- It opens with the run's id, so it reads another run's state safely (#432).
+        ShowRun -> False
+        -- It names the need's run, whatever directory it runs in, as a gap move does.
+        Record (NeedDone _ _) -> False
+        Record _ -> True
+        RecordUnknown _ -> True
+        Brief _ _ -> True
+        Override _ _ -> True
+        Void _ _ -> True
+        AskOwn {} -> True
+        AskFrom {} -> True
+        RuleOn {} -> True
+        Forward _ _ -> True
+        Retry {} -> True
+        Answer {} -> True
+        Park _ _ -> True
+        StopRun _ -> True
+        Pending -> True
+        ListRequirements -> True
+        NoteOn {} -> True
+        MoveEpic _ _ -> True
+        RaiseFrom _ _ -> True
 
 {- | Why a subagent's command is denied: a @state init@ in it starts a user's
 run, which may spawn in the background and ask the user, neither of which a
@@ -155,16 +175,14 @@ parentlessInit steps command =
     denial sub written =
         failureText
             sub
-            Showing
-                { exit = BadInput
-                , what = written <> " starts a user's run"
-                , why =
-                    "a subagent's run is a child: it neither asks the user nor spawns in the background"
-                , shown = ""
-                , fixes =
-                    pure
-                        "rerun it with --parent <run> from your brief, plus --task <id> under a fan-out; with no parent run, with --child"
-                }
+            ( Failure
+                BadInput
+                (written <> " starts a user's run")
+                "a subagent's run is a child: it neither asks the user nor spawns in the background"
+                ( pure
+                    "rerun it with --parent <run> from your brief, plus --task <id> under a fan-out; with no parent run, with --child"
+                )
+            )
 
 {- | Why a subagent's command is denied: one of its simple commands is
 @chief@, @state chief@ or a @state answer@ that relays the user's words,
@@ -219,11 +237,9 @@ afterPrefixes = \case
     isAssignment word = case Text.breakOn "=" word of
         (name, value) -> not (Text.null value) && isName name
     -- A shell name (XBD 3.216): ASCII letters, digits and underscores, no digit first.
-    isName name = case Text.uncons name of
-        Just (first, _) ->
-            not (isDigit first)
-                && Text.all (\c -> c == '_' || isAscii c && isAlphaNum c) name
-        Nothing -> False
+    isName name =
+        any (not . isDigit . fst) (Text.uncons name)
+            && Text.all (\c -> c == '_' || isAscii c && isAlphaNum c) name
 
 -- | How a shell prefix's own words end: its flags whose value is the next word, then its count of operands.
 data ShellPrefix = ShellPrefix {valued :: [Text], operands :: Int}
@@ -291,22 +307,21 @@ none was given), its subcommand, the command and its text as written.
 -}
 stateCommands ::
     Steps -> Maybe FilePath -> Text -> [(Maybe FilePath, Text, Command, Text)]
-stateCommands steps cwd command = maybe [] (walk cwd) (segments command)
+stateCommands steps cwd = foldMap (catMaybes . snd . mapAccumL step cwd) . segments
   where
-    walk dir = \case
-        [] -> []
-        segment : rest -> case segment.tokens of
-            ["cd", target] -> walk ((</> Text.unpack target) <$> (guard (plainDir target) *> dir)) rest
-            "cd" : _ -> walk Nothing rest
-            _
-                | Just argv <- stateArgv segment
-                , Right (sub, Right parsed) <- parseCommand steps argv ->
-                    (dir, sub, parsed, segment.written) : walk dir rest
-            _ -> walk dir rest
+    -- The directory the next command runs in, and this one's @state@ call.
+    step dir segment = case segment.tokens of
+        ["cd", target] -> ((</> Text.unpack target) <$> (guard (plainDir target) *> dir), Nothing)
+        "cd" : _ -> (Nothing, Nothing)
+        _
+            | Just argv <- stateArgv segment
+            , Right (sub, Right parsed) <- parseCommand steps argv ->
+                (dir, Just (dir, sub, parsed, segment.written))
+            | otherwise -> (dir, Nothing)
     -- A directory the shell reads as written: no home, variable or previous directory.
-    plainDir target = case Text.uncons target of
-        Just (first, _) -> first `notElem` ['~', '-'] && not (Text.any (== '$') target)
-        Nothing -> False
+    plainDir target =
+        any ((`notElem` ['~', '-']) . fst) (Text.uncons target)
+            && not (Text.any (== '$') target)
 
 -- | Whether a command calls @state@ at all, one that does not parse included.
 callsState :: Text -> Bool
@@ -338,21 +353,16 @@ route bound at calls =
     denial call top =
         failureText
             call.sub
-            Showing
-                { exit = BadInput
-                , what =
-                    maybe
-                        (Text.pack call.dir <> " is in no git worktree")
-                        (\other -> "the run at " <> Text.pack other <> " is not this agent's")
-                        top
-                , why =
-                    "this agent is bound to run "
-                        <> runIdText bound
-                        <> " at "
-                        <> Text.pack at
-                , shown = ""
-                , fixes = pure (cdThen at call.written)
-                }
+            ( Failure
+                BadInput
+                ( maybe
+                    (Text.pack call.dir <> " is in no git worktree")
+                    (\other -> "the run at " <> Text.pack other <> " is not this agent's")
+                    top
+                )
+                ("this agent is bound to run " <> runIdText bound <> " at " <> Text.pack at)
+                (pure (cdThen at call.written))
+            )
 
 {- | Why a session's first call is denied once another session's
 @state init@ bound its run since ('Hook.latestClaim'): the run is that
@@ -370,20 +380,18 @@ takenOver bound session latest calls = do
     pure
         ( failureText
             call.sub
-            Showing
-                { exit = BadInput
-                , what =
-                    "run "
-                        <> runIdText bound
-                        <> " was taken over by session "
-                        <> by
-                        <> " at seq "
-                        <> Text.pack (show claim.seq)
-                , why =
-                    "the session that took a run over leads it, and this one stopped leading it"
-                , shown = ""
-                , fixes = pure "stop: make no more calls for this run, and end your turn"
-                }
+            ( Failure
+                BadInput
+                ( "run "
+                    <> runIdText bound
+                    <> " was taken over by session "
+                    <> by
+                    <> " at seq "
+                    <> tshow claim.seq
+                )
+                "the session that took a run over leads it, and this one stopped leading it"
+                (pure "stop: make no more calls for this run, and end your turn")
+            )
         )
 
 -- | Whether an agent leads a run, and so where its @state init@ line is.
@@ -424,26 +432,22 @@ its init, which resumes its run too. A root lead is told each init of the
 flows its role leads.
 -}
 gate :: Lead -> Maybe RunId -> Gate -> Maybe Text
-gate lead resumable call = case lead of
-    NotLead -> Nothing
-    SkillLead skill ->
-        denial (initFixes (maybe (NewRun skill) (`LiveHere` skill) resumable))
-            <$> writeOf call
-    RoleLead ->
-        denial (pure "run the `state init` line in your prompt, as written")
-            <$> writeOf call
-    RootLead flows -> denial (fmap initLineOf flows) <$> writeOf call
+gate lead resumable call = denial <$> fixesOf lead <*> writeOf call
   where
+    fixesOf = \case
+        NotLead -> Nothing
+        SkillLead skill -> Just (initFixes (maybe (NewRun skill) (`LiveHere` skill) resumable))
+        RoleLead -> Just (pure "run the `state init` line in your prompt, as written")
+        RootLead flows -> Just (fmap initLineOf flows)
     denial fixes act =
         failureText
             "init"
-            Showing
-                { exit = BadInput
-                , what = "this lead has no run, so " <> act <> " waits"
-                , why = "a lead's writes go in its run's record, which `state init` starts"
-                , shown = ""
-                , fixes
-                }
+            ( Failure
+                BadInput
+                ("this lead has no run, so " <> act <> " waits")
+                "a lead's writes go in its run's record, which `state init` starts"
+                fixes
+            )
 
 -- | What the kernel knows of a session with no run in its worktree, which names the init it takes.
 data Unbound
@@ -571,10 +575,7 @@ heredoc acc input = case (delimiter, break (== '\n') afterMarker) of
     -- @<<-@ strips the body's leading tabs, the delimiter's line's too.
     (dash, afterDash) = span (== '-') input
     (spaces, afterSpaces) = span (== ' ') afterDash
-    (marker, afterMarker) =
-        break
-            (\c -> isSpace c || c `elem` [';', '|', '&', '<', '>', '(', ')'])
-            afterSpaces
+    (marker, afterMarker) = break endsWord afterSpaces
     delimiter = filter (`notElem` ['\'', '"', '\\']) marker
     stripTabs = if null dash then id else dropWhile (== '\t')
 
@@ -625,10 +626,11 @@ redirect operator acc input = scan (wrote (operator <> more <> spaces <> target)
             | quote `elem` ['"', '\'']
             , (quoted, closing : after') <- break (== quote) rest ->
                 (quote : quoted <> [closing], after')
-        _ ->
-            break
-                (\c -> isSpace c || c `elem` [';', '|', '&', '<', '>', '(', ')'])
-                afterSpaces
+        _ -> break endsWord afterSpaces
+
+-- | Whether this character, unquoted, ends a word: a space or an operator's.
+endsWord :: Char -> Bool
+endsWord c = isSpace c || c `elem` [';', '|', '&', '<', '>', '(', ')']
 
 -- | The file descriptor a redirection names (@2>@) is no word.
 dropFd :: Acc -> Acc

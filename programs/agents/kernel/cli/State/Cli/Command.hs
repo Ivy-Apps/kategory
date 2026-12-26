@@ -70,6 +70,7 @@ module State.Cli.Command (
 ) where
 
 import Control.Applicative (many, optional, some, (<**>), (<|>))
+import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Foldable (toList)
@@ -2902,47 +2903,52 @@ initArgs =
                 )
                 goalRaw
         flowName <- traverse flowNamed flowRaw
-        flow <- case (flowKind <$> flowName, prRaw, baseRaw) of
-            (Just (Left reviewed), Just pr, Nothing) -> Just . Reviews reviewed . ReviewsPr <$> roundPr pr
-            (Just (Left reviewed), Nothing, Just base) ->
-                Right (Just (Reviews reviewed (ReviewsFrom (Branch base))))
-            (Just (Left _), Just _, Just _) ->
-                Left
-                    ( usage
-                        "--pr with --base"
-                        "a review run reviews a PR or the diff from a base, not both"
-                    )
-            (Just (Left reviewed), Nothing, Nothing) -> Left (untargetedReview reviewed)
-            (_, _, Just _) ->
-                Left
-                    ( usage
-                        "--base"
-                        ("only a review run, --flow " <> reviewedNames <> ", takes a base")
-                    )
-            (Just (Right led), _, Nothing) -> Right (Just (Leads led))
-            (Nothing, _, Nothing) -> Right Nothing
-        let mine = if child then FromCaller else FromUser
-            -- A review run's PR is what it reviews, not one it takes a round on.
-            roundOn = case flow of
+        flow <- flowFor flowName prRaw baseRaw
+        -- A review run's PR is what it reviews, not one it takes a round on.
+        let roundOn = case flow of
                 Just (Reviews _ _) -> Nothing
                 Just (Leads _) -> prRaw
                 Nothing -> prRaw
-        origin <- case (roundOn, parentRaw, taskRaw) of
-            _ | child, any isJust [parentRaw, taskRaw] -> Left childWithParent
-            (Nothing, Nothing, Nothing) -> Right (mine OwnPr)
-            (Just pr, Nothing, Nothing) -> mine . RoundOn <$> roundPr pr
-            (Just _, _, _) ->
-                Left
-                    (usage "--pr with --parent" "a child run takes its PR from its parent's task")
-            (Nothing, Just run, Just task) -> (\r -> FromParent (Parent r (InFan (Tasked (TaskId task))))) <$> runId run
-            (Nothing, Just run, Nothing) -> (\r -> FromParent (Parent r Direct)) <$> runId run
-            (Nothing, Nothing, Just _) ->
-                Left
-                    ( usage
-                        "--task without --parent"
-                        "a child run names its parent's run, and its task at a fan-out"
-                    )
+        origin <- originFor child roundOn parentRaw taskRaw
         Right (Init InitArgs {notes, flow, origin, goal})
+    -- What the run follows, by its flow's name, its @--pr@ and its @--base@.
+    flowFor flowName prRaw baseRaw = case (flowKind <$> flowName, prRaw, baseRaw) of
+        (Just (Left reviewed), Just pr, Nothing) -> Just . Reviews reviewed . ReviewsPr <$> roundPr pr
+        (Just (Left reviewed), Nothing, Just base) ->
+            Right (Just (Reviews reviewed (ReviewsFrom (Branch base))))
+        (Just (Left _), Just _, Just _) ->
+            Left
+                ( usage
+                    "--pr with --base"
+                    "a review run reviews a PR or the diff from a base, not both"
+                )
+        (Just (Left reviewed), Nothing, Nothing) -> Left (untargetedReview reviewed)
+        (_, _, Just _) ->
+            Left
+                ( usage
+                    "--base"
+                    ("only a review run, --flow " <> reviewedNames <> ", takes a base")
+                )
+        (Just (Right led), _, Nothing) -> Right (Just (Leads led))
+        (Nothing, _, Nothing) -> Right Nothing
+    -- Who started the run, by @--child@, the PR it takes a round on, its @--parent@ and its @--task@.
+    originFor child roundOn parentRaw taskRaw = case (roundOn, parentRaw, taskRaw) of
+        _ | child, any isJust [parentRaw, taskRaw] -> Left childWithParent
+        (Nothing, Nothing, Nothing) -> Right (mine OwnPr)
+        (Just pr, Nothing, Nothing) -> mine . RoundOn <$> roundPr pr
+        (Just _, _, _) ->
+            Left
+                (usage "--pr with --parent" "a child run takes its PR from its parent's task")
+        (Nothing, Just run, Just task) -> FromParent . (`Parent` InFan (Tasked (TaskId task))) <$> runId run
+        (Nothing, Just run, Nothing) -> FromParent . (`Parent` Direct) <$> runId run
+        (Nothing, Nothing, Just _) ->
+            Left
+                ( usage
+                    "--task without --parent"
+                    "a child run names its parent's run, and its task at a fan-out"
+                )
+      where
+        mine = if child then FromCaller else FromUser
     childWithParent =
         usage
             "--child with --parent"
@@ -3979,13 +3985,12 @@ predicate keeps, given the problems of the slices before it: a change, or a
 drop once none is left. The slices it keeps whole are left alone.
 -}
 refit :: ([Problem] -> Problem -> Bool) -> [(SliceId, NonEmpty Problem)] -> Text
-refit keeps = Text.intercalate " && " . go []
+refit keeps = Text.intercalate " && " . concat . snd . List.mapAccumL edit []
   where
-    go _ [] = []
-    go before ((one, problems) : rest) =
-        let kept = filter (keeps before) (toList problems)
-         in [sliceEdit one kept | kept /= toList problems]
-                <> go (before <> toList problems) rest
+    edit before (one, held) =
+        let problems = toList held
+            kept = filter (keeps before) problems
+         in (before <> problems, [sliceEdit one kept | kept /= problems])
 
 -- | The first live fix slice takes every problem, the rest are dropped.
 merged :: [(SliceId, NonEmpty Problem)] -> Text
@@ -5504,9 +5509,8 @@ reopenedAlready :: RunState -> TaskId -> Maybe (Task, RunId)
 reopenedAlready state task = do
     found <- Task.lookupTask fan task
     latest <- Work.latestChildOf Task.kind fan task
-    case Work.reopened latest of
-        True -> Just (found, latest.child.run)
-        False -> Nothing
+    guard (Work.reopened latest)
+    pure (found, latest.child.run)
   where
     fan = Fold.taskFan state task
 

@@ -227,17 +227,16 @@ tokens and every core item, under 'coreBudget': largest first, until the
 rest fits. Kernel facts are never named, and an unsized item frees nothing.
 -}
 overBudget :: Tokens -> [Item] -> [Item]
-overBudget facts items = demote (coreTokens facts items).tokenCount largestFirst
+overBudget facts items =
+    map fst . takeWhile ((> coreBudget.tokenCount) . snd) $ zip largestFirst totals
   where
     largestFirst =
         sortOn
             (Down . tokensOf)
             [item | item <- items, item.tier == Core, Sized _ <- [item.cost]]
     tokensOf item = costTokens item.cost
-    demote total = \case
-        item : rest
-            | total > coreBudget.tokenCount -> item : demote (total - tokensOf item) rest
-        _ -> []
+    -- What core costs before each demotion, those before it done.
+    totals = scanl (-) (coreTokens facts items).tokenCount (map tokensOf largestFirst)
 
 -- | What core costs to load: these kernel facts' tokens and every core item.
 coreTokens :: Tokens -> [Item] -> Tokens
