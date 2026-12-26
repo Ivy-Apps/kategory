@@ -28,6 +28,7 @@ module State.Cli.Poster.Fixtures (
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
@@ -99,17 +100,15 @@ placed pr text = case [c.anchor | c <- pr.comments, c.body == text] of
 -- | Each comment sits as close to its lines as the fake's diff lets it.
 placements :: PostPlan -> PullRequest -> PropertyT IO ()
 placements plan pr = do
-    map (\(text, _) -> placed pr text) expected === map (Just . snd) expected
+    map (placed pr . fst) expected === map (Just . snd) expected
     markerCounts plan pr === map (const 1) (planMarkers plan)
   where
     expected =
         [ (bodyText c.body, if resolves c then Inline else fileOr c.path)
-        | part <- toList plan.parts
-        , c <- partInline part
+        | c <- foldMap partInline plan.parts
         ]
             <> [ (bodyText c.body, fileOr c.path)
-               | part <- toList plan.parts
-               , c <- partFileLevel part
+               | c <- foldMap partFileLevel plan.parts
                ]
     fileOr p = if p == path "gone.hs" then OwnReview else File
     resolves c = c.path /= path "gone.hs" && lineNumber (linesEnd c.lines) <= 10
@@ -117,11 +116,9 @@ placements plan pr = do
 -- | How often each of the plan's markers ends a body on the pull request.
 markerCounts :: PostPlan -> PullRequest -> [Int]
 markerCounts plan pr =
-    [ length (filter (== Just marker) (map parseMarker bodies))
-    | marker <- planMarkers plan
-    ]
+    [length (filter (== marker) onPr) | marker <- planMarkers plan]
   where
-    bodies = map (\r -> r.body) pr.reviews <> map (\c -> c.body) pr.comments
+    onPr = mapMaybe parseMarker $ map (.body) pr.reviews <> map (.body) pr.comments
 
 -- | The comments and later parts each review's "Posting stopped early" line names.
 stoppedNotes :: PullRequest -> [(Int, Int)]
@@ -144,7 +141,7 @@ countsOn prefix (first, second) pr =
 planMarkers :: PostPlan -> [Marker]
 planMarkers plan =
     map fst (toList (partMarkers plan))
-        <> [m | part <- toList plan.parts, Just m <- map parseMarker (partComments part)]
+        <> mapMaybe parseMarker (foldMap partComments plan.parts)
 
 -- | The part's comment bodies: its line comments, then its file-level ones.
 partComments :: PostPart -> [Text]
@@ -227,18 +224,12 @@ genCrowdedPlan =
                 [ (8, pure (Range.linear 0 3))
                 , (1, pure (Range.constant (commentsPerReview - 2) commentsPerReview))
                 ]
-        genShape
-            anchors
-            ( Gen.frequency
+        genShape anchors $
+            Gen.frequency
                 [ (8, Gen.list (Range.linear 0 2) genFilePath)
-                ,
-                    ( 1
-                    , Gen.list
-                        (Range.linear (commentsPerReview + 1) (commentsPerReview + 2))
-                        (pure "a.hs")
-                    )
+                , (1, Gen.list pastReview (pure "a.hs"))
                 ]
-            )
+    pastReview = Range.linear (commentsPerReview + 1) (commentsPerReview + 2)
 
 -- | A part of this many line comments and these file-level comments.
 genShape :: Range.Range Int -> Gen [Text] -> Gen Shape
