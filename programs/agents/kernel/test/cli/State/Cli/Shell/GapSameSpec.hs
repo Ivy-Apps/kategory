@@ -5,7 +5,6 @@ voided root is open again: it moves and links elsewhere.
 -}
 module State.Cli.Shell.GapSameSpec (spec) where
 
-import Control.Monad (void)
 import Data.Foldable (asum, for_)
 import Data.IORef (IORef)
 import Data.Text (Text)
@@ -37,7 +36,7 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "takes the link it has again, writing nothing" $ \world -> do
         [dup] <- gapsHere world ["a"]
         [root] <- gapsOther world ["b"]
-        _ <- succeeded =<< state world ["gap", "same", dup, root]
+        succeeds world ["gap", "same", dup, root]
         again <- succeeded =<< state world ["gap", "same", dup, root]
         links <- allLinks world
         (any ("already: nothing written" `Text.isInfixOf`) again, length links)
@@ -46,9 +45,9 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "takes a link to a member of the cluster it is in already, writing nothing" $ \world -> do
         [dup, member] <- gapsHere world ["a", "c"]
         [root] <- gapsOther world ["b"]
-        _ <- succeeded =<< state world ["gap", "same", dup, root]
-        _ <- succeeded =<< state world ["gap", "same", member, root]
-        _ <- succeeded =<< state world ["gap", "same", dup, member]
+        succeeds world ["gap", "same", dup, root]
+        succeeds world ["gap", "same", member, root]
+        succeeds world ["gap", "same", dup, member]
         links <- allLinks world
         length links `shouldBe` 2
 
@@ -66,14 +65,14 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "takes a move of a gap whose root was voided, as it is open again" $ \world -> do
         [dup] <- gapsHere world ["a"]
         voidedRoot world dup
-        _ <- succeeded =<< state world ["gap", "fixed", dup, "--pr", pr]
+        succeeds world ["gap", "fixed", dup, "--pr", pr]
         here <- loggedIn world notes
         lastMoved here `shouldBe` True
 
     it "takes a link elsewhere of a gap whose root was voided" $ \world -> do
         [dup, other] <- gapsHere world ["a", "c"]
         voidedRoot world dup
-        _ <- succeeded =<< state world ["gap", "same", dup, other]
+        succeeds world ["gap", "same", dup, other]
         links <- allLinks world
         (dup, other) `elem` links `shouldBe` True
 
@@ -81,8 +80,8 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
         it ("refuses " <> name <> " in a chain with a fix naming the chain's root") $ \world -> do
             [dup, middle, other] <- gapsHere world ["a", "c", "d"]
             [root] <- gapsOther world ["b"]
-            _ <- succeeded =<< state world ["gap", "same", dup, middle]
-            _ <- succeeded =<< state world ["gap", "same", middle, root]
+            succeeds world ["gap", "same", dup, middle]
+            succeeds world ["gap", "same", middle, root]
             (_, fixes) <- refusal world "" (argv dup other)
             (any (root `Text.isInfixOf`) fixes, any (middle `Text.isInfixOf`) fixes)
                 `shouldBe` (True, False)
@@ -90,7 +89,7 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
     it "refuses a link to a closed root with the fix closing the dup alike" $ \world -> do
         [dup] <- gapsHere world ["a"]
         [root] <- gapsOther world ["b"]
-        _ <- succeeded =<< state world ["gap", "fixed", root, "--pr", pr]
+        succeeds world ["gap", "fixed", root, "--pr", pr]
         (_, fixes) <- refusal world "" ["gap", "same", dup, root]
         fixes
             `shouldBe` [ "state gap fixed "
@@ -187,8 +186,8 @@ voidedRoot :: IORef World -> Text -> IO ()
 voidedRoot world dup =
     inOtherRun world $ do
         root <- harnessGap world otherNotes "b"
-        _ <- succeeded =<< state world ["gap", "same", dup, root]
-        void (succeeded =<< state world ["void", seqOf root, "logged", "in", "error"])
+        succeeds world ["gap", "same", dup, root]
+        succeeds world ["void", seqOf root, "logged", "in", "error"]
   where
     seqOf = Text.drop 1 . Text.dropWhile (/= ':')
 

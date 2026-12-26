@@ -79,7 +79,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
         it "refuses a stopped run, to be reopened" $ \world -> do
             run <- chiefOf world
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
 
             refused <- refusal world "" ["chief", "check"]
 
@@ -177,7 +177,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
         it "refuses other facts for a session already launched, logging nothing" $ \world -> do
             run <- chiefOf world
-            _ <- succeeded =<< state world (launchOf "main work")
+            succeeds world (launchOf "main work")
             before' <- loggedEvents world
 
             refused <- refusal world "" (launchOf "other work")
@@ -245,8 +245,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
     describe "state chief close-issue" $
         it "refuses once another session takes the run over before the lock" $ \world -> do
             run <- maybe (fail "no run id") pure . parseRunId =<< chiefOf world
-            _ <-
-                succeeded =<< state world ["record", "instructed", "permission", "acme/widget"]
+            succeeds world ["record", "instructed", "permission", "acme/widget"]
 
             code <- inWorld world (takenOverFirst run (Shell.main closeCall))
 

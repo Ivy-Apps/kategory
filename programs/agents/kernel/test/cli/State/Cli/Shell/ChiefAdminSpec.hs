@@ -61,7 +61,7 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
             _ <- chiefOf world
             old <- told world ["deploy web"]
             new <- told world ["do not deploy", "--replaces", old]
-            _ <- succeeded =<< state world ["void", new, "misheard"]
+            succeeds world ["void", new, "misheard"]
 
             refusesOrder world new
             ran <- state world (adminOn old)
@@ -71,7 +71,7 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
         it "is not a void one" $ \world -> do
             _ <- chiefOf world
             order <- told world ["deploy web"]
-            _ <- succeeded =<< state world ["void", order, "misheard"]
+            succeeds world ["void", order, "misheard"]
 
             refusesOrder world order
 
@@ -130,8 +130,7 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
 -- | The user's words, logged to the run chief leads, with any more arguments: the line's seq.
 told :: IORef World -> [Text] -> IO Text
 told world words' = do
-    _ <-
-        succeeded =<< state world (["record", "instructed", "permission"] <> words')
+    succeeds world (["record", "instructed", "permission"] <> words')
     Text.pack . show . length <$> loggedEvents world
 
 adminOn :: Text -> [Text]

@@ -530,7 +530,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             _ <- state world (endedAs "s7" "gone" agent)
             refused <- consumed world
-            _ <- succeeded =<< state world (ended agent)
+            succeeds world (ended agent)
             archived <- consumed world
 
             (refused, archived) `shouldBe` ([], [(ArchivedCase, [handle])])
@@ -612,7 +612,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 )
             ,
                 ( "chief's lock while another agent it launched uses the worktree"
-                , \world -> void (succeeded =<< state world (launch "s8"))
+                , \world -> succeeds world (launch "s8")
                 , "session s8 was launched there and has started no run"
                 )
             ,
@@ -641,7 +641,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
         it "keeps chief's lock while a later run of another agent goes on there" $ \world -> do
             agent <- finishedAgent world
-            _ <- succeeded =<< state world (launch "s8")
+            succeeds world (launch "s8")
             later' <- inSession world "s8" $ do
                 _ <- boundHere world "s8" "/s8-first"
                 records world finishing
@@ -656,7 +656,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             "keeps chief's lock while an agent launched there leads a run placed elsewhere"
             $ \world -> do
                 agent <- finishedAgent world
-                _ <- succeeded =<< state world (launch "s8")
+                succeeds world (launch "s8")
                 addWorktree world "/s8-run"
                 elsewhere <- inSession world "s8" $ do
                     _ <- boundHere world "s8" "/s8-first"
@@ -681,7 +681,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
         it "unlocks once the run of another agent there is over" $ \world -> do
             agent <- finishedAgent world
-            _ <- succeeded =<< state world (launch "s8")
+            succeeds world (launch "s8")
             inSession
                 world
                 "s8"
@@ -775,7 +775,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "closes nothing the second time" $ \world -> do
             _ <- agentOf world []
             quietFor 25 world
-            _ <- succeeded =<< state world sweep
+            succeeds world sweep
             before' <- loggedIn world agentNotes
             quietFor 25 world
             again <- succeeded =<< state world sweep
@@ -915,7 +915,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 parent <- agentOf world []
                 addWorktree world childWorktree
                 lockedAlso world childWorktree
-                _ <- succeeded =<< state world (launchAt childWorktree "u")
+                succeeds world (launchAt childWorktree "u")
                 child <- inSession world "u" $ do
                     child <- untaskedChild world parent
                     child <$ takenOverBy world "u" Null child
@@ -994,7 +994,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "names an open PR, and a relayed answer its agent did not use yet" $ \world -> do
             agent <- agentOf world []
             asked <- asAgent world (readied world *> askedToUser world)
-            _ <- succeeded =<< state world ["answer", asked <> " 3", "--said", "3"]
+            succeeds world ["answer", asked <> " 3", "--said", "3"]
             gitHubSays world "OPEN" (headOf 0)
             quietFor 25 world
             done <- succeeded =<< state world sweep
@@ -1011,11 +1011,11 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "still names an unused answer once the run was closed and revived" $ \world -> do
             agent <- agentOf world []
             asked <- asAgent world (askedToUser world)
-            _ <- succeeded =<< state world ["answer", asked <> " 3", "--said", "3"]
+            succeeds world ["answer", asked <> " 3", "--said", "3"]
             quietFor 25 world
             closed <- succeeded =<< state world sweep
 
-            _ <- succeeded =<< state world ["chief", "start", "revive", agent]
+            succeeds world ["chief", "start", "revive", agent]
 
             opened <- state world ["chief", "open"]
             filter ("unmoved\t" `Text.isPrefixOf`) opened.out
@@ -1137,7 +1137,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "leaves a quiet run chief revived, before its new session binds it" $ \world -> do
             agent <- agentOf world []
             quietFor 25 world
-            _ <- succeeded =<< state world ["chief", "start", "revive", agent]
+            succeeds world ["chief", "start", "revive", agent]
             swept <- succeeded =<< state world sweep
             swept `shouldBe` ["no run to close, 1 dead for less than 24 h"]
 
@@ -1331,7 +1331,7 @@ otherAgentOf world session = do
 launchedLocked :: IORef World -> IO ()
 launchedLocked world = do
     locked world (Just "chief")
-    void (succeeded =<< state world (launch "s9"))
+    succeeds world (launch "s9")
 
 {- | A finished engineer's run placed in a worktree of its own: session s9, which
 chief launched in 'agentWorktree', began it, and session s7 took it over; its id.
@@ -1380,7 +1380,7 @@ stoppedIn :: IORef World -> IO ()
 stoppedIn world =
     asAgent
         world
-        (void (succeeded =<< state world ["stop", "failed", "no", "access"]))
+        (succeeds world ["stop", "failed", "no", "access"])
 
 {- | The commands the pass of this run gives, in order, for an agent of it that is
 gone.
@@ -1407,7 +1407,7 @@ agentWithPr world = do
 -- | The agent's child on a task recorded as gone in the agent's run.
 recordedGone :: IORef World -> Text -> IO ()
 recordedGone world child =
-    void (succeeded =<< state world ["record", "gone", child, "no", "answer"])
+    succeeds world ["record", "gone", child, "no", "answer"]
 
 -- | The line that tells of the agent's one child voided in the agent's run.
 spawnVoided :: IORef World -> Text -> IO ()

@@ -171,7 +171,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
                                     <> "  # it opens the run again; then run the same state answer again"
                                ]
                            )
-            _ <- succeeded =<< state world revive
+            succeeds world revive
             again <- answer
             (again.code, map (Text.isPrefixOf "told the agent: ") again.out)
                 `shouldBe` (0, [True])
@@ -364,7 +364,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
             (why, _) <- refusal world "" ["answer", qid <> " A", "--said", "A"]
             after' <- rowsOfBoth world
             atWorktree world "/work"
-            _ <- succeeded =<< state world ["forward", qid]
+            succeeds world ["forward", qid]
             answered <- state world ["answer", qid <> " A", "--said", "A"]
 
             own <- loggedEvents world
@@ -446,7 +446,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "tells a refusal below with what the child holds, naming no fix" $ \world -> do
         ((_, _, grand), qid) <- askedFromBelow threeLevels world
-        _ <- succeeded =<< state world ["answer", qid, "A"]
+        succeeds world ["answer", qid, "A"]
         stoppedAt world grandWorktree
         before' <- loggedEventsIn world grandNotes
 
@@ -461,7 +461,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
     it "goes on below a child that refused it" $ \world -> do
         (_, qid) <- askedFromBelow threeLevels world
-        _ <- succeeded =<< state world ["answer", qid, "A"]
+        succeeds world ["answer", qid, "A"]
         stoppedAt world midWorktree
 
         ran <- state world ["answer", qid <> " B", "--said", "B"]
@@ -487,7 +487,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
         _ <- state world ["answer", qid <> " B", "--said", "B"]
         editLogIn world grandNotes lessUnread
 
-        _ <- succeeded =<< state world ["answer", qid, "B"]
+        succeeds world ["answer", qid, "B"]
 
         newestBelow world `shouldReturn` replicate 3 (usersOwn "B")
 

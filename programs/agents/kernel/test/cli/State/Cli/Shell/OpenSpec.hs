@@ -97,7 +97,7 @@ spec = describe "state chief open over the doubles" $ before newWorld $ do
 
         unforwarded <- questions world
         atWorktree world "/work"
-        _ <- succeeded =<< state world ["forward", qid]
+        succeeds world ["forward", qid]
         forwarded <- questions world
 
         root `shouldSatisfy` (/= Text.takeWhile (/= ':') qid)

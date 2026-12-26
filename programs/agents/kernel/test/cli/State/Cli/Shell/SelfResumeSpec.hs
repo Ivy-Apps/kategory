@@ -66,9 +66,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         run <- boundLead world
         drained world
         resumed <- succeeded =<< state world ["init", "--resume", run]
-        _ <-
-            succeeded
-                =<< hook world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
+        hookSucceeds world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
 
         predecessor <- hook world "context" (contextAt 150 160)
         successor <- hook world "context" (asSession "s2" (contextAt 150 160))
@@ -196,7 +194,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "lets a drain spawn the engineer a task recorded spawning before it waits on, once"
         $ \world -> do
             _ <- boundTenX world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             drained world
 
             -- Both hooks fire on one spawn call, the spawn hook's span logged first.
@@ -213,11 +211,11 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "advises the spawn a drain owes for a task recorded spawning before it, then awaits the task"
         $ \world -> do
             _ <- boundTenX world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             drained world
 
             owed <- succeeded =<< state world ["next"]
-            _ <- succeeded =<< hook world "spawn" (spawned "engineer")
+            hookSucceeds world "spawn" (spawned "engineer")
             paid <- succeeded =<< state world ["next"]
 
             (take 1 owed, take 1 paid)
@@ -229,12 +227,12 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "tells a drain that owes a spawn to make it, in its advice and its handover refusal, forbidding it nowhere"
         $ \world -> do
             _ <- boundTenX world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             limited world
             warned <- hook world "context" (contextAt 90 150)
 
             owed <- succeeded =<< state world ["next"]
-            _ <- succeeded =<< state world goal
+            succeeds world goal
             refused <- state world handover
 
             let said = maybe [] Text.lines (contextOf warned) <> owed <> refused.err
@@ -259,13 +257,11 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         $ \world -> do
             run <- boundLead world
             drained world
-            _ <- succeeded =<< state world goal
-            _ <- succeeded =<< state world handover
-            _ <- succeeded =<< state world relaySuccessor
+            succeeds world goal
+            succeeds world handover
+            succeeds world relaySuccessor
             resumed <- succeeded =<< state world ["init", "--resume", run]
-            _ <-
-                succeeded
-                    =<< hook world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
+            hookSucceeds world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
 
             predecessor <- hook world "route" (spawned "implementer")
             successor <- hook world "route" (asSession "s2" (spawned "implementer"))
@@ -293,8 +289,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         $ \world -> do
             _ <- boundLead world
             drained world
-            _ <- succeeded =<< state world goal
-            _ <- succeeded =<< state world handover
+            succeeds world goal
+            succeeds world handover
             exported world "STATE_SESSION" "s1"
             exported world "AGENT_RELAY" "fake-relay"
             advised <- succeeded =<< state world ["next"]
@@ -313,9 +309,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         run <- boundLead world
         drained world
         resumed <- succeeded =<< state world ["init", "--resume", run]
-        _ <-
-            succeeded
-                =<< hook world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
+        hookSucceeds world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
 
         predecessor <- hook world "route" (spawned "implementer")
         resumedByHand <- hook world "route" (asSession "s2" (spawned "implementer"))
@@ -328,8 +322,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         $ \world -> do
             run <- boundLead world
             drained world
-            _ <- succeeded =<< state world goal
-            _ <- succeeded =<< state world handover
+            succeeds world goal
+            succeeds world handover
             -- The lead's shell names its session, as the SessionStart hook exports it.
             exported world "STATE_SESSION" "s1"
 
@@ -345,7 +339,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "prints the launch line state next prints as a context handover's last line" $ \world -> do
         run <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
+        succeeds world goal
         exported world "STATE_SESSION" "s1"
         exported world "AGENT_RELAY" "fake-relay"
 
@@ -360,8 +354,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "names the user's resume line once a root run handed over with no launcher" $ \world -> do
         run <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        succeeds world handover
         exported world "STATE_SESSION" "s1"
 
         byHand <- succeeded =<< state world ["next"]
@@ -374,8 +368,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         $ \world -> do
             run <- boundLead world
             drained world
-            _ <- succeeded =<< state world goal
-            _ <- succeeded =<< state world handover
+            succeeds world goal
+            succeeds world handover
             handedOver <- loggedEvents world
             exported world "STATE_SESSION" "s2"
 
@@ -392,8 +386,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "lets a session that has not taken a handed-over run over read it" $ \world -> do
         _ <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        succeeds world handover
         exported world "STATE_SESSION" "s2"
 
         shown <- state world ["show"]
@@ -403,8 +397,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "lets a caller of no known session drive a handed-over run" $ \world -> do
         _ <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        succeeds world handover
 
         advanced <- state world ["next"]
 
@@ -413,13 +407,11 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "lets the session that took a handed-over run over drive it" $ \world -> do
         run <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        succeeds world handover
         exported world "STATE_SESSION" "s2"
         resumed <- succeeded =<< state world ["init", "--resume", run]
-        _ <-
-            succeeded
-                =<< hook world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
+        hookSucceeds world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
 
         advanced <- state world ["next"]
 
@@ -430,10 +422,10 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         atWorktree world childWorktree
         started <-
             state world ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
-        _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+        hookSucceeds world "bind" (leadInitRan (Text.unlines started.out))
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        succeeds world handover
         exported world "STATE_SESSION" "s1"
 
         byHand <- succeeded =<< state world ["next"]
@@ -444,9 +436,9 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "names the launcher once handed over at a fork of child runs" $ \world -> do
         run <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world spawnReview
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        succeeds world spawnReview
+        succeeds world handover
         exported world "STATE_SESSION" "s1"
         exported world "AGENT_RELAY" "fake-relay"
 
@@ -458,8 +450,8 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "hands over rather than brief a child run while it drains" $ \world -> do
         _ <- boundLead world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world spawnReview
+        succeeds world goal
+        succeeds world spawnReview
 
         advised <- succeeded =<< state world ["next"]
 
@@ -496,15 +488,14 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "drains past a child lead whose agent ended without a hand-back once the lead records it gone, spending no try"
         $ \world -> do
             parent <- tenXAtFanOut world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             child <- childRun world parent "/child" "t1"
             atWorktree world "/work"
             drained world
-            _ <- succeeded =<< state world goal
+            succeeds world goal
 
             blocked <- state world handover
-            _ <-
-                succeeded =<< state world ["record", "gone", child, "its", "session", "closed"]
+            succeeds world ["record", "gone", child, "its", "session", "closed"]
             shown <- succeeded =<< state world ["show"]
             passed <- state world handover
 
@@ -520,15 +511,15 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "resumes a tasked child that handed its run over as a fresh agent, and drains past it, spending no try"
         $ \world -> do
             parent <- tenXAtFanOut world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             child <- childRun world parent "/child" "t1"
-            _ <- succeeded =<< state world userHandover
+            succeeds world userHandover
             atWorktree world "/work"
 
             advised <- succeeded =<< state world ["next"]
             shown <- succeeded =<< state world ["show"]
             drained world
-            _ <- succeeded =<< state world goal
+            succeeds world goal
             passed <- state world handover
 
             take 1 advised
@@ -546,7 +537,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "prints a tasked child's hand-back after its handover, which its parent takes as held, still resuming it"
         $ \world -> do
             parent <- tenXAtFanOut world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             child <- childRun world parent "/child" "t1"
             said <- succeeded =<< state world userHandover
             atWorktree world "/work"
@@ -570,10 +561,10 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         "records a child's repeated handover in its parent as its latest, resuming it once"
         $ \world -> do
             parent <- tenXAtFanOut world
-            _ <- succeeded =<< state world ["record", "spawning", "t1"]
+            succeeds world ["record", "spawning", "t1"]
             child <- childRun world parent "/child" "t1"
-            _ <- succeeded =<< state world userHandover
-            _ <- succeeded =<< state world (Text.replace "user" "crash" <$> userHandover)
+            succeeds world userHandover
+            succeeds world (Text.replace "user" "crash" <$> userHandover)
             atWorktree world "/work"
 
             advised <- succeeded =<< state world ["next"]
@@ -591,10 +582,10 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
     it "hands a child over whose parent refuses it, printing its lead's release" $ \world -> do
         parent <- tenXAtFanOut world
-        _ <- succeeded =<< state world ["record", "spawning", "t1"]
+        succeeds world ["record", "spawning", "t1"]
         child <- childRun world parent "/child" "t1"
         atWorktree world "/work"
-        _ <- succeeded =<< state world ["stop", "failed", "the", "plan", "is", "wrong"]
+        succeeds world ["stop", "failed", "the", "plan", "is", "wrong"]
         atWorktree world childWorktree
 
         said <- succeeded =<< state world userHandover
@@ -609,15 +600,15 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
     it "refuses the relay while a worker runs, and relays once it handed back" $ \world -> do
         _ <- drive world atResearch
-        _ <- succeeded =<< hook world "spawn" (spawned "researcher")
+        hookSucceeds world "spawn" (spawned "researcher")
         _ <- hook world "bind" (spawnResult "researcher")
         drained world
-        _ <- succeeded =<< state world goal
+        succeeds world goal
 
         refusedHandover <- state world handover
-        _ <- succeeded =<< state world userHandover
+        succeeds world userHandover
         busy <- state world relaySuccessor
-        _ <- succeeded =<< hook world "handback" (handedBack "researcher")
+        hookSucceeds world "handback" (handedBack "researcher")
         relayed <- state world relaySuccessor
         again <- state world relaySuccessor
 
@@ -632,10 +623,9 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
     it "prints the session name it logs, titled by the notes dir's slug" $ \world -> do
         modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
-        _ <-
-            succeeded =<< state world ["init", "--notes", "/tmp/engineer-o-r-relay-title"]
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world userHandover
+        succeeds world ["init", "--notes", "/tmp/engineer-o-r-relay-title"]
+        succeeds world goal
+        succeeds world userHandover
 
         relayed <- succeeded =<< state world relaySuccessor
 
@@ -648,11 +638,11 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 )
 
     it "titles a fleet run's relay as chief's, by the day it relays" $ \world -> do
-        _ <-
-            succeeded
-                =<< state world ["init", "--notes", "/tmp/fleet-o-r-relay-title", "--flow", "fleet"]
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world userHandover
+        succeeds
+            world
+            ["init", "--notes", "/tmp/fleet-o-r-relay-title", "--flow", "fleet"]
+        succeeds world goal
+        succeeds world userHandover
 
         relayed <- succeeded =<< state world relaySuccessor
 
@@ -668,40 +658,37 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
     it "refuses the relay of a stopped run, telling how the user reopens it" $ \world -> do
         run <- startedRun world
         drained world
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< state world userHandover
-        _ <- succeeded =<< state world ["stop", "blocked", "no", "access"]
+        succeeds world goal
+        succeeds world userHandover
+        succeeds world ["stop", "blocked", "no", "access"]
 
         refused <- state world relaySuccessor
 
-        (refused.code, refused.err)
-            `shouldBe` ( 2
-                       ,
-                           [ "state relay: no successor for run "
-                                <> run
-                                <> " - the run is stopped (state stop)"
-                           , "fix: the user resumes it by hand, if at all: state init --resume "
-                                <> run
-                                <> " --reopen \"<why>\""
-                           ]
-                       )
+        refused
+            `shouldRefuseWith` [ "state relay: no successor for run "
+                                    <> run
+                                    <> " - the run is stopped (state stop)"
+                               , "fix: the user resumes it by hand, if at all: state init --resume "
+                                    <> run
+                                    <> " --reopen \"<why>\""
+                               ]
 
     it "logs each step of a self-resume, which state show lists" $ \world -> do
         _ <- drive world atResearch
         run <- runOf world
-        _ <- succeeded =<< hook world "spawn" (spawned "researcher")
+        hookSucceeds world "spawn" (spawned "researcher")
         _ <- hook world "bind" (spawnResult "researcher")
         limited world
         _ <- hook world "context" (contextAt 90 150)
         _ <- hook world "route" (spawned "implementer")
         _ <- hook world "spawn" (spawned "implementer")
-        _ <- succeeded =<< state world goal
-        _ <- succeeded =<< hook world "handback" (handedBack "researcher")
-        _ <- succeeded =<< state world handover
+        succeeds world goal
+        hookSucceeds world "handback" (handedBack "researcher")
+        succeeds world handover
         _ <- hook world "context" (contextAt 150 250)
-        _ <- succeeded =<< state world relaySuccessor
+        succeeds world relaySuccessor
         _ <- hook world "resume" (asSession "s2" sessionStart)
-        _ <- succeeded =<< state world ["relay", "ended", run]
+        succeeds world ["relay", "ended", run]
 
         events <- loggedEvents world
         shown <- succeeded =<< state world ["show"]
@@ -719,7 +706,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         run <- relayLaunched world
         cdInto world "/"
 
-        _ <- succeeded =<< state world ["relay", "ended", run]
+        succeeds world ["relay", "ended", run]
 
         events <- loggedEvents world
         filter (== "predecessor_ended") events `shouldBe` ["predecessor_ended"]
@@ -764,10 +751,10 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             it "fetches nothing for a later restart, which reuses the worktree as it is" $ \world -> do
                 modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
                 run <- bridgeLead world
-                _ <- succeeded =<< state world relaySuccessor
-                _ <- succeeded =<< hook world "resume" (asSession "s2" sessionStart)
-                _ <- succeeded =<< state world ["relay", "ended", run]
-                _ <- succeeded =<< state world userHandover
+                succeeds world relaySuccessor
+                hookSucceeds world "resume" (asSession "s2" sessionStart)
+                succeeds world ["relay", "ended", run]
+                succeeds world userHandover
                 -- Gone, so a second fetch would fail and say so.
                 modifyIORef' world (\w -> w {origin = Nothing})
 
@@ -783,7 +770,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 $ \(name, reason, kept) -> it name $ \world -> do
                     modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
                     run <- bridgeLead world
-                    _ <- succeeded =<< state world relaySuccessor
+                    succeeds world relaySuccessor
                     let relayTop = Text.unpack (relayDir run)
                     modifyIORef' world $ \w ->
                         w
@@ -791,7 +778,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                                 w.checkouts {locks = Map.singleton relayTop (Just (LockReason reason))}
                             }
 
-                    _ <- succeeded =<< state world ["stop", "failed", "no access"]
+                    succeeds world ["stop", "failed", "no access"]
 
                     others <- (.others) <$> readIORef world
                     [() | top <- others, top == relayTop] `shouldBe` kept
@@ -803,9 +790,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 run <- relayLaunched world
                 exported world "STATE_SESSION" "s2"
                 resumed <- succeeded =<< state world ["init", "--resume", run]
-                _ <-
-                    succeeded
-                        =<< hook world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
+                hookSucceeds world "bind" (asSession "s2" (leadInitRan (Text.unlines resumed)))
 
                 awaited <- succeeded =<< state world (awaitFor "bound" 60)
 
@@ -815,7 +800,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 "waits out its seconds for bound, then exits 1, while only the old session came back by hand"
                 $ \world -> do
                     _ <- relayLaunched world
-                    _ <- succeeded =<< hook world "resume" (asSession "s1" sessionStart)
+                    hookSucceeds world "resume" (asSession "s1" sessionStart)
                     called <- (.clock) <$> readIORef world
 
                     awaited <- state world (awaitFor "bound" 5)
@@ -826,7 +811,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
             it "exits 0 for idle once the predecessor's turn end armed its wake" $ \world -> do
                 _ <- relayLaunched world
-                _ <- succeeded =<< state world ["wake", "arm"]
+                succeeds world ["wake", "arm"]
 
                 awaited <- succeeded =<< state world (awaitFor "idle" 30)
 
@@ -835,7 +820,7 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             it "never counts the successor's turn end as the predecessor idle" $ \world -> do
                 _ <- relayLaunched world
                 exported world "STATE_SESSION" "s2"
-                _ <- succeeded =<< state world ["wake", "arm"]
+                succeeds world ["wake", "arm"]
 
                 awaited <- state world (awaitFor "idle" 3)
 
@@ -887,7 +872,7 @@ relayLine run = "RUN cd /work && fake-relay " <> run <> " 1 '/engineer resume " 
 boundLead :: IORef World -> IO Text
 boundLead world = do
     started <- state world ["init", "--notes", "/notes"]
-    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+    hookSucceeds world "bind" (leadInitRan (Text.unlines started.out))
     _ <- driveOn world atResearch
     runOf world
 
@@ -902,12 +887,10 @@ bridgeLead world = do
     addWorktree world bridge
     cdInto world bridge
     started <- state world ["init", "--notes", "/notes"]
-    _ <-
-        succeeded
-            =<< hook world "bind" (leadInitRanIn bridge (Text.unlines started.out))
+    hookSucceeds world "bind" (leadInitRanIn bridge (Text.unlines started.out))
     drained world
-    _ <- succeeded =<< state world goal
-    _ <- succeeded =<< state world userHandover
+    succeeds world goal
+    succeeds world userHandover
     runOf world
 
 {- | The lead, its shell in session @s1@, handed its run over and the
@@ -918,9 +901,9 @@ relayLaunched world = do
     run <- boundLead world
     sessionExported world
     drained world
-    _ <- succeeded =<< state world goal
-    _ <- succeeded =<< state world userHandover
-    _ <- succeeded =<< state world relaySuccessor
+    succeeds world goal
+    succeeds world userHandover
+    succeeds world relaySuccessor
     pure run
 
 -- | @state relay await@ for this wait, at most these seconds.
@@ -935,7 +918,7 @@ relayDir run = "/work/.claude/worktrees/relay-" <> run
 boundTenX :: IORef World -> IO Text
 boundTenX world = do
     started <- state world ["init", "--notes", "/notes", "--flow", "10x"]
-    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+    hookSucceeds world "bind" (leadInitRan (Text.unlines started.out))
     traverse_
         (succeeded <=< state world)
         (breakdownArgs [plainTask "t1" [], plainTask "t2" []])
