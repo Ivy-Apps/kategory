@@ -390,7 +390,8 @@ glue left right = beside before.inPorts before after
 prefix ('within'), so no state of one is a state of the other, and only a loop
 name can clash.
 -}
-beside :: (Sel i -> To e o) -> Part a e o -> Part b e o -> Either Clash (Part i e o)
+beside ::
+    (Sel i -> To e o) -> Part a e o -> Part b e o -> Either Clash (Part i e o)
 beside inPorts left right = do
     loops <- unionLoops left.loops right.loops
     pure
@@ -565,7 +566,8 @@ cappedPart limit atCap s = metering limit atCap s <$> stepPart s
 
 -- | The part of this one step, with the step's meter capped at its state.
 metering ::
-    (StepSet k, Meter s) => PerFuel Limit -> AtCap -> Sing (s :: k) -> Part i e o -> Part i e o
+    (StepSet k, Meter s) =>
+    PerFuel Limit -> AtCap -> Sing (s :: k) -> Part i e o -> Part i e o
 metering limit atCap s p =
     Part
         { inPorts = p.inPorts
