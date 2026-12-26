@@ -833,7 +833,8 @@ described = \case
 
 todoText :: Todo -> Text
 todoText = \case
-    AnswerOrShow -> "answer it if it is small and you have proof, else show the user"
+    AnswerOrShow ->
+        "answer it if a permission covers it, or it is small and you have proof, else show the user"
     ShowUser -> "show the user, then `chief seen <handle>`"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"

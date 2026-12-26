@@ -515,7 +515,7 @@ startsWith out start' = map (Text.take (Text.length start')) (take 1 out) `shoul
 -- | An open question, for chief to answer, then for the user. A golden holds the rest.
 toAnswer, toShow :: Text
 toAnswer =
-    "an agent asks a question: if it is small and you have proof: chief answer '"
+    "an agent asks a question: if a permission covers it, or it is small and you have proof: chief answer '"
 toShow = "an agent asks a question: show the user, then chief seen "
 
 -- | 'handedOverThen', the run of @s2@ going on and its session at work: a PR held, that wakes nobody.

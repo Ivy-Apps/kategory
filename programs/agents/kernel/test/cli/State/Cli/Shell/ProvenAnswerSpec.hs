@@ -15,7 +15,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Doubles.Log (Access (Writable), withAccess)
 import Effects.Sessions (SessionState (Idle))
 import Numeric.Natural (Natural)
-import State.Artifact (sha256Of, sha256Text)
+import State.Artifact (sha256Of)
 import State.Cli.Shell.ChiefWorld (deeds)
 import State.Cli.Shell.World
 import State.Review.Finding (lineFrom)
@@ -200,7 +200,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                     `shouldBe` (0, ["plan: /other/plan.md"], True)
 
         it
-            "is offered by the watch with the digest of the plan as it is then, on the same item"
+            "is offered by the watch where a permission covers it, the same after an edit of the plan"
             $ \world -> do
                 qid <- confirmingPlan world
 
@@ -208,22 +208,16 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 putFile world planFile "the plan, edited since"
                 second <- state world ["chief", "watch"]
 
-                for_ [(first', "the plan"), (second, "the plan, edited since")] $
-                    \(ran, text) -> do
-                        let digest = sha256Text (sha256Of text)
-                        ran.out `shouldSatisfy` elem "  plan: /other/plan.md"
-                        ran.out `shouldSatisfy` elem ("  plan sha256: " <> digest)
-                        take 1 ran.out
-                            `shouldSatisfy` any
-                                ( Text.isInfixOf
-                                    ( "chief answer '"
-                                        <> qid
-                                        <> " <option>' --quote '<line>' --plan-sha256 "
-                                        <> digest
-                                    )
-                                )
-                let itemsIn ran = filter ("item " `Text.isPrefixOf`) ran.out
-                itemsIn second `shouldBe` itemsIn first'
+                first'.out `shouldSatisfy` elem "  plan: /other/plan.md"
+                take 1 first'.out
+                    `shouldSatisfy` any
+                        ( Text.isInfixOf
+                            ( "if a permission covers it: chief answer '"
+                                <> qid
+                                <> " <option>' --quote '<line>', else show the user"
+                            )
+                        )
+                second.out `shouldBe` first'.out
 
         for_ unpermitted $ \(name, why, given, claim) ->
             it ("is refused " <> name) $ \world -> do
