@@ -10,7 +10,6 @@ module State.Protocol.AdviceLint (
     Violation (..),
     Problem (..),
     lint,
-    lintFree,
     firstLineProblems,
 ) where
 
@@ -25,7 +24,6 @@ import State.Protocol.Advice (Action, Advice (..), copiedAsWritten)
 import State.Protocol.Record (Recordable (..), recordables)
 import State.Run.Event (Start)
 import State.Run.Fold (RunState (..))
-import Test.Hspec (Expectation, shouldBe)
 
 -- | A line of the advice and what is wrong with it.
 data Violation = Violation {line :: Text, problem :: Problem}
@@ -68,10 +66,6 @@ lint run advice text = case Text.lines text of
                , problem <- lineProblems run line
                ]
             <> [Violation line FallbackAgain | line <- drop 1 (filter isFallback rest)]
-
--- | The run's printed advice breaks no rule.
-lintFree :: RunState -> Advice -> Text -> Expectation
-lintFree run advice text = lint run advice text `shouldBe` []
 
 {- | What is wrong with the advice's first line: its token, and, where the
 kernel's 'copiedAsWritten' says the agent does not take it as written, its

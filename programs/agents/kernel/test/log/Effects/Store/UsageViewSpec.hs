@@ -267,7 +267,7 @@ spec = describe "v_usage" $ do
                             }
                         | (i, (input, cacheRead, cacheWrite, output)) <- zip [1 :: Int ..] requests
                         ]
-                    summed f = Just (fromIntegral (sum (map f requests)))
+                    summed f = Just (sum (map f requests))
                     oldLog =
                         endedWith 3 $
                             Event.Usage

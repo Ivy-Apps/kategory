@@ -14,7 +14,6 @@ module State.Run.RunGen (
     childSpawned,
     leadSpawn,
     leadSpan,
-    userConfirms,
     securityGraph,
     securityScope,
     scopedIn,
@@ -110,19 +109,15 @@ import State.Flow.Role.Fleet (fleet)
 import State.Flow.Role.TenX (tenX)
 import State.Flow.Role.Upgrader (upgrader)
 import State.Role (drawnOutcomes)
-import State.Run.Ask (Above (..), Kind (Confirm), QId (..), Question (..))
 import State.Run.Codec (flowText)
 import State.Run.Event
 import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
-    answeredHere,
     fuelSet,
     genOutcomeNamed,
     line,
     listedOf,
     logOf,
-    oneLine,
-    run,
     runId,
     sliceId,
     sliceOf,
@@ -270,18 +265,6 @@ enginePrompt how =
     , Took mempty (pickOf "prompt_kind" "engineer")
     , Took mempty (pickOf "prompt_how" how)
     ]
-
-{- | The user's word at a step that asks Confirm: the question asked there,
-forwarded to the user and answered. @n@ numbers it, unique in its log.
--}
-userConfirms :: Natural -> StateName -> [Event]
-userConfirms n at =
-    [ Asked (Asking question at Itself) mempty
-    , Forwarded question.qid TheUser
-    , answeredHere question.qid (Chose "yes") TheUser
-    ]
-  where
-    question = Question (QId run n) Confirm (oneLine (stateNameText at <> ": confirmed?"))
 
 -- | The graph a run of this flow walks.
 flowGraph :: FlowName -> OpenGraph
