@@ -15,8 +15,15 @@ Each is a `##` heading, unless a pull request collapses it. `None` means "I look
 
 - **🎯 What:** what changes for the reader, and how it was before. One or two
   sentences.
-- **🧭 Approach:** the most important block. It has five parts. A tiny
-  change needs only a few sentences and no parts:
+- **🧭 Approach:** the most important block. Big change or tiny, it always shows
+  what makes it happen: the real thing that does it, such as a command, a
+  function or a setting, and what is different about it now. If only
+  instructions do it, say so. Example: "The command is still
+  `chief archive <run>`, with no new flag. We only remove the check that refused
+  an open PR."
+
+  The block has five parts. A tiny change needs only a few sentences and no
+  parts:
   1. The key idea: why this works, in one or two sentences.
   2. 🚧 Before: what was not possible or not good, and what exactly stopped it.
   3. 🔧 What we change: each piece and what it does, with a short real excerpt
