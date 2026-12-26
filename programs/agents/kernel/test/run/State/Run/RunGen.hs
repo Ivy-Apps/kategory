@@ -56,6 +56,7 @@ module State.Run.RunGen (
     outcomeOf,
 ) where
 
+import Control.Monad (foldM)
 import Data.Aeson (eitherDecodeFileStrict, encode)
 import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, list)
 import Data.ByteString.Lazy qualified as LBS
@@ -158,11 +159,15 @@ import State.Table (Steps, parseRoles, parseSteps)
 import System.Environment (getEnv)
 
 g :: OpenGraph
-g = either (error . show) id (graph engineer)
+g = graphed engineer
+
+-- | The flow's graph, which a test's flow always has.
+graphed :: (NotSum i, NotSum o) => Flow s i e o -> OpenGraph
+graphed = either (error . show) id . graph
 
 -- | A review, then the same review again inside the @security@ scope.
 securityGraph :: OpenGraph
-securityGraph = either (error . show) id (graph (review :> Scope "security" review))
+securityGraph = graphed (review :> Scope "security" review)
 
 -- | The @security@ scope.
 securityScope :: ScopePath
@@ -170,35 +175,32 @@ securityScope = scopePath "security"
 
 -- | A whole flow run inline, under a scope named after it.
 scopedIn :: (NotSum o) => Name -> Flow s 'Ctx 'Nothing o -> OpenGraph
-scopedIn name flow = either (error . show) id (graph (Scope name flow))
+scopedIn name = graphed . Scope name
 
 {- | A fork of the runner's children straight from the start, at state
 @kids@, joined at collect.
 -}
 forkGraph :: Runner -> OpenGraph
 forkGraph runner =
-    either
-        (error . show)
-        id
-        (graph (parallel (Group "kids" runner) Id :> Do Collect :> Do Refactor))
+    graphed (parallel (Group "kids" runner) Id :> Do Collect :> Do Refactor)
 
 tenXGraph :: OpenGraph
-tenXGraph = either (error . show) id (graph tenX)
+tenXGraph = graphed tenX
 
 reviewGraph :: OpenGraph
-reviewGraph = either (error . show) id (graph reviewRun)
+reviewGraph = graphed reviewRun
 
 prReviewGraph :: OpenGraph
-prReviewGraph = either (error . show) id (graph prReview)
+prReviewGraph = graphed prReview
 
 architectGraph :: OpenGraph
-architectGraph = either (error . show) id (graph architect)
+architectGraph = graphed architect
 
 upgraderGraph :: OpenGraph
-upgraderGraph = either (error . show) id (graph upgrader)
+upgraderGraph = graphed upgrader
 
 fleetGraph :: OpenGraph
-fleetGraph = either (error . show) id (graph fleet)
+fleetGraph = graphed fleet
 
 -- | The ticket an architect run writes its design into.
 ticketUrl :: Url
@@ -211,12 +213,8 @@ finalized :: FilePath -> [Event]
 finalized path =
     Took mempty (pickOf "architect" "finalize")
         : enoughIn "derisk"
-            <> map
-                (Took mempty)
-                ( [outcome (PlanDone path)]
-                    <> refined
-                    <> [outcome ConfirmConfirmed, outcome AdoptDone]
-                )
+            <> plannedAt path
+            <> [Took mempty (outcome AdoptDone)]
 
 -- | A design finalized and delivered as the ticket at 'ticketUrl': the run is back at the pick.
 ticketWritten :: [Event]
@@ -410,31 +408,33 @@ happyPath =
         <> oneSliceMerged
         <> map
             (Took mempty)
-            ( [ runOf "refactor"
-              , outcome (RefactorDone sha)
-              , outcome (ReviewClean sha)
-              ]
-                <> [ outcome (DescribeDone sha)
-                   , outcome (VisualDone sha)
-                   , outcome (SimplifyPrDone sha)
-                   , outcome (AwaitCiGreen sha)
-                   , outcome (ReadyDone (Url "u"))
-                   , outcome GapsDone
-                   ]
-            )
+            [ runOf "refactor"
+            , outcome (RefactorDone sha)
+            , outcome (ReviewClean sha)
+            , outcome (DescribeDone sha)
+            , outcome (VisualDone sha)
+            , outcome (SimplifyPrDone sha)
+            , outcome (AwaitCiGreen sha)
+            , outcome (ReadyDone (Url "u"))
+            , outcome GapsDone
+            ]
 
 -- | From the gather to @slice@: one researcher, the plan confirmed, the draft PR open.
 toSlice :: [Event]
 toSlice =
     researchedIn "gather"
         <> toPlan
-        <> map
-            (Took mempty)
-            ( [outcome (PlanDone "plan.md")]
-                <> refined
-                <> [outcome ConfirmConfirmed]
-                <> [outcome (DraftDone (DraftPr (Url "u") (Branch "main") (Branch "b")))]
-            )
+        <> plannedAt "plan.md"
+        <> [ Took mempty . outcome . DraftDone $
+                DraftPr (Url "u") (Branch "main") (Branch "b")
+           ]
+
+-- | The plan written into this file, refined and confirmed.
+plannedAt :: FilePath -> [Event]
+plannedAt path =
+    map
+        (Took mempty)
+        (outcome (PlanDone path) : refined <> [outcome ConfirmConfirmed])
 
 {- | One slice drawn at @slice@, its implementer done and its branch merged:
 from @slice@ past the slices' await, which the merge leaves, and its join.
@@ -548,7 +548,7 @@ genAcceptedOn own on = do
                 ( handBack place
                     : sliced place
                         <> pastChildRuns place
-                        <> [ (if stays place edge then 5 else 1, tookBy place name)
+                        <> [ (if staysInLoop on place edge then 5 else 1, tookBy place name)
                            | isNothing (unrecorded on place)
                            , (name, edge) <- outOf place on.edges
                            ]
@@ -556,9 +556,9 @@ genAcceptedOn own on = do
                 >>= taken k state n
         Out -> pure []
         Graph.Exit -> pure []
-    taken k state n took = case appended state n took of
-        Right (next, m) -> (took <>) <$> go (k - 1) next m
-        Left _ -> go (k - 1) state n
+    taken k state n took = case appendedAll on state n took of
+        Just (next, m) -> (took <>) <$> go (k - 1) next m
+        Nothing -> go (k - 1) state n
     {- A researcher in the background may hand back wherever the run is, which
     closes nothing. No span is logged: a span's end names its start's seq, and
     a generated run stays free of seq references, so a property may splice
@@ -580,40 +580,47 @@ genAcceptedOn own on = do
     -}
     pastChildRuns place =
         [ (5, pure [Overridden (placeName after) "past the child runs"])
-        | Just after <- [childRunsLanding place]
+        | Just after <- [childRunsLanding on place]
         ]
-    childRunsLanding place = do
-        (spawn, _) <- childFork on place
-        awaited <- atPlace spawn.to
-        done <- awaitDone on awaited
-        atPlace (landing on done.to)
-    atPlace = \case
-        At place -> Just place
-        Out -> Nothing
-        Graph.Exit -> Nothing
-    -- Each line accepted, in order: the run after them and the next seq; none when one is refused or logged already.
-    appended ::
-        RunState -> Natural -> [Event] -> Either (Maybe Refusal) (RunState, Natural)
-    appended state n = \case
-        [] -> Right (state, n)
-        event : rest -> case append on state (line n event) of
-            Right (Appended next) -> appended next (n + 1) rest
-            Right AlreadyLogged -> Left Nothing
-            Left refusal -> Left (Just refusal)
     -- The edge is named in the place's scope; the outcome is its step's own.
     tookBy place name =
         pure . Took place.scope
-            <$> outcomeIn
-                own
-                (EventName (StateName (snd (unqualify (stateNameText name.step)))) name.outcome)
-    stays place edge = case edge.to of
-        At to ->
-            all
-                (\loop -> not (Set.member place loop.body) || Set.member to loop.body)
-                on.loops
-                && any (Set.member to . (.body)) on.loops
-        Out -> False
-        Graph.Exit -> False
+            <$> outcomeIn own (EventName (unscoped name.step) name.outcome)
+    unscoped = StateName . snd . unqualify . stateNameText
+
+-- | Where the run lands once the child runs forked at this place are all done.
+childRunsLanding :: OpenGraph -> Place -> Maybe Place
+childRunsLanding on place = do
+    (spawn, _) <- childFork on place
+    awaited <- atPlace spawn.to
+    done <- awaitDone on awaited
+    atPlace (landing on done.to)
+  where
+    atPlace = \case
+        At to -> Just to
+        Out -> Nothing
+        Graph.Exit -> Nothing
+
+-- | Each event accepted, in order: the run after them and the next seq; none when one is refused or logged already.
+appendedAll ::
+    OpenGraph -> RunState -> Natural -> [Event] -> Maybe (RunState, Natural)
+appendedAll on state n = foldM step (state, n)
+  where
+    step (before, at) event = case append on before (line at event) of
+        Right (Appended next) -> Just (next, at + 1)
+        Right AlreadyLogged -> Nothing
+        Left _ -> Nothing
+
+-- | Whether the edge out of this place ends in a loop and leaves none.
+staysInLoop :: OpenGraph -> Place -> Edge Node -> Bool
+staysInLoop on place edge = case edge.to of
+    At to ->
+        all
+            (\loop -> not (Set.member place loop.body) || Set.member to loop.body)
+            on.loops
+            && any (Set.member to . (.body)) on.loops
+    Out -> False
+    Graph.Exit -> False
 
 outcomeOf :: EventName -> Gen AnyOutcome
 outcomeOf = outcomeIn []
@@ -632,7 +639,7 @@ runAt = runUnder start
 
 -- | 'runAt' for a run started so.
 runUnder :: Start -> [Event] -> RunState
-runUnder from events = either (error . show) id (replay g (logOf (Started from :| events)))
+runUnder from events = either (error . show) id . replay g . logOf $ Started from :| events
 
 -- | The flows' step table and the roles' families the build exports as STATE_STEPS and STATE_ROLES (kernel/default.nix).
 loadSteps :: IO Steps

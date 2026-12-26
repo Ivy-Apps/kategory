@@ -308,20 +308,15 @@ genEvent =
         , Answered <$> genQId <*> genReply <*> genAbove <*> genDecider
         , QuestionParked <$> genQId <*> genOneLine
         , Spawning <$> genTaskRef
-        , Spawned
-            <$> ( Child
-                    <$> genRunId
-                    <*> Gen.choice [Tasked <$> genTaskRef, pure Untasked]
-                    <*> genPath
-                )
+        , Spawned <$> genChild
         , Resumed <$> genRunId <*> Gen.maybe genTaskRef
         , Gone <$> genRunId <*> genAgentGone
         , HandedBack <$> genRunId <*> Gen.maybe genTaskRef <*> genSaid
         , TaskMoved <$> genTaskRef <*> genTaskState
         , Held <$> genTaskRef <*> (Url <$> genText)
         , ActedOn <$> genTaskRef <*> (Url <$> genText)
-        , TaskAdded <$> genSeq <*> (Gen.int (Range.linear 1 6) >>= genTaskAt)
-        , TaskChanged <$> genSeq <*> (Gen.int (Range.linear 1 6) >>= genTaskAt)
+        , TaskAdded <$> genSeq <*> (genTaskNumber >>= genTaskAt)
+        , TaskChanged <$> genSeq <*> (genTaskNumber >>= genTaskAt)
         , pure Restarted
         , WorkerHandedBack . AgentRole <$> genText <*> genOneLine
         , AgentEnded . AgentId <$> genText
@@ -329,38 +324,12 @@ genEvent =
         , WorktreeMoved <$> genAbsPath <*> Gen.maybe genRepo
         , genItem
         , Retiered <$> genIJsonNatural <*> Gen.enumBounded
-        , HandedOver
-            <$> ( Handover
-                    <$> Gen.enumBounded
-                    <*> genVerbatim
-                    <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
-                )
-        , SessionStarted
-            <$> ( Session
-                    <$> Gen.mapMaybe parseHarness genText
-                    <*> Gen.maybe genAbsPath
-                    <*> Gen.maybe genAbsPath
-                    <*> Gen.choice
-                        [ByInit <$> Gen.maybe (AgentId <$> genText), ByHarness <$> Gen.enumBounded]
-                    <*> Gen.maybe genModel
-                )
+        , HandedOver <$> genHandover
+        , SessionStarted <$> genSession
         , GapMoved <$> genIJsonNatural <*> genGapMove
         , GapSourced <$> genIJsonNatural <*> Gen.enumBounded
         , GapSame <$> genIJsonNatural <*> genEventRef
-        , do
-            role <- AgentRole <$> genText
-            -- Its own family, which the line leaves out, or another's.
-            family <- Gen.choice [pure role, AgentRole <$> genText]
-            SpanStarted
-                <$> ( SpanStart role family
-                        <$> Gen.mapMaybe parseHarness genText
-                        <*> genText
-                        <*> Gen.maybe (SpanId <$> genIJsonNatural)
-                        <*> Gen.maybe genModel
-                        <*> Gen.maybe (StateName <$> genText)
-                        <*> genCheckout
-                        <*> Gen.choice [pure Fresh, Continues . SpanId <$> genIJsonNatural]
-                    )
+        , SpanStarted <$> genSpanStart
         , SpanEnded . SpanId
             <$> genIJsonNatural
             <*> genSpanEnding
@@ -372,60 +341,27 @@ genEvent =
         , TaskDropped <$> genTaskRef
         , TaskBaseChanged
             <$> genTaskRef
-            <*> (Gen.int (Range.linear 1 6) >>= genBaseAt)
+            <*> (genTaskNumber >>= genBaseAt)
             <*> genNonBlank
             <*> genDepsEdit
         , Instructed <$> genInstruction <*> Gen.maybe genSeq
-        , Launched
-            <$> ( AgentLaunch
-                    <$> genRepo
-                    <*> genAbsPath
-                    <*> (Branch <$> genText)
-                    <*> genNonBlank
-                    <*> Gen.mapMaybe parseSessionId genText
-                )
-        , UserNeeded
-            <$> ( Need
-                    <$> genNonBlank
-                    <*> (Set.fromList <$> Gen.list (Range.linear 0 3) genTaskRef)
-                    <*> Gen.maybe genUri
-                )
+        , Launched <$> genAgentLaunch
+        , UserNeeded <$> genNeed
         , UserNeededDone <$> genSeq <*> Gen.maybe genNonBlank
         , genStopgapEvent
         , SliceAdded <$> genSlice
         , SliceChanged <$> genSlice
         , SliceDropped <$> genSliceId
-        , SliceMoved
-            <$> genSliceId
-            <*> Gen.choice
-                [ WorkerSent <$> genIJsonNatural
-                , pure WorkerStopped
-                , WorkerEnded
-                    <$> genIJsonNatural
-                    <*> Gen.enumBounded
-                    <*> Gen.set (Range.linear 0 3) Gen.enumBounded
-                , SliceMerged <$> genSha <*> Gen.maybe genLineCounts
-                , WorktreeCut <$> genAbsPath
-                ]
+        , SliceMoved <$> genSliceId <*> genSliceMove
         , RequirementAdded <$> genRequirementId <*> genRequirement
         , RequirementChanged <$> genRequirementId <*> genNonBlank
         , RequirementDropped <$> genRequirementId
         , FedBack <$> Gen.enumBounded <*> genNonBlank
         , ReviewerPlanted <$> genPlaced
         , ReviewerDropped <$> genSlot
-        , ReviewerMoved
-            <$> genSlot
-            <*> Gen.choice
-                [ pure ReviewerSent
-                , ReviewerHandedBack <$> genTold <*> Gen.maybe genText
-                , pure ReviewerStopped
-                ]
+        , ReviewerMoved <$> genSlot <*> genReviewerMove
         , ReviewGathered <$> Gen.enumBounded <*> genSource
-        , CausesListed
-            <$> ( Cause.Listing
-                    <$> Gen.list (Range.linear 0 3) genNonBlank
-                    <*> Gen.integral (Range.linear 0 2)
-                )
+        , CausesListed <$> genListing
         , CauseOwned <$> genCauseId <*> genOwner
         , ShardPlanned <$> genShard
         , ShardDropped <$> genShardId
@@ -454,6 +390,90 @@ genEvent =
                 , Chief.Acted <$> genAct
                 ]
         ]
+
+-- | A child run of a task, or of none.
+genChild :: Gen Child
+genChild =
+    Child
+        <$> genRunId
+        <*> Gen.choice [Tasked <$> genTaskRef, pure Untasked]
+        <*> genPath
+
+genHandover :: Gen Handover
+genHandover =
+    Handover
+        <$> Gen.enumBounded
+        <*> genVerbatim
+        <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
+
+genSession :: Gen Session
+genSession =
+    Session
+        <$> Gen.mapMaybe parseHarness genText
+        <*> Gen.maybe genAbsPath
+        <*> Gen.maybe genAbsPath
+        <*> Gen.choice
+            [ByInit <$> Gen.maybe (AgentId <$> genText), ByHarness <$> Gen.enumBounded]
+        <*> Gen.maybe genModel
+
+genSpanStart :: Gen SpanStart
+genSpanStart = do
+    role <- AgentRole <$> genText
+    -- Its own family, which the line leaves out, or another's.
+    family <- Gen.choice [pure role, AgentRole <$> genText]
+    SpanStart role family
+        <$> Gen.mapMaybe parseHarness genText
+        <*> genText
+        <*> Gen.maybe (SpanId <$> genIJsonNatural)
+        <*> Gen.maybe genModel
+        <*> Gen.maybe (StateName <$> genText)
+        <*> genCheckout
+        <*> Gen.choice [pure Fresh, Continues . SpanId <$> genIJsonNatural]
+
+genAgentLaunch :: Gen AgentLaunch
+genAgentLaunch =
+    AgentLaunch
+        <$> genRepo
+        <*> genAbsPath
+        <*> (Branch <$> genText)
+        <*> genNonBlank
+        <*> Gen.mapMaybe parseSessionId genText
+
+genNeed :: Gen Need
+genNeed =
+    Need
+        <$> genNonBlank
+        <*> (Set.fromList <$> Gen.list (Range.linear 0 3) genTaskRef)
+        <*> Gen.maybe genUri
+
+-- | Any slice move, of every case.
+genSliceMove :: Gen SliceMove
+genSliceMove =
+    Gen.choice
+        [ WorkerSent <$> genIJsonNatural
+        , pure WorkerStopped
+        , WorkerEnded
+            <$> genIJsonNatural
+            <*> Gen.enumBounded
+            <*> Gen.set (Range.linear 0 3) Gen.enumBounded
+        , SliceMerged <$> genSha <*> Gen.maybe genLineCounts
+        , WorktreeCut <$> genAbsPath
+        ]
+
+-- | Any reviewer move, of every case.
+genReviewerMove :: Gen ReviewerMove
+genReviewerMove =
+    Gen.choice
+        [ pure ReviewerSent
+        , ReviewerHandedBack <$> genTold <*> Gen.maybe genText
+        , pure ReviewerStopped
+        ]
+
+genListing :: Gen Cause.Listing
+genListing =
+    Cause.Listing
+        <$> Gen.list (Range.linear 0 3) genNonBlank
+        <*> Gen.integral (Range.linear 0 2)
 
 -- | A note or an artifact: a line a tier ranks.
 genItem :: Gen Event
@@ -1276,6 +1296,10 @@ genTasks = do
     tasks <- traverse genTaskAt [1 .. n]
     pure (tasksOf (NonEmpty.fromList tasks))
 
+-- | The number a task is named by: @t1@ to @t6@.
+genTaskNumber :: Gen Int
+genTaskNumber = Gen.int (Range.linear 1 6)
+
 -- | The task @ti@, depending on some of @t1@ to the one before it.
 genTaskAt :: Int -> Gen Task
 genTaskAt i =
@@ -1459,29 +1483,7 @@ templates =
     , outcome ReviewCodeHandedBack
     ]
         <> concat
-            [ [ outcome
-                    ( BreakdownDone
-                        fan
-                        ( listedOf
-                            ( Task
-                                (TaskId "t1")
-                                (titled "t1")
-                                []
-                                OnDefault
-                                (Branch "")
-                                Balanced
-                                False
-                                False
-                                Set.empty
-                                OwnPr
-                                ChildConfirms
-                                Nothing
-                                Nothing
-                                EngineerFlow
-                                :| []
-                            )
-                        )
-                    )
+            [ [ outcome (BreakdownDone fan (listedOf (blankTask :| [])))
               , outcome (BreakdownDone fan TasksAdded)
               , outcome (MergeDone fan (Url ""))
               , outcome (MergeNextRound fan)
@@ -1489,6 +1491,24 @@ templates =
             | fan <- fanOuts
             ]
         <> drawnOutcomes
+  where
+    blankTask =
+        Task
+            { id = TaskId "t1"
+            , title = titled "t1"
+            , deps = []
+            , base = OnDefault
+            , branch = Branch ""
+            , fuel = Balanced
+            , qa = False
+            , heavy = False
+            , security = Set.empty
+            , shape = OwnPr
+            , plan = ChildConfirms
+            , repo = Nothing
+            , worktree = Nothing
+            , flow = EngineerFlow
+            }
 
 -- | The same outcome, with generated data: of the same step, by the same leg.
 like :: AnyOutcome -> Gen AnyOutcome
@@ -1703,11 +1723,15 @@ genEventId =
 
 -- | A gap's text the test spells, which must be one line and not blank.
 gapText :: Text -> GapText
-gapText raw = fromMaybe (error ("no gap text: " <> show raw)) (parseGapText raw)
+gapText = spelled "no gap text" parseGapText
 
 -- | A line the test spells, which must hold no line break.
 oneLine :: Text -> OneLine
-oneLine raw = fromMaybe (error ("not one line: " <> show raw)) (parseOneLine raw)
+oneLine = spelled "not one line" parseOneLine
+
+-- | What the test spells, parsed: a bad one is the test's bug, told as this and shown.
+spelled :: (Show raw) => String -> (raw -> Maybe a) -> raw -> a
+spelled why parse raw = fromMaybe (error (why <> ": " <> show raw)) (parse raw)
 
 {- | Errors when @old@ is absent, so a stale pattern fails its test instead of
 quietly checking the unchanged line.
@@ -1719,15 +1743,15 @@ replacing whole (old, new)
 
 -- | A run id the test spells, which must be one the kernel accepts.
 runId :: Text -> RunId
-runId raw = fromMaybe (error ("not a run id: " <> show raw)) (parseRunId raw)
+runId = spelled "not a run id" parseRunId
 
 -- | A path the test spells, which must be absolute and normalised.
 absolutePath :: FilePath -> AbsPath
-absolutePath raw = fromMaybe (error ("not an absolute path: " <> show raw)) (absPath raw)
+absolutePath = spelled "not an absolute path" absPath
 
 -- | A stopgap key the test spells, which must be valid.
 stopgapKey :: Text -> StopgapKey
-stopgapKey raw = fromMaybe (error ("not a stopgap key: " <> show raw)) (parseStopgapKey raw)
+stopgapKey = spelled "not a stopgap key" parseStopgapKey
 
 -- | A stopgap value the test spells, which must be I-JSON.
 ijson :: Text -> IJson
@@ -1739,7 +1763,7 @@ ijson raw =
 
 -- | A URL the test spells, which must be an absolute URI.
 uri :: Text -> Uri
-uri raw = fromMaybe (error ("not a URI: " <> show raw)) (parseUri raw)
+uri = spelled "not a URI" parseUri
 
 run :: RunId
 run = runId "r7f2"
