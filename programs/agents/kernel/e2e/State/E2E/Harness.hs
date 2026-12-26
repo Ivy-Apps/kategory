@@ -9,6 +9,8 @@ module State.E2E.Harness (
     state,
     stateIn,
     hook,
+    called,
+    hooked,
     sessionStart,
     sessionFrom,
     sessionIn,
@@ -33,7 +35,9 @@ module State.E2E.Harness (
     spawnedDenied,
     spawnCall,
     spawnResult,
+    spawnBound,
     initBound,
+    leadRun,
     ranShell,
     ranShellIn,
     leadCalled,
@@ -90,7 +94,7 @@ module State.E2E.Harness (
     keysUrl,
 ) where
 
-import Control.Monad (void)
+import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), encode, object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
@@ -170,6 +174,14 @@ stateIn bin repo stdin argv = do
 -- | One @state-hook <name>@ call, fed the hook event on stdin.
 hook :: FilePath -> Repo -> String -> String -> IO Ran
 hook bin repo name stdin = stateIn bin repo stdin [name]
+
+-- | What a @state@ call that must succeed printed.
+called :: FilePath -> Repo -> [String] -> IO [Text]
+called bin repo = succeeded <=< state bin repo
+
+-- | What this hook, which must succeed, printed on the event.
+hooked :: FilePath -> Repo -> String -> String -> IO [Text]
+hooked hookBin repo name = succeeded <=< hook hookBin repo name
 
 sessionStart :: Repo -> String
 sessionStart = sessionFrom "startup"
@@ -364,15 +376,21 @@ spawnResult repo agent role child =
         , "context" .= Null
         ]
 
+-- | This agent (the lead: @Null@) spawns this child of this role, and its result binds it.
+spawnBound :: FilePath -> Repo -> Value -> Text -> Text -> IO ()
+spawnBound hookBin repo agent role child = do
+    _ <- hooked hookBin repo "spawn" (spawnedAs repo agent role child)
+    void $ hooked hookBin repo "bind" (spawnResult repo agent role child)
+
 {- | @cd <dir> && state init <args>@, run in @dir@ by this agent, whose hooks
 fire in @at@'s worktree; then its PostToolUse on Bash binds it. The run's id.
 -}
 initBound ::
     FilePath -> FilePath -> Repo -> Value -> Repo -> [String] -> IO Text
 initBound bin hookBin at agent dir argv = do
-    printed <- succeeded =<< state bin dir ("init" : argv)
+    printed <- called bin dir ("init" : argv)
     let command = "cd " <> dir.work <> " && state init " <> unwords argv
-    _ <- succeeded =<< hook hookBin at "bind" (ranShell at agent command printed)
+    _ <- hooked hookBin at "bind" (ranShell at agent command printed)
     case printed of
         [line, _, "next: state next"] | Just run <- Text.stripPrefix "started " line -> pure run
         other -> fail ("not started: " <> show other)
@@ -402,27 +420,24 @@ leadCalled session repo call tool input tokens =
         , "context" .= object ["tokens" .= tokens]
         ]
 
+-- | A run in the repo's notes with these init flags, bound to the lead's session @s1@: its id.
+leadRun :: FilePath -> FilePath -> Repo -> [String] -> IO Text
+leadRun bin hookBin repo flags =
+    initBound bin hookBin repo Null repo (["--notes", repo.notes] <> flags)
+
 -- | 'goalRun', its @state init@ bound to the lead's session @s1@: the run's id.
 boundGoalRun :: FilePath -> FilePath -> Repo -> IO Text
 boundGoalRun bin hookBin repo =
-    initBound
-        bin
-        hookBin
-        repo
-        Null
-        repo
-        ["--notes", repo.notes, "--goal", "ship the fix"]
+    leadRun bin hookBin repo ["--goal", "ship the fix"]
 
 {- | @state init --resume@ of this run by this session, bound to it by its
 hook: what it printed.
 -}
 resumedBy :: Text -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
 resumedBy session bin hookBin repo run = do
-    printed <- succeeded =<< state bin repo ["init", "--resume", Text.unpack run]
+    printed <- called bin repo ["init", "--resume", Text.unpack run]
     let command = "state init --resume " <> Text.unpack run
-    _ <-
-        succeeded
-            =<< hook hookBin repo "bind" (ranShellIn session repo Null command printed)
+    _ <- hooked hookBin repo "bind" (ranShellIn session repo Null command printed)
     pure printed
 
 -- | A shell call's input: its command.
@@ -473,12 +488,12 @@ dumped bin repo = runOf bin repo >>= dumpOf bin repo
 
 -- | A run's rows as @state dump@ prints them.
 dumpOf :: FilePath -> Repo -> Text -> IO [Text]
-dumpOf bin repo run = succeeded =<< state bin repo ["dump", Text.unpack run]
+dumpOf bin repo run = called bin repo ["dump", Text.unpack run]
 
 -- | The worktree's run's id, as @state show@ names it.
 runOf :: FilePath -> Repo -> IO Text
 runOf bin repo =
-    (succeeded =<< state bin repo ["show"]) >>= \case
+    called bin repo ["show"] >>= \case
         shown : _
             | Just named <- Text.stripPrefix "run: " shown ->
                 pure (Text.takeWhile (/= ' ') named)
@@ -664,7 +679,7 @@ goalRun bin repo = startedIn bin repo ["--notes", repo.notes, "--goal", "ship th
 -- | @init@ with these arguments; the run's id.
 startedIn :: FilePath -> Repo -> [String] -> IO Text
 startedIn bin repo argv =
-    (succeeded =<< state bin repo ("init" : argv)) >>= \case
+    called bin repo ("init" : argv) >>= \case
         [line, _, "next: state next"] | Just run <- Text.stripPrefix "started " line -> pure run
         other -> fail ("not started: " <> show other)
 

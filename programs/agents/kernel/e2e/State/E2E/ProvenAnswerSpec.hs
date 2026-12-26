@@ -3,7 +3,6 @@ folder is one repo and the asked run's worktree is another.
 -}
 module State.E2E.ProvenAnswerSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
@@ -131,7 +130,7 @@ onPermission = stateSpec $ \bin hookBin -> describe "chief's confirm of an engin
                                 ]
                             )
                 other -> expectationFailure ("not one answer: " <> show other)
-            shown <- succeeded =<< state bin asked.at ["show"]
+            shown <- called bin asked.at ["show"]
             shown `shouldSatisfy` mentions "(chief, on its own: \"small plans\""
 
             -- The engineer asks again, and the user takes the permission back.
@@ -180,7 +179,7 @@ launchedAtConfirm bin = launchedAfter planned "Confirm" bin
             , ["record", "plan.done", plan]
             , ["override", "confirm", "the", "test", "asks", "here"]
             ]
-            $ succeeded <=< state bin at
+            $ called bin at
 
 {- | The launched agent did this in its run, then asked which store, as this kind.
 Each repo's main holds a rules file with no word of sqlite.
@@ -212,13 +211,12 @@ launchedAfter prepare kind bin hookBin repo = do
     prepare at
     qid <- askedQid bin at kind ["--to", "user", "which", "store?"]
     _ <-
-        succeeded
-            =<< state
-                bin
-                chief
-                ( ["chief", "launched", "--repo", "acme/widget", "--worktree", at.work]
-                    <> ["--branch", "main", "--title", "the store", "--session", "s2"]
-                )
+        called
+            bin
+            chief
+            ( ["chief", "launched", "--repo", "acme/widget", "--worktree", at.work]
+                <> ["--branch", "main", "--title", "the store", "--session", "s2"]
+            )
     agreed hookBin chief "o1" qid "which store?"
     pure Asked {chief, chiefRun, at, run, qid, origin, upstream}
 
@@ -233,7 +231,7 @@ agreed hookBin chief agent qid question =
         , ("bind", spawnResult chief Null role agent)
         , ("handback", reportedBy chief (worker agent role) ("READY " <> qid <> " A\n"))
         ]
-        $ \(name, event) -> succeeded =<< hook hookBin chief name event
+        $ uncurry (hooked hookBin chief)
   where
     role = "second-opinion"
 
@@ -299,9 +297,7 @@ onSmallPlans bin asked qid sha =
 -- | Chief logs a permission of the user's, by these arguments: its seq.
 instructed :: FilePath -> Asked -> [String] -> IO Int
 instructed bin asked argv = do
-    _ <-
-        succeeded
-            =<< state bin asked.chief (["record", "instructed", "permission"] <> argv)
+    _ <- called bin asked.chief (["record", "instructed", "permission"] <> argv)
     newestOfChief asked "instructed"
 
 -- | The seq of the newest event of this type in chief's run, which has one.

@@ -3,7 +3,6 @@ children.
 -}
 module State.E2E.TenXSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Foldable (for_)
 import Data.Payload.Upcast (shipped)
 import Data.Text qualified as Text
@@ -52,16 +51,16 @@ spec = stateSpec $ \bin hookBin -> do
             asking <- directChild bin w1 parent "n1"
             sibling <- directChild bin w2 parent "n2"
             qid <- askedQid bin w1 "Design" ["which", "store?"]
-            waiting <- succeeded =<< state bin w1 ["next"]
-            moved <- succeeded =<< state bin w2 ["record", "fuel.set", "low"]
-            siblingAsked <- succeeded =<< state bin w2 ["next"]
-            pending <- succeeded =<< state bin repo ["pending"]
+            waiting <- called bin w1 ["next"]
+            moved <- called bin w2 ["record", "fuel.set", "low"]
+            siblingAsked <- called bin w2 ["next"]
+            pending <- called bin repo ["pending"]
 
-            _ <- succeeded =<< state bin repo ["answer", Text.unpack qid, "postgres"]
-            resumed <- succeeded =<< state bin w1 ["next"]
-            siblingRuled <- succeeded =<< state bin w2 ["next"]
-            shownAsking <- succeeded =<< state bin w1 ["show"]
-            shownSibling <- succeeded =<< state bin w2 ["show"]
+            _ <- called bin repo ["answer", Text.unpack qid, "postgres"]
+            resumed <- called bin w1 ["next"]
+            siblingRuled <- called bin w2 ["next"]
+            shownAsking <- called bin w1 ["show"]
+            shownSibling <- called bin w2 ["show"]
             listed <-
                 withStore
                     patience
@@ -86,16 +85,15 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "engineer"]
             fact <- askedQid bin repo "Fact" ["--from", "skeptic", "which", "port?"]
-            ruling <- succeeded =<< state bin repo ["next"]
+            ruling <- called bin repo ["next"]
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        ["rule", Text.unpack fact, "--answer", "80", "--why", "read", "--cost", "none"]
+                called
+                    bin
+                    repo
+                    ["rule", Text.unpack fact, "--answer", "80", "--why", "read", "--cost", "none"]
             design <- askedQid bin repo "Design" ["--from", "skeptic", "which", "store?"]
-            forwarding <- succeeded =<< state bin repo ["next"]
-            _ <- succeeded =<< state bin repo ["forward", Text.unpack design]
+            forwarding <- called bin repo ["next"]
+            _ <- called bin repo ["forward", Text.unpack design]
 
             (take 1 ruling, take 1 forwarding)
                 `shouldBe` (
@@ -120,19 +118,18 @@ spec = stateSpec $ \bin hookBin -> do
                 q1 <- Text.unpack <$> askedQid bin w1 "Design" ["which", "store?"]
                 q2 <- Text.unpack <$> askedQid bin w2 "Security" ["token", "in", "env?"]
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            ["rule", q1, "--answer", "postgres", "--why", "already used", "--cost", "none"]
+                    called
+                        bin
+                        repo
+                        ["rule", q1, "--answer", "postgres", "--why", "already used", "--cost", "none"]
                 unfounded <-
                     state
                         bin
                         repo
                         ["rule", q2, "--answer", "yes", "--why", "fine", "--cost", "none"]
                 unfounded.code `shouldBe` 2
-                _ <- succeeded =<< state bin repo ["forward", q2]
-                first <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["forward", q2]
+                first <- called bin repo ["next"]
                 take 1 first
                     `shouldBe` [ "RESUME "
                                     <> c1
@@ -141,14 +138,14 @@ spec = stateSpec $ \bin hookBin -> do
                                     <> ": postgres"
                                     <> resumeTail c1
                                ]
-                _ <- succeeded =<< state bin repo ["record", "resumed", Text.unpack c1]
-                userHolds <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["record", "resumed", Text.unpack c1]
+                userHolds <- called bin repo ["next"]
                 map
                     (("ASK Security " <> Text.pack q2 <> ": token in env? - ") `Text.isPrefixOf`)
                     (take 1 userHolds)
                     `shouldBe` [True]
-                _ <- succeeded =<< state bin repo ["answer", q2, "use", "a", "vault"]
-                second <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["answer", q2, "use", "a", "vault"]
+                second <- called bin repo ["next"]
                 take 1 second
                     `shouldBe` [ "RESUME "
                                     <> c2
@@ -157,24 +154,22 @@ spec = stateSpec $ \bin hookBin -> do
                                     <> ": use a vault"
                                     <> resumeTail c2
                                ]
-                _ <- succeeded =<< state bin repo ["record", "resumed", Text.unpack c2]
+                _ <- called bin repo ["record", "resumed", Text.unpack c2]
                 twice <- state bin repo ["record", "resumed", Text.unpack c2]
                 twice.code `shouldBe` 2
                 -- Each answer was written down to the child that asked it.
-                shown1 <- succeeded =<< state bin w1 ["show"]
-                shown2 <- succeeded =<< state bin w2 ["show"]
+                shown1 <- called bin w1 ["show"]
+                shown2 <- called bin w2 ["show"]
                 shown1
                     `shouldSatisfy` mentions (Text.pack q1 <> " Design: which store? - postgres")
                 shown2
                     `shouldSatisfy` mentions (Text.pack q2 <> " Security: token in env? - use a vault")
                 -- The child's own answer, the same, adds nothing; another is refused.
-                _ <-
-                    succeeded
-                        =<< state bin w1 ["answer", q1, "postgres", "--by", Text.unpack parent]
+                _ <- called bin w1 ["answer", q1, "postgres", "--by", Text.unpack parent]
                 other <- state bin w1 ["answer", q1, "sqlite", "--by", Text.unpack parent]
                 other.code `shouldBe` 2
                 relay bin repo ["HANDBACK READY " <> prUrl, "Run: " <> c1]
-                third <- succeeded =<< state bin repo ["next"]
+                third <- called bin repo ["next"]
                 take 1 third
                     `shouldBe` ["AWAIT children: tasks t2 - end your turn; each hand-back wakes you"]
 
@@ -185,16 +180,16 @@ spec = stateSpec $ \bin hookBin -> do
                 -- The only task: parked, it would settle the fan-out.
                 for_
                     (brokenDownTo [plainTask "t1" []] <> [["record", "spawning", "t1"]])
-                    (succeeded <=< state bin repo)
+                    (called bin repo)
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 for_
                     [ ["record", "task", "t1", "parked", "its", "agent", "is", "lost"]
                     , ["record", "resumed", Text.unpack c1]
                     ]
-                    (succeeded <=< state bin repo)
+                    (called bin repo)
                 -- Parking settled the fan-out; the resume reopened it, to await its child.
-                awaited <- succeeded =<< state bin repo ["next"]
+                awaited <- called bin repo ["next"]
                 take 1 awaited
                     `shouldBe` ["AWAIT children: tasks t1 - end your turn; each hand-back wakes you"]
                 relay bin repo ["HANDBACK READY " <> prUrl, "Run: " <> c1]
@@ -206,13 +201,12 @@ spec = stateSpec $ \bin hookBin -> do
             q1 <- askedQid bin w1 "Design" ["which", "store?"]
             q2 <- askedQid bin w1 "Design" ["which", "queue?"]
             for_ [(q1, "postgres"), (q2, "kafka")] $ \(qid, answer) ->
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        ["rule", Text.unpack qid, "--answer", answer, "--why", "fine", "--cost", "none"]
-            shown <- succeeded =<< state bin w1 ["show"]
-            resumed <- succeeded =<< state bin repo ["next"]
+                called
+                    bin
+                    repo
+                    ["rule", Text.unpack qid, "--answer", answer, "--why", "fine", "--cost", "none"]
+            shown <- called bin w1 ["show"]
+            resumed <- called bin repo ["next"]
             map
                 (`mentions` shown)
                 [ q1 <> " Design: which store? - postgres"
@@ -227,10 +221,9 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
             for_
                 [["override", "confirm", "the", "plan", "is", "written"]]
-                (succeeded <=< state bin repo)
+                (called bin repo)
             asked <-
-                succeeded
-                    =<< state bin repo ["ask", "--kind", "Confirm", "start", "the", "breakdown?"]
+                called bin repo ["ask", "--kind", "Confirm", "start", "the", "breakdown?"]
             asked `shouldSatisfy` mentions "ASK user"
             ruled <-
                 state
@@ -253,20 +246,19 @@ spec = stateSpec $ \bin hookBin -> do
             c1 <- childRun bin w1 parent "n1" "t1"
             qid <- askedQid bin w1 "Confirm" ["the", "plan", "holds?"]
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "rule"
-                        , Text.unpack qid
-                        , "--answer"
-                        , "confirmed"
-                        , "--why"
-                        , "fits t1"
-                        , "--cost"
-                        , "none"
-                        ]
-            resume <- succeeded =<< state bin repo ["next"]
+                called
+                    bin
+                    repo
+                    [ "rule"
+                    , Text.unpack qid
+                    , "--answer"
+                    , "confirmed"
+                    , "--why"
+                    , "fits t1"
+                    , "--cost"
+                    , "none"
+                    ]
+            resume <- called bin repo ["next"]
             take 1 resume
                 `shouldBe` [ "RESUME "
                                 <> c1
@@ -304,10 +296,10 @@ spec = stateSpec $ \bin hookBin -> do
                     , taskAdd (plainTask "t3" ["t2"])
                     , ["task", "drop", "t1"]
                     ]
-                    (succeeded <=< state bin repo)
-                shown <- succeeded =<< state bin repo ["show"]
-                resumed <- succeeded =<< state bin repo ["resume"]
-                brief <- succeeded =<< state bin repo ["brief", "engineer", "--task", "t2"]
+                    (called bin repo)
+                shown <- called bin repo ["show"]
+                resumed <- called bin repo ["resume"]
+                brief <- called bin repo ["brief", "engineer", "--task", "t2"]
                 events <-
                     eventsOf
                         ["task_added", "task_changed", "task_dropped", "breakdown.done"]
@@ -339,19 +331,19 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "adds a task mid-run and spawns it" $ \repo -> do
             _ <- tenXAtFanOut bin repo
-            _ <- succeeded =<< state bin repo (taskAdd (plainTask "fix" []))
-            _ <- succeeded =<< state bin repo ["record", "spawning", "t1"]
-            spawn <- succeeded =<< state bin repo ["next"]
+            _ <- called bin repo (taskAdd (plainTask "fix" []))
+            _ <- called bin repo ["record", "spawning", "t1"]
+            spawn <- called bin repo ["next"]
             take 1 spawn `shouldBe` ["SPAWN engineer --task fix background: yes"]
 
         it
             "spawns a task once: next waits on it from the recorded spawn, before the child starts"
             $ \repo -> do
                 _ <- tenXAtFanOut bin repo
-                spawn <- succeeded =<< state bin repo ["next"]
+                spawn <- called bin repo ["next"]
                 take 1 spawn `shouldBe` ["SPAWN engineer --task t1 background: yes"]
-                _ <- succeeded =<< state bin repo ["record", "spawning", "t1"]
-                waits <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["record", "spawning", "t1"]
+                waits <- called bin repo ["next"]
                 take 1 waits
                     `shouldBe` ["AWAIT children: tasks t1 - end your turn; each hand-back wakes you"]
                 twice <- state bin repo ["record", "spawning", "t1"]
@@ -363,11 +355,11 @@ spec = stateSpec $ \bin hookBin -> do
                 parent <- tenXAtFanOut bin repo
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
-                _ <- succeeded =<< state bin w1 ["stop", "failed", "no", "access"]
+                _ <- called bin w1 ["stop", "failed", "no", "access"]
                 once <- logLines bin repo
-                _ <- succeeded =<< state bin w1 ["next"]
+                _ <- called bin w1 ["next"]
                 again <- logLines bin repo
-                triage <- succeeded =<< state bin repo ["next"]
+                triage <- called bin repo ["next"]
                 again `shouldBe` once
                 take 1 triage
                     `shouldBe` [ "RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from "
@@ -388,14 +380,13 @@ spec = stateSpec $ \bin hookBin -> do
                     , ["record", "ready.done", prUrlString]
                     , ["record", "gaps.done"]
                     ]
-                    (succeeded <=< state bin w1)
-                _ <- succeeded =<< state bin w1 ["next"]
+                    (called bin w1)
+                _ <- called bin w1 ["next"]
                 _ <-
-                    succeeded
-                        =<< state bin repo ["record", "task", "t2", "parked", "out", "of", "scope"]
-                _ <- succeeded =<< state bin repo ["next"]
+                    called bin repo ["record", "task", "t2", "parked", "out", "of", "scope"]
+                _ <- called bin repo ["next"]
                 once <- logLines bin repo
-                again <- succeeded =<< state bin w1 ["next"]
+                again <- called bin w1 ["next"]
                 after <- logLines bin repo
                 (after, filter (Text.isPrefixOf "parent: ") again) `shouldBe` (once, [])
 
@@ -412,17 +403,15 @@ spec = stateSpec $ \bin hookBin -> do
                     , ["record", "ready.done", prUrlString]
                     , ["record", "gaps.done"]
                     ]
-                    (succeeded <=< state bin w1)
+                    (called bin w1)
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            ["override", "breakdown", "the", "test", "leaves", "the", "fan-out"]
-                refused <- succeeded =<< state bin w1 ["next"]
-                _ <-
-                    succeeded =<< state bin repo ["override", "engineers", "the", "test", "returns"]
-                named <- succeeded =<< state bin repo ["next"]
+                    called
+                        bin
+                        repo
+                        ["override", "breakdown", "the", "test", "leaves", "the", "fan-out"]
+                refused <- called bin w1 ["next"]
+                _ <- called bin repo ["override", "engineers", "the", "test", "returns"]
+                named <- called bin repo ["next"]
                 refused `shouldSatisfy` mentions "parent: "
                 take 1 named `shouldBe` ["RUN state handback engineer"]
                 named
@@ -436,7 +425,7 @@ spec = stateSpec $ \bin hookBin -> do
             w1 <- worktree repo "w1"
             c1 <- childRun bin w1 parent "n1" "t1"
             relay bin repo ["HANDBACK BLOCKED no access to the registry", "Run: " <> c1]
-            triage <- succeeded =<< state bin repo ["next"]
+            triage <- called bin repo ["next"]
             take 1 triage
                 `shouldBe` [ "RUN state retry t1 --why <why> | state retry t1 --reopen --why <why> | state ask --kind <kind> --from "
                                 <> c1
@@ -449,20 +438,19 @@ spec = stateSpec $ \bin hookBin -> do
                     "Stuck"
                     ["--from", Text.unpack c1, "retry", "with", "a", "token?"]
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "rule"
-                        , Text.unpack qid
-                        , "--answer"
-                        , "retry"
-                        , "--why"
-                        , "first try"
-                        , "--cost"
-                        , "one try"
-                        ]
-            retry <- succeeded =<< state bin repo ["next"]
+                called
+                    bin
+                    repo
+                    [ "rule"
+                    , Text.unpack qid
+                    , "--answer"
+                    , "retry"
+                    , "--why"
+                    , "first try"
+                    , "--cost"
+                    , "one try"
+                    ]
+            retry <- called bin repo ["next"]
             take 1 retry `shouldBe` ["SPAWN engineer --task t1 background: yes"]
 
         it
@@ -474,12 +462,12 @@ spec = stateSpec $ \bin hookBin -> do
                         : ["record", "confirm.confirmed"]
                         : drop 1 (brokenDownTo [plainTask "t1" []])
                     )
-                    (succeeded <=< state bin repo)
+                    (called bin repo)
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 relay bin repo ["HANDBACK BLOCKED no access to the registry", "Run: " <> c1]
                 qid <- askedQid bin repo "Stuck" ["--from", Text.unpack c1, "retry?"]
-                triage <- succeeded =<< state bin repo ["next"]
+                triage <- called bin repo ["next"]
                 forward <- state bin repo ["forward", Text.unpack qid]
                 take 1 triage
                     `shouldBe` [ "RUN state rule "
@@ -499,19 +487,18 @@ spec = stateSpec $ \bin hookBin -> do
             parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
             for_
                 (brokenDownTo [(plainTask "t1" []) {repo = Just (Event.Repo "o" "r")}])
-                (succeeded <=< state bin repo)
-            first <- succeeded =<< state bin repo ["brief", "engineer", "--task", "t1"]
+                (called bin repo)
+            first <- called bin repo ["brief", "engineer", "--task", "t1"]
             w1 <- worktree repo "w1"
             c1 <- childRun bin w1 parent "n1" "t1"
             relay bin repo ["HANDBACK BLOCKED no access to the registry", "Run: " <> c1]
-            retry <-
-                succeeded =<< state bin repo ["retry", "t1", "--why", "the token is set now"]
-            spawn <- succeeded =<< state bin repo ["next"]
+            retry <- called bin repo ["retry", "t1", "--why", "the token is set now"]
+            spawn <- called bin repo ["next"]
             w2 <- worktree repo "w2"
             c2 <- childRun bin w2 parent "n2" "t1"
             relay bin repo ["HANDBACK BLOCKED no access still", "Run: " <> c2]
             capped <- state bin repo ["retry", "t1", "--why", "once more"]
-            triage <- succeeded =<< state bin repo ["next"]
+            triage <- called bin repo ["next"]
             first
                 `shouldSatisfy` mentions ("state init --notes /tmp/engineer-o-r-t1/ --parent " <> parent)
             retry
@@ -535,10 +522,10 @@ spec = stateSpec $ \bin hookBin -> do
                 (parent, children) <-
                     stoppedChildren bin hookBin repo ["k3", "k8", "p3", "p4", "p6", "p8", "p9"]
                 reopened <- for children $ \child ->
-                    succeeded =<< state bin repo (reopenOf child.task)
+                    called bin repo (reopenOf child.task)
                 childRows <- for children $ \child -> dumpOf bin child.at child.run
                 lead <- dumpOf bin repo parent
-                next <- succeeded =<< state bin repo ["next"]
+                next <- called bin repo ["next"]
                 ( [ mentions ("state init --resume " <> child.run) out
                     | (child, out) <- zip children reopened
                     ]
@@ -568,10 +555,10 @@ spec = stateSpec $ \bin hookBin -> do
             "rejoins a reopened child where it stopped, and refuses it a second reopen of its own"
             $ \repo -> do
                 (_, [child]) <- stoppedChildren bin hookBin repo ["k3"]
-                _ <- succeeded =<< state bin repo (reopenOf child.task)
+                _ <- called bin repo (reopenOf child.task)
                 rejoined <-
-                    succeeded =<< state bin child.at ["init", "--resume", Text.unpack child.run]
-                next <- succeeded =<< state bin child.at ["next"]
+                    called bin child.at ["init", "--resume", Text.unpack child.run]
+                next <- called bin child.at ["next"]
                 again <-
                     state
                         bin
@@ -586,10 +573,10 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "holds a reopen run again: it writes nothing and prints the brief" $ \repo -> do
             (_, [child]) <- stoppedChildren bin hookBin repo ["k3"]
-            _ <- succeeded =<< state bin repo (reopenOf child.task)
+            _ <- called bin repo (reopenOf child.task)
             lead <- logLines bin repo
             own <- length <$> dumpOf bin child.at child.run
-            again <- succeeded =<< state bin repo (reopenOf child.task)
+            again <- called bin repo (reopenOf child.task)
             after <-
                 (,) <$> logLines bin repo <*> (length <$> dumpOf bin child.at child.run)
             (mentions ("state init --resume " <> child.run) again, after)
@@ -599,10 +586,10 @@ spec = stateSpec $ \bin hookBin -> do
             "holds a reopen run again after the lead recorded the child resumed: it prints the child's rejoin"
             $ \repo -> do
                 (_, [child]) <- stoppedChildren bin hookBin repo ["k3"]
-                _ <- succeeded =<< state bin repo (reopenOf child.task)
-                _ <- succeeded =<< state bin repo ["record", "resumed", Text.unpack child.run]
+                _ <- called bin repo (reopenOf child.task)
+                _ <- called bin repo ["record", "resumed", Text.unpack child.run]
                 lead <- logLines bin repo
-                again <- succeeded =<< state bin repo (reopenOf child.task)
+                again <- called bin repo (reopenOf child.task)
                 after <- logLines bin repo
                 ( mentions ("state init --resume " <> child.run) again
                     , mentions "state init --notes" again
@@ -616,7 +603,7 @@ spec = stateSpec $ \bin hookBin -> do
                 (_, [child]) <- stoppedChildren bin hookBin repo ["k3"]
                 _ <- askedQid bin repo "Stuck" ["--from", Text.unpack child.run, "reopen?"]
                 fix <- fixOf bin repo ["record", "resumed", Text.unpack child.run]
-                reopened <- succeeded =<< state bin repo (reopenOf child.task)
+                reopened <- called bin repo (reopenOf child.task)
                 own <- dumpOf bin child.at child.run
                 ( fix
                     , mentions ("state init --resume " <> child.run) reopened
@@ -626,10 +613,9 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "refuses a second reopen once the task's one retry is spent" $ \repo -> do
             (_, [child]) <- stoppedChildren bin hookBin repo ["k3"]
-            _ <- succeeded =<< state bin repo (reopenOf child.task)
-            _ <-
-                succeeded =<< state bin child.at ["init", "--resume", Text.unpack child.run]
-            _ <- succeeded =<< state bin child.at ["stop", "replan", "still", "wrong"]
+            _ <- called bin repo (reopenOf child.task)
+            _ <- called bin child.at ["init", "--resume", Text.unpack child.run]
+            _ <- called bin child.at ["stop", "replan", "still", "wrong"]
             capped <- state bin repo (reopenOf child.task)
             (capped.code, take 1 capped.err)
                 `shouldBe` ( 2
@@ -656,7 +642,7 @@ spec = stateSpec $ \bin hookBin -> do
             c1 <- childRun bin w1 parent "n1" "t1"
             c2 <- childRun bin w2 parent "n2" "t2"
             qid <- askedQid bin w2 "Design" ["which", "store?"]
-            advice <- succeeded =<< state bin repo ["next"]
+            advice <- called bin repo ["next"]
             qid `shouldSatisfy` ((c2 <> ":") `Text.isPrefixOf`)
             take 1 advice `shouldSatisfy` mentions ("state rule " <> qid)
             advice `shouldContain` ["  task t1: child " <> c1 <> " running, tries 1"]
@@ -670,18 +656,17 @@ spec = stateSpec $ \bin hookBin -> do
                 _ <- childRun bin w1 parent "n1" "t1"
                 for_
                     [["override", "await_ci", "the", "test", "starts", "here"]]
-                    (succeeded <=< state bin w1)
-                _ <- succeeded =<< state bin w1 ["next"]
+                    (called bin w1)
+                _ <- called bin w1 ["next"]
                 _ <-
-                    succeeded
-                        =<< state bin repo ["record", "task", "t2", "parked", "out", "of", "scope"]
-                awaiting <- succeeded =<< state bin repo ["next"]
+                    called bin repo ["record", "task", "t2", "parked", "out", "of", "scope"]
+                awaiting <- called bin repo ["next"]
                 take 1 awaiting
                     `shouldBe` [ciAwaited]
                 for_ [["await_ci.green"], ["ready.done", prUrlString], ["gaps.done"]] $ \argv ->
-                    succeeded =<< state bin w1 ("record" : argv)
-                _ <- succeeded =<< state bin w1 ["next"]
-                left <- succeeded =<< state bin repo ["next"]
+                    called bin w1 ("record" : argv)
+                _ <- called bin w1 ["next"]
+                left <- called bin repo ["next"]
                 recorded left `shouldBe` []
                 left `shouldSatisfy` mentions "AWAIT merge tasks t1"
                 left
@@ -689,9 +674,8 @@ spec = stateSpec $ \bin hookBin -> do
                         "An epic child merges once reviewed and green, with no approval wait"
                 early <- state bin repo ["record", "merge.done", prUrlString]
                 early.code `shouldBe` 2
-                _ <-
-                    succeeded =<< state bin repo ["record", "task", "t1", "merged", prUrlString]
-                done <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["record", "task", "t1", "merged", prUrlString]
+                done <- called bin repo ["next"]
                 take 1 done `shouldBe` ["RUN one option below"]
                 done
                     `shouldContain` [ "  options:"
@@ -716,40 +700,38 @@ spec = stateSpec $ \bin hookBin -> do
                     [ ["task", "t1", "ci", prUrlString]
                     , ["task", "t2", "parked", "out", "of", "scope"]
                     ]
-                    (succeeded <=< state bin repo . ("record" :))
-                waits <- succeeded =<< state bin repo ["next"]
+                    (called bin repo . ("record" :))
+                waits <- called bin repo ["next"]
                 (recorded waits, take 1 waits)
                     `shouldBe` ( []
                                , [ciAwaited]
                                )
-                _ <-
-                    succeeded =<< state bin repo ["record", "task", "t1", "review", prUrlString]
-                left <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["record", "task", "t1", "review", prUrlString]
+                left <- called bin repo ["next"]
                 recorded left `shouldBe` []
 
         it
             "prints a line per task it can act on: the resume first, then a free task's spawn"
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo
-                _ <- succeeded =<< state bin repo (taskAdd (plainTask "fix" []))
+                _ <- called bin repo (taskAdd (plainTask "fix" []))
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 qid <- askedQid bin w1 "Confirm" ["the", "plan", "holds?"]
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            [ "rule"
-                            , Text.unpack qid
-                            , "--answer"
-                            , "confirmed"
-                            , "--why"
-                            , "fits t1"
-                            , "--cost"
-                            , "none"
-                            ]
-                advice <- succeeded =<< state bin repo ["next"]
+                    called
+                        bin
+                        repo
+                        [ "rule"
+                        , Text.unpack qid
+                        , "--answer"
+                        , "confirmed"
+                        , "--why"
+                        , "fits t1"
+                        , "--cost"
+                        , "none"
+                        ]
+                advice <- called bin repo ["next"]
                 take 3 advice
                     `shouldBe` [ "RESUME "
                                     <> c1
@@ -779,26 +761,26 @@ spec = stateSpec $ \bin hookBin -> do
                 , ["present.done"]
                 , ["confirm.confirmed"]
                 ]
-                (succeeded <=< state bin repo . ("record" :))
+                (called bin repo . ("record" :))
             for_
                 [taskAdd ((plainTask "t1" []) {fuel = Low}), ["record", "breakdown.done"]]
-                (succeeded <=< state bin repo)
-            spawn <- succeeded =<< state bin repo ["next"]
+                (called bin repo)
+            spawn <- called bin repo ["next"]
             take 1 spawn `shouldBe` ["SPAWN engineer --task t1 background: yes"]
             w1 <- worktree repo "w1"
             _ <- childRun bin w1 parent "n1" "t1"
             -- The task's Fuel is the child's from init: it records none.
             child <- driveOn bin w1 (drop 1 lowPath)
             child `shouldBe` drop 1 lowTranscript
-            merging <- succeeded =<< state bin repo ["next"]
+            merging <- called bin repo ["next"]
             recorded merging `shouldBe` []
             for_
                 [ ["task", "t1", "merged", prUrlString]
                 , ["merge.done", prUrlString]
                 , ["gaps.done"]
                 ]
-                (succeeded <=< state bin repo . ("record" :))
-            done <- succeeded =<< state bin repo ["next"]
+                (called bin repo . ("record" :))
+            done <- called bin repo ["next"]
             take 1 done `shouldBe` ["DONE " <> prUrl]
 
         it
@@ -829,29 +811,29 @@ spec = stateSpec $ \bin hookBin -> do
                         [taskAdd (roundTask task prUrl), ["record", "breakdown.done"]]
                 for_
                     (questioned <> [["confirm.confirmed"]])
-                    (succeeded <=< state bin repo . ("record" :))
-                for_ (brokenDownAs "t1") (succeeded <=< state bin repo)
+                    (called bin repo . ("record" :))
+                for_ (brokenDownAs "t1") (called bin repo)
                 w1 <- worktree repo "w1"
                 _ <- childRun bin w1 parent "n1" "t1"
                 for_
                     [["override", "ready", "the", "test", "starts", "here"]]
-                    (succeeded <=< state bin w1)
-                skipped <- succeeded =<< state bin w1 ["next"]
+                    (called bin w1)
+                skipped <- called bin w1 ["next"]
                 recorded skipped `shouldBe` ["ready.skipped -> gaps"]
-                for_ [["record", "gaps.done"], ["next"]] (succeeded <=< state bin w1)
-                merging <- succeeded =<< state bin repo ["next"]
+                for_ [["record", "gaps.done"], ["next"]] (called bin w1)
+                merging <- called bin repo ["next"]
                 recorded merging `shouldBe` []
                 merging
                     `shouldSatisfy` mentions
                         "state record merge.next_round - back to gather, the round loop's next round"
                 for_
                     (["merge.next_round"] : questioned)
-                    (succeeded <=< state bin repo . ("record" :))
+                    (called bin repo . ("record" :))
                 spent <- state bin repo ["record", "confirm.questions"]
                 spent.code `shouldBe` 2
-                _ <- succeeded =<< state bin repo ["record", "confirm.confirmed"]
-                for_ (brokenDownAs "t1r2") (succeeded <=< state bin repo)
-                respawn <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["record", "confirm.confirmed"]
+                for_ (brokenDownAs "t1r2") (called bin repo)
+                respawn <- called bin repo ["next"]
                 take 1 respawn `shouldBe` ["SPAWN engineer --task t1r2 background: yes"]
 
         it
@@ -861,7 +843,7 @@ spec = stateSpec $ \bin hookBin -> do
                 writeFile repo.prJson (pullRequest True "OPEN")
                 for_
                     (brokenDownTo [(plainTask "t1" []) {repo = Just (Event.Repo "o" "r")}])
-                    (succeeded <=< state bin repo)
+                    (called bin repo)
                 w1 <- worktree repo "w1"
                 _ <- childRun bin w1 parent "n1" "t1"
                 for_
@@ -869,9 +851,9 @@ spec = stateSpec $ \bin hookBin -> do
                     , ["record", "ready.done", prUrlString]
                     , ["record", "gaps.done"]
                     ]
-                    (succeeded <=< state bin w1)
-                _ <- succeeded =<< state bin w1 ["next"]
-                inReview <- succeeded =<< state bin repo ["next"]
+                    (called bin w1)
+                _ <- called bin w1 ["next"]
+                inReview <- called bin repo ["next"]
                 recorded inReview `shouldBe` []
                 notPr <-
                     state
@@ -879,10 +861,10 @@ spec = stateSpec $ \bin hookBin -> do
                         repo
                         ["record", "task", "t1", "round", "https://example.com/o/r/pull/1"]
                 notPr.code `shouldBe` 2
-                _ <- succeeded =<< state bin repo ["record", "task", "t1", "round", prUrlString]
-                spawn <- succeeded =<< state bin repo ["next"]
+                _ <- called bin repo ["record", "task", "t1", "round", prUrlString]
+                spawn <- called bin repo ["next"]
                 take 1 spawn `shouldBe` ["SPAWN engineer --task t1 background: yes"]
-                brief <- succeeded =<< state bin repo ["brief", "engineer", "--task", "t1"]
+                brief <- called bin repo ["brief", "engineer", "--task", "t1"]
                 brief
                     `shouldSatisfy` mentions ("state init --notes /tmp/engineer-o-r-t1-r1/ --parent " <> parent)
                 w2 <- worktree repo "w2"
@@ -891,13 +873,13 @@ spec = stateSpec $ \bin hookBin -> do
                 running.code `shouldBe` 2
                 for_
                     [["override", "ready", "the", "test", "starts", "here"]]
-                    (succeeded <=< state bin w2)
-                skipped <- succeeded =<< state bin w2 ["next"]
+                    (called bin w2)
+                skipped <- called bin w2 ["next"]
                 recorded skipped `shouldBe` ["ready.skipped -> gaps"]
-                for_ [["record", "gaps.done"], ["next"]] (succeeded <=< state bin w2)
-                kept <- succeeded =<< state bin repo ["next"]
+                for_ [["record", "gaps.done"], ["next"]] (called bin w2)
+                kept <- called bin repo ["next"]
                 recorded kept `shouldBe` []
-                shown <- succeeded =<< state bin repo ["show"]
+                shown <- called bin repo ["show"]
                 shown `shouldSatisfy` mentions ("PR kept " <> prUrl)
 
         it
@@ -905,11 +887,10 @@ spec = stateSpec $ \bin hookBin -> do
             $ \repo -> do
                 parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
                 _ <-
-                    succeeded
-                        =<< state
-                            bin
-                            repo
-                            ["epic", "open", "limits", "--repo", "o/r", "--branch", "epic/limits"]
+                    called
+                        bin
+                        repo
+                        ["epic", "open", "limits", "--repo", "o/r", "--branch", "epic/limits"]
                 _ <-
                     brokenDown
                         bin
@@ -917,7 +898,7 @@ spec = stateSpec $ \bin hookBin -> do
                         [ (plainTask "t1" []) {base = OnEpic (epicNamed "limits")}
                         , plainTask "t2" ["t1"]
                         ]
-                _ <- succeeded =<< state bin repo ["record", "spawning", "t1"]
+                _ <- called bin repo ["record", "spawning", "t1"]
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 relay bin repo ["HANDBACK READY " <> prUrl, "Run: " <> c1]
@@ -929,8 +910,8 @@ spec = stateSpec $ \bin hookBin -> do
                     , ["record", "task", "t1", "delivered", prUrlString]
                     , ["epic", "ready", "limits", "--pr", epicPr]
                     ]
-                    (succeeded <=< state bin repo)
-                resumed <- succeeded =<< state bin repo ["resume"]
+                    (called bin repo)
+                resumed <- called bin repo ["resume"]
                 takeWhile
                     (not . Text.isPrefixOf "child runs:")
                     (dropWhile (/= "owed to the user:") resumed)

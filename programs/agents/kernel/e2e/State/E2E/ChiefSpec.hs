@@ -1,7 +1,6 @@
 -- | @state chief@ on the built @state@ binary, real git and a scripted @gh@.
 module State.E2E.ChiefSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (traverse_)
@@ -81,8 +80,7 @@ spec = stateSpec $ \bin hookBin ->
                 intersectFileModes mode 0o777 `shouldBe` 0o600
 
                 let judged = ["--judged", Text.unpack head', "one more line"]
-                merged <-
-                    succeeded =<< state bin chief (["chief", "merge", prUrlString] <> judged)
+                merged <- called bin chief (["chief", "merge", prUrlString] <> judged)
                 take 1 merged `shouldBe` ["merged " <> prUrl <> " " <> head']
                 notes <- filter (mentions "chief-merge" . pure) <$> dumpOf bin repo run
                 map
@@ -106,7 +104,7 @@ spec = stateSpec $ \bin hookBin ->
                         ]
                     )
                 asked <- runOf bin engineer
-                _ <- succeeded =<< state bin chief ["chief", "tell", Text.unpack asked, "go on"]
+                _ <- called bin chief ["chief", "tell", Text.unpack asked, "go on"]
 
                 said <-
                     traverse
@@ -167,13 +165,13 @@ handedOverBy :: Text -> FilePath -> FilePath -> Repo -> IO ()
 handedOverBy session bin hookBin repo = do
     run <- startedIn bin repo ["--notes", repo.root </> "n1"]
     traverse_
-        (succeeded <=< state bin repo)
+        (called bin repo)
         [ ["record", "fuel.set", "max"]
         , ["override", "ready", "to", "hand", "over"]
         , ["record", "ready.done", prUrlString]
         ]
     _ <- resumedBy session bin hookBin repo run
-    _ <- succeeded =<< state bin repo ["record", "gaps.done"]
+    _ <- called bin repo ["record", "gaps.done"]
     pure ()
 
 {- | What each item is that a watch prints. One GitHub tells of takes a minute of
