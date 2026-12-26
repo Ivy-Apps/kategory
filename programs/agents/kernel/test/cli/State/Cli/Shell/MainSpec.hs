@@ -629,33 +629,15 @@ spec = describe "state over the doubles" $ do
                             ["handback", "implementer", "--slice", "s1"]
 
                 blocked <- succeeded =<< state world ["next"]
-                asked : _ <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "ask"
-                            , "--kind"
-                            , "Pick"
-                            , "--from"
-                            , "implementer"
-                            , "retry"
-                            , "with"
-                            , "a"
-                            , "token?"
-                            ]
+                qid <-
+                    askedQId
+                        world
+                        ["--kind", "Pick", "--from", "implementer", "retry", "with", "a", "token?"]
                 _ <-
                     succeeded
                         =<< state
                             world
-                            [ "rule"
-                            , Text.drop (Text.length "asked ") asked
-                            , "--answer"
-                            , "retry"
-                            , "--why"
-                            , "token granted"
-                            , "--cost"
-                            , "none"
-                            ]
+                            ["rule", qid, "--answer", "retry", "--why", "token granted", "--cost", "none"]
                 ruled <- succeeded =<< state world ["next"]
 
                 take 1 blocked
@@ -1027,19 +1009,9 @@ spec = describe "state over the doubles" $ do
                 run <- startedRun world
                 _ <- state world ["ask", "--kind", "Fact", "which", "store", "is", "used?"]
                 _ <- state world ["ask", "--kind", "Design", "which", "store?"]
-                [asked, _] <-
-                    succeeded =<< state world ["ask", "--kind", "Pick", "which", "rows?"]
+                (qid, [_]) <- askedWithAdvice world ["--kind", "Pick", "which", "rows?"]
                 _ <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "answer"
-                            , Text.drop (Text.length "asked ") asked
-                            , "--park"
-                            , "after"
-                            , "the"
-                            , "release"
-                            ]
+                    succeeded =<< state world ["answer", qid, "--park", "after", "the", "release"]
                 held <- succeeded =<< state world ["show"]
                 _ <- succeeded =<< state world ["stop", "blocked", "no", "access"]
 
@@ -1138,10 +1110,8 @@ spec = describe "state over the doubles" $ do
         it "puts every ruling of a child run in show and in its hand-back" $ \world -> do
             parent <- tenXAtFanOut world
             child <- childRun world parent "/child" "t1"
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Pick", "which", "lib?"]
-            let qid = Text.drop (Text.length "asked ") asked
-                ruling = "Ruling " <> qid <> " Pick: zod - already used - none"
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Pick", "which", "lib?"]
+            let ruling = "Ruling " <> qid <> " Pick: zod - already used - none"
             _ <-
                 succeeded
                     =<< state
@@ -1175,9 +1145,7 @@ spec = describe "state over the doubles" $ do
             "tells a --child run resumed with its caller's answer how to record it, as no parent log does"
             $ \world -> do
                 _ <- startedIn world ["--child"]
-                asked : _ <-
-                    succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                qid <- askedQId world ["--kind", "Design", "which", "store?"]
 
                 waiting <- succeeded =<< state world ["next"]
                 _ <- succeeded =<< state world ["answer", qid, "postgres"]
@@ -1221,10 +1189,8 @@ spec = describe "state over the doubles" $ do
             $ \world -> do
                 _ <- startedRun world
 
-                askedLine : asked <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Pick", "--to", "user", "which", "rows?"]
-                let qid = Text.drop (Text.length "asked ") askedLine
+                (qid, asked) <-
+                    askedWithAdvice world ["--kind", "Pick", "--to", "user", "which", "rows?"]
 
                 asked
                     `shouldBe` [ "ASK user: notify the user, then write the question as your final text, with no tool call after it; then state answer "
@@ -1238,10 +1204,7 @@ spec = describe "state over the doubles" $ do
             "records a reply none of a Pick's options covers, saying it may be a new request"
             $ \world -> do
                 _ <- startedRun world
-                asked : _ <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Pick", "--to", "user", "which", "store?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                qid <- askedQId world ["--kind", "Pick", "--to", "user", "which", "store?"]
 
                 answered <-
                     succeeded =<< state world ["answer", qid, "--other", "add", "a", "CLI", "first"]
@@ -1261,9 +1224,7 @@ spec = describe "state over the doubles" $ do
                 )
                 $ \world -> do
                     _ <- startedRun world
-                    [asked, _] <-
-                        succeeded =<< state world ["ask", "--kind", kind, "which", "store?"]
-                    let qid = Text.drop (Text.length "asked ") asked
+                    (qid, [_]) <- askedWithAdvice world ["--kind", kind, "which", "store?"]
 
                     answered <-
                         succeeded =<< state world ["answer", qid, "--other", "add", "a", "CLI", "first"]
@@ -1279,10 +1240,8 @@ spec = describe "state over the doubles" $ do
             "refuses to park a question in triage its row must answer itself, as it refuses its answer"
             $ \world -> do
                 _ <- startedRun world
-                [asked, _] <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Fact", "which", "store", "is", "used?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                (qid, [_]) <-
+                    askedWithAdvice world ["--kind", "Fact", "which", "store", "is", "used?"]
                 triaged <- loggedEvents world
 
                 parked <- state world ["answer", qid, "--park", "after", "the", "release"]
@@ -1292,9 +1251,7 @@ spec = describe "state over the doubles" $ do
 
         it "forwards a question in triage before it parks it" $ \world -> do
             _ <- startedRun world
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Pick", "which", "rows?"]
-            let qid = Text.drop (Text.length "asked ") asked
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Pick", "which", "rows?"]
             triaged <- loggedEvents world
 
             _ <-
@@ -1305,9 +1262,7 @@ spec = describe "state over the doubles" $ do
 
         it "shows a forwarded question with the answer that came down for it" $ \world -> do
             _ <- startedRun world
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-            let qid = Text.drop (Text.length "asked ") asked
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Design", "which", "store?"]
             _ <- succeeded =<< state world ["answer", qid, "postgres"]
 
             shown <- succeeded =<< state world ["show"]
@@ -1317,9 +1272,7 @@ spec = describe "state over the doubles" $ do
 
         it "refuses the same open question from the same asker, naming the open one" $ \world -> do
             _ <- startedRun world
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-            let qid = Text.drop (Text.length "asked ") asked
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Design", "which", "store?"]
 
             again <- state world ["ask", "--kind", "Design", "which", "store?"]
             pending <- succeeded =<< state world ["pending"]
@@ -1334,9 +1287,7 @@ spec = describe "state over the doubles" $ do
             "refuses a question answered already, printing its answer and logging nothing"
             $ \world -> do
                 _ <- startedRun world
-                [asked, _] <-
-                    succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                (qid, [_]) <- askedWithAdvice world ["--kind", "Design", "which", "store?"]
                 _ <- succeeded =<< state world ["answer", qid, "postgres"]
                 before' <- loggedEvents world
 
