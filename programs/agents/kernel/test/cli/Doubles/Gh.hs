@@ -14,9 +14,13 @@ module Doubles.Gh (
     noTracker,
 ) where
 
-import Data.Aeson (Value (Null), encode, object, withObject, (.:), (.=))
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
+import Data.Aeson (Key, Value (Null), encode, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseMaybe)
 import Data.ByteString.Lazy qualified as LBS
+import Data.Foldable (find)
+import Data.Function (on)
 import Data.Functor (($>))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -26,7 +30,7 @@ import Data.Text.Encoding (decodeUtf8)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
 import Effectful.Exception (throwIO)
-import Effectful.State.Static.Local (State, get, put)
+import Effectful.State.Static.Local (State, gets, put)
 import Effects.Gh (
     ApiPath (..),
     Gh (..),
@@ -65,31 +69,33 @@ runGhScripted ::
     Eff (Gh : es) a ->
     Eff es a
 runGhScripted branch reply replies = interpret $ \_ -> \case
-    GraphQlQuery query -> case lookup query replies of
-        Just answer -> pure answer
-        Nothing -> do
-            tracker <- get
-            case onTracker query tracker of
-                Just (reply', after) ->
-                    put after
-                        *> maybe (throwIO (GhOutage "gh api graphql: no reply in 10 s")) pure reply'
-                Nothing -> throwIO (GhOutage "gh api graphql: HTTP 502: Bad Gateway\n")
-    PrView BranchPr -> pure $ case branch of
-        Just _ -> reply
-        Nothing ->
-            PrViewFailed
-                "could not determine current branch: failed to run git: not on any branch\n"
+    GraphQlQuery query -> maybe (askTracker query) pure (lookup query replies)
+    PrView BranchPr -> pure $ maybe onDetachedHead (const reply) branch
     PrView (PrAt url) -> pure $ case pullRequestOf reply of
         Right (Just pr) | pr.draft.url /= url -> notFound url
         _ -> reply
-    RestPost path payload -> do
-        tracker <- get
-        case commentedOn path payload tracker of
+    RestPost path payload ->
+        gets (commentedOn path payload) >>= \case
             Just (result, after) -> put after $> result
-            Nothing -> throwIO (GhOutage ("runGhScripted has no issue at POST " <> tshow path))
-    RestList (ApiPath path) -> throwIO (GhOutage ("runGhScripted scripts no REST: list " <> path))
-    PrMerge _ _ -> throwIO (GhOutage "runGhScripted scripts no merge")
-    ReadRateLimit -> throwIO (GhOutage "runGhScripted scripts no rate limit")
+            Nothing -> outage $ "runGhScripted has no issue at POST " <> tshow path
+    RestList (ApiPath path) -> outage $ "runGhScripted scripts no REST: list " <> path
+    PrMerge _ _ -> outage "runGhScripted scripts no merge"
+    ReadRateLimit -> outage "runGhScripted scripts no rate limit"
+  where
+    onDetachedHead =
+        PrViewFailed
+            "could not determine current branch: failed to run git: not on any branch\n"
+
+-- | The tracker's reply, an outage when it is lost or the query is not one of its own.
+askTracker :: (State Tracker :> es) => GraphQl -> Eff es Value
+askTracker query =
+    gets (onTracker query) >>= \case
+        Just (reply, after) ->
+            put after *> maybe (outage "gh api graphql: no reply in 10 s") pure reply
+        Nothing -> outage "gh api graphql: HTTP 502: Bad Gateway\n"
+
+outage :: Text -> Eff es a
+outage = throwIO . GhOutage
 
 -- | One repository's issues and PRs by number, and how GitHub takes the next writes.
 data Tracker = Tracker
@@ -149,99 +155,120 @@ noTracker =
 is lost, and the tracker after. Nothing for another query.
 -}
 onTracker :: GraphQl -> Tracker -> Maybe (Maybe Value, Tracker)
-onTracker query tracker
-    | says "issueOrPullRequest(number: $number)"
-    , Just (StringVariable owner) <- lookup "owner" query.variables
-    , Just (StringVariable name) <- lookup "name" query.variables
-    , Just (IntVariable number) <- lookup "number" query.variables =
-        Just (Just (shownTo (Repo owner name) number), tracker)
-    | Just (StringVariable node) <- lookup "issue" query.variables
-    , Just (StringVariable reason) <- lookup "reason" query.variables
-    , Just (number, issue) <- issueOfNode node =
-        let duplicateOf = case lookup "duplicateOf" query.variables of
-                Just (StringVariable target)
-                    | says "duplicateIssueId: $duplicateOf" -> fst <$> issueOfNode target
-                _ -> Nothing
-            after =
-                tracker
-                    { entries =
-                        Map.insert
-                            number
-                            (AnIssue issue {closedAs = Just (reason, duplicateOf)})
-                            tracker.entries
-                    }
-         in Just $ case tracker.onClose of
-                Closes -> (Just closedReply, after)
-                ClosesUnheard -> (Nothing, after)
-                RefusesClose why -> (Just (failing "closeIssue" "FORBIDDEN" why), tracker)
-    | otherwise = Nothing
+onTracker query tracker =
+    ((,tracker) . Just <$> shownIssue query tracker) <|> closedIssue query tracker
+
+-- | The reply to a query for an issue by repository and number.
+shownIssue :: GraphQl -> Tracker -> Maybe Value
+shownIssue query tracker = do
+    guard $ query `says` "issueOrPullRequest(number: $number)"
+    owner <- stringIn query "owner"
+    name <- stringIn query "name"
+    IntVariable number <- lookup "number" query.variables
+    pure $
+        if any (isNamed (Repo owner name)) names
+            then shownAt number
+            else failing "repository" "NOT_FOUND" "Could not resolve to a Repository"
   where
-    says part = part `Text.isInfixOf` query.document
+    names =
+        tracker.repo
+            : (if query `says` "followRenames: false" then [] else tracker.formerly)
+    isNamed = (==) `on` Text.toLower . repoText
+    shownAt number = object $ case Map.lookup number tracker.entries of
+        Nothing ->
+            [ repository Null
+            , "errors"
+                .= [errorOf "NOT_FOUND" "Could not resolve to an issue or pull request"]
+            ]
+        Just entry -> [repository (entryJson number entry)]
+    repository entry =
+        "data"
+            .= object
+                [ "repository"
+                    .= object ["isArchived" .= tracker.archived, "issueOrPullRequest" .= entry]
+                ]
+
+entryJson :: Natural -> Entry -> Value
+entryJson number = \case
+    APullRequest -> object ["__typename" .= text "PullRequest"]
+    AnIssue issue ->
+        object
+            [ "__typename" .= text "Issue"
+            , "id" .= nodeOf number
+            , "state" .= maybe (text "OPEN") (const "CLOSED") issue.closedAs
+            , "viewerCanClose" .= issue.mayClose
+            , "repository" .= object ["nameWithOwner" .= repoText issue.home]
+            ]
+
+-- | The reply to a close of an issue by its node, as 'onTracker' gives it.
+closedIssue :: GraphQl -> Tracker -> Maybe (Maybe Value, Tracker)
+closedIssue query tracker = do
+    node <- stringIn query "issue"
+    reason <- stringIn query "reason"
+    (number, issue) <- issueOfNode node
+    let after = withIssue number issue {closedAs = Just (reason, duplicateOf)} tracker
+    pure $ case tracker.onClose of
+        Closes -> (Just closedReply, after)
+        ClosesUnheard -> (Nothing, after)
+        RefusesClose why -> (Just (failing "closeIssue" "FORBIDDEN" why), tracker)
+  where
+    duplicateOf = do
+        guard $ query `says` "duplicateIssueId: $duplicateOf"
+        target <- stringIn query "duplicateOf"
+        fst <$> issueOfNode target
+    issueOfNode node = find ((== node) . nodeOf . fst) (issuesOf tracker)
     closedReply =
         object
             [ "data"
                 .= object ["closeIssue" .= object ["issue" .= object ["state" .= text "CLOSED"]]]
             ]
-    issueOfNode node =
-        case [(n, i) | (n, AnIssue i) <- Map.toList tracker.entries, nodeOf n == node] of
-            found : _ -> Just found
-            [] -> Nothing
-    shownTo asked number
-        | any (isNamed asked) names = case Map.lookup number tracker.entries of
-            Nothing ->
-                object
-                    [ "data" .= object ["repository" .= repository Null]
-                    , "errors"
-                        .= [errorOf "NOT_FOUND" "Could not resolve to an issue or pull request"]
-                    ]
-            Just entry ->
-                object ["data" .= object ["repository" .= repository (entryOf number entry)]]
-        | otherwise =
-            failing "repository" "NOT_FOUND" "Could not resolve to a Repository"
-    names = tracker.repo : (if says "followRenames: false" then [] else tracker.formerly)
-    isNamed asked known = Text.toLower (repoText asked) == Text.toLower (repoText known)
-    repository entry = object ["isArchived" .= tracker.archived, "issueOrPullRequest" .= entry]
-    entryOf number = \case
-        APullRequest -> object ["__typename" .= text "PullRequest"]
-        AnIssue issue ->
-            object
-                [ "__typename" .= text "Issue"
-                , "id" .= nodeOf number
-                , "state" .= maybe (text "OPEN") (const "CLOSED") issue.closedAs
-                , "viewerCanClose" .= issue.mayClose
-                , "repository" .= object ["nameWithOwner" .= repoText issue.home]
-                ]
-    nodeOf number = "I_" <> tshow number
-    failing field kind why =
-        object ["data" .= object [field .= Null], "errors" .= [errorOf kind why]]
-    errorOf :: Text -> Text -> Value
-    errorOf kind why = object ["type" .= kind, "message" .= why]
-    text = id @Text
+
+says :: GraphQl -> Text -> Bool
+says query part = part `Text.isInfixOf` query.document
+
+stringIn :: GraphQl -> Text -> Maybe Text
+stringIn query name = do
+    StringVariable value <- lookup name query.variables
+    pure value
+
+nodeOf :: Natural -> Text
+nodeOf number = "I_" <> tshow number
+
+-- | A reply whose one field failed so.
+failing :: Key -> Text -> Text -> Value
+failing field kind why =
+    object ["data" .= object [field .= Null], "errors" .= [errorOf kind why]]
+
+errorOf :: Text -> Text -> Value
+errorOf kind why = object ["type" .= kind, "message" .= why]
+
+text :: Text -> Text
+text = id
 
 -- | A comment posted at this path, GitHub's response, and the tracker after. Nothing for no issue's path.
 commentedOn :: ApiPath -> Value -> Tracker -> Maybe (RestResult, Tracker)
 commentedOn path payload tracker = do
     body <- parseMaybe (withObject "comment" (.: "body")) payload
-    (number, issue) <-
-        lookup path [(pathOf n, (n, i)) | (n, AnIssue i) <- Map.toList tracker.entries]
-    let after =
-            tracker
-                { entries =
-                    Map.insert
-                        number
-                        (AnIssue issue {comments = issue.comments <> [body]})
-                        tracker.entries
-                }
+    (number, issue) <- find ((== path) . pathOf . fst) (issuesOf tracker)
+    let after = withIssue number issue {comments = issue.comments <> [body]} tracker
     created <- parseHttpStatus 201
     forbidden <- parseHttpStatus 403
     pure $ case tracker.onComment of
-        Posts -> (Responded (RestResponse created (headers []) "{}"), after)
+        Posts -> (emptyResponse created, after)
         PostsUnheard -> (RestTimeout, after)
-        Forbids -> (Responded (RestResponse forbidden (headers []) "{}"), tracker)
+        Forbids -> (emptyResponse forbidden, tracker)
   where
     pathOf number =
-        ApiPath
-            ("repos/" <> repoText tracker.repo <> "/issues/" <> tshow number <> "/comments")
+        ApiPath $
+            "repos/" <> repoText tracker.repo <> "/issues/" <> tshow number <> "/comments"
+    emptyResponse status = Responded (RestResponse status (headers []) "{}")
+
+issuesOf :: Tracker -> [(Natural, Tracked)]
+issuesOf tracker = [(number, issue) | (number, AnIssue issue) <- Map.toList tracker.entries]
+
+withIssue :: Natural -> Tracked -> Tracker -> Tracker
+withIssue number issue tracker =
+    tracker {entries = Map.insert number (AnIssue issue) tracker.entries}
 
 -- | What gh prints for a PR URL that names no PR.
 notFound :: Url -> PrView
