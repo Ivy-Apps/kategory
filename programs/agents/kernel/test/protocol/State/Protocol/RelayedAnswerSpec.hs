@@ -1,6 +1,7 @@
 -- | The user wins: what a relayed answer logs, over the real fold.
 module State.Protocol.RelayedAnswerSpec (spec) where
 
+import Control.Arrow ((&&&))
 import Control.Monad (foldM)
 import Data.Either (fromRight)
 import Data.Foldable (toList)
@@ -161,7 +162,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
             cover 5 "beside chief's answer" (isJust (heldProof final) && not (null said))
             [ (now.reply, byChief now.decider)
               | not (null said)
-              , now <- toList (Map.lookup asked (newestDecided final.state final.logged))
+              , now <- toList (newest final)
               ]
                 === [(word, False) | word <- take 1 (reverse said)]
 
@@ -197,10 +198,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                         cover 1 "over older words a ruling rests on" $
                             overOlder && ruledOnWords before
                         cover 10 "logged beside" (not (null (wordsInForce once)))
-                        ( (\one -> (one.reply, one.decider))
-                                <$> Map.lookup asked (newestDecided once.state once.logged)
-                            )
-                            === Just (reply, decider)
+                        fmap ((.reply) &&& (.decider)) (newest once) === Just (reply, decider)
                         filter (/= ruleAbout asked reply words') (wordsInForce once) === []
 
         it "chiefs_answer_after_the_users_changes_nothing" . hedgehog $ do
@@ -241,11 +239,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
     describe "what an answer replaced" $ do
         it "is chief's answer with another reply, the last one" $
             map
-                ( fmap (\old -> (old.reply, old.line))
-                    . (`replacedBefore` asked)
-                    . (.logged)
-                    . after
-                )
+                (fmap ((.reply) &&& (.line)) . replaced . after)
                 [ [ChiefProves a, UserSays b]
                 , [ChiefProves a, VoidProof, ChiefProves b, UserSays (Chose "C")]
                 , [ChiefProves a, VoidProof, InSession b]
@@ -254,7 +248,7 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
 
         it "is nothing for the same reply, no replacement or no answer in force" $
             map
-                ((`replacedBefore` asked) . (.logged) . after)
+                (replaced . after)
                 [ [ChiefProves a, UserSays a]
                 , [ChiefProves a]
                 , [ChiefProves a, VoidProof]
@@ -263,14 +257,13 @@ spec = describe "State.Protocol.RelayedAnswer" $ do
                 `shouldBe` replicate 4 Nothing
 
         it "is no answer of the user's own that was voided" $
-            replacedBefore
+            replaced
                 ( ran
                     start
                     ( forwardedTo TheUser
                         <> [answeredHere asked a TheUser, Voided 5 "a typo", answeredHere asked b TheUser]
                     )
-                ).logged
-                asked
+                )
                 `shouldBe` Nothing
   where
     a = Chose "A"
@@ -314,11 +307,8 @@ taking act ran' = case act of
     Park -> commit ran' [QuestionParked asked (oneLine "later")]
     RuleOnAnswer -> commit ran' (map ruledOn answers)
     RuleOnWords -> commit ran' (map ruledOn (Map.keys ran'.state.instructions))
-    VoidRuling ->
-        commit
-            ran'
-            [Voided e.seq "undone" | e <- keptLines ran', RuledOn _ _ <- [e.event]]
-    VoidProof -> commit ran' [Voided n "undone" | Just n <- [heldProof ran']]
+    VoidRuling -> commit ran' [undone e.seq | e <- keptLines ran', RuledOn _ _ <- [e.event]]
+    VoidProof -> commit ran' (map undone (toList (heldProof ran')))
     StopRun -> commit ran' [stop]
   where
     relayed reply = logWith (commit ran') . toLog ran'.state ran'.logged asked reply
@@ -334,9 +324,21 @@ commit = foldM $ \before event -> do
         Appended state -> Right (Ran state (before.logged <> pure envelope))
         AlreadyLogged -> Right before
 
+-- | The line at this seq voided by hand.
+undone :: Natural -> Event
+undone n = Voided n "undone"
+
 -- | The run's lines no void undid, oldest first.
 keptLines :: Ran -> [Envelope]
-keptLines ran' = fst (Fold.unvoided (toList ran'.logged))
+keptLines = fst . Fold.unvoided . toList . (.logged)
+
+-- | The decision to go by on the asked question.
+newest :: Ran -> Maybe Decided
+newest ran' = Map.lookup asked (newestDecided ran'.state ran'.logged)
+
+-- | Chief's answer that the asked question's answer in force replaced.
+replaced :: Ran -> Maybe Decided
+replaced ran' = replacedBefore ran'.logged asked
 
 -- | A ruling's basis on the line at this seq.
 basisOn :: Natural -> Basis
@@ -354,7 +356,7 @@ heldProof ran' =
 
 -- | The user's words on a question that the run holds as instructions.
 wordsInForce :: Ran -> [Instruction]
-wordsInForce ran' = [one | one <- Map.elems ran'.state.instructions, isJust one.about]
+wordsInForce = filter (isJust . (.about)) . Map.elems . (.state.instructions)
 
 -- | Whether the run's ruling rests on the user's words in force.
 ruledOnWords :: Ran -> Bool
@@ -370,12 +372,7 @@ ruledOnWords ran' =
 reopened :: Ran -> Ran
 reopened ran' =
     fromRight ran' $
-        commit
-            ran'
-            [ Voided e.seq "undone"
-            | e <- keptLines ran'
-            , Answered {} <- [e.event]
-            ]
+        commit ran' [undone e.seq | e <- keptLines ran', Answered {} <- [e.event]]
 
 byChief :: Decider -> Bool
 byChief = \case
@@ -388,10 +385,7 @@ answeredWith reply ran' = reply `elem` map (.given) ran'.state.answers
 
 -- | A user's engineer run whose question went to the user, then these acts, each taken.
 after :: [Act] -> Ran
-after =
-    foldl'
-        (\before act -> orFail (taking act before))
-        (ran start (forwardedTo TheUser))
+after = orFail . foldM (flip taking) (ran start (forwardedTo TheUser))
 
 ran :: Start -> [Event] -> Ran
 ran from events = orFail (commit begun (fuelSet Balanced : events))

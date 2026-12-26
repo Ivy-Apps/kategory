@@ -1,5 +1,6 @@
 module State.Protocol.CallerSpec (spec) where
 
+import Data.Function ((&))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (mapMaybe)
@@ -61,32 +62,7 @@ spec = describe "State.Protocol.Caller" $ do
             stop <- forAll genStop
             other <- forAll genOtherSession
             agent <- forAll genAgent
-            let (caller, run, reason) = case broken of
-                    TheSession -> (Nothing, passing, NoSession)
-                    TheFlow ->
-                        ( Just mine
-                        , passing {ofFlow = Leads Engineer}
-                        , NoFleetRun mine [(passing.run, Leads Engineer)]
-                        )
-                    TheUser -> (Just mine, passing {by = child}, NotUsers passing.run)
-                    TheStop ->
-                        ( Just mine
-                        , passing {after = [Stopped stop]}
-                        , RunOver passing.run (Halted stop)
-                        )
-                    TheEnd ->
-                        (Just mine, passing {after = finish}, RunOver passing.run Finished)
-                    TheBind -> (Just mine, passing {begins = []}, Unbound passing.run)
-                    TheLeader ->
-                        ( Just mine
-                        , thenBound other Nothing passing
-                        , LedBySession passing.run other
-                        )
-                    TheLead ->
-                        ( Just mine
-                        , thenBound mine (Just agent) passing
-                        , LedBySubagent passing.run agent
-                        )
+            let (caller, run, reason) = breaking stop other agent passing broken
             cover 2 "no session" (broken == TheSession)
             cover 2 "another flow" (broken == TheFlow)
             cover 2 "not the user's" (broken == TheUser)
@@ -195,6 +171,36 @@ data Condition
     | TheLead
     deriving stock (Eq, Show, Enum, Bounded)
 
+{- | A passing run with this condition broken, by this stop, other session or
+agent where it takes one: who calls, the run, and why it is refused.
+-}
+breaking ::
+    Stop StopCause ->
+    SessionId ->
+    AgentId ->
+    Logged ->
+    Condition ->
+    (Maybe SessionId, Logged, NotChief Text.Text)
+breaking stop other agent passing = \case
+    TheSession -> (Nothing, passing, NoSession)
+    TheFlow ->
+        ( Just mine
+        , passing {ofFlow = Leads Engineer}
+        , NoFleetRun mine [(passing.run, Leads Engineer)]
+        )
+    TheUser -> (Just mine, passing {by = child}, NotUsers passing.run)
+    TheStop ->
+        (Just mine, passing {after = [Stopped stop]}, RunOver passing.run (Halted stop))
+    TheEnd -> (Just mine, passing {after = finish}, RunOver passing.run Finished)
+    TheBind -> (Just mine, passing {begins = []}, Unbound passing.run)
+    TheLeader ->
+        (Just mine, thenBound other Nothing passing, LedBySession passing.run other)
+    TheLead ->
+        ( Just mine
+        , thenBound mine (Just agent) passing
+        , LedBySubagent passing.run agent
+        )
+
 -- | A run as its log tells it: who started it, the sessions that began on it, then what else it logged.
 data Logged = Logged
     { run :: RunId
@@ -228,7 +234,7 @@ fleet logged = either (error . show) (`replayed` lines') (replay fleetGraph line
   where
     lines' =
         NonEmpty.zipWith
-            (flip ($))
+            (&)
             (0 :| [1 ..])
             ( inSession mine
                 . at (Started start {flow = logged.ofFlow, principal = logged.by})
