@@ -21,9 +21,9 @@ module Data.Projection.Context (
 ) where
 
 import Control.Monad (mfilter)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.Json (jsonText)
-import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -324,7 +324,7 @@ artifacts =
     -- A file's kinds, then a URL's: both spell their other kind @other@.
     artifactKinds =
         enumIn
-            ( nub
+            ( nubOrd
                 ( map fileKindText [minBound .. maxBound]
                     <> map urlKindText [minBound .. maxBound]
                 )

@@ -29,6 +29,7 @@ module Effects.Store.Sql (
 
 import Control.Exception (bracket, finally, throwIO, try)
 import Control.Monad ((>=>))
+import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -97,7 +98,7 @@ select (ReadOnly db) sql params =
                 if readonly == 0
                     then pure (Left NotReadOnly)
                     else
-                        either (\(e :: SQLError) -> Left (Failed e.sqlErrorDetails)) Right
+                        first (\(e :: SQLError) -> Failed e.sqlErrorDetails)
                             <$> try (SQLite.bind statement params >> resultOf statement)
 
 {- | The one statement this text holds, prepared: refused when the
