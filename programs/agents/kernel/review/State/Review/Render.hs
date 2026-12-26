@@ -1,3 +1,5 @@
+{-# LANGUAGE DerivingVia #-}
+
 {- | The review as posted on the PR: a summary, verdict first, and an inline
 comment for each finding a diff hunk can anchor. Every finding it shows ends
 with its location and its marker, so a later round reads its own threads
@@ -63,6 +65,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (NominalDiffTime)
+import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
 import State.Artifact (sha256Of, sha256Text)
@@ -250,10 +253,8 @@ escaped); and its tokens, from the store's totals of its spans with both
 counts known: none when no span has them.
 -}
 data Spent = Spent {models :: NonEmpty (Maybe NonBlank), tokens :: Maybe Tokens}
-    deriving stock (Eq, Show)
-
-instance Semigroup Spent where
-    a <> b = Spent {models = a.models <> b.models, tokens = a.tokens <> b.tokens}
+    deriving stock (Eq, Generic, Show)
+    deriving (Semigroup) via Generically Spent
 
 {- | Tokens summed over spans: @input@ includes the cached ones, as
 OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of
