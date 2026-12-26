@@ -4125,61 +4125,49 @@ registerPlan ::
 registerPlan run found from by labels tier = do
     for_ from derivable
     for_ by spanned
-    Right
-        ( Plan
-            [ArtifactLogged artifact from by labels tier]
-            ( \_ written ->
-                printed
-                    ( foldMap
-                        ( \(n, logged) ->
-                            artifactLine run.state.run n logged
-                                <> "show: state artifact show "
-                                <> numberedText run.state.run n
-                                <> "\n"
-                        )
-                        (artifactsWritten written)
-                    )
-            )
-        )
+    pure $
+        Plan
+            [ArtifactLogged (artifactAt found) from by labels tier]
+            (\_ -> printed . foldMap (uncurry registeredLines) . artifactsWritten)
   where
-    artifact = case found of
-        AtUrl kind uri -> Url kind uri
-        AtPath kind (path, bytes) -> File (register kind path bytes).file
+    registeredLines n logged =
+        artifactLine run.state.run n logged
+            <> "show: state artifact show "
+            <> numberedText run.state.run n
+            <> "\n"
     derivable n
         | n `elem` map fst (artifactsOf run.logged) = Right ()
         | otherwise =
-            Left
-                ( Failure
-                    BadInput
-                    ("--from " <> tshow n)
-                    ("line " <> tshow n <> " of run " <> runIdText run.state.run <> " is no artifact")
-                    ( pure
-                        ( "state artifact <path|url> --kind <k> "
-                            <> tierChoice
-                            <> " --from <the seq state artifact printed>"
-                        )
-                    )
-                )
+            notThere "--from" n "is no artifact" "<the seq state artifact printed>"
     spanned span'
         | span' `elem` map fst (spansOf run.logged) = Right ()
         | otherwise =
-            Left
-                ( Failure
-                    BadInput
-                    ("--span " <> tshow span'.spanSeq)
-                    ( "line "
-                        <> tshow span'.spanSeq
-                        <> " of run "
-                        <> runIdText run.state.run
-                        <> " starts no span"
-                    )
-                    ( pure
-                        ( "state artifact <path|url> --kind <k> "
-                            <> tierChoice
-                            <> " --span <the seq of the agent's span_started>"
-                        )
-                    )
+            notThere
+                "--span"
+                span'.spanSeq
+                "starts no span"
+                "<the seq of the agent's span_started>"
+    notThere option n why value =
+        Left
+            ( Failure
+                BadInput
+                (option <> " " <> tshow n)
+                ("line " <> tshow n <> " of run " <> runIdText run.state.run <> " " <> why)
+                ( pure $
+                    "state artifact <path|url> --kind <k> "
+                        <> tierChoice
+                        <> " "
+                        <> option
+                        <> " "
+                        <> value
                 )
+            )
+
+-- | The artifact at a location, a file's named by the bytes read.
+artifactAt :: Location (AbsPath, ByteString) -> Artifact
+artifactAt = \case
+    AtUrl kind uri -> Url kind uri
+    AtPath kind (path, bytes) -> File (register kind path bytes).file
 
 {- | @artifact 7f3a:14 plan sha256:3b9c... 14212 bytes, content stored@, or
 @path only@ when its bytes are not kept; a URL's names the URL instead.
@@ -4404,73 +4392,97 @@ refused last, showing the index its successor would load ('unreviewed').
 -}
 handOver ::
     (Shell es) => Steps -> Handover -> Review -> Eff es (Either Failure Text)
-handOver steps handover review = do
-    again <- rereadable
-    (beside, rows) <- besideHere
-    launcher <- relayLauncher
-    appendingOn
-        ( \stamp run ->
+handOver steps handover review = runExceptT $ do
+    reads' <- lift (HandoverReads <$> rereadable <*> besideHere <*> relayLauncher)
+    (text, gone) <-
+        ExceptT . fmap orNoRun . appendingOn $ \stamp run ->
             goneAlong run handover.reason $
-                let said after written =
-                        foldMap (uncurry (artifactLine run.state.run)) (artifactsWritten written)
-                            <> foldMap
-                                (\w -> "handover " <> numberedText run.state.run w.envelope.seq <> "\n")
-                                [w | w <- written, HandedOver _ <- [w.envelope.event]]
-                            <> handedOverAdvice
-                                after.run
-                                after.start
-                                ( relayEnding
-                                    launcher
-                                    after
-                                    (worktreeOf run.state.start run.logged)
-                                    (keptEvents run <> map (.envelope.event) written)
-                                )
-                                handover.reason
-                    drain = drainOf steps run.state
-                    draining = Relay.draining (keptEvents run)
-                    -- The drain finished only once no agent is at work, whatever the reason.
-                    drained =
-                        [ SelfResumed DrainFinished
-                        | draining
-                        , Relay.Drained <- [drain]
-                        ]
-                    -- Computed once: the review shows the log these events make, and the accept appends them.
-                    plan =
-                        resnapshotted
-                            stamp
-                            again
-                            run
-                            ( Plan
-                                (drained <> [HandedOver handover])
-                                (\after written -> printed (said after written))
-                            )
-                 in case (missingOf run.state run.logged, handover.reason, drain, draining, review) of
-                        -- A fresh session would lose the agents at work: the run drains first (#649).
-                        ([], Event.Context, Relay.Busy agents, True, _) ->
-                            (eventsOnly [], Left (drainsWhileAtWork run.state agents))
-                        -- Called before the warn limit: no drain to finish, the lead leads on.
-                        ([], Event.Context, Relay.Busy agents, False, _) ->
-                            (eventsOnly [], Left (leadsWhileAtWork agents))
-                        -- No Refused event, as for 'incomplete'. A handover the fold
-                        -- refuses is refused as the accept does, logged.
-                        ([], Event.Context, _, _, Unreviewed fix)
-                            | Right (written, after) <- commit stamp run (map (Cli,) plan.events) ->
-                                ( eventsOnly []
-                                , Left
-                                    ( unreviewed
-                                        (reviewIndex beside rows (readBytes again.files) written after)
-                                        fix
-                                    )
-                                )
-                        ([], _, _, _, _) -> recordedWithBlobs again [] stamp run (Right plan)
-                        -- No Refused event: the check guards no edge of the run's flow,
-                        -- so the log has nothing to warn of; the agent fills and reruns.
-                        (missing : more, _, _, _, _) -> (eventsOnly [], Left (incomplete (missing :| more)))
-        )
-        >>= \case
-            NoRun -> pure (Left noRun)
-            Ran (Left failure) -> pure (Left failure)
-            Ran (Right (text, gone)) -> Right . (text <>) <$> maybe (pure "") goneUp gone
+                handoverSettled steps reads' handover review (LockedRun stamp run)
+    lift ((text <>) <$> maybe (pure "") goneUp gone)
+
+-- | What a handover reads before the lock.
+data HandoverReads = HandoverReads
+    { again :: Reread
+    , beside :: (Beside, [Text])
+    -- ^ What the review's packet prints beside the log, and the log's rows.
+    , launcher :: Maybe Text
+    }
+
+{- | The handover as the locked run takes it, or why it does not. A refusal of
+its own logs no Refused event: the check guards no edge of the run's flow, so
+the log has nothing to warn of, and the agent reruns once it is fixed.
+-}
+handoverSettled ::
+    Steps ->
+    HandoverReads ->
+    Handover ->
+    Review ->
+    LockedRun ->
+    (Appending, Either Failure Output)
+handoverSettled steps reads' handover review (LockedRun stamp run) =
+    case nonEmpty (missingOf run.state run.logged) of
+        Just missing -> refusing (incomplete missing)
+        Nothing -> case handover.reason of
+            Event.Context -> byContext
+            Event.User -> accepted
+            Event.Crash -> accepted
+  where
+    refusing failure = (eventsOnly [], Left failure)
+    accepted = recordedWithBlobs reads'.again [] stamp run (Right plan)
+    byContext = case drain of
+        Relay.Busy agents
+            -- A fresh session would lose the agents at work: the run drains first (#649).
+            | Relay.draining (keptEvents run) ->
+                refusing (drainsWhileAtWork run.state agents)
+            -- Called before the warn limit: no drain to finish, the lead leads on.
+            | otherwise -> refusing (leadsWhileAtWork agents)
+        Relay.Drained -> case review of
+            Reviewed -> accepted
+            Unreviewed fix -> case commit stamp run (map (Cli,) plan.events) of
+                Right (written, after) -> refusing (unreviewed (indexOf written after) fix)
+                -- A handover the fold refuses is refused as the accept does, logged.
+                Left _ -> accepted
+    indexOf = uncurry reviewIndex reads'.beside (readBytes reads'.again.files)
+    drain = drainOf steps run.state
+    -- Computed once: the review shows the log these events make, and the accept appends them.
+    plan =
+        resnapshotted
+            stamp
+            reads'.again
+            run
+            (handoverPlan reads'.launcher run drain handover)
+
+{- | The handover's own events, a finished drain's end first: it finished only
+once no agent is at work, whatever the reason.
+-}
+handoverPlan :: Maybe Text -> Loaded -> Relay.Drain -> Handover -> Plan
+handoverPlan launcher run drain handover =
+    Plan
+        (drained <> [HandedOver handover])
+        (\after -> printed . handoverTold launcher run handover.reason after)
+  where
+    drained =
+        [ SelfResumed DrainFinished
+        | Relay.draining (keptEvents run)
+        , Relay.Drained <- [drain]
+        ]
+
+-- | What a handover prints: the files it registered, its own line and what to run next.
+handoverTold ::
+    Maybe Text -> Loaded -> Event.HandoverReason -> RunState -> [Written] -> Text
+handoverTold launcher run reason after written =
+    foldMap (uncurry (artifactLine run.state.run)) (artifactsWritten written)
+        <> foldMap
+            (\w -> "handover " <> numberedText run.state.run w.envelope.seq <> "\n")
+            [w | w <- written, HandedOver _ <- [w.envelope.event]]
+        <> handedOverAdvice after.run after.start ending' reason
+  where
+    ending' =
+        relayEnding
+            launcher
+            after
+            (worktreeOf run.state.start run.logged)
+            (keptEvents run <> map (.envelope.event) written)
 
 {- | A handover's output, and the parent it tells the run's agent is gone:
 only a tasked child's parent counts its agent at work, and no child's
@@ -4543,15 +4555,12 @@ again prints the bytes just read.
 -}
 reviewIndex :: Beside -> [Text] -> [ByteString] -> [Written] -> Loaded -> Text
 reviewIndex beside rows bytesRead written after =
-    Text.unlines
-        ( Resume.tieredIndex
-            ( packetInput
-                (Beside beside.notesDirs (beside.blobs <> blobsByKey bytesRead))
-                (rows <> map (Log.dumpedRow . (.envelope)) written)
-                after.state
-                after.logged
-            )
-        )
+    Text.unlines . Resume.tieredIndex $
+        packetInput
+            (Beside beside.notesDirs (beside.blobs <> blobsByKey bytesRead))
+            (rows <> map (Log.dumpedRow . (.envelope)) written)
+            after.state
+            after.logged
 
 {- | A context handover refused until its caller saw the index its successor
 loads, shown above the fix: exit 2. The fix is its own command line, with
@@ -5324,54 +5333,61 @@ answersRelayed ::
     , RoFileSystem :> es
     ) =>
     Relayed -> Eff es (Either Failure [(RelayedAnswer.Relay, Either Failure Text)])
-answersRelayed relayed =
-    chiefRunHere >>= \case
-        Left failure -> pure (Left failure)
-        Right chief -> do
-            members <- traverse memberOf =<< Log.roots
-            let resolved = RelayedAnswer.resolve members
-                with relay = fmap (relay,)
-            case relayed of
-                InTheirWords said answers -> case resolved answers of
-                    Left failure -> pure (Left failure)
-                    Right relays ->
-                        Right . toList
-                            <$> traverse (\relay -> with relay (written (UserSaid said) "" relay)) relays
-                OnProof claim to picked ->
-                    case resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked))) of
-                        Left failure -> pure (Left failure)
-                        Right (relay :| _) ->
-                            outageAware (provenFor chief claim picked relay) >>= \case
-                                Left failure -> pure (Left failure)
-                                Right (proof, line) ->
-                                    Right . pure
-                                        <$> with relay (written (ByProof proof) (Proven.evidenceLine proof line) relay)
+answersRelayed relayed = runExceptT $ do
+    chief <- ExceptT chiefRunHere
+    members <- lift (traverse memberOf =<< Log.roots)
+    let resolved = except . RelayedAnswer.resolve members
+    case relayed of
+        InTheirWords said answers -> do
+            relays <- resolved answers
+            lift (toList <$> traverse (written (UserSaid said) "") relays)
+        OnProof claim to picked -> do
+            relay :| _ <- resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
+            (proof, line) <- ExceptT (outageAware (provenFor chief claim picked relay))
+            lift (pure <$> written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
-    written decider note relay =
-        outageAware (refusalAware (onLog (write decider relay) relay.root)) >>= \case
-            Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
-            Right (Left failure) -> pure (Left failure)
-            Right (Right (line, asker)) ->
-                Right . ((line <> note) <>)
-                    <$> maybe (pure "") (relayedDown decider relay) asker
-    -- A proof was judged before this lock. The fold refuses a question closed
-    -- since; only one parked since still takes the answer.
-    write decider relay stamp run =
-        either
-            (([],) . Right . Left . RelayedAnswer.notRecorded relay (Just run.state))
-            id
-            $ do
-                _ <- RelayedAnswer.takesUsers run.state run.logged relay.question.qid
-                (new, after) <- relayedInto decider relay stamp run
-                Right
-                    ( new
-                    , Right
-                        ( Right
-                            ( RelayedAnswer.recordedLine relay after (map (.event) new)
-                            , askerBelow run.state.run run.logged relay.question.qid
-                            )
-                        )
-                    )
+    written decider note relay = (relay,) <$> answerWritten decider note relay
+
+{- | One answer, written into the root run that asked, then on down: its line
+there with this note, then what a run below did not take.
+-}
+answerWritten ::
+    (Clock :> es, Environment :> es, Error OpenRefusal :> es, Git :> es, Log :> es) =>
+    Decider -> Text -> RelayedAnswer.Relay -> Eff es (Either Failure Text)
+answerWritten decider note relay =
+    outageAware (refusalAware (onLog (writtenAtRoot decider relay) relay.root)) >>= \case
+        Left failure -> pure (Left (RelayedAnswer.notRecorded relay Nothing failure))
+        Right (Left failure) -> pure (Left failure)
+        Right (Right (line, asker)) ->
+            Right . ((line <> note) <>)
+                <$> maybe (pure "") (relayedDown decider relay) asker
+
+{- | The answer as the locked root run logs it, its line and the child that
+asked it there; or, inside, why the run did not take it, told already with the
+run's state. A proof was judged before this lock. The fold refuses a question
+closed since; only one parked since still takes the answer.
+-}
+writtenAtRoot ::
+    Decider ->
+    RelayedAnswer.Relay ->
+    Stamp ->
+    Loaded ->
+    ([Envelope], Either Failure (Either Failure (Text, Maybe RunId)))
+writtenAtRoot decider relay stamp run = case landed of
+    Left failure ->
+        ([], Right (Left (RelayedAnswer.notRecorded relay (Just run.state) failure)))
+    Right (new, after) ->
+        ( new
+        , Right . Right $
+            ( RelayedAnswer.recordedLine relay after (map (.event) new)
+            , askerBelow run.state.run run.logged qid
+            )
+        )
+  where
+    qid = relay.question.qid
+    landed =
+        RelayedAnswer.takesUsers run.state run.logged qid
+            *> relayedInto decider relay stamp run
 
 -- | What was recorded, then this, and why each other answer was not.
 answersTold :: Text -> [Either Failure Text] -> Told
@@ -5707,44 +5723,52 @@ provenFor ::
     ProvenAnswer.Picked ->
     RelayedAnswer.Relay ->
     Eff es (Either Failure (Event.Proof, Maybe Text))
-provenFor chief claim picked relay = do
-    lineages <-
-        (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
-    case lineages of
-        Left failure -> pure (Left failure)
-        Right (own, root)
-            | Just Decided {reply, decider = ByProof proof} <-
-                Map.lookup qid (newestDecided root.state root.logged)
-            , reply == relay.reply ->
-                pure (Right (proof, Nothing))
-            | otherwise -> do
-                startedThere <-
-                    maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session
-                plan <-
-                    maybe
+provenFor chief claim picked relay = runExceptT $ do
+    -- Both are read, even when the first does not.
+    (own, root) <-
+        ExceptT $
+            (\own root -> (,) <$> own <*> root) <$> lineageOf chief <*> lineageOf relay.root
+    case heldProof root of
+        Just proof -> pure (proof, Nothing)
+        Nothing -> do
+            startedThere <-
+                lift (maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session)
+            plan <-
+                lift
+                    ( maybe
                         (pure (Left ProvenAnswer.NotRegistered))
                         planNow
                         (ProvenAnswer.planPath root)
-                let judged searched =
-                        ProvenAnswer.prove
-                            Evidence {chief = own, root, startedThere, searched, plan}
-                            qid
-                            picked
-                            claim.quote
-                            claim.planRead
-                    said =
-                        Bifunctor.bimap
-                            (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
-                            (\proven -> (proven.proof, Just proven.line))
-                (>>= said . judged) <$> case claim.from of
-                    ProvenAnswer.UsersOwnLine -> pure (Right ProvenAnswer.InstructedLines)
-                    -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
-                    ProvenAnswer.FileOnMain path
-                        | judged ProvenAnswer.FileUnread == Left ProvenAnswer.QuoteNotFound ->
-                            fileOnMain qid root path
-                        | otherwise -> pure (Right ProvenAnswer.FileUnread)
+                    )
+            let judged searched =
+                    ProvenAnswer.prove
+                        Evidence {chief = own, root, startedThere, searched, plan}
+                        qid
+                        picked
+                        claim.quote
+                        claim.planRead
+            searched <- case claim.from of
+                ProvenAnswer.UsersOwnLine -> pure ProvenAnswer.InstructedLines
+                -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
+                ProvenAnswer.FileOnMain path
+                    | judged ProvenAnswer.FileUnread == Left ProvenAnswer.QuoteNotFound ->
+                        ExceptT (fileOnMain qid root path)
+                    | otherwise -> pure ProvenAnswer.FileUnread
+            except
+                . bimap
+                    (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
+                    (\proven -> (proven.proof, Just proven.line))
+                . judged
+                $ searched
   where
     qid = relay.question.qid
+    heldProof root =
+        listToMaybe
+            [ proof
+            | Just Decided {reply, decider = ByProof proof} <-
+                [Map.lookup qid (newestDecided root.state root.logged)]
+            , reply == relay.reply
+            ]
 
 -- | The plan file as it is now.
 planNow ::
@@ -5776,10 +5800,9 @@ fileOnMain qid root path = case placeOf root.state.start (Lineage.keptLines root
                             Right tip -> Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt tip path
                     else pure (Left (Proven.otherRepo qid top repo))
   where
-    tipHere =
-        Git.originTip mainBranch >>= \case
-            Left why -> pure (Left why)
-            Right tip -> (tip <$) <$> Git.fetchCommit tip Git.ShaOnOrigin
+    tipHere = runExceptT $ do
+        tip <- ExceptT (Git.originTip mainBranch)
+        tip <$ ExceptT (Git.fetchCommit tip Git.ShaOnOrigin)
 
 -- | The reply, as this run logs it by who decided it, and the state it reaches.
 relayedInto ::
@@ -11087,80 +11110,108 @@ instance Exception GatherFailed
 gathering ::
     (Gh :> es, Git :> es, Ctx :> es) => ReviewTarget -> Eff es ([Event], [Text])
 gathering = \case
-    ReviewsPr url -> do
-        pr <-
-            readOr
-                "a GitHub PR URL"
-                (maybe (Left (Text.unpack (Codec.urlText url))) Right (prAddress url))
-        reply <-
-            readOr "the Gather reply" . Gather.parseGather
-                =<< Gh.graphql (Gather.gatherQuery pr)
-        fetched reply.baseOid Git.ShaOnOrigin
-        fetched reply.headOid (Git.PullHead pr.number)
-        let base = Event.Branch (Codec.shaText reply.baseOid)
-        diff <- Ctx.branchDiff base reply.headOid
-        commits <- readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
-        similar <- case nonEmpty commits of
-            Nothing -> pure ""
-            Just found ->
-                Gather.readableBody Gather.similarPrsBody
-                    . Gather.parseSimilarPrs found
-                    <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
-        let fromPr = Gather.fromPr reply
-        mechanical
-            base
-            (Git.BaseCommit reply.baseOid)
-            diff
-            reply.headOid
-            fromPr.lastPosted
-            similar
-            fromPr.sources
-            <&> Bifunctor.first
-                ( <>
-                    [ FindingRaised (ReviewLog.At (ReviewLog.PostedIn e.posted)) e.finding
-                    | e <- fromPr.earlier
-                    ]
-                )
-    ReviewsFrom base -> do
-        head' <-
-            maybe (throwIO (GatherFailed "HEAD has no commit")) pure =<< Git.headSha
-        diff <- Ctx.branchDiff base head'
-        commits <- readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
-        mechanical
-            base
-            (Git.NamedRef base)
-            diff
-            head'
-            Nothing
-            (Gather.similarCommitsBody commits)
-            [ReviewLog.Body kind "" | kind <- Gather.prKinds]
+    ReviewsPr url -> gatheringPr url
+    ReviewsFrom base -> gatheringFrom base
+
+-- | A PR's gather: its similar commits are told by the PRs that merged them.
+gatheringPr ::
+    (Gh :> es, Git :> es, Ctx :> es) => Artifact.Url -> Eff es ([Event], [Text])
+gatheringPr url = do
+    pr <-
+        readOr
+            "a GitHub PR URL"
+            (maybe (Left (Text.unpack (Codec.urlText url))) Right (prAddress url))
+    reply <-
+        readOr "the Gather reply" . Gather.parseGather
+            =<< Gh.graphql (Gather.gatherQuery pr)
+    fetched reply.baseOid Git.ShaOnOrigin
+    fetched reply.headOid (Git.PullHead pr.number)
+    let base = Event.Branch (Codec.shaText reply.baseOid)
+    diff <- Ctx.branchDiff base reply.headOid
+    commits <- similarCommits diff
+    similar <- case nonEmpty commits of
+        Nothing -> pure ""
+        Just found ->
+            Gather.readableBody Gather.similarPrsBody
+                . Gather.parseSimilarPrs found
+                <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
+    gatheringDiff
+        Compared
+            { base
+            , since = Git.BaseCommit reply.baseOid
+            , headSha = reply.headOid
+            , diff
+            }
+        similar
+        (Gather.fromPr reply)
   where
-    mechanical base since diff headSha lastPosted similar fromPr = do
-        files <- readOr "ctx's diff folder" (Gather.diffIndex diff.folder)
-        adr <- adrIndex headSha (Set.fromList (map (.path) files))
-        let sources lines' =
-                [ ReviewGathered ReviewLog.Gathered source
-                | source <-
-                    ReviewLog.DiffIndex
-                        ReviewLog.Diff
-                            { base = Just base
-                            , headSha = Just headSha
-                            , lastPosted
-                            , files
-                            , lines = lines'
-                            }
-                        : ReviewLog.Body ReviewLog.RepoRules diff.rules
-                        : ReviewLog.Body ReviewLog.SimilarPrs similar
-                        : fromPr
-                            <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
-                ]
-            adrTold = ["ADR index skipped: " <> why | Left why <- [adr]]
-        Git.diffCounts since headSha <&> \case
-            Right counts -> (sources (Just counts.lines), adrTold)
-            Left why -> (sources Nothing, unknownLines why : adrTold)
     fetched sha from =
         Git.fetchCommit sha from >>= either (throwIO . GatherFailed) pure
-    readOr what = either (\why -> throwIO (GatherFailed (what <> ": " <> Text.pack why))) pure
+
+-- | The gather of a diff with no PR: each of a PR's sources is empty.
+gatheringFrom ::
+    (Git :> es, Ctx :> es) => Branch -> Eff es ([Event], [Text])
+gatheringFrom base = do
+    headSha <-
+        maybe (throwIO (GatherFailed "HEAD has no commit")) pure =<< Git.headSha
+    diff <- Ctx.branchDiff base headSha
+    commits <- similarCommits diff
+    gatheringDiff
+        Compared {base, since = Git.NamedRef base, headSha, diff}
+        (Gather.similarCommitsBody commits)
+        Gather.FromPr
+            { sources = [ReviewLog.Body kind "" | kind <- Gather.prKinds]
+            , earlier = []
+            , lastPosted = Nothing
+            }
+
+-- | The diff a review reads, and the two ends it is taken between.
+data Compared = Compared
+    { base :: Branch
+    , since :: Git.Since
+    -- ^ The same base, as git counts the diff's lines from it.
+    , headSha :: Sha
+    , diff :: Ctx.CtxDiff
+    }
+
+{- | The sources read from the diff itself, among them the text that tells its
+similar commits, then what its PR holds.
+-}
+gatheringDiff ::
+    (Git :> es) => Compared -> Text -> Gather.FromPr -> Eff es ([Event], [Text])
+gatheringDiff compared similar fromPr = do
+    files <- readOr "ctx's diff folder" (Gather.diffIndex compared.diff.folder)
+    adr <- adrIndex compared.headSha (Set.fromList (map (.path) files))
+    counts <- Git.diffCounts compared.since compared.headSha
+    let sources =
+            ReviewLog.DiffIndex
+                ReviewLog.Diff
+                    { base = Just compared.base
+                    , headSha = Just compared.headSha
+                    , lastPosted = fromPr.lastPosted
+                    , files
+                    , lines = either (const Nothing) (Just . (.lines)) counts
+                    }
+                : ReviewLog.Body ReviewLog.RepoRules compared.diff.rules
+                : ReviewLog.Body ReviewLog.SimilarPrs similar
+                : fromPr.sources
+                    <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
+    pure
+        ( map (ReviewGathered ReviewLog.Gathered) sources
+            <> [ FindingRaised (ReviewLog.At (ReviewLog.PostedIn e.posted)) e.finding
+               | e <- fromPr.earlier
+               ]
+        , [unknownLines why | Left why <- [counts]]
+            <> ["ADR index skipped: " <> why | Left why <- [adr]]
+        )
+
+-- | The earlier commits on the changed paths, as ctx lists them.
+similarCommits :: Ctx.CtxDiff -> Eff es [Gather.SimilarCommit]
+similarCommits diff = readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
+
+-- | What was read, or the gather's failure naming what does not read.
+readOr :: Text -> Either String a -> Eff es a
+readOr what = either (\why -> throwIO (GatherFailed (what <> ": " <> Text.pack why))) pure
 
 {- | The repo's ADR index at this commit ('Adr.indexBody'), each ADR among
 the changed paths marked: none when it has no ADR and no glossary. A git
