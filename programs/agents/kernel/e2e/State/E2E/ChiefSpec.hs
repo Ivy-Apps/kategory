@@ -158,7 +158,7 @@ fleetAndEngineer bin hookBin repo = do
 committed :: Repo -> IO Text
 committed repo =
     commitLine repo
-        *> (Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"])
+        *> (revision repo "HEAD")
 
 -- | A run of this session in this worktree hands 'prUrl' over and finishes.
 handedOverBy :: Text -> FilePath -> FilePath -> Repo -> IO ()
@@ -191,7 +191,7 @@ so from then on.
 -}
 approvedOnGitHub :: Repo -> Text -> Text -> IO Repo
 approvedOnGitHub repo approved head' = do
-    mainHead <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "main"]
+    mainHead <- revision repo "main"
     let ofRepo = Artifact.Repo "o" "r"
         query = (NonEmpty.head (pullsQueries ofRepo (NonEmpty.singleton 1))).request
         farOff = UTCTime (fromGregorian 2099 1 1) 0

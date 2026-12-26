@@ -902,7 +902,7 @@ spec = stateSpec $ \bin hookBin -> do
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 relay bin repo ["HANDBACK READY " <> prUrl, "Run: " <> c1]
-                head' <- Text.strip . Text.pack <$> gitOut w1 ["rev-parse", "HEAD"]
+                head' <- revision w1 "HEAD"
                 let epicPr = "https://github.com/o/r/pull/40"
                 for_
                     [ ["record", "task", "head", "t1", Text.unpack head']

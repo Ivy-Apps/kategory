@@ -577,7 +577,7 @@ driveOn bin repo acts = do
     perform = \case
         Record argv -> called bin repo ("record" : argv)
         Handback role report -> do
-            sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
+            sha <- revision repo "HEAD"
             succeeded =<< stateIn bin repo (Text.unpack (report sha)) ["handback", role]
         Commit -> [] <$ commitLine repo
         OpenPr -> [] <$ writeFile repo.prJson (pullRequest True "OPEN")
@@ -601,14 +601,14 @@ driveOn bin repo acts = do
         SliceHandback slice report -> slicedBack "implementer" slice report
         FixerHandback slice report -> slicedBack "fixer" slice report
         Merged slice -> do
-            sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
+            sha <- revision repo "HEAD"
             called bin repo ["slice", "merged", slice, Text.unpack sha]
         FixJoined -> do
-            sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
+            sha <- revision repo "HEAD"
             called bin repo ["record", "fix.done", Text.unpack sha]
         ChildReview groups kept judgement -> [] <$ childReview bin repo groups kept judgement
     slicedBack role slice report = do
-        sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
+        sha <- revision repo "HEAD"
         succeeded
             =<< stateIn
                 bin

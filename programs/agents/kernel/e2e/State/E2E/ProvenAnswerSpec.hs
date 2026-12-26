@@ -261,7 +261,7 @@ rulesCommitted repo text = do
     Text.writeFile (repo.work </> "docs" </> "rules.md") text
     git repo ["add", "docs/rules.md"]
     git repo ["commit", "-q", "-m", "rules"]
-    Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
+    revision repo "HEAD"
 
 -- | Origin's main moves on to a rules file with this text, no clone told: its new tip.
 originHolds :: Asked -> Text -> IO Text
