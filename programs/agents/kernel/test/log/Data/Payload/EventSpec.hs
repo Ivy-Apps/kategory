@@ -13,7 +13,7 @@ import Data.Either (isRight)
 import Data.Entity.Event (EventRow (..))
 import Data.Entity.Event qualified as Row
 import Data.Entity.Run (RunRow (..))
-import Data.Foldable (for_, toList)
+import Data.Foldable (for_, toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -302,7 +302,15 @@ import State.Step.Review (Outcome (..))
 import State.Step.ReviewRun (Outcome (..))
 import State.Step.Ship (Outcome (..))
 import State.Step.Ticket (Outcome (..))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Expectation,
+    HasCallStack,
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldSatisfy,
+ )
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
@@ -389,11 +397,9 @@ spec = describe "Data.Payload.Event" $ do
             . hedgehog
             $ do
                 e <- forAll genEnvelope
-                cover 1 "labelled" (not (Set.null (labelsOf e.event)))
+                cover 1 "labelled" . not . Set.null . labelsOf $ e.event
                 let row = eventRow e
-                    keyless = case payloadValue row.payload of
-                        Object o -> Object (KeyMap.delete "labels" o)
-                        other -> other
+                    keyless = without "labels" row.payload
                 decodeRow shipped row {Row.payload = jsonText keyless}
                     === Known e {event = unlabelled e.event}
 
@@ -459,15 +465,10 @@ spec = describe "Data.Payload.Event" $ do
             , "{\"kind\":\"proven\",\"run\":\"r7f2\",\"source\":{\"kind\":\"martian\"},\"quote\":\"q\",\"opinion\":17}"
             ]
         $ \decidedBy ->
-            let row =
-                    (eventRow refused)
-                        { Row.eventType = "answered"
-                        , Row.payload =
-                            "{\"qid\":\"c1:3\",\"reply\":\"chose\",\"answer\":\"A\",\"by\":{\"kind\":\"user\"},\"decided_by\":"
-                                <> decidedBy
-                                <> "}"
-                        }
-             in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+            readsAsUnknown . stored "answered" $
+                "{\"qid\":\"c1:3\",\"reply\":\"chose\",\"answer\":\"A\",\"by\":{\"kind\":\"user\"},\"decided_by\":"
+                    <> decidedBy
+                    <> "}"
 
     describe "reads a stop stored before chief could close a run"
         $ for_
@@ -478,39 +479,29 @@ spec = describe "Data.Payload.Event" $ do
             ]
         $ \(spelled, reason) ->
             it (Text.unpack spelled) $
-                let row =
-                        (eventRow refused)
-                            { Row.eventType = "stop"
-                            , Row.payload = "{\"reason\":\"" <> spelled <> "\",\"detail\":\"why\"}"
-                            }
-                 in (.event) <$> known (decodeRow shipped row)
-                        `shouldBe` Right (Stopped (Stop (Gave reason) "why"))
+                eventOf
+                    (stored "stop" ("{\"reason\":\"" <> spelled <> "\",\"detail\":\"why\"}"))
+                    `shouldBe` Right (Stopped (Stop (Gave reason) "why"))
 
     it
         "reads a child's hand-back that chief's close ended as unknown: nothing writes one"
-        $ let row =
-                (eventRow refused)
-                    { Row.eventType = "handed_back"
-                    , Row.payload =
-                        "{\"child\":\"c1\",\"kind\":\"ended\",\"reason\":\"closed\",\"detail\":\"why\"}"
-                    }
-           in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+        . readsAsUnknown
+        . stored "handed_back"
+        $ "{\"child\":\"c1\",\"kind\":\"ended\",\"reason\":\"closed\",\"detail\":\"why\"}"
 
     it "reads an instruction about a question as unknown unless it is a rule" $
         for_ [kind | kind <- [minBound ..], kind /= RuleInstruction] $ \kind ->
-            let row =
-                    eventRow
-                        refused
-                            { event =
-                                Instructed
-                                    ( Instruction
-                                        kind
-                                        (verbatim "K52 B")
-                                        (Just (About (QId (runId "c1") 3) (Chose "B")))
-                                    )
-                                    Nothing
-                            }
-             in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+            readsAsUnknown . eventRow $
+                refused
+                    { event =
+                        Instructed
+                            ( Instruction
+                                kind
+                                (verbatim "K52 B")
+                                (Just (About (QId (runId "c1") 3) (Chose "B")))
+                            )
+                            Nothing
+                    }
 
     it "decode_is_total: any row decodes, its type and data kept when not known"
         . hedgehog
@@ -586,13 +577,11 @@ spec = describe "Data.Payload.Event" $ do
         let ended =
                 eventRow
                     (line 2 (SpanEnded (SpanId 1) (NoHandback Nothing) unreported Nothing))
-            reads' payload =
-                isRight
-                    (known (decodeRow shipped ended {Row.payload = payload}))
+            endedAs payload = eventOf ended {Row.payload = payload}
         it
             "reads only ok with a token and its hand-back, or error with its type and neither"
             $ map
-                reads'
+                (isRight . endedAs)
                 [ "{\"span\":1,\"status_code\":\"ok\",\"handback_token\":\"failed\",\"handback\":\"FAILED x\"}"
                 , "{\"span\":1,\"status_code\":\"error\",\"error_type\":\"no_handback\"}"
                 , "{\"span\":1,\"status_code\":\"ok\",\"handback\":\"READY\"}"
@@ -620,7 +609,6 @@ spec = describe "Data.Payload.Event" $ do
                            , False
                            ]
 
-        let endedAs payload = (.event) <$> known (decodeRow shipped ended {Row.payload = payload})
         it "reads a hand-back written before handback_error as told by its token" $
             endedAs
                 "{\"span\":1,\"status_code\":\"ok\",\"handback_token\":\"failed\",\"handback\":\"FAILED x\"}"
@@ -775,12 +763,7 @@ spec = describe "Data.Payload.Event" $ do
                     )
             spawnedAt step = spawnedIn step NoRepo
             startedAs payload =
-                (.event)
-                    <$> known
-                        ( decodeRow
-                            shipped
-                            (eventRow (line 1 (spawnedAt Nothing))) {Row.payload = payload}
-                        )
+                eventOf (eventRow (line 1 (spawnedAt Nothing))) {Row.payload = payload}
         it "reads the step the run was at, and a line from before steps as none" $
             map
                 startedAs
@@ -824,23 +807,22 @@ spec = describe "Data.Payload.Event" $ do
                     (atLine (Review.path "src/Main.hs") (Review.line 42))
                     Review.Blocker
             range = Review.spanning (Review.line 42) (Review.line 44)
-            row =
-                eventRow
-                    (line 2 (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) raised))
-            decoded payload = (.event) <$> known (decodeRow shipped row {Row.payload = payload})
+            ranged = raised {Review.location = AtLines (Review.path "src/Main.hs") range}
+            thisRound = FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+            row = eventRow (line 2 (thisRound raised))
+            decoded payload = eventOf row {Row.payload = payload}
             fields =
                 "\"finding\":\"1.blockers.1\",\"location\":\"src/Main.hs:42\",\"severity\":\"blocker\",\"title\":\"the limiter resets on restart\",\"why\":\"its count lives in memory\",\"fix\":\"keep the count in the store\""
         it
             "reads a finding logged before the posted and from_concern keys as raised this round by a reviewer"
-            $ decoded ("{" <> fields <> "}")
-                `shouldBe` Right (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) raised)
+            $ decoded ("{" <> fields <> "}") `shouldBe` Right (thisRound raised)
         it
             "reads a finding logged before the exposure key as Unstated, and the key as the Exposure stated"
             $ map
                 decoded
                 ["{" <> fields <> "}", "{" <> fields <> ",\"exposure\":\"stored\"}"]
                 `shouldBe` map
-                    (Right . FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)))
+                    (Right . thisRound)
                     [ raised {Review.exposure = Review.Unstated}
                     , raised {Review.exposure = Review.Stated Review.Stored}
                     ]
@@ -886,24 +868,11 @@ spec = describe "Data.Payload.Event" $ do
                 ]
                 `shouldBe` [False, False]
         it "writes a range at its start line, with its end as end_line" $
-            payloadValue
-                ( eventRow
-                    ( line
-                        2
-                        ( FindingRaised
-                            (Log.At (Log.ThisRound Log.WholeDiff Nothing))
-                            raised {Review.location = AtLines (Review.path "src/Main.hs") range}
-                        )
-                    )
-                ).payload
-                `shouldBe` payloadValue (row {Row.payload = "{" <> fields <> ",\"end_line\":44}"}).payload
+            payloadValue (eventRow (line 2 (thisRound ranged))).payload
+                `shouldBe` payloadValue ("{" <> fields <> ",\"end_line\":44}")
         it "reads end_line as the range's end" $
             decoded ("{" <> fields <> ",\"end_line\":44}")
-                `shouldBe` Right
-                    ( FindingRaised
-                        (Log.At (Log.ThisRound Log.WholeDiff Nothing))
-                        raised {Review.location = AtLines (Review.path "src/Main.hs") range}
-                    )
+                `shouldBe` Right (thisRound ranged)
         it "refuses an end_line not past the start, or on a whole file" $
             map
                 (isRight . decoded)
@@ -920,14 +889,10 @@ spec = describe "Data.Payload.Event" $ do
         $ do
             let ids = ["none", "Nothing", "none.1"]
                 decoded event key raw =
-                    (.event)
-                        <$> known
-                            ( decodeRow
-                                shipped
-                                (eventRow (line 2 event))
-                                    { Row.payload = "{\"" <> key <> "\":\"" <> raw <> "\"}"
-                                    }
-                            )
+                    eventOf
+                        (eventRow (line 2 event))
+                            { Row.payload = "{\"" <> key <> "\":\"" <> raw <> "\"}"
+                            }
             concat
                 [ [ decoded (SliceDropped (sliceId "s1")) "slice" raw
                   , decoded (ShardDropped (shardId "api")) "shard" raw
@@ -942,8 +907,7 @@ spec = describe "Data.Payload.Event" $ do
                     ]
 
     it "reads a row of a newer payload version as unknown" $
-        decodeRow shipped (eventRow refused) {Row.schemaVersion = 2}
-            `shouldBe` Unknown (unknownOf (eventRow refused) {Row.schemaVersion = 2})
+        readsAsUnknown (eventRow refused) {Row.schemaVersion = 2}
 
     describe
         "a pick's payload, version 2 since its verdicts are keyed by requirement id"
@@ -963,16 +927,12 @@ spec = describe "Data.Payload.Event" $ do
 
             it
                 "reads a version 1 pick's verdicts by text as legacy ones (PickVerdictsByText)"
-                $ (.event)
-                    <$> known
-                        ( decodeRow
-                            shipped
-                            (eventRow picked)
-                                { Row.schemaVersion = 1
-                                , Row.payload =
-                                    "{\"rows\":[\"A\"],\"verdicts\":[{\"requirement\":\"tests pass\",\"outcome\":\"not_met\"}]}"
-                                }
-                        )
+                $ eventOf
+                    (eventRow picked)
+                        { Row.schemaVersion = 1
+                        , Row.payload =
+                            "{\"rows\":[\"A\"],\"verdicts\":[{\"requirement\":\"tests pass\",\"outcome\":\"not_met\"}]}"
+                        }
                     `shouldBe` Right
                         ( stepTook
                             ( PickLoop
@@ -981,8 +941,7 @@ spec = describe "Data.Payload.Event" $ do
                         )
 
             it "reads a pick of a version past 2 as unknown" $
-                decodeRow shipped (eventRow picked) {Row.schemaVersion = 3}
-                    `shouldBe` Unknown (unknownOf (eventRow picked) {Row.schemaVersion = 3})
+                readsAsUnknown (eventRow picked) {Row.schemaVersion = 3}
 
     describe
         "a triage's payload, version 2 since a keep names its category and a discard its closed reason"
@@ -996,10 +955,25 @@ spec = describe "Data.Payload.Event" $ do
                         { Row.schemaVersion = 1
                         , Row.payload = "{\"finding\":\"1.blockers.1\"," <> fields <> "}"
                         }
-                v1Decided = fmap (.event) . known . decodeRow shipped . v1Row
-                disputed word =
-                    Review.Dropped
-                        (Review.Discarded (Review.Discard (Review.Disputed (titled word)) Nothing))
+                discarded reason = Review.Dropped (Review.Discarded (Review.Discard reason Nothing))
+                disputed = discarded . Review.Disputed . titled
+                genKept = do
+                    severity <- Gen.enumBounded
+                    pure
+                        ( "\"decision\":\"kept\",\"severity\":\"" <> severityName severity <> "\""
+                        , Review.Kept severity Review.Other
+                        )
+                genDropped = do
+                    (word, decision) <-
+                        Gen.element
+                            [ ("out_of_scope", discarded Review.OutsideDiff)
+                            , ("no_rule", disputed "no_rule")
+                            , ("not_reproduced", disputed "not_reproduced")
+                            , ("duplicate", disputed "duplicate")
+                            , ("fixed", Review.Dropped Review.Fixed)
+                            , ("refuted", Review.Dropped Review.Refuted)
+                            ]
+                    pure ("\"decision\":\"dropped\",\"reason\":\"" <> word <> "\"", decision)
             it "writes a triage at version 2" $
                 (eventRow triaged).schemaVersion `shouldBe` 2
 
@@ -1007,81 +981,47 @@ spec = describe "Data.Payload.Event" $ do
                 "law: reads every version 1 triage as its version 2 decision (TriagedWithCategory)"
                 . hedgehog
                 $ do
-                    (fields, decision) <-
-                        forAll
-                            ( Gen.choice
-                                [ ( \severity ->
-                                        ( "\"decision\":\"kept\",\"severity\":\"" <> severityName severity <> "\""
-                                        , Review.Kept severity Review.Other
-                                        )
-                                  )
-                                    <$> Gen.enumBounded
-                                , (\(word, d) -> ("\"decision\":\"dropped\",\"reason\":\"" <> word <> "\"", d))
-                                    <$> Gen.element
-                                        [
-                                            ( "out_of_scope"
-                                            , Review.Dropped (Review.Discarded (Review.Discard Review.OutsideDiff Nothing))
-                                            )
-                                        , ("no_rule", disputed "no_rule")
-                                        , ("not_reproduced", disputed "not_reproduced")
-                                        , ("duplicate", disputed "duplicate")
-                                        , ("fixed", Review.Dropped Review.Fixed)
-                                        , ("refuted", Review.Dropped Review.Refuted)
-                                        ]
-                                ]
-                            )
-                    v1Decided fields === Right (FindingTriaged fid decision)
+                    (fields, decision) <- forAll (Gen.choice [genKept, genDropped])
+                    eventOf (v1Row fields) === Right (FindingTriaged fid decision)
 
-            it "reads a version 1 triage with a word no kernel wrote as unknown" $
-                decodeRow shipped (v1Row "\"decision\":\"dropped\",\"reason\":\"stale\"")
-                    `shouldBe` Unknown (unknownOf (v1Row "\"decision\":\"dropped\",\"reason\":\"stale\""))
+            it "reads a version 1 triage with a word no kernel wrote as unknown"
+                . readsAsUnknown
+                . v1Row
+                $ "\"decision\":\"dropped\",\"reason\":\"stale\""
 
             it "refuses a version 2 duplicate that names no finding it duplicates" $
-                decodeRow
-                    shipped
+                eventOf
                     (eventRow triaged)
                         { Row.payload =
                             "{\"finding\":\"1.blockers.1\",\"decision\":\"dropped\",\"reason\":\"duplicate\"}"
                         }
-                    `shouldSatisfy` \case
-                        Unknown _ -> True
-                        Known _ -> False
-                        Retired _ -> False
+                    `shouldSatisfy` malformed
 
     it
         "reads a version 1 diff index's generated flags as the generated filter, or none (FilesFiltered)"
         $ let gatheredDiff files = gatheredIndex files Nothing
               file raw filtered = Review.diffFile (Review.path raw) Log.Modified filtered []
-           in (.event)
-                <$> known
-                    ( decodeRow
-                        shipped
-                        (eventRow (gatheredDiff []))
-                            { Row.schemaVersion = 1
-                            , Row.payload =
-                                "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":["
-                                    <> "{\"path\":\"a.lock\",\"status\":\"modified\",\"generated\":true,\"hunks\":[]},"
-                                    <> "{\"path\":\"src/A.hs\",\"status\":\"modified\",\"generated\":false,\"hunks\":[]}]}"
-                            }
-                    )
+           in eventOf
+                (eventRow (gatheredDiff []))
+                    { Row.schemaVersion = 1
+                    , Row.payload =
+                        "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":["
+                            <> "{\"path\":\"a.lock\",\"status\":\"modified\",\"generated\":true,\"hunks\":[]},"
+                            <> "{\"path\":\"src/A.hs\",\"status\":\"modified\",\"generated\":false,\"hunks\":[]}]}"
+                    }
                 `shouldBe` Right
                     (gatheredDiff [file "a.lock" (Just Generated), file "src/A.hs" Nothing]).event
 
     describe "a diff index's line counts" $ do
         let gatheredDiff = gatheredIndex []
             decodedWith payload =
-                decodeRow shipped (eventRow (gatheredDiff Nothing)) {Row.payload = payload}
+                eventOf (eventRow (gatheredDiff Nothing)) {Row.payload = payload}
         it "reads lines added and removed" $
-            (.event)
-                <$> known
-                    ( decodedWith
-                        "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":[],\"lines_added\":7,\"lines_removed\":2}"
-                    )
+            decodedWith
+                "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":[],\"lines_added\":7,\"lines_removed\":2}"
                 `shouldBe` Right (gatheredDiff (Just (Lines 7 2))).event
         it "reads a diff index an older kernel wrote, with no counts, as none" $
-            (.event)
-                <$> known
-                    (decodedWith "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":[]}")
+            decodedWith "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":[]}"
                 `shouldBe` Right (gatheredDiff Nothing).event
         it
             "refuses lines added with no lines removed, and lines removed with no lines added"
@@ -1090,19 +1030,13 @@ spec = describe "Data.Payload.Event" $ do
                 [ "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":[],\"lines_added\":7}"
                 , "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":[],\"lines_removed\":2}"
                 ]
-                `shouldSatisfy` all
-                    ( \case
-                        Unknown _ -> True
-                        Known _ -> False
-                        Retired _ -> False
-                    )
+                `shouldSatisfy` all malformed
 
     describe "a diff file's test marks" $ do
         let gatheredFile file = gatheredIndex [file] Nothing
             unmarked = Review.diffFile (Review.path "src/lib.rs") Log.Modified Nothing []
             decodedWith fileJson =
-                decodeRow
-                    shipped
+                eventOf
                     (eventRow (gatheredFile unmarked))
                         { Row.payload =
                             "{\"source\":\"diff_index\",\"origin\":\"gathered\",\"files\":["
@@ -1110,9 +1044,7 @@ spec = describe "Data.Payload.Event" $ do
                                 <> "]}"
                         }
         it "reads a file an older kernel wrote, with no test keys, as unmarked" $
-            (.event)
-                <$> known
-                    (decodedWith "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"hunks\":[]}")
+            decodedWith "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"hunks\":[]}"
                 `shouldBe` Right (gatheredFile unmarked).event
         it
             "refuses a test span that ends before its start, and an unspecified test attr"
@@ -1121,16 +1053,12 @@ spec = describe "Data.Payload.Event" $ do
                 [ "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_spans\":[{\"start\":9,\"end\":3}],\"hunks\":[]}"
                 , "{\"path\":\"src/lib.rs\",\"status\":\"modified\",\"test_attr\":\"unspecified\",\"hunks\":[]}"
                 ]
-                `shouldSatisfy` all (malformed . known)
+                `shouldSatisfy` all malformed
 
     describe "a gathered conversation" $ do
-        let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
-            row = eventRow (gatheredAs (Log.Conversation limiterConversation))
-            decodedRaw payload = known (decodeRow shipped row {Row.payload = payload})
-            decodedWith payload = (.event) <$> decodedRaw payload
-            withoutConversation = case payloadValue row.payload of
-                Object o -> Object (KeyMap.delete "conversation" o)
-                other -> other
+        let row = eventRow (gatheredAs (Log.Conversation limiterConversation))
+            decodedWith payload = eventOf row {Row.payload = payload}
+            withoutConversation = without "conversation" row.payload
         it "reads the earlier threads text an older kernel wrote as that text" $
             decodedWith
                 "{\"source\":\"earlier_threads\",\"origin\":\"gathered\",\"body\":\"## Old thread\"}"
@@ -1145,7 +1073,7 @@ spec = describe "Data.Payload.Event" $ do
                                 (gatheredAs (Log.Body Log.EarlierThreads (render limiterConversation))).event
                            )
         it "refuses a conversation comment the gather would not trust" $
-            decodedRaw
+            decodedWith
                 ( Text.replace
                     "\"association\":\"MEMBER\""
                     "\"association\":\"CONTRIBUTOR\""
@@ -1154,13 +1082,10 @@ spec = describe "Data.Payload.Event" $ do
                 `shouldSatisfy` malformed
 
     describe "a gathered description" $ do
-        let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
-            description = Log.Description (Conversation.Login "dev") Conversation.Contributor "# Limit"
+        let description = Log.Description (Conversation.Login "dev") Conversation.Contributor "# Limit"
             row = eventRow (gatheredAs description)
-            decodedWith payload = (.event) <$> known (decodeRow shipped row {Row.payload = payload})
-            withoutAuthor = case payloadValue row.payload of
-                Object o -> Object (KeyMap.delete "author" o)
-                other -> other
+            decodedWith payload = eventOf row {Row.payload = payload}
+            withoutAuthor = without "author" row.payload
         it "reads its author and their tie to the repository back" $
             decodedWith row.payload `shouldBe` Right (gatheredAs description).event
         it "reads the PR body an older kernel wrote, with no author, as that text" $
@@ -1181,8 +1106,7 @@ spec = describe "Data.Payload.Event" $ do
                 `shouldSatisfy` malformed
 
     describe "a gathered conversation with app bots' comments" $ do
-        let gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
-            bot =
+        let bot =
                 Conversation.BotComment
                     "renovate"
                     (UTCTime (fromGregorian 2026 1 3) 0)
@@ -1190,10 +1114,8 @@ spec = describe "Data.Payload.Event" $ do
                     (Conversation.Hidden (Just (Conversation.Reason "outdated")))
             withBots = limiterConversation {Conversation.bots = [bot]}
             row = eventRow (gatheredAs (Log.Conversation withBots))
-            decodedWith payload = (.event) <$> known (decodeRow shipped row {Row.payload = payload})
-            withoutBots = case payloadValue row.payload of
-                Object o -> Object (KeyMap.delete "bots" o)
-                other -> other
+            decodedWith payload = eventOf row {Row.payload = payload}
+            withoutBots = without "bots" row.payload
             botsIn = fmap $ \case
                 ReviewGathered _ (Log.Conversation c) -> c.bots
                 _ -> []
@@ -1219,17 +1141,13 @@ spec = describe "Data.Payload.Event" $ do
                         scope
                     )
             decodedWith keys =
-                (.event)
-                    <$> known
-                        ( decodeRow
-                            shipped
-                            (eventRow (line 2 (shard Log.Whole)))
-                                { Row.payload =
-                                    "{\"shard\":\"api\",\"title\":\"the API\",\"why\":\"it changes\",\"assigned\":[\"src\"],\"context\":[]"
-                                        <> keys
-                                        <> "}"
-                                }
-                        )
+                eventOf
+                    (eventRow (line 2 (shard Log.Whole)))
+                        { Row.payload =
+                            "{\"shard\":\"api\",\"title\":\"the API\",\"why\":\"it changes\",\"assigned\":[\"src\"],\"context\":[]"
+                                <> keys
+                                <> "}"
+                        }
         it
             "reads a shard an older kernel wrote, with no tests key, and one of tests false, as whole"
             $ map decodedWith ["", ",\"tests\":false", ",\"tests\":true"]
@@ -1256,14 +1174,8 @@ spec = describe "Data.Payload.Event" $ do
                     after <- forAll (Gen.list (Range.linear 0 3) genText)
                     let row = eventRow (line 2 event)
                         v1Payload =
-                            "{\"after\":"
-                                <> Lazy.toStrict (Lazy.decodeUtf8 (encode after))
-                                <> ","
-                                <> Text.drop 1 row.payload
-                    fmap
-                        (.event)
-                        (known (decodeRow shipped row {Row.schemaVersion = 1, Row.payload = v1Payload}))
-                        === Right event
+                            "{\"after\":" <> jsonText (toJSON after) <> "," <> Text.drop 1 row.payload
+                    eventOf row {Row.schemaVersion = 1, Row.payload = v1Payload} === Right event
 
     describe "a review plan's payload, version 2 since its trivial key is retired" $ do
         it "writes a review plan at version 2" $
@@ -1282,23 +1194,14 @@ spec = describe "Data.Payload.Event" $ do
                 trivial <- forAll Gen.bool
                 let row = eventRow (line 2 event)
                     v1Payload =
-                        "{\"trivial\":"
-                            <> Lazy.toStrict (Lazy.decodeUtf8 (encode trivial))
-                            <> ","
-                            <> Text.drop 1 row.payload
-                fmap
-                    (.event)
-                    (known (decodeRow shipped row {Row.schemaVersion = 1, Row.payload = v1Payload}))
-                    === Right event
+                        "{\"trivial\":" <> jsonText (Bool trivial) <> "," <> Text.drop 1 row.payload
+                eventOf row {Row.schemaVersion = 1, Row.payload = v1Payload} === Right event
 
     describe "a slice's worktree and size" $ do
         let merged counted = SliceMoved (sliceId "s1") (SliceMerged mergeHead counted)
             mergeHead = Sha "0123456789abcdef0123456789abcdef01234567"
             cut = SliceMoved (sliceId "s1") (WorktreeCut (absolutePath "/work/p3-parser"))
-            decodedAs event payload =
-                (.event)
-                    <$> known
-                        (decodeRow shipped (eventRow (line 2 event)) {Row.payload = payload})
+            decodedAs event payload = eventOf (eventRow (line 2 event)) {Row.payload = payload}
             mergedWith keys =
                 decodedAs
                     (merged Nothing)
@@ -1333,28 +1236,20 @@ spec = describe "Data.Payload.Event" $ do
                     (Verification.VerifierGroup 1)
                     (Review.findingId "1.blockers.1" :| [])
             decodedAs group =
-                (.event)
-                    <$> known
-                        ( decodeRow
-                            shipped
-                            (eventRow (line 2 planted))
-                                { Row.payload = "{\"group\":" <> group <> ",\"findings\":[\"1.blockers.1\"]}"
-                                }
-                        )
+                eventOf
+                    (eventRow (line 2 planted))
+                        { Row.payload = "{\"group\":" <> group <> ",\"findings\":[\"1.blockers.1\"]}"
+                        }
          in (decodedAs "1", isRight (decodedAs "0")) `shouldBe` (Right planted, False)
 
     describe "a slice's job" $ do
         let added = SliceAdded . Slice (sliceId "s1") [] (titled "build s1")
             withRows keys =
-                (.event)
-                    <$> known
-                        ( decodeRow
-                            shipped
-                            (eventRow (line 2 (added Builds)))
-                                { Row.payload =
-                                    "{\"slice\":\"s1\",\"deps\":[],\"brief\":\"build s1\"" <> keys <> "}"
-                                }
-                        )
+                eventOf
+                    (eventRow (line 2 (added Builds)))
+                        { Row.payload =
+                            "{\"slice\":\"s1\",\"deps\":[],\"brief\":\"build s1\"" <> keys <> "}"
+                        }
         it "reads a slice with no rows key, as written before the key, as building" $
             withRows "" `shouldBe` Right (added Builds)
         it "reads rows as the review rows and unmet requirements a fix slice fixes" $
@@ -1374,16 +1269,12 @@ spec = describe "Data.Payload.Event" $ do
                 reviewRows
                     { event = stepTook (ReviewPlanDone (Tiered Code noFacts) [])
                     }
-           in (.event)
-                <$> known
-                    ( decodeRow
-                        shipped
-                        (eventRow plannedTier)
-                            { Row.schemaVersion = 1
-                            , Row.payload =
-                                "{\"tier\":\"code\",\"changes_model\":false,\"changes_tests\":false,\"sweep_hit\":true,\"trivial\":false,\"groups\":[]}"
-                            }
-                    )
+           in eventOf
+                (eventRow plannedTier)
+                    { Row.schemaVersion = 1
+                    , Row.payload =
+                        "{\"tier\":\"code\",\"changes_model\":false,\"changes_tests\":false,\"sweep_hit\":true,\"trivial\":false,\"groups\":[]}"
+                    }
                 `shouldBe` Right plannedTier.event
 
     it
@@ -1402,29 +1293,22 @@ spec = describe "Data.Payload.Event" $ do
 
     it "reads a gap logged before gaps named their source as the harness's" $
         let gap = Gapped (bareGap "slow")
-         in (.event)
-                <$> known
-                    ( decodeRow
-                        shipped
-                        (eventRow (line 1 gap))
-                            { Row.payload =
-                                "{\"gap_kind\":\"other\",\"severity\":\"slowdown\",\"area\":\"plan\",\"text\":\"slow\",\"reporter\":\"engineer\",\"evidence\":[]}"
-                            }
-                    )
+         in eventOf
+                (eventRow (line 1 gap))
+                    { Row.payload =
+                        "{\"gap_kind\":\"other\",\"severity\":\"slowdown\",\"area\":\"plan\",\"text\":\"slow\",\"reporter\":\"engineer\",\"evidence\":[]}"
+                    }
                 `shouldBe` Right gap
 
     it "reads a row whose type it does not know as unknown" $
-        decodeRow shipped (eventRow refused) {Row.eventType = "no_such_event"}
-            `shouldBe` Unknown (unknownOf (eventRow refused) {Row.eventType = "no_such_event"})
+        readsAsUnknown (eventRow refused) {Row.eventType = "no_such_event"}
 
     it "reads a row whose payload does not fit its type as unknown" $
-        decodeRow shipped (eventRow refused) {Row.payload = "{}"}
-            `shouldBe` Unknown (unknownOf (eventRow refused) {Row.payload = "{}"})
+        readsAsUnknown (eventRow refused) {Row.payload = "{}"}
 
     it
         "reads an artifact whose kind fits not its location, or a relative path, as unknown"
-        $ let row payload = (eventRow refused) {Row.eventType = "artifact", Row.payload = payload}
-              file kind path =
+        $ let file kind path =
                 "{\"artifact_kind\":\""
                     <> kind
                     <> "\",\"location\":{\"kind\":\"file\",\"path\":\""
@@ -1436,55 +1320,41 @@ spec = describe "Data.Payload.Event" $ do
                 "{\"artifact_kind\":\""
                     <> kind
                     <> "\",\"location\":{\"kind\":\"url\",\"url\":\"https://x.org\"}}"
-              misfits = [file "pr" "/a", url "plan", file "plan" "a/b"]
-           in map (decodeRow shipped . row) misfits
-                `shouldBe` map (Unknown . unknownOf . row) misfits
+           in for_ [file "pr" "/a", url "plan", file "plan" "a/b"] $
+                readsAsUnknown . stored "artifact"
 
     it
         "reads a cause_owned row naming a group's slot as unknown: an owner is a lane's"
-        $ let row =
-                (eventRow refused)
-                    { Row.eventType = "cause_owned"
-                    , Row.payload = "{\"cause\":\"C1\",\"reviewer\":\"G1\"}"
-                    }
-           in decodeRow shipped row `shouldBe` Unknown (unknownOf row)
+        . readsAsUnknown
+        . stored "cause_owned"
+        $ "{\"cause\":\"C1\",\"reviewer\":\"G1\"}"
 
     it
         "reads a line of chief's inbox that names no item, a key of another shape or an unknown act as unknown"
-        $ let row (kind, payload) =
-                (eventRow refused) {Row.eventType = kind, Row.payload = payload}
-              misfits =
-                map
-                    row
-                    [ ("items_shown", "{\"items\":[]}")
-                    , ("items_shown", "{\"items\":[{\"key\":\"K52\",\"about\":[\"question\"]}]}")
-                    , ("items_shown", "{\"items\":[{\"key\":\"0123456789abcdef\"}]}")
-                    , ("chief_acted", "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}")
-                    ]
-           in map (decodeRow shipped) misfits `shouldBe` map (Unknown . unknownOf) misfits
+        $ traverse_
+            readsAsUnknown
+            [ stored "items_shown" "{\"items\":[]}"
+            , stored "items_shown" "{\"items\":[{\"key\":\"K52\",\"about\":[\"question\"]}]}"
+            , stored "items_shown" "{\"items\":[{\"key\":\"0123456789abcdef\"}]}"
+            , stored "chief_acted" "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}"
+            ]
 
     it "reads a ruling and a READY logged before weights came as routine" $
-        [ e.event
-        | (kind, payload) <-
-            [
-                ( "ruled"
-                , "{\"qid\":\"c1:3\",\"answer\":\"v2\",\"reason\":\"why\",\"cost\":\"none\",\"basis\":{\"kind\":\"none\"}}"
-                )
-            ,
-                ( "handed_back"
-                , "{\"child\":\"c1\",\"kind\":\"finished\",\"summary\":\"READY\"}"
-                )
+        map
+            eventOf
+            [ stored
+                "ruled"
+                "{\"qid\":\"c1:3\",\"answer\":\"v2\",\"reason\":\"why\",\"cost\":\"none\",\"basis\":{\"kind\":\"none\"}}"
+            , stored
+                "handed_back"
+                "{\"child\":\"c1\",\"kind\":\"finished\",\"summary\":\"READY\"}"
             ]
-        , Known e <-
-            [ decodeRow
-                shipped
-                (eventRow refused) {Row.eventType = kind, Row.payload = payload}
-            ]
-        ]
-            `shouldBe` [ RuledOn
-                            (QId (runId "c1") 3)
-                            (Proposal (oneLine "v2") (oneLine "why") (oneLine "none") Nothing Routine)
-                       , HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine)
+            `shouldBe` [ Right
+                            ( RuledOn
+                                (QId (runId "c1") 3)
+                                (Proposal (oneLine "v2") (oneLine "why") (oneLine "none") Nothing Routine)
+                            )
+                       , Right (HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine))
                        ]
 
     it "reads an aliased type as the type it names" $
@@ -1513,8 +1383,7 @@ spec = describe "Data.Payload.Event" $ do
                     }
 
     it "reads a retired type as unknown to a kernel that never retired it" $
-        decodeRow shipped (eventRow refused) {Row.eventType = "legacy.note"}
-            `shouldBe` Unknown (unknownOf (eventRow refused) {Row.eventType = "legacy.note"})
+        readsAsUnknown (eventRow refused) {Row.eventType = "legacy.note"}
 
     it "dumps a row as one JSON object, null for NULL, data verbatim" $
         dumpLine (eventRow refused) {Row.payload = "{\"b\":1,\"a\":2,\"a\":3}"}
@@ -1545,7 +1414,7 @@ spec = describe "Data.Payload.Event" $ do
 
     it "reads a choice's enough inside a scope under its qualified type" $
         decodeLine
-            ( encodeLine reviewRows {event = Took mempty (pickOf "gather" "enough")}
+            ( dumped (Took mempty (pickOf "gather" "enough"))
                 `replacing` ("\"type\":\"gather.enough\"", "\"type\":\"x/gather.enough\"")
             )
             `shouldBe` Right reviewRows {event = Took (scopePath "x") (pickOf "gather" "enough")}
@@ -1560,7 +1429,7 @@ spec = describe "Data.Payload.Event" $ do
             ( \old ->
                 (.eventType) . eventRow
                     <$> decodeLine
-                        ( encodeLine reviewRows {event = Took mempty (pickOf "architect" "finalize")}
+                        ( dumped (Took mempty (pickOf "architect" "finalize"))
                             `replacing` ("\"type\":\"architect.finalize\"", "\"type\":\"" <> old <> "\"")
                         )
             )
@@ -1569,7 +1438,7 @@ spec = describe "Data.Payload.Event" $ do
 
     it "refuses a run's event inside a scope: only a step's outcome is named so" $
         decodeLine
-            ( encodeLine reviewRows {event = Extended "why"}
+            ( dumped (Extended "why")
                 `replacing` ("\"type\":\"extend\"", "\"type\":\"security/extend\"")
             )
             `shouldSatisfy` malformed
@@ -1596,66 +1465,34 @@ spec = describe "Data.Payload.Event" $ do
 
     it "refuses a session start whose harness is empty" $
         decodeLine
-            ( encodeLine
-                reviewRows
-                    { event =
-                        SessionStarted
-                            ( Session
-                                (Harness "opencode")
-                                Nothing
-                                Nothing
-                                (ByHarness Trigger.Resumed)
-                                Nothing
-                            )
-                    }
+            ( dumped (sessionOf "opencode" (ByHarness Trigger.Resumed) Nothing)
                 `replacing` ("\"harness\":\"opencode\"", "\"harness\":\"\"")
             )
             `shouldSatisfy` malformed
 
     it "refuses a session start whose provider names no model" $
         decodeLine
-            ( encodeLine
-                reviewRows
-                    { event =
-                        SessionStarted
-                            ( Session
-                                (Harness "opencode")
-                                Nothing
-                                Nothing
-                                (ByHarness Trigger.Resumed)
-                                (Just (Model "glm-5" (Just (Provider "zhipuai"))))
-                            )
-                    }
+            ( dumped
+                ( sessionOf
+                    "opencode"
+                    (ByHarness Trigger.Resumed)
+                    (Just (Model "glm-5" (Just (Provider "zhipuai"))))
+                )
                 `replacing` ("\"request_model\":\"glm-5\",", "")
             )
             `shouldSatisfy` malformed
 
     it "refuses a harness's session start naming an agent, as only a bind names one" $
         decodeLine
-            ( encodeLine
-                reviewRows
-                    { event =
-                        SessionStarted
-                            ( Session
-                                (Harness "claude-code")
-                                Nothing
-                                Nothing
-                                (ByInit (Just (AgentId "a1")))
-                                Nothing
-                            )
-                    }
+            ( dumped (sessionOf "claude-code" (ByInit (Just (AgentId "a1"))) Nothing)
                 `replacing` ("\"source\":\"init\"", "\"source\":\"resume\"")
             )
             `shouldSatisfy` malformed
 
     it "refuses a handover whose summary or a next step is blank" $
         let handedOver =
-                encodeLine
-                    reviewRows
-                        { event =
-                            HandedOver
-                                (Handover Context (verbatim "built") (verbatim "ship" :| []))
-                        }
+                dumped . HandedOver $
+                    Handover Context (verbatim "built") (verbatim "ship" :| [])
          in map
                 (decodeLine . replacing handedOver)
                 [("\"summary\":\"built\"", "\"summary\":\" \""), ("[\"ship\"]", "[\" \"]")]
@@ -1685,53 +1522,42 @@ spec = describe "Data.Payload.Event" $ do
 
     it "refuses a ruling whose answer breaks the line" $
         decodeLine
-            ( encodeLine
-                reviewRows
-                    { event =
-                        RuledOn
-                            (QId (runId "c1") 3)
-                            (Proposal (oneLine "v2") (oneLine "why") (oneLine "cost") Nothing Routine)
-                    }
+            ( dumped
+                ( RuledOn
+                    (QId (runId "c1") 3)
+                    (Proposal (oneLine "v2") (oneLine "why") (oneLine "cost") Nothing Routine)
+                )
                 `replacing` ("\"answer\":\"v2\"", "\"answer\":\"v2\\nREADY\"")
             )
             `shouldSatisfy` malformed
 
     it "refuses an instruction whose words are blank" $
         decodeLine
-            ( encodeLine
-                reviewRows
-                    { event = Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing
-                    }
+            ( dumped (Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing)
                 `replacing` ("\"text\":\"x\"", "\"text\":\" \\n \"")
             )
             `shouldSatisfy` malformed
 
     it "refuses an AWAIT that names nothing it awaits" $
         decodeLine
-            ( encodeLine
-                reviewRows
-                    { event = HandedBack (runId "c1") Nothing (Awaits Merge (oneLine "https://pr/1"))
-                    }
+            ( dumped (HandedBack (runId "c1") Nothing (Awaits Merge (oneLine "https://pr/1")))
                 `replacing` (",\"on\":\"merge\"", "")
             )
             `shouldSatisfy` malformed
 
     it "refuses a retag to any kind but security" $
         decodeLine
-            ( encodeLine reviewRows {event = RetaggedSecurity (QId (runId "c1") 3)}
+            ( dumped (RetaggedSecurity (QId (runId "c1") 3))
                 `replacing` ("\"question_kind\":\"security\"", "\"question_kind\":\"design\"")
             )
             `shouldSatisfy` malformed
 
     describe "a base change's dependencies" $ do
         let row deps =
-                (eventRow refused)
-                    { Row.eventType = "task_base_changed"
-                    , Row.payload =
-                        "{\"task\":\"t1\",\"breakdown\":9,\"base\":{\"kind\":\"on_default\"},\"reason\":\"r\""
-                            <> deps
-                            <> "}"
-                    }
+                stored "task_base_changed" $
+                    "{\"task\":\"t1\",\"breakdown\":9,\"base\":{\"kind\":\"on_default\"},\"reason\":\"r\""
+                        <> deps
+                        <> "}"
             based deps =
                 Known
                     refused
@@ -1745,38 +1571,29 @@ spec = describe "Data.Payload.Event" $ do
             decodeRow shipped (row ",\"deps\":[\"t2\",\"t2\"]")
                 `shouldBe` based (DepsSet (Set.fromList [TaskId "t2"]))
     describe "a reviewer's hand-back" $ do
-        let handedBack =
-                (eventRow refused)
-                    { Row.eventType = "reviewer_handed_back"
-                    , Row.payload = "{\"reviewer\":\"G1\",\"handback_token\":\"ready\"}"
-                    }
-            textless =
+        let row = stored "reviewer_handed_back"
+            textless handback =
                 ReviewerMoved
                     (Slot (GroupId 1) Log.WholeDiff)
-                    (ReviewerHandedBack (Told ReadyWord) Nothing)
+                    (ReviewerHandedBack handback Nothing)
         it
             "reads a row with no handback key, as written before the key, as one with no text"
-            $ decodeRow shipped handedBack `shouldBe` Known refused {event = textless}
+            $ decodeRow shipped (row "{\"reviewer\":\"G1\",\"handback_token\":\"ready\"}")
+                `shouldBe` Known refused {event = textless (Told ReadyWord)}
         it
             "reads handback_error beside failed as the kernel's rejection, and refuses it beside ready"
             $ map
-                ( \payload ->
-                    either
-                        (const Nothing)
-                        (Just . (.event))
-                        (known (decodeRow shipped handedBack {Row.payload = payload}))
-                )
+                (either (const Nothing) Just . eventOf . row)
                 [ "{\"reviewer\":\"G1\",\"handback_token\":\"failed\",\"handback_error\":\"no Coverage\"}"
                 , "{\"reviewer\":\"G1\",\"handback_token\":\"ready\",\"handback_error\":\"no Coverage\"}"
                 ]
-                `shouldBe` [ Just
-                                ( ReviewerMoved
-                                    (Slot (GroupId 1) Log.WholeDiff)
-                                    (ReviewerHandedBack (Rejected (titled "no Coverage")) Nothing)
-                                )
-                           , Nothing
-                           ]
+                `shouldBe` [Just (textless (Rejected (titled "no Coverage"))), Nothing]
   where
+    -- A row as stored under this type, its other columns those of @refused@.
+    stored kind payload = (eventRow refused) {Row.eventType = kind, Row.payload = payload}
+    -- A session start that names no transcript and no directory.
+    sessionOf harness origin model =
+        SessionStarted (Session (Harness harness) Nothing Nothing origin model)
     refused =
         Envelope
             { source = Cli
@@ -1810,6 +1627,14 @@ known :: Decoded -> Either Decoded Envelope
 known = \case
     Known e -> Right e
     other -> Left other
+
+-- | The event a row decodes to, or why not.
+eventOf :: EventRow -> Either Decoded Event
+eventOf = fmap (.event) . known . decodeRow shipped
+
+-- | This kernel does not know the row, and keeps its type, version and data.
+readsAsUnknown :: (HasCallStack) => EventRow -> Expectation
+readsAsUnknown row = decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
 -- | The row as unknown to this kernel: its type, version and data as stored.
 unknownOf :: EventRow -> UnknownEvent
@@ -1874,11 +1699,9 @@ without key payload = case payloadValue payload of
     other -> other
 
 payloadValue :: Text -> Value
-payloadValue raw =
-    either
-        (error . ("a payload that is no JSON: " <>))
-        id
-        (Aeson.eitherDecodeStrictText raw)
+payloadValue =
+    either (error . ("a payload that is no JSON: " <>)) id
+        . Aeson.eitherDecodeStrictText
 
 jsonText :: Value -> Text
 jsonText = Lazy.toStrict . Lazy.decodeUtf8 . encode
@@ -1940,11 +1763,9 @@ kebabCase :: Text -> Bool
 kebabCase = lowerWordsJoinedBy "-"
 
 lowerWordsJoinedBy :: Text -> Text -> Bool
-lowerWordsJoinedBy separator =
-    all
-        ( \word -> not (Text.null word) && Text.all (\c -> isAsciiLower c || isDigit c) word
-        )
-        . Text.splitOn separator
+lowerWordsJoinedBy separator = all isWord . Text.splitOn separator
+  where
+    isWord word = not (Text.null word) && Text.all (\c -> isAsciiLower c || isDigit c) word
 
 -- | These events' payloads as one JSON array, a payload a line, each verbatim.
 payloads :: NonEmpty Event -> Text
@@ -2413,17 +2234,16 @@ eventGoldens =
             (NoArea "kernel src")
             "READY fixed"
         )
-        :| map
-            ( Observed
-                . (\refusal -> HandbackRefused Main implementer Nothing refusal "AWAIT a review")
-            )
-            [ NoToken
-            , NoSimplified Nothing
-            , NoSimplified (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
-            , NotAwaitable "a review" Nothing
-            , NotAwaitable "a review" (Just child)
-            , Why "the run stopped"
-            ]
+        :| [ Observed (HandbackRefused Main implementer Nothing refusal "AWAIT a review")
+           | refusal <-
+                [ NoToken
+                , NoSimplified Nothing
+                , NoSimplified (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
+                , NotAwaitable "a review" Nothing
+                , NotAwaitable "a review" (Just child)
+                , Why "the run stopped"
+                ]
+           ]
     , Observed
         ( HandbackRepaired
             (AgentRole "blockers-reviewer")
@@ -2537,7 +2357,7 @@ eventGoldens =
         )
         :| ReviewGathered
             Log.Gathered
-            ( Log.DiffIndex . flip (Log.Diff Nothing Nothing Nothing) Nothing $
+            ( diffIndex
                 [ Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]
                 , Review.diffFile
                     (Review.path "src/Main.hs")
@@ -2582,6 +2402,7 @@ eventGoldens =
                     { Log.marks = noMarks {testAttr = Unset}
                     }
                 ]
+                Nothing
             )
         : [ ReviewGathered origin (Log.Body kind body)
           | (origin, kind, body) <-
@@ -2873,13 +2694,15 @@ reviewRows =
 
 -- | 'reviewRows' as a gathered diff index of these files and line counts.
 gatheredIndex :: [Log.DiffFile] -> Maybe Lines -> Envelope
-gatheredIndex files lines' =
-    reviewRows
-        { event =
-            ReviewGathered
-                Log.Gathered
-                (Log.DiffIndex (Log.Diff Nothing Nothing Nothing files lines'))
-        }
+gatheredIndex files = gatheredAs . diffIndex files
+
+-- | A diff index of these files and line counts, its base and round not known.
+diffIndex :: [Log.DiffFile] -> Maybe Lines -> Log.Source
+diffIndex files = Log.DiffIndex . Log.Diff Nothing Nothing Nothing files
+
+-- | 'reviewRows' as this source, gathered by the run itself.
+gatheredAs :: Log.Source -> Envelope
+gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
 
 -- | Picks of row A, with R1 met.
 picked :: Envelope
@@ -2909,8 +2732,7 @@ flowPicks =
 -- | A dumped void, reason @r@, of the seq this JSON number spells.
 voidingSeq :: Text -> Text
 voidingSeq n =
-    encodeLine reviewRows {event = Voided 7 "r"}
-        `replacing` ("\"seq\":7", "\"seq\":" <> n)
+    dumped (Voided 7 "r") `replacing` ("\"seq\":7", "\"seq\":" <> n)
 
 -- | A started line naming parent run r7f2.
 parentRun :: Envelope
@@ -2932,6 +2754,10 @@ parentRun =
                     Nothing
                 )
         }
+
+-- | 'reviewRows' with this event, as @state dump@ prints it.
+dumped :: Event -> Text
+dumped event = encodeLine reviewRows {event = event}
 
 -- | An envelope's row as @state dump@ prints it.
 encodeLine :: Envelope -> Text
