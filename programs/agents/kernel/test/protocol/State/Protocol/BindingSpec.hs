@@ -21,14 +21,13 @@ spec = describe "the agent-to-run binding" $ do
         it "binding_read_from_init_output" . hedgehog $ do
             binding <- forAll genBinding
             verb <- forAll (Gen.element ["started", "resumed"])
-            bindingIn
-                ( Text.unlines
-                    [ verb <> " " <> runIdText binding
-                    , renderBinding binding
-                    , "next: state next"
-                    ]
-                )
-                === Just binding
+            let output =
+                    Text.unlines
+                        [ verb <> " " <> runIdText binding
+                        , renderBinding binding
+                        , "next: state next"
+                        ]
+            bindingIn output === Just binding
 
         it "reads no binding off a line that is no whole run id line" $
             map
@@ -90,10 +89,8 @@ spec = describe "the agent-to-run binding" $ do
                            ]
 
         it "keeps a session's agents and their stashed hand-backs side by side" $
-            [ ( bindingFile <$> slotOf "/b" (SessionId "s1") key
-              , stashFile <$> slotOf "/b" (SessionId "s1") key
-              )
-            | key <- [Main, AgentKey (AgentId "a1")]
+            [ (bindingFile <$> slot, stashFile <$> slot)
+            | slot <- slotOf "/b" (SessionId "s1") <$> [Main, AgentKey (AgentId "a1")]
             ]
                 `shouldBe` [ (Just "/b/s1/main", Just "/b/s1/handback-main.json")
                            , (Just "/b/s1/a1", Just "/b/s1/handback-a1.json")
