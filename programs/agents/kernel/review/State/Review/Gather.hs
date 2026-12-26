@@ -476,51 +476,42 @@ title and body of an issue another author opened.
 fromPr :: GatherReply -> FromPr
 fromPr reply =
     FromPr
-        { sources =
-            [ case source of
-                Description ->
-                    Log.Description reply.opening.author reply.opening.association (prBody reply)
-                Issues ->
-                    Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
-                Talk -> Log.Conversation (conversationOf reply unread)
-            | source <- [minBound .. maxBound]
-            ]
+        { sources = map sourceOf [minBound .. maxBound]
         , earlier =
-            Map.elems
-                ( Map.unionWith
-                    inlineText
-                    ( Map.fromListWith
-                        later
-                        [(f.id, Earlier posted f) | ((_, posted), Just f) <- threads]
-                    )
-                    ( Map.fromListWith
-                        later
-                        [(b.id, Earlier b.posted (summaryFinding b)) | b <- bullets]
-                    )
-                )
+            earlierOf [Earlier posted f | ((_, posted), Just f) <- threads] bullets
         , lastPosted =
             fmap maximum . NonEmpty.nonEmpty $
                 [posted | ((_, posted), _) <- threads]
-                    <> [b.posted | b <- bullets]
-                    <> [ markerRound marker
-                       | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes
-                       , Just marker <- [parseMarker body]
-                       ]
+                    <> map (.posted) bullets
+                    <> map markerRound (mapMaybe parseMarker ourReviews)
         }
   where
+    sourceOf source = case source of
+        Description ->
+            Log.Description reply.opening.author reply.opening.association (prBody reply)
+        Issues ->
+            Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
+        Talk -> Log.Conversation (conversationOf reply unread)
     -- The comment's own location marker places it, not the line GitHub shows it on, which an outdated thread loses.
     threads =
         [ (marker, fst <$> parseInline first)
         | thread <- reply.threads.nodes
         , Just (first, marker) <- [ourMarker thread]
         ]
-    (unread, bullets) =
-        partitionEithers
-            ( concat
-                [ parseBullets body
-                | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes
-                ]
-            )
+    (unread, bullets) = partitionEithers (foldMap parseBullets ourReviews)
+    ourReviews =
+        [body | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes]
+
+-- | The findings of our inline threads and our summaries' bullets, once per id.
+earlierOf :: [Earlier] -> [PostedBullet] -> [Earlier]
+earlierOf threads bullets =
+    Map.elems $
+        Map.unionWith
+            inlineText
+            (latest threads)
+            (latest [Earlier b.posted (summaryFinding b) | b <- bullets])
+  where
+    latest found = Map.fromListWith later [(e.finding.id, e) | e <- found]
     later a b = if a.posted >= b.posted then a else b
     inlineText inline bullet = Earlier (max inline.posted bullet.posted) inline.finding
 
@@ -561,11 +552,11 @@ threadOwner comments = case firstMarker comments of
 -- | The first comment, when ours, and the finding's marker it ends in.
 firstMarker :: [Comment] -> Maybe (Text, (FindingId, Round))
 firstMarker = \case
-    Comment {author = Viewer, body} : _ -> case parseMarker body of
-        Just (FindingMarker fid posted _) -> Just (body, (fid, posted))
-        Just (SummaryMarker _) -> Nothing
-        Just (PartMarker {}) -> Nothing
-        Nothing -> Nothing
+    Comment {author = Viewer, body} : _ ->
+        parseMarker body >>= \case
+            FindingMarker fid posted _ -> Just (body, (fid, posted))
+            SummaryMarker _ -> Nothing
+            PartMarker {} -> Nothing
     Comment {author = Login _} : _ -> Nothing
     [] -> Nothing
 
@@ -787,13 +778,16 @@ parseSimilarPrs commits value =
         join <$> traverse firstPr object
     firstPr = withObject "commit" $ \o -> do
         prs <- o .: "associatedPullRequests" >>= (.: "nodes")
-        traverse pr (listToMaybe prs)
-    pr = withObject "pull request" $ \o ->
-        SimilarPr
-            <$> o .: "number"
-            <*> o .: "title"
-            <*> o .: "url"
-            <*> (o .: "state" >>= statusOf o)
+        traverse similarPr (listToMaybe prs)
+
+similarPr :: Value -> Parser SimilarPr
+similarPr = withObject "pull request" $ \o ->
+    SimilarPr
+        <$> o .: "number"
+        <*> o .: "title"
+        <*> o .: "url"
+        <*> (o .: "state" >>= statusOf o)
+  where
     statusOf o = \case
         "MERGED" -> Merged <$> ((fmap utctDay <$> o .:? "mergedAt") <|> pure Nothing)
         "OPEN" -> pure Open

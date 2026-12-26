@@ -50,12 +50,15 @@ module State.Review.Conversation (
     paragraphs,
 ) where
 
+import Control.Monad (guard)
+import Data.Foldable (toList)
 import Data.Functor.Const (Const (..))
 import Data.Functor.Identity (Identity (..))
 import Data.List (find, inits, partition, sortOn)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe)
 import Data.Ord (Down (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -290,11 +293,9 @@ renderView :: VerifierView -> Text
 renderView v =
     paragraphs
         ( filter (not . Text.null) [renderLed voicedText v.ownThreads v.rest]
-            <> case v.rest.bots of
-                [] -> []
-                bots ->
-                    "## App bots' comments, oldest first, among those counted above as left out"
-                        : map botText bots
+            <> headed
+                "## App bots' comments, oldest first, among those counted above as left out"
+                (map botText v.rest.bots)
         )
 
 {- | The conversation as one text, each comment by the text given, these
@@ -305,7 +306,7 @@ renderLed ::
 renderLed commentText leading c =
     paragraphs
         ( foldMap threadPart leading
-            <> timelinePart
+            <> headed "## Conversation, oldest first" timeline
             <> foldMap threadPart c.threads
             <> [ "## Summary bullets not read as findings\n\n" <> paragraphs c.bulletsNotRead
                | not (null c.bulletsNotRead)
@@ -313,9 +314,6 @@ renderLed commentText leading c =
             <> notReadLine c.threadsNotRead "review thread" "review threads"
         )
   where
-    timelinePart = case timeline of
-        [] -> []
-        lines' -> "## Conversation, oldest first" : lines'
     timeline =
         map (\e -> commentText [entryLabel e.kind] e.comment) c.entries
             <> notReadLine c.commentsNotRead "comment" "comments"
@@ -326,6 +324,12 @@ renderLed commentText leading c =
             : map (commentText []) t.comments
                 <> notReadLine t.notRead "comment" "comments"
                 <> untrustedLine t.untrusted
+
+-- | The parts under their heading, which goes when there is none.
+headed :: Text -> [Text] -> [Text]
+headed heading = \case
+    [] -> []
+    parts -> heading : parts
 
 {- | What a verifier of findings on some files reads: the threads on those
 files, each part in its order, held apart from the rest of the conversation.
@@ -443,52 +447,48 @@ is left.
 fitView :: Int -> VerifierView -> VerifierView
 fitView budget view
     | fits view = view
-    | otherwise = fromMaybe emptyView (find fits (map applied candidates))
+    | otherwise =
+        fromMaybe emptyView . find fits . map (`applied` view) $ candidates
   where
     fits v = overflow v <= 0
     overflow v = Text.length (escapeClosing (renderView v)) - budget
     (claims, humans) =
         partition (\p -> voiceOfKey p.key /= HumanVoice) (sortOn (.key) (pieces view))
     voiceOfKey (voice, _, _) = voice
-    claimsGone = [Cut (Set.fromList gone) Map.empty | gone <- inits (map (.at) claims)]
-    trimmed = trims (last claimsGone)
+    claimsGone = (`Cut` Map.empty) . Set.fromList <$> NonEmpty.inits (map (.at) claims)
+    trimmed = NonEmpty.unfoldr (\c -> (c, trimmedOnce c)) (NonEmpty.last claimsGone)
     candidates =
-        claimsGone
-            <> trimmed
+        toList claimsGone
+            <> toList trimmed
             <> [ c {gone = c.gone <> Set.fromList gone}
-               | let c = last trimmed
+               | let c = NonEmpty.last trimmed
                , gone <- drop 1 (inits (map (.at) humans))
                ]
-    -- The longest human body kept, cut by the overflow, until it fits or each is a cut mark.
-    trims c
-        | fits (applied c) = [c]
-        | otherwise =
-            c : case sortOn (Down . snd) [(p.at, current c p) | p <- humans] of
-                (at, len) : _
-                    | len > Text.length truncationMark ->
-                        trims
-                            c
-                                { cuts =
-                                    Map.insert
-                                        at
-                                        (max (Text.length truncationMark) (len - overflow (applied c)))
-                                        c.cuts
-                                }
-                _ -> []
-    current c p =
-        maybe (Text.length p.shown) (min (Text.length p.shown)) (Map.lookup p.at c.cuts)
-    applied c =
-        editPieces
-            ( \p ->
-                if Set.member p.at c.gone
-                    then Nothing
-                    else Just (maybe p.shown (`cappedAt` p.shown) (Map.lookup p.at c.cuts))
-            )
-            view
+    -- The longest human body kept, cut by the overflow: none once it fits or each is a cut mark.
+    trimmedOnce c = do
+        let over = overflow (applied c view)
+        guard (over > 0)
+        (at, len) <-
+            listToMaybe (sortOn (Down . snd) [(p.at, keptLength c p) | p <- humans])
+        guard (len > markLength)
+        Just c {cuts = Map.insert at (max markLength (len - over)) c.cuts}
+    markLength = Text.length truncationMark
     emptyView = VerifierView [] (Conversation [] [] [] [] 0 0 0 0)
 
 -- | What the fit takes from a view: the pieces gone, and the length each cut piece keeps.
 data Cut = Cut {gone :: Set At, cuts :: Map At Int}
+
+applied :: Cut -> VerifierView -> VerifierView
+applied c = editPieces $ \p ->
+    if Set.member p.at c.gone
+        then Nothing
+        else Just (maybe p.shown (`cappedAt` p.shown) (Map.lookup p.at c.cuts))
+
+-- | How long a piece's body is once cut.
+keptLength :: Cut -> Piece -> Int
+keptLength c p = maybe whole (min whole) (Map.lookup p.at c.cuts)
+  where
+    whole = Text.length p.shown
 
 -- | One text the fit may drop or cut: where it sits, its key and its body as shown.
 data Piece = Piece {at :: At, key :: (Voice, Bool, UTCTime), shown :: Text}
@@ -509,47 +509,37 @@ editPieces edit = runIdentity . traversePieces (Identity . edit)
 traversePieces ::
     (Applicative f) => (Piece -> f (Maybe Text)) -> VerifierView -> f VerifierView
 traversePieces f v =
-    ( \own entries others bots ->
-        VerifierView {ownThreads = own, rest = v.rest {entries, threads = others, bots}}
-    )
+    rebuilt
         <$> threadsAt InOwn True v.ownThreads
-        <*> listAt
-            ( \i e ->
-                fmap (\b -> e {comment = withBody b e.comment})
-                    <$> f (commentPiece (InEntries i) False e.comment)
-            )
-            v.rest.entries
+        <*> listAt entryAt v.rest.entries
         <*> threadsAt InOther False v.rest.threads
-        <*> listAt
-            ( \i b ->
-                fmap (\body -> BotComment b.login b.createdAt body b.visibility)
-                    <$> f
-                        ( Piece
-                            (InBots i)
-                            (BotVoice, False, b.createdAt)
-                            (cappedAt (voiceCap BotVoice) b.body)
-                        )
-            )
-            v.rest.bots
+        <*> listAt botAt v.rest.bots
   where
+    rebuilt ownThreads entries threads bots =
+        VerifierView {ownThreads, rest = v.rest {entries, threads, bots}}
     listAt g = fmap catMaybes . traverse (uncurry g) . zip [0 ..]
-    threadsAt place own =
-        fmap catMaybes
-            . traverse
-                ( \(i, t) ->
-                    ( \kept ->
-                        if null kept && not (null t.comments) then Nothing else Just t {comments = kept}
-                    )
-                        <$> listAt
-                            (\j c -> fmap (`withBody` c) <$> f (commentPiece (place i j) own c))
-                            t.comments
-                )
-            . zip [0 ..]
+    entryAt i e =
+        fmap (\body -> e {comment = withBody body e.comment})
+            <$> f (commentPiece (InEntries i) False e.comment)
+    botAt i b =
+        fmap (\body -> BotComment b.login b.createdAt body b.visibility)
+            <$> f (pieceAt (InBots i) BotVoice False b.createdAt b.body)
+    threadsAt place own = listAt $ \i t ->
+        keeping t
+            <$> listAt
+                (\j c -> fmap (`withBody` c) <$> f (commentPiece (place i j) own c))
+                t.comments
+    keeping t kept
+        | null kept && not (null t.comments) = Nothing
+        | otherwise = Just t {comments = kept}
     commentPiece place own (Trusted c) =
+        pieceAt place (voiceOf c.author) own c.createdAt c.body
+    pieceAt at voice own createdAt body =
         Piece
-            place
-            (voiceOf c.author, own, c.createdAt)
-            (cappedAt (voiceCap (voiceOf c.author)) c.body)
+            { at
+            , key = (voice, own, createdAt)
+            , shown = cappedAt (voiceCap voice) body
+            }
     -- The same author, so still trusted.
     withBody body (Trusted c) = Trusted (Comment c.author c.association c.createdAt body c.visibility)
 
