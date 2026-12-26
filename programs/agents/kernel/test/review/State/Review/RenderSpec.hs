@@ -1160,6 +1160,30 @@ spec = describe "State.Review.Render" $ do
                 fmap sum (traverse countOf (foldMap dotted models)) === Just (length spans)
 
         it
+            "merges what one spender spent twice: the models append, the known tokens add up, and the cached ones only when each known side has them"
+            . hedgehog
+            $ do
+                one <- forAll genSpent
+                other <- forAll genSpent
+                third <- forAll genSpent
+                let both = one <> other
+                    known = toList . (.tokens)
+                    knownOfEach = known one <> known other
+                    cachedSum = fmap sum . traverse (.cached)
+                cover 10 "tokens on both sides" (length knownOfEach == 2)
+                cover 10 "tokens on one side" (length knownOfEach == 1)
+                cover
+                    5
+                    "cached tokens on both sides"
+                    (length (mapMaybe (.cached) knownOfEach) == 2)
+                both.models === one.models <> other.models
+                null (known both) === null knownOfEach
+                sum (map (.input) (known both)) === sum (map (.input) knownOfEach)
+                sum (map (.output) (known both)) === sum (map (.output) knownOfEach)
+                cachedSum (known both) === cachedSum knownOfEach
+                both <> third === one <> (other <> third)
+
+        it
             "shows a cached share exactly when the cached input is known and within the input"
             $ hedgehog
             $ do
@@ -2266,6 +2290,19 @@ genHostileView = do
     item =
         Text.intercalate "\n" . map nonBlankText
             <$> Gen.list (Range.linear 1 3) genReviewText
+
+-- | One spender's spawns, their models and tokens known or not.
+genSpent :: Gen Spent
+genSpent =
+    Spent
+        <$> Gen.nonEmpty
+            (Range.linear 1 3)
+            (Gen.maybe (Gen.element [text "opus", text "haiku"]))
+        <*> knownOrNot (Tokens <$> count <*> knownOrNot count <*> count)
+  where
+    -- 'Gen.maybe' gives a 'Nothing' too rarely to cover a side without tokens.
+    knownOrNot known = Gen.choice [pure Nothing, Just <$> known]
+    count = Gen.integral (Range.linear 0 1000)
 
 -- | A path a reviewer may cite: some parts end a comment, encode a byte or look like an anchor.
 genHostilePath :: Gen Path
