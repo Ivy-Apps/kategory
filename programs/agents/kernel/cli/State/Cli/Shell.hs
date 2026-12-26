@@ -5755,7 +5755,7 @@ chiefArchiveDead = runErrorNoCallStack $ do
     live <-
         liveSessions >>= \case
             LiveSessions.Whole live -> pure live
-            LiveSessions.Partial why _ -> orStop (Left (cannotJudge why))
+            LiveSessions.Partial why _ -> throwError (cannotJudge why)
     members <- traverse memberOf =<< Log.roots
     at <- Clock.now
     let dead = DeadRuns.deadRuns at live members
@@ -5788,13 +5788,12 @@ chiefArchiveDead = runErrorNoCallStack $ do
             <> "\n"
     told dead = \case
         ([], []) ->
-            Said
-                ( "no run to close, "
+            Said $
+                "no run to close, "
                     <> tshow (length dead.young)
                     <> " dead for less than "
                     <> DeadRuns.graceText
                     <> "\n"
-                )
         ([], revivable) -> Said (reviveFix revivable)
         (failures, revivable) ->
             Partly
@@ -5842,7 +5841,7 @@ closeDead launched aim = runErrorNoCallStack $ do
         | DeadRuns.asJudged aim (Lineage loaded.logged loaded.state found.children) =
             either
                 (([],) . Left . explainIn loaded.g loaded.state)
-                (Bifunctor.bimap (map (.envelope)) Right)
+                (bimap (map (.envelope)) Right)
                 (closedBy stamp loaded)
         | otherwise = ([], Right DeadRuns.WentOn)
     closedBy stamp loaded = do
@@ -5992,13 +5991,10 @@ localWorkAt merged place =
     -- A main checkout's own git dir is the repo's common one. None outside a repo.
     checkout = do
         top <- Git.toplevel
-        fmap
-            ( \common ->
-                if common == fromRight "" top </> ".git"
-                    then ChiefArchive.MainCheckout
-                    else ChiefArchive.LinkedWorktree
-            )
-            <$> Git.commonDir
+        fmap (checkoutOf (fromRight "" top </> ".git")) <$> Git.commonDir
+    checkoutOf ownDir common
+        | common == ownDir = ChiefArchive.MainCheckout
+        | otherwise = ChiefArchive.LinkedWorktree
     held = do
         here <- Monad.filterM (fmap isRight . fetched) merged
         Git.localWork (map fst here) >>= \case
@@ -6245,19 +6241,11 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         allowed branch path (ChiefStart.placeNew path found there placed earlier)
     case placing of
         ChiefStart.CutsBranch -> pure ()
-        ChiefStart.ReusesLeftover -> do
-            tip <-
-                orGitFailed ("--base " <> Artifact.branchText base)
-                    =<< inRepo (Git.originTip base)
-            at <- FileSystem.inDirectory (absPathText path) Git.headSha
-            allowed branch path (ChiefStart.leftoverAt base tip at)
+        ChiefStart.ReusesLeftover -> atBase base branch path
     session <- newSession
     prompt <-
-        orStop
-            ( Bifunctor.first
-                (promptTooLong asking)
-                (ChiefStart.newPrompt session repo base branch agent.lead ask.brief ask.goal)
-            )
+        orStop . Bifunctor.first (promptTooLong asking) $
+            ChiefStart.newPrompt session repo base branch agent.lead ask.brief ask.goal
     inRepo . onWorktree path $ \at -> case placing of
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
@@ -6266,6 +6254,13 @@ chiefStartsNew agent = runErrorNoCallStack $ do
   where
     ask = agent.ask
     asking = "chief start new --help"
+    -- The leftover worktree is reused only while it stands at the base's tip.
+    atBase base branch path = do
+        tip <-
+            orGitFailed ("--base " <> Artifact.branchText base)
+                =<< inRepo (Git.originTip base)
+        at <- FileSystem.inDirectory (absPathText path) Git.headSha
+        allowed branch path (ChiefStart.leftoverAt base tip at)
     allowed ::
         (Error Failure :> es') =>
         Branch -> AbsPath -> Either ChiefStart.NewRefusal a -> Eff es' a
@@ -6273,14 +6268,9 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         orStop . Bifunctor.first (newRefused asking ask.dir branch path)
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
-    branchTyped option raw =
-        orStop
-            . maybe
-                ( Left
-                    (startRefused asking (option <> " " <> raw) "git takes no such branch name")
-                )
-                Right
-            =<< Git.branchNamed raw
+    branchTyped option raw = maybe (throwError (noSuchName option raw)) pure =<< Git.branchNamed raw
+    noSuchName option raw =
+        startRefused asking (option <> " " <> raw) "git takes no such branch name"
 
 {- | @state chief start round@: an engineer's session on an open PR's head
 branch, as 'chiefStartsNew' prints one. Its worktree is reused while its
