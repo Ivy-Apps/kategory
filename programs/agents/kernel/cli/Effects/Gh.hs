@@ -37,7 +37,6 @@ import Data.Aeson.Text (encodeToLazyText)
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.Char (isDigit)
-import Data.Functor ((<&>))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -145,74 +144,80 @@ it is looked up depends on the platform.
 runGhWith ::
     (IOE :> es, RoFileSystem :> es) => FilePath -> Eff (Gh : es) a -> Eff es a
 runGhWith gh = interpret $ \_ -> \case
-    PrView ref ->
-        timed gh seconds "" (prViewArgs ref) >>= \case
-            Nothing -> pure (PrViewTimedOut seconds)
-            Just (ExitSuccess, out, _) -> pure (PrViewPrinted (Text.pack out))
-            Just (ExitFailure _, _, err) -> pure (PrViewFailed (Text.pack err))
+    PrView ref -> viewed <$> timed gh seconds "" (prViewArgs ref)
     RestPost path payload ->
         -- The body goes on stdin only: argv is visible to every process.
-        timed
-            gh
-            restSeconds
-            (LazyText.unpack (encodeToLazyText payload))
-            (postArgs path)
-            >>= \case
-                Nothing -> pure RestTimeout
-                -- gh exits 1 on an HTTP error status: still a response.
-                Just (_, out, err) -> case parseIncluded (Text.pack out) of
-                    Just response -> pure (Responded response)
-                    Nothing -> pure (RestFailed (restWhy path err))
-    RestList path ->
-        timed gh restSeconds "" (listArgs path) >>= \case
-            Nothing -> pure ListTimeout
-            -- --slurp cannot take -i: exit 0 says every page answered, with no status to read.
-            Just (ExitSuccess, out, _) -> pure (Listed (encodeUtf8 (Text.pack out)))
-            Just (ExitFailure _, _, err) -> pure (ListFailed (restWhy path err))
-    PrMerge url headSha ->
-        timed gh restSeconds "" (mergeArgs url headSha) <&> \case
-            Nothing -> "gh pr merge: no reply in " <> tshow restSeconds <> " s"
-            -- The lines after the first advise --admin.
-            Just (code, _, err) -> case firstLine err of
-                "" -> "gh pr merge said nothing: " <> tshow code
-                said -> said
+        posted path
+            <$> timed
+                gh
+                restSeconds
+                (LazyText.unpack (encodeToLazyText payload))
+                (postArgs path)
+    RestList path -> pagesOf path <$> timed gh restSeconds "" (listArgs path)
+    PrMerge url headSha -> mergeSaid <$> timed gh restSeconds "" (mergeArgs url headSha)
     ReadRateLimit ->
-        timed gh seconds "" ["api", "-H", apiVersion, "rate_limit"]
-            <&> first ("gh api rate_limit: " <>) . \case
-                Nothing -> Left ("no reply in " <> tshow seconds <> " s")
-                Just (ExitFailure _, _, err) -> Left (firstLine err)
-                Just (ExitSuccess, out, _) ->
-                    first
-                        Text.pack
-                        (eitherDecodeStrictText (Text.pack out) >>= parseEither graphqlLimit)
+        first ("gh api rate_limit: " <>) . limitRead
+            <$> timed gh seconds "" ["api", "-H", apiVersion, "rate_limit"]
     GraphQlQuery query ->
-        timed gh seconds "" (graphqlArgs query) >>= \case
-            Nothing ->
-                throwIO
-                    (GhOutage ("gh api graphql: no reply in " <> Text.pack (show seconds) <> " s"))
-            Just (ExitSuccess, out, _) ->
-                either
-                    ( throwIO
-                        . GhOutage
-                        . ("gh api graphql: a reply that is no JSON: " <>)
-                        . Text.pack
-                    )
-                    pure
-                    (eitherDecodeStrictText (Text.pack out))
-            Just (ExitFailure _, out, err) -> case partialReply out of
-                Just reply -> pure reply
-                Nothing -> throwIO (GhOutage ("gh api graphql: " <> Text.pack err))
+        timed gh seconds "" (graphqlArgs query)
+            >>= either (throwIO . GhOutage . ("gh api graphql: " <>)) pure . graphqlReply
 
-{- | Exit code, stdout and stderr of @gh@ on these arguments and this
-stdin, or Nothing past the timeout in seconds.
--}
+-- | Exit code, stdout and stderr of @gh@, or 'Nothing' past its timeout.
+type Ran = Maybe (ExitCode, String, String)
+
+viewed :: Ran -> PrView
+viewed = \case
+    Nothing -> PrViewTimedOut seconds
+    Just (ExitSuccess, out, _) -> PrViewPrinted (Text.pack out)
+    Just (ExitFailure _, _, err) -> PrViewFailed (Text.pack err)
+
+posted :: ApiPath -> Ran -> RestResult
+posted path = \case
+    Nothing -> RestTimeout
+    -- gh exits 1 on an HTTP error status: still a response.
+    Just (_, out, err) ->
+        maybe (RestFailed (restWhy path err)) Responded (parseIncluded (Text.pack out))
+
+pagesOf :: ApiPath -> Ran -> ListResult
+pagesOf path = \case
+    Nothing -> ListTimeout
+    -- --slurp cannot take -i: exit 0 says every page answered, with no status to read.
+    Just (ExitSuccess, out, _) -> Listed . encodeUtf8 . Text.pack $ out
+    Just (ExitFailure _, _, err) -> ListFailed (restWhy path err)
+
+mergeSaid :: Ran -> Text
+mergeSaid = \case
+    Nothing -> "gh pr merge: " <> noReplyIn restSeconds
+    -- The lines after the first advise --admin.
+    Just (code, _, err) -> case firstLine err of
+        "" -> "gh pr merge said nothing: " <> tshow code
+        said -> said
+
+limitRead :: Ran -> Either Text RateLimit
+limitRead = \case
+    Nothing -> Left (noReplyIn seconds)
+    Just (ExitFailure _, _, err) -> Left (firstLine err)
+    Just (ExitSuccess, out, _) ->
+        first Text.pack $
+            parseEither graphqlLimit =<< eitherDecodeStrictText (Text.pack out)
+
+graphqlReply :: Ran -> Either Text Value
+graphqlReply = \case
+    Nothing -> Left (noReplyIn seconds)
+    Just (ExitSuccess, out, _) ->
+        first (("a reply that is no JSON: " <>) . Text.pack)
+            . eitherDecodeStrictText
+            . Text.pack
+            $ out
+    Just (ExitFailure _, out, err) -> maybe (Left (Text.pack err)) Right (partialReply out)
+
+noReplyIn :: Int -> Text
+noReplyIn limit = "no reply in " <> tshow limit <> " s"
+
+-- | What @gh@ did on these arguments and this stdin, within the timeout in seconds.
 timed ::
     (IOE :> es, RoFileSystem :> es) =>
-    FilePath ->
-    Int ->
-    String ->
-    [String] ->
-    Eff es (Maybe (ExitCode, String, String))
+    FilePath -> Int -> String -> [String] -> Eff es Ran
 timed gh limit input args =
     procHere gh args
         >>= liftIO . timeout (limit * 1000000) . (`readCreateProcessWithExitCode` input)
