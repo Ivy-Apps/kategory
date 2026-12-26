@@ -2554,7 +2554,10 @@ commandInfo steps scope argv =
                     "with --quote: the file that holds it on origin's main, from the top of the asking run's repo"
                 )
     answerOf qid mode given by userWords quoted file = case (quoted, file) of
-        (Just line, _) -> provenAnswer whole mode by userWords line file
+        (Just line, _) -> case filter ("--" `Text.isPrefixOf`) given of
+            -- The free words take an unknown option in, which would land in the answer.
+            unknown : _ -> Left (provenUsage unknown "an answer on proof has no such option")
+            [] -> provenAnswer whole mode by userWords line file
         (Nothing, Just _) ->
             Left (provenUsage "--file" "it says where a --quote stands, and there is none")
         (Nothing, Nothing)
