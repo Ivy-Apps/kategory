@@ -4404,73 +4404,97 @@ refused last, showing the index its successor would load ('unreviewed').
 -}
 handOver ::
     (Shell es) => Steps -> Handover -> Review -> Eff es (Either Failure Text)
-handOver steps handover review = do
-    again <- rereadable
-    (beside, rows) <- besideHere
-    launcher <- relayLauncher
-    appendingOn
-        ( \stamp run ->
+handOver steps handover review = runExceptT $ do
+    reads' <- lift (HandoverReads <$> rereadable <*> besideHere <*> relayLauncher)
+    (text, gone) <-
+        ExceptT . fmap orNoRun . appendingOn $ \stamp run ->
             goneAlong run handover.reason $
-                let said after written =
-                        foldMap (uncurry (artifactLine run.state.run)) (artifactsWritten written)
-                            <> foldMap
-                                (\w -> "handover " <> numberedText run.state.run w.envelope.seq <> "\n")
-                                [w | w <- written, HandedOver _ <- [w.envelope.event]]
-                            <> handedOverAdvice
-                                after.run
-                                after.start
-                                ( relayEnding
-                                    launcher
-                                    after
-                                    (worktreeOf run.state.start run.logged)
-                                    (keptEvents run <> map (.envelope.event) written)
-                                )
-                                handover.reason
-                    drain = drainOf steps run.state
-                    draining = Relay.draining (keptEvents run)
-                    -- The drain finished only once no agent is at work, whatever the reason.
-                    drained =
-                        [ SelfResumed DrainFinished
-                        | draining
-                        , Relay.Drained <- [drain]
-                        ]
-                    -- Computed once: the review shows the log these events make, and the accept appends them.
-                    plan =
-                        resnapshotted
-                            stamp
-                            again
-                            run
-                            ( Plan
-                                (drained <> [HandedOver handover])
-                                (\after written -> printed (said after written))
-                            )
-                 in case (missingOf run.state run.logged, handover.reason, drain, draining, review) of
-                        -- A fresh session would lose the agents at work: the run drains first (#649).
-                        ([], Event.Context, Relay.Busy agents, True, _) ->
-                            (eventsOnly [], Left (drainsWhileAtWork run.state agents))
-                        -- Called before the warn limit: no drain to finish, the lead leads on.
-                        ([], Event.Context, Relay.Busy agents, False, _) ->
-                            (eventsOnly [], Left (leadsWhileAtWork agents))
-                        -- No Refused event, as for 'incomplete'. A handover the fold
-                        -- refuses is refused as the accept does, logged.
-                        ([], Event.Context, _, _, Unreviewed fix)
-                            | Right (written, after) <- commit stamp run (map (Cli,) plan.events) ->
-                                ( eventsOnly []
-                                , Left
-                                    ( unreviewed
-                                        (reviewIndex beside rows (readBytes again.files) written after)
-                                        fix
-                                    )
-                                )
-                        ([], _, _, _, _) -> recordedWithBlobs again [] stamp run (Right plan)
-                        -- No Refused event: the check guards no edge of the run's flow,
-                        -- so the log has nothing to warn of; the agent fills and reruns.
-                        (missing : more, _, _, _, _) -> (eventsOnly [], Left (incomplete (missing :| more)))
-        )
-        >>= \case
-            NoRun -> pure (Left noRun)
-            Ran (Left failure) -> pure (Left failure)
-            Ran (Right (text, gone)) -> Right . (text <>) <$> maybe (pure "") goneUp gone
+                handoverSettled steps reads' handover review (LockedRun stamp run)
+    lift ((text <>) <$> maybe (pure "") goneUp gone)
+
+-- | What a handover reads before the lock.
+data HandoverReads = HandoverReads
+    { again :: Reread
+    , beside :: (Beside, [Text])
+    -- ^ What the review's packet prints beside the log, and the log's rows.
+    , launcher :: Maybe Text
+    }
+
+{- | The handover as the locked run takes it, or why it does not. A refusal of
+its own logs no Refused event: the check guards no edge of the run's flow, so
+the log has nothing to warn of, and the agent reruns once it is fixed.
+-}
+handoverSettled ::
+    Steps ->
+    HandoverReads ->
+    Handover ->
+    Review ->
+    LockedRun ->
+    (Appending, Either Failure Output)
+handoverSettled steps reads' handover review (LockedRun stamp run) =
+    case nonEmpty (missingOf run.state run.logged) of
+        Just missing -> refusing (incomplete missing)
+        Nothing -> case handover.reason of
+            Event.Context -> byContext
+            Event.User -> accepted
+            Event.Crash -> accepted
+  where
+    refusing failure = (eventsOnly [], Left failure)
+    accepted = recordedWithBlobs reads'.again [] stamp run (Right plan)
+    byContext = case drain of
+        Relay.Busy agents
+            -- A fresh session would lose the agents at work: the run drains first (#649).
+            | Relay.draining (keptEvents run) ->
+                refusing (drainsWhileAtWork run.state agents)
+            -- Called before the warn limit: no drain to finish, the lead leads on.
+            | otherwise -> refusing (leadsWhileAtWork agents)
+        Relay.Drained -> case review of
+            Reviewed -> accepted
+            Unreviewed fix -> case commit stamp run (map (Cli,) plan.events) of
+                Right (written, after) -> refusing (unreviewed (indexOf written after) fix)
+                -- A handover the fold refuses is refused as the accept does, logged.
+                Left _ -> accepted
+    indexOf = uncurry reviewIndex reads'.beside (readBytes reads'.again.files)
+    drain = drainOf steps run.state
+    -- Computed once: the review shows the log these events make, and the accept appends them.
+    plan =
+        resnapshotted
+            stamp
+            reads'.again
+            run
+            (handoverPlan reads'.launcher run drain handover)
+
+{- | The handover's own events, a finished drain's end first: it finished only
+once no agent is at work, whatever the reason.
+-}
+handoverPlan :: Maybe Text -> Loaded -> Relay.Drain -> Handover -> Plan
+handoverPlan launcher run drain handover =
+    Plan
+        (drained <> [HandedOver handover])
+        (\after -> printed . handoverTold launcher run handover.reason after)
+  where
+    drained =
+        [ SelfResumed DrainFinished
+        | Relay.draining (keptEvents run)
+        , Relay.Drained <- [drain]
+        ]
+
+-- | What a handover prints: the files it registered, its own line and what to run next.
+handoverTold ::
+    Maybe Text -> Loaded -> Event.HandoverReason -> RunState -> [Written] -> Text
+handoverTold launcher run reason after written =
+    foldMap (uncurry (artifactLine run.state.run)) (artifactsWritten written)
+        <> foldMap
+            (\w -> "handover " <> numberedText run.state.run w.envelope.seq <> "\n")
+            [w | w <- written, HandedOver _ <- [w.envelope.event]]
+        <> handedOverAdvice after.run after.start ending' reason
+  where
+    ending' =
+        relayEnding
+            launcher
+            after
+            (worktreeOf run.state.start run.logged)
+            (keptEvents run <> map (.envelope.event) written)
 
 {- | A handover's output, and the parent it tells the run's agent is gone:
 only a tasked child's parent counts its agent at work, and no child's
@@ -4543,15 +4567,12 @@ again prints the bytes just read.
 -}
 reviewIndex :: Beside -> [Text] -> [ByteString] -> [Written] -> Loaded -> Text
 reviewIndex beside rows bytesRead written after =
-    Text.unlines
-        ( Resume.tieredIndex
-            ( packetInput
-                (Beside beside.notesDirs (beside.blobs <> blobsByKey bytesRead))
-                (rows <> map (Log.dumpedRow . (.envelope)) written)
-                after.state
-                after.logged
-            )
-        )
+    Text.unlines . Resume.tieredIndex $
+        packetInput
+            (Beside beside.notesDirs (beside.blobs <> blobsByKey bytesRead))
+            (rows <> map (Log.dumpedRow . (.envelope)) written)
+            after.state
+            after.logged
 
 {- | A context handover refused until its caller saw the index its successor
 loads, shown above the fix: exit 2. The fix is its own command line, with
