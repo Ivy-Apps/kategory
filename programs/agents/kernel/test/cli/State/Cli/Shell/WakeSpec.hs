@@ -13,6 +13,7 @@ import State.Golden (golden)
 import State.Run.Event (Event (Observed))
 import State.Run.Id (Key (..))
 import State.Run.Observation (ErrorKind (..), Observation (..))
+import State.Show (tshow)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -180,8 +181,7 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
     spawnedResearcher world = do
         hookSucceeds world "spawn" (spawned "researcher")
         _ <- hook world "bind" (spawnResult "researcher")
-        Text.pack . show . (+ 1) . length . takeWhile (/= "span_started")
-            <$> loggedEvents world
+        tshow . (+ 1) . length . takeWhile (/= "span_started") <$> loggedEvents world
     wakeLines =
         [ "wake armed: wakes the lead past 30m quiet"
         , "wake checked: woke (silent), quiet 31m"
