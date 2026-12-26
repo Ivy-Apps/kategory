@@ -42,9 +42,13 @@ module State.E2E.Drive (
     spawnsOnPrompt,
     drive,
     driveOn,
+    pipedBack,
     reviewedIn,
     strictlyReviewed,
     strictlyAtPlan,
+    Subagent (..),
+    workedThrough,
+    spawnBoundWith,
     contextHandover,
     researched,
     toImplement,
@@ -502,8 +506,10 @@ followed bin fix repo argv = do
 -- | @state ask --kind <kind> <question>@; the id it prints.
 askedQid :: FilePath -> Repo -> String -> [String] -> IO Text
 askedQid bin repo kind question = do
-    asked : _ <- called bin repo (["ask", "--kind", kind] <> question)
-    pure (Text.drop (Text.length "asked ") asked)
+    asked <- called bin repo (["ask", "--kind", kind] <> question)
+    case foldMap Text.words (take 1 asked) of
+        ["asked", qid] -> pure qid
+        _ -> fail ("no question asked: " <> show asked)
 
 -- | The plan the lead writes to the notes dir; its path.
 writtenPlan :: Repo -> IO FilePath
@@ -595,10 +601,8 @@ driveOn bin repo acts = do
                 <*> fired "bind" (spawnResult repo Null role "a1")
         HandsBack role message -> fired "handback" (reportedBack repo role message)
         AskUser kind question -> do
-            asked <- called bin repo (["ask", "--kind", kind] <> question)
-            case foldMap Text.words (take 1 asked) of
-                ["asked", qid] -> called bin repo ["answer", Text.unpack qid, "yes"]
-                _ -> [] <$ expectationFailure ("no question asked: " <> show asked)
+            qid <- askedQid bin repo kind question
+            called bin repo ["answer", Text.unpack qid, "yes"]
         Planned -> do
             path <- writtenPlan repo
             called bin repo ["record", "plan.done", path]
@@ -689,23 +693,21 @@ strictlyReviewed :: FilePath -> Repo -> IO [Text]
 strictlyReviewed bin repo = do
     hookBin <- getEnv "STATE_HOOK_BIN"
     let run = called bin repo
-        fired = hooked hookBin repo
     _ <- strictlyAtPlan bin repo "READY\nThe facts.\n"
     -- A review with no parent plans on a live requirement.
     _ <- run ["requirement", "add", "--source", "plan", "The change holds"]
     _ <- run ["record", "review_plan.done", "code", "R1"]
     tasks <- run ["tasks"]
-    for_ (plantedReviewers tasks) $ \reviewer -> do
-        let role = reviewerRole reviewer
-            agent = "a-" <> reviewer
-        _ <-
-            fired
-                "spawn"
-                (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
-        _ <- fired "bind" (spawnResult repo Null role agent)
-        fired
-            "handback"
-            (reportedBy repo (worker agent role) (childHandback 0 tasks reviewer))
+    for_ (plantedReviewers tasks) $ \reviewer ->
+        workedThrough
+            hookBin
+            repo
+            Subagent
+                { role = reviewerRole reviewer
+                , agent = "a-" <> reviewer
+                , prompt = "Reviewer: " <> reviewer <> "\nReview it.\n"
+                , report = childHandback 0 tasks reviewer
+                }
     traverse_
         run
         [["record", "triage.done", "--verdict", "R1=met"], ["record", "handback.done"]]
@@ -720,15 +722,35 @@ strictlyAtPlan :: FilePath -> Repo -> Text -> IO [Text]
 strictlyAtPlan bin repo report = do
     hookBin <- getEnv "STATE_HOOK_BIN"
     let run = called bin repo
-        fired = hooked hookBin repo
     traverse_
         run
         [["record", "fuel.set", "low"], ["next"], ["record", "risk.research"]]
-    _ <- fired "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
-    _ <- fired "bind" (spawnResult repo Null "skeptic" "a-skeptic")
-    _ <- fired "handback" (reportedBy repo (worker "a-skeptic" "skeptic") report)
+    workedThrough
+        hookBin
+        repo
+        Subagent
+            { role = "skeptic"
+            , agent = "a-skeptic"
+            , prompt = "Research it.\n"
+            , report
+            }
     traverse_ run [["record", "risk.enough"], ["record", "risk/notes.done"]]
     run ["next"]
+
+-- | A subagent of the lead's: the prompt it is spawned with, and the message it hands back.
+data Subagent = Subagent {role :: Text, agent :: Text, prompt :: Text, report :: Text}
+
+-- | The lead spawns this subagent, its result binds it, and it hands back, each by its hook.
+workedThrough :: FilePath -> Repo -> Subagent -> IO ()
+workedThrough hookBin repo Subagent {role, agent, prompt, report} = do
+    spawnBoundWith hookBin repo role agent prompt
+    void $ hooked hookBin repo "handback" (reportedBy repo (worker agent role) report)
+
+-- | The lead spawns this child of this role with this prompt, and its result binds it.
+spawnBoundWith :: FilePath -> Repo -> Text -> Text -> Text -> IO ()
+spawnBoundWith hookBin repo role child prompt = do
+    _ <- hooked hookBin repo "spawn" (spawnedWith repo role child prompt)
+    void $ hooked hookBin repo "bind" (spawnResult repo Null role child)
 
 unstated :: Text -> Text
 unstated line = fromMaybe line (Text.stripPrefix "state: " line)
@@ -819,18 +841,26 @@ throughDerisk =
 
 -- | A Balanced run to its first Simplify of the PR.
 toSimplifyPr :: [Act]
-toSimplifyPr =
+toSimplifyPr = toSimplifyPrKeeping 1
+
+-- | 'toSimplifyPr', its child review keeping this many findings.
+toSimplifyPrKeeping :: Int -> [Act]
+toSimplifyPrKeeping kept =
     Record ["fuel.set", "balanced"]
         : toImplement
-            <> [ ChildReview [] 1 []
+            <> [ ChildReview [] kept []
                , Record ["pick.final"]
                , Handback "pr-describer" ready
                , Handback "pr-visualizer" ready
                ]
 
 balancedPath :: [Act]
-balancedPath =
-    toSimplifyPr
+balancedPath = balancedKeeping 1
+
+-- | A Balanced run to its end, its child review keeping this many findings.
+balancedKeeping :: Int -> [Act]
+balancedKeeping kept =
+    toSimplifyPrKeeping kept
         <> [ Handback "pr-simplifier" simplified
            , Record ["await_ci.green"]
            , Record ["ready.done", prUrlString]
@@ -868,47 +898,11 @@ balancedTranscript =
 
 -- | Balanced, its child review clean: the pick takes final, so no fix loop.
 cleanPath :: [Act]
-cleanPath =
-    Record ["fuel.set", "balanced"]
-        : toImplement
-            <> [ ChildReview [] 0 []
-               , Record ["pick.final"]
-               , Handback "pr-describer" ready
-               , Handback "pr-visualizer" ready
-               , Handback "pr-simplifier" simplified
-               , Record ["await_ci.green"]
-               , Record ["ready.done", prUrlString]
-               , Record ["gaps.done"]
-               ]
+cleanPath = balancedKeeping 0
 
+-- | A clean child review moves the parent as one with a finding does.
 cleanTranscript :: [Text]
-cleanTranscript =
-    [ "fuel.set -> gather"
-    , "gather.research -> gather/research"
-    , "gather/research.spawned -> gather"
-    , "gather.interview -> interview"
-    , "interview.asked -> gather"
-    , "gather/research.handed_back -> gather"
-    , "span_ended -> gather"
-    , "gather.enough -> gather/notes"
-    , "gather/notes.done -> skip_derisk"
-    , "skip_derisk.run -> derisk"
-    , "derisk.enough -> derisk/notes"
-    , "derisk/notes.done -> plan"
-    ]
-        <> refinedTranscript
-        <> ["confirm.confirmed -> draft"]
-        <> oneSliceTranscript
-        <> [ "skip_refactor.skip -> spawn_review"
-           , "pick.final -> describe"
-           , "describe.done -> skip_polish"
-           , "skip_polish.run -> visual"
-           , "visual.done -> simplify_pr"
-           , "simplify_pr.done -> await_ci"
-           , "await_ci.green -> ready"
-           , "ready.done -> gaps"
-           , "gaps.done -> out"
-           ]
+cleanTranscript = balancedTranscript
 
 {- | Low: its one researcher, then the kernel skips derisk (so no skeptic),
 the refine passes, the refactor and the PR's polish (visual, simplify_pr).
