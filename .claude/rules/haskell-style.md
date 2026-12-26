@@ -97,7 +97,8 @@ it. Then pick the form that composes best:
   lands. That is why it comes last.
 - In an `ExceptT` block, `ExceptT action` runs an action that returns `Either`,
   `except e` takes a pure `Either` and `lift action` runs one that cannot fail.
-  Change an error's type with `withExceptT f`, or `first f` on an `Either`.
+  Change an error's type with `first`: `except (first f e)`,
+  `ExceptT (first f <$> action)`.
 - `ExceptT` comes from `Control.Monad.Trans.Except`. Its library needs
   `transformers` in `build-depends`.
 - Keep `bracket`, `finally` and `onException` out of an `ExceptT` block. Its
@@ -111,10 +112,10 @@ it. Then pick the form that composes best:
 
 ```haskell
 -- before
-titleKey title = TitleKey (Text.unwords (Text.words (Text.toCaseFold (nonBlankText title))))
+endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest logs)))
 tierChoices = Text.intercalate "|" (map tierText (tiers SweepClean))
 -- after
-titleKey = TitleKey . Text.unwords . Text.words . Text.toCaseFold . nonBlankText
+endedSessions = Map.keysSet . Map.filter snd . Map.unionsWith max . map newest
 tierChoices = Text.intercalate "|" . map tierText . tiers $ SweepClean
 ```
 
