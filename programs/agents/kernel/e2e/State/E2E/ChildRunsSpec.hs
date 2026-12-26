@@ -5,6 +5,7 @@ module State.E2E.ChildRunsSpec (spec) where
 
 import Data.Foldable (for_)
 import Data.Maybe (mapMaybe)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Graph (placeName)
 import State.Category.Step (stateNameText)
@@ -63,7 +64,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 -- The old breakdown's merged tasks are history: only the new one's task is sent.
                 ( take 1 spawns
                     , filter (\line -> any (`Text.isInfixOf` line) ["task t", "replaced:"]) shown
-                    , [ Text.unwords (take 2 (Text.words line))
+                    , [ Text.unwords . take 2 . Text.words $ line
                       | line <- resumed
                       , any (`Text.isPrefixOf` Text.strip line) ["tasks (", "t1 ", "t2 ", "t3 "]
                       ]
@@ -134,18 +135,17 @@ spec = stateSpec $ \bin _hookBin -> do
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 _ <- called bin repo ["override", "breakdown", "re-plan"]
-                let failed = Text.unpack (Text.unlines ["FAILED it died", "Run: " <> c1])
-                refused <- stateIn bin repo failed ["handback", "engineer"]
+                refused <- handback bin repo c1 "FAILED it died"
                 refused.err
                     `shouldBe` [ "state handback: breakdown.handed_back - the run is at breakdown: a child's spawn and hand-back are taken at engineers or off the fan-out"
                                , "fix: state override engineers \"<why>\"  # then run the child's command again"
                                ]
                 followed
                     bin
-                    (Text.unwords (drop 1 (foldMap Text.words (drop 1 refused.err))))
+                    (Text.unwords . drop 1 . foldMap Text.words . drop 1 $ refused.err)
                     repo
                     ["override", "engineers", "back", "to", "the", "fan-out"]
-                _ <- succeeded =<< stateIn bin repo failed ["handback", "engineer"]
+                _ <- succeeded =<< handback bin repo c1 "FAILED it died"
                 for_
                     [ ["override", "breakdown", "re-plan"]
                     , taskAdd (plainTask "t3" [])
@@ -163,9 +163,8 @@ spec = stateSpec $ \bin _hookBin -> do
                 w1 <- worktree repo "w1"
                 c1 <- childRun bin w1 parent "n1" "t1"
                 _ <- called bin repo ["record", "task", "t1", "merged", Text.unpack prUrl]
-                let ready url = Text.unpack (Text.unlines ["READY " <> url, "Run: " <> c1])
-                other <- stateIn bin repo (ready (prUrl <> "0")) ["handback", "engineer"]
-                same <- stateIn bin repo (ready prUrl) ["handback", "engineer"]
+                other <- handback bin repo c1 ("READY " <> prUrl <> "0")
+                same <- handback bin repo c1 ("READY " <> prUrl)
                 shown <- called bin repo ["show"]
 
                 (other.code, same.code, filter ("task t1" `Text.isInfixOf`) shown)
@@ -238,22 +237,15 @@ spec = stateSpec $ \bin _hookBin -> do
             qid `shouldSatisfy` ((grandRun <> ":") `Text.isPrefixOf`)
             take 1 midAsked `shouldSatisfy` mentions ("state forward " <> qid)
             take 1 topAsked `shouldSatisfy` mentions ("state rule " <> qid)
-            take 1 topResume
-                `shouldBe` [ "RESUME "
-                                <> midRun
-                                <> " with the answer to "
-                                <> qid
-                                <> ": postgres"
-                                <> resumeTail midRun
-                           ]
-            take 1 midResume
-                `shouldBe` [ "RESUME "
-                                <> grandRun
-                                <> " with the answer to "
-                                <> qid
-                                <> ": postgres"
-                                <> resumeTail grandRun
-                           ]
+            let resumes run =
+                    [ "RESUME "
+                        <> run
+                        <> " with the answer to "
+                        <> qid
+                        <> ": postgres"
+                        <> resumeTail run
+                    ]
+            map (take 1) [topResume, midResume] `shouldBe` map resumes [midRun, grandRun]
             map (mentions (qid <> " Design")) shown `shouldBe` [True, True, True]
             map (mentions "postgres") shown `shouldBe` [True, True, True]
             Just again `shouldBe` lastMaybe shown
@@ -319,10 +311,7 @@ spec = stateSpec $ \bin _hookBin -> do
                         briefedChild
                             bin
                             repo
-                            ( map
-                                Text.unpack
-                                (["brief", roleText role] <> task)
-                            )
+                            (map Text.unpack $ ["brief", roleText role] <> task)
                             (initLineRunsIn child repo)
                             (repo.root </> "child")
                     home <- canonicalizePath (repo.root </> ".local" </> "state")
@@ -363,11 +352,8 @@ spec = stateSpec $ \bin _hookBin -> do
                 _ <- brokenDown bin repo [(plainTask "t1" []) {worktree = shellPath w1.work}]
                 let engineer = w1 {notes = repo.root </> "n1"}
                 engineerRun <-
-                    briefedInit bin repo ["brief", "engineer", "--task", "t1"] repo engineer.notes
-                        >>= \case
-                            [line, _, "next: state next"]
-                                | Just run <- Text.stripPrefix "started " line -> pure run
-                            other -> fail ("not started in its task's worktree: " <> show other)
+                    runStarted
+                        =<< briefedInit bin repo ["brief", "engineer", "--task", "t1"] repo engineer.notes
                 _ <- driveOn bin engineer [Override "spawn_review", Commit]
                 (run, lead) <-
                     briefedChild
@@ -392,7 +378,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 engineer <- runOf bin repo
                 -- Of the diff from main: a PR's gather asks GitHub for its threads, which the fake gh lacks.
                 lead <-
-                    state
+                    called
                         bin
                         repo
                         [ "init"
@@ -405,7 +391,6 @@ spec = stateSpec $ \bin _hookBin -> do
                         , "--base"
                         , "main"
                         ]
-                        >>= succeeded
                         >>= \case
                             [_, _, next]
                                 | Just top <- ownWorktreeNamed next ->
@@ -428,8 +413,7 @@ spec = stateSpec $ \bin _hookBin -> do
         it
             "runs a user's review where it starts and keeps that worktree"
             $ \repo -> do
-                _ <-
-                    startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+                _ <- reviewOfMain bin repo
                 done <- strictlyReviewed bin repo
                 take 1 done `shouldBe` ["DONE R1=met findings: none"]
                 doesDirectoryExist repo.work `shouldReturn` True
@@ -438,8 +422,7 @@ spec = stateSpec $ \bin _hookBin -> do
             "plants only the house-rules and blockers lanes at Low, on a sensitive diff that changes the model"
             $ \repo -> do
                 let run = called bin repo
-                _ <-
-                    startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+                _ <- reviewOfMain bin repo
                 _ <- strictlyAtPlan bin repo "READY\nThe facts.\n"
                 _ <- run ["requirement", "add", "--source", "plan", "The change holds"]
                 _ <- run ["record", "review_plan.done", "sensitive", "R1", "--changes-model"]
@@ -450,8 +433,7 @@ spec = stateSpec $ \bin _hookBin -> do
             "cuts a risk too long for review_plan's advice and names the state sql that prints it whole"
             $ \repo -> do
                 let facts = Text.replicate 2000 "the facts "
-                _ <-
-                    startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+                _ <- reviewOfMain bin repo
                 advice <- strictlyAtPlan bin repo ("READY\n" <> facts <> "\n")
                 let cut = filter (Text.isInfixOf " cut to fit, whole in: ") advice
                 rows <-
@@ -473,3 +455,17 @@ spec = stateSpec $ \bin _hookBin -> do
             advice <- called bin repo ["next"]
             filter (Text.isPrefixOf "  PR") advice
                 `shouldBe` ["  PR: " <> Text.pack roundUrlString <> " (ready)"]
+
+-- | A user's review of the branch from main, started in this worktree; its run's id.
+reviewOfMain :: FilePath -> Repo -> IO Text
+reviewOfMain bin repo =
+    startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+
+-- | The 10x pipes in what this engineer child reported.
+handback :: FilePath -> Repo -> Text -> Text -> IO Ran
+handback bin repo child report =
+    stateIn
+        bin
+        repo
+        (Text.unpack . Text.unlines $ [report, "Run: " <> child])
+        ["handback", "engineer"]
