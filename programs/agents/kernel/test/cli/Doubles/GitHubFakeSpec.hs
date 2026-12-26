@@ -1,6 +1,6 @@
 module Doubles.GitHubFakeSpec (spec) where
 
-import Control.Monad (void)
+import Control.Monad (void, (<=<))
 import Data.Aeson (Value, decodeStrict, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseMaybe)
 import Data.Bifunctor (bimap)
@@ -23,7 +23,7 @@ import Doubles.GitHubFake (
     pullRequest,
     runGitHubFake,
  )
-import Effectful (Eff, runPureEff)
+import Effectful (Eff, runPureEff, (:>))
 import Effects.Clock (Clock, sleep)
 import Effects.Gh (
     ApiPath (..),
@@ -73,7 +73,7 @@ spec = do
             map (\c -> c.anchor) after.comments `shouldBe` [OnLines 10 12]
     describe "create a file-level comment" $ do
         it "creates its own COMMENTED review with an empty body" $ do
-            let ((result, after), _) = run Map.empty pr (restPost comments (fileLevel "a.hs"))
+            let ((result, after), _) = run Map.empty pr postFileLevel
             fmap status result `shouldBe` Right (Just 201)
             map (\r -> (r.author, r.body, r.state)) after.reviews
                 `shouldBe` [(botLogin, "", Commented)]
@@ -87,11 +87,11 @@ spec = do
             "refuses every POST until the wait has passed, counting the seconds left down"
             $ do
                 let posts = do
-                        first <- restPost comments (fileLevel "a.hs")
+                        first <- postFileLevel
                         sleep 20
-                        second <- restPost comments (fileLevel "a.hs")
+                        second <- postFileLevel
                         sleep 9
-                        third <- restPost comments (fileLevel "a.hs")
+                        third <- postFileLevel
                         pure [first, second, third]
                     ((result, after), _) =
                         run (Map.singleton 1 (Throttle (RetryAfterSeconds TooManyRequests) 30)) pr posts
@@ -118,12 +118,12 @@ spec = do
                 `shouldBe` Right (Just "Tue, 15 Dec 2026 00:01:31 GMT")
     describe "faults" $ do
         it "lands a POST that times out" $ do
-            let ((result, after), end) = run (Map.singleton 1 TimeOut) pr (restPost comments (fileLevel "a.hs"))
+            let ((result, after), end) = run (Map.singleton 1 TimeOut) pr postFileLevel
             result `shouldBe` Right RestTimeout
             length after.comments `shouldBe` 1
             end `shouldBe` read "2026-12-15 00:01:00 UTC"
         it "fails a POST that reaches no GitHub with gh's error, landing nothing" $ do
-            let ((result, after), _) = run (Map.singleton 1 Unreachable) pr (restPost comments (fileLevel "a.hs"))
+            let ((result, after), _) = run (Map.singleton 1 Unreachable) pr postFileLevel
             result
                 `shouldBe` Right
                     ( RestFailed
@@ -132,22 +132,20 @@ spec = do
             length after.comments `shouldBe` 0
         it "keeps what landed before a crash" $ do
             let ((result, after), _) =
-                    run (Map.singleton 2 Crash) pr $
-                        restPost comments (fileLevel "a.hs") *> restPost comments (fileLevel "a.hs")
+                    run (Map.singleton 2 Crash) pr (postFileLevel *> postFileLevel)
             void result `shouldBe` Left Crashed
             length after.comments `shouldBe` 1
     describe "lists" $ do
         it "slurps pages of 100" $ do
             let seeded = pr {reviews = [Review n botLogin "abc" "" Commented | n <- [1 .. 150]]}
-                ((result, _), _) = run Map.empty seeded (restList (ApiPath "repos/o/r/pulls/65/reviews"))
+                ((result, _), _) = run Map.empty seeded (restList reviews)
             fmap pageSizes result `shouldBe` Right (Just [100, 50])
         it "slurps an empty list as one empty page" $ do
-            let ((result, _), _) = run Map.empty pr (restList (ApiPath "repos/o/r/pulls/65/comments"))
+            let ((result, _), _) = run Map.empty pr (restList comments)
             fmap pageSizes result `shouldBe` Right (Just [0])
         it "lists a comment with the commit it was posted on" $ do
             let ((result, _), _) =
-                    run Map.empty pr $
-                        restPost comments (fileLevel "a.hs") *> restList comments
+                    run Map.empty pr (postFileLevel *> restList comments)
             fmap commits result `shouldBe` Right (Just [("abc", "abc")])
         it "times a list out with no pages" $ do
             let ((result, _), end) = run (Map.singleton 1 TimeOut) pr (restList comments)
@@ -190,6 +188,10 @@ inline path line =
         , "body" .= ("x" :: Text)
         ]
 
+-- | A file-level comment on a.hs, which the diff touches.
+postFileLevel :: (Gh :> es) => Eff es RestResult
+postFileLevel = restPost comments (fileLevel "a.hs")
+
 fileLevel :: Text -> Value
 fileLevel path =
     object
@@ -200,41 +202,34 @@ fileLevel path =
         ]
 
 status :: RestResult -> Maybe Natural
-status = \case
-    Responded response -> Just response.status.statusCode
-    RestTimeout -> Nothing
-    RestFailed _ -> Nothing
+status = fmap (.status.statusCode) . responded
 
 field :: Text -> RestResult -> Maybe Text
-field name = \case
-    Responded response -> header name response.headers
-    RestTimeout -> Nothing
-    RestFailed _ -> Nothing
+field name = header name . (.headers) <=< responded
 
 errors :: RestResult -> Maybe [Text]
-errors = \case
-    Responded response -> decodeStrict response.body >>= parseMaybe (withObject "422" (.: "errors"))
+errors =
+    parseMaybe (withObject "422" (.: "errors"))
+        <=< decodeStrict . (.body)
+        <=< responded
+
+responded :: RestResult -> Maybe RestResponse
+responded = \case
+    Responded response -> Just response
     RestTimeout -> Nothing
     RestFailed _ -> Nothing
 
 pageSizes :: ListResult -> Maybe [Int]
-pageSizes = \case
-    Listed pages -> map length <$> (decodeStrict pages :: Maybe [[Value]])
-    ListTimeout -> Nothing
-    ListFailed _ -> Nothing
+pageSizes = fmap (map length) . listed
 
 -- | Each listed entry's @commit_id@ and @original_commit_id@.
 commits :: ListResult -> Maybe [(Text, Text)]
-commits = \case
-    Listed pages ->
-        (decodeStrict pages :: Maybe [[Value]])
-            >>= parseMaybe
-                ( traverse
-                    ( withObject
-                        "comment"
-                        (\o -> (,) <$> o .: "commit_id" <*> o .: "original_commit_id")
-                    )
-                    . concat
-                )
+commits = parseMaybe (traverse commitIds . concat) <=< listed
+  where
+    commitIds = withObject "comment" $ \o -> (,) <$> o .: "commit_id" <*> o .: "original_commit_id"
+
+listed :: ListResult -> Maybe [[Value]]
+listed = \case
+    Listed pages -> decodeStrict pages
     ListTimeout -> Nothing
     ListFailed _ -> Nothing
