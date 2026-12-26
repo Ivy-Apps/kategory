@@ -4,12 +4,14 @@ words, and the run reads it nowhere.
 module State.Cli.Shell.FeedbackSpec (spec) where
 
 import Data.Foldable (for_)
+import Data.IORef (IORef)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World
 import State.Run.Event (Envelope (..), Event (FedBack))
 import State.Run.EventGen (titled)
 import State.Run.Feedback (Sentiment (..))
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (Spec, before, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = describe "the user's feedback over the doubles" $ before newWorld $ do
@@ -41,22 +43,21 @@ spec = describe "the user's feedback over the doubles" $ before newWorld $ do
         "refuses a sentiment other than negative, neutral or positive, logging nothing"
         $ \world -> do
             _ <- startedRun world
-            before' <- loggedEvents world
-            ran <- state world ["feedback", "--sentiment", "angry", "make", "it", "blue"]
-            logged' <- loggedEvents world
-            (ran.code, ran.err, logged')
-                `shouldBe` ( 2
-                           ,
-                               [ "state feedback: --sentiment angry - a sentiment is negative|neutral|positive"
-                               , "fix: state help"
-                               ]
-                           , before'
-                           )
+            ran <- unlogged world ["feedback", "--sentiment", "angry", "make", "it", "blue"]
+            ran
+                `shouldRefuseWith` [ "state feedback: --sentiment angry - a sentiment is negative|neutral|positive"
+                                   , "fix: state help"
+                                   ]
 
     it "refuses feedback with no sentiment, logging nothing" $ \world -> do
         _ <- startedRun world
-        before' <- loggedEvents world
-        ran <- state world ["feedback", "make", "it", "blue"]
-        logged' <- loggedEvents world
-        (ran.code, take 1 ran.err, logged')
-            `shouldBe` (2, ["Missing: --sentiment negative|neutral|positive"], before')
+        ran <- unlogged world ["feedback", "make", "it", "blue"]
+        ran `shouldRefuseSaying` "Missing: --sentiment negative|neutral|positive"
+
+-- | How the call ran, once checked that it logged nothing.
+unlogged :: IORef World -> [Text] -> IO Ran
+unlogged world argv = do
+    before' <- loggedEvents world
+    ran <- state world argv
+    loggedEvents world `shouldReturn` before'
+    pure ran
