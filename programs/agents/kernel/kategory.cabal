@@ -368,6 +368,7 @@ library cli
     , process
     , text
     , time
+    , transformers
     , unix
     , wai
     , warp

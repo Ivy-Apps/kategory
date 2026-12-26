@@ -23,6 +23,8 @@ import Control.Applicative (liftA3, (<|>))
 import Control.Exception (Exception, IOException)
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Aeson qualified as Aeson
 import Data.Bifunctor (bimap)
 import Data.Bifunctor qualified as Bifunctor
@@ -3096,25 +3098,7 @@ execute steps = \case
         Right . either (Unwatched . failureText "wake") id
             <$> outageAware (refusalAware (wake step))
     AwaitResumes -> awaitResumes steps
-    Command.Chief CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
-    Command.Chief (LogLaunch launch) -> saying $ chiefLaunched launch
-    Command.Chief (LogRevive run session item) -> saying $ chiefRevived run session item
-    Command.Chief (LogRound handle) -> saying $ chiefActs ChiefEvent.RoundStarted (pure handle)
-    Command.Chief (MergeChief pr judged) -> saying $ chiefMerge pr judged
-    Command.Chief WatchChief -> Right <$> chiefWatch
-    Command.Chief (SeeItems handles) -> saying $ chiefActs ChiefEvent.Seen handles
-    Command.Chief (TakeItem handle) -> saying $ chiefActs ChiefEvent.Taken (pure handle)
-    Command.Chief (TellRun run handle text) -> saying $ chiefTell run handle text
-    Command.Chief (AnswerChief relayed) -> chiefAnswer relayed
-    Command.Chief (OpenChief named) -> chiefOpen named
-    Command.Chief ListActs -> saying chiefDid
-    Command.Chief (StartNew agent) -> saying $ chiefStartsNew agent
-    Command.Chief (StartRound asked) -> saying $ chiefStartsRound asked
-    Command.Chief (StartRevive asked) -> saying $ chiefStartsRevive asked
-    Command.Chief (StartAdmin asked) -> saying $ chiefStartsAdmin asked
-    Command.Chief (CloseIssue closing) -> saying $ chiefCloseIssue closing
-    Command.Chief (ArchiveRun run ended) -> saying $ chiefArchive run ended
-    Command.Chief ArchiveDead -> chiefArchiveDead
+    Command.Chief step -> executeChief step
     Help -> saying $ pure (Right (help steps))
     ListRoles -> saying $ pure (Right (roleFamilies steps))
     Render block flow -> saying $ pure (Right (rendered steps block flow))
@@ -3139,183 +3123,265 @@ execute steps = \case
     Dump run -> saying $ dump run
     Report kind window -> saying $ Right <$> Log.report kind window
     ReportGaps window repo format -> saying $ Right <$> Log.gapsReport window repo format
-    ReportUsage range run groups -> saying $ do
-        at <- Clock.now
-        Right <$> Log.usageReport (boundsAt at range) run groups
+    ReportUsage range run groups ->
+        saying $
+            Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
     Resume run k -> saying $ resumePacket run k
     Next format -> saying (nextStep steps id format)
-    HandbackOf role child worked -> saying $ do
-        input <- stdinText "the hand-back"
-        case input of
-            Left failure -> pure (Left failure)
-            Right message -> do
-                again <- rereadable
-                -- Read before the lock, as the hook reads it.
-                let aheadOf node =
-                        runHere
-                            >>= maybe
-                                (pure (Right NoneAhead))
-                                (\run -> readAhead run (const (Just node)) message)
-                ahead <- case worked of
-                    Just (WorkedVerifier group) -> aheadOf (OnVerifier group)
-                    Just (WorkedReviewer reviewer) -> aheadOf (OnReviewer reviewer)
-                    Just (WorkedSlice _) -> pure (Right NoneAhead)
-                    Nothing -> pure (Right NoneAhead)
-                appendingOn
-                    ( endedBy $ \stamp run ->
-                        let workerHandback slice
-                                -- The hook's rule ('followedAt'): no step of the run reads it.
-                                | runsNoStep steps run.g role =
-                                    Right
-                                        (returnedAlone steps run.g run.state role Nothing (OnSlice <$> slice) message)
-                                | otherwise =
-                                    Bifunctor.first
-                                        (handbackFailure run.state role child)
-                                        ( handbackPlan
-                                            steps
-                                            stamp.head
-                                            run.g
-                                            run.state
-                                            (nextAsk run)
-                                            role
-                                            Nothing
-                                            child
-                                            slice
-                                            message
-                                        )
-                         in ending
-                                again
-                                []
-                                stamp
-                                run
-                                ( maybe
-                                    (Right ())
-                                    (Left . Refusing . StrictHatch)
-                                    (strictHatch run.state.start (HandbackOf role child worked))
-                                    *> unlogged
-                                        ( case worked of
-                                            Just (WorkedReviewer reviewer) ->
-                                                ahead <&> \read' -> reviewerHandback stamp run role reviewer read' message
-                                            Just (WorkedSlice slice) -> workerHandback (Just slice)
-                                            Just (WorkedVerifier group) ->
-                                                ahead >>= \read' -> verifierHandback run group read' message
-                                            Nothing -> workerHandback Nothing
-                                        )
-                                )
-                    )
-                    >>= \case
-                        NoRun -> pure (Left noRun)
-                        Ran (Left failure) -> pure (Left failure)
-                        Ran (Right (out, ended)) ->
-                            Right . (out.text <>) <$> maybe (pure "") runWorktreesRemoved ended
+    HandbackOf role child worked -> saying $ handedBackHere steps role child worked
     ConcernRaise cid ->
-        saying $
-            stdinText "the findings"
-                >>= either (pure . Left) (onRunCommand . RaiseFrom cid)
-    MergeSlice slice sha ->
-        saying $ do
-            (counted, warned) <- sliceCounts slice
-            fmap (warned <>)
-                <$> onRunCommand (Record (MovesSlice slice (const (SliceMerged sha counted))))
+        saying . runExceptT $
+            ExceptT . onRunCommand steps . RaiseFrom cid
+                =<< ExceptT (stdinText "the findings")
+    MergeSlice slice sha -> saying $ sliceMergedHere steps slice sha
     -- The child's reopened first, then the lead's records of it.
     OnRun command@(Retry task Reopen why) ->
-        saying $
-            reopenedFirst task why >>= \case
-                Left failure -> pure (Left failure)
-                Right () -> onRunCommand command
-    OnRun command -> saying $ onRunCommand command
+        saying . runExceptT $
+            ExceptT (reopenedFirst task why) *> ExceptT (onRunCommand steps command)
+    OnRun command -> saying $ onRunCommand steps command
     RelayAnswers relayed -> relayAnswers relayed
+
+executeChief :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
+executeChief = \case
+    CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
+    LogLaunch launch -> saying $ chiefLaunched launch
+    LogRevive run session item -> saying $ chiefRevived run session item
+    LogRound handle -> saying $ chiefActs ChiefEvent.RoundStarted (pure handle)
+    MergeChief pr judged -> saying $ chiefMerge pr judged
+    WatchChief -> Right <$> chiefWatch
+    SeeItems handles -> saying $ chiefActs ChiefEvent.Seen handles
+    TakeItem handle -> saying $ chiefActs ChiefEvent.Taken (pure handle)
+    TellRun run handle text -> saying $ chiefTell run handle text
+    AnswerChief relayed -> chiefAnswer relayed
+    OpenChief named -> chiefOpen named
+    ListActs -> saying chiefDid
+    StartNew agent -> saying $ chiefStartsNew agent
+    StartRound asked -> saying $ chiefStartsRound asked
+    StartRevive asked -> saying $ chiefStartsRevive asked
+    StartAdmin asked -> saying $ chiefStartsAdmin asked
+    CloseIssue closing -> saying $ chiefCloseIssue closing
+    ArchiveRun run ended -> saying $ chiefArchive run ended
+    ArchiveDead -> chiefArchiveDead
+
+-- | A worker's hand-back piped in by hand: what its command line names, and its message.
+data PipedIn = PipedIn
+    { role :: AgentRole
+    , child :: Maybe RunId
+    , worked :: Maybe Worked
+    , message :: Text
+    }
+
+{- | @state handback@: the message on stdin recorded on the run here, then the
+worktrees of a run it ended removed.
+-}
+handedBackHere ::
+    (Shell es) =>
+    Steps ->
+    AgentRole ->
+    Maybe RunId ->
+    Maybe Worked ->
+    Eff es (Either Failure Text)
+handedBackHere steps role child worked = runExceptT $ do
+    message <- ExceptT (stdinText "the hand-back")
+    again <- lift rereadable
+    -- Read before the lock, as the hook reads it. Its failure waits: no run here,
+    -- then a strict run's refusal, is told first.
+    ahead <- lift (aheadOfWorked worked message)
+    let piped = PipedIn {role, child, worked, message}
+    (out, ended) <-
+        ExceptT . fmap orNoRun . appendingOn . endedBy $ \stamp run ->
+            ending again [] stamp run (pipedPlan steps piped ahead (LockedRun stamp run))
+    lift $ (out.text <>) <$> maybe (pure "") runWorktreesRemoved ended
+
+-- | What a verifier's or a reviewer's hand-back needs read before the lock.
+aheadOfWorked ::
+    (Ctx :> es, Git :> es, Log :> es) =>
+    Maybe Worked -> Text -> Eff es (Either Failure ReadAhead)
+aheadOfWorked worked message = case worked of
+    Just (WorkedVerifier group) -> aheadOf (OnVerifier group)
+    Just (WorkedReviewer reviewer) -> aheadOf (OnReviewer reviewer)
+    Just (WorkedSlice _) -> pure (Right NoneAhead)
+    Nothing -> pure (Right NoneAhead)
   where
-    onRunCommand command =
-        -- Read before the lock, as GitHub is: the requirements a review run under a parent reviews.
-        liftA3 (,,)
-            <$> reviewingHere
-            <*> childJudgedHere command
-            <*> linesAtHeadHere command
-            >>= \case
-                Left failure -> pure (Left failure)
-                Right (reviewing, judged, atHead) -> do
-                    answerer <- answererHere command
-                    -- And the file the command names, and the run's files.
-                    file <- traverse readAt (fileOf command)
-                    unknown <- Monad.filterM unstored (evidenceOf command)
-                    -- The gaps a filed gap may repeat: read before it is logged, never itself.
-                    roots <- concat <$> sequenceA [Log.openGaps | Record (Filing _) <- [command]]
-                    absent <- portsAbsent command
-                    again <- rereadable
-                    let reads' =
-                            CommandReads
-                                { file = file
-                                , atHead = atHead
-                                , unstored = unknown
-                                , roots = roots
-                                , absent = absent
-                                , reviewing = reviewing
-                                , judged = judged
-                                }
-                    handingBack
-                        steps
-                        ( \stamp run -> case heldFor answerer command stamp run of
-                            Just failure -> (eventsOnly [], Left failure)
-                            Nothing ->
-                                let (owed, asked) = dueBefore command stamp run
-                                 in ending
-                                        again
-                                        (readBytes (toList file))
-                                        stamp
-                                        run
-                                        ( settledFirst owed
-                                            <$> planOf steps reads' (LockedRun stamp asked) command
-                                        )
-                        )
-                        <&> \case
-                            -- With no run, nothing says where the run is: every event is named.
-                            NoRun | RecordUnknown name <- command -> Left (anyEvent name)
-                            NoRun -> Left noRun
-                            Ran result -> result
-    fileOf = \case
-        Record recording -> case recording of
-            NamesFile _ path _ -> Just path
-            AddsTask _ -> Nothing
-            ChangesTask _ _ -> Nothing
-            Plain _ -> Nothing
-            AtHead _ -> Nothing
-            Filing _ -> Nothing
-            OnTask _ _ -> Nothing
-            OnChild _ _ -> Nothing
-            HeadOf _ _ -> Nothing
-            OnTasks _ _ -> Nothing
-            NeedDone _ _ -> Nothing
-            MovesTask _ _ -> Nothing
-            AddsSlice {} -> Nothing
-            ChangesSlice {} -> Nothing
-            MovesSlice _ _ -> Nothing
-            AddsRequirement _ -> Nothing
-            Judging _ _ -> Nothing
-            JoinsFix _ -> Nothing
-            Triaging {} -> Nothing
-            Picking {} -> Nothing
-        RecordUnknown _ -> Nothing
-        Brief _ _ -> Nothing
-        ShowRun -> Nothing
-        Override _ _ -> Nothing
-        Void _ _ -> Nothing
-        AskOwn {} -> Nothing
-        AskFrom {} -> Nothing
-        RuleOn {} -> Nothing
-        Retry {} -> Nothing
-        Forward _ _ -> Nothing
-        Answer {} -> Nothing
-        Park _ _ -> Nothing
-        StopRun _ -> Nothing
-        Pending -> Nothing
-        ListRequirements -> Nothing
-        RaiseFrom _ _ -> Nothing
-        NoteOn {} -> Nothing
-        MoveEpic _ _ -> Nothing
+    aheadOf node =
+        runHere
+            >>= maybe
+                (pure (Right NoneAhead))
+                (\run -> readAhead run (const (Just node)) message)
+
+-- | What a piped hand-back records, by the node its worker worked. A strict run takes none.
+pipedPlan ::
+    Steps ->
+    PipedIn ->
+    Either Failure ReadAhead ->
+    LockedRun ->
+    Either Unplanned Plan
+pipedPlan steps piped ahead locked@(LockedRun stamp run) = do
+    traverse_
+        (Left . Refusing . StrictHatch)
+        (strictHatch run.state.start (HandbackOf piped.role piped.child piped.worked))
+    unlogged $ case piped.worked of
+        Just (WorkedReviewer reviewer) ->
+            ahead <&> \read' ->
+                reviewerHandback stamp run piped.role reviewer read' piped.message
+        Just (WorkedSlice slice) -> pipedWorkerPlan steps piped (Just slice) locked
+        Just (WorkedVerifier group) ->
+            ahead >>= \read' -> verifierHandback run group read' piped.message
+        Nothing -> pipedWorkerPlan steps piped Nothing locked
+
+-- | 'pipedPlan' for a worker that is no reviewer or verifier, on the slice it names.
+pipedWorkerPlan ::
+    Steps -> PipedIn -> Maybe SliceId -> LockedRun -> Either Failure Plan
+pipedWorkerPlan steps piped slice (LockedRun stamp run)
+    -- The hook's rule ('followedAt'): no step of the run reads it.
+    | runsNoStep steps run.g piped.role =
+        Right
+            ( returnedAlone
+                steps
+                run.g
+                run.state
+                piped.role
+                Nothing
+                (OnSlice <$> slice)
+                piped.message
+            )
+    | otherwise =
+        Bifunctor.first
+            (handbackFailure run.state piped.role piped.child)
+            ( handbackPlan
+                steps
+                stamp.head
+                run.g
+                run.state
+                (nextAsk run)
+                piped.role
+                Nothing
+                piped.child
+                slice
+                piped.message
+            )
+
+-- | A slice's merge recorded with its changed lines. When they are unknown, why is told first.
+sliceMergedHere ::
+    (Shell es) => Steps -> SliceId -> Sha -> Eff es (Either Failure Text)
+sliceMergedHere steps slice sha = do
+    (counted, warned) <- sliceCounts slice
+    fmap (warned <>)
+        <$> onRunCommand steps (Record (MovesSlice slice (const (SliceMerged sha counted))))
+
+-- | A command on the run here: what it needs read first, then planned and recorded under the lock.
+onRunCommand ::
+    (Shell es) => Steps -> RunCommand -> Eff es (Either Failure Text)
+onRunCommand steps command = runExceptT $ do
+    reads' <- ExceptT (commandReads command)
+    again <- lift rereadable
+    ExceptT $
+        handingBack
+            steps
+            (\stamp run -> commandEnding steps again reads' command (LockedRun stamp run))
+            <&> \case
+                -- With no run, nothing says where the run is: every event is named.
+                NoRun | RecordUnknown name <- command -> Left (anyEvent name)
+                NoRun -> Left noRun
+                Ran result -> result
+
+-- | What the command needs, read before the lock, as GitHub is.
+commandReads ::
+    (Shell es) => RunCommand -> Eff es (Either Failure CommandReads)
+commandReads command = runExceptT $ do
+    -- One 'ExceptT' over the three: each is read even when one before it fails.
+    (reviewing, judged, atHead) <-
+        ExceptT $
+            liftA3 (,,)
+                <$> reviewingHere
+                <*> childJudgedHere command
+                <*> linesAtHeadHere command
+    lift $ do
+        answerer <- answererHere command
+        file <- traverse readAt (fileOf command)
+        unknown <- Monad.filterM unstored (evidenceOf command)
+        -- The gaps a filed gap may repeat: read before it is logged, never itself.
+        roots <- concat <$> sequenceA [Log.openGaps | Record (Filing _) <- [command]]
+        absent <- portsAbsent command
+        pure
+            CommandReads
+                { file
+                , atHead
+                , unstored = unknown
+                , roots
+                , absent
+                , reviewing
+                , judged
+                , answerer
+                }
+
+{- | What a command appends and prints, its run locked: a held one only its
+refusal, any other its plan, after the events due before it.
+-}
+commandEnding ::
+    Steps ->
+    Reread ->
+    CommandReads ->
+    RunCommand ->
+    LockedRun ->
+    (Appending, Either Failure Output)
+commandEnding steps again reads' command (LockedRun stamp run) =
+    case heldFor reads'.answerer command stamp run of
+        Just failure -> (eventsOnly [], Left failure)
+        Nothing ->
+            let (owed, asked) = dueBefore command stamp run
+             in ending
+                    again
+                    (readBytes (toList reads'.file))
+                    stamp
+                    run
+                    (settledFirst owed <$> planOf steps reads' (LockedRun stamp asked) command)
+
+-- | The file a command names.
+fileOf :: RunCommand -> Maybe FilePath
+fileOf = \case
+    Record recording -> case recording of
+        NamesFile _ path _ -> Just path
+        AddsTask _ -> Nothing
+        ChangesTask _ _ -> Nothing
+        Plain _ -> Nothing
+        AtHead _ -> Nothing
+        Filing _ -> Nothing
+        OnTask _ _ -> Nothing
+        OnChild _ _ -> Nothing
+        HeadOf _ _ -> Nothing
+        OnTasks _ _ -> Nothing
+        NeedDone _ _ -> Nothing
+        MovesTask _ _ -> Nothing
+        AddsSlice {} -> Nothing
+        ChangesSlice {} -> Nothing
+        MovesSlice _ _ -> Nothing
+        AddsRequirement _ -> Nothing
+        Judging _ _ -> Nothing
+        JoinsFix _ -> Nothing
+        Triaging {} -> Nothing
+        Picking {} -> Nothing
+    RecordUnknown _ -> Nothing
+    Brief _ _ -> Nothing
+    ShowRun -> Nothing
+    Override _ _ -> Nothing
+    Void _ _ -> Nothing
+    AskOwn {} -> Nothing
+    AskFrom {} -> Nothing
+    RuleOn {} -> Nothing
+    Retry {} -> Nothing
+    Forward _ _ -> Nothing
+    Answer {} -> Nothing
+    Park _ _ -> Nothing
+    StopRun _ -> Nothing
+    Pending -> Nothing
+    ListRequirements -> Nothing
+    RaiseFrom _ _ -> Nothing
+    NoteOn {} -> Nothing
+    MoveEpic _ _ -> Nothing
 
 -- | Stdin as text, or the refusal naming what it was to hold.
 stdinText :: (Console :> es) => Text -> Eff es (Either Failure Text)
@@ -7963,6 +8029,8 @@ data CommandReads = CommandReads
     -- ^ Where the run keeps the requirements its review is checked against.
     , judged :: Maybe Picks
     -- ^ For a pick, the latest child review run's judgement.
+    , answerer :: Answerer
+    -- ^ Who answers or parks a question.
     }
 
 -- | What a command appends and prints, from what it read and the run under its lock, or why not.
