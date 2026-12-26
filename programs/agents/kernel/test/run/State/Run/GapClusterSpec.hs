@@ -3,6 +3,7 @@ module State.Run.GapClusterSpec (spec) where
 
 import Control.Monad (when)
 import Data.Foldable (for_)
+import Data.Function (applyWhen)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Hedgehog (Gen, cover, discard, forAll, (/==), (===))
@@ -134,8 +135,8 @@ spec = describe "State.Run.GapCluster" $ do
 
         it "an accepted link changes the root only of the dup's cluster" $ hedgehog $ do
             w <- forAll genWorld
-            let accepted =
-                    [(d, r) | d <- Map.keys w.statuses, r <- Map.keys w.statuses, accepts w (d, r)]
+            let gaps = Map.keys w.statuses
+                accepted = filter (accepts w) ((,) <$> gaps <*> gaps)
             when (null accepted) discard
             (dup, root) <- forAll (Gen.element accepted)
             let after = linkIn w (dup, root)
@@ -176,9 +177,7 @@ linkIn w (dup, root) = w {named = Map.insert dup root w.named}
 replayLinks :: Map EventRef GapStatus -> [(EventRef, EventRef)] -> World
 replayLinks statuses = foldl' step (World statuses Map.empty)
   where
-    step w proposal
-        | accepts w proposal = linkIn w proposal
-        | otherwise = w
+    step w proposal = applyWhen (accepts w proposal) (`linkIn` proposal) w
 
 isClosedRoot :: LinkDecision -> Bool
 isClosedRoot = \case
