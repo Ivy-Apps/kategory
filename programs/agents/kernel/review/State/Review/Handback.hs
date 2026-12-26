@@ -54,6 +54,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Fuel (parseByName)
+import State.List (repeated)
 import State.Requirement.Id (
     RequirementId,
     firstId,
@@ -695,7 +696,7 @@ requirementsIn ::
 requirementsIn listed lines' =
     ( Map.fromListWith (\_ first -> first) onListed
     , errors
-        <> [RepeatedRequirement rid | (rid, n) <- Map.toList counts, n > (1 :: Int)]
+        <> map RepeatedRequirement (repeated judged)
         <> map (UnlistedRequirement . fst) others
         <> [MissingRequirements missing | not (Set.null missing)]
     )
@@ -705,8 +706,8 @@ requirementsIn listed lines' =
         not (Text.null line)
             && (not (Set.null listed) || not (numbered 'R' line || isNothing (nonNone line)))
     (onListed, others) = partition ((`Set.member` listed) . fst) verdicts
-    counts = Map.fromListWith (+) [(rid, 1) | (rid, _) <- onListed]
-    missing = Set.difference listed (Map.keysSet counts)
+    judged = map fst onListed
+    missing = Set.difference listed (Set.fromList judged)
 
 -- | @R<n> Met|Not met|Unverified <why>@, the verdict in any case.
 verdictOf :: Text -> Either BlockError (RequirementId, (Judgement, NonBlank))
