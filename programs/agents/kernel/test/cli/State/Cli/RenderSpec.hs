@@ -157,7 +157,7 @@ spec = describe "State.Cli.Render" $ do
 
         it
             "renders a lead's rows under the header, how many and whether, with no worker's depth"
-            $ fuel (Lead (leadOf EngineerFlow))
+            $ fuel (leading EngineerFlow)
                 `shouldBe` Text.unlines
                     [ "| Step | Low | Balanced | Max |"
                     , "|---|---|---|---|"
@@ -182,7 +182,7 @@ spec = describe "State.Cli.Render" $ do
         it "captions a lead's table per flow when it leads several" $
             filter
                 ("In the `" `Text.isPrefixOf`)
-                (Text.lines (fuel (Lead (leadOf PrReviewFlow))))
+                (Text.lines . fuel . leading $ PrReviewFlow)
                 `shouldBe` ["In the `review` flow:", "In the `pr-review` flow:"]
 
         it "renders a worker's depth as its own row" $
@@ -194,7 +194,7 @@ spec = describe "State.Cli.Render" $ do
                            ]
 
         it "renders one level's column alone, with each row's name" $
-            take 4 (Text.lines (fuelAt Balanced (Lead (leadOf EngineerFlow))))
+            (take 4 . Text.lines . fuelAt Balanced . leading $ EngineerFlow)
                 `shouldBe` [ "| Step | Balanced |"
                            , "|---|---|"
                            , "| Researchers | up to 10 |"
@@ -223,12 +223,12 @@ spec = describe "State.Cli.Render" $ do
                            ]
 
         it "renders for a printed lead no table, only where its rows print" $
-            fuelRendered (Lead (leadOf EngineerFlow))
+            fuelRendered (leading EngineerFlow)
                 `shouldBe` "state next prints the engineer Fuel rows at the run's Fuel: its file pastes none\n"
 
         it "renders for a pasted role its whole table" $
-            map fuelRendered [Lead (leadOf ReviewFlow), Researcher, Refactorer]
-                `shouldBe` map fuel [Lead (leadOf ReviewFlow), Researcher, Refactorer]
+            map fuelRendered [leading ReviewFlow, Researcher, Refactorer]
+                `shouldBe` map fuel [leading ReviewFlow, Researcher, Refactorer]
 
         it
             "gives a run's block its lead's rows at the run's level, under a caption, for a printed lead only"
@@ -238,7 +238,7 @@ spec = describe "State.Cli.Render" $ do
               )
                 `shouldBe` ( Just
                                 ( "Your Fuel rows at Low:\n\n"
-                                    <> fuelAt Low (Lead (leadOf ArchitectFlow))
+                                    <> fuelAt Low (leading ArchitectFlow)
                                 )
                            , Nothing
                            , Nothing
@@ -247,7 +247,7 @@ spec = describe "State.Cli.Render" $ do
         it "gives every flow's lead its rows, printed for its run or pasted in its file" $
             [ flow
             | flow <- [minBound .. maxBound]
-            , let lead = Lead (leadOf flow)
+            , let lead = leading flow
                   printed = isJust (fuelBlock flow Balanced)
                   pasted = fuelRendered lead == fuel lead
             , printed == pasted
@@ -330,6 +330,10 @@ spec = describe "State.Cli.Render" $ do
                 , "- `slowdown`: it cost time or tokens."
                 , "- `papercut`: an annoyance."
                 ]
+
+-- | The role that leads this flow, as the Fuel tables name it.
+leading :: FlowName -> FuelRole
+leading = Lead . leadOf
 
 {- | Rendered Fuel tables cut to the Step column and this level's: each
 table line keeps those cells, a caption or blank line stays as it is.
