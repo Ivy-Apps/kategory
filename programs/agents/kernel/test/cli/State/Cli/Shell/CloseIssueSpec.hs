@@ -21,6 +21,7 @@ import Doubles.Gh (
 import State.Cli.Shell.ChiefWorld (deeds)
 import State.Cli.Shell.World
 import State.Run.ChiefEvent (Deed (IssueClosed))
+import State.Show (tshow)
 import State.Step.Artifact (Repo (..), Url (..))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -93,13 +94,7 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
             seq' <- length <$> loggedEvents world
             succeeds
                 world
-                [ "record"
-                , "instructed"
-                , "permission"
-                , "none"
-                , "--replaces"
-                , Text.pack (show seq')
-                ]
+                ["record", "instructed", "permission", "none", "--replaces", tshow seq']
 
             (said, _) <- refusal world "" closing12
 
@@ -289,7 +284,6 @@ told :: IORef World -> Text -> IO ()
 told world words' = do
     _ <- chiefOf world
     succeeds world ["record", "instructed", "permission", words']
-    pure ()
 
 closing12 :: [Text]
 closing12 = closing "acme/widget#12" done
