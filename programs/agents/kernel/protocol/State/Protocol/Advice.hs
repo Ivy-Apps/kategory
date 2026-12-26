@@ -1258,27 +1258,22 @@ awaited, a task is left to park.
 -}
 atFan :: ScopedFan -> [RunId] -> RunState -> Action
 atFan at ended state =
-    fromMaybe
-        leave
-        ( asum
-            ( [ first now.unrecorded
-              , question
-              , first now.triage
-              , first now.record
-              , first now.resume
-              , first now.spawn
-              , awaitAnswer
-              ]
-                <> map handedUp [minBound .. maxBound]
-                <> [awaitChildren, awaitCi, awaitMerge]
-            )
-        )
+    fromMaybe (leaveFan at here) . asum $
+        [ first now.unrecorded
+        , question
+        , first now.triage
+        , first now.record
+        , first now.resume
+        , first now.spawn
+        , awaitAnswer
+        ]
+            -- CI first: this run waits on it, or hands it up again.
+            <> map (`childrenAwait` here) [minBound .. maxBound]
+            <> [awaitChildren, awaitCi, awaitMerge]
   where
     now = atOnce at ended state
     first = fmap snd . listToMaybe
     here = fanIn state.fans at
-    fan = at.fan
-    waiting = Work.waiting Task.kind here
     question =
         listToMaybe
             [ Triage p.asking.question (triaging state p.asking)
@@ -1288,41 +1283,46 @@ atFan at ended state =
     awaitAnswer =
         listToMaybe
             [AwaitAnswer p.asking.question | p <- state.pending, p.waits == ForAnswer]
-    -- What the waiting children handed up, CI first: this run waits on it, or hands it up again.
-    handedUp on =
-        AwaitOn . handedUpOn on
-            <$> NonEmpty.nonEmpty
-                [ oneLineText ref
-                | c <- waiting
-                , Just (Awaits awaited ref) <- [Work.latest c]
-                , awaited == on
-                ]
-    {- A child's CI refs are its words: the PR urls among them. A child that
-    named no url hides its PR only when another child named one, a rare mix.
-    -}
-    handedUpOn on refs = case on of
-        Ci ->
-            CiOn
-                ( maybe
-                    PrUnknown
-                    PrsKnown
-                    (NonEmpty.nonEmpty (foldMap (mapMaybe Task.prWord . Text.words) refs))
-                )
-        Merge -> MergeOf (Text.unwords (toList refs))
     awaitChildren = AwaitChildren <$> NonEmpty.nonEmpty (Set.toList here.atWork)
     -- A task's PR in CI, a fixer's push after its child finished: the 10x records it green or parks it.
     awaitCi =
         AwaitOn . CiOn . PrsKnown <$> NonEmpty.nonEmpty (Task.ciAwaited here)
     awaitMerge = AwaitMerge <$> NonEmpty.nonEmpty (withPrs here (Task.mergesAwaited here))
-    leave = Run $ case Work.unsettled Task.kind here of
-        task : _ ->
-            one
-                ("state record task " <> taskIdText task <> " parked <why>")
-                "no agent works on it and none can start it: park it"
-        [] ->
-            one
-                (recordCommand (fanEvent Leaves (qualify at.scope (namedState fan))))
-                "every task is settled: the fan-out ends"
+
+-- | The wait on what the fan-out's waiting children handed up of this kind, if one did.
+childrenAwait :: Waiting -> TaskWork -> Maybe Action
+childrenAwait on fan =
+    AwaitOn . awaitedIn
+        <$> NonEmpty.nonEmpty
+            [ oneLineText ref
+            | c <- Work.waiting Task.kind fan
+            , Just (Awaits awaited ref) <- [Work.latest c]
+            , awaited == on
+            ]
+  where
+    {- A child's CI refs are its words: the PR urls among them. A child that
+    named no url hides its PR only when another child named one, a rare mix.
+    -}
+    awaitedIn refs = case on of
+        Ci ->
+            CiOn
+                . maybe PrUnknown PrsKnown
+                . NonEmpty.nonEmpty
+                . foldMap (mapMaybe Task.prWord . Text.words)
+                $ refs
+        Merge -> MergeOf . Text.unwords . toList $ refs
+
+-- | At a fan-out with nothing to do or wait on: park a task left, else end the fan-out.
+leaveFan :: ScopedFan -> TaskWork -> Action
+leaveFan at fan = Run $ case Work.unsettled Task.kind fan of
+    task : _ ->
+        one
+            ("state record task " <> taskIdText task <> " parked <why>")
+            "no agent works on it and none can start it: park it"
+    [] ->
+        one
+            (recordCommand . fanEvent Leaves . qualify at.scope . namedState $ at.fan)
+            "every task is settled: the fan-out ends"
 
 {- | Each task's first action the run takes at once at a fan-out, in
 'atFan''s order, but for the one 'atFan' advises: a task's line never
@@ -1330,15 +1330,8 @@ waits on another task's.
 -}
 alsoAtFan :: ScopedFan -> [RunId] -> RunState -> Action -> [Action]
 alsoAtFan at ended state advised =
-    filter
-        (/= advised)
-        ( map
-            snd
-            ( nubOrdOn
-                fst
-                (now.unrecorded <> now.triage <> now.record <> now.resume <> now.spawn)
-            )
-        )
+    filter (/= advised) . map snd . nubOrdOn fst $
+        now.unrecorded <> now.triage <> now.record <> now.resume <> now.spawn
   where
     now = atOnce at ended state
 
@@ -1354,78 +1347,90 @@ data AtOnce = AtOnce
 atOnce :: ScopedFan -> [RunId] -> RunState -> AtOnce
 atOnce at ended state =
     AtOnce
-        { unrecorded =
-            [ ( task.id
-              , Run
-                    ( piped
-                        ("state handback " <> roleText (taskRole task))
-                        ( "child "
-                            <> runIdText c.child.run
-                            <> " ended, its hand-back unrecorded: pipe it in"
-                        )
-                    )
-              )
-            | c <- Work.running here
-            , c.child.run `elem` ended
-            , Just task <- [Task.childTask here c.child.run]
-            ]
-        , triage =
-            [ (task, TriageStop child.run (retryable task) stop)
-            | (child, stop) <- Work.untriaged Task.kind here
-            , Tasked task <- [Task.childTaskId child]
-            ]
+        { unrecorded = unrecordedEnds ended here
+        , triage = childStops (fuelOf state) here
         , record = recordsFinished here
         , resume = take room resumes
-        , spawn =
-            take
-                (room - length resumes)
-                [ (task.id, Spawn (taskRole task) (Just (ForTask task.id)))
-                | task <- Work.ready Task.kind (askingChildren state) here
-                ]
+        , spawn = take (room - length resumes) (readySpawns (askingChildren state) here)
         }
   where
     -- A resume or a spawn starts a child lead: at most 'maxChildLeads' work at once.
     room = fromIntegral (childLeadRoom state)
-    resumes =
-        [ ( task.id
-          , answered
-                c
-                task
-                ("the answer to " <> qidText qid <> ": " <> replyText kind answer)
-          )
-        | (qid, kind, answer) <- given state
-        , Just c <- [Work.askedBy here qid]
-        , c `elem` waiting
-        , Just task <- [Task.childTask here c.child.run]
-        ]
-            <> lost
+    resumes = answeredResumes (given state) here <> orphanResumes here
+    here = fanIn state.fans at
+
+-- | The hand-back to pipe in of each child this run counts running whose log shows it @ended@.
+unrecordedEnds :: [RunId] -> TaskWork -> [(TaskId, Action)]
+unrecordedEnds ended fan =
+    [ ( task.id
+      , Run $
+            piped
+                ("state handback " <> roleText (taskRole task))
+                ( "child "
+                    <> runIdText c.child.run
+                    <> " ended, its hand-back unrecorded: pipe it in"
+                )
+      )
+    | c <- Work.running fan
+    , c.child.run `elem` ended
+    , Just task <- [Task.childTask fan c.child.run]
+    ]
+
+-- | The triage of each child's stop, its task named while a retry is left.
+childStops :: Fuel -> TaskWork -> [(TaskId, Action)]
+childStops fuel fan =
+    [ (task, TriageStop child.run (retryable task) stop)
+    | (child, stop) <- Work.untriaged Task.kind fan
+    , Tasked task <- [Task.childTaskId child]
+    ]
+  where
+    retryable task = if Work.retryLeft Task.kind fuel fan task then Just task else Nothing
+
+-- | The resume of each child that waits on one of these given answers.
+answeredResumes :: [(QId, Kind, Ask.Reply)] -> TaskWork -> [(TaskId, Action)]
+answeredResumes answers fan =
+    [ ( task.id
+      , answered
+            c
+            (taskRole task)
+            ("the answer to " <> qidText qid <> ": " <> replyText kind answer)
+      )
+    | (qid, kind, answer) <- answers
+    , Just c <- [Work.askedBy fan qid]
+    , c `elem` Work.waiting Task.kind fan
+    , Just task <- [Task.childTask fan c.child.run]
+    ]
+  where
     -- A message reaches only a living agent of this session: one lost or gone takes a fresh agent.
-    answered c task reply = case agentLost c.agent of
+    answered c role reply = case agentLost c.agent of
         Nothing -> Resume c.child.run ("with " <> reply)
         Just why ->
-            resumeFresh
-                c.child.run
-                why
-                (taskRole task)
-                ("with its spawn prompt and " <> reply)
-    here = fanIn state.fans at
-    waiting = Work.waiting Task.kind here
-    {- A child that never handed back and has no agent lost it at a restart,
-    its agent is gone, or it was reopened: a fresh one resumes its run. -}
-    lost =
-        [ ( task.id
-          , resumeFresh
-                c.child.run
-                (orphanedText c)
-                (taskRole task)
-                "with its spawn prompt"
-          )
-        | c <- Work.running here
-        , Work.Orphaned <- [Work.standing Task.kind here c]
-        , Just task <- [Task.childTask here c.child.run]
-        ]
-    retryable task =
-        if Work.retryLeft Task.kind (fuelOf state) here task then Just task else Nothing
+            resumeFresh c.child.run why role ("with its spawn prompt and " <> reply)
+
+{- | The resume of each child that never handed back and has no agent: it lost
+it at a restart, its agent is gone, or it was reopened. A fresh one resumes
+its run.
+-}
+orphanResumes :: TaskWork -> [(TaskId, Action)]
+orphanResumes fan =
+    [ ( task.id
+      , resumeFresh c.child.run (orphanedText c) (taskRole task) "with its spawn prompt"
+      )
+    | c <- Work.running fan
+    , Work.Orphaned <- [Work.standing Task.kind fan c]
+    , Just task <- [Task.childTask fan c.child.run]
+    ]
+
+-- | The spawn of each task ready for a child, given the children that wait on a question.
+readySpawns :: [RunId] -> TaskWork -> [(TaskId, Action)]
+readySpawns asking fan =
+    [ (task.id, spawnFor task)
+    | task <- Work.ready Task.kind asking fan
+    ]
+
+-- | The spawn of the task's lead.
+spawnFor :: Task -> Action
+spawnFor task = Spawn (taskRole task) (Just (ForTask task.id))
 
 {- | Why an orphaned child takes a fresh agent: its lead reopened it, a
 restart lost its own, or its own is gone.
