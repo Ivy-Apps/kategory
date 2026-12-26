@@ -192,36 +192,41 @@ spec = describe "State.Cli.Command" $ do
         refusal argv = case parseCommand steps argv of
             Right (_, Left failure) -> Right failure
             _ -> Left "not a refusal"
+        -- A run started in the notes dir /n with these further options.
+        initWith argv = parse (["init", "--notes", "/n"] <> argv)
         -- The labels a note given this one --label parses to.
         noteLabelled raw =
             labelled
                 (parse ["note", "--topic", "t", "--tier", "useful", "--label", raw, "text"])
         -- The event @record@ appends, at HEAD 'sha' when it records one.
-        recorded argv = case parse ("record" : argv) of
-            Right (OnRun (Record (Plain event))) -> Right event
-            Right (OnRun (Record (AtHead event))) -> Right (event sha)
-            -- No verdict to key: the run keys one by its requirement.
-            Right (OnRun (Record (Judging [] event))) -> Right (event Map.empty)
-            Right (OnRun (Record (Picking rows [] event))) -> Right (event (Picks rows Map.empty))
-            -- No fixer handed back: the round touched nothing.
-            Right (OnRun (Record (JoinsFix event))) -> Right (event Set.empty)
-            Right _ -> Left "not a record"
-            Left why -> Left why
+        recorded argv =
+            parse ("record" : argv) >>= \case
+                OnRun (Record (Plain event)) -> Right event
+                OnRun (Record (AtHead event)) -> Right (event sha)
+                -- No verdict to key: the run keys one by its requirement.
+                OnRun (Record (Judging [] event)) -> Right (event Map.empty)
+                OnRun (Record (Picking rows [] event)) -> Right (event (Picks rows Map.empty))
+                -- No fixer handed back: the round touched nothing.
+                OnRun (Record (JoinsFix event)) -> Right (event Set.empty)
+                _ -> Left "not a record"
         -- A triage's decisions and outcome, no verdict to key.
-        triagedBy argv = case parse ("record" : "triage.done" : argv) of
-            Right (OnRun (Record (Triaging decisions [] [] event))) -> Right (decisions, event Map.empty)
-            Right _ -> Left "not a triage"
-            Left why -> Left why
+        triagedBy argv =
+            parse ("record" : "triage.done" : argv) >>= \case
+                OnRun (Record (Triaging decisions [] [] event)) -> Right (decisions, event Map.empty)
+                _ -> Left "not a triage"
+        decidedBy argv = fst <$> triagedBy argv
+        -- The decisions of a triage given this one --decide.
+        decided form = decidedBy ["--decide", form]
         -- The concerns a triage drops, and why.
-        droppedBy argv = case parse ("record" : "triage.done" : argv) of
-            Right (OnRun (Record (Triaging _ concerns [] _))) -> Right concerns
-            Right _ -> Left "not a triage"
-            Left why -> Left why
+        droppedBy argv =
+            parse ("record" : "triage.done" : argv) >>= \case
+                OnRun (Record (Triaging _ concerns [] _)) -> Right concerns
+                _ -> Left "not a triage"
         -- The gap @record gap@ drafts, before the run fills in its area and reporter.
-        drafted argv = case parse ("record" : argv) of
-            Right (OnRun (Record (Filing gap))) -> Right gap
-            Right _ -> Left "not a gap"
-            Left why -> Left why
+        drafted argv =
+            parse ("record" : argv) >>= \case
+                OnRun (Record (Filing gap)) -> Right gap
+                _ -> Left "not a gap"
         helpOf argv = case parseCommand steps argv of
             Left said -> fromRight "not help" (usage "state" said)
             Right _ -> "not help"
@@ -281,15 +286,13 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` Right (Gap.draft Gap.Code (gapText "no hook fact"))
 
         it "refuses a gap with no source, its fix line naming the sources" $
-            case parseCommand steps ["record", "gap", "no", "hook", "fact"] of
-                Right (_, Left failure) ->
-                    (failure.why, toList failure.fixes)
-                        `shouldBe` ( "who owns the fix, as --source <harness|code|setup>"
-                                   ,
-                                       [ "state record gap <text> --source <harness|code|setup> [--kind <kernel|prose|tool|permission|ci|process|other>] [--severity <blocker|slowdown|papercut>] [--area <area>] [--evidence <run:seq|url>]..."
-                                       ]
-                                   )
-                _ -> expectationFailure "not a refusal"
+            whyAndFixes
+                <$> refusal ["record", "gap", "no", "hook", "fact"]
+                `shouldBe` Right
+                    ( "who owns the fix, as --source <harness|code|setup>"
+                    , pure
+                        "state record gap <text> --source <harness|code|setup> [--kind <kernel|prose|tool|permission|ci|process|other>] [--severity <blocker|slowdown|papercut>] [--area <area>] [--evidence <run:seq|url>]..."
+                    )
 
         it "records a gap's kind, severity, area and evidence, the evidence in order" $
             drafted
@@ -437,29 +440,21 @@ spec = describe "State.Cli.Command" $ do
                     )
 
         it "reads each category a keep takes, with its data" $
-            map
-                (fmap fst . triagedBy . ("--decide" :) . pure . ("1.G1.1=kept:major:" <>) . fst)
-                categories
-                `shouldBe` map
-                    ( \(_, category) -> Right [(Review.findingId "1.G1.1", Review.Kept Review.Major category)]
-                    )
-                    categories
+            map (decided . ("1.G1.1=kept:major:" <>) . fst) categories
+                `shouldBe` map (Right . pure . keptMajor . snd) categories
 
         it "reads each drop reason, with its evidence" $
-            map
-                (fmap fst . triagedBy . ("--decide" :) . pure . ("1.G1.1=dropped:" <>) . fst)
-                reasons
+            map (decided . ("1.G1.1=dropped:" <>) . fst) reasons
                 `shouldBe` map
-                    (\(_, reason) -> Right [(Review.findingId "1.G1.1", Review.Dropped reason)])
+                    (Right . pure . (Review.findingId "1.G1.1",) . Review.Dropped . snd)
                     reasons
 
         it "reads the proof word in any case, as the bar spells it" $
             map
-                (fmap fst . triagedBy . ("--decide" :) . pure . ("1.G1.1=kept:major:" <>))
+                (decided . ("1.G1.1=kept:major:" <>))
                 ["bug:Potential", "security:CONFIRMED:CWE-79"]
                 `shouldBe` map
-                    ( \category -> Right [(Review.findingId "1.G1.1", Review.Kept Review.Major category)]
-                    )
+                    (Right . pure . keptMajor)
                     [ Review.Bug Review.Potential
                     , Review.Security Review.Confirmed (Review.cweIdFrom 79)
                     ]
@@ -467,7 +462,7 @@ spec = describe "State.Cli.Command" $ do
         it
             "refuses a keep with no category, a category or reason missing its data or given data it takes none of, and an unknown word"
             $ map
-                (fmap fst . triagedBy . ("--decide" :) . pure . ("1.G1.1=" <>))
+                (decided . ("1.G1.1=" <>))
                 malformed
                 `shouldBe` map (const (Left "record triage.done")) malformed
 
@@ -486,11 +481,10 @@ spec = describe "State.Cli.Command" $ do
                     )
 
         it "refuses a decision no id names" $
-            (fmap fst . triagedBy) ["--decide", "F1=kept:minor:other"]
-                `shouldBe` Left "record triage.done"
+            decided "F1=kept:minor:other" `shouldBe` Left "record triage.done"
 
         it "puts a --note on the discard of its id alone" $
-            (fmap fst . triagedBy)
+            decidedBy
                 [ "--decide"
                 , "1.G1.1=dropped:outside_diff"
                 , "--decide"
@@ -515,7 +509,7 @@ spec = describe "State.Cli.Command" $ do
         it
             "refuses a --note on a kept id, an earlier thread's drop, an id not decided, or a second one"
             $ map
-                (fmap fst . triagedBy)
+                decidedBy
                 [ ["--decide", "1.G1.1=kept:minor:other", "--note", "1.G1.1=why"]
                 , ["--decide", "1.G1.1=dropped:fixed", "--note", "1.G1.1=why"]
                 , ["--decide", "1.G1.1=dropped:outside_diff", "--note", "1.G1.2=why"]
@@ -582,32 +576,26 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` Right (tookIn securityScope (ReReviewRows sha))
 
         it "refuses a run's event named inside a scope" $
-            case parseCommand steps ["record", "security/gap", "a", "gap"] of
-                Right (_, Left failure) ->
-                    (failure.what, failure.why)
-                        `shouldBe` ("record security/gap", "only a step's outcome is named inside a scope")
-                _ -> expectationFailure "not a refusal"
+            whatAndWhy
+                <$> refusal ["record", "security/gap", "a", "gap"]
+                `shouldBe` Right
+                    ("record security/gap", "only a step's outcome is named inside a scope")
 
         it "refuses a scoped event's usage with its qualified name" $
-            case parseCommand steps ["record", "security/plan.done"] of
-                Right (_, Left failure) ->
-                    (failure.what, failure.fixes)
-                        `shouldBe` ("record security/plan.done", pure "state record security/plan.done <path>")
-                _ -> expectationFailure "not a refusal"
+            whatAndFixes
+                <$> refusal ["record", "security/plan.done"]
+                `shouldBe` Right
+                    ("record security/plan.done", pure "state record security/plan.done <path>")
 
         it "refuses an event's usage with its own fix" $
-            case parseCommand steps ["record", "plan.done"] of
-                Right (_, Left failure) ->
-                    (failure.what, failure.fixes)
-                        `shouldBe` ("record plan.done", pure "state record plan.done <path>")
-                _ -> expectationFailure "not a refusal"
+            whatAndFixes
+                <$> refusal ["record", "plan.done"]
+                `shouldBe` Right ("record plan.done", pure "state record plan.done <path>")
 
     describe "the user's rows" $ do
         let
             -- Why @record@ refuses these words, if it does.
-            whyOf argv = case parseCommand steps ("record" : argv) of
-                Right (_, Left failure) -> failure.why
-                _ -> "not refused"
+            whyOf argv = either id (.why) (refusal ("record" : argv))
             reason = titled "no typed event holds it"
             window = StopgapAt Nothing (stopgapKey "deploy.window")
 
@@ -852,7 +840,7 @@ spec = describe "State.Cli.Command" $ do
         it
             "refuses a note or artifact with no --tier, a fix per tier repeating its words"
             $ map
-                (fmap (\failure -> (failure.what, failure.fixes)) . refusal)
+                (fmap whatAndFixes . refusal)
                 [ ["note", "--topic", "traps", "it's cold"]
                 , ["artifact", "a.md", "--kind", "plan"]
                 ]
@@ -1016,10 +1004,10 @@ spec = describe "State.Cli.Command" $ do
                     , "--assign"
                     , "src"
                     ]
-                scopeOf argv = case parse argv of
-                    Right (OnRun (Record (Plain (ShardPlanned shard)))) -> Right shard.scope
-                    Right _ -> Left "not a shard"
-                    Left why -> Left why
+                scopeOf argv =
+                    parse argv >>= \case
+                        OnRun (Record (Plain (ShardPlanned shard))) -> Right shard.scope
+                        _ -> Left "not a shard"
             it "plans a shard tests-only with --tests, whole without" $
                 map scopeOf [add, add <> ["--tests"]]
                     `shouldBe` [Right Log.Whole, Right Log.TestsOnly]
@@ -1052,11 +1040,10 @@ spec = describe "State.Cli.Command" $ do
                            ]
 
         it "lists every role when it refuses an unknown one" $
-            case parseCommand steps ["render", "fuel", "--role", "nope"] of
-                Right (_, Left refused) ->
-                    refused.why
-                        `shouldBe` "--role is one of engineer|10x|architect|upgrader|fleet|review-lead|researcher|refactorer"
-                _ -> expectationFailure "not a refusal"
+            (.why)
+                <$> refusal ["render", "fuel", "--role", "nope"]
+                `shouldBe` Right
+                    "--role is one of engineer|10x|architect|upgrader|fleet|review-lead|researcher|refactorer"
 
         it "takes a question's words as one line, asked by the run itself" $
             case parse ["ask", "--kind", "Scope", "include", "docs?"] of
@@ -1108,8 +1095,8 @@ spec = describe "State.Cli.Command" $ do
                            ]
 
         it "refuses a relayed answer it cannot take, showing the form" $
-            [ (failure.what, toList failure.fixes)
-            | argv <-
+            traverse
+                (fmap whatAndFixes . refusal)
                 [ ["answer", "K52 A"]
                 , ["answer", "K52 A", "--said", " "]
                 , ["answer", "K52", "--said", "A"]
@@ -1117,38 +1104,35 @@ spec = describe "State.Cli.Command" $ do
                 , ["answer", "K52 A", "--by", "user", "--said", "A"]
                 , ["answer", "K52", "--park", "later", "--said", "later"]
                 ]
-            , Right (_, Left failure) <- [parseCommand steps argv]
-            ]
-                `shouldBe` [ (what, ["state answer \"<qid> <answer>\" --said \"<the user's words>\""])
-                           | what <-
-                                [ "no --said"
-                                , "no --said"
-                                , "question K52"
-                                , "answer A"
-                                , "--by"
-                                , "--park"
-                                ]
-                           ]
+                `shouldBe` Right
+                    [ (what, pure "state answer \"<qid> <answer>\" --said \"<the user's words>\"")
+                    | what <-
+                        [ "no --said"
+                        , "no --said"
+                        , "question K52"
+                        , "answer A"
+                        , "--by"
+                        , "--park"
+                        ]
+                    ]
 
         it
             "offers --other when a bare code after a comma may be part of the answer before it"
-            $ [ (failure.what, toList failure.fixes)
-              | argv <-
-                    [ ["answer", "K52 use S3, R2", "--said", "S3, R2"]
-                    , ["answer", "K52 A, N7 use S3, R2", "--said", "S3, R2"]
-                    ]
-              , Right (_, Left failure) <- [parseCommand steps argv]
-              ]
-                `shouldBe` [ ( "question R2"
-                             ,
-                                 [ "state answer \"<qid> <answer>\" --said \"<the user's words>\""
-                                 , "state answer "
+            $ traverse
+                (fmap whatAndFixes . refusal)
+                [ ["answer", "K52 use S3, R2", "--said", "S3, R2"]
+                , ["answer", "K52 A, N7 use S3, R2", "--said", "S3, R2"]
+                ]
+                `shouldBe` Right
+                    [ ( "question R2"
+                      , "state answer \"<qid> <answer>\" --said \"<the user's words>\""
+                            :| [ "state answer "
                                     <> before'
                                     <> " --other \"<answer>\" --said \"<the user's words>\"  # when the name is part of the answer"
-                                 ]
-                             )
-                           | before' <- ["K52", "N7"]
-                           ]
+                               ]
+                      )
+                    | before' <- ["K52", "N7"]
+                    ]
 
         it "takes chief's own answer to one question, on a quote and where it stands" $
             [ case parse argv of
@@ -1191,8 +1175,11 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` [True, False]
 
         it "refuses an answer on proof it cannot take, showing the form" $
-            [ (failure.exit, failure.what, toList failure.fixes)
-            | argv <-
+            traverse
+                ( fmap (\failure -> (failure.exit, failure.what, failure.fixes))
+                    . refusal
+                    . ("answer" :)
+                )
                 [ ["K52 A", "--quote", "x", "--said", "A"]
                 , ["K52", "--other", "both", "--quote", "x"]
                 , ["K52", "--park", "later", "--quote", "x"]
@@ -1207,30 +1194,28 @@ spec = describe "State.Cli.Command" $ do
                 , ["K52 A", "--plan-sha256", sha256Text (sha256Of "the plan")]
                 , ["K52 A", "--quote", "x", "--plan-sha256", "AB78"]
                 ]
-            , Right (_, Left failure) <- [parseCommand steps ("answer" : argv)]
-            ]
-                `shouldBe` [ ( BadInput
-                             , what
-                             ,
-                                 [ "state answer \"<qid> <option>\" --quote \"<line>\"  # with --file <path> when the line is in a file of the asking run's repo"
-                                 ]
-                             )
-                           | what <-
-                                [ "--said"
-                                , "--other"
-                                , "--park"
-                                , "--by"
-                                , "several answers"
-                                , "--quote"
-                                , "--quote"
-                                , "--file"
-                                , "--file"
-                                , "--file /etc/passwd"
-                                , "--file docs/../../rules.md"
-                                , "--plan-sha256"
-                                , "--plan-sha256 AB78"
-                                ]
-                           ]
+                `shouldBe` Right
+                    [ ( BadInput
+                      , what
+                      , pure
+                            "state answer \"<qid> <option>\" --quote \"<line>\"  # with --file <path> when the line is in a file of the asking run's repo"
+                      )
+                    | what <-
+                        [ "--said"
+                        , "--other"
+                        , "--park"
+                        , "--by"
+                        , "several answers"
+                        , "--quote"
+                        , "--quote"
+                        , "--file"
+                        , "--file"
+                        , "--file /etc/passwd"
+                        , "--file docs/../../rules.md"
+                        , "--plan-sha256"
+                        , "--plan-sha256 AB78"
+                        ]
+                    ]
 
         it "still tells a plain answer with no words what is missing" $
             map
@@ -1286,11 +1271,10 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` [Design, Design, Design]
 
         it "refuses an unknown kind, listing the kinds" $
-            case parseCommand steps ["ask", "--kind", "idea", "q?"] of
-                Right (_, Left failure) ->
-                    (failure.what, failure.why)
-                        `shouldBe` ("no kind idea", "one of Fact|Pick|Design|Scope|Confirm|Security|Stuck")
-                _ -> expectationFailure "not a refusal"
+            whatAndWhy
+                <$> refusal ["ask", "--kind", "idea", "q?"]
+                `shouldBe` Right
+                    ("no kind idea", "one of Fact|Pick|Design|Scope|Confirm|Security|Stuck")
 
         it "takes a ruling's quoted words as one answer, why and cost" $
             case parse
@@ -1309,26 +1293,24 @@ spec = describe "State.Cli.Command" $ do
                 _ -> expectationFailure "not a ruling"
 
         it "refuses a ruling's unquoted words, its fix quoting them" $
-            case parseCommand
-                steps
-                [ "rule"
-                , "r1:1"
-                , "--answer"
-                , "use"
-                , "Y"
-                , "--why"
-                , "it"
-                , "is"
-                , "simpler"
-                , "--cost"
-                , "none"
-                ] of
-                Right (_, Left failure) ->
-                    (failure.what, failure.fixes)
-                        `shouldBe` ( "--answer, --why and --cost"
-                                   , pure "state rule r1:1 --answer \"<a>\" --why \"<w>\" --cost \"<c>\""
-                                   )
-                _ -> expectationFailure "not a refusal"
+            whatAndFixes
+                <$> refusal
+                    [ "rule"
+                    , "r1:1"
+                    , "--answer"
+                    , "use"
+                    , "Y"
+                    , "--why"
+                    , "it"
+                    , "is"
+                    , "simpler"
+                    , "--cost"
+                    , "none"
+                    ]
+                `shouldBe` Right
+                    ( "--answer, --why and --cost"
+                    , pure "state rule r1:1 --answer \"<a>\" --why \"<w>\" --cost \"<c>\""
+                    )
 
         it "needs the free words" $
             failureWhat (parse ["override", "review"]) `shouldBe` Just "Missing: <why>"
@@ -1426,12 +1408,12 @@ spec = describe "State.Cli.Command" $ do
                 `shouldBe` replicate 3 (Right (Just "/n"))
 
         it "refuses a task with no parent run" $
-            failureWhat (parse ["init", "--notes", "/n", "--task", "t1"])
+            failureWhat (initWith ["--task", "t1"])
                 `shouldBe` Just "--task without --parent"
 
         it "takes --pr as a user's round on that PR" $
             map
-                (fmap originOf . parse . (["init", "--notes", "/n"] <>))
+                (fmap originOf . initWith)
                 [[], ["--pr", "https://github.com/o-1/r.x/pull/12"]]
                 `shouldBe` [ Right (Just (FromUser OwnPr))
                            , Right (Just (FromUser (RoundOn (Url "https://github.com/o-1/r.x/pull/12"))))
@@ -1439,7 +1421,7 @@ spec = describe "State.Cli.Command" $ do
 
         it "takes --child as a caller's run, on its own PR or a round on --pr's" $
             map
-                (fmap originOf . parse . (["init", "--notes", "/n", "--child"] <>))
+                (fmap originOf . initWith . ("--child" :))
                 [[], ["--pr", "https://github.com/o/r/pull/3"]]
                 `shouldBe` [ Right (Just (FromCaller OwnPr))
                            , Right (Just (FromCaller (RoundOn (Url "https://github.com/o/r/pull/3"))))
@@ -1447,7 +1429,7 @@ spec = describe "State.Cli.Command" $ do
 
         it "refuses --child with --parent, its task or both" $
             map
-                (failureWhat . parse . (["init", "--notes", "/n", "--child"] <>))
+                (failureWhat . initWith . ("--child" :))
                 [["--parent", "r1", "--task", "t1"], ["--task", "t1"], ["--parent", "r1"]]
                 `shouldBe` replicate 3 (Just "--child with --parent")
 
@@ -1466,28 +1448,22 @@ spec = describe "State.Cli.Command" $ do
                     , "https://github.com/o r/r/pull/1"
                     , "https://github.com//r/pull/1"
                     ]
-            map (failureWhat . parse . (["init", "--notes", "/n", "--pr"] <>) . pure) bad
+            map (failureWhat . initWith . ("--pr" :) . pure) bad
                 `shouldBe` map (Just . ("--pr " <>)) bad
-            case parseCommand
-                steps
-                ["init", "--notes", "/n", "--pr", "https://github.com/o/r/pull/0"] of
-                Right (_, Left failure) ->
-                    failure.fixes
-                        `shouldBe` pure "state init --notes <dir> --pr https://github.com/<owner>/<repo>/pull/<n>"
-                _ -> expectationFailure "not a refusal"
+            (.fixes)
+                <$> refusal ["init", "--notes", "/n", "--pr", "https://github.com/o/r/pull/0"]
+                `shouldBe` Right
+                    (pure "state init --notes <dir> --pr https://github.com/<owner>/<repo>/pull/<n>")
 
         it "refuses --pr with --parent or its task: a child's PR is its task's" $
             map
-                ( failureWhat
-                    . parse
-                    . (["init", "--notes", "/n", "--pr", "https://github.com/o/r/pull/1"] <>)
-                )
+                (failureWhat . initWith . (["--pr", "https://github.com/o/r/pull/1"] <>))
                 [["--parent", "r1", "--task", "t1"], ["--parent", "r1"], ["--task", "t1"]]
                 `shouldBe` replicate 3 (Just "--pr with --parent")
 
         it "takes a review run's target: a PR by its URL, or a base ref" $
             map
-                (fmap flowOf . parse . (["init", "--notes", "/n", "--flow", "review"] <>))
+                (fmap flowOf . initWith . (["--flow", "review"] <>))
                 [["--pr", "https://github.com/o/r/pull/5"], ["--base", "main"]]
                 `shouldBe` [ Right
                                 (Just (Just (Reviews Review (ReviewsPr (Url "https://github.com/o/r/pull/5")))))
@@ -1495,45 +1471,25 @@ spec = describe "State.Cli.Command" $ do
                            ]
 
         it "keeps a review run's PR as its target, not a round on it" $
-            fmap
-                originOf
-                ( parse
-                    [ "init"
-                    , "--notes"
-                    , "/n"
-                    , "--flow"
-                    , "review"
-                    , "--pr"
-                    , "https://github.com/o/r/pull/5"
-                    ]
-                )
+            originOf
+                <$> initWith ["--flow", "review", "--pr", "https://github.com/o/r/pull/5"]
                 `shouldBe` Right (Just (FromUser OwnPr))
 
         it "refuses a review run with no target, or with both" $
             map
-                (failureWhat . parse . (["init", "--notes", "/n", "--flow", "review"] <>))
+                (failureWhat . initWith . (["--flow", "review"] <>))
                 [[], ["--pr", "https://github.com/o/r/pull/5", "--base", "main"]]
                 `shouldBe` [Just "--flow review", Just "--pr with --base"]
 
         it "refuses a base on any flow but review" $
             map
-                (failureWhat . parse . (["init", "--notes", "/n", "--base", "main"] <>))
+                (failureWhat . initWith . (["--base", "main"] <>))
                 [[], ["--flow", "10x"], ["--flow", "engineer"]]
                 `shouldBe` replicate 3 (Just "--base")
 
         it "reads --pr on any flow but review as a round, with no review target" $
-            fmap
-                flowOf
-                ( parse
-                    [ "init"
-                    , "--notes"
-                    , "/n"
-                    , "--flow"
-                    , "10x"
-                    , "--pr"
-                    , "https://github.com/o/r/pull/5"
-                    ]
-                )
+            flowOf
+                <$> initWith ["--flow", "10x", "--pr", "https://github.com/o/r/pull/5"]
                 `shouldBe` Right (Just (Just (Leads TenX)))
 
     describe "argv" $ do
@@ -1560,77 +1516,42 @@ spec = describe "State.Cli.Command" $ do
 
         it
             "explains a void that breaks the replay by what breaks, fixing it by voiding the later line first"
-            $ (\failure -> (failure.why, failure.fixes))
-                ( explain
-                    g
-                    Lenient
-                    Balanced
-                    (runAt fueled).at
-                    (VoidBreaks 5 (BreaksAt 6 StartedTwice))
-                )
+            $ whyAndFixes (explainedAt fueled (VoidBreaks 5 (BreaksAt 6 StartedTwice)))
                 `shouldBe` ( "the log without it does not replay: line 6 refuses, started - the run has started already"
                            , pure
                                 "state void 6 \"<why>\" && state void 5 \"<why>\"  # the later line that needs it first"
                            )
 
         it "refuses a void of the started line for good, the run going on" $
-            (\failure -> (failure.why, failure.fixes))
-                (explain g Lenient Balanced (runAt fueled).at (VoidBreaks 0 StartGone))
+            whyAndFixes (explainedAt fueled (VoidBreaks 0 StartGone))
                 `shouldBe` ( "it is the run's started line: the log without it has no run"
                            , pure "state next  # the run keeps its started line"
                            )
 
         it
             "fixes a question past the gather's questions by extending, or going back to the gather's pick"
-            $ ( explain
-                    g
-                    Lenient
-                    Balanced
-                    (runAt interviewing).at
-                    (OutOfBudget (capOf "Interview questions") 30)
-              ).fixes
+            $ (explainedAt interviewing (OutOfBudget (capOf "Interview questions") 30)).fixes
                 `shouldBe` ("state record extend \"<why>\"" :| ["state record interview.asked"])
 
         it "fixes a researcher past the cap at the research state by extending" $
-            ( explain
-                g
-                Lenient
-                Balanced
-                (runAt researching).at
-                (OutOfBudget (capOf "Researchers") 5)
-            ).fixes
+            (explainedAt researching (OutOfBudget (capOf "Researchers") 5)).fixes
                 `shouldBe` ("state record extend \"<why>\"" :| ["state record gather/research.spawned"])
 
         it "fixes a plan round past the cap by stopping" $
-            ( explain
-                g
-                Lenient
-                Balanced
-                (runAt (planned <> [stepTook ConfirmAdjusted])).at
+            ( explainedAt
+                (planned <> [stepTook ConfirmAdjusted])
                 (OutOfBudget (capOf "Plan rounds") 5)
             ).fixes
                 `shouldBe` pure "state stop rounds \"<why>\""
 
         it "fixes a question past the cap by extending, confirming or adjusting" $
-            ( explain
-                g
-                Lenient
-                Balanced
-                (runAt planned).at
-                (OutOfBudget (capOf "Questions") 10)
-            ).fixes
+            (explainedAt planned (OutOfBudget (capOf "Questions") 10)).fixes
                 `shouldBe` ( "state record extend \"<why>\""
                                 :| ["state record confirm.adjusted", "state record confirm.confirmed"]
                            )
 
         it "fixes a re-review past the cap by the loop's exit alone" $
-            ( explain
-                g
-                Lenient
-                Balanced
-                (runAt picking).at
-                (OutOfBudget (capOf "Re-reviews") 3)
-            ).fixes
+            (explainedAt picking (OutOfBudget (capOf "Re-reviews") 3)).fixes
                 `shouldBe` pure
                     "state record pick.final  # with --row, --verdict as it needs"
 
@@ -1647,17 +1568,10 @@ spec = describe "State.Cli.Command" $ do
                     "state override a/b/engineers \"<why>\"  # then edit the breakdown in place: add, change, drop or park a task"
 
         it "explains an extend where no budget asks the user to go on" $
-            (explain g Lenient Balanced (runAt fueled).at NothingToExtend).fixes
-                `shouldBe` pure "state next"
+            (explainedAt fueled NothingToExtend).fixes `shouldBe` pure "state next"
 
         it "fixes an event with no arrow by the events out of the step the Fuel takes" $
-            [ ( explain
-                    g
-                    Lenient
-                    fuel
-                    (runAt skipping).at
-                    (NoEdge (runAt skipping).at (outcomeEvent (outcome (ReviewClean sha))))
-              ).fixes
+            [ (explain g Lenient fuel (runAt skipping).at (noArrowAt skipping)).fixes
             | fuel <- [Max, Balanced]
             ]
                 `shouldBe` [ pure "state record skip_refactor.run"
@@ -1666,13 +1580,7 @@ spec = describe "State.Cli.Command" $ do
 
         it
             "fixes an event with no arrow at the gather's pick by its picks, a researcher open or not: a hand-back is no pick"
-            $ [ ( explain
-                    g
-                    Lenient
-                    Balanced
-                    (runAt events).at
-                    (NoEdge (runAt events).at (outcomeEvent (outcome (ReviewClean sha))))
-                ).fixes
+            $ [ (explainedAt events (noArrowAt events)).fixes
               | events <- [fueled, researched]
               ]
                 `shouldBe` replicate
@@ -1724,10 +1632,10 @@ spec = describe "State.Cli.Command" $ do
 
     describe "report usage" $ do
         -- The range, run and groups a usage report parses to.
-        let reportedUsage argv = case parse ("report" : "usage" : argv) of
-                Right (ReportUsage range run groups) -> Right (range, run, groups)
-                Right _ -> Left "not a usage report"
-                Left why -> Left why
+        let reportedUsage argv =
+                parse ("report" : "usage" : argv) >>= \case
+                    ReportUsage range run groups -> Right (range, run, groups)
+                    _ -> Left "not a usage report"
             time = parseBound
         it "takes --since and --until, each alone or none, as a range between them" $
             map
@@ -1768,7 +1676,7 @@ spec = describe "State.Cli.Command" $ do
                            ]
         it "refuses a group named twice, which would be two equal columns" $
             fmap
-                (\failure -> (failure.what, failure.why))
+                whatAndWhy
                 (refusal ["report", "usage", "--by", "role,model,role"])
                 `shouldBe` Right
                     ( "--by role,model,role"
@@ -1850,6 +1758,18 @@ spec = describe "State.Cli.Command" $ do
     simplifying = fueled <> take 9 happyPath
     planned = fueled <> take 14 happyPath
     picking = fueled <> take 23 happyPath <> [stepTook (ReviewRows sha)]
+    -- Why the run of these events refuses, in the engineer's flow at Balanced Fuel.
+    explainedAt :: [Event] -> Refusal -> Failure
+    explainedAt events = explain g Lenient Balanced (runAt events).at
+    -- A clean review recorded where the run of these events takes none.
+    noArrowAt :: [Event] -> Refusal
+    noArrowAt events = NoEdge (runAt events).at . outcomeEvent . outcome $ ReviewClean sha
+    whatAndWhy :: Failure -> (Text, Text)
+    whatAndWhy failure = (failure.what, failure.why)
+    whatAndFixes :: Failure -> (Text, NonEmpty Text)
+    whatAndFixes failure = (failure.what, failure.fixes)
+    whyAndFixes :: Failure -> (Text, NonEmpty Text)
+    whyAndFixes failure = (failure.why, failure.fixes)
     -- The engineer's cap of this meter.
     capOf :: Text -> Cap
     capOf meter = case [cap | cap <- Map.elems g.caps, someMeterName cap.meter == meter] of
@@ -1878,9 +1798,7 @@ spec = describe "State.Cli.Command" $ do
     failureWhat :: Either Text a -> Maybe Text
     failureWhat = either Just (const Nothing)
     originOf :: Command -> Maybe Origin
-    originOf = \case
-        Init args -> Just args.origin
-        _ -> Nothing
+    originOf = fmap (.origin) . initArgs
     dumped :: Command -> Maybe RunId
     dumped = \case
         Dump run -> Just run
@@ -1894,41 +1812,42 @@ spec = describe "State.Cli.Command" $ do
         Resume run k -> Just (run, (.seq) <$> k)
         _ -> Nothing
     goalOf :: Command -> Maybe Text
-    goalOf = \case
-        Init args -> verbatimText <$> args.goal
-        _ -> Nothing
+    goalOf = initArgs >=> fmap verbatimText . (.goal)
     labelled :: Either Text Command -> Either Text (Set RunLabel)
-    labelled = \case
-        Right (OnRun (NoteOn _ _ labels _)) -> Right labels
-        Right (OnRun (AskOwn _ _ _ labels)) -> Right labels
-        Right (OnRun (AskFrom _ _ _ labels)) -> Right labels
-        Right (Register _ _ _ labels _) -> Right labels
-        Right _ -> Left "not a labelled command"
-        Left why -> Left why
+    labelled parsed =
+        parsed >>= \case
+            OnRun (NoteOn _ _ labels _) -> Right labels
+            OnRun (AskOwn _ _ _ labels) -> Right labels
+            OnRun (AskFrom _ _ _ labels) -> Right labels
+            Register _ _ _ labels _ -> Right labels
+            _ -> Left "not a labelled command"
     registered ::
         Either Text Command -> Either Text (Location FilePath, Maybe Natural)
-    registered = \case
-        Right (Register location from _ _ _) -> Right (location, from)
-        Right _ -> Left "not a register"
-        Left why -> Left why
+    registered parsed =
+        parsed >>= \case
+            Register location from _ _ _ -> Right (location, from)
+            _ -> Left "not a register"
     handedOver :: Either Text Command -> Either Text Handover
-    handedOver = \case
-        Right (HandOver handover _) -> Right handover
-        Right _ -> Left "not a handover"
-        Left why -> Left why
+    handedOver = fmap fst . handover
     reviewOf :: Either Text Command -> Either Text Review
-    reviewOf = \case
-        Right (HandOver _ review) -> Right review
-        Right _ -> Left "not a handover"
-        Left why -> Left why
+    reviewOf = fmap snd . handover
+    handover :: Either Text Command -> Either Text (Handover, Review)
+    handover parsed =
+        parsed >>= \case
+            HandOver given review -> Right (given, review)
+            _ -> Left "not a handover"
     flowOf :: Command -> Maybe (Maybe RunFlow)
-    flowOf = \case
-        Init args -> Just args.flow
-        _ -> Nothing
+    flowOf = fmap (.flow) . initArgs
     notesOf :: Command -> Maybe FilePath
-    notesOf = \case
-        Init args -> Just (shellPathText args.notes)
+    notesOf = fmap (shellPathText . (.notes)) . initArgs
+    initArgs :: Command -> Maybe InitArgs
+    initArgs = \case
+        Init args -> Just args
         _ -> Nothing
+
+-- | The finding 1.G1.1 kept as major, in this category.
+keptMajor :: Review.Category -> (Review.FindingId, Review.Decision)
+keptMajor = (Review.findingId "1.G1.1",) . Review.Kept Review.Major
 
 -- | A discard of this round's finding, with no note.
 discarded :: Review.DiscardReason -> Review.Decision
