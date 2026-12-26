@@ -2729,7 +2729,7 @@ hookAdvice ::
     Steps -> AdviceReads -> Stamp -> Loaded -> ([Envelope], Advice, Output)
 hookAdvice steps reads' = adviceOf steps id reads'.facts reads'.told Nothing reads'.tools
 
--- | A run as a hook found it under its lock, and the stamp of the lines the hook logs there.
+-- | A run as a hook or a command found it under its lock, and the stamp of the lines it logs there.
 data LockedRun = LockedRun Stamp Loaded
 
 -- | The span a link names in this run: a span names none of another run.
@@ -3246,6 +3246,16 @@ execute steps = \case
                     roots <- concat <$> sequenceA [Log.openGaps | Record (Filing _) <- [command]]
                     absent <- portsAbsent command
                     again <- rereadable
+                    let reads' =
+                            CommandReads
+                                { file = file
+                                , atHead = atHead
+                                , unstored = unknown
+                                , roots = roots
+                                , absent = absent
+                                , reviewing = reviewing
+                                , judged = judged
+                                }
                     handingBack
                         steps
                         ( \stamp run -> case heldFor answerer command stamp run of
@@ -3258,22 +3268,7 @@ execute steps = \case
                                         stamp
                                         run
                                         ( settledFirst owed
-                                            <$> planOf
-                                                steps
-                                                stamp.head
-                                                file
-                                                atHead
-                                                unknown
-                                                roots
-                                                absent
-                                                reviewing
-                                                judged
-                                                asked.g
-                                                asked.state
-                                                asked.logged
-                                                (Relay.modeOf stamp.session (keptLines asked))
-                                                (nextAsk asked)
-                                                command
+                                            <$> planOf steps reads' (LockedRun stamp asked) command
                                         )
                         )
                         <&> \case
@@ -7952,115 +7947,45 @@ sliceMoveText = \case
     SliceMerged sha _ -> "merged " <> Codec.shaText sha
     WorktreeCut worktree -> "worktree " <> Text.pack (absPathText worktree)
 
-{- | The file a recording reads, read beforehand, which it registers as an
-artifact of its kind, and 'nextAsk', the qid of a question the plan asks.
--}
+-- | What a command needs, read before the lock.
+data CommandReads = CommandReads
+    { file :: Maybe (AbsPath, Contents)
+    -- ^ The file a recording names, which it registers as an artifact of its kind.
+    , atHead :: [ReviewLog.LineAtHead]
+    -- ^ A triage's false positives, each beside its file at the reviewed head.
+    , unstored :: [EventRef]
+    -- ^ The lines a gap's evidence names that no run holds.
+    , roots :: [OpenRoot]
+    -- ^ The open gaps a filed gap may repeat ('Log.openGaps').
+    , absent :: [Finding.Path]
+    -- ^ The paths a shard the command plans ports from that the checkout lacks ('portsAbsent').
+    , reviewing :: RequirementsAt ParentReview
+    -- ^ Where the run keeps the requirements its review is checked against.
+    , judged :: Maybe Picks
+    -- ^ For a pick, the latest child review run's judgement.
+    }
+
+-- | What a command appends and prints, from what it read and the run under its lock, or why not.
 planOf ::
-    Steps ->
-    Maybe Sha ->
-    Maybe (AbsPath, Contents) ->
-    -- | A triage's false positives, each beside its file at the reviewed head.
-    [ReviewLog.LineAtHead] ->
-    [EventRef] ->
-    -- | The open gaps a filed gap may repeat, read before the lock ('Log.openGaps').
-    [OpenRoot] ->
-    -- | The paths a shard the command plans ports from that the checkout lacks ('portsAbsent').
-    [Finding.Path] ->
-    -- | Where the run keeps the requirements its review is checked against.
-    RequirementsAt ParentReview ->
-    -- | For a pick, the latest child review run's judgement.
-    Maybe Picks ->
-    OpenGraph ->
-    RunState ->
-    -- | The run's log, voided lines still in.
-    NonEmpty Envelope ->
-    -- | The caller session's place in a handover.
-    Relay.Mode ->
-    QId ->
-    RunCommand ->
-    Either Unplanned Plan
-planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing judged g state logged mode next = \case
+    Steps -> CommandReads -> LockedRun -> RunCommand -> Either Unplanned Plan
+planOf steps reads' (LockedRun stamp run) = \case
     -- A strict run moves by its hooks and edges alone: no hatch, whatever the hook logged before.
     command
         | Just hatch <- strictHatch state.start (OnRun command) ->
             Left (Refusing (StrictHatch hatch))
-    Record (Triaging findings concerns _ _)
-        | Just refusal <-
-            ReviewLog.triageRefusal
-                state.start.flow
-                (map fst (Requirement.live reviewed))
-                state.review
-                findings
-                concerns
-                atHead ->
-            Left (Refusing (TriageRefused refusal))
-    -- A review run under a parent reviews the parent's requirements: it edits none of its own.
-    Record (AddsRequirement _) | ParentLog _ <- reviewing -> Left (Told parentsRequirements)
-    Record (Plain (RequirementChanged _ _))
-        | ParentLog _ <- reviewing -> Left (Told parentsRequirements)
-    Record (Plain (RequirementDropped _))
-        | ParentLog _ <- reviewing -> Left (Told parentsRequirements)
-    -- A cause's owner is named at the plan step, or a pr-review's owners, whose end checks it against the plants.
-    Record (Plain (CauseOwned _ _))
-        | not (atStepOf reviewPlanDone state.at || atStepOf ownersDone state.at) ->
-            Left (Refusing OwnerOutsidePlan)
-    -- A review's shards are planned at its plan step, before their reviewers are planted.
-    Record (Plain (ShardPlanned _))
-        | not (atStepOf reviewPlanDone state.at) -> Left (Refusing ShardOutsidePlan)
-    Record (Plain (ShardPlanned shard))
-        | Left refusal <- ReviewLog.plannable (`notElem` absent) shard state.review ->
-            Left (Refusing (FoldRefused (Fold.ReviewRefused refusal)))
-    Record (Plain (ShardDropped _))
-        | not (atStepOf reviewPlanDone state.at) -> Left (Refusing ShardOutsidePlan)
-    Record (Plain (ShardDropped shard))
-        | Map.notMember shard state.review.plan ->
-            Right (heldAlready ("shard " <> shardIdText shard <> " dropped"))
-    Record (Plain (FileDeferred _ _))
-        | not (atStepOf reviewPlanDone state.at) -> Left (Refusing ShardOutsidePlan)
-    Record (Plain (FileDeferred path _))
-        | Left refusal <- ReviewLog.deferrable path state.review ->
-            Left (Refusing (FoldRefused (Fold.ReviewRefused refusal)))
-    -- The same merge again: its goal holds, so nothing is logged and voiding the merge undoes it.
-    Record (MovesTask task moved)
-        | Fold.holdsAlready state task moved ->
-            Right
-                ( Plan
-                    []
-                    ( \_ _ ->
-                        printed
-                            ( "task "
-                                <> taskIdText task
-                                <> " "
-                                <> Codec.taskStateArgs moved
-                                <> " already: nothing written\n"
-                                <> nextLine
-                            )
-                    )
-                )
-    -- A worker's spawn or stop, or a merge, recorded by the hook and the lead both: logged once.
-    Record (MovesSlice slice move)
-        | let moved = move (Slice.liveVersion state.slices slice)
-        , Slice.holds (Fold.fuelOf state) slice moved state.slices ->
-            Right (sliceAlready slice moved)
-    Record (Plain (ReviewerMoved reviewer move))
-        | Reviewer.holds (Fold.fuelOf state) reviewer move state.reviewers ->
-            Right (reviewerAlready state.review.rejected reviewer move)
-    -- A requirement's edit whose goal holds, so it leaves the requirements as they are: logged never.
-    Record (Plain (RequirementChanged rid text))
-        | Requirement.changed rid text state.requirements == Right state.requirements ->
-            Right
-                ( heldAlready
-                    ("requirement " <> Requirement.requirementIdText rid <> " at this text")
-                )
-    Record (Plain (RequirementDropped rid))
-        | Requirement.dropped rid state.requirements == Right state.requirements ->
-            Right
-                (heldAlready ("requirement " <> Requirement.requirementIdText rid <> " dropped"))
+    -- In this order: the first that refuses is told, and a refusal comes before a goal that holds.
+    Record recording
+        | Just refusal <- triageRefused reviewed reads'.atHead state recording ->
+            Left (Refusing refusal)
+        | Just failure <- parentsEdit reads'.reviewing recording -> Left (Told failure)
+        | Just refusal <- outsidePlanStep reads'.absent state recording ->
+            Left (Refusing refusal)
+        | Just plan <- recordedAlready state recording -> Right plan
     Record recording -> do
-        case unstoredEvidence of
+        case reads'.unstored of
             ref : _ -> Left (Refusing (UnknownEvent ref))
             [] -> Right ()
-        let (registered, unread) = fileRead recording file
+        let (registered, unread) = fileRead recording reads'.file
             -- The event's seq: the next, after the file's registration.
             QId _ first = next
             n = first + genericLength registered
@@ -8070,13 +7995,14 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                     g
                     state
                     reviewed
-                    judged
+                    reads'.judged
                     (Fold.touchedSince (Fold.roundOpened g state) kept)
-                    worktreeHead
+                    stamp.head
                     n
                     recording
                 )
-        unlogged (heldInHandover (strictness state.start) mode event)
+        unlogged
+            (heldInHandover (strictness state.start) (Relay.modeOf stamp.session kept) event)
         -- A strict review plans on research: a loop's enough waits for a READY researcher with facts.
         case (strictness state.start, Fold.unreadyResearch kept event) of
             (Strict, Just loop) -> Left (Refusing (UnreadyResearch loop))
@@ -8090,7 +8016,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
         Bifunctor.first (Refusing . FoldRefused) (Fold.skipRefused g state n event)
         Bifunctor.first (Refusing . FoldRefused) (Fold.reviewerRefused state event)
         -- The fold checks a run's own requirements as it appends; a parent's, the shell here.
-        case reviewing of
+        case reads'.reviewing of
             OwnLog -> Right ()
             ParentLog parent ->
                 Bifunctor.first
@@ -8115,7 +8041,10 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
             planted = maybe [] (.events) plants
             verifying = Fold.verifiersBy state n (findingDecisions recording) event
         -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
-        maybe (Right ()) (Left . Refusing) (planRefusal reviewing state =<< plants)
+        maybe
+            (Right ())
+            (Left . Refusing)
+            (planRefusal reads'.reviewing state =<< plants)
         maybe (Right ()) (Left . Refusing) (ownersRefusal state event)
         {- The file registered first, then the reviewers the outcome plants,
         then the outcome that names the file: the reviewers' await it leads
@@ -8147,7 +8076,7 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                                     draft.text
                                     draft.source
                                     (snd (placeOf state.start kept))
-                                    roots
+                                    reads'.roots
                             )
                             recording
                             written
@@ -8240,21 +8169,19 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                             <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
                     )
                 )
-    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state logged)))
+    ShowRun -> Right (Plan [] (\_ _ -> printed (showRun steps g state run.logged)))
     Pending -> Right (Plan [] (\_ _ -> printed (Text.unlines (pendingLines state))))
-    ListRequirements -> Right (Plan [] (\_ _ -> printed (requirementsFile reviewing reviewed)))
+    ListRequirements ->
+        Right (Plan [] (\_ _ -> printed (requirementsFile reads'.reviewing reviewed)))
     Brief role part -> case briefPart steps g state (worktreeOf state.start kept) role part of
         Right text -> Right (Plan [] (\_ _ -> printed text))
         Left refusal -> Left (Told (briefRefused role refusal))
   where
-    (kept, _) = Fold.unvoided (toList logged)
-    reviewed = reviewRequirements reviewing state
-    parentsRequirements =
-        Failure
-            BadInput
-            "a requirement's edit"
-            "a review run under a parent run reviews the parent's requirements: it keeps none of its own"
-            (pure "state requirement add|change|drop in the parent run's worktree")
+    g = run.g
+    state = run.state
+    kept = keptLines run
+    next = nextAsk run
+    reviewed = reviewRequirements reads'.reviewing state
     sectionsText = \case
         [] -> "the role runs no step"
         names ->
@@ -8317,6 +8244,96 @@ planOf steps worktreeHead file atHead unstoredEvidence roots absent reviewing ju
                     <> " <question>, without --to: the run answers it"
                 )
             )
+
+-- | Why a triage is refused, of the requirements its review is checked against.
+triageRefused ::
+    Requirements ->
+    [ReviewLog.LineAtHead] ->
+    RunState ->
+    Recording ->
+    Maybe CommandRefusal
+triageRefused reviewed atHead state = \case
+    Triaging findings concerns _ _ ->
+        TriageRefused
+            <$> ReviewLog.triageRefusal
+                state.start.flow
+                (map fst (Requirement.live reviewed))
+                state.review
+                findings
+                concerns
+                atHead
+    _ -> Nothing
+
+-- | A review run under a parent reviews the parent's requirements: it edits none of its own.
+parentsEdit :: RequirementsAt a -> Recording -> Maybe Failure
+parentsEdit reviewing recording = case (reviewing, recording) of
+    (OwnLog, _) -> Nothing
+    (ParentLog _, AddsRequirement _) -> Just refused
+    (ParentLog _, Plain (RequirementChanged _ _)) -> Just refused
+    (ParentLog _, Plain (RequirementDropped _)) -> Just refused
+    (ParentLog _, _) -> Nothing
+  where
+    refused =
+        Failure
+            BadInput
+            "a requirement's edit"
+            "a review run under a parent run reviews the parent's requirements: it keeps none of its own"
+            (pure "state requirement add|change|drop in the parent run's worktree")
+
+{- | Why an edit of a review's plan is refused: made away from its plan step,
+before whose end its shards are planned and its reviewers planted, or one the
+plan does not take, given the ported paths the checkout lacks. A cause's
+owner is named there too, or at a pr-review's owners, whose end checks it
+against the plants.
+-}
+outsidePlanStep ::
+    [Finding.Path] -> RunState -> Recording -> Maybe CommandRefusal
+outsidePlanStep absent state = \case
+    Plain (CauseOwned _ _)
+        | not (atPlan || atStepOf ownersDone state.at) -> Just OwnerOutsidePlan
+    Plain (ShardPlanned shard) ->
+        outside
+            <|> refusedBy (ReviewLog.plannable (`notElem` absent) shard state.review)
+    Plain (ShardDropped _) -> outside
+    Plain (FileDeferred path _) ->
+        outside <|> refusedBy (ReviewLog.deferrable path state.review)
+    _ -> Nothing
+  where
+    atPlan = atStepOf reviewPlanDone state.at
+    outside = if atPlan then Nothing else Just ShardOutsidePlan
+    refusedBy = either (Just . FoldRefused . Fold.ReviewRefused) (const Nothing)
+
+{- | The plan of a recording whose goal holds already: it logs nothing, so a
+merge typed again is undone by voiding the one merge, and a worker's spawn or
+stop, recorded by the hook and the lead both, is logged once.
+-}
+recordedAlready :: RunState -> Recording -> Maybe Plan
+recordedAlready state = \case
+    Plain (ShardDropped shard)
+        | Map.notMember shard state.review.plan ->
+            Just (heldAlready ("shard " <> shardIdText shard <> " dropped"))
+    MovesTask task moved
+        | Fold.holdsAlready state task moved ->
+            Just
+                (heldAlready ("task " <> taskIdText task <> " " <> Codec.taskStateArgs moved))
+    MovesSlice slice move
+        | let moved = move (Slice.liveVersion state.slices slice)
+        , Slice.holds (Fold.fuelOf state) slice moved state.slices ->
+            Just (sliceAlready slice moved)
+    Plain (ReviewerMoved reviewer move)
+        | Reviewer.holds (Fold.fuelOf state) reviewer move state.reviewers ->
+            Just (reviewerAlready state.review.rejected reviewer move)
+    Plain (RequirementChanged rid text)
+        | Requirement.changed rid text state.requirements == Right state.requirements ->
+            Just
+                ( heldAlready
+                    ("requirement " <> Requirement.requirementIdText rid <> " at this text")
+                )
+    Plain (RequirementDropped rid)
+        | Requirement.dropped rid state.requirements == Right state.requirements ->
+            Just
+                (heldAlready ("requirement " <> Requirement.requirementIdText rid <> " dropped"))
+    _ -> Nothing
 
 {- | A retry triages the task's stopped child as Stuck and rules it, then
 sends a new child (its brief's init line), or reopens that child under its
