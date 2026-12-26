@@ -95,9 +95,7 @@ spec = stateSpec $ \bin hookBin ->
             handedOverBy "s2" bin hookBin engineer
             run <- runOf bin engineer
             -- The archive asks origin itself which commits it holds.
-            let origin = repo.root </> "origin.git"
-            _ <- gitOut repo ["clone", "-q", "--bare", repo.work, origin]
-            _ <- gitOut repo ["config", "remote.origin.url", origin]
+            _ <- gitOut repo ["config", "remote.origin.url", repo.root </> "origin.git"]
             head' <- Text.strip . Text.pack <$> gitOut engineer ["rev-parse", "HEAD"]
             chief <- approvedOnGitHub repo head' head'
 
@@ -108,7 +106,7 @@ spec = stateSpec $ \bin hookBin ->
                     ( object
                         [ "session" .= ("s2" :: Text)
                         , "harness" .= ("claude-code" :: Text)
-                        , "transcript" .= Null
+                        , "transcript" .= transcriptOf repo
                         , "unfinished" .= True
                         , "refuse_if_live" .= Null
                         ]
