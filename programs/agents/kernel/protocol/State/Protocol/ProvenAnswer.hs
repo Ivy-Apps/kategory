@@ -221,7 +221,8 @@ planToConfirm root asking = do
 {- | The first line of a permission in force that holds the quote. Only
 permissions are searched, so a goal or a rule in the same words hides none.
 -}
-permissionLine :: Map Natural Instruction -> Searched -> Quote -> Maybe (Natural, Text)
+permissionLine ::
+    Map Natural Instruction -> Searched -> Quote -> Maybe (Natural, Text)
 permissionLine instructions searched quote = case searched of
     InstructedLines ->
         findQuote quote (instructedLines (Map.filter permits instructions))

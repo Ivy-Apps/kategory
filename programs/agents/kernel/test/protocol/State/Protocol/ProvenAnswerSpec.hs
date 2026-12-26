@@ -4,19 +4,13 @@ module State.Protocol.ProvenAnswerSpec (spec) where
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
-import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (Gen, PropertyT, cover, forAll, (===))
+import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import State.Artifact (
-    AbsPath,
-    FileKind (Notes, Plan),
-    Sha256,
-    sha256Of,
- )
+import State.Artifact (FileKind (Notes, Plan), sha256Of)
 import State.Protocol.Lineage (Lineage (..), Member (..))
 import State.Protocol.LineageGen (led, logsFile, rootOf)
 import State.Protocol.ProvenAnswer
@@ -45,7 +39,6 @@ import State.Run.EventGen (
     verbatim,
  )
 import State.Run.RunGen (childLead, leadSpawn)
-import State.Step.Plan (Outcome (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -55,7 +48,10 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
         it "holds the user's line, the quote and the opinion" $
             judged proven
                 `shouldBe` Right
-                    (Proven (Event.Proof (runId "f1") (InstructedLine 2) cut (Just 5)) "Use tabs in code.")
+                    ( Proven
+                        (Event.Proof (runId "f1") (InstructedLine 2) cut (Just 5))
+                        "Use tabs in code."
+                    )
 
         it "holds the first line of the file on main that has the quote" $
             judged proven {searched = onMain (Present ["x", "Use tabs here", "Use tabs"])}
@@ -274,10 +270,14 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
 
     describe "a permission of the user's" $ do
         it "carries an open question, whatever else holds of it" . hedgehog $ do
-            kind <- forAll (Gen.choice [pure Confirm, Gen.element [Pick, Design, Scope, Security, Stuck]])
-            raised <- forAll (Gen.frequency [(3, pure []), (1, pure [RetaggedSecurity qid])])
+            kind <-
+                forAll
+                    (Gen.choice [pure Confirm, Gen.element [Pick, Design, Scope, Security, Stuck]])
+            raised <-
+                forAll (Gen.frequency [(3, pure []), (1, pure [RetaggedSecurity qid])])
             from <-
-                forAll (Gen.element [Itself, Subagent (AgentRole "researcher"), ChildRun (runId "c1")])
+                forAll
+                    (Gen.element [Itself, Subagent (AgentRole "researcher"), ChildRun (runId "c1")])
             flow <- forAll (Gen.element [Engineer, TenX, Architect])
             session <- forAll (Gen.element ["a", "other"])
             startedThere <- forAll (Gen.element [[Right (firstOf "r1")], [], [Left ()]])
@@ -285,16 +285,18 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
             opinions <-
                 forAll . Gen.element $
                     [opinionOn briefed]
-                        : [[opinionOn briefed, opinionEnded 3 said] | said <- ["READY r1:2 A", "READY r1:2 B"]]
-                        <> [[]]
+                        : [ [opinionOn briefed, opinionEnded 3 said]
+                          | said <- ["READY r1:2 A", "READY r1:2 B"]
+                          ]
+                            <> [[]]
             logged <- forAll (Gen.element [[], [logsFile Plan "/w/plan.md"]])
             plan <- forAll (Gen.element [Nothing, Just planRead])
             let at = 3 + fromIntegral (length opinions)
                 source = case plan of
-                    Just file
+                    Just readable
                         | (kind, raised, from) == (Confirm, [], Itself)
                         , not (null logged) ->
-                            PermittedPlan at file
+                            PermittedPlan at readable
                     _ -> InstructedLine at
             cover 2 "a plan's confirm" (source /= InstructedLine at)
             permitted

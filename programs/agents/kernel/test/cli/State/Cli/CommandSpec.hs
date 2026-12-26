@@ -1217,8 +1217,13 @@ spec = describe "State.Cli.Command" $ do
                            ]
 
         it "knows no digest of a plan: the kernel takes it itself" $
-            failureWhat (parse ["answer", "K52 A", "--quote", "x", "--plan-sha256", "ab"])
-                `shouldBe` Just "Invalid option `--plan-sha256'"
+            [ either
+                (const "unknown")
+                (const "taken")
+                (parseCommand steps ("answer" : "K52 A" : flags))
+            | flags <- [["--quote", "x"], ["--quote", "x", "--plan-sha256", "ab"]]
+            ]
+                `shouldBe` ["taken", "unknown" :: Text]
 
         it "still tells a plain answer with no words what is missing" $
             map
