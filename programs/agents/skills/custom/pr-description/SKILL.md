@@ -63,6 +63,8 @@ secrets, credentials, tokens or CI results: the body is public.
 <the extras, each in its own <details>: Proof, Acceptance criteria,
 Decided without you, After merge, Follow-ups, QA>
 
+Fuel: <level>
+
 Security-sensitive: <topics>
 ````
 
@@ -73,7 +75,8 @@ Security-sensitive: <topics>
 - **Approach** - a long part may sit in its own `<details>` under its bold
   lead. The key idea and the end-to-end chain always stay open.
 - **Known gaps** - each with why it is accepted.
-- **Bottom line** - `Security-sensitive: <topics>` only when set.
+- **Bottom lines** - `Fuel: <level>` on a draft only, then
+  `Security-sensitive: <topics>` only when set.
 
 ### Extras
 
@@ -131,7 +134,7 @@ Pass the real file: vale lints a missing path as text, so a typo passes
 silently.
 
 A rewrite keeps every fact that still holds, each visual that shows something
-new, the open Follow-ups, the QA block and the bottom line. A body in an older
-shape is a source of facts. Its How goes into the Approach, its Out of scope
+new, the open Follow-ups, the QA block and the `Security-sensitive:` line. A body
+in an older shape is a source of facts. Its How goes into the Approach, its Out of scope
 into Known gaps. A visible `## Follow-ups` or `## QA` moves into its
 `<details>` block.

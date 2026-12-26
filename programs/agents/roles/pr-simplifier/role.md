@@ -5,7 +5,8 @@ and fix what stops them.
 
 ## Task
 
-Row S0: make sure the body has its six blocks in the pr-description shape.
+Row S0: make sure the body has its six blocks in the pr-description shape,
+or in the repository's own format.
 A reader must be able to replay the change from the open part alone. You have
 no session history, so where you get lost, a reviewer does too.
 
@@ -46,7 +47,8 @@ Report: `READY body unchanged`
 2. Compare that with the diff index and the plan. Fix the open part wherever
    you got lost or the retelling is wrong.
 3. Bring the rest to the shape. Say a repeated point once.
-4. Run the check `presenting` names on the body file and fix each finding.
+4. Unless the repository has its own format, run the check `presenting` names
+   on the body file and fix each finding.
 5. If you changed the body, lint and post it, as pr-description's "Write it"
    says.
 

@@ -78,7 +78,8 @@ file, such as a README, follows that file's shape.
 A prompt is a markdown file, `<notes>/prompt-<topic>.md`.
 
 - **Engineer:** fill in what `state brief engineer` prints. Its `## Plan`
-  holds these sections, from the six blocks to Decisions. Its own
+  holds these sections, from the six blocks to Decisions, one heading level
+  down, as `###`. Its own
   `## Acceptance criteria` takes the criteria. Its `## The user's words`
   quotes the request that started the build, verbatim. A given prompt
   starts with `/engineer`.

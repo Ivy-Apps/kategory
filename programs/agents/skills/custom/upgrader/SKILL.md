@@ -209,7 +209,7 @@ One task per PR, in this order:
 | 2 | formatter, applied once and mechanical | `just fmt` leaves no diff |
 | 3 | linter with a baseline, native or a count ratchet | `just lint` passes |
 | 4 | unit tests; snapshot tests for a UI repo | `just test` passes |
-| 5 | CI runs `just check` | a green CI run |
+| 5 | CI runs `just check` | the CI log shows `just check` as its one check step |
 | 6 | the prose layout below, written last | AGENTS.md names only commands that ran |
 
 - A task installs the missing items whose `task` field is its number.

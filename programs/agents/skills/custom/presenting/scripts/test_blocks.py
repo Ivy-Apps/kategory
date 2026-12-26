@@ -93,9 +93,15 @@ def test_full_criteria_list_is_not_the_key_criteria() -> None:
 
 @pytest.mark.parametrize(
     ("opening", "inner", "closing"),
-    [("````markdown", "```", "````"), ("~~~", "```", "~~~~"), ("```", "~~~", "```")],
+    [
+        ("````markdown", "```", "````"),
+        ("~~~", "```", "~~~~"),
+        ("```", "~~~", "```"),
+        ("```", "- ```", "```"),
+        ("```", "    ```", "```"),
+    ],
 )
-def test_fence_closes_only_on_its_own_kind_and_length(
+def test_fence_closes_only_on_its_own_kind_length_and_place(
     opening: str, inner: str, closing: str
 ) -> None:
     text = lines(*HEADINGS[:5], opening, inner, HEADINGS[5], closing)
@@ -107,6 +113,12 @@ def test_text_after_a_closed_fence_counts() -> None:
     text = lines(*HEADINGS[:5], "~~~", "```", "~~~~", HEADINGS[5])
 
     assert findings("plan.md", text) == []
+
+
+def test_fence_on_a_list_marker_line_is_code_until_it_closes() -> None:
+    code = ["- ```markdown", "  ## 🔴 Risks", "  ```"]
+
+    assert findings("plan.md", lines(*HEADINGS[:2], *code, *HEADINGS[2:])) == []
 
 
 @given(
@@ -131,14 +143,17 @@ def test_the_right_order_passes_with_any_text_between(between: list[list[str]]) 
     kept=st.lists(st.sampled_from(HEADINGS), max_size=8),
     code=code_lines,
     fence=st.sampled_from(["```", "````", "~~~"]),
+    marker=st.sampled_from(["", "- ", "1. ", "  * ", "- 10) ", "     "]),
 )
 def test_code_in_a_closed_fence_never_changes_the_result(
-    kept: list[str], code: list[str], fence: str
+    kept: list[str], code: list[str], fence: str, marker: str
 ) -> None:
-    text = lines(*kept)
+    indent = " " * len(marker)
+    fenced = [marker + fence, *(indent + row for row in code), indent + fence]
+    blank = [""] * len(fenced)
 
-    assert findings("plan.md", text + lines(fence, *code, fence)) == findings(
-        "plan.md", text
+    assert findings("plan.md", lines(*fenced, *kept)) == findings(
+        "plan.md", lines(*blank, *kept)
     )
 
 
@@ -163,7 +178,8 @@ def run(*args: str | Path) -> subprocess.CompletedProcess[str]:
 
 def test_script_is_silent_and_exits_0_on_a_good_file(tmp_path: Path) -> None:
     file = tmp_path / "plan.md"
-    _ = file.write_text(lines(*HEADINGS), encoding="utf-8")
+    text = lines(*HEADINGS[:2], "- ```sh", "  just check", "  ```", *HEADINGS[2:])
+    _ = file.write_text(text, encoding="utf-8")
 
     done = run(file)
 

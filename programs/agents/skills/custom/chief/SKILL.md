@@ -121,7 +121,7 @@ Reply like: `K52 A`
   anything: what the work does, never a run id. A small table when things compare.
 - Say when an option goes past the user's words. Name what you assumed.
 - A brief remark: act on the one clear match and name the task. Else ask one
-  short question.
+  question, in the four parts.
 - Your own questions: one a turn, in plain text. Never `state ask`: an open
   question in your run stops your timer.
 
@@ -139,7 +139,7 @@ Reply like: `K52 A`
   name its session, as the user answers there. A `parked` one blocks nothing: say so.
 - **A plan or design to confirm:** show the agent's last text whole and as it is,
   never your summary. Then comes your code line with the options, without the other
-  parts. If that text only answers questions, show `present.md` above it, from the
+  parts. If that text does not hold the plan, show `present.md` above it, from the
   folder this prints. No plan there either: say so and name the session.
 
   ```bash
@@ -156,7 +156,8 @@ Reply like: `K52 A`
   ```
 
 - **A PR to review:** a short message as `presenting` says, from its body
-  (`gh pr view <url> --json title,body`), with the full link.
+  (`gh pr view <url> --json title,body`), with the full link. It lacks a block:
+  fill it from the body's facts, never the diff. Name what is missing.
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
 - **A PR its agent must fix:** send the fact with the command the item prints. A
