@@ -1,9 +1,9 @@
 module State.Review.LogSpec (spec) where
 
 import Control.Monad (foldM, void)
+import Data.Containers.ListUtils (nubOrdOn)
 import Data.Foldable (for_)
 import Data.Functor ((<&>))
-import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -153,6 +153,7 @@ import State.Run.EventGen (
  )
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
+import State.Show (tshow)
 import State.Step.Artifact (Judgement (..), NonBlank, Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -192,7 +193,7 @@ spec = describe "State.Review.Log" $ do
                 raiseAll split (earlier' <> ours') === raiseAll split (earlier <> ours)
 
         it "keeps the last of any decisions on an earlier round's finding" . hedgehog $ do
-            finding <- forAll (genFinding genFindingId genLocation)
+            finding <- forAll genAnyFinding
             decisions <- forAll (Gen.nonEmpty (Range.linear 1 6) genDecision)
             let decided' =
                     raised (PostedIn (round' 1)) finding empty
@@ -211,7 +212,7 @@ spec = describe "State.Review.Log" $ do
             "keeps or rejects a finding raised this round, and refuses it fixed or refuted"
             . hedgehog
             $ do
-                finding <- forAll (thisRound (round' 1) <$> genFinding genFindingId genLocation)
+                finding <- forAll (thisRound (round' 1) <$> genAnyFinding)
                 decision <- forAll genDecision
                 let new = case decision of
                         Kept _ _ -> True
@@ -275,19 +276,16 @@ spec = describe "State.Review.Log" $ do
                 reads' <- forAll (Gen.list (Range.linear 0 8) (Gen.element (map (.path) files)))
                 let logs =
                         scanl
-                            ( \log' file -> either (error . show) id (reviewed onApi.reviewer onApi.shard file log')
-                            )
+                            (\log' file -> fromRight' (reviewed onApi.reviewer onApi.shard file log'))
                             (apiPlan `withIndex` files)
                             reads'
                     left log' = case remaining onApi log' of
                         Remaining files' -> files'
                         NeverHandsOver -> error "a lane's slot on a planned shard hands over"
                     read' log' = Map.findWithDefault Set.empty onApi log'.coverage
-                cover
-                    10
-                    "a read narrowed what is left"
-                    (or (zipWith (/=) (map left logs) (drop 1 (map left logs))))
-                assert (and (zipWith Set.isSubsetOf (drop 1 (map left logs)) (map left logs)))
+                    lefts = map left logs
+                cover 10 "a read narrowed what is left" (or (zipWith (/=) lefts (drop 1 lefts)))
+                assert (and (zipWith Set.isSubsetOf (drop 1 lefts) lefts))
                 assert (all (\log' -> Set.disjoint (left log') (read' log')) logs)
 
         it
@@ -296,7 +294,7 @@ spec = describe "State.Review.Log" $ do
             $ do
                 count <- forAll (Gen.int (Range.linear 0 7))
                 lane <- forAll Gen.enumBounded
-                let ids = ["s" <> Text.pack (show n) | n <- [1 .. count]]
+                let ids = ["s" <> tshow n | n <- [1 .. count]]
                     fileOf id' = "src/" <> id' <> ".hs"
                     log' =
                         plannedAll
@@ -329,7 +327,7 @@ spec = describe "State.Review.Log" $ do
                             ( (,,)
                                 <$> Gen.element [LaneId TestsLane, GroupId 1]
                                 <*> genSplitRef split
-                                <*> Gen.list (Range.linear 0 4) (genFinding genFindingId genLocation)
+                                <*> Gen.list (Range.linear 0 4) genAnyFinding
                             )
                         )
                 let attempted log' (reviewer, shard, findings) =
@@ -390,7 +388,7 @@ spec = describe "State.Review.Log" $ do
             split <- forAll Gen.enumBounded
             (earlier, ours) <- forAll (genRaises split)
             let raises = earlier <> ours
-            decisions <- forAll (traverse (\(_, f) -> (f.id,) <$> genNewDecision) raises)
+            decisions <- forAll (genDecisions raises)
             again <-
                 forAll
                     ( (,)
@@ -409,12 +407,12 @@ spec = describe "State.Review.Log" $ do
             split <- forAll Gen.enumBounded
             (earlier, ours) <- forAll (genRaises split)
             let raises = earlier <> ours
-            decisions <- forAll (traverse (\(_, f) -> (f.id,) <$> genNewDecision) raises)
+            decisions <- forAll (genDecisions raises)
             undecided <-
                 forAll
                     ( Gen.filter
                         ((`notElem` map ((.id) . snd) raises) . (.id))
-                        (genFinding genFindingId genLocation)
+                        genAnyFinding
                     )
             ( raiseAll split raises
                     >>= decideAll decisions
@@ -453,7 +451,7 @@ spec = describe "State.Review.Log" $ do
             . hedgehog
             $ do
                 reviewer <- forAll genReviewerId
-                finding <- forAll (genFinding genFindingId genLocation)
+                finding <- forAll genAnyFinding
                 reason <- forAll genDiscard
                 again <- forAll genDiscard
                 byRaise <- forAll Gen.bool
@@ -564,7 +562,7 @@ spec = describe "State.Review.Log" $ do
             summary <- forAll (Gen.maybe genRound)
             earlier <-
                 forAll
-                    (distinct <$> Gen.list (Range.linear 0 4) (genFinding genFindingId genLocation))
+                    (distinct <$> Gen.list (Range.linear 0 4) genAnyFinding)
             rounds <- forAll (traverse (const genRound) earlier)
             let logged =
                     gathered Gathered (diffPosted summary) empty
@@ -583,7 +581,7 @@ spec = describe "State.Review.Log" $ do
             split <- forAll Gen.enumBounded
             earlier <-
                 forAll
-                    (distinct <$> Gen.list (Range.linear 1 4) (genFinding genFindingId genLocation))
+                    (distinct <$> Gen.list (Range.linear 1 4) genAnyFinding)
             ours <-
                 forAll
                     -- Distinct after the round is set: two rounds' F8 are one finding in round 2.
@@ -591,7 +589,7 @@ spec = describe "State.Review.Log" $ do
                         . filter (\f -> f.id `notElem` map (.id) earlier)
                         . distinct
                         . map (thisRound (round' 2))
-                        =<< Gen.list (Range.linear 0 4) (genFinding genFindingId genLocation)
+                        =<< Gen.list (Range.linear 0 4) genAnyFinding
                     )
             steps <-
                 forAll
@@ -640,7 +638,7 @@ spec = describe "State.Review.Log" $ do
                     | p <- ["src/Api.hs", "src/db/Pool.hs", "docs/a.md"]
                     ]
                   later =
-                    either (error . show) id $
+                    fromRight' $
                         deferred (path "src/db") (titled "the pool") (empty `withIndex` files)
                             >>= deferred (path "src") (titled "the sources")
                in map (skip later.deferred) files
@@ -651,7 +649,7 @@ spec = describe "State.Review.Log" $ do
 
         it "leaves the plan but stays in the coverage count" $
             let later =
-                    either (error . show) id (deferred (path "src/Db.hs") (titled "a fixture") log')
+                    fromRight' (deferred (path "src/Db.hs") (titled "a fixture") log')
              in ((toPlan log', toCover log'), (toPlan later, toCover later))
                     `shouldBe` ( ([path "src/Api.hs", path "src/Db.hs"], [path "src/Api.hs", path "src/Db.hs"])
                                , ([path "src/Api.hs"], [path "src/Api.hs", path "src/Db.hs"])
@@ -751,7 +749,7 @@ spec = describe "State.Review.Log" $ do
         it
             "refuses no shard over more files to plan than one reviewer reads, naming them"
             $ let index =
-                    [ changed ("src/F" <> Text.pack (show n) <> ".hs") | n <- [1 .. maxShardFiles + 1]
+                    [ changed ("src/F" <> tshow n <> ".hs") | n <- [1 .. maxShardFiles + 1]
                     ]
                   filtered' = case index of
                     file : rest -> file {filtered = Just Vendored} : rest
@@ -801,16 +799,16 @@ spec = describe "State.Review.Log" $ do
         it "law: dropping any shard but seams keeps a plan that holds" . hedgehog $ do
             count <- forAll (Gen.int (Range.linear 2 5))
             dropped <- forAll (Gen.int (Range.linear 1 count))
-            let ids = ["s" <> Text.pack (show n) | n <- [1 .. count]]
+            let ids = ["s" <> tshow n | n <- [1 .. count]]
                 log' =
                     plannedAll
                         ([planShard id' ["src"] | id' <- ids] <> [planShard "seams" ["src"]])
-            (shardDropped [] (shardId ("s" <> Text.pack (show dropped))) log' >>= planHolds)
+            (shardDropped [] (shardId ("s" <> tshow dropped)) log' >>= planHolds)
                 === Right ()
 
         describe "a shard state shard add plans" $ do
             let index =
-                    [ changed ("src/F" <> Text.pack (show n) <> ".hs")
+                    [ changed ("src/F" <> tshow n <> ".hs")
                     | n <- [1 .. maxShardFiles + 1 :: Int]
                     ]
                 many' =
@@ -918,7 +916,7 @@ spec = describe "State.Review.Log" $ do
         it
             "shows the facts given, the commit gather read and the files each reviewer read"
             $ view
-                ( either (error . show) id $
+                ( fromRight' $
                     readAll
                         Sharded
                         [ (LaneId BlockersLane, Planned (shardId "db"), limiter)
@@ -958,7 +956,7 @@ spec = describe "State.Review.Log" $ do
             fmap
                 (.checked)
                 ( view
-                    ( either (error . show) id $
+                    ( fromRight' $
                         readAll
                             Sharded
                             [ (LaneId BlockersLane, Planned (shardId "db"), limiter)
@@ -994,7 +992,7 @@ spec = describe "State.Review.Log" $ do
                     dropped = Discard (Disputed (text "the restart is planned")) Nothing
                     cid reviewer k = ConcernId (round' 1) reviewer (no k)
                     log' =
-                        either (error . show) id $
+                        fromRight' $
                             concernDropped
                                 (cid (GroupId 1) 1)
                                 dropped
@@ -1009,7 +1007,7 @@ spec = describe "State.Review.Log" $ do
                 fmap
                     (.discardedConcerns)
                     ( view
-                        ( either (error . show) id $
+                        ( fromRight' $
                             concernDropped (cid (GroupId 2) 1) (Discard OutsideDiff Nothing) log'
                         )
                     )
@@ -1035,7 +1033,7 @@ spec = describe "State.Review.Log" $ do
                     Nothing
                     (Map.fromList [(rid "R1", Met), (rid "R2", NotMet)])
                     (staffed [])
-                    ( either (error . show) id $
+                    ( fromRight' $
                         judged
                             (Slot (GroupId 1) WholeDiff)
                             (rid "R1")
@@ -1078,7 +1076,7 @@ spec = describe "State.Review.Log" $ do
                         , Slot (GroupId 1) (Planned (shardId "api"))
                         ]
                     )
-                    ( either (error . show) id $
+                    ( fromRight' $
                         reviewed
                             (LaneId BlockersLane)
                             (Planned (shardId "api"))
@@ -1112,7 +1110,7 @@ spec = describe "State.Review.Log" $ do
                 (left, right) <-
                     forAll (Gen.shuffle slots <&> \s -> splitAt (length s `div` 2) s)
                 let log' =
-                        either (error . show) id $
+                        fromRight' $
                             foldM
                                 (\l (slot, file) -> reviewed slot.reviewer slot.shard file l)
                                 twoShards
@@ -1133,7 +1131,7 @@ spec = describe "State.Review.Log" $ do
             $ fmap
                 (\v -> (v.filesRead, v.shortfalls))
                 ( view
-                    ( either (error . show) id $
+                    ( fromRight' $
                         gathered
                             Gathered
                             ( DiffIndex
@@ -1168,7 +1166,7 @@ spec = describe "State.Review.Log" $ do
             fmap
                 (.shortfalls)
                 ( view
-                    ( either (error . show) id $
+                    ( fromRight' $
                         gathered
                             Gathered
                             ( DiffIndex
@@ -1191,7 +1189,7 @@ spec = describe "State.Review.Log" $ do
             $ do
                 files <-
                     forAll
-                        (nubBy (\a b -> a.path == b.path) <$> Gen.list (Range.linear 0 6) genDiffFile)
+                        (nubOrdOn (.path) <$> Gen.list (Range.linear 0 6) genDiffFile)
                 noise <- forAll genDiffFile
                 kind <- forAll Gen.enumBounded
                 reads' <- forAll (Gen.subsequence (map (.path) files))
@@ -1259,9 +1257,9 @@ spec = describe "State.Review.Log" $ do
             (Just (text "the limiter is sound"))
             Map.empty
             (staffed [])
-    raise finding = either (error . show) id . raised (ThisRound WholeDiff Nothing) finding
-    posted finding = either (error . show) id . raised (PostedIn (round' 2)) finding
-    decide finding decision = either (error . show) id . triaged finding.id decision
+    raise finding = fromRight' . raised (ThisRound WholeDiff Nothing) finding
+    posted finding = fromRight' . raised (PostedIn (round' 2)) finding
+    decide finding decision = fromRight' . triaged finding.id decision
     resets = findingAt "1.blockers.1" (atLine limiter (line 42)) Major
     leaks = findingAt "1.G1.1" (InFile (path "src/Pool.hs")) Major
     -- Two shards that both assign src/Ui.hs.
@@ -1305,13 +1303,13 @@ genRaises ::
     Split -> Gen ([(RaisedIn, Finding FindingId)], [(RaisedIn, Finding FindingId)])
 genRaises split = do
     findings <-
-        distinct <$> Gen.list (Range.linear 0 8) (genFinding genFindingId genLocation)
+        distinct <$> Gen.list (Range.linear 0 8) genAnyFinding
     raisedIns <-
         traverse
             (const (Gen.choice [Left <$> genSplitRef split, Right <$> genRound]))
             findings
     let earlier = [(PostedIn r, f) | (Right r, f) <- zip raisedIns findings]
-        current = currentRound (either (error . show) id (raiseAll Whole earlier))
+        current = currentRound (fromRight' (raiseAll Whole earlier))
         ours =
             [ (ThisRound shard Nothing, thisRound current f)
             | (Left shard, f) <- zip raisedIns findings
@@ -1321,7 +1319,7 @@ genRaises split = do
     -- Findings moved to this round may take one id: the first, or an earlier round's, keeps it.
     distinctRaises earlier =
         filter (\(_, f) -> f.id `notElem` map (.id) earlier)
-            . nubBy (\(_, a) (_, b) -> a.id == b.id)
+            . nubOrdOn ((.id) . snd)
 
 -- | The finding under its id in this round.
 thisRound :: Round -> Finding FindingId -> Finding FindingId
@@ -1333,9 +1331,16 @@ genNewDecision =
     Gen.choice
         [Kept <$> Gen.enumBounded <*> genCategory, Dropped . Discarded <$> genDiscard]
 
+genAnyFinding :: Gen (Finding FindingId)
+genAnyFinding = genFinding genFindingId genLocation
+
+-- | A decision on each of the raised findings, by its id.
+genDecisions :: [(RaisedIn, Finding FindingId)] -> Gen [(FindingId, Decision)]
+genDecisions = traverse (\(_, f) -> (f.id,) <$> genNewDecision)
+
 -- | The findings, the first of each id.
 distinct :: [Finding FindingId] -> [Finding FindingId]
-distinct = nubBy (\a b -> a.id == b.id)
+distinct = nubOrdOn (.id)
 
 -- | The locked reviewer of a lane, a standard one for blockers.
 lockedOf :: Lane -> LockedReviewer
@@ -1367,30 +1372,30 @@ shardOver id' assigned =
         ReviewLog.Whole
 
 plannedAll :: [Shard] -> ReviewLog
-plannedAll = either (error . show) id . foldM (flip planned) empty
+plannedAll = fromRight' . foldM (flip planned) empty
 
 -- | The log with the diff index of these files gathered.
 withIndex :: ReviewLog -> [DiffFile] -> ReviewLog
 withIndex log' files =
-    either
-        (error . show)
-        id
-        ( gathered
-            Gathered
-            ( DiffIndex
-                Diff
-                    { base = Nothing
-                    , headSha = Nothing
-                    , lastPosted = Nothing
-                    , files
-                    , lines = Nothing
-                    }
-            )
-            log'
-        )
+    fromRight' . gathered Gathered (DiffIndex (diffOf files)) $ log'
+
+-- | A diff of these files, after no posted round.
+diffOf :: [DiffFile] -> Diff
+diffOf files =
+    Diff
+        { base = Nothing
+        , headSha = Nothing
+        , lastPosted = Nothing
+        , files
+        , lines = Nothing
+        }
 
 changed :: Text -> DiffFile
 changed file = diffFile (path file) Modified Nothing []
+
+-- | The fixture's value: a refusal is a broken fixture.
+fromRight' :: (Show e) => Either e a -> a
+fromRight' = either (error . show) id
 
 {- | A directory of the diff and what the plan assigns of it: the directory,
 some of its files, or nothing.
@@ -1408,28 +1413,28 @@ is always assigned whole, so every plan has a shard.
 genAreas :: Gen [Area]
 genAreas = do
     names <- Gen.subsequence ["srcx", "src2", "lib", "lib-old"]
-    traverse area (zip (True : map (const False) names) ("src" : names))
+    traverse
+        area
+        (zip (const (pure WholeDir) : repeat genAssignment) ("src" : names))
   where
-    area (first', name) = do
+    area (assign, name) = do
         count <- Gen.int (Range.linear 1 3)
-        files <-
-            traverse
-                ( \n ->
-                    diffFile (path (name <> "/f" <> Text.pack (show n) <> ".hs")) Modified
-                        <$> genFiltered
-                        <*> pure []
-                )
-                [1 .. count]
-        assignment <-
-            if first'
-                then pure WholeDir
-                else
-                    Gen.choice
-                        [ pure WholeDir
-                        , SomeFiles . map (.path) <$> Gen.filter (not . null) (Gen.subsequence files)
-                        , pure Left'
-                        ]
+        files <- traverse (fileIn name) [1 .. count]
+        assignment <- assign files
         pure (Area name files assignment)
+    fileIn name n =
+        diffFile (path (name <> "/f" <> tshow n <> ".hs")) Modified
+            <$> genFiltered
+            <*> pure []
+
+-- | What the plan assigns of an area of these files.
+genAssignment :: [DiffFile] -> Gen Assignment
+genAssignment files =
+    Gen.choice
+        [ pure WholeDir
+        , SomeFiles . map (.path) <$> Gen.filter (not . null) (Gen.subsequence files)
+        , pure Left'
+        ]
 
 -- | The paths the plan assigns of the area.
 assignedIn :: Area -> [Path]
@@ -1455,7 +1460,7 @@ shardsOf overlap entries = case mapMaybe nonEmpty parts of
         zipWith shardOver ids several
             <> [shardOver "seams" (NonEmpty.head entries :| [])]
   where
-    ids = ["s" <> Text.pack (show n) | n <- [0 :: Int ..]]
+    ids = ["s" <> tshow n | n <- [0 :: Int ..]]
     parts =
         [ [ entry
           | (i, entry) <- zip [0 :: Int ..] (NonEmpty.toList entries)
@@ -1480,20 +1485,11 @@ genSegment :: Gen Text
 genSegment = Gen.text (Range.linear 1 6) Gen.alphaNum
 
 plannedFor :: Split -> ReviewLog
-plannedFor split =
-    either (error . show) id (foldM (flip planned) empty (splitPlan split))
+plannedFor = plannedAll . splitPlan
 
 -- | A diff with no files, after the round given posted, if any.
 diffPosted :: Maybe Round -> Source
-diffPosted lastPosted =
-    DiffIndex
-        Diff
-            { base = Nothing
-            , headSha = Nothing
-            , lastPosted
-            , files = []
-            , lines = Nothing
-            }
+diffPosted lastPosted = DiffIndex (diffOf []) {lastPosted}
 
 {- | The limiter's diff: its code, and two generated files, one a reviewer
 reads and one none does.
