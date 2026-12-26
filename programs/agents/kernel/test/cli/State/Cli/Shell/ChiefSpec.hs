@@ -4,7 +4,7 @@ a session leads as chief, each reason it is not, and a launch logged to it.
 module State.Cli.Shell.ChiefSpec (spec) where
 
 import Data.Aeson (Value (Null))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Route (stateCalls)
@@ -90,7 +90,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
         it "refuses a finished run" $ \world -> do
             run <- chiefOf world
-            mapM_
+            traverse_
                 (\event -> succeeded =<< state world ("record" : event))
                 [["fuel.set", "max"], ["fleet.enough"], ["fleet/notes.done"]]
 
@@ -302,7 +302,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
         it "is not routed to the worktree it runs in" $ \_ -> do
             steps <- loadSteps
-            concatMap
+            foldMap
                 (stateCalls steps "/work")
                 ["state chief check", Text.unwords ("state" : launchOf "t")]
                 `shouldBe` []

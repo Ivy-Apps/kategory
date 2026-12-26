@@ -1,6 +1,7 @@
 module State.Cli.CommandSpec (spec) where
 
 import Control.Monad ((>=>))
+import Data.Bifunctor (first)
 import Data.Either (fromLeft, fromRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -182,7 +183,7 @@ spec = describe "State.Cli.Command" $ do
     let
         -- The command, else a refusal's what or a usage error's first line.
         parse argv = case parseCommand steps argv of
-            Right (_, parsed) -> either (Left . (.what)) Right parsed
+            Right (_, parsed) -> first (.what) parsed
             Left said -> case usage "state" said of
                 Right _ -> Left "help"
                 Left text -> Left (Text.takeWhile (/= '\n') text)

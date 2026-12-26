@@ -576,7 +576,7 @@ spec = describe "State.Run.Fold" $ do
                     (error ("no pick risk." <> way))
                     ( find
                         ((== EventName (StateName "risk") (OutcomeName (Text.pack way))) . outcomeEvent)
-                        (concatMap flowOutcomes (termSteps Block.reviewRun))
+                        (foldMap flowOutcomes (termSteps Block.reviewRun))
                     )
             enough = [Took mempty (pick "enough"), tookIn (scopePath "risk") NotesDone]
             -- The risk loop's researcher, its span at seq n, then the loop's end.
@@ -1085,7 +1085,7 @@ spec = describe "State.Run.Fold" $ do
         it
             "keeps the old breakdown's tasks as finished history at a new breakdown, spawning none of them"
             $ ( \state ->
-                    ( map (facts . Work.asWork) (foldMap (.replaced) (Map.elems state.fans))
+                    ( map (facts . Work.asWork) (foldMap (.replaced) state.fans)
                     , map (.id) (Work.ready Task.kind [] (currentFan state))
                     )
               )
@@ -1119,7 +1119,7 @@ spec = describe "State.Run.Fold" $ do
                            , SliceAdded (sliceOf "s2" [])
                            , stepTook SliceDone
                            ]
-                        <> concatMap handedBack [s1, s2]
+                        <> foldMap handedBack [s1, s2]
             handedBack slice =
                 [ SliceMoved slice (WorkerSent 1)
                 , SliceMoved slice (WorkerEnded 1 BriefDone Set.empty)
@@ -1889,7 +1889,7 @@ spec = describe "State.Run.Fold" $ do
             Right state -> do
                 cover 20 "accepted" True
                 cover 5 "reached the end" (state.at == Out)
-                path <- evalMaybe (ty g (concatMap pathOf events))
+                path <- evalMaybe (ty g (foldMap pathOf events))
                 assert (composes path)
 
     it "records_every_event_as_named_outside_any_scope" . hedgehog $ do
@@ -1917,7 +1917,7 @@ spec = describe "State.Run.Fold" $ do
     it "every_accepted_log_of_a_scoped_flow_is_a_path" . hedgehog $ do
         AnyFlow f <- forAll (Gen.filter builds genFlow)
         flow <- evalEither (graph f)
-        events <- forAll (genAcceptedOn (concatMap flowOutcomes (termSteps f)) flow)
+        events <- forAll (genAcceptedOn (foldMap flowOutcomes (termSteps f)) flow)
         cover
             10
             "a step's outcome inside a scope"
@@ -2728,7 +2728,7 @@ genCandidate = do
     at <- Gen.int (Range.linear 0 (length walk))
     names <- Gen.element [walk, take at walk <> [noise] <> drop at walk]
     events <- concat <$> traverse took names
-    pure (fuelSet fuel : concatMap handedBackAtOnce events)
+    pure (fuelSet fuel : foldMap handedBackAtOnce events)
   where
     -- Every level's Fuel step takes one edge name: the level is the outcome's data.
     unwalked = Set.insert (outcomeEvent (outcome (LevelSet Balanced))) awaitNames

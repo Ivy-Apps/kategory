@@ -1,5 +1,6 @@
 module Effects.ClockSpec (spec) where
 
+import Data.Foldable (traverse_)
 import Data.Time (
     NominalDiffTime,
     UTCTime (..),
@@ -43,7 +44,7 @@ spec = do
             . hedgehog
             $ do
                 waits <- forAll $ Gen.list (Range.linear 0 20) seconds
-                let (read', end) = runPureEff . runClockFake start $ mapM_ sleep waits *> now
+                let (read', end) = runPureEff . runClockFake start $ traverse_ sleep waits *> now
 
                 read' === addUTCTime (sum waits) start
                 end === read'

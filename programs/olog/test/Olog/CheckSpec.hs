@@ -1,6 +1,7 @@
 module Olog.CheckSpec (spec) where
 
 import Data.ByteString qualified as ByteString
+import Data.Foldable (traverse_)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -16,7 +17,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = do
     describe "the report of a lab olog" $
-        mapM_
+        traverse_
             fixture
             [ "03-kategory-harness"
             , "08b-levels"

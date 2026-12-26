@@ -8,7 +8,7 @@ module State.Cli.Shell.ChildReviewSpec (spec) where
 
 import Control.Monad ((<=<))
 import Data.Entity.Event (EventRow (..))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Functor ((<&>))
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.Map.Strict qualified as Map
@@ -539,7 +539,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                     ["R1,R2"]
                     0
                     ["--verdict", "R1=met", "--verdict", "R2=met"]
-            mapM_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
+            traverse_ (succeeded <=< state world) [["record", "handback.done"], ["next"]]
             w <- readIORef world
             cdInto world "/work"
             shown <- succeeded =<< state world ["show"]
@@ -1235,7 +1235,7 @@ reviewedCleanly world parent = do
     _ <-
         succeeded =<< state world ["record", "review_plan.done", "docs-only", "R1,R2"]
     tasks <- succeeded =<< state world ["tasks"]
-    mapM_
+    traverse_
         ( \reviewer -> do
             _ <- succeeded =<< state world ["reviewer", "spawned", reviewer]
             succeeded

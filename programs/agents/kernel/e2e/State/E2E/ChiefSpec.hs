@@ -4,6 +4,7 @@ module State.E2E.ChiefSpec (spec) where
 import Control.Monad ((<=<))
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson qualified as Aeson
+import Data.Foldable (traverse_)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -165,7 +166,7 @@ committed repo =
 handedOverBy :: Text -> FilePath -> FilePath -> Repo -> IO ()
 handedOverBy session bin hookBin repo = do
     run <- startedIn bin repo ["--notes", repo.root </> "n1"]
-    mapM_
+    traverse_
         (succeeded <=< state bin repo)
         [ ["record", "fuel.set", "max"]
         , ["override", "ready", "to", "hand", "over"]

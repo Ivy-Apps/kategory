@@ -4,6 +4,7 @@ dropped id is never taken again, and the file lists the live ones.
 -}
 module State.Cli.Shell.RequirementSpec (spec) where
 
+import Data.Foldable (traverse_)
 import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -177,7 +178,7 @@ atPick world texts = do
                 <> fixed "f1"
                 <> [Commit, Handback "review-lead" reviewed]
             )
-    mapM_ (\text -> requirement world ["add", "--source", "plan", text]) texts
+    traverse_ (\text -> requirement world ["add", "--source", "plan", text]) texts
 
 {- | A refused @state record pick.final@: its exit code and stderr, once
 checked that the log took these events and nothing more: the refusal the

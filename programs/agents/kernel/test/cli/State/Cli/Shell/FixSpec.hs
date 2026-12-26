@@ -975,7 +975,7 @@ groupedIn world groups = do
         , ["override", "review_plan", "the sources are gathered"]
         ]
         (succeeded <=< state world)
-    requirementsAdded world (length (nub (concatMap (Text.splitOn ",") groups)))
+    requirementsAdded world (length (nub (foldMap (Text.splitOn ",") groups)))
     _ <-
         succeeded =<< state world (["record", "review_plan.done", "code"] <> groups)
     pure ()

@@ -307,7 +307,7 @@ partitionLaw genWhole genMember = do
                 ]
             )
     cap <- forAll (Gen.integral (Range.linear 0 5))
-    let exact = sort (concatMap toList groups) == Set.toAscList whole
+    let exact = sort (foldMap toList groups) == Set.toAscList whole
         fits = genericLength groups <= cap
     cover 10 "a partition within the cap" (exact && fits)
     cover 5 "a partition past the cap" (exact && not fits)

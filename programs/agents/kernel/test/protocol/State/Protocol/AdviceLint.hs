@@ -184,7 +184,7 @@ placeholders line = case Text.breakOn "<" line of
 spanCode :: Text -> Bool
 spanCode line =
     any
-        (maybe False (isDigit . fst) . Text.uncons . Text.drop 5 . snd)
+        (any (isDigit . fst) . Text.uncons . Text.drop 5 . snd)
         (Text.breakOnAll "span " line)
 
 {- | Each event a recordable names, @plan.done@ or scoped

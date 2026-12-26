@@ -360,7 +360,7 @@ unresolved diff draft = case Map.lookup draft.path diff of
     spans hunk = all (inside hunk) ends && ordered
     ends = maybe [] pure draft.start <> [draft.end]
     inside hunk (line, side) = side == RightSide && hunk.from <= line && line <= hunk.to
-    ordered = maybe True (\(from, _) -> from <= fst draft.end) draft.start
+    ordered = all (\(from, _) -> from <= fst draft.end) draft.start
 
 reviewRequest :: Value -> Parser ReviewRequest
 reviewRequest = withObject "review" $ \o -> do

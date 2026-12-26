@@ -8,7 +8,7 @@ module State.E2E.ReviewerResumeSpec (spec) where
 
 import Control.Monad ((<=<))
 import Data.Aeson (Value (Null))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World (plantedReviewers, readyReview, reviewerRole)
@@ -111,7 +111,7 @@ skippedFiles bin hookBin repo = do
             Null
             repo
             ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
-    mapM_
+    traverse_
         lead
         [["record", "fuel.set", "balanced"], ["next"], ["record", "risk.research"]]
     _ <- hooked "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
@@ -120,13 +120,13 @@ skippedFiles bin hookBin repo = do
         hooked
             "handback"
             (reportedBy repo (worker "a-skeptic" "skeptic") "READY\nThe facts.\n")
-    mapM_
+    traverse_
         lead
         [ ["record", "risk.enough"]
         , ["record", "risk/notes.done"]
         , ["requirement", "add", "--source", "plan", "The change holds"]
         , ["shard", "add", "api", "--title", "the api", "--why", "it changes"]
-            <> concatMap (\path -> ["--assign", Text.unpack path]) assigned
+            <> foldMap (\path -> ["--assign", Text.unpack path]) assigned
         , ["record", "review_plan.done", "code", "R1"]
         ]
     tasks <- lead ["tasks"]

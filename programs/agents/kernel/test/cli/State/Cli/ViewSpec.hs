@@ -198,13 +198,13 @@ spec = describe "the texts that need no run" $ do
                 Left _ -> expectationFailure "no research section"
 
         it "is the role's sections, for every section, in order" $
-            mapM
+            traverse
                 (briefSection steps (AgentRole "review-lead"))
                 [StateName "review_code", StateName "re_review"]
                 `shouldSatisfy` either
                     (const False)
                     ( \texts ->
-                        concatMap headings texts
+                        foldMap headings texts
                             == ["## review_code", "## re_review"]
                     )
 

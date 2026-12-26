@@ -6,6 +6,7 @@ module Upgrader.ScrubSpec (spec) where
 
 import Control.Exception (evaluate)
 import Data.Either (isLeft)
+import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
@@ -113,7 +114,7 @@ spec = do
             scrub context "see /etc/nix/nix.conf."
                 `shouldBe` Scrubbed "see [redacted:abs-path]." [hit AbsPath 1 5]
         it "redacts a home path, a Windows path, a UNC share and a file URI" $
-            mapM_
+            traverse_
                 (redacts AbsPath)
                 ["~/notes/a.md", "C:\\Users\\x\\a.txt", "\\\\srv\\share", "file:///var/x"]
         it "redacts a path glued to a flag" $
@@ -150,7 +151,9 @@ spec = do
         it "redacts the local user at any host" $
             redacts UserHost (userName <> "@buildbox")
         it "redacts anyone at the local host, dotted or not" $
-            mapM_ (redacts UserHost) ["root@" <> hostLabel, "root@" <> hostLabel <> ".lan"]
+            traverse_
+                (redacts UserHost)
+                ["root@" <> hostLabel, "root@" <> hostLabel <> ".lan"]
         it "leaves another machine's user@host and an action's ref" $
             leaves context "root@buildbox actions/checkout@v4 pkg@1.2.3 @scope/pkg"
 
@@ -182,7 +185,7 @@ spec = do
         it "redacts an IPv4 address with its port" $
             redacts Ip (dotted [10, 20, 30, 40] <> ":8080")
         it "redacts an IPv6 address, compressed or full" $
-            mapM_
+            traverse_
                 (redacts Ip)
                 [ colons ["2400", "cafe", "", "1"]
                 , colons ["2a00", "1", "2", "3", "4", "5", "6", "7"]
@@ -259,7 +262,7 @@ spec = do
 
     describe "host" $ do
         it "redacts the host's first label and its full name, in any case" $
-            mapM_ (redacts Host) [Text.toUpper hostLabel, hostLabel <> ".lan"]
+            traverse_ (redacts Host) [Text.toUpper hostLabel, hostLabel <> ".lan"]
         it "leaves the name inside a longer word" $
             leaves context (hostLabel <> "x x" <> hostLabel)
         it "never redacts localhost" $
@@ -282,9 +285,9 @@ spec = do
 
     describe "private-repo" $ do
         it "redacts each way a body names a private repository" $
-            mapM_ (redactsMention Private) (bareMentions <> references)
+            traverse_ (redactsMention Private) (bareMentions <> references)
         it "redacts one gh cannot see when a GitHub reference names it" $
-            mapM_ (redactsMention NotFound) references
+            traverse_ (redactsMention NotFound) references
         it "redacts nothing a secret holds when a name runs into it" $
             let body = "see zqorg/" <> secret
                 secrets = [Span 10 (10 + Text.length secret)]
@@ -391,7 +394,7 @@ spec = do
                 "To get started with GitHub CLI, please run:  gh auth login\nmore\n"
                 `shouldBe` Left "gh exited 4: To get started with GitHub CLI, please run:  gh auth login"
         it "is an error for a network failure or an answer it cannot read" $
-            mapM_
+            traverse_
                 (\(exit, out, err) -> ghAnswer exit out err `shouldSatisfy` isLeft)
                 [
                     ( ExitFailure 1
@@ -450,7 +453,7 @@ spec = do
   where
     coverClasses out = do
         cover 5 "clean body" (null out.hits)
-        mapM_
+        traverse_
             ( \cls ->
                 cover
                     5

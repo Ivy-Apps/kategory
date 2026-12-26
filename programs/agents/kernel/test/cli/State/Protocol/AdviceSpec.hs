@@ -472,7 +472,7 @@ spec = describe "State.Protocol.Advice" $ do
                 extended = questioned 20 <> [Extended "the user goes on"]
             ( next noFacts (atQuestion 19)
                 , next noFacts (atQuestion 20)
-                , concatMap
+                , foldMap
                     (spentOf "Questions")
                     [atQuestion 20, runAt (knobs Balanced <> take 14 happyPath <> extended)]
                 )
@@ -1048,7 +1048,7 @@ spec = describe "State.Protocol.Advice" $ do
                     ( tenXAt
                         (NonEmpty.fromList [plainTask (task i) [] | i <- indices])
                         ( [Spawned (childOf ("c" <> i) (task i)) | i <- indices]
-                            <> concatMap back handBacks
+                            <> foldMap back handBacks
                         )
                     )
                     === AwaitMerge

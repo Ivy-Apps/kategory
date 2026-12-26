@@ -722,7 +722,7 @@ worktreeAt repo path name = do
 sequence numbers.
 -}
 recorded :: [Text] -> [Text]
-recorded = concatMap $ \line -> case Text.words line of
+recorded = foldMap $ \line -> case Text.words line of
     ["recorded", _, event, "->", at] -> [event <> " -> " <> at]
     ["recorded", "event", _, event, "->", at] -> [event <> " -> " <> at]
     _ -> []

@@ -49,7 +49,7 @@ spec = describe "State.Run.Work.Verifier" $ do
             . hedgehog
             $ do
                 decisions <- forAll genDecisions
-                let grouped = concatMap toList (Verifier.verifyGroups decisions)
+                let grouped = foldMap toList (Verifier.verifyGroups decisions)
                     severityOf finding = Map.lookup finding (Map.fromList (keptOf decisions))
                     inOrder earlier later = case compare (severityOf earlier) (severityOf later) of
                         GT -> True
@@ -91,7 +91,7 @@ spec = describe "State.Run.Work.Verifier" $ do
                     past = concat [toList findings | VerifiersPastCap findings <- events]
                 assert
                     (length planted <= fromIntegral (atFuel fuel Verifier.kind.runsAs.perPlan))
-                sort (concatMap toList planted <> past) === sort (map fst (keptOf decisions))
+                sort (foldMap toList planted <> past) === sort (map fst (keptOf decisions))
                 [n | VerifierPlanted (VerifierGroup n) _ <- events]
                     === [1 .. fromIntegral (length planted)]
 

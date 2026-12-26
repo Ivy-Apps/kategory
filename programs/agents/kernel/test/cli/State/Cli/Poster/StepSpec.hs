@@ -451,7 +451,7 @@ lastIsNote run = case reverse (writes run) of
 
 -- | Each comment's body in the plan, first to last.
 commentBodies :: PostPlan -> [Text]
-commentBodies plan = concatMap partComments plan.parts
+commentBodies plan = foldMap partComments plan.parts
 
 lastN :: Int -> [a] -> [a]
 lastN n items = drop (length items - n) items

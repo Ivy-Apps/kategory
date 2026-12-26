@@ -582,7 +582,7 @@ spec = describe "State.Review.Render" $ do
                                     { standings = Map.singleton resets.id standing
                                     }
                             ).inline
-                    labels = map (concatMap (take 1 . Text.lines . (!! 2) . Text.splitOn "\n\n") . bodies)
+                    labels = map (foldMap (take 1 . Text.lines . (!! 2) . Text.splitOn "\n\n") . bodies)
                 labels [Settled, PastCap]
                     `shouldBe` [ ["*Not verified: a verifier ran but gave no verdict.*"]
                                , ["*Not verified: no verifier checked it.*"]
@@ -1010,7 +1010,7 @@ spec = describe "State.Review.Render" $ do
                     ]
             cover 10 "a comment on a whole file" (not (null onFiles))
             sort marked === sort posted
-            length commented === length (concatMap (.inline) parts)
+            length commented === length (foldMap (.inline) parts)
             sort commented === sort onLines
             sort onFiles === sort onWholeFiles
 
@@ -1028,7 +1028,7 @@ spec = describe "State.Review.Render" $ do
                 limit <- forAll (genLimit parts)
                 let first :| later = fitParts limit parts
                     sectionsOf part = [(fold, items) | Section fold items <- part]
-                    byPosition ps = map (concatMap snd) (List.transpose (map sectionsOf ps))
+                    byPosition ps = map (foldMap snd) (List.transpose (map sectionsOf ps))
                 cover 10 "spilled into 2+ parts" (not (null later))
                 [t | Stays t <- first] === [t | Stays t <- parts]
                 for_ later $ \part -> do
@@ -1046,7 +1046,7 @@ spec = describe "State.Review.Render" $ do
                 let fitted = toList (fitParts limit parts)
                     fits part =
                         bodyBytes (partsText part) <= limit
-                            && length (concatMap (.comments) (itemsOf part)) <= commentsPerReview
+                            && length (foldMap (.comments) (itemsOf part)) <= commentsPerReview
                     sectionItems = [length items | Section _ items <- parts]
                 cover 5 "an item too big for a part alone" $
                     any ((> limit) . bodyBytes . (.text)) (itemsOf parts)
@@ -1055,9 +1055,9 @@ spec = describe "State.Review.Render" $ do
                         && length fitted > 1
                 for_ fitted $ \part -> assert (fits part)
                 length (itemsOf (concat fitted)) === length (itemsOf parts)
-                concatMap (.comments) (itemsOf (concat fitted))
-                    === concatMap (.comments) (itemsOf parts)
-                for_ (zip (concatMap fillOrder fitted) (fillOrder parts)) $ \(posted, given) ->
+                foldMap (.comments) (itemsOf (concat fitted))
+                    === foldMap (.comments) (itemsOf parts)
+                for_ (zip (foldMap fillOrder fitted) (fillOrder parts)) $ \(posted, given) ->
                     case Text.breakOn "... (truncated, " posted.text of
                         (_, "") -> posted.text === given.text
                         (kept, _) -> assert (kept `Text.isPrefixOf` given.text)
@@ -1157,7 +1157,7 @@ spec = describe "State.Review.Render" $ do
                         fmap sum (traverse countOf (dotted (Text.drop 2 bySpender)))
                             === Just (length spans)
                     _ -> failure
-                fmap sum (traverse countOf (concatMap dotted models)) === Just (length spans)
+                fmap sum (traverse countOf (foldMap dotted models)) === Just (length spans)
 
         it
             "shows a cached share exactly when the cached input is known and within the input"
@@ -1182,7 +1182,7 @@ spec = describe "State.Review.Render" $ do
                                 )
                             )
                 Text.isInfixOf "% cached" summary
-                    === maybe False (\c -> input > 0 && c <= input) cached
+                    === any (\c -> input > 0 && c <= input) cached
 
         it
             "bullets each kept finding once, and posts it inline exactly when it is on lines of this round's file that has a hunk line"
@@ -1656,7 +1656,7 @@ spec = describe "State.Review.Render" $ do
             (hunks, view) <- forAll genRepeats
             let places = map (placesIn . snd) (commentsIn (rendered hunks view))
                 posted = [codeSpan (locationText kept.finding.location) | kept <- postedIn hunks view]
-                listed = concatMap fst places
+                listed = foldMap fst places
             cover 20 "a group of two or more" (any ((> 1) . length . fst) places)
             cover 3 "a group past 20 places" (any ((> 0) . snd) places)
             sum [length shownPlaces + more | (shownPlaces, more) <- places]
@@ -1766,8 +1766,8 @@ rendered :: Hunks -> ReviewView -> Rendered
 rendered hunks view =
     Rendered
         { summary = Text.intercalate "\n\n" (map (markdownText . (.body)) parts)
-        , inline = concatMap (.inline) parts
-        , fileLevel = concatMap (.fileLevel) parts
+        , inline = foldMap (.inline) parts
+        , fileLevel = foldMap (.fileLevel) parts
         }
   where
     parts = toList (reviewParts hunks view)
@@ -1930,7 +1930,7 @@ references = \case
 balanced :: Text -> Bool
 balanced body = case outsideFences body of
     Nothing -> False
-    Just lines' -> nests (concatMap (tokens . withoutCode) lines')
+    Just lines' -> nests (foldMap (tokens . withoutCode) lines')
   where
     tokens l = case mapMaybe (\t -> (,t) <$> firstAt t l) ["<details>", "</details>", "<!--", "-->"] of
         [] -> []
@@ -2532,7 +2532,7 @@ funnelCounts summary =
                 (,,)
                     <$> countOf raised
                     <*> countOf kept
-                    <*> traverse countOf (concatMap dotted buckets)
+                    <*> traverse countOf (foldMap dotted buckets)
             _ -> Nothing
         _ -> Nothing
 

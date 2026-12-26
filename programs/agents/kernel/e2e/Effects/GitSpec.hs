@@ -796,7 +796,7 @@ placements = describe "worktreePlace" $ do
             other = placeIn cloned "other"
         _ <- inRepo cloned.repo (worktreePlace chief one (NewBranch (cut "one" "main")))
         _ <- inRepo cloned.repo (worktreeAdd other cloned.repo.head)
-        mapM_ removeDirectoryRecursive [one, other]
+        traverse_ removeDirectoryRecursive [one, other]
 
         removed <- inRepo cloned.repo (worktreeRemove one RecordOnly)
 

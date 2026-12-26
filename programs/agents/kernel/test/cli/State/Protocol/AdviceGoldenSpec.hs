@@ -209,9 +209,9 @@ spec = describe "the advice at every state" $ do
         $ golden
             "advice/arms.txt"
             ( Text.unlines
-                ( concatMap (armLines steps) arms
-                    <> concatMap (beginLines steps) begins
-                    <> concatMap (probeLines steps) probes
+                ( foldMap (armLines steps) arms
+                    <> foldMap (beginLines steps) begins
+                    <> foldMap (probeLines steps) probes
                 )
             )
     it

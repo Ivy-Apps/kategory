@@ -5,6 +5,7 @@ lifecycle off its workers, and its caps.
 module State.Run.Work.ReviewerSpec (spec) where
 
 import Control.Monad (foldM)
+import Data.Bifunctor (first)
 import Data.Either (fromRight, isRight)
 import Data.Foldable (for_, toList)
 import Data.Function ((&))
@@ -244,7 +245,7 @@ spec = describe "State.Run.Work.Reviewer" $ do
                 let named = [Slot.Planned (shardId ("s" <> tshow n)) | n <- [1 .. count]]
                     order = take at named <> [seams] <> drop at named
                     shards = case fmap (`OrderedShard` Whole) order of
-                        first : rest -> first :| rest
+                        shard : rest -> shard :| rest
                         [] -> OrderedShard seams Whole :| []
                     placed = [p | ReviewerPlanted p <- Reviewer.planting shards locked [] Work.empty]
                     readsOf lane =
@@ -256,8 +257,8 @@ spec = describe "State.Run.Work.Reviewer" $ do
                 cover 10 "an odd count of named shards" (odd count)
                 cover 10 "seams between named shards" (at > 0 && at < count)
                 for_ (map laneOf locked) $ \lane -> do
-                    concatMap (filter (/= seams)) (readsOf lane) === named
-                    concatMap (filter (== seams)) (readsOf lane) === [seams]
+                    foldMap (filter (/= seams)) (readsOf lane) === named
+                    foldMap (filter (== seams)) (readsOf lane) === [seams]
                     case shardsPerReviewer lane of
                         Single -> map length (readsOf lane) === map (const 1) order
                         Paired -> do
@@ -878,7 +879,7 @@ operated fuel n op work = case op of
             (Work.ended Reviewer.kind reviewer (Work.versionOf work reviewer) ending work)
     Halt reviewer ->
         spanned
-            (either (Left . SpanGraph) Right (Work.halt Reviewer.kind reviewer work))
+            (first SpanGraph (Work.halt Reviewer.kind reviewer work))
     Start reviewer -> Reviewer.sent fuel reviewer (SpanId n) work
     Stop reviewer ending -> Reviewer.ended reviewer (SpanId 0) ending work
     -- The slot's last sent worker resumed: refused moves none, as the fold takes it.
@@ -897,7 +898,7 @@ operated fuel n op work = case op of
             )
     Restart -> Right (Work.restarted work)
   where
-    spanned = either (Left . SpanRefused) Right
+    spanned = first SpanRefused
     eventOf now = \case
         ReviewerPlanted placed -> Reviewer.planted n placed now
         ReviewerDropped reviewer -> Reviewer.dropped reviewer now
