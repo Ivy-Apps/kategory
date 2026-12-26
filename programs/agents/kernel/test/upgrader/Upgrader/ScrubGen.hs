@@ -418,7 +418,7 @@ dotted = Text.intercalate "." . map (Text.pack . show)
 
 -- | LENGTH letters and digits from a fixed SEED: high in entropy, as a key is.
 token :: Int -> Int -> Text
-token len seed = Text.pack . take len . map pick . drop 1 . iterate step $ seed
+token len = Text.pack . take len . map pick . drop 1 . iterate step
   where
     step x = (x * 1103515245 + 12345) `mod` 2147483648
     pick x = alphabet !! ((x `div` 65536) `mod` length alphabet)
