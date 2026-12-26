@@ -92,12 +92,10 @@ genThread genBody = do
     genOurs =
         Gen.choice
             [ pure limiterInline
-            , ( \body fid posted -> body <> "\n\n" <> renderMarker (FindingMarker fid posted Unstated)
-              )
-                <$> genBody
-                <*> genFindingId
-                <*> genRound
+            , endingInMarker <$> genBody <*> genFindingId <*> genRound
             ]
+    endingInMarker body fid posted =
+        body <> "\n\n" <> renderMarker (FindingMarker fid posted Unstated)
 
 -- | An app bot's comment.
 genBot :: Gen Text -> Gen BotComment
