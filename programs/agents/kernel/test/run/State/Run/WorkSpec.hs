@@ -19,6 +19,8 @@ import State.Artifact (absPath, absPathText)
 import State.Category.Effect (Waiting (..))
 import State.Category.Flow (AgentRole (..))
 import State.Category.Fuel (Fuel (..), PerFuel (..), always, atFuel)
+import State.Review.FindingGen (genFindingId)
+import State.Review.Verification (VerifierGroup (..))
 import State.Run.Ask (QId (..), Weight (..))
 import State.Run.Event (
     Child (..),
@@ -27,10 +29,20 @@ import State.Run.Event (
     Said (..),
     Stop (..),
     StopReason (Blocked),
+    Url (..),
  )
-import State.Run.EventGen (genAbsPath, oneLine, runId)
+import State.Run.EventGen (
+    genAbsPath,
+    genNonBlank,
+    genSha,
+    genText,
+    oneLine,
+    runId,
+ )
 import State.Run.Id (TaskId (..), TaskRef (..))
 import State.Run.Work hiding (Standing (..))
+import State.Run.Work.Task qualified as Task
+import State.Run.Work.Verifier qualified as Verifier
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -151,6 +163,43 @@ spec = describe "State.Run.Work" $ do
             let expected = [node | (node, scene) <- scenes, startable scene]
             cover 10 "some node may start" (not (null expected))
             map (.id) (ready items [] staged) === expected
+
+    it
+        "a task fan-out's notes: a side's wakes append, its heads and an open draft win, and the empty notes change nothing"
+        . hedgehog
+        $ do
+            one <- forAll genTaskNotes
+            other <- forAll genTaskNotes
+            third <- forAll genTaskNotes
+            let both = one <> other
+                shared = Map.intersectionWith (,) one.heads other.heads
+            cover 10 "a task seen at two commits" (any (uncurry (/=)) shared)
+            cover 10 "one draft open" (one.draft /= other.draft)
+            both.held === one.held <> other.held
+            Map.restrictKeys both.heads (Map.keysSet one.heads) === one.heads
+            Map.withoutKeys both.heads (Map.keysSet one.heads)
+                === Map.withoutKeys other.heads (Map.keysSet one.heads)
+            (both.draft == Task.Drafting)
+                === (Task.Drafting `elem` [one.draft, other.draft])
+            both <> third === one <> (other <> third)
+            (mempty <> one, one <> mempty) === (one, one)
+
+    it
+        "the verifiers' notes: the capped findings add up, the left rejection of a group wins, and the empty notes change nothing"
+        . hedgehog
+        $ do
+            one <- forAll genVerifierNotes
+            other <- forAll genVerifierNotes
+            third <- forAll genVerifierNotes
+            let both = one <> other
+                shared = Map.intersectionWith (,) one.rejected other.rejected
+            cover 10 "a group rejected twice" (any (uncurry (/=)) shared)
+            both.pastCap === Set.union one.pastCap other.pastCap
+            Map.restrictKeys both.rejected (Map.keysSet one.rejected) === one.rejected
+            Map.withoutKeys both.rejected (Map.keysSet one.rejected)
+                === Map.withoutKeys other.rejected (Map.keysSet one.rejected)
+            both <> third === one <> (other <> third)
+            (mempty <> one, one <> mempty) === (one, one)
 
     describe "a dropped node" $ do
         let dropped1 = applied [added 1 [], added 2 [], Drop 1]
@@ -462,6 +511,25 @@ ids = [1 .. 6]
 
 genId :: Gen Int
 genId = Gen.element ids
+
+-- | Notes over the few 'ids', so two of them often share a task.
+genTaskNotes :: Gen Task.Notes
+genTaskNotes =
+    Task.Notes
+        <$> Gen.list (Range.linear 0 3) ((,) <$> genTask <*> (Url <$> genText))
+        <*> Gen.map (Range.linear 0 4) ((,) <$> genTask <*> genSha)
+        <*> Gen.element [Task.Drafting, Task.Closed]
+  where
+    genTask = TaskId . Text.pack . show <$> genId
+
+-- | Notes over the few 'ids', so two of them often share a group.
+genVerifierNotes :: Gen Verifier.VerifierNotes
+genVerifierNotes =
+    Verifier.VerifierNotes
+        <$> Gen.set (Range.linear 0 4) genFindingId
+        <*> Gen.map (Range.linear 0 4) ((,) <$> genGroup <*> genNonBlank)
+  where
+    genGroup = VerifierGroup . fromIntegral <$> genId
 
 planned :: Items
 planned = empty
