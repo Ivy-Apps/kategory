@@ -20,7 +20,7 @@ module Doubles.Log (
 ) where
 
 import Control.Monad (when)
-import Data.Aeson (Object,Value (String), decodeStrictText)
+import Data.Aeson (Object, Value (String), decodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Containers.ListUtils (nubOrd)
 import Data.Entity.Blob (BlobRow (..))
