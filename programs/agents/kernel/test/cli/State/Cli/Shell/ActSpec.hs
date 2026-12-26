@@ -1,7 +1,6 @@
 -- | Chief's acts on what a watch printed: each consumes its own item, and nothing when it is refused.
 module State.Cli.Shell.ActSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef')
@@ -322,7 +321,7 @@ spec = before newWorld . describe "chief's acts" $ do
         addWorktree world "/ten-x"
         atWorktree world "/ten-x"
         tenX <- startedIn world ["--flow", "10x", "--notes", "/ten-x-notes"]
-        for_ (breakdownArgs [plainTask "t1" []]) (succeeded <=< state world)
+        for_ (breakdownArgs [plainTask "t1" []]) (called world)
         addWorktree world childWorktree
         child <- childRun world tenX "/child" "t1"
         atWorktree world "/work"
@@ -483,7 +482,7 @@ spec = before newWorld . describe "chief's acts" $ do
             asker <- otherRun world
 
             sent <-
-                succeeded =<< state world ["chief", "answer", code <> " A", "--said", "A"]
+                called world ["chief", "answer", code <> " A", "--said", "A"]
 
             stored <- loggedIn world otherNotes
             did <- deeds world
@@ -506,8 +505,8 @@ spec = before newWorld . describe "chief's acts" $ do
         run' <- otherRun world
         let telling = ["chief", "tell", runIdText run', "go on"]
 
-        once <- succeeded =<< state world telling
-        again <- succeeded =<< state world telling
+        once <- called world telling
+        again <- called world telling
 
         again `shouldBe` once
         deeds world >>= (`shouldBe` [toldS2 run' "go on"])
@@ -545,7 +544,7 @@ spec = before newWorld . describe "chief's acts" $ do
         inLaunchedRun world $ do
             own <- runIdText <$> otherRun world
             takenOverBy world "s2" Null own
-            for_ (["record", "fuel.set", "max"] : calls) (succeeded <=< state world)
+            for_ (["record", "fuel.set", "max"] : calls) (called world)
             pure own
     contains text part = text `shouldSatisfy` Text.isInfixOf part
     unreachable world =

@@ -148,7 +148,7 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
             later world (31 * 60)
             _ <- state world ["wake", "check"]
 
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
 
             filter (`elem` wakeLines) (map (Text.dropWhile (/= 'w')) shown)
                 `shouldBe` wakeLines
@@ -166,7 +166,7 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
             armedTwice world
             _ <- state world ["wake", "check"]
 
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
 
             filter ("wake " `Text.isInfixOf`) (takeWhile (/= "hooks:") shown)
                 `shouldBe` [ "  3 wake armed: wakes the lead past 30m quiet"

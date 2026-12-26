@@ -194,7 +194,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             _ <- startedRun world
             qid <- askedQId world ["--kind", "Fact", "what?"]
             _ <- refusedWith world "must_answer" ["forward", qid]
-            said <- succeeded =<< state world ["forward", qid, "--raise", "security"]
+            said <- called world ["forward", qid, "--raise", "security"]
             take 1 said `shouldBe` ["forwarded " <> qid]
 
         it "may_not_rule: a Security question sent up" $ \world -> do
@@ -315,7 +315,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 let merge = ["record", "task", "t1", "merged", prUrl]
                 succeeds world merge
                 merged <- loggedEvents world
-                again <- succeeded =<< state world merge
+                again <- called world merge
                 again
                     `shouldBe` ["task t1 merged " <> prUrl <> " already: nothing written", "next: state next"]
                 loggedEvents world `shouldReturn` merged
@@ -770,7 +770,7 @@ goingOn =
         ( "version_done"
         , \code world -> do
             grouped world
-            tasks <- succeeded =<< state world ["tasks"]
+            tasks <- called world ["tasks"]
             reviewerEnded world 1 (encodeUtf8 (cleanHandback tasks "G1"))
             fixedAfter world code ["reviewer", "spawned", "G1"]
         )
@@ -972,7 +972,7 @@ concerning world =
 handedBackIn :: IORef World -> [Text] -> (Text -> Text) -> IO ()
 handedBackIn world groups unread = do
     groupedIn world groups
-    tasks <- succeeded =<< state world ["tasks"]
+    tasks <- called world ["tasks"]
     for_ (plantedReviewers tasks) $ \reviewer -> do
         succeeds world ["reviewer", "spawned", reviewer]
         succeedsIn
@@ -1017,7 +1017,7 @@ refusedWithIn world code input argv = do
 loggedCode :: IORef World -> IO (Maybe Text)
 loggedCode world = do
     run <- runShown world
-    rows <- succeeded =<< state world ["dump", run]
+    rows <- called world ["dump", run]
     pure $ case decodeStrictText . snd =<< unsnoc rows of
         Just (Object row)
             | Just (String "refused") <- KeyMap.lookup "type" row
@@ -1029,7 +1029,7 @@ loggedCode world = do
 -- | The id of the run of the worktree calls run in, as @state show@ names it.
 runShown :: IORef World -> IO Text
 runShown world =
-    (succeeded =<< state world ["show"]) >>= \case
+    called world ["show"] >>= \case
         shown : _
             | Just named' <- Text.stripPrefix "run: " shown ->
                 pure (Text.takeWhile (/= ' ') named')

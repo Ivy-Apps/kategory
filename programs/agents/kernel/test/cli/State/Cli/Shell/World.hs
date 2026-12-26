@@ -15,6 +15,7 @@ module State.Cli.Shell.World (
     ranProgram,
     hook,
     succeeded,
+    called,
     succeeds,
     hookSucceeds,
     shouldRefuseWith,
@@ -614,7 +615,7 @@ sectionOf title = takeSection . dropWhile (/= title)
         [] -> []
 
 -- | The output of a call that must succeed.
-succeeded :: Ran -> IO [Text]
+succeeded :: (HasCallStack) => Ran -> IO [Text]
 succeeded ran
     | ran.code == 0 = pure ran.out
     | otherwise =
@@ -622,9 +623,13 @@ succeeded ran
             <$ expectationFailure
                 ("exit " <> show ran.code <> ": " <> Text.unpack (Text.unlines ran.err))
 
--- | A @state@ call that must succeed, for what it changes: its output is dropped.
+-- | What a @state@ call that must succeed printed.
+called :: (HasCallStack) => IORef World -> [Text] -> IO [Text]
+called world = succeeded <=< state world
+
+-- | 'called', for what it changes: its output is dropped.
 succeeds :: IORef World -> [Text] -> IO ()
-succeeds world = void . succeeded <=< state world
+succeeds world = void . called world
 
 -- | 'succeeds' of a @state-hook <name>@ call, fed the hook event on stdin.
 hookSucceeds :: IORef World -> Text -> LBS.ByteString -> IO ()
@@ -661,7 +666,7 @@ codeFor letter qid = letter <> Text.takeWhileEnd (/= ':') qid
 -- | 'askedQId', with the advice the ask prints after its qid.
 askedWithAdvice :: IORef World -> [Text] -> IO (Text, [Text])
 askedWithAdvice world argv =
-    (succeeded =<< state world ("ask" : argv)) >>= \case
+    called world ("ask" : argv) >>= \case
         asked : advice | Just qid <- Text.stripPrefix "asked " asked -> pure (qid, advice)
         out -> ("", []) <$ expectationFailure ("no asked line: " <> show out)
 
@@ -733,7 +738,7 @@ there, as its @cd@ line says: later calls run in it.
 -}
 startedIn :: IORef World -> [Text] -> IO Text
 startedIn world argv =
-    (succeeded =<< state world ("init" : inNotes)) >>= \case
+    called world ("init" : inNotes) >>= \case
         [line, _, "next: state next"] | Just runId <- Text.stripPrefix "started " line -> pure runId
         [line, _, next]
             | Just runId <- Text.stripPrefix "started " line
@@ -817,7 +822,7 @@ atPlanOf edit fuel world target = do
     succeeds world ["record", "fuel.set", fuel]
     succeeds world ["next"]
     _ <- researchedLoops world
-    succeeded =<< state world ["next"]
+    called world ["next"]
   where
     fromMain w = w {ctxDiffs = ((Branch "main", headOf w.commits), prDiff) : w.ctxDiffs}
 
@@ -942,7 +947,7 @@ childJudged world parent groups kept judgement = do
         , ["override", "review_plan", "the sources are gathered"]
         , ["record", "review_plan.done", "code"] <> groups
         ]
-    tasks <- succeeded =<< state world ["tasks"]
+    tasks <- called world ["tasks"]
     let reviewers = plantedReviewers tasks
     for_ reviewers $ \reviewer -> succeeds world ["reviewer", "spawned", reviewer]
     for_ reviewers $ \reviewer ->
@@ -1052,10 +1057,10 @@ notes.done. The output of each of those two last records, in order.
 -}
 researchedLoops :: IORef World -> IO [[Text]]
 researchedLoops world = do
-    _ <- succeeded =<< state world ["record", "risk.research"]
+    succeeds world ["record", "risk.research"]
     researched world "skeptic" "skeptic-1" "READY\nThe facts.\n"
     traverse
-        (succeeded <=< state world . ("record" :))
+        (called world . ("record" :))
         [["risk.enough"], ["risk/notes.done"]]
 
 -- | The role a reviewer of this slot runs as, as its SPAWN names it.
@@ -1136,7 +1141,7 @@ inRunAt world top dir calls = do
 -- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.
 byOthersAgent :: IORef World -> [Text] -> IO [Text]
 byOthersAgent world argv =
-    byOthersSession world "/other" (succeeded =<< state world argv)
+    byOthersSession world "/other" (called world argv)
 
 -- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
 byOthersSession :: IORef World -> FilePath -> IO a -> IO a
@@ -1181,19 +1186,18 @@ otherNotes = "/other-notes"
 filedGap :: IORef World -> FilePath -> Text -> Text -> IO (Text, [Text])
 filedGap world dir source text = do
     out <-
-        succeeded
-            =<< state
-                world
-                [ "record"
-                , "gap"
-                , "--source"
-                , source
-                , "--kind"
-                , "kernel"
-                , "--severity"
-                , "papercut"
-                , text
-                ]
+        called
+            world
+            [ "record"
+            , "gap"
+            , "--source"
+            , source
+            , "--kind"
+            , "kernel"
+            , "--severity"
+            , "papercut"
+            , text
+            ]
     rows <- logRowsIn world dir
     case reverse rows of
         row : _ -> pure (row.runId <> ":" <> Text.pack (show row.seq), out)
@@ -1548,7 +1552,7 @@ editedEvent edit event = case decode event of
 -- | A run started here and bound to session @s1@, whose shell names it as the SessionStart hook exports it; its id.
 boundRun :: IORef World -> IO Text
 boundRun world = do
-    started <- succeeded =<< state world ["init", "--notes", "/notes"]
+    started <- called world ["init", "--notes", "/notes"]
     hookSucceeds world "bind" (leadInitRan (Text.unlines started))
     sessionExported world
     runOf world
@@ -1556,7 +1560,7 @@ boundRun world = do
 -- | The run taken over by @state init --resume@ in this session, by its lead ('Null') or this subagent.
 takenOverBy :: IORef World -> Text -> Value -> Text -> IO ()
 takenOverBy world session agent run' = do
-    printed <- succeeded =<< state world ["init", "--resume", run']
+    printed <- called world ["init", "--resume", run']
     hookSucceeds world "bind" . asSession session . initRanBy agent $
         Text.unlines printed
 
@@ -2054,32 +2058,32 @@ drive world acts = recorded . concat <$> driveOut world acts
 driveOut :: IORef World -> [Act] -> IO [[Text]]
 driveOut world acts = do
     _ <- startedRun world
-    first <- succeeded =<< state world ["next"]
+    first <- called world ["next"]
     (first :) <$> driveOn world acts
 
 -- | As 'driveOut' on the run started already: each act's whole output with its @next@.
 driveOn :: IORef World -> [Act] -> IO [[Text]]
 driveOn world = traverse (\act -> (<>) <$> perform act <*> next)
   where
-    next = succeeded =<< state world ["next"]
+    next = called world ["next"]
     perform = \case
-        Record argv -> succeeded =<< state world ("record" : argv)
+        Record argv -> called world ("record" : argv)
         Handback role report -> handsBack report [role]
         Commit -> [] <$ modifyIORef' world (\w -> w {commits = w.commits + 1})
         OpenPr -> [] <$ modifyIORef' world (\w -> w {pr = draftPr IsDraft})
-        Override to -> succeeded =<< state world ["override", to, "the", "test", "starts", "here"]
+        Override to -> called world ["override", to, "the", "test", "starts", "here"]
         Planned -> do
             putFile world plan "the plan"
-            succeeded =<< state world ["record", "plan.done", Text.pack plan]
-        Slicing argv -> succeeded =<< state world ("slice" : argv)
+            called world ["record", "plan.done", Text.pack plan]
+        Slicing argv -> called world ("slice" : argv)
         SliceHandback slice report -> handsBack report ["implementer", "--slice", slice]
         FixerHandback slice report -> handsBack report ["fixer", "--slice", slice]
         Merged slice -> do
             sha <- headSha
-            succeeded =<< state world ["slice", "merged", slice, sha]
+            called world ["slice", "merged", slice, sha]
         FixJoined -> do
             sha <- headSha
-            succeeded =<< state world ["record", "fix.done", sha]
+            called world ["record", "fix.done", sha]
         ChildReview groups kept judgement -> do
             parent <- runOf world
             [] <$ childReview world parent groups kept judgement

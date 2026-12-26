@@ -212,7 +212,7 @@ spec = describe "chief's relayed answer over the doubles" $ before newWorld $ do
 
             events <- loggedEventsIn world otherNotes
             atWorktree world "/other"
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
             (ran.code, last events, filter (== "voided") events)
                 `shouldBe` (0, "instructed", [])
             ran.out

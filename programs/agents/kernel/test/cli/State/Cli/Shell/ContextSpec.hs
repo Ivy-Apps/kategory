@@ -28,6 +28,7 @@ import State.Cli.Shell.World (
     addWorktree,
     appendSpan,
     atWorktree,
+    called,
     cdInto,
     delegating,
     draftPr,
@@ -567,7 +568,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
             _ <- startedRun world
             editLog world (appendSpan "reviewer" . appendSpan "engineer")
             succeeds world ["void", "2", "spawned", "in", "error"]
-            resumed <- succeeded =<< state world ["resume"]
+            resumed <- called world ["resume"]
             map (take 3 . Text.words) (filter (Text.isPrefixOf "  span ") resumed)
                 `shouldBe` [["span", "reviewer", "3"]]
 
@@ -594,7 +595,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 putFile world "/work/notes.md" "v2"
                 removeFile world "/work/b.md"
                 modifyIORef' world (\w -> w {pr = draftPr IsReady})
-                ran <- succeeded =<< state world ["next"]
+                ran <- called world ["next"]
                 events <- loggedEvents world
                 (any ("skipped " `Text.isPrefixOf`) ran, drop 4 events)
                     `shouldBe` (False, ["ready.done"])
@@ -629,7 +630,7 @@ atPlan world =
         , ["derisk/notes.done"]
         ]
         $ \argv ->
-            succeeded =<< state world ("record" : argv)
+            called world ("record" : argv)
 
 -- | @init@ with the user's goal, as a handover needs one; the run's id.
 goalRun :: IORef World -> IO Text

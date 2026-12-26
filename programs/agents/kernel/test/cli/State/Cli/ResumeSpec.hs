@@ -1,7 +1,7 @@
 -- | @state resume@ over the doubles: the packet a fresh agent takes a run up from.
 module State.Cli.ResumeSpec (spec) where
 
-import Control.Monad (void, when, (<=<))
+import Control.Monad (void, when)
 import Data.Entity.Event (EventRow)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -41,6 +41,7 @@ import State.Cli.Shell.World (
     appendUnread,
     askedQId,
     atWorktree,
+    called,
     childRun,
     childWorktree,
     drive,
@@ -250,7 +251,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 , ["ask", "--kind", "Design", "which", "store?"]
                 , ["override", "plan", "the", "research", "is", "done"]
                 ]
-                (succeeded <=< state world)
+                (called world)
             picked <- askedQId world ["--kind", "Pick", "which", "lib?"]
             succeeds
                 world
@@ -269,7 +270,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         "runs the demote line as printed, and the next packet lists the item under useful"
         $ \world -> do
             _ <- tieredRun world
-            out <- succeeded =<< state world ["resume"]
+            out <- called world ["resume"]
             let demotes =
                     [ Text.words (snd (Text.breakOn "state retier" row))
                     | row <- drop 1 (dropWhile (not . Text.isPrefixOf "core is over") out)
@@ -278,7 +279,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             case demotes of
                 ["state" : argv] -> do
                     succeeds world argv
-                    after <- succeeded =<< state world ["resume"]
+                    after <- called world ["resume"]
                     ( filter (Text.isInfixOf "dump.bin") (tierOf "useful" after)
                         , filter (Text.isPrefixOf "core is over") after
                         )
@@ -325,7 +326,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 registered
                     world
                     ["artifact", "ci-logs.txt", "--kind", "research", "--tier", "useful"]
-            out <- succeeded =<< state world ["resume"]
+            out <- called world ["resume"]
             let fill =
                     Text.replace "<path>" "ci-digest.md"
                         . Text.replace "<seq>" (Text.pack (show source))
@@ -336,7 +337,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                  ] of
                 ["state" : argv] -> do
                     n <- registered world argv
-                    after <- succeeded =<< state world ["resume"]
+                    after <- called world ["resume"]
                     map Text.words (drop 1 (tierOf "useful" after))
                         `shouldBe` [
                                        [ "ci-logs.txt"
@@ -380,7 +381,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 , "--tier"
                 , "useful"
                 ]
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         let marked section' =
                 [ last (takeWhile (/= "BIG") ws)
                 | ws <- map Text.words (tierOf section' out)
@@ -406,10 +407,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     let body = "body-" <> Text.pack (show i)
                     succeeds world ["note", "--tier", tierText tier, "--topic", "t", body]
                     for_ retier $ \later ->
-                        succeeded
-                            =<< state world ["retier", Text.pack (show n), "--tier", tierText later]
+                        called world ["retier", Text.pack (show n), "--tier", tierText later]
                     pure (n, body, fromMaybe tier retier)
-                (,noted) <$> (succeeded =<< state world ["resume"])
+                (,noted) <$> called world ["resume"]
             let loads n = Text.isInfixOf ("and id = " <> Text.pack (show n) <> "\"")
                 inside section' p = length (filter p (tierOf section' out))
             for_ noted $ \(n, body, tier) ->
@@ -430,8 +430,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         hookSucceeds world "bind" (spawnResultOf "engineer" "e1")
         atWorktree world childWorktree
         started <-
-            succeeded
-                =<< state world ["init", "--notes", "/child", "--parent", tenX, "--task", "t1"]
+            called world ["init", "--notes", "/child", "--parent", tenX, "--task", "t1"]
         hookSucceeds world "bind" (initRan "engineer" "e1" (Text.unlines started))
         ran <- state world ["resume"]
         pure (golden "resume/child.txt" (decodeUtf8Lenient ran.stdout))
@@ -440,9 +439,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         it "prints nothing for a run with no handover, or none since it" $ \world -> do
             _ <- startedIn world ["--goal", "fix the build"]
             succeeds world ["ask", "--kind", "Design", "which", "store?"]
-            before' <- succeeded =<< state world ["resume"]
+            before' <- called world ["resume"]
             succeeds world handover
-            after <- succeeded =<< state world ["resume"]
+            after <- called world ["resume"]
             (sinceLines before', sinceLines after) `shouldBe` ([], [])
 
         it
@@ -451,9 +450,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 run <- startedIn world ["--goal", "fix the build"]
                 succeeds world handover
                 for_ [1 :: Int .. 17] $ \i ->
-                    succeeded
-                        =<< state world ["ask", "--kind", "Design", "question", Text.pack (show i)]
-                out <- succeeded =<< state world ["resume"]
+                    called world ["ask", "--kind", "Design", "question", Text.pack (show i)]
+                out <- called world ["resume"]
                 let since = sinceLines out
                 (take 3 since, length since, drop 16 since)
                     `shouldBe` (
@@ -481,14 +479,14 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             ]
         putFile world "/notes/notes.md" "v2\n"
         succeeds world handover
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         filter (Text.isPrefixOf "labels: ") out
             `shouldBe` ["labels: design 2 (last " <> run <> ":4)"]
 
     it "names the init that binds a fresh session to an active run" $ \world -> do
         _ <- startedRun world
         run <- runOf world
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         filter (Text.isPrefixOf "take over: ") out
             `shouldBe` [ "take over: state init --resume "
                             <> run
@@ -501,7 +499,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         _ <- startedRun world
         run <- runOf world
         succeeds world ["stop", "failed", "no", "access"]
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         filter (\line -> any (`Text.isPrefixOf` line) ["take over: ", "reopen: "]) out
             `shouldBe` [ "reopen: state init --resume "
                             <> run
@@ -513,7 +511,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
     it "lists an older goal in force by its seq, but not the goal line's" $ \world -> do
         _ <- startedIn world ["--goal", "first"]
         succeeds world ["record", "instructed", "goal", "second"]
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         take 3 (dropWhile (not . Text.isPrefixOf "goal: ") out)
             `shouldBe` ["goal: second", "instructions (1, newest first):", "  2 goal \"first\""]
 
@@ -521,11 +519,11 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
         for_
             [["goal", "second"], ["rule", "ask first"], ["goal", "third"]]
-            (\said -> succeeded =<< state world (["record", "instructed"] <> said))
+            (\said -> called world (["record", "instructed"] <> said))
         let asked = do
-                out <- succeeded =<< state world ["resume"]
+                out <- called world ["resume"]
                 pure (takeWhile (/= "where:") (dropWhile (not . Text.isPrefixOf "goal: ") out))
-            retier seq' tier = succeeded =<< state world ["retier", seq', "--tier", tier]
+            retier seq' tier = called world ["retier", seq', "--tier", tier]
 
         _ <- retier "2" "archive"
         olderArchived <- asked
@@ -566,7 +564,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
             for_
                 [["goal", "second"], ["goal", "third"]]
-                (\said -> succeeded =<< state world (["record", "instructed"] <> said))
+                (\said -> called world (["record", "instructed"] <> said))
             succeeds world ["retier", "3", "--tier", "archive"]
 
             aGoal <- state world ["retier", "2", "--tier", "useful"]
@@ -596,8 +594,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             , ["record", "task", "t2", "parked", "out", "of", "scope"]
             , ["record", "spawning", "t2"]
             ]
-            (succeeded <=< state world)
-        out <- succeeded =<< state world ["resume"]
+            (called world)
+        out <- called world ["resume"]
         map (take 2 . Text.words) (filter (Text.isPrefixOf "  t") out)
             `shouldBe` [["t1", "running"], ["t2", "running"]]
 
@@ -618,19 +616,18 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 , ["slowdown", "s", "open"]
                 ]
                 $ \words' ->
-                    void . succeeded
-                        =<< state
-                            world
-                            ( ["record", "gap", "--source", "harness", "--kind", "kernel", "--severity"]
-                                <> words'
-                            )
+                    succeeds
+                        world
+                        ( ["record", "gap", "--source", "harness", "--kind", "kernel", "--severity"]
+                            <> words'
+                        )
             for_
                 [ ["gap", "fixed", gapAt 1, "--pr", pr]
                 , ["gap", "proposed", gapAt 2, "--pr", pr]
                 , ["gap", "wontfix", gapAt 3, "out", "of", "scope"]
                 ]
-                (void . succeeded <=< state world)
-            out <- succeeded =<< state world ["resume"]
+                (succeeds world)
+            out <- called world ["resume"]
             takeWhile (/= "") (dropWhile (not . ("open gaps" `Text.isPrefixOf`)) out)
                 `shouldBe` [ "open gaps (4, 2 blocker):"
                            , "  " <> gapAt 2 <> " harness kernel blocker \"b proposed\""
@@ -642,7 +639,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
         _ <- childRun world tenX "/child" "t1"
         succeeds world ["record", "user_needed", "grant repo access"]
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         take 2 (dropWhile (/= "owed to the user:") out)
             `shouldSatisfy` \case
                 ["owed to the user:", need] -> "\"grant repo access\"" `Text.isSuffixOf` need
@@ -650,7 +647,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
     it "prints the run's PR and the live state commands once it has a PR" $ \world -> do
         _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
-        out <- succeeded =<< state world ["resume"]
+        out <- called world ["resume"]
         out `shouldContain` ["  pr: " <> prUrl, "  notes dir: /notes"]
         out
             `shouldContain` [ "live state (not in the log): gh pr checks "
@@ -681,7 +678,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         it "reads the run named, wherever it runs" $ \world -> do
             parent <- tenXAtFanOutBy world [] [plainTask "t1" []]
             _ <- childRun world parent "/child" "t1"
-            out <- succeeded =<< state world ["resume", parent]
+            out <- called world ["resume", parent]
             runOfHeader out `shouldBe` ["resume run " <> parent <> " (10x)"]
 
         it "reads the run the session is bound to, before the worktree's" $ \world -> do
@@ -691,9 +688,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 world
                 "/home/.local/state/state/bindings/s9/main"
                 ("run " <> parent <> "\n")
-            worktree <- succeeded =<< state world ["resume"]
+            worktree <- called world ["resume"]
             inSession world "s9"
-            bound <- succeeded =<< state world ["resume"]
+            bound <- called world ["resume"]
             (runOfHeader worktree, runOfHeader bound)
                 `shouldBe` ( ["resume run " <> child <> " (engineer)"]
                            , ["resume run " <> parent <> " (10x)"]
@@ -710,7 +707,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             succeeds world ["init", "--resume", moved]
             succeeds world ["stop", "failed", "no", "access"]
 
-            out <- succeeded =<< state world ["resume"]
+            out <- called world ["resume"]
 
             runOfHeader out `shouldBe` ["resume run " <> moved <> " (engineer)"]
 
@@ -740,8 +737,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             run <- startedRun world
             succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold", "cache"]
             succeeds world ["void", "2", "wrong", "note"]
-            voided <- succeeded =<< state world ["resume"]
-            cut <- succeeded =<< state world ["resume", "--until", "2"]
+            voided <- called world ["resume"]
+            cut <- called world ["resume", "--until", "2"]
             (noteLines voided, noteLines cut)
                 `shouldBe` ( []
                            ,
@@ -804,8 +801,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             -- A plan registered before is registered again by the handover.
             evalIO (when changed (putFile world "/work/plan.md" "changed"))
             refused <- evalIO (state world (unreviewedHandover "s"))
-            _ <- evalIO (succeeded =<< state world handover)
-            resumed <- evalIO (succeeded =<< state world ["resume"])
+            _ <- evalIO (called world handover)
+            resumed <- evalIO (called world ["resume"])
             (refused.code, indexOf refused.err) === (2, indexOf resumed)
   where
     indexOf =
@@ -934,7 +931,7 @@ packedRun world = do
         , ["record", "task", "head", "t1", Text.replicate 4 "0123456789"]
         , ["epic", "ready", "limits", "--pr", "https://github.com/o/r/pull/40"]
         ]
-        (succeeded <=< state world)
+        (called world)
     putFile world "/work/plan.md" "v1\n"
     succeeds world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
     putFile world "/work/plan.md" "v2\n"
@@ -991,7 +988,7 @@ packedRun world = do
             , "no typed row"
             ]
         ]
-        (succeeded <=< state world)
+        (called world)
     addWorktree world "/work2"
     succeeds world ["move", "/work2"]
     atWorktree world "/work2"
@@ -1050,7 +1047,7 @@ tieredUntilHandover world = do
             , "archive"
             ]
         ]
-        (succeeded <=< state world)
+        (called world)
     researched world
     pure run
 

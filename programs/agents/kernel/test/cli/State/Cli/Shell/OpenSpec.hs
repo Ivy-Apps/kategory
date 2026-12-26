@@ -272,8 +272,8 @@ questions world =
 -- | The logs of chief's run and of this one, as the store holds them.
 logs :: IORef World -> Text -> IO [[Text]]
 logs world run = do
-    chief <- succeeded =<< state world ["chief", "check"]
-    traverse (\one -> succeeded =<< state world ["dump", one]) (run : chief)
+    chief <- called world ["chief", "check"]
+    traverse (\one -> called world ["dump", one]) (run : chief)
 
 cells :: [Text] -> [[Text]]
 cells = map (Text.splitOn "\t")

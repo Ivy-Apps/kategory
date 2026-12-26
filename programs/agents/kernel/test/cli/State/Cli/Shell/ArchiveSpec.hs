@@ -5,7 +5,7 @@ session is gone.
 module State.Cli.Shell.ArchiveSpec (spec) where
 
 import Control.Exception (AsyncException (ThreadKilled))
-import Control.Monad (void, (<=<))
+import Control.Monad (void)
 import Data.Aeson (Value (Null, String), decodeStrictText, object, (.=))
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
@@ -386,7 +386,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                     startedIn world ["--flow", "10x", "--notes", "/ten-x-notes", "--parent", agent]
                 (tenX,) <$> taskedChild world tenX
 
-            ran <- succeeded =<< state world (archive agent)
+            ran <- called world (archive agent)
 
             Text.concat ran
                 `shouldSatisfy` Text.isInfixOf
@@ -493,7 +493,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 approverSet world
                 woken <- watchedAtRest world
 
-                out <- succeeded =<< state world (ended agent)
+                out <- called world (ended agent)
 
                 archived <- consumed world
                 out
@@ -578,7 +578,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 agent <- finishedAgent world
                 before' <- loggedEventsIn world agentNotes
 
-                out <- traverse (succeeded <=< state world) (replicate 2 (endedBy how agent))
+                out <- traverse (called world) (replicate 2 (endedBy how agent))
 
                 after' <- loggedEventsIn world agentNotes
                 locks <- locksOf world
@@ -615,7 +615,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 () <- change world
                 before' <- locksOf world
 
-                out <- succeeded =<< state world (ended agent)
+                out <- called world (ended agent)
 
                 after' <- locksOf world
                 (out, after')
@@ -636,7 +636,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 records world finishing
                 boundHere world "s8" "/s8-later"
 
-            out <- succeeded =<< state world (ended agent)
+            out <- called world (ended agent)
 
             locks <- locksOf world
             (out, Map.size locks) `shouldBe` ([keptFor agent later' "s8"], 1)
@@ -653,7 +653,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                     atWorktree world "/s8-run"
                     boundHere world "s8" "/s8-later"
 
-                out <- succeeded =<< state world (ended agent)
+                out <- called world (ended agent)
 
                 locks <- locksOf world
                 (out, Map.size locks) `shouldBe` ([keptFor agent elsewhere "s8"], 1)
@@ -663,7 +663,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             taken <- asAgent world (boundHere world "s9" "/s9-later")
             inSession world "s7" (takenOverBy world "s7" Null taken)
 
-            out <- succeeded =<< state world (ended agent)
+            out <- called world (ended agent)
 
             locks <- locksOf world
             (out, Map.size locks) `shouldBe` ([keptFor agent taken "s7"], 1)
@@ -676,7 +676,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 "s8"
                 (boundHere world "s8" "/s8-first" *> records world finishing)
 
-            out <- succeeded =<< state world (ended agent)
+            out <- called world (ended agent)
 
             locks <- locksOf world
             (out, locks)
@@ -689,7 +689,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             $ \world -> do
                 agent <- relayedAgent world
 
-                out <- succeeded =<< state world (endedAs "s7" "gone" agent)
+                out <- called world (endedAs "s7" "gone" agent)
 
                 locks <- locksOf world
                 (out, locks)
@@ -702,7 +702,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             putFile world "/agent/new.txt" "x"
             before' <- locksOf world
 
-            out <- succeeded =<< state world (endedAs "s7" "gone" agent)
+            out <- called world (endedAs "s7" "gone" agent)
 
             locks <- locksOf world
             (out, locks)
@@ -731,7 +731,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             agentRecords world finishing
             quietFor 25 world
 
-            out <- succeeded =<< state world (settling agent)
+            out <- called world (settling agent)
 
             out `shouldBe` [said agent <> staysFor childWorktree child "u"]
             locksOf world >>= (`shouldBe` [childWorktree]) . Map.keys
@@ -1172,7 +1172,7 @@ sweep = ["chief", "archive", "--dead"]
 
 -- | What a sweep that succeeds prints.
 sweeps :: IORef World -> IO [Text]
-sweeps world = succeeded =<< state world sweep
+sweeps world = called world sweep
 
 leftAlone :: Text -> Text
 leftAlone run =
@@ -1244,7 +1244,7 @@ picking = ["--kind", "Pick", "which", "lib?"]
 -- | The JSON a passing call prints.
 passOf :: IORef World -> Text -> IO (Maybe Value)
 passOf world agent =
-    decodeStrictText . Text.concat <$> (succeeded =<< state world (archive agent))
+    decodeStrictText . Text.concat <$> called world (archive agent)
 
 -- | The pass of session s9: who refuses while it lives, and whether a run of it goes on.
 passJson :: Value -> Bool -> Maybe Value
@@ -1397,7 +1397,7 @@ gone.
 -}
 repairsOf :: IORef World -> Text -> IO [Text]
 repairsOf world agent = do
-    said <- Text.concat <$> (succeeded =<< state world (archive agent))
+    said <- Text.concat <$> called world (archive agent)
     case decodeStrictText said >>= Map.lookup ("refuse_if_live" :: Text) of
         Just (String live) ->
             pure

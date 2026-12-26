@@ -1,7 +1,7 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
 module State.Cli.Shell.WatchSpec (spec) where
 
-import Control.Monad (replicateM, when, (<=<))
+import Control.Monad (replicateM, when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -193,7 +193,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             , ["override", "ready", "to", "hand", "over"]
             , ["record", "ready.done", "https://github.com/o/other/pull/2"]
             ]
-            (succeeded <=< state world)
+            (called world)
         atWorktree world "/work"
 
         watched <- state world ["chief", "watch"]

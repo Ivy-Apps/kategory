@@ -60,7 +60,7 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
         succeeds world closing12
         once <- entryAt world 12
 
-        again <- succeeded =<< state world closing12
+        again <- called world closing12
 
         twice <- entryAt world 12
         (again, twice)

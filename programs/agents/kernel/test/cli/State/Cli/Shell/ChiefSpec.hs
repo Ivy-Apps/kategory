@@ -91,7 +91,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
         it "refuses a finished run" $ \world -> do
             run <- chiefOf world
             traverse_
-                (\event -> succeeded =<< state world ("record" : event))
+                (\event -> called world ("record" : event))
                 [["fuel.set", "max"], ["fleet.enough"], ["fleet/notes.done"]]
 
             refused <- refusal world "" ["chief", "check"]
@@ -295,7 +295,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 `shouldBe` replicate 3 (2, True)
 
         it "is left out of state help" $ \world -> do
-            help <- succeeded =<< state world ["help"]
+            help <- called world ["help"]
 
             filter ("chief " `Text.isInfixOf`) help `shouldBe` []
 

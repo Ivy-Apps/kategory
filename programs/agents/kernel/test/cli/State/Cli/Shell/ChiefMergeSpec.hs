@@ -335,7 +335,7 @@ taskMoved world moves = do
     later world 10
     atWorktree world "/ten"
     _ <- tenXAtFanOutBy world ["--notes", "/ten-notes"] [plainTask "t1" []]
-    for_ moves $ \move -> succeeded =<< state world (["record", "task", "t1"] <> move)
+    for_ moves $ \move -> called world (["record", "task", "t1"] <> move)
 
 merge :: IORef World -> [Text] -> IO Ran
 merge world more = state world (["chief", "merge", prUrl] <> more)

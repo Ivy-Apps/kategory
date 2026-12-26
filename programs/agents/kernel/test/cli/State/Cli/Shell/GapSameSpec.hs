@@ -27,7 +27,7 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
             [dup] <- gapsHere world ["a"]
             [root] <- gapsOther world ["b"]
             rootRun <- loggedIn world otherNotes
-            linked <- succeeded =<< state world ["gap", "same", dup, root]
+            linked <- called world ["gap", "same", dup, root]
             here <- loggedIn world notes
             there <- loggedIn world otherNotes
             (recorded linked, linksOf here, length there)
@@ -37,7 +37,7 @@ spec = describe "state gap same over the doubles" $ before newWorld $ do
         [dup] <- gapsHere world ["a"]
         [root] <- gapsOther world ["b"]
         succeeds world ["gap", "same", dup, root]
-        again <- succeeded =<< state world ["gap", "same", dup, root]
+        again <- called world ["gap", "same", dup, root]
         links <- allLinks world
         (any ("already: nothing written" `Text.isInfixOf`) again, length links)
             `shouldBe` (True, 1)
@@ -123,7 +123,7 @@ refusals =
     ,
         ( "a link closing a cycle"
         , "link_cycle"
-        , \world a b _ -> same b a <$ (succeeded =<< state world (same a b))
+        , \world a b _ -> same b a <$ called world (same a b)
         )
     ,
         ( "a link to a gap no run holds"
@@ -140,30 +140,30 @@ refusals =
         , "root_closed"
         , \world a b _ ->
             same a b
-                <$ (succeeded =<< state world ["gap", "wontfix", b, "out", "of", "scope"])
+                <$ called world ["gap", "wontfix", b, "out", "of", "scope"]
         )
     ,
         ( "a link of a closed gap"
         , "gap_closed"
         , \world a b _ ->
-            same a b <$ (succeeded =<< state world ["gap", "fixed", a, "--pr", pr])
+            same a b <$ called world ["gap", "fixed", a, "--pr", pr]
         )
     ,
         ( "a link of a gap with a fix proposed"
         , "gap_pending"
         , \world a b _ ->
-            same a b <$ (succeeded =<< state world ["gap", "proposed", a, "--pr", pr])
+            same a b <$ called world ["gap", "proposed", a, "--pr", pr]
         )
     ,
         ( "a link of a gap linked elsewhere"
         , "gap_linked"
-        , \world a b c -> same a c <$ (succeeded =<< state world (same a b))
+        , \world a b c -> same a c <$ called world (same a b)
         )
     ,
         ( "a move of a linked gap"
         , "gap_linked"
         , \world a b _ ->
-            ["gap", "fixed", a, "--pr", pr] <$ (succeeded =<< state world (same a b))
+            ["gap", "fixed", a, "--pr", pr] <$ called world (same a b)
         )
     ]
   where

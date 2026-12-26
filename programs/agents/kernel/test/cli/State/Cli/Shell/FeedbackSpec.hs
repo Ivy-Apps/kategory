@@ -23,8 +23,7 @@ spec = describe "the user's feedback over the doubles" $ before newWorld $ do
                 _ <- driveOut world acts
                 next <- state world ["next"]
                 fed <-
-                    succeeded
-                        =<< state world ["feedback", "--sentiment", "negative", "make", "it", "blue"]
+                    called world ["feedback", "--sentiment", "negative", "make", "it", "blue"]
                 again <- state world ["next"]
                 events <- map (.event) <$> logged world
                 ( map (Text.takeWhile (/= ' ')) (recorded fed)

@@ -111,7 +111,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
                 _ <- requirement world ["change", "R1", "One", "again"]
                 _ <- requirement world ["drop", "R2"]
                 picked <-
-                    succeeded =<< state world ["record", "pick.final", "--verdict", "R1=met"]
+                    called world ["record", "pick.final", "--verdict", "R1=met"]
                 events <- map (.event) <$> logged world
                 recorded picked `shouldBe` ["pick.final -> describe"]
                 drop (length events - 1) events
@@ -193,11 +193,11 @@ refusedPick world written argv = do
 
 -- | One @state requirement@ call that must succeed: its output.
 requirement :: IORef World -> [Text] -> IO [Text]
-requirement world argv = succeeded =<< state world ("requirement" : argv)
+requirement world argv = called world ("requirement" : argv)
 
 -- | @state requirements@, which must succeed: the file's lines.
 requirementsFile :: IORef World -> IO [Text]
-requirementsFile world = succeeded =<< state world ["requirements"]
+requirementsFile world = called world ["requirements"]
 
 -- | A @state requirement@ call that succeeds and logs nothing: its output.
 unwritten :: IORef World -> [Text] -> IO [Text]

@@ -1061,8 +1061,7 @@ briefed world = do
     _ <- chiefOf world
     putFile world "/work/brief.md" "the brief\n"
     said <-
-        succeeded
-            =<< state world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+        called world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
     mintsFirstSession world
     case Text.words (Text.unlines said) of
         "artifact" : brief : _ -> pure brief
@@ -1201,7 +1200,7 @@ closedAtOther world = do
 
 -- | What the run at @/other@ awaits an answer to, as @state pending@ lists it.
 pendingAtOther :: IORef World -> IO [Text]
-pendingAtOther world = atOther world $ succeeded =<< state world ["pending"]
+pendingAtOther world = atOther world $ called world ["pending"]
 
 -- | The worktree at this top is on this branch, which this repository has at the main checkout's HEAD.
 onBranchAt :: IORef World -> FilePath -> Text -> IO ()

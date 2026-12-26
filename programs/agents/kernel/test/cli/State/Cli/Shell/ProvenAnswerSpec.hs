@@ -255,7 +255,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         _ <- launchedAsking world "Design"
         qid <- inChild world $ do
             fact <- askedQId world ["--kind", "Fact", "which", "store?"]
-            fact <$ (succeeded =<< state world ["forward", fact, "--raise", "security"])
+            fact <$ called world ["forward", fact, "--raise", "security"]
         _ <- byOthersAgent world ["forward", qid]
         agreedOn world qid
         refusesAll
@@ -270,7 +270,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         _ <- byOthersAgent world ["forward", qid]
         _ <-
             asChildAgent world $
-                succeeded =<< state world ["forward", qid, "--raise", "security"]
+                called world ["forward", qid, "--raise", "security"]
         editLogIn
             world
             midNotes
@@ -585,8 +585,7 @@ confirmingAfter world planned = do
     qid <$ launched world
   where
     atConfirm =
-        void
-            (succeeded =<< state world ["override", "confirm", "the", "test", "asks", "here"])
+        succeeds world ["override", "confirm", "the", "test", "asks", "here"]
 
 planFile :: FilePath
 planFile = "/other/plan.md"
@@ -620,8 +619,7 @@ chiefSaysRule world = do
 
 launched :: IORef World -> IO ()
 launched world =
-    void
-        (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
+    succeeds world (replacing "--session" "s2" (launchOf "the parser"))
 
 -- | Origin's main holds this rules file. The repo's own HEAD, ahead of it, holds another.
 mainHolds :: IORef World -> Text -> IO ()
