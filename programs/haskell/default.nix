@@ -67,6 +67,47 @@ in
 {
   inherit tools;
 
+  # `hoogle "<type or name>"` over GHC's own packages and the direct
+  # dependencies of the packages `toolings` were made for (mkPackage's
+  # results), offline. Not nixpkgs' hoogleWithPackages: it indexes the whole
+  # closure and keeps 800 MiB of docs in the installed one.
+  hoogle =
+    toolings:
+    let
+      dependencies = lib.unique (
+        lib.concatMap (tooling: lib.concatMap withParts tooling.dependencies) toolings
+      );
+      # A package and those of its dependencies its own name begins, such as
+      # hspec's hspec-expectations: `shouldBe` is documented only there.
+      withParts =
+        dep:
+        [ dep ]
+        ++ lib.filter (
+          part: part ? haddockDir && lib.hasPrefix "${dep.pname}-" part.pname
+        ) dep.getCabalDeps.libraryHaskellDepends;
+      database = pkgs.runCommand "hoogle-database" { nativeBuildInputs = [ hpkgs.hoogle ]; } ''
+        mkdir docs
+        # Without GHC's and Cabal's own internals, which drown the results.
+        for docs in ${hpkgs.ghc.doc}/share/doc/ghc/html/libraries/*-[0-9]*/; do
+          case "$(basename "$docs")" in
+            ghc* | Cabal*) ;;
+            *) ln -s "$docs" docs ;;
+          esac
+        done
+        ${lib.concatMapStrings (dep: ''
+          ln -s ${dep.haddockDir dep} docs/${dep.pname}
+        '') dependencies}
+        hoogle generate --database="$out" --local=docs
+      '';
+    in
+    shellCheck.writeShellApplication {
+      name = "hoogle";
+      runtimeInputs = [ (pkgs.haskell.lib.compose.justStaticExecutables hpkgs.hoogle) ];
+      text = ''
+        exec hoogle search --database=${database} "$@"
+      '';
+    };
+
   # Every name it makes starts with `name`: the flake wires `shell` as
   # `devShells.<name>` and merges `apps`, `<name>-quick-typecheck` and the rest,
   # into its apps, since the quick runners spawn `nix develop .#<name>`.
@@ -312,6 +353,14 @@ in
     in
     {
       inherit shell;
+      # The Haskell packages it depends on, but for GHC's own: those are null.
+      dependencies = lib.filter (dep: dep != null) (
+        lib.concatMap (deps: package.getCabalDeps.${deps}) [
+          "libraryHaskellDepends"
+          "executableHaskellDepends"
+          "testHaskellDepends"
+        ]
+      );
       apps = lib.mapAttrs' (call: drv: {
         name = "${name}-${call}";
         value = {

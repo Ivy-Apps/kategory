@@ -34,6 +34,11 @@ quick runners first copy the newest one a sibling git worktree has built, and
 say so on stderr. GHC rebuilds only what changed. `rm -rf dist-newstyle`
 rebuilds cold.
 
+`nix run .#hoogle -- "<type or name>"` searches the libraries by a type, such
+as `"(a -> f b) -> [a] -> f ()"`, or a name, offline. It covers the packages
+GHC ships and every direct dependency of the kernel and olog, not our own
+modules. A dependency you add joins by itself.
+
 hlint's rules for every package are the root `.hlint.yaml`. The lint runners
 and checks add the language and extensions of the package's `.cabal` file, so
 an extension is listed there only, and a bare `hlint` lacks them.
