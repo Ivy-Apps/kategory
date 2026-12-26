@@ -586,9 +586,9 @@ stateDiagram-v2
 | `refactorer` | `refactor` | one refactor pass |
 | `review-lead` | `re_review` | one review pass of the fix; round 1 is a child review run, which a review-lead leads |
 | `fixer` | `fix_slice` | fixes one fix slice: its share of the findings a pick chose |
-| `pr-describer` | `describe` | writes the PR body, row R0, and fixes the final round's rows |
-| `pr-visualizer` | `visual` | adds the PR body's visuals, row V0 |
-| `pr-simplifier` | `simplify_pr` | shortens the PR body, row S0, and hands back `Simplified: <sha>` |
+| `pr-describer` | `describe` | writes the PR body in the full format, row R0, and fixes the final round's rows |
+| `pr-visualizer` | `visual` | fills a missing visual in the PR body, row V0 |
+| `pr-simplifier` | `simplify_pr` | checks the PR body's blocks and that a reader can follow the change from the open part, row S0. Never cuts the Approach. Hands back `Simplified: <sha>` |
 | `ci-fixer` | `fix_pr` | fixes red CI or rebases, and edits the body when the fix changes it |
 | await | `*/researchers`, `implementers`, `fixers`, `review`, `review_agents`, `engineers`, `delegates` | waits for every worker or child run to hand back. An await over child runs (`review`, `engineers`, `delegates`) counts only the child runs: the span the spawn hook opens for each is telemetry |
 | join | `implement`, `judged` | passes at once after its await: no one records it |

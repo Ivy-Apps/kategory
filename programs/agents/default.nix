@@ -159,6 +159,9 @@ let
         repoRules = "ours fill the gaps";
         batching = "parallel tool calls";
         contextBudget = "the budget the context guard names";
+        blockOrder = "What, Approach, Risks, Key acceptance criteria, Trade-offs, Known gaps";
+        noneMeans = "I looked and found none";
+        replayTest = "replay it in their head";
       };
     in
     import ./lib/passes/owned.nix {
@@ -213,6 +216,14 @@ let
           phrases = [
             phrase.blocksMerge
             phrase.fakeProof
+          ];
+        }
+        {
+          owner = ./skills/custom/presenting/SKILL.md;
+          phrases = [
+            phrase.blockOrder
+            phrase.noneMeans
+            phrase.replayTest
           ];
         }
         {

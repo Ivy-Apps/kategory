@@ -13,9 +13,12 @@ blocker, so the orchestrator asks it as one question with its options.
 ### Scope
 
 - Instructions given: they are the scope. Use the PR only to understand them.
-- No instructions: every acceptance criterion in the PR body, plus what the
-  diff changes that a user can see. No acceptance criteria: derive scenarios
-  from the diff and the PR description, and say so in the plan.
+- No instructions: every criterion in the PR body's full `Acceptance criteria`
+  list, plus what the diff changes that a user can see. The list is often
+  collapsed: read it there, not only the `Key acceptance criteria`.
+- No full list: use the key criteria, plus those of the plan if the PR links
+  one. No criteria at all: derive scenarios from the diff and the PR
+  description, and say so in the plan.
 
 Cover only what is in scope. A rare edge case that needs elaborate setup is
 listed under "Skipped", not planned.

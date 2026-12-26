@@ -92,10 +92,10 @@ does.
   decides alone
 
 **A PR the user already approved:** a small fix on it counts as a small plan,
-code included, when it fits what they approved. That is the PR's title and the
-goals in its body. The list still wins. Check the approval first, with the
-`gh pr view` of `pull-requests.md`, The rows. Both must hold. When you are
-unsure, the user confirms:
+code included, when it fits what they approved. That is the PR's title, What and
+acceptance criteria. In an older body it is the goals. The list still wins. Check
+the approval first, with the `gh pr view` of `pull-requests.md`, The rows. Both
+must hold. When you are unsure, the user confirms:
 
 - The newest review of the approver that decides is `APPROVED`. Their login is
   in `/etc/kategory/approver`.
@@ -114,7 +114,8 @@ Then:
    be read is the user's.
 2. Write `<notes>/<qid>.txt`. It holds, word for word, the permission line and
    each `instructed` line in force that limits it. On an approved PR add its
-   link, the `APPROVED` review, and the PR's title and the goals in its body.
+   link, the `APPROVED` review, and the PR's title, What and acceptance criteria,
+   or an older body's goals.
 3. Spawn the `second-opinion` as "Your own answer" says. Its prompt says what
    each file is:
 

@@ -484,8 +484,8 @@ fixReReview =
 type FixReReviewS =
     LoopS (SlicedS (CappedS (DoS PickRows)) FixSlice Fix :>> DoS ReReview)
 
-{- | @describe@ writes the prose, @visual@ adds its visuals and @simplify_pr@
-trims it. @describe@ is never skipped (the Keep law); @visual@ and
+{- | @describe@ writes the body, @visual@ fills a missing visual and @simplify_pr@
+checks the result. @describe@ is never skipped (the Keep law); @visual@ and
 @simplify_pr@ are one skippable block, @polish@, off the Low line
 ('lowSkips'). Its name lands in stored logs as @skip_polish@.
 -}

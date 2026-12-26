@@ -60,7 +60,9 @@ sees.
 
 ## Plan
 
-<decided plan: goal, approach, decisions, shared interfaces from the pre-flight>
+<decided plan: the six blocks of `~/.claude/skills/presenting/SKILL.md` for this
+task, one heading level down, as `###`, then its decisions and the shared
+interfaces from the pre-flight>
 
 ## Rulings
 
@@ -87,11 +89,6 @@ line: the child copies each into its PR's "Decided without you". Or none.>
 <every check the repo's instructions list for the task's paths, lint,
 format and budget checks included, each as a command that runs from the
 worktree>
-
-## Trade-offs & gaps
-
-<the task's three lists from the plan, as they stand, as
-`~/.claude/skills/engineer/references/present.md` says>
 
 ## Notes
 
