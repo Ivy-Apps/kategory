@@ -777,7 +777,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
             refused <- state world ["shard", "drop", "ui"]
 
-            (refused.code, take 1 refused.err) `shouldBe` (2, ["PIN"])
+            (refused.code, take 1 refused.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state shard: a shard or deferral - a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
+                               ]
+                           )
 
         it "refuses a plan leaving a file of the diff in no shard, naming it" $ \world -> do
             atShards world

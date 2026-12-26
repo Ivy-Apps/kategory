@@ -1365,7 +1365,11 @@ spec = describe "state-hook over the doubles" $ do
                     hook world "spawn" (spawnedWith "implementer" "a1" "Slice: s1\n\nBuild it.\n")
 
                 shown <- succeeded =<< state world ["show"]
-                (contextOf said, filter ("s1" `Text.isInfixOf`) shown) `shouldBe` (Just "PIN", [])
+                (contextOf said, filter ("slice s1" `Text.isInfixOf`) shown)
+                    `shouldBe` ( Just
+                                    "run 00010203: recorded 25 span_started -> implementers\nrecorded 26 slice_spawned -> implementers\n"
+                               , ["slice s1: running at brief v2"]
+                               )
 
             it
                 "leaves a child's hand-back at a fan-out with no child running"
@@ -1379,36 +1383,6 @@ spec = describe "state-hook over the doubles" $ do
                     after <- loggedEvents world
                     (said.code, said.out, after) `shouldBe` (0, [], before')
 
-        describe "context" $ do
-            it "tells limits it cannot read, logging nothing" $ \world -> do
-                _ <- startedRun world
-                exported world "AGENT_CONTEXT_LIMITS" "/etc/none.json"
-
-                said <- hook world "context" (contextAt 90 150)
-
-                events <- loggedEvents world
-                (said.code, contextOf said, events) `shouldBe` (0, Just "PIN", ["started"])
-
-            it "holds a lead subagent to its own role's limits" $ \world -> do
-                _ <- startedRun world
-                let own warn stop = object ["warn" .= (warn :: Int), "stop" .= (stop :: Int)]
-                    limits =
-                        object
-                            [ "main" .= own 1000 2000
-                            , "roles" .= object ["engineer" .= own 100 200]
-                            , "other" .= own 1000 2000
-                            ]
-                putBytes world "/etc/limits.json" (LBS.toStrict (encode limits))
-                exported world "AGENT_CONTEXT_LIMITS" "/etc/limits.json"
-                let calledBy agent =
-                        calledAt agent "read" (object ["file_path" .= String "/work/a.hs"]) 90 150
-
-                lead <- hook world "context" (calledBy Null)
-                engineer <- hook world "context" (calledBy (subagentOf "engineer" "e1"))
-
-                (contextOf lead, contextOf engineer) `shouldBe` (Nothing, Just "PIN")
-
-        describe "a researcher off the gather" $ do
             it
                 "leaves a researcher's hand-back off the gather to the lead, logging only its span"
                 $ \world -> do
@@ -1431,6 +1405,50 @@ spec = describe "state-hook over the doubles" $ do
                                        , "span_bound"
                                        , "span_ended"
                                        ]
+
+        describe "context" $ do
+            it "tells limits it cannot read, logging nothing" $ \world -> do
+                _ <- startedRun world
+                exported world "AGENT_CONTEXT_LIMITS" "/etc/none.json"
+
+                said <- hook world "context" (contextAt 90 150)
+
+                events <- loggedEvents world
+                (said.code, contextOf said, events)
+                    `shouldBe` ( 0
+                               , Just
+                                    "state hook context: AGENT_CONTEXT_LIMITS /etc/none.json: no such file\n"
+                               , ["started"]
+                               )
+
+            it
+                "holds a subagent no flow runs to its own role's limits, not the main session's"
+                $ \world -> do
+                    started <- succeeded =<< state world ["init", "--notes", "/notes"]
+                    let other = subagentOf "general-purpose" "e1"
+                    _ <- hook world "bind" (initRanBy other (Text.unlines started))
+                    let own warn stop = object ["warn" .= (warn :: Int), "stop" .= (stop :: Int)]
+                        limits =
+                            object
+                                [ "main" .= own 1000 2000
+                                , "roles" .= object ["general-purpose" .= own 100 200]
+                                , "other" .= own 1000 2000
+                                ]
+                    putBytes world "/etc/limits.json" (LBS.toStrict (encode limits))
+                    exported world "AGENT_CONTEXT_LIMITS" "/etc/limits.json"
+                    let calledBy agent =
+                            calledAt agent "read" (object ["file_path" .= String "/work/a.hs"]) 90 150
+
+                    lead <- hook world "context" (calledBy Null)
+                    subagent <- hook world "context" (calledBy other)
+
+                    (contextOf lead, take 2 . Text.lines <$> contextOf subagent)
+                        `shouldBe` ( Nothing
+                                   , Just
+                                        [ "context 0k · draining · hard stop 0k"
+                                        , "run 00010203: recorded 3 drain_started -> fuel"
+                                        ]
+                                   )
 
         describe "bind" $ do
             it

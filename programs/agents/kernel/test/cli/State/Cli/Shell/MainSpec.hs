@@ -2518,39 +2518,87 @@ spec = describe "state over the doubles" $ do
             it "refuses a section of a role that runs no step" $ \world -> do
                 _ <- drive world []
 
-                refused <- state world ["brief", "explorer", "--section", "implement"]
+                refused <- state world ["brief", "upgrader", "--section", "implement"]
 
-                (refused.code, refused.err) `shouldBe` (2, ["PIN"])
-
-            it "refuses the brief of a role that runs no step" $ \world -> do
-                _ <- drive world []
-
-                refused <- state world ["brief", "explorer"]
-
-                (refused.code, refused.err) `shouldBe` (2, ["PIN"])
+                (refused.code, refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state brief: section implement - the role runs no step"
+                                   , "fix: state brief upgrader --section <step>"
+                                   ]
+                               )
 
             it "refuses the brief of a verifier group the run planted none of" $ \world -> do
                 _ <- drive world []
 
-                refused <- state world ["brief", "verifier", "--verifier", "V9"]
+                refused <- state world ["brief", "verifier", "--verifier", "9"]
 
-                (refused.code, refused.err) `shouldBe` (2, ["PIN"])
+                (refused.code, refused.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state brief: verifier 9 - the run planted no such verifier group"
+                                   , "fix: state show"
+                                   ]
+                               )
 
         describe "ask" $ do
             it "refuses --to user on a kind the run answers itself, logging no question" $ \world -> do
                 _ <- startedRun world
 
-                refused <- state world ["ask", "--kind", "Fact", "--to", "user", "which", "driver?"]
+                refused <-
+                    state world ["ask", "--kind", "Fact", "--to", "user", "which", "driver?"]
 
                 events <- loggedEvents world
-                (refused.code, refused.err, events) `shouldBe` (2, ["PIN"], ["started"])
+                (refused.code, refused.err, events)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state ask: --to user on a Fact question - this run answers a Fact question itself"
+                                   , "fix: state ask --kind Fact <question>, without --to: the run answers it"
+                                   ]
+                               , ["started"]
+                               )
+
+        describe "record gap" $ do
+            it "refuses evidence naming no stored line, logging no gap" $ \world -> do
+                _ <- startedRun world
+
+                refused <-
+                    state
+                        world
+                        ["record", "gap", "--source", "harness", "--evidence", "nope:9", "a", "gap"]
+
+                events <- loggedEvents world
+                (refused.code, refused.err, events)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state record: event nope:9 - no run in the store has such a line"
+                                   , "fix: state dump nope  # name a line it prints"
+                                   ]
+                               , ["started", "refused"]
+                               )
 
         describe "a run store it cannot open" $ do
             for_
-                [ (NotAStateStore "/s.db" (ApplicationId 42), "PIN", "PIN")
-                , (NotAStateStore "/s.db" NotSQLite, "PIN", "PIN")
-                , (NewerSchema "/s.db" 9 2, "PIN", "PIN")
-                , (StaleProjections "/s.db", "PIN", "PIN")
+                [
+                    ( NotAStateStore "/s.db" (ApplicationId 42)
+                    , "/s.db - not a state store (application_id 42, expected application_id 1263685196)"
+                    , "move the file aside: state makes a fresh store in its place"
+                    )
+                ,
+                    ( NotAStateStore "/s.db" NotSQLite
+                    , "/s.db - not a state store (not an SQLite database, expected application_id 1263685196)"
+                    , "move the file aside: state makes a fresh store in its place"
+                    )
+                ,
+                    ( NewerSchema "/s.db" 9 2
+                    , "/s.db - schema version 9, newer than this state (2)"
+                    , "upgrade state"
+                    )
+                ,
+                    ( StaleProjections "/s.db"
+                    , "/s.db - projections differ from this state's, and this open rebuilds none"
+                    , "restart the process with the state now installed: its open rebuilds them"
+                    )
                 ]
                 $ \(why, said, fix) -> do
                     it ("is refused by a command, exit 2 with its fix: " <> show why) $ \world -> do

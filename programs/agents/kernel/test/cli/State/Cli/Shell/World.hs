@@ -570,7 +570,8 @@ withDoubles input program w =
 
 -- | The program, each of its opens of the run store refused so.
 refusingStore ::
-    (Error OpenRefusal :> es, RunLog.Log :> es) => OpenRefusal -> Eff es a -> Eff es a
+    (Error OpenRefusal :> es, RunLog.Log :> es) =>
+    OpenRefusal -> Eff es a -> Eff es a
 refusingStore why = interpose @RunLog.Log (\_ _ -> throwError why)
 
 worktreeOf :: World -> Worktree
