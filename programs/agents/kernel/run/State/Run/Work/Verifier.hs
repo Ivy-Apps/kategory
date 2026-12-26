@@ -1,3 +1,5 @@
+{-# LANGUAGE DerivingVia #-}
+
 {- | A pr-review run's verifiers as a kind of work ("State.Run.Work"): a
 group of kept findings per node, each worker a span of the lead's session.
 Every group starts at once, waiting on none.
@@ -52,6 +54,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void, absurd)
+import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
 import State.Category.Flow (AgentRole)
 import State.Category.Fuel (Fuel, PerFuel (..), atFuel)
@@ -93,19 +96,14 @@ type VerifierWork = Work VerifierGroup VerifyGroup Void VerifierNotes
 
 {- | The findings past the cap, and why the kernel rejected each group's
 latest hand-back, which its retry's brief gives: none once one is taken.
+Only 'Work.empty' combines notes: no two sets of notes ever meet.
 -}
 data VerifierNotes = VerifierNotes
     { pastCap :: Set FindingId
     , rejected :: Map VerifierGroup NonBlank
     }
-    deriving stock (Eq, Show)
-
--- | Only 'Work.empty' combines notes: no two sets of notes ever meet.
-instance Semigroup VerifierNotes where
-    VerifierNotes a b <> VerifierNotes c d = VerifierNotes (a <> c) (b <> d)
-
-instance Monoid VerifierNotes where
-    mempty = VerifierNotes Set.empty Map.empty
+    deriving stock (Eq, Generic, Show)
+    deriving (Semigroup, Monoid) via Generically VerifierNotes
 
 -- | A verifier group: the kept findings one verifier checks.
 data VerifyGroup = VerifyGroup {group :: VerifierGroup, findings :: NonEmpty FindingId}
