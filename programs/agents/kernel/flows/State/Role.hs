@@ -43,7 +43,7 @@ module State.Role (
 import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
 import Data.Containers.ListUtils (nubOrdOn)
-import Data.List (find, nub)
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
@@ -189,7 +189,7 @@ leadOf flowName = LeadRole (role flowName).name
 
 -- | Every role that leads a flow, once each, in the order of its first flow.
 leadRoles :: [LeadRole]
-leadRoles = nub (map leadOf [minBound .. maxBound])
+leadRoles = nubOrdOn leadName (map leadOf [minBound .. maxBound])
 
 leadName :: LeadRole -> AgentRole
 leadName (LeadRole agent) = agent

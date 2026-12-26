@@ -47,8 +47,6 @@ import State.Category.Step (
     StateName (..),
     StepSet,
     eventText,
-    outcomeNames,
-    outcomes,
     stateNameText,
     stepName,
  )
@@ -65,6 +63,7 @@ import State.Step.Catalog (
     allSteps,
     historicalSteps,
     outcomeDecoders,
+    stepEvents,
  )
 import State.Step.Fan qualified as Fan
 import State.Step.ReviewRun (Sing (ReviewGroup))
@@ -230,10 +229,6 @@ namingProblems steps readers declared =
            | event <- Set.toList declared
            , event `notElem` readers
            ]
-
--- | A step's events: its exit and continuing ones, or one per branch.
-stepEvents :: (StepSet k) => Sing (s :: k) -> [EventName]
-stepEvents s = map (EventName (stepName s)) (outcomeNames (outcomes s))
 
 check ::
     Roles -> Map StateName Written -> AnyStep -> Either [Text] (StateName, Row)
