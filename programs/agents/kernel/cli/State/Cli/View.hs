@@ -267,7 +267,7 @@ showRun steps g state logged =
             <> concat [linkLine parent.link | ByRole parent _ _ <- [state.start.principal]]
             <> ["step: " <> stateNameText (askedAt state)]
             <> factLines g nothingRead state
-            <> foldMap replacedLines (Map.elems state.fans)
+            <> foldMap replacedLines state.fans
             <> [ "stopped: " <> stopText stop
                | Just stop <- [state.stopped]
                ]
