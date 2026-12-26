@@ -2245,16 +2245,9 @@ drained end handing owing workers fans advice =
                 | otherwise -> (action, keptMore)
             Nothing -> (waited, keptMore)
     keptMore = mapMaybe kept advice.more
-    owedSpawns = case (handing, owing) of
-        (Relay.Drains, Relay.Owes owed) ->
-            [ Spawn (taskRole task) (Just (ForTask task.id))
-            | taskId <- toList owed
-            , fan <- Map.elems fans
-            , Set.member taskId fan.atWork
-            , Just task <- [Task.lookupTask fan taskId]
-            ]
-        (Relay.Drains, Relay.OwesNone) -> []
-        (Relay.HandedOn, _) -> []
+    owedSpawns = case handing of
+        Relay.Drains -> spawnsOwed owing (Map.elems fans)
+        Relay.HandedOn -> []
     tasks = [task | fan <- Map.elems fans, task <- Set.toList fan.atWork]
     waited = case (workers, NonEmpty.nonEmpty tasks, handing) of
         (worker : _, _, _) -> AwaitWorker worker
@@ -2266,85 +2259,109 @@ drained end handing owing workers fans advice =
         null workers && null tasks && case handing of
             Relay.Drains -> True
             Relay.HandedOn -> False
-    handoverNow =
-        Run
-            ( one
-                Relay.handoverCommand
-                "no agent is at work: hand the run over to a fresh session"
-            )
     drainFact = case handing of
         Relay.Drains -> "handover mode, context past its handover limit: " <> Relay.drainRule
         Relay.HandedOn ->
             "handover mode: the lead's context is past its handover limit, so it starts no new work, a researcher at most"
-    kept action = case handing of
-        Relay.Drains -> idle action
-        Relay.HandedOn -> ends action
+    kept = case handing of
+        Relay.Drains -> startingNothing
+        Relay.HandedOn -> endingRun
     keptOption option = case handing of
         Relay.Drains -> startsNothing option
         Relay.HandedOn -> False
-    -- The action with what starts new work held back, if anything is left.
-    idle = \case
-        Spawn role assignment
-            | Relay.spawnsInHandover (Just role) -> Just (Spawn role assignment)
-            | otherwise -> Nothing
-        Resume _ _ -> Nothing
-        ResumeReviewer {} -> Nothing
-        Run options -> Run <$> NonEmpty.nonEmpty (NonEmpty.filter startsNothing options)
-        action@(Ask _ _) -> Just action
-        action@(Triage _ _) -> Just action
-        action@(AwaitAnswer _) -> Just action
-        action@(OnHold _ _) -> Just action
-        action@(AwaitOn _) -> Just action
-        action@TriageStop {} -> Just action
-        action@(TriageHandback _ _) -> Just action
-        action@(AwaitWorker _) -> Just action
-        action@(AwaitChildren _) -> Just action
-        action@(AwaitMerge _) -> Just action
-        action@(Stopped _) -> Just action
-        action@(Done _) -> Just action
-    -- Once handed over, only the run's end stands: the successor does the rest.
-    ends = \case
-        action@(Stopped _) -> Just action
-        action@(Done _) -> Just action
-        Spawn _ _ -> Nothing
-        Resume _ _ -> Nothing
-        ResumeReviewer {} -> Nothing
-        Run _ -> Nothing
-        Ask _ _ -> Nothing
-        Triage _ _ -> Nothing
-        AwaitAnswer _ -> Nothing
-        OnHold _ _ -> Nothing
-        AwaitOn _ -> Nothing
-        TriageStop {} -> Nothing
-        TriageHandback _ _ -> Nothing
-        AwaitWorker _ -> Nothing
-        AwaitChildren _ -> Nothing
-        AwaitMerge _ -> Nothing
-    startsNothing option = case option.starts of
-        StartsNothing -> True
-        PipesHandback -> True
-        SpawnsAgent -> False
-        BriefsChild -> False
-    -- What stands before an idle drain's handover: a hand-back only this
-    -- session holds, an agent at work, the run's end. A step, a question, a
-    -- triage or a wait on CI or a merge is in the log: the successor takes it.
-    outranksHandover = \case
-        Run options -> any ((== PipesHandback) . (.starts)) options
-        Spawn _ _ -> False
-        Ask _ _ -> False
-        Resume _ _ -> False
-        ResumeReviewer {} -> False
-        Triage _ _ -> False
-        AwaitAnswer _ -> False
-        OnHold _ _ -> False
-        AwaitOn _ -> False
-        TriageStop {} -> False
-        TriageHandback _ _ -> False
-        AwaitMerge _ -> False
-        AwaitWorker _ -> True
-        AwaitChildren _ -> True
-        Stopped _ -> True
-        Done _ -> True
+
+-- | The spawn of each owed task still at work in one of the fan-outs.
+spawnsOwed :: Relay.Owing -> [TaskWork] -> [Action]
+spawnsOwed owing fans = case owing of
+    Relay.OwesNone -> []
+    Relay.Owes owed ->
+        [ spawnFor task
+        | taskId <- toList owed
+        , fan <- fans
+        , Set.member taskId fan.atWork
+        , Just task <- [Task.lookupTask fan taskId]
+        ]
+
+-- | The drain's end: the lead hands the run over.
+handoverNow :: Action
+handoverNow =
+    Run
+        ( one
+            Relay.handoverCommand
+            "no agent is at work: hand the run over to a fresh session"
+        )
+
+-- | The action with what starts new work held back, if anything is left.
+startingNothing :: Action -> Maybe Action
+startingNothing = \case
+    Spawn role assignment
+        | Relay.spawnsInHandover (Just role) -> Just (Spawn role assignment)
+        | otherwise -> Nothing
+    Resume _ _ -> Nothing
+    ResumeReviewer {} -> Nothing
+    Run options -> Run <$> NonEmpty.nonEmpty (NonEmpty.filter startsNothing options)
+    action@(Ask _ _) -> Just action
+    action@(Triage _ _) -> Just action
+    action@(AwaitAnswer _) -> Just action
+    action@(OnHold _ _) -> Just action
+    action@(AwaitOn _) -> Just action
+    action@TriageStop {} -> Just action
+    action@(TriageHandback _ _) -> Just action
+    action@(AwaitWorker _) -> Just action
+    action@(AwaitChildren _) -> Just action
+    action@(AwaitMerge _) -> Just action
+    action@(Stopped _) -> Just action
+    action@(Done _) -> Just action
+
+startsNothing :: Option -> Bool
+startsNothing option = case option.starts of
+    StartsNothing -> True
+    PipesHandback -> True
+    SpawnsAgent -> False
+    BriefsChild -> False
+
+-- | The action if it is the run's end: all that stands once handed over, as the successor does the rest.
+endingRun :: Action -> Maybe Action
+endingRun = \case
+    action@(Stopped _) -> Just action
+    action@(Done _) -> Just action
+    Spawn _ _ -> Nothing
+    Resume _ _ -> Nothing
+    ResumeReviewer {} -> Nothing
+    Run _ -> Nothing
+    Ask _ _ -> Nothing
+    Triage _ _ -> Nothing
+    AwaitAnswer _ -> Nothing
+    OnHold _ _ -> Nothing
+    AwaitOn _ -> Nothing
+    TriageStop {} -> Nothing
+    TriageHandback _ _ -> Nothing
+    AwaitWorker _ -> Nothing
+    AwaitChildren _ -> Nothing
+    AwaitMerge _ -> Nothing
+
+{- | What stands before an idle drain's handover: a hand-back only this
+session holds, an agent at work, the run's end. A step, a question, a
+triage or a wait on CI or a merge is in the log: the successor takes it.
+-}
+outranksHandover :: Action -> Bool
+outranksHandover = \case
+    Run options -> any ((== PipesHandback) . (.starts)) options
+    Spawn _ _ -> False
+    Ask _ _ -> False
+    Resume _ _ -> False
+    ResumeReviewer {} -> False
+    Triage _ _ -> False
+    AwaitAnswer _ -> False
+    OnHold _ _ -> False
+    AwaitOn _ -> False
+    TriageStop {} -> False
+    TriageHandback _ _ -> False
+    AwaitMerge _ -> False
+    AwaitWorker _ -> True
+    AwaitChildren _ -> True
+    Stopped _ -> True
+    Done _ -> True
 
 -- | An outcome in words, as a reader says it: @handed back@.
 outcomeWords :: OutcomeName -> Text
@@ -2445,25 +2462,9 @@ spawner's tool, given when the harness names it, in place of how it runs.
 -}
 deliver :: Tools -> Start -> Action -> Text
 deliver tools start = \case
-    Spawn (AgentRole role) task ->
-        "SPAWN "
-            <> role
-            <> foldMap assignmentArg task
-            <> case spawning start of
-                LeadSpawns ->
-                    " background: "
-                        <> if has Event.Background && inBackground task then "yes" else "no"
-                SpawnerSpawns -> bySpawner tools
+    Spawn role task -> spawnLine tools start role task
     Ask kind what -> "ASK " <> kindName kind <> " " <> what
-    Triage question RulesOrForwards ->
-        ruleLine question
-            <> " | "
-            <> forwardCommand question.qid
-            <> " - "
-            <> questionLine question
-    Triage question RulesOnly -> ruleLine question <> " - " <> questionLine question
-    Triage question ForwardsOnly ->
-        "RUN " <> forwardCommand question.qid <> " - " <> questionLine question
+    Triage question how -> triageLine question how
     AwaitAnswer question ->
         above
             ("ASK " <> questionLine question <> " - " <> askUserAsText question.qid)
@@ -2474,7 +2475,7 @@ deliver tools start = \case
             <> " "
             <> oneLineText why
             <> " - end your turn"
-    AwaitOn awaited -> awaiting awaited
+    AwaitOn awaited -> awaitLine start.interface awaited
     Resume child with ->
         "RESUME "
             <> runIdText child
@@ -2493,17 +2494,7 @@ deliver tools start = \case
             <> resumeMessage files
     TriageStop child task stop ->
         "RUN "
-            <> foldMap
-                ( \t ->
-                    "state retry "
-                        <> taskIdText t
-                        <> " --why "
-                        <> slotName WhySlot
-                        <> " | "
-                        <> reopenRetry t
-                        <> " | "
-                )
-                task
+            <> foldMap retries task
             <> askFrom (runIdText child) (stopLine (Gave <$> stop))
     TriageHandback (AgentRole role) line -> "RUN " <> askFrom role (oneLineText line)
     AwaitWorker worker ->
@@ -2516,16 +2507,8 @@ deliver tools start = \case
             <> " children: tasks "
             <> Text.unwords (map taskIdText (toList tasks))
             <> " - end your turn; each hand-back wakes you"
-    -- Task ids mean nothing above this run: it hands up the PRs.
-    AwaitMerge tasks
-        | has Event.Await ->
-            awaiting
-                (MergeOf ("tasks " <> Text.unwords (map (taskIdText . fst) (toList tasks))))
-        | otherwise ->
-            awaiting
-                ( MergeOf
-                    (Text.unwords [maybe (taskIdText task) urlText pr | (task, pr) <- toList tasks])
-                )
+    AwaitMerge tasks ->
+        awaitLine start.interface . MergeOf . mergeRefs start.interface $ toList tasks
     Run (option :| []) -> "RUN " <> option.command
     Run (_ :| _ : _) -> "RUN one option below"
     Stopped stop ->
@@ -2537,37 +2520,41 @@ deliver tools start = \case
         refs = foldMap (" " <>) (endRefs end)
   where
     above = upTo (Ask.deliver start.principal)
-    has op = Set.member op start.interface
-    assignmentArg assignment = " --" <> assignmentKind assignment <> " " <> assignmentId assignment
-    -- A run that cannot be woken hands the wait up to the run above (#360's AWAIT).
-    awaiting awaited
-        | has Event.Await =
-            line <> " - " <> awaitingHow awaited
-        | otherwise = "HANDBACK " <> line
-      where
-        line =
-            await
-                <> " "
-                <> waitingText (awaitedOn awaited)
-                <> " "
-                <> awaitedRefs awaited
-    awaitingHow = \case
-        CiOn (PrsKnown urls) -> ciWaits urls
-        CiOn PrUnknown -> "wait for CI as your instructions say, then record its result"
-        MergeOf _ -> "run your skill's merge loop"
-    ciWaits urls =
-        "run "
-            <> Text.intercalate
-                ", "
-                ["`" <> ciWaitCommand <> " " <> urlText url <> "`" | url <- toList urls]
-            <> case urls of
-                _ :| [] -> " as a background shell task; its last line names the outcome"
-                _ ->
-                    " as background shell tasks, one each; each last line names its PR's outcome"
     await = tokenWordText AwaitWord
+    retries task =
+        "state retry "
+            <> taskIdText task
+            <> " --why "
+            <> slotName WhySlot
+            <> " | "
+            <> reopenRetry task
+            <> " | "
     askFrom from line = "state ask --kind <kind> --from " <> from <> " <question> - triage: " <> line
-    ruleLine question =
-        "RUN state rule "
+
+-- | The line of a spawn: the role, what it takes and how it runs.
+spawnLine :: Tools -> Start -> AgentRole -> Maybe Assignment -> Text
+spawnLine tools start (AgentRole role) task =
+    "SPAWN " <> role <> foldMap assignmentArg task <> case spawning start of
+        LeadSpawns -> " background: " <> if background then "yes" else "no"
+        SpawnerSpawns -> bySpawner tools
+  where
+    background = Set.member Event.Background start.interface && inBackground task
+
+-- | What a spawn or a resume takes, as its line's flag.
+assignmentArg :: Assignment -> Text
+assignmentArg assignment = " --" <> assignmentKind assignment <> " " <> assignmentId assignment
+
+-- | The line of a question to triage: the commands this run may take on it, then the question.
+triageLine :: Question -> Triaging -> Text
+triageLine question how = "RUN " <> commands <> " - " <> questionLine question
+  where
+    commands = case how of
+        RulesOrForwards -> rule <> " | " <> forward
+        RulesOnly -> rule
+        ForwardsOnly -> forward
+    forward = forwardCommand question.qid
+    rule =
+        "state rule "
             <> qidText question.qid
             <> " --answer "
             <> slotName AnswerSlot
@@ -2575,11 +2562,45 @@ deliver tools start = \case
             <> slotName WhySlot
             <> " --cost "
             <> slotName CostSlot
-            -- 'Ask.rule' refuses a Security ruling with no basis.
-            <> ( if question.kind == Ask.Security
-                    then " --basis <event-id>|obvious:<why>"
-                    else ""
-               )
+            <> basis
+    -- 'Ask.rule' refuses a Security ruling with no basis.
+    basis =
+        if question.kind == Ask.Security
+            then " --basis <event-id>|obvious:<why>"
+            else ""
+
+{- | The line of a wait on CI or a merge. A run that cannot be woken hands the
+wait up to the run above (#360's AWAIT).
+-}
+awaitLine :: Set Event.Op -> Awaited -> Text
+awaitLine interface awaited
+    | Set.member Event.Await interface = line <> " - " <> awaitingHow awaited
+    | otherwise = "HANDBACK " <> line
+  where
+    line =
+        Text.unwords
+            [tokenWordText AwaitWord, waitingText (awaitedOn awaited), awaitedRefs awaited]
+
+-- | What a lead that can be woken does on a wait.
+awaitingHow :: Awaited -> Text
+awaitingHow = \case
+    CiOn (PrsKnown urls) ->
+        "run " <> Text.intercalate ", " (map ciWait (toList urls)) <> case urls of
+            _ :| [] -> " as a background shell task; its last line names the outcome"
+            _ :| _ : _ ->
+                " as background shell tasks, one each; each last line names its PR's outcome"
+    CiOn PrUnknown -> "wait for CI as your instructions say, then record its result"
+    MergeOf _ -> "run your skill's merge loop"
+  where
+    ciWait url = "`" <> ciWaitCommand <> " " <> urlText url <> "`"
+
+-- | The refs of the tasks whose merge the run awaits. Task ids mean nothing above this run: it hands up the PRs.
+mergeRefs :: Set Event.Op -> [(TaskId, Maybe Url)] -> Text
+mergeRefs interface tasks
+    | Set.member Event.Await interface =
+        Text.unwords ("tasks" : map (taskIdText . fst) tasks)
+    | otherwise =
+        Text.unwords [maybe (taskIdText task) urlText pr | (task, pr) <- tasks]
 
 {- | Whether the agent takes 'deliver''s line as written: a command it
 runs, a spawn line the skills parse, a question it asks through @state ask@,
