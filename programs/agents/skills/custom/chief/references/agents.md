@@ -28,6 +28,7 @@ one that still goes on. It prints the text to send too.
   Count from the time `chief acts` shows, not from the item. `SKILL.md`, Quiet,
   says what to do before that.
 - The agent stops itself and shows up as stopped: archive it and tell the user.
+  Its PR is still open: `pull-requests.md`, Archive.
   It does not stop: show the user, with its session's name.
 
 ## Dead runs

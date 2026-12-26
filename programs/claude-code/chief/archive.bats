@@ -396,7 +396,7 @@ done'
   archived interrupted
 }
 
-@test "a finished run's session is not held by a question in its last text" {
+@test "a finished run's session with no open PR is not held by a question in its last text" {
   runs "$idle"
   asks_in_text "$session"
 

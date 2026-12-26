@@ -90,6 +90,30 @@ spec = stateSpec $ \bin hookBin ->
                     `shouldBe` [True]
                 watched bin chief >>= (`shouldBe` ["an agent is done"])
 
+        it "lets chief end the session of a finished run whose PR is open" $ \repo -> do
+            (_, engineer) <- fleetAndEngineer bin hookBin repo
+            handedOverBy "s2" bin hookBin engineer
+            run <- runOf bin engineer
+            -- The archive asks origin itself which commits it holds.
+            let origin = repo.root </> "origin.git"
+            _ <- gitOut repo ["clone", "-q", "--bare", repo.work, origin]
+            _ <- gitOut repo ["config", "remote.origin.url", origin]
+            head' <- Text.strip . Text.pack <$> gitOut engineer ["rev-parse", "HEAD"]
+            chief <- approvedOnGitHub repo head' head'
+
+            passed <- succeeded =<< state bin chief ["chief", "archive", Text.unpack run]
+
+            Aeson.decodeStrictText (Text.concat passed)
+                `shouldBe` Just
+                    ( object
+                        [ "session" .= ("s2" :: Text)
+                        , "harness" .= ("claude-code" :: Text)
+                        , "transcript" .= Null
+                        , "unfinished" .= True
+                        , "refuse_if_live" .= Null
+                        ]
+                    )
+
         it
             "logs each message chief sent once, by its command or by the hook that sees it sent"
             $ \repo -> do
@@ -216,11 +240,23 @@ approvedOnGitHub repo approved head' = do
         "open.json"
         (openAnswer (openPrsQuery (ofRepo :| [Artifact.Repo "o" "gone"])) now)
     shows' "merged.json" (answer query (hubAt (MergedAt farOff)))
+    shows'
+        "state.json"
+        ( object
+            [ "data"
+                .= object
+                    [ "repository"
+                        .= object
+                            ["pullRequest" .= object ["state" .= ("OPEN" :: Text), "headRefOid" .= head']]
+                    ]
+            ]
+        )
     writeExecutable (repo.root </> "bin" </> "gh") . unlines $
         [ "#!/bin/sh"
         , "cd '" <> repo.root <> "' || exit 1"
         , "case \"$*\" in"
         , "'api graphql '*'query OpenPrs('*) cat open.json;;"
+        , "'api graphql '*'query PrState('*) cat state.json;;"
         , "'api graphql '*) cat now.json;;"
         , "'pr merge "
             <> prUrlString

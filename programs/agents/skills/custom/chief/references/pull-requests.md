@@ -94,7 +94,11 @@ nothing, and the user can resume the session while Claude Code keeps it.
 | engineer | its PR merged: its run finished at ready |
 | 10x-engineer | its run finished. Until then let it work |
 | architect | its last PR merged and it asks nothing. It never had a PR: ask the user |
-| any, stopped before it was done | at once. Ask nobody first |
+| any, stopped before it was done | at once. Ask nobody first, unless its PR is open |
+
+While a PR it handed over is open, archive only when the user asks. The PR stays
+in `chief open`, and `chief merge` still takes it. Red or conflicting later:
+`chief start round --pr <url>` gives it a new agent. Any other open PR refuses.
 
 Archive by default. Keep one only for a good reason, such as the user still
 writing in it. A refusal says what is open: settle that, or show the user. Kept

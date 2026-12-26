@@ -27,7 +27,7 @@ and waits for the user when chief is unsure.**
 | Answer alone | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
 | Confirm a small plan | chief started the engineer that asks, and it still waits at its plan confirm; the quote is a permission of the user in force; every second opinion agrees; the plan file is still the one chief read, by its SHA-256 | that the plan is small, fits the user's intent and is not one that is always the user's |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
-| End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open, no work is only local | that no work is left for it |
+| End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one its run handed over and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
@@ -55,10 +55,13 @@ and waits for the user when chief is unsure.**
   leaves the question to the user.
 - **The user can check.** When the user confirms a plan, chief lists its own
   answers in that run beside it. When chief confirms one, it tells the user.
-- **A finished session is ended by default** once its PR is merged.
+- **A finished session is ended by default** once its PR is merged. Before that
+  only the user's word ends it. Chief still watches and merges the PR, and a new
+  agent fixes it when it goes red or conflicts.
 - **A stopped run is closed without asking**, for whatever reason it stopped.
   The checks still hold: an open question, one in its last text, a dialog, an
-  open PR, unsaved work, or a session someone works in again keeps it open.
+  open PR it never handed over, unsaved work, or a session someone works in again
+  keeps it open. One it did hand over waits for the merge or the user's word.
   Chief tells the user what it closed, why it had stopped and the way back.
 - **Chief never stops an agent at work by itself.** Only when the user's words
   cancel or move the work, another agent has it, or it made no progress for
