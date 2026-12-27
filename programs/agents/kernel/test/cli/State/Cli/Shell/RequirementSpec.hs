@@ -4,6 +4,7 @@ dropped id is never taken again, and the file lists the live ones.
 -}
 module State.Cli.Shell.RequirementSpec (spec) where
 
+import Control.Monad (void)
 import Data.Foldable (traverse_)
 import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
@@ -152,6 +153,38 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
             ran <- state world ["record", "pick.final", "--verdict", "tests pass=met"]
             ran
                 `shouldRefuseSaying` "state record: record pick.final - tests pass=met is not R<number>=<verdict>"
+
+    describe "a pick.loop recorded at another step" $ do
+        it "tells a picked row in no fix slice before the missing arrow" $ \world -> do
+            atStep world "fix_pr"
+
+            ran <- state world ["record", "pick.loop", "--row", "A"]
+
+            ran
+                `shouldRefuseSaying` "state record: pick.loop - row A sit in no fix slice: each picked problem sits in one"
+
+        it "tells the run's stop before the missing arrow" $ \world -> do
+            atStep world "plan"
+            addRequirements world
+            succeeds world ["stop", "failed", "no", "access"]
+
+            ran <- state world (["record", "pick.loop"] <> bothMet)
+
+            ran
+                `shouldRefuseSaying` "state record: the event - the run stopped: failed no access"
+
+        it "tells the missing arrow before the requirements with no verdict" $ \world -> do
+            atStep world "plan"
+            addRequirements world
+
+            ran <- state world ["record", "pick.loop"]
+
+            ran
+                `shouldRefuseSaying` "state record: pick.loop - no such arrow out of plan"
+
+-- | A run at Balanced, moved to this step by an override.
+atStep :: IORef World -> Text -> IO ()
+atStep world step = void $ drive world [Record ["fuel.set", "balanced"], Override step]
 
 {- | At the review's second pick, past a child review that judged none, a
 fix and a re-review: its verdicts are the lead's, the first pick's the

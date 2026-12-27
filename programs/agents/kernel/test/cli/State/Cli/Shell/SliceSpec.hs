@@ -4,6 +4,7 @@ itself only once every slice is merged.
 -}
 module State.Cli.Shell.SliceSpec (spec) where
 
+import Control.Monad (void)
 import Data.Foldable (traverse_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
@@ -488,6 +489,22 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                            )
             loopedAfter world fixes `shouldReturn` ["pick.loop -> fixers"]
 
+        it "tells a row the pick does not pick before a row in two fix slices" $ \world -> do
+            atOverlappingSlices world
+
+            ran <- state world (pickLoop [1, 2, 3])
+
+            ran
+                `shouldRefuseSaying` "state record: pick.loop - the fix slices hold row 1.blockers.4, which the pick does not pick"
+
+        it "tells a row in two fix slices before picked rows in none" $ \world -> do
+            atOverlappingSlices world
+
+            ran <- state world (pickLoop [1, 2, 3, 4])
+
+            ran
+                `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1 sit in more than one fix slice: each sits in exactly one"
+
         it "refuses two fix slices for two problems, its fix merging them into one" $ \world -> do
             _ <-
                 drive
@@ -577,6 +594,11 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
         succeeded =<< stateIn world report ["handback", "implementer", "--slice", slice]
     -- At Balanced, the first pick after a child review that kept this many rows ('childFindings').
     atFirstPick kept = atReview <> [Commit, ChildReview [] kept []]
+    -- At the first pick of four rows: row 1 in both fix slices, rows 2 and 3 in none.
+    atOverlappingSlices world =
+        void . drive world $
+            atFirstPick 4
+                <> [fixSlice "f1" (rowFlags [1, 4]), fixSlice "f2" (rowFlags [1])]
     -- The @--row@ flags of these of the child's rows, by number.
     rowFlags = foldMap (\k -> ["--row", childRow k])
     childRow k = "1.blockers." <> Text.pack (show (k :: Int))
