@@ -123,6 +123,7 @@ import State.Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
 import State.Run.EventGen (
     absolutePath,
     answeredHere,
+    asksAt,
     bareGap,
     corrected,
     fuelSet,
@@ -1767,9 +1768,12 @@ spec = describe "State.Run.Fold" $ do
     describe "a stuck review loop" $ do
         let stuckAtFix = toReview <> reviewRounds [["A"], ["A"]]
             askStuck =
-                askedIn
-                    "fix"
-                    (Question (QId run 1) Ask.Stuck (oneLine "the fix loop repeats A"))
+                asksAt
+                    (StateName "fix")
+                    "the fix loop repeats A"
+                    (QId run 1)
+                    Ask.Stuck
+                    Itself
             pickedA = Picks (Set.singleton (Label "A")) Map.empty
             final = stepTook (PickFinal pickedA)
         it "exits by pick.final at fix once Stuck was asked there" $
@@ -1852,9 +1856,12 @@ spec = describe "State.Run.Fold" $ do
     -- Green is CI's own outcome: a stuck CI loop never claims it without CI.
     it "refuses await_ci.green at fix_pr once Stuck was asked there" $ do
         let askStuck =
-                askedIn
-                    "fix_pr"
-                    (Question (QId run 1) Ask.Stuck (oneLine "the ci loop repeats lint"))
+                asksAt
+                    (StateName "fix_pr")
+                    "the ci loop repeats lint"
+                    (QId run 1)
+                    Ask.Stuck
+                    Itself
         engineerAt
             Balanced
             (toCi <> lintRedTwice <> [askStuck, stepTook (AwaitCiGreen sha)])
@@ -2194,7 +2201,7 @@ spec = describe "State.Run.Fold" $ do
         (\state -> (state.pending, state.stopped))
             <$> engineerAt
                 Balanced
-                [ askedIn "implement" (Question asked Design (oneLine "a question"))
+                [ asksAt (StateName "implement") "a question" asked Design Itself
                 , Forwarded asked TheUser
                 , Stopped stop
                 , answeredHere asked (Chose "yes") TheUser
@@ -2333,14 +2340,6 @@ gatheredOn on = foldl' write [fuelSet Balanced]
             (toList (logOf (started :| logged)))
             (genericLength logged + 1)
 
--- | The run asked this question itself, at the named state.
-askedIn :: Text -> Question -> Event
-askedIn = askedBy Itself
-
--- | 'askedIn', or asked by a child run.
-askedBy :: Asker -> Text -> Question -> Event
-askedBy asker state question = Asked (Asking question (StateName state) asker) mempty
-
 -- | Claude Code spawned an agent of this role with this brief.
 agentSpawned :: AgentRole -> Text -> Event
 agentSpawned = agentBegan Event.Fresh
@@ -2363,10 +2362,12 @@ retrySpent asked again =
     stoppedAsking child qid =
         [ Spawned (childOf child "t1")
         , HandedBack (runId child) Nothing (Ended (Stop Blocked "no access"))
-        , askedBy
+        , asksAt
+            (StateName "engineers")
+            "retry?"
+            qid
+            Ask.Stuck
             (ChildRun (runId child))
-            "engineers"
-            (Question qid Ask.Stuck (oneLine "retry?"))
         ]
 
 -- | The ruling that spends a stuck task's one retry.
@@ -2683,7 +2684,7 @@ gatherBudgets = describe "the gather's choice" $ do
                     ]
             deriskAsks n =
                 Took mempty (pickOf "derisk" "interview")
-                    : [ askedIn "derisk_interview" (Question (QId run i) Fact (oneLine "a question"))
+                    : [ asksAt (StateName "derisk_interview") "a question" (QId run i) Fact Itself
                       | i <- [61 .. 60 + n]
                       ]
         it
@@ -2759,7 +2760,7 @@ gatherBudgets = describe "the gather's choice" $ do
     -- Balanced's researchers and questions, all used.
     spent = spawns 10 <> asks 1 60
     asks from n = interviewed [askAt i Fact | i <- [from .. from + n - 1]]
-    askAt n kind = askedIn "interview" (Question (QId run n) kind (oneLine "a question"))
+    askAt n kind = asksAt (StateName "interview") "a question" (QId run n) kind Itself
     -- The lanes' events merged in any order, each lane's in its own.
     merged :: [[Event]] -> Gen [Event]
     merged lanes = case filter (not . null) lanes of
@@ -2836,7 +2837,7 @@ architectRun = describe "the architect's run" $ do
     it
         "meets its own Design question confirmed from confirm to adopt, then asks the user again"
         $ do
-            let ownAsks at = askedIn at (Question qid Design (oneLine "which store?"))
+            let ownAsks at = asksAt (StateName at) "which store?" qid Design Itself
                 qid = QId run 9
             [ architect (init (finalized "design.md") <> [ownAsks "adopt"])
                     >>= (`forwardRefused` qid)
@@ -2858,11 +2859,13 @@ architectRun = describe "the architect's run" $ do
                         | i <- [1 .. n]
                         ]
                 asks =
-                    [ askedIn "architect" (Question (QId run 900) Design (oneLine "own?"))
-                    , askedBy
+                    [ asksAt (StateName "architect") "own?" (QId run 900) Design Itself
+                    , asksAt
+                        (StateName "architect")
+                        "child's?"
+                        (QId run 901)
+                        Design
                         (ChildRun (runId "c1"))
-                        "architect"
-                        (Question (QId run 901) Design (oneLine "child's?"))
                     ]
                 forwards n =
                     (\state -> map (forwardRefused state) [QId run 900, QId run 901])
@@ -2881,10 +2884,12 @@ architectRun = describe "the architect's run" $ do
         $ do
             let qid = QId run 9
                 childAsks =
-                    askedBy
+                    asksAt
+                        (StateName "architect")
+                        "which store?"
+                        qid
+                        Design
                         (ChildRun (runId "c1"))
-                        "architect"
-                        (Question qid Design (oneLine "which store?"))
                 briefed = spawnedChild <> [childAsks]
                 ruling =
                     Proposal
@@ -3228,7 +3233,7 @@ tenXRounds = describe "the 10x's rounds" $ do
         concat (replicate 10 (spawnedIn "gather"))
             <> replicate 9 (stepTook ResearchHandedBack)
             <> interviewed (map askAt [from .. from + 59])
-    askAt n = askedIn "interview" (Question (QId run n) Fact (oneLine "a question"))
+    askAt n = asksAt (StateName "interview") "a question" (QId run n) Fact Itself
 
 -- | The ask events, on the engineer flow's graph: they never move the run.
 questions :: Spec
@@ -3491,7 +3496,7 @@ questions = describe "questions" $ do
     orNot = \case
         Chose answer -> Chose (answer <> " or not")
         Other answer -> Other (answer <> " or not")
-    ask n kind = askedIn "implement" (Question (q n) kind (oneLine "a question"))
+    ask n kind = asksAt (StateName "implement") "a question" (q n) kind Itself
     proposal =
         Proposal
             (oneLine "yes")
