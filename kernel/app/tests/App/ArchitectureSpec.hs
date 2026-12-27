@@ -127,8 +127,8 @@ spec = describe "kernel architecture" $ do
                 `shouldBe` []
 
     -- The category and its steps never reach the flows, the run or the
-    -- command line, nor the run its protocol: a module imports its own layer
-    -- or one below.
+    -- command line, nor the run its protocol: a module reaches its own layer
+    -- and those 'mayReach' lists.
     it "keeps every layer's imports at its own layer or below" $ do
         kernel <- kernelModules
         reached <-
@@ -137,7 +137,7 @@ spec = describe "kernel architecture" $ do
                 (Map.toList kernel)
         [ (name, upward)
           | (name, layer, modules) <- reached
-          , let upward = inLayers (`elem` refusedTo layer) kernel modules
+          , let upward = inLayers (`notElem` layer : mayReach layer) kernel modules
           , not (null upward)
           ]
             `shouldBe` []
@@ -628,30 +628,40 @@ environmentModules =
     , "Run.Event"
     ]
 
-{- | What a module was before the kernel was split by feature, which the laws
-still hold. 'ranked' orders the first ones; the others have no layer.
+{- | What a module was before the kernel was split by feature: its old library,
+cut where a law cuts finer. 'mayReach' holds the walls between them.
 -}
 data Layer
-    = -- | the category and its steps
+    = -- | the category, and the words every module may use
+      Core
+    | -- | the steps, and small stored types a flow or a run names
       Steps
-    | -- | the flows built from them, the roles that lead them and the step table
+    | -- | the flows built from the steps, the roles that lead them and the step table
       FlowTerms
+    | -- | a run's id
+      RunId
+    | -- | the review
+      Review
     | -- | the run's log and fold
       RunLog
     | -- | the store's rows
       Rows
     | -- | what maps the domain to rows
       Payload
-    | -- | what a run speaks to its agents
-      Protocol
-    | -- | the command line
-      Commands
-    | -- | the domain with no layer: the review and small shared types
-      Unranked
-    | -- | the effects, each with its IO interpreter
-      Effects
     | -- | the only modules that speak SQL
       Store
+    | -- | what a command asks of the store
+      StoreQuery
+    | -- | the log, over the store
+      LogEffect
+    | -- | what a run speaks to its agents
+      Protocol
+    | -- | the effects every command shares, each with its IO interpreter
+      Effects
+    | -- | the effects that speak the words of the commands
+      CommandEffects
+    | -- | the command line
+      Commands
     | -- | the upgrader, which reads a repository, not a run, and shares nothing with the rest
       Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
@@ -659,32 +669,55 @@ data Layer
 layers :: [Layer]
 layers = [minBound .. maxBound]
 
--- | The layers with an order, lowest first.
-ranked :: [[Layer]]
-ranked = [[Steps], [FlowTerms], [RunLog], [Rows, Payload], [Protocol], [Commands]]
-
--- | The layers a layer's modules may not reach: those above it, and the upgrader's or all but them.
-refusedTo :: Layer -> [Layer]
-refusedTo layer = above <> filter (\other -> (layer == Upgrader) /= (other == Upgrader)) layers
+{- | The other layers a layer's modules may reach. It holds every wall that stood
+between the libraries the kernel had before it was split by feature. The
+libraries of now join many of those, so Cabal holds only some, and a row of
+Deslop's baseline lets its module through.
+-}
+mayReach :: Layer -> [Layer]
+mayReach = \case
+    Core -> []
+    Steps -> [Core]
+    FlowTerms -> [Core, Steps]
+    RunId -> [Core, Steps, FlowTerms]
+    Review -> flows
+    RunLog -> Review : flows
+    Rows -> Payload : run
+    Payload -> Rows : run
+    Store -> Rows : Payload : Effects : run
+    StoreQuery -> Protocol : run
+    LogEffect -> [Rows, Payload, Store, StoreQuery, Protocol, Effects] <> run
+    Protocol -> run
+    Effects -> flows
+    CommandEffects -> allButUpgrader
+    Commands -> allButUpgrader
+    Upgrader -> []
   where
-    above = concat . drop 1 . dropWhile (notElem layer) $ ranked
+    flows = [Core, Steps, FlowTerms, RunId]
+    run = Review : RunLog : flows
+    allButUpgrader = filter (/= Upgrader) layers
 
 -- | The names whose layer passes.
 inLayers :: (Layer -> Bool) -> Map String Module -> [String] -> [String]
-inLayers passes kernel = filter (maybe False (passes . (.layer)) . (`Map.lookup` kernel))
+inLayers passes kernel = filter (any (passes . (.layer)) . (`Map.lookup` kernel))
 
 isDomain :: Layer -> Bool
 isDomain = \case
+    Core -> True
     Steps -> True
     FlowTerms -> True
+    RunId -> True
+    Review -> True
     RunLog -> True
     Rows -> False
     Payload -> False
-    Protocol -> True
-    Commands -> True
-    Unranked -> True
-    Effects -> False
     Store -> False
+    StoreQuery -> True
+    LogEffect -> False
+    Protocol -> True
+    Effects -> False
+    CommandEffects -> False
+    Commands -> True
     Upgrader -> False
 
 isData :: Layer -> Bool
@@ -692,12 +725,12 @@ isData = (`elem` [Rows, Payload])
 
 -- | The layers that may do IO.
 doesIO :: Layer -> Bool
-doesIO = (`elem` [Effects, Store, Upgrader])
+doesIO = (`elem` [Store, LogEffect, Effects, CommandEffects, Upgrader])
 
 -- | A layer's modules, as 'matches' reads them.
 inLayer :: Layer -> [String]
 inLayer = \case
-    Steps ->
+    Core ->
         [ "Engine.Graph.Compact"
         , "Engine.Graph.Effect"
         , "Engine.Graph.Flow"
@@ -705,14 +738,29 @@ inLayer = \case
         , "Engine.Graph.Meter"
         , "Engine.Graph.Path"
         , "Engine.Graph.Step"
-        , "Engine.Graph.Stored."
         , "Engine.Graph.Ty"
+        , "Shared.List"
+        , "Shared.Show"
+        , "Shared.Stored.FlowName"
+        , "Shared.Stored.Fuel"
+        ]
+    Steps ->
+        [ "Engine.Graph.Stored."
         , "Facts.Delivery.Data.Stored.Step.Ship"
         , "Facts.Planning."
+        , "Facts.Requirements.Data.Stored.Requirement"
+        , "Facts.Review.Data.Stored.BodyKind"
+        , "Facts.Review.Data.Stored.Reviewer"
         , "Facts.Review.Data.Stored.Step."
+        , "Facts.Review.Logic.Seed"
         , "Facts.Workgraph.Data."
         , "Run.Catalog"
-        , "Shared.Stored.Fuel"
+        , "Shared.Github.GraphQl"
+        , "Shared.Stored.Artifact"
+        , "Shared.Stored.LineCounts"
+        , "Shared.Stored.Login"
+        , "Shared.Stored.MergedTree"
+        , "Shared.Stored.RequirementId"
         , "Shared.Stored.StepArtifact"
         ]
     FlowTerms ->
@@ -727,8 +775,33 @@ inLayer = \case
         , "Run.Role"
         , "Run.Table"
         ]
+    RunId -> ["Shared.Stored.Id"]
+    Review ->
+        [ "Engine.Run.Stored.Concern"
+        , "Facts.Review.Data.Stored.Finding"
+        , "Facts.Review.Data.Stored.Slot"
+        , "Facts.Review.Logic.Adr"
+        , "Facts.Review.Logic.Cause"
+        , "Facts.Review.Logic.Clamp"
+        , "Facts.Review.Logic.Conversation"
+        , "Facts.Review.Logic.DiffLines"
+        , "Facts.Review.Logic.Fence"
+        , "Facts.Review.Logic.Gather"
+        , "Facts.Review.Logic.Handback"
+        , "Facts.Review.Logic.Log"
+        , "Facts.Review.Logic.Noise"
+        , "Facts.Review.Logic.Post"
+        , "Facts.Review.Logic.Skip"
+        , "Facts.Review.Logic.TestCode"
+        , "Facts.Review.Logic.Verification"
+        , "Facts.Review.View.Packet"
+        , "Facts.Review.View.Render"
+        , "Shared.Stored.FilePath"
+        , "Shared.Stored.GitTree"
+        ]
     RunLog ->
-        [ "Engine.Plan.Work"
+        [ "App.ReviewReport"
+        , "Engine.Plan.Work"
         , "Engine.Run.Stored.Child"
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
@@ -756,7 +829,6 @@ inLayer = \case
         , "Run.Wake"
         , "Shared.Stored.HttpStatus"
         , "Shared.Stored.IJson"
-        , "Shared.Stored.Id"
         , "Shared.Stored.QId"
         , "Shared.Stored.Text"
         , "Shared.Stored.Tier"
@@ -790,6 +862,12 @@ inLayer = \case
         , "Engine.Store.Upcast"
         , "Run.EventCodec"
         ]
+    Store ->
+        [ "App.Reports"
+        , "Engine.Store.Effects."
+        ]
+    StoreQuery -> ["Engine.Store.Query"]
+    LogEffect -> ["App.Store.Log"]
     Protocol ->
         [ "App.Next"
         , "App.Ready"
@@ -805,13 +883,27 @@ inLayer = \case
         , "Run.Caller"
         , "Shared.Github.PrView"
         ]
+    Effects ->
+        [ "Shared.Backoff"
+        , "Shared.Effects.Clock"
+        , "Shared.Effects.Console"
+        , "Shared.Effects.Environment"
+        , "Shared.Effects.FileSystem"
+        , "Shared.Effects.Random"
+        ]
+    CommandEffects ->
+        [ "Facts.Review.Effects.Ctx"
+        , "Processes.Chief.Effects.Sessions"
+        , "Processes.Hooks.Effects.Listener"
+        , "Shared.Effects.Git"
+        , "Shared.Effects.Github"
+        ]
     Commands ->
         [ "App.Command"
         , "App.Render"
         , "App.Render.Mermaid"
         , "App.Shell"
         , "App.Show"
-        , "Engine.Store.Query"
         , "Processes.Chief.View.Inbox"
         , "Processes.Chief.View.Open"
         , "Processes.Chief.View.PullState"
@@ -824,62 +916,13 @@ inLayer = \case
         , "Processes.Poster."
         , "Shared.Github.Rest"
         ]
-    Unranked ->
-        [ "App.ReviewReport"
-        , "Engine.Run.Stored.Concern"
-        , "Facts.Requirements.Data.Stored.Requirement"
-        , "Facts.Review.Data.Stored.BodyKind"
-        , "Facts.Review.Data.Stored.Finding"
-        , "Facts.Review.Data.Stored.Reviewer"
-        , "Facts.Review.Data.Stored.Slot"
-        , "Facts.Review.Logic.Adr"
-        , "Facts.Review.Logic.Cause"
-        , "Facts.Review.Logic.Clamp"
-        , "Facts.Review.Logic.Conversation"
-        , "Facts.Review.Logic.DiffLines"
-        , "Facts.Review.Logic.Fence"
-        , "Facts.Review.Logic.Gather"
-        , "Facts.Review.Logic.Handback"
-        , "Facts.Review.Logic.Log"
-        , "Facts.Review.Logic.Noise"
-        , "Facts.Review.Logic.Post"
-        , "Facts.Review.Logic.Seed"
-        , "Facts.Review.Logic.Skip"
-        , "Facts.Review.Logic.TestCode"
-        , "Facts.Review.Logic.Verification"
-        , "Facts.Review.View.Packet"
-        , "Facts.Review.View.Render"
-        , "Shared.Github.GraphQl"
-        , "Shared.List"
-        , "Shared.Show"
-        , "Shared.Stored.Artifact"
-        , "Shared.Stored.FilePath"
-        , "Shared.Stored.FlowName"
-        , "Shared.Stored.GitTree"
-        , "Shared.Stored.LineCounts"
-        , "Shared.Stored.Login"
-        , "Shared.Stored.MergedTree"
-        , "Shared.Stored.RequirementId"
-        ]
-    Effects ->
-        [ "App.Store.Log"
-        , "Facts.Review.Effects.Ctx"
-        , "Processes.Chief.Effects.Sessions"
-        , "Processes.Hooks.Effects.Listener"
-        , "Shared.Backoff"
-        , "Shared.Effects."
-        ]
-    Store ->
-        [ "App.Reports"
-        , "Engine.Store.Effects."
-        ]
     Upgrader ->
-        [ "App.Upgrader."
+        [ "App.Upgrader.Shell"
         , "Flows.Upgrader.Logic.Adr"
         , "Flows.Upgrader.Logic.Detect"
         , "Flows.Upgrader.Logic.Detect."
         , "Flows.Upgrader.Logic.Scrub"
-        , "Flows.Upgrader.Logic.Scrub."
+        , "Flows.Upgrader.Logic.Scrub.Gitleaks"
         ]
 
 -- | A kernel module and every kernel module it imports, directly or not.
