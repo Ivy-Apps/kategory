@@ -349,7 +349,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "is told how to add its worktree back once stopped, the reopen kept" $ \world -> do
             child <- reviewHere world =<< engineerAtReview world
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             cdInto world "/work"
             refused <- state world ["init", "--resume", child, "--reopen", "access granted"]
             (refused.code, drop 1 refused.err)
@@ -376,7 +376,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "removes its worktree once it stops" $ \world -> do
             child <- reviewHere world =<< engineerAtReview world
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             w <- readIORef world
             ownWorktreeGone w child
 
@@ -393,7 +393,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "is not started again by a retried init once it stopped" $ \world -> do
             engineer <- engineerAtReview world
             child <- reviewHere world engineer
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             cdInto world "/work"
             again <- state world ("init" : reviewInit engineer)
             w <- readIORef world

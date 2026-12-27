@@ -817,6 +817,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             refused <- planGrouped world ["R1,R2"]
             refused `shouldRefuseSaying` runStopped
 
+        it "a step with no such arrow, before no live requirement" $ \world -> do
+            _ <- startedIn world ["--flow", "review", "--pr", prUrl]
+            refused <- planGrouped world []
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - no such arrow out of fuel"
+
         it "the run's stop, before a diff too large for no shard" $ \world -> do
             atPlanWithDiff "balanced" world thirteenFiles
             stopRun world
