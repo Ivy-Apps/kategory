@@ -75,6 +75,7 @@ import State.Run.Event (
 import State.Run.EventGen (plannedShard, requirementId, shardId)
 import State.Run.RunGen (loadSteps)
 import State.Run.Work.Verifier qualified as Verifier
+import State.Show (tshow)
 import State.Step.Artifact (Sha (..), shaText)
 import State.Step.ReviewRun (Outcome (ReviewPlanDone))
 import State.Table qualified as Table
@@ -673,15 +674,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it
             "refuses a shard covering more files of the diff than a shard holds, its fix splitting it"
             $ \world -> do
-                let files = ["src/F" <> Text.pack (show n) <> ".hs" | n <- [1 .. 13 :: Int]]
-                atPlanWithDiff "balanced" world files
+                atPlanWithDiff "balanced" world thirteenFiles
                 refused <- addShard world "core" ["src"]
 
                 refused
                     `shouldRefuseWith` [ "state shard: core - it covers 13 files to plan, past the 12 a reviewer reads whole: "
-                                            <> Text.unwords files
+                                            <> Text.unwords thirteenFiles
                                        , "fix: state shard add core --title 'the core' --why 'it changes' "
-                                            <> Text.unwords (map (\file -> "--assign '" <> file <> "'") (take 12 files))
+                                            <> Text.unwords
+                                                (map (\file -> "--assign '" <> file <> "'") (take 12 thirteenFiles))
                                             <> "  # its first 12; then another shard for the rest, 12 files at most each"
                                        , "fix: state shard defer 'src/F13.hs' --why \"<why>\"  # this or another file or directory no reviewer needs to read, so it leaves the plan"
                                        ]
@@ -689,8 +690,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it
             "refuses no shard over more files than a reviewer reads, and takes it once a deferral leaves the rest"
             $ \world -> do
-                let files = ["src/F" <> Text.pack (show n) <> ".hs" | n <- [1 .. 13 :: Int]]
-                atPlanWithDiff "balanced" world files
+                atPlanWithDiff "balanced" world thirteenFiles
                 refused <- state world ["record", "review_plan.done", "code", "R1,R2"]
                 outside <- state world ["shard", "defer", "docs", "--why", "no such files"]
                 succeeds
@@ -703,8 +703,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     `shouldBe` [
                                    ( 2
                                    ,
-                                       [ "state record: review_plan.done - no shard is planned, and the diff has 13 files to plan, past the 12 a reviewer reads whole: "
-                                            <> Text.unwords files
+                                       [ noShardOverThirteen
                                        ]
                                    )
                                ,
@@ -722,10 +721,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                ]
 
         it "refuses a plan past the reviewer cap at its Fuel" $ \world -> do
-            let shards = "seams" : ["m" <> Text.pack (show n) | n <- [1 .. 6 :: Int]]
-                fileOf shard = "src/" <> shard <> ".hs"
-            atPlanWithDiff "low" world (map fileOf shards)
-            for_ shards $ \shard -> succeeded =<< addShard world shard [fileOf shard]
+            atSevenShards world
+            addRequirements world
 
             refusedPlanOf
                 world
@@ -781,6 +778,104 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
             refused
                 `shouldRefuseSaying` "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
+
+    describe "with two faults at once, review_plan.done tells" $ do
+        it "a group's unknown requirement, before one in two groups" $ \world -> do
+            atPlanWithThree world
+            refused <- planGrouped world ["R1,R2", "R1,R3,R9"]
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - no live requirement has R9: unknown or dropped"
+
+        it "a requirement in two groups, before one in none" $ \world -> do
+            atPlanWithThree world
+            refused <- planGrouped world ["R1,R2", "R1"]
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - R1 sit in more than one group: each sits in exactly one"
+
+        it "a requirement in no group, before the cap on groups" $ \world -> do
+            atPlanWithThree world
+            refused <- planGrouped world ["R1", "R2"]
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - R3 sit in no group: each live requirement sits in one"
+
+        it "the cap on groups, before the run's stop" $ \world -> do
+            atPlanWithThree world
+            stopRun world
+            refused <- planGrouped world ["R1,R2", "R3"]
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - 2 groups, past the cap of 1 for 3 live requirements at the run's Fuel"
+
+        it "the cap on groups, before a step with no such arrow" $ \world -> do
+            beforePlanStep world
+            refused <- planGrouped world ["R1", "R2"]
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - 2 groups, past the cap of 1 for 2 live requirements at the run's Fuel"
+
+        it "the run's stop, before a step with no such arrow" $ \world -> do
+            beforePlanStep world
+            stopRun world
+            refused <- planGrouped world ["R1,R2"]
+            refused `shouldRefuseSaying` runStopped
+
+        it "a step with no such arrow, before no live requirement" $ \world -> do
+            _ <- startedIn world ["--flow", "review", "--pr", prUrl]
+            refused <- planGrouped world []
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - no such arrow out of fuel"
+
+        it "the run's stop, before a diff too large for no shard" $ \world -> do
+            atPlanWithDiff "balanced" world thirteenFiles
+            stopRun world
+            refused <- planGrouped world ["R1,R2"]
+            refused `shouldRefuseSaying` runStopped
+
+        it "a requirement in no group, before a diff too large for no shard" $ \world -> do
+            atPlanWithDiff "balanced" world thirteenFiles
+            refused <- planGrouped world ["R1"]
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - R2 sit in no group: each live requirement sits in one"
+
+        it "a path no file lies under, before a file in no shard" $ \world -> do
+            atShards world
+            succeeds world ["shard", "drop", "ui"]
+            _ <- succeeded =<< addShard world "docs" ["docs"]
+            refusedPlan
+                world
+                "state record: review_plan.done - these assigned paths cover no file of the diff: docs"
+
+        it "a file in no shard, before the missing seams shard" $ \world -> do
+            atShards world
+            succeeds world ["shard", "drop", "seams"]
+            refusedPlan
+                world
+                "state record: review_plan.done - every file of the diff but a filtered, deferred or deleted one is in some shard, and these are in none: src/Wire.hs"
+
+        it "a diff too large for no shard, before no live requirement" $ \world -> do
+            atPlanOverFiles "balanced" world thirteenFiles
+            refused <- planGrouped world []
+            refused `shouldRefuseSaying` noShardOverThirteen
+
+        it "a missing seams shard, before no live requirement" $ \world -> do
+            atPlanOverFiles "balanced" world ["src/A.hs", "src/B.hs"]
+            shardsAdded world [("a", ["src/A.hs"]), ("b", ["src/B.hs"])]
+            refused <- planGrouped world []
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - a plan of two or more shards holds shard seams for the files where they meet, and it has none beside: a, b"
+
+        it "a missing seams shard, before the reviewer cap" $ \world -> do
+            let shards = ["m" <> tshow n | n <- [1 .. 7 :: Int]]
+                fileOf shard = "src/" <> shard <> ".hs"
+            atPlanWithDiff "low" world (map fileOf shards)
+            shardsAdded world [(shard, [fileOf shard]) | shard <- shards]
+            refused <- planGrouped world ["R1,R2"]
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - a plan of two or more shards holds shard seams for the files where they meet, and it has none beside: m1, m2, m3, m4, m5, m6, m7"
+
+        it "no live requirement, before the reviewer cap" $ \world -> do
+            atSevenShards world
+            refused <- planGrouped world []
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - no requirement is live, and a review with no parent run judges the diff against its own"
 
     describe "each reviewer's brief" $ do
         let spawn world agent reviewer =
@@ -2533,6 +2628,35 @@ atPlanWithRequirements world = do
     _ <- atPlan world ["--pr", prUrl]
     addRequirements world
 
+-- | 'atPlanWithRequirements' with a third requirement, R3.
+atPlanWithThree :: IORef World -> IO ()
+atPlanWithThree world = do
+    atPlanWithRequirements world
+    requirementAdded world "Three"
+
+-- | A review with R1 and R2 at its first step, which has no @review_plan.done@ arrow.
+beforePlanStep :: IORef World -> IO ()
+beforePlanStep world = do
+    _ <- startedIn world ["--flow", "review", "--pr", prUrl]
+    addRequirements world
+
+{- | At @review_plan@ at Low with no requirement and seven shards of a file
+each, whose reviewers are past the cap.
+-}
+atSevenShards :: IORef World -> IO ()
+atSevenShards world = do
+    atPlanOverFiles "low" world (map fileOf shards)
+    shardsAdded world [(shard, [fileOf shard]) | shard <- shards]
+  where
+    shards = "seams" : ["m" <> tshow n | n <- [1 .. 6 :: Int]]
+    fileOf shard = "src/" <> shard <> ".hs"
+
+-- | What a plan of no shard over 'thirteenFiles' is told.
+noShardOverThirteen :: Text
+noShardOverThirteen =
+    "state record: review_plan.done - no shard is planned, and the diff has 13 files to plan, past the 12 a reviewer reads whole: "
+        <> Text.unwords thirteenFiles
+
 {- | At @review_plan@ with R1 and R2 and a gathered diff of three files:
 shards api and ui, and seams, which waits on both.
 -}
@@ -2590,28 +2714,20 @@ dropShards world =
 atShardsAt :: Text -> IORef World -> IO ()
 atShardsAt fuel world = do
     atPlanWithDiff fuel world ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
-    for_
+    shardsAdded
+        world
         [ ("api", ["src/Api.hs"])
         , ("ui", ["src/Ui.hs"])
         , ("seams", ["src/Wire.hs"])
         ]
-        $ \(shard, assigned) -> succeeded =<< addShard world shard assigned
-
--- | @state shard add@ of this shard, assigning these paths.
-addShard :: IORef World -> Text -> [Text] -> IO Ran
-addShard = addShardWith []
-
--- | 'addShard' with these switches too, last.
-addShardWith :: [Text] -> IORef World -> Text -> [Text] -> IO Ran
-addShardWith switches world shard assigned =
-    state world $
-        ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
-            <> foldMap (\path -> ["--assign", path]) assigned
-            <> switches
 
 -- | @review_plan.done@ of a code tier over R1 and R2.
 planShards :: IORef World -> IO Ran
-planShards world = state world ["record", "review_plan.done", "code", "R1,R2"]
+planShards world = planGrouped world ["R1,R2"]
+
+-- | @review_plan.done@ of a code tier over these groups.
+planGrouped :: IORef World -> [Text] -> IO Ran
+planGrouped world groups = state world (["record", "review_plan.done", "code"] <> groups)
 
 -- | Shard api planned in the log by hand, with no command.
 shardPlannedByHand :: IORef World -> IO ()

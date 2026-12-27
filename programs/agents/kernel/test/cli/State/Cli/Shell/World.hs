@@ -49,7 +49,14 @@ module State.Cli.Shell.World (
     requirementsAdded,
     atPlanAt,
     atPlanOf,
+    atPlanOverFiles,
     atPlanWithDiff,
+    addShard,
+    addShardWith,
+    thirteenFiles,
+    shardsAdded,
+    stopRun,
+    runStopped,
     withChanges,
     withFolder,
     putFile,
@@ -158,6 +165,7 @@ module State.Cli.Shell.World (
     drained,
     unreviewedHandover,
     reviewedHandover,
+    userHandover,
     limited,
     limitedAt,
     limitedByFlow,
@@ -864,16 +872,49 @@ atPlanOf edit fuel world target = do
   where
     fromMain w = w {ctxDiffs = ((Branch "main", headOf w.commits), prDiff) : w.ctxDiffs}
 
--- | A review of 'prUrl' at @review_plan@ at this Fuel with R1 and R2 and a gathered diff of these files, each modified.
+-- | 'atPlanOverFiles' with R1 and R2.
 atPlanWithDiff :: Text -> IORef World -> [Text] -> IO ()
 atPlanWithDiff fuel world files = do
-    _ <-
+    atPlanOverFiles fuel world files
+    addRequirements world
+
+-- | A review of 'prUrl' at @review_plan@ at this Fuel with a gathered diff of these files, each modified, and no requirement.
+atPlanOverFiles :: Text -> IORef World -> [Text] -> IO ()
+atPlanOverFiles fuel world files =
+    void $
         atPlanOf
             (withChanges [(Fixtures.path file, Hunk 1 1) | file <- files])
             fuel
             world
             ["--pr", prUrl]
-    addRequirements world
+
+-- | One file more than a reviewer reads whole.
+thirteenFiles :: [Text]
+thirteenFiles = ["src/F" <> tshow n <> ".hs" | n <- [1 .. 13 :: Int]]
+
+-- | These shards added in this order, each assigned its paths.
+shardsAdded :: IORef World -> [(Text, [Text])] -> IO ()
+shardsAdded world shards =
+    for_ shards $ \(shard, assigned) -> succeeded =<< addShard world shard assigned
+
+-- | @state shard add@ of this shard, assigning these paths.
+addShard :: IORef World -> Text -> [Text] -> IO Ran
+addShard = addShardWith []
+
+-- | 'addShard' with these switches too, last.
+addShardWith :: [Text] -> IORef World -> Text -> [Text] -> IO Ran
+addShardWith switches world shard assigned =
+    state world $
+        ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
+            <> foldMap (\path -> ["--assign", path]) assigned
+            <> switches
+
+-- | The run stopped: 'runStopped' is what a later record is told.
+stopRun :: IORef World -> IO ()
+stopRun world = succeeds world ["stop", "failed", "no", "access"]
+
+runStopped :: Text
+runStopped = "state record: the event - the run stopped: failed no access"
 
 -- | ctx giving a diff of these files, each modified in this one hunk.
 withChanges :: [(Path, Hunk)] -> World -> World
@@ -1789,6 +1830,10 @@ unreviewedHandover summary =
 -- | 'unreviewedHandover', its index reviewed.
 reviewedHandover :: Text -> [Text]
 reviewedHandover summary = unreviewedHandover summary <> ["--reviewed"]
+
+-- | A handover the user asked for, its next step "go on".
+userHandover :: [Text]
+userHandover = ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
 
 -- | Test-sized limits for every caller: hand over from 100 tokens, the hard stop at 200.
 limited :: IORef World -> IO ()

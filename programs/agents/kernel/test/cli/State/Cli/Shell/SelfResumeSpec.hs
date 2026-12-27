@@ -1043,9 +1043,6 @@ handoverLine :: Text
 handoverLine =
     "state handover --reason context --summary \"<where the work stands>\" --next \"<the next step>\""
 
-userHandover :: [Text]
-userHandover = ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
-
 relaySuccessor :: [Text]
 relaySuccessor =
     [ "relay"

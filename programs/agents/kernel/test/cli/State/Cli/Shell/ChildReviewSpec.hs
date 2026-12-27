@@ -44,6 +44,7 @@ import State.Run.Event (
     stepTook,
  )
 import State.Run.EventGen (requirementId)
+import State.Show (tshow)
 import State.Step.Review (Outcome (PickFinal, PickLoop))
 import Test.Hspec (
     Expectation,
@@ -156,7 +157,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 drop (length events - 2) events `shouldBe` ["spawned", "handed_back"]
                 shown `shouldContain` ["step: pick"]
                 recorded picked `shouldBe` ["pick.final -> describe"]
-                lastEvent world
+                (.event) <$> lastLoggedIn world notes
                     `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met Met)))
                 take 1 described `shouldBe` ["SPAWN pr-describer background: yes"]
 
@@ -168,7 +169,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             picked <- called world ["record", "pick.loop"]
 
             recorded picked `shouldBe` ["pick.loop -> fixers"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook
                     (PickLoop (Picks (Set.singleton (Label "1.blockers.1")) (verdicts Met NotMet)))
 
@@ -236,7 +237,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 called world (["record", "pick.final"] <> judging "met" "not-met")
 
             recorded picked `shouldBe` ["pick.final -> describe"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met NotMet)))
 
         it "takes a final pick typing R2 not met after a Stuck question at the pick" $ \world -> do
@@ -258,7 +259,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 called world ["record", "pick.loop", "--row", "1.blockers.2"]
 
             recorded picked `shouldBe` ["pick.loop -> fixers"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook
                     (PickLoop (Picks (Set.singleton (Label "1.blockers.2")) (verdicts Met NotMet)))
 
@@ -282,7 +283,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             recorded settled `shouldBe` ["handed_back -> pick"]
             shown `shouldContain` ["step: pick"]
             recorded picked `shouldBe` ["pick.final -> describe"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met Met)))
 
         it "takes a typed first pick after a child stopped before it triaged" $ \world -> do
@@ -294,7 +295,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 called world (["record", "pick.final"] <> bothMet)
 
             recorded picked `shouldBe` ["pick.final -> describe"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met Met)))
 
     describe "started in the engineer's worktree, which the engineer holds" $ do
@@ -348,7 +349,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "is told how to add its worktree back once stopped, the reopen kept" $ \world -> do
             child <- reviewHere world =<< engineerAtReview world
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             cdInto world "/work"
             refused <- state world ["init", "--resume", child, "--reopen", "access granted"]
             (refused.code, drop 1 refused.err)
@@ -375,7 +376,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "removes its worktree once it stops" $ \world -> do
             child <- reviewHere world =<< engineerAtReview world
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             w <- readIORef world
             ownWorktreeGone w child
 
@@ -392,7 +393,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
         it "is not started again by a retried init once it stopped" $ \world -> do
             engineer <- engineerAtReview world
             child <- reviewHere world engineer
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             cdInto world "/work"
             again <- state world ("init" : reviewInit engineer)
             w <- readIORef world
@@ -625,19 +626,9 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 twoCausesAtPlanOver
                     [(Review.path file, Hunk 1 1) | file <- ["src/Ui.hs", "src/Api.hs"]]
                     world
-                for_ [("ui", "src/Ui.hs"), ("api", "src/Api.hs"), ("seams", "src")] $ \(shard, assigned) ->
-                    succeeds
-                        world
-                        [ "shard"
-                        , "add"
-                        , shard
-                        , "--title"
-                        , shard
-                        , "--why"
-                        , "it changes"
-                        , "--assign"
-                        , assigned
-                        ]
+                shardsAdded
+                    world
+                    [("ui", ["src/Ui.hs"]), ("api", ["src/Api.hs"]), ("seams", ["src"])]
                 succeeds world ["cause", "C1", "--owner", "house-rules@api"]
                 succeeds world ["cause", "C2", "--owner", "house-rules@ui"]
                 refused <- state world planDone
@@ -739,21 +730,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             researchedReview world
             modifyIORef' world (withChanges [(Review.path "src/Api.hs", Hunk 1 1)])
             succeeds world ["next"]
-            refused <-
-                state
-                    world
-                    [ "shard"
-                    , "add"
-                    , "api"
-                    , "--title"
-                    , "the api"
-                    , "--why"
-                    , "it changes"
-                    , "--assign"
-                    , "src/Api.hs"
-                    , "--after"
-                    , "ui"
-                    ]
+            refused <- addShardWith ["--after", "ui"] world "api" ["src/Api.hs"]
 
             refused `shouldRefuseSaying` "Invalid option `--after'"
 
@@ -763,6 +740,210 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             refused <- state world ["next"]
             sources <- childSources world
             (refused.code, sources) `shouldBe` (2, [])
+
+    describe "with two faults at once, review_plan.done tells" $ do
+        it "the parent's log it cannot read, before its own" $ \world -> do
+            childAtPlan world
+            unread <- unreadIn world notes
+            _ <- unreadIn world "/review"
+            refused <- state world planDone
+
+            refused `shouldRefuseSaying` unread
+
+        it "the parent's log it cannot read, before the run no session took over" $ \world -> do
+            _ <- untakenReview world
+            unread <- unreadIn world notes
+            refused <- state world planDone
+
+            refused `shouldRefuseSaying` unread
+
+        it "the run no session took over, before the requirement in no group" $ \world -> do
+            untaken <- untakenReview world
+            refused <- state world ["record", "review_plan.done", "code", "R1"]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "the reviewers past the cap, before the causes no reviewer owns" $ \world -> do
+            let numbered name = [name <> tshow n | n <- [1 .. 24 :: Int]]
+                files = map (<> ".hs") (numbered "src/F")
+            twoCausesAtPlanOver [(Review.path file, Hunk 1 1) | file <- files] world
+            shardsAdded world (zip ("seams" : numbered "s") (map pure files))
+            refused <- state world planDone
+
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - its plants leave 38 live reviewers, past the cap of 24 at the run's Fuel: 180 files fit, in 15 shards of 12"
+
+        it "a step with no such arrow, before a diff too large for no shard" $ \world -> do
+            twoCausesAtPlanOver [(Review.path file, Hunk 1 1) | file <- thirteenFiles] world
+            succeeds world ["override", "triage", "the reviewers are done"]
+            refused <- state world planDone
+
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - no such arrow out of triage"
+
+    describe "with two faults at once, pick.loop tells" $ do
+        it "the parent's log it cannot read, before the child's" $ \world -> do
+            reviewOfReview world
+            unread <- unreadIn world notes
+            _ <- unreadIn world "/review-2"
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` unread
+
+        it "the child's log it cannot read, before its own" $ \world -> do
+            pastNotMetReview world
+            unread <- unreadIn world "/review"
+            _ <- unreadIn world notes
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` unread
+
+        it "the child's log it cannot read, before the run no session took over" $ \world -> do
+            _ <- untakenPick world
+            unread <- unreadIn world "/review"
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` unread
+
+        it "its own log that does not replay, before the run no session took over" $ \world -> do
+            _ <- untakenPick world
+            -- The pick judges nothing, and R1 and R2 are live.
+            editLogIn world notes (appendEvent (stepTook (PickLoop (Picks mempty mempty))))
+            refused <- state world ["record", "pick.loop"]
+
+            refused
+                `shouldRefuseSaying` "state record: run 00010203 does not replay - the verdicts recorded - live requirements lack a verdict at their version now: R1 R2"
+
+        it "the run no session took over, before the requirement the child never judged" $ \world -> do
+            pastNotMetReview world
+            requirementAdded world "Three"
+            untaken <- waitsUntaken world notes
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "the run no session took over, before the unknown requirement" $ \world -> do
+            atSecondPick "balanced" world
+            untaken <- waitsUntaken world notes
+            refused <- state world ["record", "pick.loop", "--verdict", "R9=met"]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "the run no session took over, before the overruled verdict" $ \world -> do
+            untaken <- untakenPick world
+            refused <- state world $ ["record", "pick.loop"] <> bothMet
+
+            refused `shouldRefuseSaying` untaken
+
+        it "the requirement the child never judged, before the unknown one" $ \world -> do
+            pastChildReview world 0 bothMet
+            requirementAdded world "Three"
+            refused <- state world ["record", "pick.loop", "--verdict", "R9=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R3"
+
+        it "the unknown requirement, before the overruled verdict" $ \world -> do
+            pastNotMetReview world
+            refused <-
+                state world $ ["record", "pick.loop"] <> bothMet <> ["--verdict", "R9=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: R9 - the run has no requirement of this id"
+
+        it "the overruled verdict, before the row the child did not find" $ \world -> do
+            pastNotMetReview world
+            refused <- state world $ ["record", "pick.loop", "--row", "Z"] <> bothMet
+
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it judged R2 not-met, not met: the first pick's verdicts are the child's"
+
+        it "the row the child did not find, before the problem in no fix slice" $ \world -> do
+            pastNotMetReview world
+            refused <- state world ["record", "pick.loop", "--row", "Z"]
+
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it found no row Z: the first pick keeps a subset of the child's rows"
+
+        it "the problem in no fix slice, before the stopped run" $ \world -> do
+            pastNotMetReview world
+            stopRun world
+            refused <- state world ["record", "pick.loop"]
+
+            refused
+                `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1, R2 (v1) not met sit in no fix slice: each picked problem sits in one"
+
+        it "the unknown requirement, before the problem in no fix slice" $ \world -> do
+            atSecondPick "balanced" world
+            refused <-
+                state world $
+                    ["record", "pick.loop", "--row", "A"] <> bothMet <> ["--verdict", "R9=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: R9 - the run has no requirement of this id"
+
+        it "the requirement lacking a verdict, before the problem in no fix slice" $ \world -> do
+            atSecondPick "balanced" world
+            refused <-
+                state world ["record", "pick.loop", "--row", "A", "--verdict", "R1=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: the verdicts recorded - live requirements lack a verdict at their version now: R2"
+
+        it "the requirements lacking a verdict, before the spent Re-reviews" $ \world -> do
+            -- Low allows one Re-review, which the first pick.loop spent.
+            atSecondPick "low" world
+            refused <- state world ["record", "pick.loop", "--row", "A"]
+
+            refused
+                `shouldRefuseSaying` "state record: the verdicts recorded - live requirements lack a verdict at their version now: R1 R2"
+
+    describe "with two faults at once, a child review's pick.loop tells" $ do
+        it
+            "the requirement its own child never judged, before its parent's lacking a verdict"
+            $ \world -> do
+                engineer <- engineerWithRequirements world
+                review <- reviewHere world (runIdText engineer)
+                -- A review holds no requirement of its own, so a review of it judges none.
+                _ <- childJudged world review [] 0 []
+                atWorktree world (ownWorktreeOf review)
+                refused <- state world ["record", "pick.loop"]
+
+                refused
+                    `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R1, R2"
+
+        it "the unknown requirement, before its parent's lacking a verdict" $ \world -> do
+            childAtPlan world
+            refused <- state world ["record", "pick.loop", "--verdict", "R9=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: R9 - the run has no requirement of this id"
+
+        it
+            "its parent's requirements lacking a verdict, before the problem in no fix slice"
+            $ \world -> do
+                childAtPlan world
+                -- Triage is capped as the pick is: with a round of it left, the fix slices are checked.
+                succeeds world ["override", "triage", "the reviewers are done"]
+                refused <- state world ["record", "pick.loop", "--row", "A"]
+
+                refused `shouldRefuseSaying` parentsUnjudged
+
+        it "its parent's requirements lacking a verdict, before the run's stop" $ \world -> do
+            childAtPlan world
+            child <- runIdText . (.run) <$> lastLoggedIn world "/review"
+            stopRun world
+            -- The stop removes the child's worktree: back at its path, as after a removal that failed.
+            atWorktree world (ownWorktreeOf child)
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` parentsUnjudged
+
+        it "its parent's requirements lacking a verdict, before the missing arrow" $ \world -> do
+            childAtPlan world
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` parentsUnjudged
 
     it "a standalone review run still lists its own requirements" $ \world -> do
         _ <- startedIn world ["--flow", "review", "--pr", prUrl]
@@ -781,6 +962,80 @@ pastChildReview :: IORef World -> Int -> [Text] -> IO ()
 pastChildReview world kept judgement = do
     engineer <- engineerAtReview world
     void $ childReview world engineer ["R1,R2"] kept judgement
+
+-- | 'pastChildReview', the child keeping one finding and judging R2 not met.
+pastNotMetReview :: IORef World -> IO ()
+pastNotMetReview world = pastChildReview world 1 (judging "met" "not-met")
+
+{- | A review run at @/review@ with a parent, the engineer run, and a child
+review of its own at @/review-2@; later calls run in the middle one's worktree.
+-}
+reviewOfReview :: IORef World -> IO ()
+reviewOfReview world = do
+    engineer <- engineerWithRequirements world
+    review <- reviewHere world (runIdText engineer)
+    _ <-
+        startedIn
+            world
+            ["--notes", "/review-2", "--parent", review, "--flow", "review", "--pr", prUrl]
+    atWorktree world (ownWorktreeOf review)
+
+-- | A child review at @review_plan@, its parent holding R1 and R2.
+childAtPlan :: IORef World -> IO ()
+childAtPlan world = do
+    engineer <- engineerWithRequirements world
+    reviewUnder world engineer "balanced"
+
+-- | What a pick with no verdict is told in a run whose requirements are R1 and R2.
+parentsUnjudged :: Text
+parentsUnjudged =
+    "state record: the verdicts recorded - live requirements lack a verdict at their version now: R1 R2"
+
+-- | A child review at @review_plan@ that 'waitsUntaken'; the refusal that says so.
+untakenReview :: IORef World -> IO Text
+untakenReview world = do
+    childAtPlan world
+    waitsUntaken world "/review"
+
+-- | 'pastNotMetReview', the engineer run one that 'waitsUntaken'; the refusal that says so.
+untakenPick :: IORef World -> IO Text
+untakenPick world = do
+    pastNotMetReview world
+    waitsUntaken world notes
+
+{- | The lead of the run started in these notes, where later calls run, handed
+it over, and later calls are of session @s2@, which has not taken it over; the
+refusal of a record that says so.
+-}
+waitsUntaken :: IORef World -> FilePath -> IO Text
+waitsUntaken world dir = do
+    run <- runIdText . (.run) <$> lastLoggedIn world dir
+    cwd <- (.disk.cwd) <$> readIORef world
+    hookSucceeds world "bind" . leadInitRanIn cwd . initPrinted $ run
+    succeeds world ["record", "instructed", "goal", "build it"]
+    succeeds world userHandover
+    exported world "STATE_SESSION" "s2"
+    pure $
+        "state record: run "
+            <> run
+            <> " waits for this session to take it over - its lead handed the run over, and only the session that takes it over leads it"
+
+-- | The log of the run started in these notes ends in an event no @state@ reads; the refusal of a record that says so.
+unreadIn :: IORef World -> FilePath -> IO Text
+unreadIn world dir = do
+    readable <- lastLoggedIn world dir
+    editLogIn world dir appendUnread
+    pure $
+        "state record: run "
+            <> runIdText readable.run
+            <> " has an event this state cannot read - seq "
+            <> tshow (readable.seq + 1)
+            <> ", type no_such_event (schema_version 1)"
+
+-- | The last line of the log of the run started in these notes, which must read.
+lastLoggedIn :: IORef World -> FilePath -> IO Envelope
+lastLoggedIn world dir =
+    loggedIn world dir >>= maybe (fail "no event logged") (pure . snd) . unsnoc
 
 -- | The record that ends @review_plan@: a code tier, R1 and R2 in one group.
 planDone :: [Text]
@@ -894,9 +1149,12 @@ reviewInit parent = ["--notes", "/review", "--parent", parent, "--flow", "review
 
 -- | The child's lead, review-lead @r1@, bound to it by its init, as the bind hook records it.
 leadBound :: IORef World -> Text -> IO ()
-leadBound world child =
-    hookSucceeds world "bind" . initRan "review-lead" "r1" $
-        "started " <> child <> "\nrun " <> child <> "\n"
+leadBound world =
+    hookSucceeds world "bind" . initRan "review-lead" "r1" . initPrinted
+
+-- | The lines of @state init@ that name the run it started.
+initPrinted :: Text -> Text
+initPrinted run = "started " <> run <> "\nrun " <> run <> "\n"
 
 {- | A child review of this run judged R1 and R2 met and handed back by its
 own record, which removed its worktree; its id.
@@ -920,11 +1178,6 @@ ownWorktreeOf child = "/home/.local/state/state/worktrees/" <> Text.unpack child
 ownWorktreeGone :: World -> Text -> Expectation
 ownWorktreeGone w child =
     (w.others, Set.member (ownWorktreeOf child) w.disk.dirs) `shouldBe` ([], False)
-
--- | The event the run here logged last.
-lastEvent :: IORef World -> IO Event
-lastEvent world =
-    logged world >>= maybe (fail "no event logged") (pure . (.event) . snd) . unsnoc
 
 -- | Verdicts on R1 and R2, each at version 1.
 verdicts :: Judgement -> Judgement -> Map.Map VerdictKey Judgement
