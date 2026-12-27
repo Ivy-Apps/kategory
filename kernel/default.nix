@@ -249,7 +249,7 @@ let
     "state-hook"
     "poster"
   ];
-  # The upgrader's (library `upgrader`): they read a repo, not a run, so
+  # The upgrader's (`App.Upgrader.Shell`): they read a repo, not a run, so
   # they get none of the kernel's STATE_* environment. The pinned gitleaks
   # comes first on their PATH: Flows.Upgrader.Logic.Scrub.Gitleaks reads its report's
   # columns, which another version may count differently.

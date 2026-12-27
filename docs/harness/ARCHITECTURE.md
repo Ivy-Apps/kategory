@@ -68,10 +68,8 @@ code is split again into layers, such as `Data/Stored/`, `Logic/` and
   per feature, such as `kernel/features/facts/review/Facts/Review/`. The saved
   types of hand-backs and handover are in their `stored/` folder.
 
-The kernel is one cabal package, `kategory`, of internal libraries. The folders
-that still import each other in a circle share one library, `joined-run` or
-`joined-engine`. The rules for ranks, layers and libraries, and what the code
-does not follow yet:
+The kernel is one cabal package, `kategory`, of internal libraries. The rules
+for ranks, layers and libraries, and what the code does not follow yet:
 [`.claude/rules/kernel-architecture.md`](../../.claude/rules/kernel-architecture.md).
 
 | Rank | Holds | Start reading |

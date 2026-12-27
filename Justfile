@@ -86,8 +86,8 @@ links: (_build-checks "links")
 # Check ADR references, stale ADR lines and the ADR index, as CI does
 adr-refs: (_build-checks "adr-refs")
 
-# CMD names a kernel runner, such as quick-test, test-<feature>, lint or accept:
-# `just kernel test-log Engine.Store.Tsv` runs one feature's specs matching a pattern.
+# CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
+# `just kernel test-engine Engine.Store.Tsv` runs one folder's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.
 #
 # Run a Haskell kernel runner, such as `just kernel quick-test Run.Table`

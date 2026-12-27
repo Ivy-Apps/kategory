@@ -17,7 +17,7 @@ A module imports its own rank and the ranks below it, highest first here:
 
 | Folder | Modules | Holds |
 |---|---|---|
-| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; the programs in `mains/` |
+| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
 | `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
 | `run/` | `Run.*` | the joined run: event, codec, fold, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
@@ -149,8 +149,6 @@ imports neither:
   an import from another unit by its whole interface hash, so without it a
   body edit at `-O1` recompiles every importer in other libraries. CI and the
   installed `state` are Nix builds and skip it.
-- Each executable is a `Main` in `app/mains/<name>/`.
-
 ### The run store
 
 A run appends its events to one SQLite database,
