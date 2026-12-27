@@ -71,7 +71,7 @@ spec = describe "Processes.Chief.Effects.Sessions" $ around (withSystemTempDirec
 
     -- The program's own suite holds what it prints to the same file.
     it "reads each answer the harness's program gives" $ \dir -> do
-        answers <- answersIn "test/golden/sessions-alive.json"
+        answers <- answersIn "golden/sessions-alive.json"
         states <- for answers (ask <=< stub dir . answering)
         states
             `shouldBe` Map.fromList
@@ -87,7 +87,7 @@ spec = describe "Processes.Chief.Effects.Sessions" $ around (withSystemTempDirec
     it
         "reads where a session takes messages in each answer the harness's program gives"
         $ \dir -> do
-            answers <- answersIn "test/golden/sessions-alive.json"
+            answers <- answersIn "golden/sessions-alive.json"
             reaches <- for answers (askReach <=< stub dir . answering)
             reaches
                 `shouldBe` Map.fromList
@@ -109,7 +109,7 @@ spec = describe "Processes.Chief.Effects.Sessions" $ around (withSystemTempDirec
             `shouldReturn` Unreached "the session program named no process"
 
     it "reads every live session the harness's program gives" $ \dir -> do
-        answers <- answersIn "test/golden/sessions-live.json"
+        answers <- answersIn "golden/sessions-live.json"
         told <- for answers (askLive <=< stub dir . answering)
         told
             `shouldBe` Map.fromList

@@ -477,6 +477,7 @@ library app-testlib
     App.Testlib.ActionGen
     App.Testlib.AdviceLint
     App.Testlib.ChiefWorld
+    App.Testlib.Continues
     App.Testlib.Doubles.Log
     App.Testlib.HelpColumns
     App.Testlib.Printed

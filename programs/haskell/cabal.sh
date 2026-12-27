@@ -84,7 +84,7 @@ hpc_flags() {
   hpc_flags=("${dirs[@]/#/--hpcdir=}")
   for mix in "${mixes[@]}"; do
     case "$mix" in
-      */t/* | *testlib/*) ;;
+      */t/* | *testlib/* | *-tests/*) ;;
       *)
         module=${mix##*/}
         hpc_flags+=("--include=${module%.mix}")
@@ -210,7 +210,8 @@ run_accept() {
   local actual golden
   local -a actuals revived=()
   shopt -s globstar nullglob
-  actuals=(test/**/*.actual)
+  # A package keeps its goldens in test/ or golden/, a feature its own below it.
+  actuals=({test,golden,features}/**/*.actual)
   shopt -u globstar nullglob
   for actual in "${actuals[@]}"; do
     golden=${actual%.actual}

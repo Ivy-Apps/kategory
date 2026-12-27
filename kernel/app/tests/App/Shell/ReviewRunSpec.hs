@@ -2067,7 +2067,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "lists the spawns state next's SPAWN lines name, at each step that spawns, as pinned"
             $ \_ -> do
                 printouts <- traverse readyScene readyScenes
-                pinned <- decodeUtf8 <$> BS.readFile "test/golden/ready/review.txt"
+                pinned <- decodeUtf8 <$> BS.readFile "golden/ready/review.txt"
 
                 Text.unlines printouts `shouldBe` pinned
 

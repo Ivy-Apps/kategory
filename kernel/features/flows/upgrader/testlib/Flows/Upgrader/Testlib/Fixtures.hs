@@ -238,7 +238,7 @@ kategory = do
     paths <- map pathOf . lines <$> readFile (dir <.> "paths")
     traverse (\path -> (path,) <$> frozen (dir </> toFilePath path <.> "txt")) paths
   where
-    dir = "test/upgrader/fixtures/kategory-e9bf949"
+    dir = "features/flows/upgrader/testlib/fixtures/kategory-e9bf949"
     frozen file =
         doesFileExist file >>= \case
             True -> Just <$> ByteString.readFile file

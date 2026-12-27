@@ -1,6 +1,6 @@
 {- | The clamp re-run over 37 findings the reviewer posted on this repo's own
 PRs before the clamp existed. Each row's Exposure and Category were labelled
-blind, from its title and location only (test/golden/rescore/findings.json).
+blind, from its title and location only (golden/rescore/findings.json).
 The posted severity stands in for the verifier's: the caps are measured alone.
 -}
 module Facts.Review.Logic.RescoreSpec (spec) where
@@ -33,7 +33,7 @@ spec = describe "clamp over 37 labelled historic findings" $ do
     rows <-
         runIO $
             either fail pure
-                =<< Aeson.eitherDecodeFileStrict "test/golden/rescore/findings.json"
+                =<< Aeson.eitherDecodeFileStrict "golden/rescore/findings.json"
     it "posts them at these severities before and after the clamp" $
         (counts (map (.posted) rows), counts (map clamped rows))
             `shouldBe` ( [(Nit, 3), (Minor, 15), (Major, 15), (Blocker, 4)]

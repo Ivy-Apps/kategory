@@ -289,7 +289,7 @@ spec = stateSpec $ \bin hookBin -> do
                     _ <- leadRun bin hookBin repo []
                     -- Two stops of the lead, the second resending the first's requests.
                     stops <-
-                        either fail pure =<< Aeson.eitherDecodeFileStrict "test/golden/usage/stops.json"
+                        either fail pure =<< Aeson.eitherDecodeFileStrict "golden/usage/stops.json"
                     for_ (stops :: [[Value]]) $ \requests ->
                         hooked hookBin repo "stop" (stoppedRequesting repo Null requests)
                     let report by =

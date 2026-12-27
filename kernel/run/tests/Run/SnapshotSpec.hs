@@ -1,11 +1,11 @@
 {- | The event payload corpus (ADR 0023): one frozen fixture under
-@test/golden/events/<type>/v<N>.json@ for every type and version the kernel
+@golden/events/<type>/v<N>.json@ for every type and version the kernel
 reads, so a row an old run wrote keeps reading. The catalogue is derived from
 the decoder, never hand-listed, so a new type or a version bump without its
 fixture fails here. Fixtures are never regenerated: a missing one fails. Only a
 type that never reached main and has no row in a real store may change its v1.
 
-A fixture holds one payload of its type. @test/golden/event-cases.tsv@ holds the
+A fixture holds one payload of its type. @golden/event-cases.tsv@ holds the
 rest: a case a line, its event type, payload version and payload, for every shape
 the kernel writes. It is append-only, and read here, never as a golden, so no
 run writes an @.actual@ of it for @kernel-accept@ to move.
@@ -102,7 +102,7 @@ catalogue =
         <> map Retired (Set.toList shipped.retired)
 
 corpus :: FilePath
-corpus = "test/golden/events"
+corpus = "golden/events"
 
 fixtureOf :: Entry -> FilePath
 fixtureOf = \case
@@ -154,7 +154,7 @@ row kind version payload =
         }
 
 frozenFile :: FilePath
-frozenFile = "test/golden/event-cases.tsv"
+frozenFile = "golden/event-cases.tsv"
 
 frozenCases :: IO [EventRow]
 frozenCases = do

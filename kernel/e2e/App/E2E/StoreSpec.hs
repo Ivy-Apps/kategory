@@ -210,7 +210,7 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             _ <- drive bin repo []
             -- The rows ReplaySpec folds: resume's refusal of them is pinned there.
-            rows <- Text.lines <$> Text.readFile "test/golden/replay/review-judged.jsonl"
+            rows <- Text.lines <$> Text.readFile "golden/replay/review-judged.jsonl"
             onStore repo $ \c ->
                 SQLite.execute_
                     c
@@ -527,7 +527,7 @@ spec = stateSpec $ \bin hookBin -> do
             $ \repo -> do
                 _ <- startedRun bin repo
                 old <-
-                    Text.readFile "test/golden/replay/engineer-finished-before-derisk-gaps.jsonl"
+                    Text.readFile "golden/replay/engineer-finished-before-derisk-gaps.jsonl"
                 onStore repo $ \c -> do
                     SQLite.execute_
                         c

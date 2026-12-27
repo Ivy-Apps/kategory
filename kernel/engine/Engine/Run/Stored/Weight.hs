@@ -4,9 +4,7 @@ module Engine.Run.Stored.Weight (
     rulingPrefix,
 ) where
 
-import Data.Ord (Down (..))
 import Data.Text (Text)
-import GHC.Records (HasField (..))
 
 {- | How much a ruling matters to the user: an 'Important' one is a call the
 user would want to see, so it is listed first and bold in the PR body. It

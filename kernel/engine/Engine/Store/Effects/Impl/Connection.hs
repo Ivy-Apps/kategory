@@ -1,5 +1,5 @@
 {- | The kernel's store: one SQLite database per machine user, holding every
-run and its events. @Effects.Store.*@ are the only modules that speak SQL,
+run and its events. @Engine.Store.Effects.Impl.*@ are the only modules that speak SQL,
 and they speak rows only ("Data.Entity").
 
 Open reads the file's header first and refuses a file that is not this

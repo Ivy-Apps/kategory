@@ -175,10 +175,18 @@ spec_tree() {
 
 @test "a spec path, from the repository root or the package, selects its module" {
   spec_tree
-  parse_quick_test programs/agents/kernel/test/State/FooSpec.hs State/Run/EventSpec.hs
+  parse_quick_test kernel/test/State/FooSpec.hs State/Run/EventSpec.hs
   [ "${#matches[@]}" -eq 2 ]
   [ "${matches[0]}" = /State.Foo/ ]
   [ "${matches[1]}" = /State.Run.Event/ ]
+}
+
+@test "a spec nested below its source dir is named from its first capitalized folder" {
+  source_dirs=(features)
+  mkdir -p features/facts/gaps/tests/Facts/Gaps/View
+  touch features/facts/gaps/tests/Facts/Gaps/View/ReportSpec.hs
+  parse_quick_test ReportSpec
+  [ "${matches[*]}" = /Facts.Gaps.View.Report/ ]
 }
 
 @test "a FooSpec in two dirs selects both modules and names them" {

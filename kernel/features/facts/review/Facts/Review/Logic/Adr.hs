@@ -62,12 +62,8 @@ import Shared.Stored.GitTree (
     Listed (..),
     Mode (..),
     Spec (..),
-    blobIdOf,
-    listed,
-    modeOf,
     parseListing,
     pathspec,
-    sizeOf,
  )
 
 -- * The tree listing

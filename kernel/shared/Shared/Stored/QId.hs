@@ -5,9 +5,7 @@ module Shared.Stored.QId (
     parseQId,
 ) where
 
-import Data.Ord (Down (..))
 import Data.Text (Text)
-import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.Id (RunId, numberedText, parseNumbered)
 

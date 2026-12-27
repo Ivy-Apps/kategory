@@ -422,7 +422,7 @@ plainText report =
                         <> " dropped"
                     ]
 
--- | The schema the JSON follows, in @programs/agents/kernel/schema/@.
+-- | The schema the JSON follows, in @kernel/schema/@.
 schemaName :: Text
 schemaName = "review-report.v" <> tshow reportVersion3 <> ".schema.json"
 
