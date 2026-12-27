@@ -95,7 +95,12 @@ in
       };
       database = pkgs.runCommand "hoogle-database" { } ''
         ${lib.getExe generate} "$out" ${hpkgs.ghc.doc}/share/doc/ghc/html/libraries ${
-          lib.escapeShellArgs (lib.concatMap (dep: [ dep.pname "${dep.haddockDir dep}" ]) dependencies)
+          lib.escapeShellArgs (
+            lib.concatMap (dep: [
+              dep.pname
+              "${dep.haddockDir dep}"
+            ]) dependencies
+          )
         }
       '';
     in

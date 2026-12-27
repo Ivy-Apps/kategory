@@ -11,8 +11,8 @@ main() {
   local dir
   for dir in "$libraries"/*-[0-9]*/; do
     case "$(basename "$dir")" in
-    ghc* | Cabal*) ;;
-    *) ln -s "$dir" docs ;;
+      ghc* | Cabal*) ;;
+      *) ln -s "$dir" docs ;;
     esac
   done
   while [ "$#" -gt 0 ]; do
