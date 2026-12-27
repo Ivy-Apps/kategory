@@ -35,7 +35,6 @@ import Database.SQLite.Simple (
  )
 import Database.SQLite.Simple qualified as Simple
 import Database.SQLite3 (Error (ErrorNotADatabase), exec)
-import State.Show (tshow)
 
 {- | Why a file is not opened as the store: it is another application's, or
 no SQLite database at all, or a newer kernel's schema; or, at an open that
@@ -104,7 +103,7 @@ migrate path conn = fromMaybe (Right ()) <$> dueUnderLock conn (due <$> check pa
         -- A pragma takes no bound parameter; n is a number this module made.
         exec
             (Simple.connectionHandle conn)
-            ("PRAGMA user_version = " <> tshow n)
+            ("PRAGMA user_version = " <> Text.pack (show n))
 
 {- | What a read finds due, done under the write lock (@BEGIN IMMEDIATE@)
 after the same read again there: another process may have done it, or
