@@ -855,6 +855,22 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             refused <- planGrouped world []
             refused `shouldRefuseSaying` noShardOverThirteen
 
+        it "a missing seams shard, before no live requirement" $ \world -> do
+            atPlanOverFiles "balanced" world ["src/A.hs", "src/B.hs"]
+            shardsAdded world [("a", ["src/A.hs"]), ("b", ["src/B.hs"])]
+            refused <- planGrouped world []
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - a plan of two or more shards holds shard seams for the files where they meet, and it has none beside: a, b"
+
+        it "a missing seams shard, before the reviewer cap" $ \world -> do
+            let shards = ["m" <> tshow n | n <- [1 .. 7 :: Int]]
+                fileOf shard = "src/" <> shard <> ".hs"
+            atPlanWithDiff "low" world (map fileOf shards)
+            shardsAdded world [(shard, [fileOf shard]) | shard <- shards]
+            refused <- planGrouped world ["R1,R2"]
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - a plan of two or more shards holds shard seams for the files where they meet, and it has none beside: m1, m2, m3, m4, m5, m6, m7"
+
         it "no live requirement, before the reviewer cap" $ \world -> do
             atSevenShards world
             refused <- planGrouped world []
@@ -2634,10 +2650,6 @@ atSevenShards world = do
   where
     shards = "seams" : ["m" <> tshow n | n <- [1 .. 6 :: Int]]
     fileOf shard = "src/" <> shard <> ".hs"
-
--- | One file more than a reviewer reads whole.
-thirteenFiles :: [Text]
-thirteenFiles = ["src/F" <> tshow n <> ".hs" | n <- [1 .. 13 :: Int]]
 
 -- | What a plan of no shard over 'thirteenFiles' is told.
 noShardOverThirteen :: Text

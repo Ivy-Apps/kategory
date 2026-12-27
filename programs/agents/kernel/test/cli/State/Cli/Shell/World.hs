@@ -53,6 +53,7 @@ module State.Cli.Shell.World (
     atPlanWithDiff,
     addShard,
     addShardWith,
+    thirteenFiles,
     shardsAdded,
     stopRun,
     runStopped,
@@ -886,6 +887,10 @@ atPlanOverFiles fuel world files =
             fuel
             world
             ["--pr", prUrl]
+
+-- | One file more than a reviewer reads whole.
+thirteenFiles :: [Text]
+thirteenFiles = ["src/F" <> tshow n <> ".hs" | n <- [1 .. 13 :: Int]]
 
 -- | These shards added in this order, each assigned its paths.
 shardsAdded :: IORef World -> [(Text, [Text])] -> IO ()
