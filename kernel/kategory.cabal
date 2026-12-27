@@ -1,0 +1,1509 @@
+cabal-version: 3.4
+name:          kategory
+version:       0.8.0
+synopsis:
+  The kernel of the agent flows: typed steps, the run log and its advice
+
+build-type:    Simple
+
+-- Copied from Ivy-Apps/haskell-template's `shared-properties`, minus relude and
+-- its Prelude mixin: base's Prelude keeps the dependency set small.
+-- Off on purpose: -Wpartial-fields bans a sum with fields, whose unsafe reads
+-- -Wincomplete-record-selectors refuses, and -Wredundant-constraints flags the
+-- category library's type-level proofs.
+common shared-properties
+  default-language:   GHC2024
+  ghc-options:
+    -Wall -Werror -Wunused-packages -Wmissing-deriving-strategies
+    -Wprepositive-qualified-module -Wmissing-export-lists -Widentities
+    -Wincomplete-record-selectors
+
+  default-extensions:
+    DataKinds
+    DeriveAnyClass
+    DeriveGeneric
+    DerivingStrategies
+    DuplicateRecordFields
+    FlexibleContexts
+    LambdaCase
+    NoFieldSelectors
+    OverloadedLabels
+    OverloadedRecordDot
+    OverloadedStrings
+    TypeApplications
+    TypeFamilies
+
+  build-depends:      base >=4.18 && <5
+
+-- Every testlib and suite, no installed code. Unoptimized to save compile time
+-- in CI: specs run once per build, so optimizing them gains nothing.
+common test-code
+  ghc-options: -O0
+
+-- What every suite shares. Threaded: the run store's spec runs two writers at
+-- once, and one waiting on SQLite's lock must not stop the other.
+-- -N: the test binary uses every core, in CI too.
+common test-properties
+  import:        test-code
+  ghc-options:   -threaded -with-rtsopts=-N
+  build-depends:
+    , hspec
+    , kategory:testlib
+
+-- One library per folder: `shared`, `engine`, `run`, `app`, each
+-- `features/<rank>/<feature>`, and a process's `stored/`. Folders that still
+-- import each other in a loop share one, `joined-<first folder>`.
+library shared
+  import:          shared-properties
+  hs-source-dirs:  shared
+  exposed-modules:
+    Shared.Backoff
+    Shared.Effects.Clock
+    Shared.Effects.Console
+    Shared.Effects.Environment
+    Shared.Effects.FileSystem
+    Shared.Effects.Git
+    Shared.Effects.Github
+    Shared.Effects.Random
+    Shared.Github.GraphQl
+    Shared.Github.PrView
+    Shared.Github.Rest
+    Shared.Json
+    Shared.List
+    Shared.Show
+    Shared.Stored.Artifact
+    Shared.Stored.Field
+    Shared.Stored.FilePath
+    Shared.Stored.FlowName
+    Shared.Stored.Fuel
+    Shared.Stored.GitTree
+    Shared.Stored.HttpStatus
+    Shared.Stored.Id
+    Shared.Stored.IJson
+    Shared.Stored.LineCounts
+    Shared.Stored.Login
+    Shared.Stored.MergedTree
+    Shared.Stored.QId
+    Shared.Stored.RequirementId
+    Shared.Stored.StepArtifact
+    Shared.Stored.Text
+    Shared.Stored.Tier
+    Shared.Stored.Trigger
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , cryptohash-sha256
+    , directory
+    , effectful
+    , filepath
+    , network-uri
+    , process
+    , scientific
+    , text
+    , time
+    , transformers
+    , unix
+
+library joined-engine
+  import:          shared-properties
+  hs-source-dirs:  engine features/facts/usage
+  exposed-modules:
+    Engine.Graph.Combinator
+    Engine.Graph.Compact
+    Engine.Graph.Effect
+    Engine.Graph.Flow
+    Engine.Graph.Graph
+    Engine.Graph.Meter
+    Engine.Graph.Path
+    Engine.Graph.Step
+    Engine.Graph.Stored.Step.Fuel
+    Engine.Graph.Stored.Step.Pick
+    Engine.Graph.Ty
+    Engine.Plan.Work
+    Engine.Run.Rung
+    Engine.Run.Stored.Child
+    Engine.Run.Stored.Concern
+    Engine.Run.Stored.Principal
+    Engine.Run.Stored.Span
+    Engine.Run.Stored.Weight
+    Engine.Store.Blob
+    Engine.Store.BlobCodec
+    Engine.Store.Column
+    Engine.Store.Effects.Impl.Connection
+    Engine.Store.Effects.Impl.EventRows
+    Engine.Store.Effects.Impl.Events
+    Engine.Store.Effects.Impl.Migration
+    Engine.Store.Effects.Impl.Projection
+    Engine.Store.Effects.Impl.Sql
+    Engine.Store.EventRow
+    Engine.Store.Projection
+    Engine.Store.Query
+    Engine.Store.Report
+    Engine.Store.RunRow
+    Engine.Store.Table
+    Engine.Store.Tsv
+    Engine.Store.Upcast
+    Facts.Usage.Data.Stored.Usage
+    Facts.Usage.View.Row
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , direct-sqlite
+    , directory
+    , filepath
+    , kategory:shared
+    , sqlite-simple
+    , text
+    , time
+    , transformers
+
+library joined-run
+  import:          shared-properties
+  hs-source-dirs:
+    run app features/facts/feedback features/facts/gaps
+    features/facts/questions features/facts/requirements
+    features/facts/review features/facts/workgraph
+    features/flows/architect features/flows/blocks features/flows/chief
+    features/flows/engineer features/flows/tenx features/flows/upgrader
+    features/processes/chief features/processes/chief/stored
+    features/processes/handbacks features/processes/handover
+    features/processes/hooks features/processes/hooks/stored
+    features/processes/poster
+
+  exposed-modules:
+    App.Command
+    App.Next
+    App.Projections
+    App.Ready
+    App.Record
+    App.Recorded
+    App.Render
+    App.Render.Mermaid
+    App.Reports
+    App.ReviewReport
+    App.Shell
+    App.Show
+    App.Store.Context
+    App.Store.Log
+    App.Store.Runs
+    App.Store.Spans
+    App.Upgrader.Shell
+    App.Views
+    Facts.Feedback.Data.Stored.Feedback
+    Facts.Feedback.View.Table
+    Facts.Gaps.Data.Stored.Gap
+    Facts.Gaps.Logic.Cluster
+    Facts.Gaps.Logic.Report
+    Facts.Gaps.Logic.Similar
+    Facts.Gaps.View.Report
+    Facts.Gaps.View.Table
+    Facts.Questions.Data.Stored.Question
+    Facts.Questions.View.Table
+    Facts.Requirements.Data.Stored.Requirement
+    Facts.Review.Data.Stored.BodyKind
+    Facts.Review.Data.Stored.Finding
+    Facts.Review.Data.Stored.Reviewer
+    Facts.Review.Data.Stored.Slot
+    Facts.Review.Data.Stored.Step.Review
+    Facts.Review.Data.Stored.Step.ReviewRun
+    Facts.Review.Effects.Ctx
+    Facts.Review.Logic.Adr
+    Facts.Review.Logic.Cause
+    Facts.Review.Logic.Clamp
+    Facts.Review.Logic.Conversation
+    Facts.Review.Logic.DiffLines
+    Facts.Review.Logic.Evolve
+    Facts.Review.Logic.Fence
+    Facts.Review.Logic.Gather
+    Facts.Review.Logic.Handback
+    Facts.Review.Logic.Log
+    Facts.Review.Logic.Noise
+    Facts.Review.Logic.Post
+    Facts.Review.Logic.Seed
+    Facts.Review.Logic.Skip
+    Facts.Review.Logic.TestCode
+    Facts.Review.Logic.Verification
+    Facts.Review.Logic.Verifiers
+    Facts.Review.View.Packet
+    Facts.Review.View.Render
+    Facts.Review.View.Table
+    Facts.Workgraph.Data.Stored.Step.Build
+    Facts.Workgraph.Data.Stored.Step.Fan
+    Facts.Workgraph.Logic.Epic
+    Facts.Workgraph.Logic.Slice
+    Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Table
+    Flows.Architect.Logic.Flow
+    Flows.Blocks.Logic.Block
+    Flows.Chief.Logic.Flow
+    Flows.Engineer.Logic.Flow
+    Flows.Tenx.Logic.Flow
+    Flows.Upgrader.Logic.Adr
+    Flows.Upgrader.Logic.Detect
+    Flows.Upgrader.Logic.Detect.Item
+    Flows.Upgrader.Logic.Detect.Marker
+    Flows.Upgrader.Logic.Detect.Stack
+    Flows.Upgrader.Logic.Flow
+    Flows.Upgrader.Logic.Scrub
+    Flows.Upgrader.Logic.Scrub.Gitleaks
+    Processes.Chief.Data.Stored.Event
+    Processes.Chief.Effects.Sessions
+    Processes.Chief.Logic.Acts
+    Processes.Chief.Logic.ChiefAdmin
+    Processes.Chief.Logic.ChiefArchive
+    Processes.Chief.Logic.ChiefMerge
+    Processes.Chief.Logic.ChiefStart
+    Processes.Chief.Logic.CloseIssue
+    Processes.Chief.Logic.DeadRuns
+    Processes.Chief.Logic.Inbox
+    Processes.Chief.Logic.Lineage
+    Processes.Chief.Logic.LiveSessions
+    Processes.Chief.Logic.Open
+    Processes.Chief.Logic.ProvenAnswer
+    Processes.Chief.Logic.Pull
+    Processes.Chief.Logic.Pull.OpenPrs
+    Processes.Chief.Logic.Pull.Query
+    Processes.Chief.Logic.Pull.Reads
+    Processes.Chief.Logic.RelayedAnswer
+    Processes.Chief.Logic.Snapshot
+    Processes.Chief.Logic.Waiting
+    Processes.Chief.View.Acts
+    Processes.Chief.View.Inbox
+    Processes.Chief.View.Open
+    Processes.Chief.View.PullState
+    Processes.Chief.View.RenderActs
+    Processes.Chief.View.Waiting
+    Processes.Chief.Workflows.ProvenAnswer
+    Processes.Chief.Workflows.RelayedAnswer
+    Processes.Handbacks.Logic.Attempt
+    Processes.Handbacks.Logic.Handback
+    Processes.Handover.Logic.Relay
+    Processes.Handover.View.Packet
+    Processes.Handover.View.Resume
+    Processes.Hooks.Data.Stored.Observation
+    Processes.Hooks.Effects.Listener
+    Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Hook
+    Processes.Hooks.Logic.Route
+    Processes.Hooks.Workflows.Listener
+    Processes.Poster.Logic.Ledger
+    Processes.Poster.Logic.Wait
+    Processes.Poster.View.Command
+    Processes.Poster.Workflows.GitHub
+    Processes.Poster.Workflows.Step
+    Run.Caller
+    Run.Catalog
+    Run.Codec
+    Run.Event
+    Run.EventCodec
+    Run.Fold
+    Run.Job
+    Run.Lifecycle
+    Run.Place
+    Run.Role
+    Run.Stall
+    Run.Strictness
+    Run.Table
+    Run.Wake
+
+  other-modules:   Paths_kategory
+  autogen-modules: Paths_kategory
+  build-depends:
+    , aeson
+    , async
+    , bytestring
+    , containers
+    , direct-sqlite
+    , directory
+    , effectful
+    , filepath
+    , http-types
+    , kategory:facts-delivery
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:joined-engine
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:shared
+    , network
+    , network-uri
+    , optparse-applicative
+    , process
+    , temporary
+    , text
+    , time
+    , transformers
+    , unix
+    , wai
+    , warp
+    , zlib
+
+library facts-delivery
+  import:          shared-properties
+  hs-source-dirs:  features/facts/delivery
+  exposed-modules: Facts.Delivery.Data.Stored.Step.Ship
+  build-depends:
+    , aeson
+    , kategory:joined-engine
+    , kategory:shared
+
+library facts-notes
+  import:          shared-properties
+  hs-source-dirs:  features/facts/notes
+  exposed-modules: Facts.Notes.Data.Stored.Stopgap
+  build-depends:
+    , kategory:shared
+    , text
+
+library facts-planning
+  import:          shared-properties
+  hs-source-dirs:  features/facts/planning
+  exposed-modules:
+    Facts.Planning.Data.Stored.Step.Gather
+    Facts.Planning.Data.Stored.Step.Plan
+    Facts.Planning.Data.Stored.Step.Ticket
+
+  build-depends:
+    , aeson
+    , kategory:joined-engine
+    , kategory:shared
+    , text
+
+library processes-handbacks-stored
+  import:          shared-properties
+  hs-source-dirs:  features/processes/handbacks/stored
+  exposed-modules: Processes.Handbacks.Data.Stored.Refusal
+  build-depends:
+    , kategory:shared
+    , text
+
+library processes-handover-stored
+  import:          shared-properties
+  hs-source-dirs:  features/processes/handover/stored
+  exposed-modules: Processes.Handover.Data.Stored.SelfResume
+  build-depends:
+    , kategory:joined-engine
+    , kategory:shared
+    , text
+
+-- Test helpers other parts reuse: one library per folder's `testlib/`, and
+-- `testlib` for those of every part.
+library testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  testlib
+  exposed-modules:
+    Shared.Testlib.Concurrently
+    Shared.Testlib.Files
+    Shared.Testlib.FreePort
+    Shared.Testlib.Golden
+    Shared.Testlib.TestHook
+
+  build-depends:
+    , directory
+    , hspec
+    , hspec-golden
+    , kategory:shared
+    , network
+    , text
+
+library shared-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  shared/testlib
+  exposed-modules:
+    Shared.Testlib.ArtifactGen
+    Shared.Testlib.Doubles.Clock
+    Shared.Testlib.Doubles.Console
+    Shared.Testlib.Doubles.Environment
+    Shared.Testlib.Doubles.FileSystem
+    Shared.Testlib.Doubles.Git
+    Shared.Testlib.Doubles.Github
+    Shared.Testlib.Doubles.Random
+    Shared.Testlib.FuelGen
+    Shared.Testlib.GithubFake
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , kategory:joined-run
+    , kategory:shared
+    , text
+    , time
+
+library run-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  run/testlib
+  exposed-modules:
+    Run.Testlib.EventGen
+    Run.Testlib.FlowGen
+    Run.Testlib.Payload.Fixtures
+    Run.Testlib.Projected
+    Run.Testlib.RunGen
+    Run.Testlib.Store.Fixtures
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , kategory:facts-delivery
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:facts-review-testlib
+    , kategory:flows-blocks-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:shared
+    , kategory:shared-testlib
+    , sqlite-simple
+    , text
+    , time
+
+library app-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  app/testlib
+  exposed-modules:
+    App.Testlib.ActionGen
+    App.Testlib.AdviceLint
+    App.Testlib.ChiefWorld
+    App.Testlib.Doubles.Log
+    App.Testlib.HelpColumns
+    App.Testlib.Printed
+    App.Testlib.ReviewReport.Fixtures
+    App.Testlib.SimilarGaps
+    App.Testlib.SlotFill
+    App.Testlib.World
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , kategory:facts-review-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-chief-testlib
+    , kategory:processes-hooks-testlib
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+    , time
+
+library facts-review-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/review/testlib
+  exposed-modules:
+    Facts.Review.Testlib.ConversationGen
+    Facts.Review.Testlib.Doubles.Ctx
+    Facts.Review.Testlib.FindingGen
+    Facts.Review.Testlib.Fixtures
+
+  build-depends:
+    , containers
+    , effectful
+    , hedgehog
+    , kategory:joined-run
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+    , time
+
+library facts-usage-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/usage/testlib
+  exposed-modules: Facts.Usage.Testlib.UsageGen
+  build-depends:
+    , hedgehog
+    , kategory:joined-engine
+    , kategory:run-testlib
+    , text
+
+library flows-blocks-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/flows/blocks/testlib
+  exposed-modules:
+    Flows.Blocks.Testlib.Collect
+    Flows.Blocks.Testlib.Triage
+
+  build-depends:
+    , kategory:facts-delivery
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:shared
+
+library flows-upgrader-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/flows/upgrader/testlib
+  exposed-modules:
+    Flows.Upgrader.Testlib.DetectGen
+    Flows.Upgrader.Testlib.Fixtures
+    Flows.Upgrader.Testlib.Golden
+    Flows.Upgrader.Testlib.ScrubGen
+
+  build-depends:
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hedgehog
+    , hspec-golden
+    , kategory:joined-run
+    , text
+
+library processes-chief-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/chief/testlib
+  exposed-modules:
+    Processes.Chief.Testlib.Doubles.Sessions
+    Processes.Chief.Testlib.GithubPulls
+    Processes.Chief.Testlib.InboxGen
+    Processes.Chief.Testlib.LineageGen
+    Processes.Chief.Testlib.OpenPrsReply
+    Processes.Chief.Testlib.PullGen
+    Processes.Chief.Testlib.PullReply
+
+  build-depends:
+    , aeson
+    , containers
+    , effectful
+    , hedgehog
+    , kategory:facts-delivery
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+    , time
+
+library processes-hooks-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/hooks/testlib
+  exposed-modules: Processes.Hooks.Testlib.Doubles.Listener
+  build-depends:
+    , effectful
+    , kategory:joined-run
+
+library processes-poster-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/poster/testlib
+  exposed-modules: Processes.Poster.Testlib.Fixtures
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:facts-review-testlib
+    , kategory:joined-run
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+    , time
+
+-- A folder's unit specs. Its gate, `<Rank><Feature>Specs`, runs them all.
+library shared-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     shared/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    SharedSpecs
+  other-modules:
+    Shared.BackoffSpec
+    Shared.Effects.ClockSpec
+    Shared.Effects.FileSystemSpec
+    Shared.Effects.GithubRestSpec
+    Shared.Effects.RandomSpec
+    Shared.GithubFakeSpec
+    Shared.ShowSpec
+    Shared.Stored.ArtifactSpec
+    Shared.Stored.FieldSpec
+    Shared.Stored.FuelSpec
+    Shared.Stored.IJsonSpec
+    Shared.Stored.LineCountsSpec
+    Shared.Stored.StepArtifactSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:joined-run
+    , kategory:processes-poster-testlib
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , kategory:testlib
+    , process
+    , temporary
+    , text
+    , time
+    , unix
+
+library engine-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     engine/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    EngineSpecs
+  other-modules:
+    Engine.Graph.CombinatorSpec
+    Engine.Graph.CompactSpec
+    Engine.Graph.FlowSpec
+    Engine.Graph.GraphSpec
+    Engine.Graph.PathSpec
+    Engine.Plan.WorkSpec
+    Engine.Store.Effects.Impl.MigrationSpec
+    Engine.Store.Effects.Impl.ProjectionSpec
+    Engine.Store.QuerySpec
+    Engine.Store.ReadSpec
+    Engine.Store.ReportSpec
+    Engine.Store.TsvSpec
+
+  build-depends:
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-delivery
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:facts-review-testlib
+    , kategory:flows-blocks-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , kategory:testlib
+    , sqlite-simple
+    , temporary
+    , text
+    , time
+
+library run-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     run/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    RunSpecs
+  other-modules:
+    Run.CallerSpec
+    Run.CodecSpec
+    Run.EventCodecSpec
+    Run.EventSpec
+    Run.FoldSpec
+    Run.InlineSpec
+    Run.JobSpec
+    Run.LifecycleSpec
+    Run.PlaceSpec
+    Run.RoleSpec
+    Run.SnapshotSpec
+    Run.StallSpec
+    Run.StrictnessSpec
+    Run.TableSpec
+    Run.WakeSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-delivery
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:facts-review-testlib
+    , kategory:flows-blocks-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:testlib
+    , text
+    , time
+
+library app-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     app/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    AppSpecs
+  other-modules:
+    App.AdviceLintSpec
+    App.ArchitectureSpec
+    App.CategoryLawsSpec
+    App.CodeSpec
+    App.CommandSpec
+    App.NextGoldenSpec
+    App.NextSpec
+    App.ReadySpec
+    App.RecordedSpec
+    App.Render.MermaidSpec
+    App.RenderSpec
+    App.ReplaySpec
+    App.ReviewReportSpec
+    App.Shell.ActSpec
+    App.Shell.ActsSpec
+    App.Shell.ArchiveSpec
+    App.Shell.ChiefAdminSpec
+    App.Shell.ChiefMergeSpec
+    App.Shell.ChiefSpec
+    App.Shell.ChiefStartSpec
+    App.Shell.ChildReviewSpec
+    App.Shell.CloseIssueSpec
+    App.Shell.ContextSpec
+    App.Shell.FeedbackSpec
+    App.Shell.FixSpec
+    App.Shell.GapSameSpec
+    App.Shell.GatherSpec
+    App.Shell.HookSpec
+    App.Shell.MainSpec
+    App.Shell.OfferSpec
+    App.Shell.OpenSpec
+    App.Shell.OwnerAtWorkSpec
+    App.Shell.ProvenAnswerSpec
+    App.Shell.RecordGapSpec
+    App.Shell.RelayedAnswerSpec
+    App.Shell.RequirementSpec
+    App.Shell.ReviewerSpec
+    App.Shell.ReviewRunSpec
+    App.Shell.SelfResumeSpec
+    App.Shell.SizesSpec
+    App.Shell.SliceSpec
+    App.Shell.UnmarkedAnswerSpec
+    App.Shell.VerifySpec
+    App.Shell.WakeSpec
+    App.Shell.WatchSpec
+    App.ShellSpec
+    App.ShowSpec
+    App.Store.LogSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:app-testlib
+    , kategory:facts-delivery
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:facts-review-testlib
+    , kategory:facts-usage-testlib
+    , kategory:flows-blocks-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-chief-testlib
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , kategory:testlib
+    , optparse-applicative
+    , sqlite-simple
+    , temporary
+    , text
+    , time
+
+library facts-gaps-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/gaps/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsGapsSpecs
+  other-modules:
+    Facts.Gaps.Data.Stored.GapSpec
+    Facts.Gaps.Logic.ClusterSpec
+    Facts.Gaps.Logic.ReportSpec
+    Facts.Gaps.Logic.SimilarSpec
+    Facts.Gaps.View.ReportSpec
+    Facts.Gaps.View.TableSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:testlib
+    , text
+
+library facts-notes-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/notes/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsNotesSpecs
+  other-modules:      Facts.Notes.Data.Stored.StopgapSpec
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-notes
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+
+library facts-questions-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/questions/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsQuestionsSpecs
+  other-modules:      Facts.Questions.Data.Stored.QuestionSpec
+  build-depends:
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+
+library facts-requirements-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/requirements/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsRequirementsSpecs
+  other-modules:      Facts.Requirements.Data.Stored.RequirementSpec
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-review-testlib
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+
+library facts-review-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/review/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsReviewSpecs
+  other-modules:
+    Facts.Review.Data.Stored.BodyKindSpec
+    Facts.Review.Data.Stored.FindingSpec
+    Facts.Review.Data.Stored.ReviewerSpec
+    Facts.Review.Effects.CtxFolderSpec
+    Facts.Review.Logic.AdrSpec
+    Facts.Review.Logic.CauseSpec
+    Facts.Review.Logic.ClampSpec
+    Facts.Review.Logic.ConversationSpec
+    Facts.Review.Logic.DiffLinesSpec
+    Facts.Review.Logic.EvolveSpec
+    Facts.Review.Logic.GatherSpec
+    Facts.Review.Logic.HandbackSpec
+    Facts.Review.Logic.LogSpec
+    Facts.Review.Logic.NoiseSpec
+    Facts.Review.Logic.PostSpec
+    Facts.Review.Logic.RescoreSpec
+    Facts.Review.Logic.SeedSpec
+    Facts.Review.Logic.TestCodeSpec
+    Facts.Review.Logic.VerificationSpec
+    Facts.Review.Logic.VerifiersSpec
+    Facts.Review.View.PacketSpec
+    Facts.Review.View.RenderSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-review-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , kategory:testlib
+    , network-uri
+    , temporary
+    , text
+    , time
+
+library facts-usage-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/usage/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsUsageSpecs
+  other-modules:
+    Facts.Usage.Data.Stored.UsageSpec
+    Facts.Usage.View.TableSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:app-testlib
+    , kategory:facts-usage-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , temporary
+    , text
+    , time
+
+library facts-workgraph-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/workgraph/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsWorkgraphSpecs
+  other-modules:
+    Facts.Workgraph.Logic.EpicSpec
+    Facts.Workgraph.Logic.SliceSpec
+    Facts.Workgraph.Logic.TaskSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
+library flows-blocks-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/flows/blocks/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FlowsBlocksSpecs
+  other-modules:      Flows.Blocks.Logic.BlockSpec
+  build-depends:
+    , containers
+    , hspec
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:shared
+
+library flows-engineer-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/flows/engineer/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FlowsEngineerSpecs
+  other-modules:      Flows.Engineer.Logic.FlowSpec
+  build-depends:
+    , hspec
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+
+library flows-tenx-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/flows/tenx/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FlowsTenxSpecs
+  other-modules:      Flows.Tenx.Logic.FlowSpec
+  build-depends:
+    , containers
+    , hspec
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+
+library flows-upgrader-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/flows/upgrader/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FlowsUpgraderSpecs
+  other-modules:
+    Flows.Upgrader.Logic.AdrSpec
+    Flows.Upgrader.Logic.Detect.MarkerSpec
+    Flows.Upgrader.Logic.Detect.StackFilesSpec
+    Flows.Upgrader.Logic.Detect.StackSpec
+    Flows.Upgrader.Logic.DetectSpec
+    Flows.Upgrader.Logic.Scrub.GitleaksSpec
+    Flows.Upgrader.Logic.ScrubSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:flows-upgrader-testlib
+    , kategory:joined-run
+    , text
+
+library processes-chief-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/chief/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesChiefSpecs
+  other-modules:
+    Processes.Chief.Logic.ActsSpec
+    Processes.Chief.Logic.ChiefAdminSpec
+    Processes.Chief.Logic.ChiefArchiveSpec
+    Processes.Chief.Logic.ChiefStartSpec
+    Processes.Chief.Logic.CloseIssueSpec
+    Processes.Chief.Logic.DeadRunsSpec
+    Processes.Chief.Logic.InboxSpec
+    Processes.Chief.Logic.LineageSpec
+    Processes.Chief.Logic.OpenSpec
+    Processes.Chief.Logic.ProvenAnswerSpec
+    Processes.Chief.Logic.Pull.OpenPrsSpec
+    Processes.Chief.Logic.Pull.QuerySpec
+    Processes.Chief.Logic.Pull.ReadsSpec
+    Processes.Chief.Logic.PullSpec
+    Processes.Chief.Logic.RelayedAnswerSpec
+    Processes.Chief.Logic.WaitingSpec
+    Processes.Chief.QueriesSpec
+    Processes.Chief.View.ActsSpec
+    Processes.Chief.View.InboxSpec
+    Processes.Chief.View.OpenSpec
+    Processes.Chief.View.RelayedAnswerSpec
+    Processes.Chief.View.RenderActsSpec
+    Processes.Chief.View.WaitingSpec
+    Processes.Chief.Workflows.RelayedAnswerSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:app-testlib
+    , kategory:facts-delivery
+    , kategory:facts-review-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-chief-testlib
+    , kategory:processes-handover-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , kategory:testlib
+    , temporary
+    , text
+    , time
+
+library processes-handbacks-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/handbacks/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesHandbacksSpecs
+  other-modules:
+    Processes.Handbacks.Logic.AttemptSpec
+    Processes.Handbacks.Logic.HandbackSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-delivery
+    , kategory:facts-planning
+    , kategory:facts-review-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+
+library processes-handover-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/handover/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesHandoverSpecs
+  other-modules:
+    Processes.Handover.Logic.RelaySpec
+    Processes.Handover.View.PacketSpec
+    Processes.Handover.View.ResumeSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:app-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-handover-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:testlib
+    , text
+    , time
+
+library processes-hooks-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/hooks/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesHooksSpecs
+  other-modules:
+    Processes.Hooks.Effects.ListenerSpec
+    Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.HookSpec
+    Processes.Hooks.Logic.RouteSpec
+    Processes.Hooks.Workflows.ListenerSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , http-types
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:testlib
+    , network
+    , text
+    , time
+    , zlib
+
+library processes-poster-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/poster/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesPosterSpecs
+  other-modules:
+    Processes.Poster.Logic.LedgerSpec
+    Processes.Poster.Logic.WaitSpec
+    Processes.Poster.PostPySpec
+    Processes.Poster.Workflows.GitHubSpec
+    Processes.Poster.Workflows.ShellSpec
+    Processes.Poster.Workflows.StepSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-review-testlib
+    , kategory:joined-run
+    , kategory:processes-poster-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+    , time
+
+-- One folder's unit specs alone, from its gate: `<folder>-test`, its Main
+-- `test/<suite>/Main.hs`.
+test-suite shared-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/shared-test
+  main-is:        Main.hs
+  build-depends:  kategory:shared-tests
+
+test-suite engine-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/engine-test
+  main-is:        Main.hs
+  build-depends:  kategory:engine-tests
+
+test-suite run-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/run-test
+  main-is:        Main.hs
+  build-depends:  kategory:run-tests
+
+test-suite app-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/app-test
+  main-is:        Main.hs
+  build-depends:  kategory:app-tests
+
+test-suite facts-gaps-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-gaps-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-gaps-tests
+
+test-suite facts-notes-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-notes-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-notes-tests
+
+test-suite facts-questions-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-questions-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-questions-tests
+
+test-suite facts-requirements-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-requirements-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-requirements-tests
+
+test-suite facts-review-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-review-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-review-tests
+
+test-suite facts-usage-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-usage-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-usage-tests
+
+test-suite facts-workgraph-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-workgraph-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-workgraph-tests
+
+test-suite flows-blocks-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/flows-blocks-test
+  main-is:        Main.hs
+  build-depends:  kategory:flows-blocks-tests
+
+test-suite flows-engineer-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/flows-engineer-test
+  main-is:        Main.hs
+  build-depends:  kategory:flows-engineer-tests
+
+test-suite flows-tenx-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/flows-tenx-test
+  main-is:        Main.hs
+  build-depends:  kategory:flows-tenx-tests
+
+test-suite flows-upgrader-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/flows-upgrader-test
+  main-is:        Main.hs
+  build-depends:  kategory:flows-upgrader-tests
+
+test-suite processes-chief-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-chief-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-chief-tests
+
+test-suite processes-handbacks-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-handbacks-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-handbacks-tests
+
+test-suite processes-handover-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-handover-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-handover-tests
+
+test-suite processes-hooks-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-hooks-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-hooks-tests
+
+test-suite processes-poster-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-poster-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-poster-tests
+
+-- Every folder's unit specs in one binary: CI's suite, and the quick
+-- runners' first GHCi unit.
+test-suite unit-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/unit-test
+  main-is:        Main.hs
+  build-depends:
+    , kategory:app-tests
+    , kategory:engine-tests
+    , kategory:facts-gaps-tests
+    , kategory:facts-notes-tests
+    , kategory:facts-questions-tests
+    , kategory:facts-requirements-tests
+    , kategory:facts-review-tests
+    , kategory:facts-usage-tests
+    , kategory:facts-workgraph-tests
+    , kategory:flows-blocks-tests
+    , kategory:flows-engineer-tests
+    , kategory:flows-tenx-tests
+    , kategory:flows-upgrader-tests
+    , kategory:processes-chief-tests
+    , kategory:processes-handbacks-tests
+    , kategory:processes-handover-tests
+    , kategory:processes-hooks-tests
+    , kategory:processes-poster-tests
+    , kategory:run-tests
+    , kategory:shared-tests
+
+-- Check-only: the flake check `adr-refs` runs it; no profile installs it.
+executable adr-check
+  import:         shared-properties
+  hs-source-dirs: app/mains/adr-check
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
+executable state
+  import:         shared-properties
+  hs-source-dirs: app/mains/state
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
+executable state-hook
+  import:         shared-properties
+  hs-source-dirs: app/mains/state-hook
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
+executable poster
+  import:         shared-properties
+  hs-source-dirs: app/mains/poster
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
+executable upgrader-detect
+  import:         shared-properties
+  hs-source-dirs: app/mains/upgrader-detect
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
+executable upgrader-scrub
+  import:         shared-properties
+  hs-source-dirs: app/mains/upgrader-scrub
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
+-- The specs that run the built binaries, git or ctx: process-bound, slower.
+test-suite state-e2e
+  import:             shared-properties, test-properties
+  type:               exitcode-stdio-1.0
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     e2e
+  main-is:            Main.hs
+  other-modules:
+    App.E2E.ChiefSpec
+    App.E2E.ChildRunsSpec
+    App.E2E.Drive
+    App.E2E.Effects.ConsoleSpec
+    App.E2E.Effects.CtxSpec
+    App.E2E.Effects.GhSpec
+    App.E2E.Effects.GitSpec
+    App.E2E.Effects.GitTreesSpec
+    App.E2E.Effects.SessionsSpec
+    App.E2E.Effects.TempRepo
+    App.E2E.FlowSpec
+    App.E2E.GapsReviewSpec
+    App.E2E.Harness
+    App.E2E.HooksSpansSpec
+    App.E2E.HooksSpec
+    App.E2E.ListenerSpec
+    App.E2E.PosterSpec
+    App.E2E.ProvenAnswerSpec
+    App.E2E.RelayedAnswerSpec
+    App.E2E.ResumeSpec
+    App.E2E.ReviewerResumeSpec
+    App.E2E.SpecHook
+    App.E2E.StoreSpec
+    App.E2E.TenXSpec
+    App.E2E.Upgrader.AdrCheckSpec
+    App.E2E.Upgrader.E2ESpec
+    App.E2E.WaitingSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , effectful
+    , filepath
+    , hedgehog
+    , hspec-hedgehog
+    , kategory:app-testlib
+    , kategory:facts-review-testlib
+    , kategory:flows-upgrader-testlib
+    , kategory:joined-engine
+    , kategory:joined-run
+    , kategory:processes-chief-testlib
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , network
+    , process
+    , sqlite-simple
+    , temporary
+    , text
+    , time
+    , unix
+    , zlib
