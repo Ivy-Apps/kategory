@@ -47,9 +47,11 @@ tech NAME:
     @just {{ if NAME == "rest" { "_rest" } else { "_build-checks " + quote(NAME + "-.*") } }}
 
 # Builds every check no technology in check.yml's matrix takes, so a technology
-# missing there lands here.
+# missing there lands here. `_beyond-checks` comes last: with `--no-build` Nix
+# writes no `builtins.toFile`, and the guards in programs/agents/lib/passes read
+# theirs back, so on an empty store the evaluation fails until a build wrote them.
 [private]
-_rest: _beyond-checks
+_rest: && _beyond-checks
     #!/usr/bin/env bash
     set -euo pipefail
     techs=$(yq '.jobs.tech.strategy.matrix.tech - ["rest"] | join("|")' .github/workflows/check.yml)
