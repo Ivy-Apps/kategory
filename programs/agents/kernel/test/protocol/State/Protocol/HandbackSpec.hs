@@ -67,7 +67,6 @@ import State.Run.EventGen (
     sliceOf,
     titled,
  )
-import State.Run.Fold (askedAt)
 import State.Run.Gap (
     Gap (..),
     GapArea (..),
@@ -519,14 +518,47 @@ typing = describe "typeHandback" $ do
                                 [ Asked
                                     ( Asking
                                         (Question (QId (runId "c1") 2) Design (oneLine "which store?"))
-                                        (askedAt at)
+                                        (StateName at)
                                         (Subagent (AgentRole "nobody"))
                                     )
                                     mempty
                                 ]
                                 Nothing
                             )
-                       | at <- alongTheRun
+                       | at <-
+                            [ "fuel"
+                            , "gather"
+                            , "gather/research"
+                            , "gather"
+                            , "gather"
+                            , "gather/notes"
+                            , "skip_derisk"
+                            , "derisk/notes"
+                            , "plan"
+                            , "skip_refine"
+                            , "simplify_plan"
+                            , "generalize_plan"
+                            , "standards_plan"
+                            , "align_plan"
+                            , "present"
+                            , "confirm"
+                            , "draft"
+                            , "slice"
+                            , "slice"
+                            , "implementers"
+                            , "implementers"
+                            , "implementers"
+                            , "skip_refactor"
+                            , "refactor"
+                            , "spawn_review"
+                            , "describe"
+                            , "skip_polish"
+                            , "simplify_pr"
+                            , "await_ci"
+                            , "ready"
+                            , "gaps"
+                            , "out"
+                            ]
                        ]
 
     it

@@ -73,6 +73,7 @@ import State.Run.RunGen (
  )
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (StartSource (Resumed), Trigger (..))
+import State.Show (tshow)
 import State.Step.Artifact (urlText)
 import State.Step.Build (Outcome (DraftDone))
 import State.Step.Fan (Outcome (BreakdownDone), engineers)
@@ -218,7 +219,7 @@ spec = describe "State.Protocol.Lineage" $ do
             named <- forAll (Gen.list (Range.constant 0 4) genPr)
             let prs =
                     map (lowerUrl . fst) . claims . tenX [t1Moved status] $
-                        [ engineer ("c" <> Text.pack (show n)) (ready url)
+                        [ engineer ("c" <> tshow n) (ready url)
                         | (n, url) <- zip [1 :: Int ..] named
                         ]
             cover 20 "one PR in two spellings" (length (nub (tracked : named)) > length prs)
