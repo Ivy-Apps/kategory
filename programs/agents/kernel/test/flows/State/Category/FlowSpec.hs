@@ -1,15 +1,17 @@
 {-# LANGUAGE PartialTypeSignatures #-}
-{-# OPTIONS_GHC -fdefer-type-errors -Wno-deferred-type-errors -Wno-partial-type-signatures #-}
+{-# OPTIONS_GHC -fdefer-type-errors -Wno-deferred-type-errors -Wno-partial-type-signatures -dsuppress-module-prefixes #-}
 
 {- | Typed gluing and typed outcomes, checked the only way a test can: each term below is
 ill-typed, compiled here with its type error deferred to run time, and the
 test sees that error raised. Nothing else lives in this module, so the
 deferral hides no real mistake.
+
+@-dsuppress-module-prefixes@ has GHC print a name without its unit id and
+module, so a moved module changes no fragment below.
 -}
 module State.Category.FlowSpec (spec) where
 
 import Control.Exception (TypeError (..), evaluate, try)
-import Data.Char (isAlphaNum, isDigit)
 import Data.List (isInfixOf)
 import Data.Set qualified as Set
 import State.Category.Effect (Handler (..))
@@ -24,7 +26,7 @@ import State.Category.Fuel (SkipWhen (..), always)
 import State.Category.Graph (graph)
 import State.Category.Meter (AtCap (..))
 import State.Category.Step (Leg (..), Outcome, Sing, outcomeEvent, packed)
-import State.Category.Ty qualified
+import State.Category.Ty qualified as Ty
 import State.Flow.Block (gather)
 import State.Flow.Combinator (skippable, skippableBlock, upTo)
 import State.Flow.Role.Architect (architect)
@@ -41,67 +43,64 @@ import State.Step.Ship (Sing (..))
 import Test.Hspec (Expectation, Spec, describe, expectationFailure, it)
 
 spec :: Spec
-spec = describe "State.Category.Flow" $ do
+spec = describe "Flow" $ do
     describe "ill_typed_terms_do_not_compile" $ do
         it "a block whose out is not the next block's in" $
             rejected
-                "Couldn't match type: State.Category.Ty.Ctx with: State.Category.Ty.Diff"
+                "Couldn't match type: Ctx with: Diff"
                 (Do ImplementSlice :> Do Research)
 
         it "an optional step that changes the type" $
             rejected
-                "Couldn't match type: State.Category.Ty.Diff with: State.Category.Ty.Plan"
+                "Couldn't match type: Diff with: Plan"
                 (skippable ImplementSlice (always Never))
 
         it "an optional step with an exit" $
             rejected
-                "Couldn't match type: Just State.Category.Ty.PR with: Nothing"
+                "Couldn't match type: Just PR with: Nothing"
                 (skippable AwaitCi (always Never))
 
         it "a loop whose body never exits" $
             rejected
-                "Couldn't match type: Nothing with: Just State.Category.Ty.Diff"
+                "Couldn't match type: Nothing with: Just Diff"
                 ( Loop "review" (Do Refactor) ::
-                    Flow _ 'State.Category.Ty.Diff 'Nothing 'State.Category.Ty.Diff
+                    Flow _ 'Ty.Diff 'Nothing 'Ty.Diff
                 )
 
         it "a loop whose body ends at another type than its in" $
             rejected
-                "Couldn't match type: State.Category.Ty.Findings with: State.Category.Ty.Plan"
+                "Couldn't match type: Findings with: Plan"
                 ( Loop "review" (Do ImplementSlice :> Do Review) ::
-                    Flow _ 'State.Category.Ty.Plan 'Nothing 'State.Category.Ty.Diff
+                    Flow _ 'Ty.Plan 'Nothing 'Ty.Diff
                 )
 
         it "capping a step with no meter" $
             rejectedShown
-                "Could not deduce ‘State.Category.Meter.Meter State.Step.Build.ImplementSlice’"
+                "Could not deduce ‘Meter ImplementSlice’"
                 (graph (upTo 1 Stop (Step ImplementSlice)))
 
-        {- The exit is pinned: left free, nothing asks GHC to reduce the
-        clashing 'Join'. 'Ty' is imported qualified, so GHC still prints every
-        type in full.
-        -}
+        -- The exit is pinned: left free, nothing asks GHC to reduce the clashing 'Join'.
         it "a series whose two sides exit with different types" $
             rejected
-                "Both sides of :> exit, with different types: State.Category.Ty.Diff and State.Category.Ty.PR"
+                "Both sides of :> exit, with different types: Diff and PR"
                 ( Do Review :> Do FixSlice :> Do Describe :> Do AwaitCi ::
                     Flow
                         _
-                        'State.Category.Ty.Diff
-                        ('Just 'State.Category.Ty.Diff)
-                        'State.Category.Ty.PR
+                        'Ty.Diff
+                        ('Just 'Ty.Diff)
+                        'Ty.PR
                 )
 
         it "capping a flow that is neither a step nor a fork of one" $
             rejected
                 "Couldn't match expected type: CapTarget"
                 ( upTo 1 Stop (Do Fix) ::
-                    Flow _ 'State.Category.Ty.Findings 'Nothing 'State.Category.Ty.Diff
+                    Flow _ 'Ty.Findings 'Nothing 'Ty.Diff
                 )
 
         it "a case after a step whose out is not a sum" $
             rejected
-                "Couldn't match type: State.Category.Ty.Diff with: State.Category.Ty.Sum"
+                "Couldn't match type: Diff with: Sum"
                 ( Do Fix
                     :> Case
                         (#small :-> Do Describe :& #big :-> Do ImplementSlice :> Do Describe :& End)
@@ -117,12 +116,12 @@ spec = describe "State.Category.Flow" $ do
 
         it "a case missing a summand's branch" $
             rejected
-                "Couldn't match type: '[ '(\"big\", State.Category.Ty.Plan)] with: '[]"
+                "Couldn't match type: '[ '(\"big\", Plan)] with: '[]"
                 (Do Triage :> Case (#small :-> Do Describe :& End))
 
         it "a whole flow with an uncaught exit" $
             rejectedShown
-                "Couldn't match type: Just State.Category.Ty.Ctx with: Nothing"
+                "Couldn't match type: Just Ctx with: Nothing"
                 (flowOut (SomeFlow (Exit :> Do PlanS)))
 
         {- A class constraint, unlike an equality, is evidence the term only
@@ -130,7 +129,7 @@ spec = describe "State.Category.Flow" $ do
         -}
         it "an optional block over a sum: its skip would be one edge for two summands" $
             rejectedShown
-                "A sum State.Category.Ty.Sum"
+                "A sum Sum"
                 ( graph
                     ( Do Triage
                         :> skippableBlock "refactor" (always Never) Id
@@ -144,7 +143,7 @@ spec = describe "State.Category.Flow" $ do
         -}
         it "an exit of a sum" $
             rejectedShown
-                "A sum State.Category.Ty.Sum"
+                "A sum Sum"
                 ( graph
                     ( Catch (Do Triage :> Exit)
                         :> Case
@@ -152,22 +151,20 @@ spec = describe "State.Category.Flow" $ do
                     )
                 )
 
-    {- 'Unhandled' names the effects left, in 'Eff''s order. 'Eff' is not
-    imported, so GHC prints its constructors qualified.
-    -}
+    -- 'Unhandled' names the effects left, in 'Eff''s order.
     describe "a_whole_flow_with_an_unhandled_effect_does_not_compile" $ do
         it "a pick no handler takes" $
             rejectedShown
-                "A whole flow leaves effects unhandled: '[State.Category.Effect.PickE]"
+                "A whole flow leaves effects unhandled: '[PickE]"
                 (flowOut (SomeFlow (Handle AskHandler gather)))
 
         it "a question no handler takes" $
             rejectedShown
-                "A whole flow leaves effects unhandled: '[State.Category.Effect.AskE]"
+                "A whole flow leaves effects unhandled: '[AskE]"
                 (flowOut (SomeFlow (Handle PickHandler gather)))
 
         it "each registered flow, its pick handler removed" $ do
-            let fragment = "A whole flow leaves effects unhandled: '[State.Category.Effect.PickE]"
+            let fragment = "A whole flow leaves effects unhandled: '[PickE]"
             rejectedShown
                 fragment
                 ( flowOut
@@ -185,7 +182,7 @@ spec = describe "State.Category.Flow" $ do
         it
             "each registered flow, its principal's handler removed: its questions bubble out"
             $ do
-                let fragment = "A whole flow leaves effects unhandled: '[State.Category.Effect.AskE]"
+                let fragment = "A whole flow leaves effects unhandled: '[AskE]"
                 rejectedShown fragment (flowOut (SomeFlow (Handle AwaitHandler engineer)))
                 rejectedShown fragment (flowOut (SomeFlow (Handle AwaitHandler tenX)))
                 rejectedShown fragment (flowOut (SomeFlow (Handle AwaitHandler architect)))
@@ -193,7 +190,7 @@ spec = describe "State.Category.Flow" $ do
         it
             "each flow that ships or forks a PR, its wait handler removed: its waits bubble out"
             $ do
-                let fragment = "A whole flow leaves effects unhandled: '[State.Category.Effect.AwaitE]"
+                let fragment = "A whole flow leaves effects unhandled: '[AwaitE]"
                 rejectedShown fragment (flowOut (SomeFlow (Handle AskHandler engineer)))
                 rejectedShown fragment (flowOut (SomeFlow (Handle AskHandler tenX)))
                 rejectedShown fragment (flowOut (SomeFlow (Handle AskHandler architect)))
@@ -201,7 +198,7 @@ spec = describe "State.Category.Flow" $ do
     describe "ill_typed_outcomes_do_not_compile" $ do
         it "an exit of a step with none" $
             rejectedShown
-                "Outcome leg Exited does not fit step signature '(State.Category.Ty.List State.Category.Ty.Diff, Nothing, State.Category.Ty.Diff)"
+                "Outcome leg Exited does not fit step signature '(List Diff, Nothing, Diff)"
                 (outcomeEvent (packed Fix (by @'Exited Fix)))
 
         it "an outcome into a summand the sum lacks" $
@@ -211,7 +208,7 @@ spec = describe "State.Category.Flow" $ do
 
         it "an outcome packed as another step's" $
             rejectedShown
-                "Couldn't match type ‘State.Step.Review.Fix’ with ‘State.Step.Review.Review’"
+                "Couldn't match type ‘Fix’ with ‘Review’"
                 (outcomeEvent (packed Review (FixDone (Commit (Sha "") Set.empty))))
 
 {- | The deferred error fires when the term is built, which 'show' forces.
@@ -240,29 +237,10 @@ rejectedShown fragment term =
             | otherwise -> expectationFailure ("another type error:\n" <> message)
         Right _ -> expectationFailure "the term type-checked"
 
-{- | Its words one space apart: GHC wraps a long type over lines. A session
-that loads the library beside its package (the quick test's) has GHC qualify
-a name by its unit id; the fragments name it as @cabal test@ prints it.
--}
+-- | Its words one space apart: GHC wraps a long type over lines.
 headline :: String -> String
 headline =
-    unpackaged
-        . unwords
+    unwords
         . foldMap words
         . takeWhile (not . ("In the " `isInfixOf`))
         . lines
-
-{- | The text without unit ids before names (@kategory-0.8.0-inplace-category:@, or a
-hash in place of @inplace@), whatever punctuation precedes them. A unit id is
-a run of letters, digits, dots and hyphens holding a version (a hyphen then a
-digit), directly followed by a colon.
--}
-unpackaged :: String -> String
-unpackaged text = case span isUnitChar text of
-    ("", c : rest) -> c : unpackaged rest
-    ("", "") -> ""
-    (unit, ':' : rest) | isVersioned unit -> unpackaged rest
-    (run, rest) -> run <> unpackaged rest
-  where
-    isUnitChar c = isAlphaNum c || c `elem` ("-." :: String)
-    isVersioned unit = any (\(a, b) -> a == '-' && isDigit b) (zip unit (drop 1 unit))
