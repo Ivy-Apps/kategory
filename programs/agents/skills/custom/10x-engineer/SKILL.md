@@ -1,6 +1,6 @@
 ---
 name: 10x-engineer
-description: Runs a team of engineers as a principal engineer - takes issues, PR links or a big goal across repos, researches, spikes blockers, interviews the user, confirms a task breakdown with a Fuel per task, runs whole /engineer flows in worktrees, one per task, answers their questions as the authority table allows and asks the user the rest with context until the breakdown is confirmed, then rules them all, owns CI waits and delivery, keeps a batched review queue, merges what the user approved head-bound and never on red, and finishes with a fresh-context audit. Driven by the `state` kernel, resumable with `resume`.
+description: Runs a team of engineers as a principal engineer - takes issues, PR links or a big goal across repos, researches, spikes blockers, interviews the user, confirms a task breakdown with a Fuel per task, runs whole /engineer flows in worktrees, one per task, answers their questions as the authority table allows and asks the user the rest with context until the breakdown is confirmed, then rules them all, owns CI waits and delivery, keeps a batched review queue, merges into main only what the user approved, head-bound and never on red, and finishes with a fresh-context audit. Driven by the `state` kernel, resumable with `resume`.
 argument-hint: "[issues, PR links, a goal] | resume [run]"
 ---
 
@@ -168,8 +168,6 @@ leave that repo out and tell the user.
 
 Research the standards that apply too. Give each researcher each repo's
 clone path.
-Check that each repo's CI runs on PRs to `epic/*` before planning an epic
-there; if it does not, say so in the breakdown.
 
 A technical unknown that could change the plan gets one quick spike, a
 `subagent_type: spike` agent, which the hooks track as a researcher. Spawn it
@@ -201,7 +199,7 @@ whole breakdown: read it first. Then each task:
 |---|---|
 | Task | an id, one deliverable, its issues, acceptance criteria, the standards it follows |
 | Repo, deps | what must merge first: earlier tasks only |
-| Shape | independent PR to `main`, child of `epic/<name>`, or a round on an existing PR that stays open |
+| Shape | independent PR to `main`, child of the epic `<name>`, or a round on an existing PR that stays open |
 | Fuel | your call, never a question: Max, Balanced when small, Low when very small |
 | QA | yes or no |
 | Heavy | Gradle or Next.js build: yes or no, for the record only |
@@ -355,7 +353,8 @@ and, green, runs `gh pr ready`. Resumed with "CI finished" under a parent, do
 the same for the child that awaits it, in the foreground: unrecorded,
 `state next` hands back `AWAIT ci` again. A check also red on the head of the default branch: Base.
 
-A fixer's push after the child is done: `state record task <id> ci <url>`,
+After a fixer's push once the child is done, a PR into an epic goes straight
+back to the merge loop. Any other PR: `state record task <id> ci <url>`,
 the same wait. Red: a fresh ci-fixer per `references/brief.md`, and the same
 check red 2 rounds in a row is stuck (Failures). `conflicting` takes Rebase
 in `${CLAUDE_SKILL_DIR}/references/merge.md`; `no-checks` follows
@@ -427,12 +426,16 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   with one empty commit, as GitHub refuses a PR with no commits:
   `git -C <clone> push origin "$(git -C <clone> commit-tree 'origin/main^{tree}' -p origin/main -m 'Draft: epic <name>')":refs/heads/epic/<name>`,
   and `state epic open <name> --repo <owner>/<repo> --branch epic/<name>`.
+  An epic that already has a branch and a draft PR keeps both: skip the push
+  and `gh pr create`, run `state epic open` with `--branch <its branch>`, and
+  add `## Tasks` to its body. Its children skip their CI wait only if the
+  branch is named `epic/<name>` or `epic-<name>`.
 - Right after, open the final PR to `main` as a draft with
   `gh pr create --draft`. Its body is the six blocks for the epic, from the
   plan, in `pr-description`'s shape. Right after the Approach comes `## Tasks`,
   a table `| Task | What | PR | Status |`. Its statuses are ✅ merged, 🔨 in progress, ⏳ waiting and ⏸️ parked. Keep it current with
   `gh pr edit --body-file` after each merge and Re-plan. A draft joins no queue.
-- Child PRs target `epic/<name>` and take the merge loop.
+- Child PRs target the epic's branch and take the merge loop.
 - Children of a later wave branch from the epic.
 - After the last child, finish the draft final PR's body yourself with
   `pr-description`: it is your own step, never a task or a child, as it holds
@@ -442,9 +445,10 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   bold, the same way. Join the merged children's
   requirements files into its `reports/<epic>-requirements.md`. It then takes
   CI, the queue and the merge loop like any PR: the user reviews it and
-  approves. It is never `delivered`: it waits in review until it merges.
+  approves. Red or conflicting: Red epic (Failures). It is never `delivered`:
+  it waits in review until it merges.
   Its queue entry adds a line per child: PR link, what, rulings.
-  Once its body is done, `gh pr ready <n>`, and only then
+  Only once its CI is green and its body is done: `gh pr ready <n>`, then
   `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
   partial final PR, or drop the child. A partial final PR leaves the parked
@@ -511,11 +515,32 @@ queue, with no confirmation. Add it with `state task add ... --base on_default` 
 `breakdown.done`, as a breakdown starts a fresh fan-out without it; `state
 next` spawns it at once, at `merge` too, which goes back to `engineers`. No
 check runs there means CI does not run on push, so the base is unknown: treat
-it as not red. Push the user what broke and each PR it holds. Merges on that
-repo hold until
-the base is green; other repos go on. The base fix takes CI, the queue and
+it as not red. Push the user what broke and each PR it holds. It holds only
+PRs into that branch, until the base is green. PRs into an epic and other
+repos go on. The base fix takes CI, the queue and
 the merge loop like any PR; parked, it asks: retry it, or park the PRs it
 holds.
+
+**Red epic.** An epic's PR, draft or ready, is red or conflicting. Take the
+first step that matches, from the top at each wake:
+
+1. A child 10x opened the epic: resume that child with the result.
+2. An `epic-fix` task of this epic is open: wait until it merges.
+3. Conflicting: skip to step 7.
+4. Red on the default branch too: Base.
+5. Red on an older head: wait again.
+6. Red, and this head had no rerun yet:
+   `gh run rerun <workflow run id> --failed`, then wait again. Do it whatever
+   the log says, before any fix.
+7. The same failure after an `epic-fix` merged: `state ask --kind Stuck`.
+8. Else add a task `epic-fix-<name>-<n>` with
+   `--base on_epic:<name> --fuel low` and no confirmation. Its brief: merge the
+   default branch in, then fix <the failure>, or revert the PR that broke it.
+   The review covers only the fix and the conflict resolution.
+
+Other tasks go on. Only step 7 asks. Never ask what the fix should be: the fix
+task decides. A choice the user did not ask for is a ruling, flagged IMPORTANT
+in its PR body.
 
 Check a worker's claim about broken infrastructure yourself before acting on
 it. Parked work is never discarded: keep its branch and PR.
@@ -540,9 +565,12 @@ with the session, so:
    read each task's PR and issues on
    GitHub. GitHub wins: a PR merged or closed meanwhile goes through Wakes in
    `${CLAUDE_SKILL_DIR}/references/merge.md`.
-2. Read each open PR's `gh pr checks` and reviews once, and wait again on
-   each PR whose CI is pending, as CI does. A change request or comment on a task
-   with a running child: `state record held`.
+2. Read `gh pr checks` and the reviews once for each open PR, each live
+   epic's PR included. Wait again on each PR whose CI is pending, as CI does,
+   but never on a PR into an epic. An epic child at `AWAIT ci`: resume it at
+   once with "Run `state next`." An epic's PR red or conflicting: Red epic.
+   A change request or comment on a task with a running child: `state record
+   held`.
 3. With `restarted` logged, `state next` prints `RESUME` for each child that
    lost its agent: a fresh agent of the role it names, with its spawn
    prompt; its `state init` line resumes its run. A ci-fixer whose `<head>` is no longer the live head pushed: a rebase

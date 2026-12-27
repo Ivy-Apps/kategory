@@ -56,7 +56,9 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   re-review cap is spent. A Not met verdict is always fixed. Then
   `describe` writes the PR body, and above Low `visual` and `simplify_pr`
   polish it.
-- **Hand-over is a ready PR on green CI.**
+- **Hand-over is a ready PR on green CI.** A PR into an epic's branch is
+  handed over ready without waiting for its CI: the kernel records
+  `await_ci.deferred`, and the CI of the epic's own PR decides.
 - **Every law is a test.** A law names its test, or says Assumed and why:
   [Laws and tests](../harness/CATEGORY-THEORY.md#laws-and-tests).
 - **Haskell for the kernel.** Typed steps and flow terms turn wrong gluing

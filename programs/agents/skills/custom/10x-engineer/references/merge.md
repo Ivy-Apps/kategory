@@ -20,32 +20,50 @@ does not run on push, so the base is unknown: SKILL.md's Base says how to treat 
 
 ## Gates
 
-Every one must hold for the SHA you read. Rulesets enforce the approval count
-only: they do not require CI, and they keep an approval across later pushes.
+A PR based on an epic needs only two things. Its task is in review with no live
+agent. The PR is ready and free of conflicts. In conflict: Rebase.
+
+Every other PR takes the table. Every gate must hold for the SHA
+you read. Rulesets enforce the approval count only: they do not require CI, and they keep an approval across later pushes.
 
 | Gate | Holds when | Otherwise |
 |---|---|---|
 | Open | `state` is `OPEN`, `isDraft` false | Merged or closed: Wakes. Draft: `state ask --kind <K>` |
-| Approved | an epic child (base `epic/<name>`): always, never ask. Else the user's latest non-`COMMENTED` review is `APPROVED`, on this SHA or on one the task's merge-safe heads chain to it | Ask for approval |
+| Approved | the user's latest non-`COMMENTED` review is `APPROVED`, on this SHA or on one its merge-safe heads chain to it | Ask for approval |
 | Green | `gh pr checks` exits 0 with at least one check, or the PR has no check and a recorded answer or ruling accepts that | SKILL.md's CI |
 | Base | `failed` is 0, or this PR is the base fix | SKILL.md's **Base** under Failures, as for a red PR, then take the next PR |
 | Current | `behind_by` is 0 and `mergeable` is not `CONFLICTING` | Rebase |
 
-Only the user's review counts, read from `reviews`, never a comment. A CI fix or
-any other push after approval needs a new approval. A PR to `main` never
-skips the Approved gate.
+An epic's PR that is red or conflicting takes SKILL.md's **Red epic** instead.
+
+Only the user's review counts, read from `reviews`, never a comment. A push
+after approval needs a new approval, unless the merge-safe heads chain it. A
+PR to `main` never skips the Approved gate.
 
 ## Merge
 
+Run the one command that fits the PR:
+
 ```sh
+# the PR of an epic-fix-<name>-<n> task
+gh pr merge <n> --repo <owner>/<repo> --merge --match-head-commit <sha>
+# any other PR
 gh pr merge <n> --repo <owner>/<repo> --squash --match-head-commit <sha>
 ```
+
+A squashed `epic-fix` drops the default branch as a parent, and the conflict
+comes back.
 
 `mergeable` may read `UNKNOWN`: read it once more before acting. Still
 `UNKNOWN`: merge anyway, GitHub refuses a conflict. A refused merge: read again
 from the top. Refused twice: `state ask --kind Stuck`.
 
 ## Rebase
+
+An epic and an `epic-fix` PR merge their base in, never a rebase. An epic takes
+the call in After each merge, step 3, then step 6, and nothing below. For an
+`epic-fix` PR, the ci-fixer's prompt says `git merge origin/<base>` and a
+plain push.
 
 Through a fresh ci-fixer in the task's worktree, in `references/brief.md`'s form,
 given the live `headRefOid`. On its hand-back,
@@ -61,11 +79,10 @@ git -C <worktree> rev-list --merges origin/<base>..<new head>
   Add the line `<old head> -> <new head>` to the task's merge-safe heads,
   `~/.10x/<run>/reports/<task>-heads.txt`. Approved then passes
   without a new approval only if the chain reaches an approved commit.
-- Anything else: code changed, so no chain. The Approved gate asks for a new
-  approval: say what changed. An epic child needs none.
+- Anything else: code changed, so no chain. If the Approved gate asks for a new
+  approval, say what changed.
 
-Either way, `state record task head <id> <new head>`, then SKILL.md's CI,
-whose green reruns the gates.
+Either way, `state record task head <id> <new head>`, then SKILL.md's CI.
 
 ## After each merge
 
@@ -81,18 +98,24 @@ yourself:
 2. `git -C <clone> worktree remove <path>`, then
    `git -C <clone> branch -D <branch>`, with `<clone>` as `references/brief.md`
    defines it.
-3. After a base fix, merge the default branch into each live epic of that repo,
-   never a rebase, since children branch from it:
-   `gh api repos/<owner>/<repo>/merges -f base=epic/<name> -f head=<default>`.
-   A 409 is a conflict: `state ask --kind <K>` it. An epic whose final PR has an agent is
-   skipped: the Current gate catches it.
+3. After a base fix, merge the default branch into each live epic of that repo:
+   `gh api repos/<owner>/<repo>/merges -f base="<the epic's branch>" -f head=<default>`.
+   A 409 is a conflict: Red epic. Else fetch and run
+   `git -C <clone> rev-list --parents -n 1 <new head>`. The merge is clean if
+   its parents are the old head and a commit of the default branch: add
+   Rebase's line to `~/.10x/<run>/reports/<epic>-heads.txt`. An epic whose
+   final PR has an agent is skipped: the Current gate catches it.
 4. Read `mergeable` for each other open PR of a live task in that repo. A
    `CONFLICTING` PR gets a rebase, and after a base fix so does each PR red on
    the base, at once. A task with an agent is
-   skipped: the Current gate catches it. One merely behind rebases when its turn
-   comes, so CI does not run for nothing.
+   skipped: the Current gate catches it. One merely behind waits for its turn, so CI
+   does not run for nothing.
 5. An epic child: update the epic draft's task table. Dispatch what the merge
-   unblocked, then take the next approved PR.
+   unblocked.
+6. For each epic this merge or step 3 changed, start `pr-ci-wait` on the
+   epic's PR, if none runs and no fix is open. It ends `red` or `conflicting`: Red epic.
+
+Then take the next PR that may merge.
 
 ## Wakes
 
@@ -102,7 +125,6 @@ you get: a CI result, a hand-back or the user's message, such as
 
 - `APPROVED`: this loop for a task in review. One in CI gets here once green.
 - `CHANGES_REQUESTED` or a new comment from the user: triage it like a hand-back.
-  What it needs goes to a fresh fixer, then SKILL.md's CI, then a new
-  approval.
+  What it needs goes to a fresh fixer, then SKILL.md's CI, then the Gates.
 - PR merged by hand: After each merge. Closed unmerged:
   `state record task <id> parked closed unmerged --pr <url>`, notify.

@@ -86,6 +86,7 @@ module State.E2E.Harness (
     prUrlString,
     ciAwaited,
     pullRequest,
+    pullRequestInto,
     Repo (..),
     exporting,
     writeExecutable,
@@ -755,12 +756,18 @@ ciAwaited =
         <> prUrl
         <> "` as a background shell task; its last line names the outcome"
 
--- | The branch's PR as @gh pr view --json@ prints it: draft or not, and its GitHub state.
+-- | The branch's PR into main as @gh pr view --json@ prints it: draft or not, and its GitHub state.
 pullRequest :: Bool -> String -> String
-pullRequest isDraft prState =
+pullRequest = pullRequestInto "main"
+
+-- | 'pullRequest' into this base branch.
+pullRequestInto :: String -> Bool -> String -> String
+pullRequestInto base isDraft prState =
     "{\"url\":\""
         <> prUrlString
-        <> "\",\"baseRefName\":\"main\",\"baseRefOid\":\""
+        <> "\",\"baseRefName\":\""
+        <> base
+        <> "\",\"baseRefOid\":\""
         <> replicate 40 '0'
         <> "\",\"headRefName\":\"feat\",\"isDraft\":"
         <> (if isDraft then "true" else "false")
