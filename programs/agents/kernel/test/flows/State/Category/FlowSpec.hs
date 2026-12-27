@@ -55,7 +55,7 @@ spec = describe "State.Category.Flow" $ do
 
         it "an optional step with an exit" $
             rejected
-                "Couldn't match type: Just State.Category.Ty.PR with: Nothing"
+                "Couldn't match type: Just (State.Category.Ty.Sum ['(\"green\", State.Category.Ty.PR), '(\"deferred\", State.Category.Ty.PR)]) with: Nothing"
                 (skippable AwaitCi (always Never))
 
         it "a loop whose body never exits" $
@@ -83,7 +83,7 @@ spec = describe "State.Category.Flow" $ do
         -}
         it "a series whose two sides exit with different types" $
             rejected
-                "Both sides of :> exit, with different types: State.Category.Ty.Diff and State.Category.Ty.PR"
+                "Both sides of :> exit, with different types: State.Category.Ty.Diff and State.Category.Ty.Sum ['(\"green\", State.Category.Ty.PR), '(\"deferred\", State.Category.Ty.PR)]"
                 ( Do Review :> Do FixSlice :> Do Describe :> Do AwaitCi ::
                     Flow
                         _

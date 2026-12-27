@@ -89,7 +89,6 @@ module State.Run.EventGen (
     corrected,
     verbatim,
     epicNamed,
-    genEpicName,
     genEpicMove,
     genSha,
     genSaid,
@@ -268,7 +267,7 @@ import State.Step.Artifact (
     parseEpicName,
     shellPath,
  )
-import State.Step.ArtifactGen (genHex, genSha)
+import State.Step.ArtifactGen (genEpicName, genHex, genSha)
 import State.Step.Build (Outcome (..))
 import State.Step.Catalog (AnyOutcome (..), Layer (..), outcome, outcomeEvent)
 import State.Step.Fan (Outcome (..), fanOuts)
@@ -1301,11 +1300,6 @@ genBaseAt i =
                ]
         )
 
-genEpicName :: Gen EpicName
-genEpicName =
-    Gen.text (Range.linear 1 10) Gen.alphaNum
-        >>= maybe (error "an alphanumeric word is an epic name") pure . parseEpicName
-
 {- | A breakdown of up to five tasks, @t1@ to @tn@, each depending on some
 earlier ones.
 -}
@@ -1489,6 +1483,7 @@ templates =
     , outcome (VisualDone (Sha ""))
     , outcome (SimplifyPrDone (Sha ""))
     , outcome (AwaitCiGreen (Sha ""))
+    , outcome AwaitCiDeferred
     , outcome (AwaitCiRed (Sha "") (Check "" :| []))
     , outcome (FixPrDone (Sha ""))
     , outcome (ReadyDone (Url ""))
@@ -1594,6 +1589,7 @@ likeIn = \case
         VisualDone _ -> VisualDone <$> genSha
         SimplifyPrDone _ -> SimplifyPrDone <$> genSha
         AwaitCiGreen _ -> AwaitCiGreen <$> genSha
+        AwaitCiDeferred -> pure AwaitCiDeferred
         AwaitCiRed _ _ ->
             AwaitCiRed
                 <$> genSha

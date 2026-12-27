@@ -494,19 +494,22 @@ describe = Do Describe :> skippableBlock "polish" lowSkips (Do Visual :> Do Simp
 
 type DescribeS = DoS Describe :>> SkippableS 'PR (DoS Visual :>> DoS SimplifyPR)
 
-{- | No level skips @ready@: a round on an existing PR leaves its PR as it
+{- | CI ends green, or deferred when the PR goes into an epic: either way the PR
+goes on to @ready@. No level skips @ready@: a round on an existing PR leaves its PR as it
 is, by its task's shape, and records the url it keeps. @gaps@ runs last, so
 it sees every gap the run hit, and delays nothing the user waits on.
 -}
 ship :: Flow ShipS 'PR 'Nothing 'PR
 ship =
     Loop "ci" (Do AwaitCi :> upTo 5 Stop (Step FixPR))
+        :> Case (#green :-> Id :& #deferred :-> Id :& End)
         :> Do Ready
         :> Case (#done :-> Id :& #skipped :-> Id :& End)
         :> Do Gaps
 
 type ShipS =
     LoopS (DoS AwaitCi :>> CappedS (DoS FixPR))
+        :>> CaseS '[IdS, IdS]
         :>> DoS Ready
         :>> CaseS '[IdS, IdS]
         :>> DoS Gaps

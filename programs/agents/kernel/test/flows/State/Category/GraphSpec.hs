@@ -22,6 +22,7 @@ import State.Category.Flow (
 import State.Category.Flow qualified as Flow
 import State.Category.FlowGen (
     AnyFlow (..),
+    ciChecks,
     ctxKit,
     diffKit,
     genBranching,
@@ -128,25 +129,25 @@ spec = describe "State.Category.Graph" $ do
 
     it "refuses a loop id used twice: their rounds would mix" $
         graph
-            (Loop "ci" (Do AwaitCi :> Loop "ci" (Do AwaitCi :> fixCapped) :> fixCapped))
+            (Loop "ci" (ciChecks :> Loop "ci" (ciChecks :> fixCapped) :> fixCapped))
             `shouldBe` Left (SameLoop "ci")
 
     it "refuses a loop whose body caps no step: nothing bounds it" $
-        graph (Loop "ci" (Do AwaitCi :> Do FixPR))
+        graph (Loop "ci" (ciChecks :> Do FixPR))
             `shouldBe` Left (Unbounded "ci")
 
     it
         "refuses a loop whose only cap is a nested loop's: it starts afresh each time"
-        $ graph (Loop "outer" (Do AwaitCi :> Loop "ci" (Do AwaitCi :> fixCapped)))
+        $ graph (Loop "outer" (ciChecks :> Loop "ci" (ciChecks :> fixCapped)))
             `shouldBe` Left (Unbounded "outer")
 
     it "refuses a loop whose only cap is past its exit: no round reaches it" $
-        graph (Loop "ci" (Do AwaitCi :> Flow.Exit :> fixCapped))
+        graph (Loop "ci" (ciChecks :> Flow.Exit :> fixCapped))
             `shouldBe` Left (Unbounded "ci")
 
     it
         "refuses a Refuse cap on a step whose every outcome stays in its loop: past the cap nothing is left to record"
-        $ graph (Loop "ci" (Do AwaitCi :> upTo 5 Refuse (Step FixPR)))
+        $ graph (Loop "ci" (ciChecks :> upTo 5 Refuse (Step FixPR)))
             `shouldBe` Left (RefuseWithoutWayOut (Place [1] mempty (StateName "fix_pr")))
 
     describe "a fork and its await" $ do

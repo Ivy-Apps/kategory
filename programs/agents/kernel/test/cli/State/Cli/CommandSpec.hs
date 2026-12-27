@@ -157,6 +157,7 @@ import State.Step.Artifact (
 import State.Step.Catalog (
     AnyStep (..),
     historicalSteps,
+    leadRecords,
     outcome,
     outcomeDecoders,
     outcomeEvent,
@@ -1599,6 +1600,22 @@ spec = describe "State.Cli.Command" $ do
         it "fixes an unknown event matching no step by state next" $
             (unknownEvent g (runAt fueled) "nope").fixes `shouldBe` pure "state next"
 
+        it
+            "refuses await_ci.deferred by hand, naming green and red alone, fixed by state next"
+            $ (\failure -> (failure.why, failure.fixes))
+                (unknownEvent g (runAt awaitingCi) "await_ci.deferred")
+                `shouldBe` ( "at await_ci the run takes await_ci.green, await_ci.red"
+                           , pure "state next"
+                           )
+
+        it "fixes an event with no arrow at await_ci by its green and red alone" $
+            (explainedAt awaitingCi (noArrowAt awaitingCi)).fixes
+                `shouldBe` "state record await_ci.green"
+                    :| ["state record await_ci.red \"<check>\""]
+
+        it "parses no await_ci.deferred: no one records it by hand" $
+            recorded ["await_ci.deferred"] `shouldBe` Left "not a record"
+
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
@@ -1673,11 +1690,12 @@ spec = describe "State.Cli.Command" $ do
                     )
 
     describe "help" $ do
-        it "record's help lists every event the flow's arrows take" $
+        it "record's help lists every event the flow's arrows take from a lead" $
             -- An await's edges take no event, nor a fork of child runs', whose child's
             -- init records its spawn; a scoped event is recorded by its step's bare name.
             [ event
             | ((from, event), _) <- Map.toList g.edges
+            , leadRecords from event
             , isNothing (unrecorded g from)
             , isNothing (childFlowAt g from)
             , not
@@ -1745,6 +1763,7 @@ spec = describe "State.Cli.Command" $ do
     interviewing = fueled <> [Took mempty (pickOf "gather" "interview")]
     skipping = fueled <> take 21 happyPath
     simplifying = fueled <> take 9 happyPath
+    awaitingCi = fueled <> take 27 happyPath
     planned = fueled <> take 14 happyPath
     picking = fueled <> take 23 happyPath <> [stepTook (ReviewRows sha)]
     -- Why the run of these events refuses, in the engineer's flow at Balanced Fuel.

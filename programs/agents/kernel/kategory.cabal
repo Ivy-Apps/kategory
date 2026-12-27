@@ -506,6 +506,7 @@ library flows-testlib
     State.Review.BodyKindSpec
     State.Review.ReviewerSpec
     State.RoleSpec
+    State.Step.ArtifactSpec
 
   build-depends:
     , containers

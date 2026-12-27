@@ -712,6 +712,11 @@ spec = describe "State.Protocol.Advice" $ do
             next withPr (runAt (past 27))
                 `shouldBe` AwaitOn (CiOn (PrsKnown (prUrl :| [])))
 
+        it
+            "offers a wait on CI its green and red alone: the kernel records a deferred one"
+            $ map (.command) (advise steps g withPr (runAt (past 27))).leads
+                `shouldBe` ["state record await_ci.green", "state record await_ci.red <check>..."]
+
         it "records ready once GitHub says the PR is ready" $
             due withPr {pr = Just (prOf IsReady)} atReady
                 `shouldBe` Just (stepTook (ReadyDone prUrl))

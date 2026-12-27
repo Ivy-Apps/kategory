@@ -15,6 +15,7 @@ module State.Step.Catalog (
     allSteps,
     historicalSteps,
     unrecordedEvents,
+    leadRecords,
     stepEvents,
     termSteps,
     termSkips,
@@ -84,7 +85,7 @@ import State.Step.Pick (PickStep, Sing (Pick), pickOutcomes)
 import State.Step.Plan (PlanStep)
 import State.Step.Review (ReviewStep, Sing (Review))
 import State.Step.ReviewRun (ReviewRunStep, Sing (GatherSources, VerifyPlan))
-import State.Step.Ship (ShipStep)
+import State.Step.Ship (Outcome (AwaitCiDeferred), ShipStep)
 import State.Step.Ticket (TicketStep)
 
 -- | A layer of steps, by the kind of its steps.
@@ -223,9 +224,9 @@ historicalSteps =
 
 {- | The step outcomes no lead records: a forked child's done, which its
 worker's hand-back carries, a pure join's, which passes at once, a
-review's gather's, which @state next@ logs with the sources it reads, and
-a pr-review's verify_plan's, which triage.done's write logs with the
-groups it plants.
+review's gather's, which @state next@ logs with the sources it reads, a
+pr-review's verify_plan's, which triage.done's write logs with the groups it
+plants, and a deferred CI, which the PR's base decides.
 -}
 unrecordedEvents :: [EventName]
 unrecordedEvents =
@@ -235,6 +236,7 @@ unrecordedEvents =
     ]
         <> stepEvents GatherSources
         <> stepEvents VerifyPlan
+        <> [outcomeEvent (outcome AwaitCiDeferred)]
   where
     unrecorded :: Step.Outcomes e o -> [Step.OutcomeName]
     unrecorded = \case
@@ -245,6 +247,10 @@ unrecordedEvents =
         Step.ExitsOneOf _ -> []
         Step.Branches -> []
         Step.OpensChildren -> []
+
+-- | Whether a lead may record the event at this place, in any scope: none of 'unrecordedEvents'.
+leadRecords :: Place -> EventName -> Bool
+leadRecords place event = EventName place.name event.outcome `notElem` unrecordedEvents
 
 -- | A step's events: its exit and continuing ones, or one per branch.
 stepEvents :: (StepSet k) => Sing (s :: k) -> [EventName]

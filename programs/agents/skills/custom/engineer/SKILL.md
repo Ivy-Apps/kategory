@@ -164,7 +164,7 @@ in its await: `slice.done` lands at `implementers`, and `pick.loop` at
 | skip_polish | you | run: visual; skip: await_ci |
 | visual | pr-visualizer | done: simplify_pr |
 | simplify_pr | pr-simplifier | done: await_ci |
-| await_ci | you | green: ready; red: fix_pr |
+| await_ci | you | deferred: ready; green: ready; red: fix_pr |
 | fix_pr | ci-fixer | done: await_ci |
 | ready | you | done: gaps; skipped: gaps |
 | gaps | you | done: end |

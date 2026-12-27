@@ -125,6 +125,7 @@ stateDiagram-v2
   skip_polish --> await_ci: skip
   visual --> simplify_pr: done
   simplify_pr --> await_ci: done
+  await_ci --> ready: deferred
   await_ci --> ready: green
   await_ci --> fix_pr: red
   fix_pr --> await_ci: done
