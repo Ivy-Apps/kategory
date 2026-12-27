@@ -102,7 +102,9 @@ Never add an import that needs a new folder in a joined library.
    `features/processes/<name>/stored/`, their own library
    `processes-<name>-stored`, which `run` imports.
 3. Add `library <rank>-<name>` to `kategory.cabal`, never to a joined library.
-   `kernel/default.nix` reads the libraries from there.
+   `kernel/default.nix` reads the libraries from there. In
+   `App.ArchitectureSpec` add its `Library` case with its folder and what it
+   may import, and each new module to its list in `inLayer`.
 4. Add its tests, as below.
 5. A new event: a constructor in `Run.Event`, its codec in `Run.EventCodec`,
    its arm in `Run.Fold`, and its frozen samples (`haskell.md`).
@@ -149,6 +151,7 @@ imports neither:
   an import from another unit by its whole interface hash, so without it a
   body edit at `-O1` recompiles every importer in other libraries. CI and the
   installed `state` are Nix builds and skip it.
+
 ### The run store
 
 A run appends its events to one SQLite database,

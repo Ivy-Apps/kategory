@@ -10,7 +10,7 @@ build-type:    Simple
 -- its Prelude mixin: base's Prelude keeps the dependency set small.
 -- Off on purpose: -Wpartial-fields bans a sum with fields, whose unsafe reads
 -- -Wincomplete-record-selectors refuses, and -Wredundant-constraints flags the
--- category library's type-level proofs.
+-- type-level proofs of `Engine.Graph`.
 common shared-properties
   default-language:   GHC2024
   ghc-options:

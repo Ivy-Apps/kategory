@@ -28,20 +28,18 @@ spec = describe "kernel architecture" $ do
 
         -- Catches a feature dir the scan never finds a module in.
         it "gives every feature a module" $ do
-            found <-
-                traverse (\feature -> (feature.dir,) <$> modulesOf feature) =<< features
+            found <- traverse (\feature -> (feature.dir,) <$> modulesOf feature) features
             [dir | (dir, []) <- found] `shouldBe` []
 
         -- Cabal lets a library import only the libraries it lists, so these
-        -- three hold the imports to 'allowed'. The scan reads only the dirs of
-        -- a 'Library': one it does not name would escape every rule here.
+        -- three hold the imports to 'allowed'. The scan reads only the feature
+        -- dirs: a library no feature names would escape every rule here.
         it "names two libraries per feature, its code and its specs, and no other" $ do
             stanzas' <- featureStanzas
-            coded <- features
-            helped <- filterM (holds "testlib") coded
-            tested <- filterM (holds "tests") coded
+            helped <- filterM (holds "testlib") features
+            tested <- filterM (holds "tests") features
             ( sort (map (.name) stanzas')
-                , [feature.dir | feature <- coded, feature `notElem` tested]
+                , [feature.dir | feature <- features, feature `notElem` tested]
                 )
                 `shouldBe` ( sort . map libraryName $
                                 map Code libraries <> map Testlib helped <> map Specs tested
@@ -49,21 +47,19 @@ spec = describe "kernel architecture" $ do
                            )
 
         it "builds every feature library from its own dir alone" $ do
-            found <- featureStanzas
+            found <- featureLibraries
             [ (library.name, library.sourceDirs)
-              | library <- found
-              , library.name /= nameOver library.sourceDirs
+              | (library, part) <- found
+              , library.sourceDirs /= sourceDirsOf part
               ]
                 `shouldBe` []
 
         it "lets every feature library depend only on the libraries it may import" $ do
-            found <- featureStanzas
-            parts <- partNamed <$> features
+            found <- featureLibraries
             sort
                 [ (library.name, sort outside)
-                | library <- found
-                , Just part <- [Map.lookup library.name parts]
-                , let outside = filter (not . mayDepend parts part) (internalDeps library)
+                | (library, part) <- found
+                , let outside = filter (not . mayDepend part) (internalDeps library)
                 , not (null outside)
                 ]
                 `shouldBe` liftedSpecs
@@ -81,11 +77,11 @@ spec = describe "kernel architecture" $ do
 
         it "runs every feature's specs in a suite of its own and in unit-test" $ do
             found <- cabalStanzas
-            tested <- filterM (holds "tests") =<< features
+            tested <- filterM (holds "tests") features
             let suites = Map.fromList [(suite.name, suite) | suite <- found, suite.kind == TestSuite]
             ( [ feature.dir
                 | feature <- tested
-                , Map.notMember (folderName feature.dir <> "-test") suites
+                , Map.notMember (folderName feature <> "-test") suites
                 ]
                 , [ library
                   | library <- map (libraryName . Specs) tested
@@ -233,9 +229,7 @@ spec = describe "kernel architecture" $ do
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
 {- | The libraries of the kernel's code. Most hold one feature. Features in a
-loop share one, until the last import that closes the loop goes. The cabal file
-alone says which features: one never joins a library that holds several, it
-moves out of one.
+loop share one, until the last import that closes the loop goes.
 -}
 data Library
     = Shared
@@ -251,17 +245,41 @@ data Library
 libraries :: [Library]
 libraries = [minBound .. maxBound]
 
--- | A library's name in the cabal file.
-codeName :: Library -> String
-codeName = \case
-    Shared -> "shared"
-    Engine -> "joined-engine"
-    Delivery -> "facts-delivery"
-    Notes -> "facts-notes"
-    Planning -> "facts-planning"
-    HandbacksStored -> "processes-handbacks-stored"
-    HandoverStored -> "processes-handover-stored"
-    Run -> "joined-run"
+{- | The source dirs a library builds from, from the package root: a feature
+each. A feature never joins a library that holds several: it moves out of one.
+-}
+featureDirs :: Library -> [FilePath]
+featureDirs = \case
+    Shared -> ["shared"]
+    Engine -> ["engine", "features/facts/usage"]
+    Delivery -> ["features/facts/delivery"]
+    Notes -> ["features/facts/notes"]
+    Planning -> ["features/facts/planning"]
+    HandbacksStored -> ["features/processes/handbacks/stored"]
+    HandoverStored -> ["features/processes/handover/stored"]
+    Run ->
+        [ "run"
+        , "app"
+        , "features/facts/feedback"
+        , "features/facts/gaps"
+        , "features/facts/questions"
+        , "features/facts/requirements"
+        , "features/facts/review"
+        , "features/facts/workgraph"
+        , "features/flows/architect"
+        , "features/flows/blocks"
+        , "features/flows/chief"
+        , "features/flows/engineer"
+        , "features/flows/tenx"
+        , "features/flows/upgrader"
+        , "features/processes/chief"
+        , "features/processes/chief/stored"
+        , "features/processes/handbacks"
+        , "features/processes/handover"
+        , "features/processes/hooks"
+        , "features/processes/hooks/stored"
+        , "features/processes/poster"
+        ]
 
 {- | The libraries a library may import: every one below it, so the table is
 transitively closed and the libraries form a DAG.
@@ -282,16 +300,8 @@ allowed =
 data Feature = Feature {dir :: FilePath, library :: Library}
     deriving stock (Eq, Show)
 
-features :: IO [Feature]
-features = do
-    found <- featureStanzas
-    pure
-        [ Feature {dir, library}
-        | library <- libraries
-        , built <- found
-        , built.name == codeName library
-        , dir <- built.sourceDirs
-        ]
+features :: [Feature]
+features = [Feature {dir, library} | library <- libraries, dir <- featureDirs library]
 
 {- | The features with no specs of their own. Specs of other features cover
 them: a flow's and a step's those of @engine@ and @run@, a stored type's those
@@ -349,25 +359,26 @@ data Part = Code Library | Testlib Feature | Specs Feature
 -- | A part's library name.
 libraryName :: Part -> String
 libraryName = \case
-    Code library -> codeName library
-    Testlib feature -> folderName feature.dir <> "-testlib"
-    Specs feature -> folderName feature.dir <> "-tests"
+    Code library -> case [folderName feature | feature <- features, feature.library == library] of
+        [alone] -> alone
+        several -> foldMap ("joined-" <>) (listToMaybe several)
+    Testlib feature -> folderName feature <> "-testlib"
+    Specs feature -> folderName feature <> "-tests"
 
-{- | The name of the library that builds these source dirs: its one dir's, or
-@joined-@ and its first dir's.
--}
-nameOver :: [FilePath] -> String
-nameOver = \case
-    [alone] -> folderName alone
-    several -> foldMap (("joined-" <>) . folderName) (listToMaybe several)
-
--- | A source dir as the cabal file's names spell it: @facts-gaps@.
-folderName :: FilePath -> String
-folderName dir = map dash (fromMaybe dir (stripPrefix "features/" dir))
+-- | A feature's dir as the cabal file's names spell it: @facts-gaps@.
+folderName :: Feature -> String
+folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" feature.dir))
   where
     dash = \case
         '/' -> '-'
         c -> c
+
+-- | A part's source dirs, from the package root.
+sourceDirsOf :: Part -> [FilePath]
+sourceDirsOf = \case
+    Code library -> featureDirs library
+    Testlib feature -> [feature.dir <> "/testlib"]
+    Specs feature -> [feature.dir <> "/tests"]
 
 -- | Whether a feature's dir has files in a folder of its own, such as @tests@.
 holds :: FilePath -> Feature -> IO Bool
@@ -375,23 +386,23 @@ holds folder feature =
     any ((feature.dir <> "/" <> folder <> "/") `isPrefixOf`)
         <$> packageFiles feature.dir
 
--- | The part of these features a library name names: the inverse of 'libraryName'.
-partNamed :: [Feature] -> Map String Part
-partNamed coded =
+-- | The part a library name names: the inverse of 'libraryName'.
+partNamed :: Map String Part
+partNamed =
     Map.fromList
         [ (libraryName part, part)
         | part <-
             map Code libraries
-                <> foldMap (\feature -> [Testlib feature, Specs feature]) coded
+                <> foldMap (\feature -> [Testlib feature, Specs feature]) features
         ]
 
-{- | Whether a part's library may list a library, given the parts by name: code
-the code 'allowed' names; helpers and specs the shared 'testlib', and the code
-and the helpers of their own library or of one 'allowed' names, so no spec
-lifts a feature above it. Nothing lists a spec.
+{- | Whether a part's library may list a library: code the code 'allowed'
+names; helpers and specs the shared 'testlib', and the code and the helpers of
+their own library or of one 'allowed' names, so no spec lifts a feature above
+it. Nothing lists a spec.
 -}
-mayDepend :: Map String Part -> Part -> String -> Bool
-mayDepend parts part library = case (part, Map.lookup library parts) of
+mayDepend :: Part -> String -> Bool
+mayDepend part library = case (part, Map.lookup library partNamed) of
     (_, Just (Specs _)) -> False
     (Code own, Just (Code other)) -> Set.member other (allowed own)
     (Code _, Just (Testlib _)) -> False
@@ -431,6 +442,12 @@ featureStanzas = filter feature <$> cabalStanzas
         Executable -> False
         TestSuite -> False
         Common -> False
+
+-- | The libraries whose name a part has, each with that part.
+featureLibraries :: IO [(Stanza, Part)]
+featureLibraries =
+    mapMaybe (\library -> (library,) <$> Map.lookup library.name partNamed)
+        <$> featureStanzas
 
 cabalStanzas :: IO [Stanza]
 cabalStanzas = readFile cabalFile >>= either fail pure . stanzas
@@ -548,7 +565,7 @@ blocks = \case
 
 -- | Every kernel library module with its source file, duplicates kept.
 scan :: IO [(String, FilePath)]
-scan = fmap concat . traverse modulesOf =<< features
+scan = concat <$> traverse modulesOf features
 
 {- | The modules of a feature's dir with their files. Its lower-case folders,
 such as @tests@ and @stored@, are source dirs of their own.
