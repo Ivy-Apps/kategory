@@ -48,7 +48,7 @@ data Handler (eff :: Eff) where
     PickHandler :: Handler PickE
     {- | Whoever started the run answers the question: the user for a run of
     their own, the parent run for a linked child, which rules or re-raises
-    it up. Who that is, is the run's 'Facts.Questions.Data.Stored.Question.Principal', a runtime
+    it up. Who that is, is the run's 'Engine.Run.Stored.Principal.Principal', a runtime
     value: the same flow roots both runs.
     -}
     AskHandler :: Handler AskE
