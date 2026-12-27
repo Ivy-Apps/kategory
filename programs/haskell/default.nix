@@ -354,6 +354,9 @@ in
         doHaddock = false;
         # No profiling libs: each would compile every module twice, for .p_o.
         enableLibraryProfiling = false;
+        # No shared libs, to save compile time in CI: each needs every module's
+        # .dyn_o too, and the suites and executables link the static ones.
+        enableSharedLibraries = false;
         postInstall = (drv.postInstall or "") + ''
           install -Dm755 -t "$out/bin" ${
             lib.concatMapStringsSep " " (suite: "dist/build/${suite}/${suite}") (lib.attrValues testSuites)
