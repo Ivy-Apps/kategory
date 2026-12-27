@@ -44,6 +44,7 @@ import State.Run.Event (
     stepTook,
  )
 import State.Run.EventGen (requirementId)
+import State.Show (tshow)
 import State.Step.Review (Outcome (PickFinal, PickLoop))
 import Test.Hspec (
     Expectation,
@@ -625,19 +626,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 twoCausesAtPlanOver
                     [(Review.path file, Hunk 1 1) | file <- ["src/Ui.hs", "src/Api.hs"]]
                     world
-                for_ [("ui", "src/Ui.hs"), ("api", "src/Api.hs"), ("seams", "src")] $ \(shard, assigned) ->
-                    succeeds
-                        world
-                        [ "shard"
-                        , "add"
-                        , shard
-                        , "--title"
-                        , shard
-                        , "--why"
-                        , "it changes"
-                        , "--assign"
-                        , assigned
-                        ]
+                shardsAdded world [("ui", "src/Ui.hs"), ("api", "src/Api.hs"), ("seams", "src")]
                 succeeds world ["cause", "C1", "--owner", "house-rules@api"]
                 succeeds world ["cause", "C2", "--owner", "house-rules@ui"]
                 refused <- state world planDone
@@ -764,6 +753,98 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             sources <- childSources world
             (refused.code, sources) `shouldBe` (2, [])
 
+    describe "with two faults at once, review_plan.done tells" $ do
+        it "the parent's log it cannot read, before the run no session took over" $ \world -> do
+            _ <- untakenReview world
+            unread <- unreadIn world notes
+            refused <- state world planDone
+
+            refused `shouldRefuseSaying` unread
+
+        it "the run no session took over, before the requirement in no group" $ \world -> do
+            untaken <- untakenReview world
+            refused <- state world ["record", "review_plan.done", "code", "R1"]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "the reviewers past the cap, before the causes no reviewer owns" $ \world -> do
+            let numbered name = [name <> tshow n | n <- [1 .. 24 :: Int]]
+                files = map (<> ".hs") (numbered "src/F")
+            twoCausesAtPlanOver [(Review.path file, Hunk 1 1) | file <- files] world
+            shardsAdded world (zip ("seams" : numbered "s") files)
+            refused <- state world planDone
+
+            refused
+                `shouldRefuseSaying` "state record: review_plan.done - its plants leave 38 live reviewers, past the cap of 24 at the run's Fuel: 180 files fit, in 15 shards of 12"
+
+    describe "with two faults at once, pick.loop tells" $ do
+        it "the child's log it cannot read, before the run no session took over" $ \world -> do
+            _ <- untakenPick world
+            unread <- unreadIn world "/review"
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` unread
+
+        it "the run no session took over, before the overruled verdict" $ \world -> do
+            untaken <- untakenPick world
+            refused <- state world $ ["record", "pick.loop"] <> bothMet
+
+            refused `shouldRefuseSaying` untaken
+
+        it "the requirement the child never judged, before the unknown one" $ \world -> do
+            pastChildReview world 0 bothMet
+            succeeds world ["requirement", "add", "--source", "plan", "Three"]
+            refused <- state world ["record", "pick.loop", "--verdict", "R9=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it has no verdict on R3"
+
+        it "the unknown requirement, before the overruled verdict" $ \world -> do
+            pastNotMetReview world
+            refused <-
+                state world $ ["record", "pick.loop"] <> bothMet <> ["--verdict", "R9=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: R9 - the run has no requirement of this id"
+
+        it "the overruled verdict, before the row the child did not find" $ \world -> do
+            pastNotMetReview world
+            refused <- state world $ ["record", "pick.loop", "--row", "Z"] <> bothMet
+
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it judged R2 not-met, not met: the first pick's verdicts are the child's"
+
+        it "the row the child did not find, before the problem in no fix slice" $ \world -> do
+            pastNotMetReview world
+            refused <- state world ["record", "pick.loop", "--row", "Z"]
+
+            refused
+                `shouldRefuseSaying` "state record: the child review's judgement - it found no row Z: the first pick keeps a subset of the child's rows"
+
+        it "the problem in no fix slice, before the stopped run" $ \world -> do
+            pastNotMetReview world
+            succeeds world ["stop", "failed", "no", "access"]
+            refused <- state world ["record", "pick.loop"]
+
+            refused
+                `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1, R2 (v1) not met sit in no fix slice: each picked problem sits in one"
+
+        it "the requirement lacking a verdict, before the problem in no fix slice" $ \world -> do
+            atSecondPick "balanced" world
+            refused <-
+                state world ["record", "pick.loop", "--row", "A", "--verdict", "R1=met"]
+
+            refused
+                `shouldRefuseSaying` "state record: the verdicts recorded - live requirements lack a verdict at their version now: R2"
+
+        it "the requirements lacking a verdict, before the spent Re-reviews" $ \world -> do
+            -- Low allows one Re-review, which the first pick.loop spent.
+            atSecondPick "low" world
+            refused <- state world ["record", "pick.loop", "--row", "A"]
+
+            refused
+                `shouldRefuseSaying` "state record: the verdicts recorded - live requirements lack a verdict at their version now: R1 R2"
+
     it "a standalone review run still lists its own requirements" $ \world -> do
         _ <- startedIn world ["--flow", "review", "--pr", prUrl]
         succeeds world ["requirement", "add", "--source", "plan", "Own"]
@@ -781,6 +862,74 @@ pastChildReview :: IORef World -> Int -> [Text] -> IO ()
 pastChildReview world kept judgement = do
     engineer <- engineerAtReview world
     void $ childReview world engineer ["R1,R2"] kept judgement
+
+-- | 'pastChildReview', the child keeping one finding and judging R2 not met.
+pastNotMetReview :: IORef World -> IO ()
+pastNotMetReview world = pastChildReview world 1 (judging "met" "not-met")
+
+-- | A child review at @review_plan@ that 'waitsUntaken'; the refusal that says so.
+untakenReview :: IORef World -> IO Text
+untakenReview world = do
+    engineer <- engineerWithRequirements world
+    reviewUnder world engineer "balanced"
+    waitsUntaken world "/review"
+
+-- | 'pastNotMetReview', the engineer run one that 'waitsUntaken'; the refusal that says so.
+untakenPick :: IORef World -> IO Text
+untakenPick world = do
+    pastNotMetReview world
+    waitsUntaken world notes
+
+{- | The run started in these notes, which later calls run in, handed over by
+its lead, and no session took it over: this one is another. The refusal of a
+record that says so.
+-}
+waitsUntaken :: IORef World -> FilePath -> IO Text
+waitsUntaken world dir = do
+    run <- (.runId) <$> lastRowIn world dir
+    cwd <- (.disk.cwd) <$> readIORef world
+    hookSucceeds world "bind" (leadInitRanIn cwd (initPrinted run))
+    succeeds world ["record", "instructed", "goal", "build it"]
+    succeeds world userHandover
+    exported world "STATE_SESSION" "s2"
+    pure $
+        "state record: run "
+            <> run
+            <> " waits for this session to take it over - its lead handed the run over, and only the session that takes it over leads it"
+
+-- | The log of the run started in these notes ends in an event no @state@ reads; the refusal of a record that says so.
+unreadIn :: IORef World -> FilePath -> IO Text
+unreadIn world dir = do
+    editLogIn world dir appendUnread
+    unread <- lastRowIn world dir
+    pure $
+        "state record: run "
+            <> unread.runId
+            <> " has an event this state cannot read - seq "
+            <> tshow unread.seq
+            <> ", type no_such_event (schema_version 1)"
+
+-- | The row the log of the run started in these notes ends in.
+lastRowIn :: IORef World -> FilePath -> IO EventRow
+lastRowIn world dir =
+    logRowsIn world dir >>= maybe (fail "no row logged") (pure . snd) . unsnoc
+
+-- | These shards added, each assigned its path.
+shardsAdded :: IORef World -> [(Text, Text)] -> IO ()
+shardsAdded world shards =
+    for_ shards $ \(shard, assigned) ->
+        succeeds
+            world
+            [ "shard"
+            , "add"
+            , shard
+            , "--title"
+            , shard
+            , "--why"
+            , "it changes"
+            , "--assign"
+            , assigned
+            ]
 
 -- | The record that ends @review_plan@: a code tier, R1 and R2 in one group.
 planDone :: [Text]
@@ -895,8 +1044,11 @@ reviewInit parent = ["--notes", "/review", "--parent", parent, "--flow", "review
 -- | The child's lead, review-lead @r1@, bound to it by its init, as the bind hook records it.
 leadBound :: IORef World -> Text -> IO ()
 leadBound world child =
-    hookSucceeds world "bind" . initRan "review-lead" "r1" $
-        "started " <> child <> "\nrun " <> child <> "\n"
+    hookSucceeds world "bind" (initRan "review-lead" "r1" (initPrinted child))
+
+-- | The lines of @state init@ that name the run it started.
+initPrinted :: Text -> Text
+initPrinted run = "started " <> run <> "\nrun " <> run <> "\n"
 
 {- | A child review of this run judged R1 and R2 met and handed back by its
 own record, which removed its worktree; its id.

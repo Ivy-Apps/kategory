@@ -158,6 +158,7 @@ module State.Cli.Shell.World (
     drained,
     unreviewedHandover,
     reviewedHandover,
+    userHandover,
     limited,
     limitedAt,
     limitedByFlow,
@@ -1789,6 +1790,10 @@ unreviewedHandover summary =
 -- | 'unreviewedHandover', its index reviewed.
 reviewedHandover :: Text -> [Text]
 reviewedHandover summary = unreviewedHandover summary <> ["--reviewed"]
+
+-- | A handover the user asked for, its next step "go on".
+userHandover :: [Text]
+userHandover = ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
 
 -- | Test-sized limits for every caller: hand over from 100 tokens, the hard stop at 200.
 limited :: IORef World -> IO ()
