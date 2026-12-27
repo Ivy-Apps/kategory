@@ -2,12 +2,14 @@
 module App.ArchitectureSpec (spec) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (filterM, guard)
 import Data.ByteString.Char8 qualified as ByteString
-import Data.Char (isSpace, toLower)
+import Data.Char (isSpace, isUpper, toLower)
+import Data.Foldable (traverse_)
 import Data.List (isPrefixOf, isSuffixOf, nub, sort, stripPrefix)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Shared.Testlib.Files (packageFiles)
@@ -26,37 +28,44 @@ spec = describe "kernel architecture" $ do
 
         -- Catches a feature dir the scan never finds a module in.
         it "gives every feature a module" $ do
-            kernel <- kernelModules
-            [feature | feature <- features, feature `notElem` Map.elems kernel]
-                `shouldBe` []
+            found <- traverse (\feature -> (feature.dir,) <$> modulesOf feature) features
+            [dir | (dir, []) <- found] `shouldBe` []
 
         -- Cabal lets a library import only the libraries it lists, so these
         -- three hold the imports to 'allowed'. The scan reads only the feature
         -- dirs: a library no feature names would escape every rule here.
         it "names two libraries per feature, its code and its specs, and no other" $ do
-            libraries <- featureStanzas
-            sort (map (.name) libraries)
-                `shouldBe` sort (map (uncurry libraryName) featureParts)
+            stanzas' <- featureStanzas
+            helped <- filterM (holds "testlib") features
+            tested <- filterM (holds "tests") features
+            ( sort (map (.name) stanzas')
+                , [feature.dir | feature <- features, feature `notElem` tested]
+                )
+                `shouldBe` ( sort . map libraryName $
+                                map Code libraries <> map Testlib helped <> map Specs tested
+                           , untested
+                           )
 
         it "builds every feature library from its own dir alone" $ do
-            libraries <- featureLibraries
+            found <- featureLibraries
             [ (library.name, library.sourceDirs)
-              | (library, (feature, part)) <- libraries
-              , library.sourceDirs /= [sourceDir feature part]
+              | (library, part) <- found
+              , library.sourceDirs /= sourceDirsOf part
               ]
                 `shouldBe` []
 
         it "lets every feature library depend only on the libraries it may import" $ do
-            libraries <- featureLibraries
-            [ (library.name, outside)
-              | (library, featurePart) <- libraries
-              , let outside = filter (not . mayDepend featurePart) (internalDeps library)
-              , not (null outside)
-              ]
-                `shouldBe` []
+            found <- featureLibraries
+            sort
+                [ (library.name, sort outside)
+                | (library, part) <- found
+                , let outside = filter (not . mayDepend part) (internalDeps library)
+                , not (null outside)
+                ]
+                `shouldBe` liftedSpecs
 
         -- Every feature's specs build on the shared helpers: one above
-        -- effects would lift every feature's specs with it.
+        -- @shared@ would lift every feature's specs with it.
         it "lets the shared testlib depend on effects alone" $ do
             found <- cabalStanzas
             [ internalDeps library
@@ -64,18 +73,18 @@ spec = describe "kernel architecture" $ do
               , library.kind == Library
               , library.name == testlib
               ]
-                `shouldBe` [["effects"]]
+                `shouldBe` [["shared"]]
 
         it "runs every feature's specs in a suite of its own and in unit-test" $ do
             found <- cabalStanzas
+            tested <- filterM (holds "tests") features
             let suites = Map.fromList [(suite.name, suite) | suite <- found, suite.kind == TestSuite]
-            ( [ feature
-                | feature <- features
-                , Map.notMember (featureDir feature <> "-test") suites
+            ( [ feature.dir
+                | feature <- tested
+                , Map.notMember (folderName feature <> "-test") suites
                 ]
                 , [ library
-                  | feature <- features
-                  , let library = libraryName feature Specs
+                  | library <- map (libraryName . Specs) tested
                   , library `notElem` maybe [] internalDeps (Map.lookup "unit-test" suites)
                   ]
                 )
@@ -83,12 +92,12 @@ spec = describe "kernel architecture" $ do
 
     describe "the allowed feature dependencies" $ do
         it "let no feature depend on itself" $
-            [feature | feature <- features, Set.member feature (allowed feature)]
+            [library | library <- libraries, Set.member library (allowed library)]
                 `shouldBe` []
 
         it "hold no cycle" $
             [ (a, b)
-            | a <- features
+            | a <- libraries
             , b <- Set.toList (allowed a)
             , Set.member a (allowed b)
             ]
@@ -96,7 +105,7 @@ spec = describe "kernel architecture" $ do
 
         it "are transitively closed" $
             [ (a, b, c)
-            | a <- features
+            | a <- libraries
             , b <- Set.toList (allowed a)
             , c <- Set.toList (allowed b)
             , not (Set.member c (allowed a))
@@ -107,7 +116,10 @@ spec = describe "kernel architecture" $ do
         "keeps Principal and Op out of every flow module's imports (law Principal-blind)"
         $ do
             kernel <- kernelModules
-            reached <- traverse (\name -> (name,) <$> closure kernel name) flowModules
+            flows <- named kernel flowModules
+            environment <- named kernel environmentModules
+            reached <-
+                traverse (\name -> (name,) <$> closure kernel name) (Set.toList flows)
             [ (name, Set.toList (Set.intersection modules environment))
               | (name, modules) <- reached
               , not (Set.disjoint modules environment)
@@ -121,11 +133,11 @@ spec = describe "kernel architecture" $ do
         kernel <- kernelModules
         reached <-
             traverse
-                (\name -> (name,) . Set.toList <$> closure kernel name)
-                (Map.keys kernel)
+                (\(name, found) -> (name,found.layer,) . Set.toList <$> closure kernel name)
+                (Map.toList kernel)
         [ (name, upward)
-          | (name, modules) <- reached
-          , let upward = [m | m <- modules, any (`isPrefixOf` m) (higher name)]
+          | (name, layer, modules) <- reached
+          , let upward = inLayers (`elem` refusedTo layer) kernel modules
           , not (null upward)
           ]
             `shouldBe` []
@@ -134,8 +146,11 @@ spec = describe "kernel architecture" $ do
     -- any file the package builds from, tests and golden files too. The word
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
-        dirs <- nub . foldMap (.sourceDirs) <$> cabalStanzas
-        files <- (cabalFile :) . concat <$> traverse packageFiles dirs
+        dirs <- ("golden" :) . foldMap (.sourceDirs) <$> cabalStanzas
+        -- A feature's dir holds its specs' dir, so a file is found twice.
+        files <-
+            Set.toList . Set.fromList . (cabalFile :) . concat
+                <$> traverse packageFiles (nub dirs)
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
           | (file, source) <- sources
@@ -144,11 +159,13 @@ spec = describe "kernel architecture" $ do
             `shouldBe` []
 
     -- Read, decide in pure code, write: only the effects and "App.Shell" do
-    -- IO or name an effect; the two mains, under @app@, only interpret. The
+    -- IO or name an effect; the mains, under @app/mains@, only interpret. The
     -- upgrader runs no effectful shell: its IO is plain, in "App.Upgrader.Shell".
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
-        kernel <- Map.filter (/= Upgrader) <$> kernelModules
-        let decisions = filter (\name -> not (name == shell || isEffects name)) (Map.keys kernel)
+        kernel <- kernelModules
+        shells <- named kernel ["App.Shell"]
+        let decisions =
+                Map.keys (Map.filter (not . doesIO . (.layer)) (Map.withoutKeys kernel shells))
         reached <-
             traverse (\name -> (name,) . Set.toList <$> closure kernel name) decisions
         effects <-
@@ -159,29 +176,31 @@ spec = describe "kernel architecture" $ do
                 reached
         [found | found@(_, _ : _) <- effects] `shouldBe` []
 
-    -- The store's layers (#552): Domain (@State.*@) < Data (pure rows and
-    -- their mapping) < @Effects.Store.*@ (IO, SQL only). The store speaks rows:
-    -- it reaches no domain module and no Domain<->row mapping, declares no
-    -- row type, and only it names SQLite.
+    -- The store's layers (#552): the domain < the rows and their mapping < the
+    -- store (IO, SQL only). The store speaks rows: it reaches no domain module
+    -- and no Domain<->row mapping, declares no row type, and only it names
+    -- SQLite.
     it "keeps every Data module out of the domain's imports" $ do
         kernel <- kernelModules
-        let data_ = kernelData kernel
         found <-
             traverse
-                (\name -> (name,) . filter (`Set.member` data_) <$> importsOf kernel name)
-                (filter ("State." `isPrefixOf`) (Map.keys kernel))
-        [bad | bad@(_, _ : _) <- found] `shouldBe` []
+                (\name -> (name,) . inLayers isData kernel <$> importsOf kernel name)
+                (inLayers isDomain kernel (Map.keys kernel))
+        [bad | bad@(_, _ : _) <- found]
+            -- The shell names 'Upcasts' to pass it on. It came through
+            -- "App.Store.Log", which shared the type, until each import named
+            -- the module that defines what it takes.
+            `shouldBe` [("App.Shell", ["Engine.Store.Upcast"])]
 
     it "keeps the domain and the payload mapping out of the store's reach" $ do
         kernel <- kernelModules
         reached <-
             traverse
                 (\name -> (name,) . Set.toList <$> closure kernel name)
-                (filter isStore (Map.keys kernel))
+                (inLayers (== Store) kernel (Map.keys kernel))
         [ (name, bad)
           | (name, modules) <- reached
-          , let bad =
-                    filter (\m -> "State." `isPrefixOf` m || "Data.Payload." `isPrefixOf` m) modules
+          , let bad = inLayers (\layer -> isDomain layer || layer == Payload) kernel modules
           , not (null bad)
           ]
             `shouldBe` []
@@ -190,10 +209,10 @@ spec = describe "kernel architecture" $ do
         kernel <- kernelModules
         sources <-
             traverse
-                (\(name, feature) -> (name,) . lines <$> readFile (sourceOf feature name))
-                (Map.toList (Map.filterWithKey (\name _ -> isStore name) kernel))
+                (fmap lines . readFile . (.file))
+                (Map.filter ((== Store) . (.layer)) kernel)
         [ (name, declared)
-          | (name, source) <- sources
+          | (name, source) <- Map.toList sources
           , declared <- source
           , Just (row : _) <-
                 [words <$> (stripPrefix "data " declared <|> stripPrefix "newtype " declared)]
@@ -206,96 +225,197 @@ spec = describe "kernel architecture" $ do
         found <-
             traverse
                 (\name -> (name,) . filter ("Database." `isPrefixOf`) <$> importsOf kernel name)
-                (filter (not . isStore) (Map.keys kernel))
+                (inLayers (/= Store) kernel (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
-{- | The kernel's features, one library and source dir each. A feature imports
-its own modules and those of the features 'allowed' names, never another.
-'Upgrader' stands apart: it reads a repository, not a run, and shares nothing
-with the state kernel's features.
+{- | The libraries of the kernel's code. Most hold one feature. Features that
+import each other in a loop share one, until the last import that closes the
+loop goes.
 -}
-data Feature
-    = Category
-    | Flows
-    | Review
+data Library
+    = Shared
+    | Engine
+    | Delivery
+    | Notes
+    | Planning
+    | HandbacksStored
+    | HandoverStored
     | Run
-    | Protocol
-    | Log
-    | Effects
-    | Cli
-    | Upgrader
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
-features :: [Feature]
-features = [minBound .. maxBound]
+libraries :: [Library]
+libraries = [minBound .. maxBound]
 
--- | A feature's source dir, from the package root.
-featureDir :: Feature -> FilePath
-featureDir = \case
-    Category -> "category"
-    Flows -> "flows"
-    Review -> "review"
-    Run -> "run"
-    Protocol -> "protocol"
-    Log -> "log"
-    Effects -> "effects"
-    Cli -> "cli"
-    Upgrader -> "upgrader"
-
-{- | The features a feature's modules may import, besides its own: every
-feature below it, so the table is transitively closed and the features
-form a DAG.
+{- | The source dirs a library builds from, from the package root: a feature
+each. A feature never joins a library that holds several: it moves out of one.
 -}
-allowed :: Feature -> Set Feature
+featureDirs :: Library -> [FilePath]
+featureDirs = \case
+    Shared -> ["shared"]
+    Engine -> ["engine", "features/facts/usage"]
+    Delivery -> ["features/facts/delivery"]
+    Notes -> ["features/facts/notes"]
+    Planning -> ["features/facts/planning"]
+    HandbacksStored -> ["features/processes/handbacks/stored"]
+    HandoverStored -> ["features/processes/handover/stored"]
+    Run ->
+        [ "run"
+        , "app"
+        , "features/facts/feedback"
+        , "features/facts/gaps"
+        , "features/facts/questions"
+        , "features/facts/requirements"
+        , "features/facts/review"
+        , "features/facts/workgraph"
+        , "features/flows/architect"
+        , "features/flows/blocks"
+        , "features/flows/chief"
+        , "features/flows/engineer"
+        , "features/flows/tenx"
+        , "features/flows/upgrader"
+        , "features/processes/chief"
+        , "features/processes/chief/stored"
+        , "features/processes/handbacks"
+        , "features/processes/handover"
+        , "features/processes/hooks"
+        , "features/processes/hooks/stored"
+        , "features/processes/poster"
+        ]
+
+{- | The libraries a library may import: every one below it, so the table is
+transitively closed and the libraries form a DAG.
+-}
+allowed :: Library -> Set Library
 allowed =
     Set.fromList . \case
-        Category -> []
-        Flows -> [Category]
-        Effects -> [Category, Flows]
-        Review -> [Category, Flows]
-        Run -> [Category, Flows, Review]
-        Protocol -> [Category, Flows, Review, Run]
-        Log -> [Category, Flows, Review, Run, Protocol, Effects]
-        Cli -> [Category, Flows, Review, Run, Protocol, Log, Effects]
-        Upgrader -> []
+        Shared -> []
+        Engine -> [Shared]
+        Delivery -> [Shared, Engine]
+        Notes -> [Shared, Engine]
+        Planning -> [Shared, Engine]
+        HandbacksStored -> [Shared, Engine]
+        HandoverStored -> [Shared, Engine]
+        Run -> [Shared, Engine, Delivery, Notes, Planning, HandbacksStored, HandoverStored]
 
--- | A feature's two libraries: its code, and its specs with their fixtures.
-data Part = Code | Specs
-    deriving stock (Eq, Ord, Show, Enum, Bounded)
+-- | One source dir of the kernel's code, and the library that builds it.
+data Feature = Feature {dir :: FilePath, library :: Library}
+    deriving stock (Eq, Show)
 
-featureParts :: [(Feature, Part)]
-featureParts = [(feature, part) | feature <- features, part <- [minBound .. maxBound]]
+features :: [Feature]
+features = [Feature {dir, library} | library <- libraries, dir <- featureDirs library]
 
--- | A feature part's library name.
-libraryName :: Feature -> Part -> String
-libraryName feature = \case
-    Code -> featureDir feature
-    Specs -> featureDir feature <> "-testlib"
-
--- | A feature part's source dir, from the package root.
-sourceDir :: Feature -> Part -> FilePath
-sourceDir feature = \case
-    Code -> featureDir feature
-    Specs -> "test/" <> featureDir feature
-
--- | The feature part a library name names: the inverse of 'libraryName'.
-featureNamed :: Map String (Feature, Part)
-featureNamed =
-    Map.fromList
-        [(libraryName feature part, (feature, part)) | (feature, part) <- featureParts]
-
-{- | Whether a feature part's library may list a library: code the code of a
-feature 'allowed' names; specs the shared 'testlib' and either part of their
-own feature or of one 'allowed' names, so no spec lifts a feature above it.
+{- | The features with no specs of their own. Specs of other features cover
+them: a flow's and a step's those of @engine@ and @run@, a stored type's those
+of its process or of @run@.
 -}
-mayDepend :: (Feature, Part) -> String -> Bool
-mayDepend (feature, part) library = case (part, Map.lookup library featureNamed) of
-    (Code, Just (other, Code)) -> Set.member other (allowed feature)
-    (Code, Just (_, Specs)) -> False
-    (Code, Nothing) -> False
-    (Specs, Just (other, Code)) -> other == feature || Set.member other (allowed feature)
-    (Specs, Just (other, Specs)) -> other == feature || Set.member other (allowed feature)
-    (Specs, Nothing) -> library == testlib
+untested :: [FilePath]
+untested =
+    [ "features/facts/delivery"
+    , "features/facts/planning"
+    , "features/processes/handbacks/stored"
+    , "features/processes/handover/stored"
+    , "features/facts/feedback"
+    , "features/flows/architect"
+    , "features/flows/chief"
+    , "features/processes/chief/stored"
+    , "features/processes/hooks/stored"
+    ]
+
+{- | The test libraries that build on code above their feature, each with what
+lifts it. The specs came to the feature they test from a layer that lay above
+all they use. A row only goes: write no new one.
+-}
+liftedSpecs :: [(String, [String])]
+liftedSpecs =
+    [ -- Whole flows and logged runs drive the graph, the plan and the store.
+
+        ( "engine-tests"
+        ,
+            [ "facts-delivery"
+            , "facts-notes"
+            , "facts-planning"
+            , "facts-review-testlib"
+            , "flows-blocks-testlib"
+            , "joined-run"
+            , "run-testlib"
+            ]
+        )
+    , -- A stopgap is read off a folded run.
+      ("facts-notes-tests", ["joined-run", "run-testlib"])
+    , -- Its generator takes ids and models from the events' one.
+      ("facts-usage-testlib", ["run-testlib"])
+    , -- The usage view is read back through the log.
+      ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
+    , -- The GitHub doubles speak the poster's ledger and the pull request
+      -- "App.Next" asks for.
+      ("shared-testlib", ["joined-run"])
+    , -- The values are drawn by the events' generator, and the GitHub fake is
+      -- tried with the poster's posts.
+      ("shared-tests", ["joined-run", "processes-poster-testlib", "run-testlib"])
+    ]
+
+-- | What a library of the package holds: code, a feature's test helpers or its specs.
+data Part = Code Library | Testlib Feature | Specs Feature
+
+-- | A part's library name.
+libraryName :: Part -> String
+libraryName = \case
+    Code library -> case [folderName feature | feature <- features, feature.library == library] of
+        [alone] -> alone
+        several -> foldMap ("joined-" <>) (listToMaybe several)
+    Testlib feature -> folderName feature <> "-testlib"
+    Specs feature -> folderName feature <> "-tests"
+
+-- | A feature's dir as the cabal file's names spell it: @facts-gaps@.
+folderName :: Feature -> String
+folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" feature.dir))
+  where
+    dash = \case
+        '/' -> '-'
+        c -> c
+
+-- | A part's source dirs, from the package root.
+sourceDirsOf :: Part -> [FilePath]
+sourceDirsOf = \case
+    Code library -> featureDirs library
+    Testlib feature -> [feature.dir <> "/testlib"]
+    Specs feature -> [feature.dir <> "/tests"]
+
+-- | Whether a feature's dir has files in a folder of its own, such as @tests@.
+holds :: FilePath -> Feature -> IO Bool
+holds folder feature =
+    any ((feature.dir <> "/" <> folder <> "/") `isPrefixOf`)
+        <$> packageFiles feature.dir
+
+-- | The part a library name names: the inverse of 'libraryName'.
+partNamed :: Map String Part
+partNamed =
+    Map.fromList
+        [ (libraryName part, part)
+        | part <-
+            map Code libraries
+                <> foldMap (\feature -> [Testlib feature, Specs feature]) features
+        ]
+
+{- | Whether a part's library may list a library: code the code 'allowed'
+names; helpers and specs the shared 'testlib', and the code and the helpers of
+their own library or of one 'allowed' names, so no spec lifts a feature above
+it. Nothing lists a spec.
+-}
+mayDepend :: Part -> String -> Bool
+mayDepend part library = case (part, Map.lookup library partNamed) of
+    (_, Just (Specs _)) -> False
+    (Code own, Just (Code other)) -> Set.member other (allowed own)
+    (Code _, Just (Testlib _)) -> False
+    (Code _, Nothing) -> False
+    (Testlib own, other) -> testsMay own.library other
+    (Specs own, other) -> testsMay own.library other
+  where
+    testsMay own = \case
+        Just (Code other) -> own == other || Set.member other (allowed own)
+        Just (Testlib other) -> own == other.library || Set.member other.library (allowed own)
+        Just (Specs _) -> False
+        Nothing -> library == testlib
 
 -- | The helpers every feature's specs share, in no feature.
 testlib :: String
@@ -312,8 +432,8 @@ packageName = "kategory"
 cabalFile :: FilePath
 cabalFile = packageName <> ".cabal"
 
-{- | Every library stanza but the shared test helpers': two per feature, as
-the laws hold.
+{- | Every library stanza but the shared test helpers': the features' code, helpers
+and specs.
 -}
 featureStanzas :: IO [Stanza]
 featureStanzas = filter feature <$> cabalStanzas
@@ -324,10 +444,10 @@ featureStanzas = filter feature <$> cabalStanzas
         TestSuite -> False
         Common -> False
 
--- | The feature libraries whose name a feature part has, each with that part.
-featureLibraries :: IO [(Stanza, (Feature, Part))]
+-- | The libraries whose name a part has, each with that part.
+featureLibraries :: IO [(Stanza, Part)]
 featureLibraries =
-    mapMaybe (\library -> (library,) <$> Map.lookup library.name featureNamed)
+    mapMaybe (\library -> (library,) <$> Map.lookup library.name partNamed)
         <$> featureStanzas
 
 cabalStanzas :: IO [Stanza]
@@ -444,67 +564,326 @@ blocks = \case
         let (body, next) = span (" " `isPrefixOf`) rest
          in (first, body) : blocks next
 
--- | Every kernel library module with the feature whose dir holds it, duplicates kept.
-scan :: IO [(String, Feature)]
-scan = concat <$> traverse inFeature features
-  where
-    inFeature feature =
-        map (,feature) . mapMaybe (moduleOf feature)
-            <$> packageFiles (featureDir feature)
+-- | Every kernel library module with its source file, duplicates kept.
+scan :: IO [(String, FilePath)]
+scan = concat <$> traverse modulesOf features
 
--- | The one definition of a kernel module: each library module and its feature.
-kernelModules :: IO (Map String Feature)
-kernelModules = Map.fromList <$> scan
-
-{- | The kernel's own @Data.*@ modules: the prefix alone would take a
-library's, such as @Data.Text@, for the kernel's.
+{- | The modules of a feature's dir with their files. Its lower-case folders,
+such as @tests@ and @stored@, are source dirs of their own.
 -}
-kernelData :: Map String Feature -> Set String
-kernelData = Set.filter ("Data." `isPrefixOf`) . Map.keysSet
+modulesOf :: Feature -> IO [(String, FilePath)]
+modulesOf feature =
+    mapMaybe (\file -> (,file) <$> moduleOf feature.dir file)
+        <$> packageFiles feature.dir
+
+-- | A kernel module: its source file, from the package root, and its layer.
+data Module = Module {file :: FilePath, layer :: Layer}
+
+{- | The one definition of a kernel module: each library module, by name. It
+fails on a module that is not in one list of 'inLayer', and on an entry there
+that matches none, so no module slips past the laws that read the layers.
+-}
+kernelModules :: IO (Map String Module)
+kernelModules = do
+    files <- Map.fromList <$> scan
+    traverse_ (named files . inLayer) layers
+    Map.traverseWithKey place files
+  where
+    place name file = case filter (any (`matches` name) . inLayer) layers of
+        [layer] -> pure Module {file, layer}
+        found -> fail (name <> " must be in one list of inLayer, but is in " <> show found)
+
+-- | The kernel's modules that the entries match; it fails on an entry that matches none.
+named :: Map String a -> [String] -> IO (Set String)
+named kernel = fmap Set.unions . traverse found
+  where
+    found entry = case filter (matches entry) (Map.keys kernel) of
+        [] -> fail ("no kernel module matches " <> entry)
+        modules -> pure (Set.fromList modules)
+
+-- | Whether an entry names a module: whole, or by its prefix when the entry ends in a dot.
+matches :: String -> String -> Bool
+matches entry
+    | "." `isSuffixOf` entry = isPrefixOf entry
+    | otherwise = (== entry)
 
 -- | The modules a flow is built from; none may know who runs it.
 flowModules :: [String]
 flowModules =
-    [ "Engine.Graph.Flow"
-    , "Shared.Stored.Fuel"
+    [ "Flows."
+    , "Engine.Graph.Combinator"
+    , "Engine.Graph.Flow"
     , "Engine.Graph.Graph"
     , "Engine.Graph.Path"
     , "Engine.Graph.Step"
     , "Engine.Graph.Ty"
-    , "Flows.Blocks.Logic.Block"
-    , "Engine.Graph.Combinator"
-    , "Flows.Engineer.Logic.Flow"
-    , "Flows.Tenx.Logic.Flow"
+    , "Shared.Stored.Fuel"
     ]
 
-{- | The kernel's layers, lowest first, each a set of module prefixes: the
-category and its steps; the flows built from them, the roles that lead them
-and the step table; the run's log and fold; the store's rows; the protocol a
-run speaks to its agents; and the command line. Only kernel modules meet
-these prefixes, so @Data.@ names the kernel's own.
+-- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal' and 'Engine.Run.Stored.Principal.Op'.
+environmentModules :: [String]
+environmentModules =
+    [ "Engine.Run.Stored.Principal"
+    , "Facts.Questions.Data.Stored.Question"
+    , "Run.Event"
+    ]
+
+{- | What a module was before the kernel was split by feature, which the laws
+still hold. 'ranked' orders the first ones; the others have no layer.
 -}
-layers :: [[String]]
-layers =
-    [ ["State.Category.", "State.Step."]
-    , ["State.Flow.", "Run.Role", "Run.Table"]
-    , ["State.Run."]
-    , ["Data."]
-    , ["State.Protocol."]
-    , ["State.Cli."]
-    ]
+data Layer
+    = -- | the category and its steps
+      Steps
+    | -- | the flows built from them, the roles that lead them and the step table
+      FlowTerms
+    | -- | the run's log and fold
+      RunLog
+    | -- | the store's rows
+      Rows
+    | -- | what maps the domain to rows
+      Payload
+    | -- | what a run speaks to its agents
+      Protocol
+    | -- | the command line
+      Commands
+    | -- | the domain with no layer: the review and small shared types
+      Unranked
+    | -- | the effects, each with its IO interpreter
+      Effects
+    | -- | the only modules that speak SQL
+      Store
+    | -- | the upgrader, which reads a repository, not a run, and shares nothing with the rest
+      Upgrader
+    deriving stock (Eq, Show, Enum, Bounded)
 
--- | The prefixes of the layers above a module's own; none for a module in no layer.
-higher :: String -> [String]
-higher name = case dropWhile (not . any (`isPrefixOf` name)) layers of
-    _ : above -> concat above
-    [] -> []
+layers :: [Layer]
+layers = [minBound .. maxBound]
 
--- | The modules that define or re-export 'Facts.Questions.Data.Stored.Question.Principal' and 'Facts.Questions.Data.Stored.Question.Op'.
-environment :: Set String
-environment = Set.fromList ["Facts.Questions.Data.Stored.Question", "Run.Event"]
+-- | The layers with an order, lowest first.
+ranked :: [[Layer]]
+ranked = [[Steps], [FlowTerms], [RunLog], [Rows, Payload], [Protocol], [Commands]]
+
+-- | The layers a layer's modules may not reach: those above it, and the upgrader's or all but them.
+refusedTo :: Layer -> [Layer]
+refusedTo layer = above <> filter (\other -> (layer == Upgrader) /= (other == Upgrader)) layers
+  where
+    above = concat . drop 1 . dropWhile (notElem layer) $ ranked
+
+-- | The names whose layer passes.
+inLayers :: (Layer -> Bool) -> Map String Module -> [String] -> [String]
+inLayers passes kernel = filter (maybe False (passes . (.layer)) . (`Map.lookup` kernel))
+
+isDomain :: Layer -> Bool
+isDomain = \case
+    Steps -> True
+    FlowTerms -> True
+    RunLog -> True
+    Rows -> False
+    Payload -> False
+    Protocol -> True
+    Commands -> True
+    Unranked -> True
+    Effects -> False
+    Store -> False
+    Upgrader -> False
+
+isData :: Layer -> Bool
+isData = (`elem` [Rows, Payload])
+
+-- | The layers that may do IO.
+doesIO :: Layer -> Bool
+doesIO = (`elem` [Effects, Store, Upgrader])
+
+-- | A layer's modules, as 'matches' reads them.
+inLayer :: Layer -> [String]
+inLayer = \case
+    Steps ->
+        [ "Engine.Graph.Compact"
+        , "Engine.Graph.Effect"
+        , "Engine.Graph.Flow"
+        , "Engine.Graph.Graph"
+        , "Engine.Graph.Meter"
+        , "Engine.Graph.Path"
+        , "Engine.Graph.Step"
+        , "Engine.Graph.Stored."
+        , "Engine.Graph.Ty"
+        , "Facts.Delivery.Data.Stored.Step.Ship"
+        , "Facts.Planning."
+        , "Facts.Review.Data.Stored.Step."
+        , "Facts.Workgraph.Data."
+        , "Run.Catalog"
+        , "Shared.Stored.Fuel"
+        , "Shared.Stored.StepArtifact"
+        ]
+    FlowTerms ->
+        [ "Engine.Graph.Combinator"
+        , "Engine.Run.Rung"
+        , "Flows.Architect.Logic.Flow"
+        , "Flows.Blocks.Logic.Block"
+        , "Flows.Chief.Logic.Flow"
+        , "Flows.Engineer.Logic.Flow"
+        , "Flows.Tenx.Logic.Flow"
+        , "Flows.Upgrader.Logic.Flow"
+        , "Run.Role"
+        , "Run.Table"
+        ]
+    RunLog ->
+        [ "Engine.Plan.Work"
+        , "Engine.Run.Stored.Child"
+        , "Engine.Run.Stored.Principal"
+        , "Engine.Run.Stored.Span"
+        , "Engine.Run.Stored.Weight"
+        , "Facts.Feedback.Data.Stored.Feedback"
+        , "Facts.Gaps.Data.Stored.Gap"
+        , "Facts.Gaps.Logic."
+        , "Facts.Notes.Data.Stored.Stopgap"
+        , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Review.Logic.Evolve"
+        , "Facts.Review.Logic.Verifiers"
+        , "Facts.Workgraph.Logic."
+        , "Processes.Chief.Data.Stored.Event"
+        , "Processes.Handbacks.Data.Stored.Refusal"
+        , "Processes.Handover.Data.Stored.SelfResume"
+        , "Processes.Hooks.Data.Stored.Observation"
+        , "Run.Codec"
+        , "Run.Event"
+        , "Run.Fold"
+        , "Run.Job"
+        , "Run.Lifecycle"
+        , "Run.Place"
+        , "Run.Stall"
+        , "Run.Strictness"
+        , "Run.Wake"
+        , "Shared.Stored.HttpStatus"
+        , "Shared.Stored.IJson"
+        , "Shared.Stored.Id"
+        , "Shared.Stored.QId"
+        , "Shared.Stored.Text"
+        , "Shared.Stored.Tier"
+        , "Shared.Stored.Trigger"
+        ]
+    Rows ->
+        [ "App.Projections"
+        , "App.Store.Context"
+        , "App.Store.Runs"
+        , "App.Store.Spans"
+        , "App.Views"
+        , "Engine.Store.Blob"
+        , "Engine.Store.Column"
+        , "Engine.Store.EventRow"
+        , "Engine.Store.Projection"
+        , "Engine.Store.Report"
+        , "Engine.Store.RunRow"
+        , "Engine.Store.Table"
+        , "Engine.Store.Tsv"
+        , "Facts.Feedback.View.Table"
+        , "Facts.Gaps.View."
+        , "Facts.Questions.View.Table"
+        , "Facts.Review.View.Table"
+        , "Facts.Usage.View.Row"
+        , "Facts.Workgraph.View.Table"
+        , "Shared.Json"
+        , "Shared.Stored.Field"
+        ]
+    Payload ->
+        [ "Engine.Store.BlobCodec"
+        , "Engine.Store.Upcast"
+        , "Run.EventCodec"
+        ]
+    Protocol ->
+        [ "App.Next"
+        , "App.Ready"
+        , "App.Record"
+        , "App.Recorded"
+        , "Facts.Usage.Data.Stored.Usage"
+        , "Processes.Chief.Logic."
+        , "Processes.Chief.View.Acts"
+        , "Processes.Handbacks.Logic."
+        , "Processes.Handover.Logic.Relay"
+        , "Processes.Hooks.Logic.Binding"
+        , "Processes.Hooks.Logic.Hook"
+        , "Run.Caller"
+        , "Shared.Github.PrView"
+        ]
+    Commands ->
+        [ "App.Command"
+        , "App.Render"
+        , "App.Render.Mermaid"
+        , "App.Shell"
+        , "App.Show"
+        , "Engine.Store.Query"
+        , "Processes.Chief.View.Inbox"
+        , "Processes.Chief.View.Open"
+        , "Processes.Chief.View.PullState"
+        , "Processes.Chief.View.RenderActs"
+        , "Processes.Chief.View.Waiting"
+        , "Processes.Chief.Workflows."
+        , "Processes.Handover.View."
+        , "Processes.Hooks.Logic.Route"
+        , "Processes.Hooks.Workflows.Listener"
+        , "Processes.Poster."
+        , "Shared.Github.Rest"
+        ]
+    Unranked ->
+        [ "App.ReviewReport"
+        , "Engine.Run.Stored.Concern"
+        , "Facts.Requirements.Data.Stored.Requirement"
+        , "Facts.Review.Data.Stored.BodyKind"
+        , "Facts.Review.Data.Stored.Finding"
+        , "Facts.Review.Data.Stored.Reviewer"
+        , "Facts.Review.Data.Stored.Slot"
+        , "Facts.Review.Logic.Adr"
+        , "Facts.Review.Logic.Cause"
+        , "Facts.Review.Logic.Clamp"
+        , "Facts.Review.Logic.Conversation"
+        , "Facts.Review.Logic.DiffLines"
+        , "Facts.Review.Logic.Fence"
+        , "Facts.Review.Logic.Gather"
+        , "Facts.Review.Logic.Handback"
+        , "Facts.Review.Logic.Log"
+        , "Facts.Review.Logic.Noise"
+        , "Facts.Review.Logic.Post"
+        , "Facts.Review.Logic.Seed"
+        , "Facts.Review.Logic.Skip"
+        , "Facts.Review.Logic.TestCode"
+        , "Facts.Review.Logic.Verification"
+        , "Facts.Review.View.Packet"
+        , "Facts.Review.View.Render"
+        , "Shared.Github.GraphQl"
+        , "Shared.List"
+        , "Shared.Show"
+        , "Shared.Stored.Artifact"
+        , "Shared.Stored.FilePath"
+        , "Shared.Stored.FlowName"
+        , "Shared.Stored.GitTree"
+        , "Shared.Stored.LineCounts"
+        , "Shared.Stored.Login"
+        , "Shared.Stored.MergedTree"
+        , "Shared.Stored.RequirementId"
+        ]
+    Effects ->
+        [ "App.Store.Log"
+        , "Facts.Review.Effects.Ctx"
+        , "Processes.Chief.Effects.Sessions"
+        , "Processes.Hooks.Effects.Listener"
+        , "Shared.Backoff"
+        , "Shared.Effects."
+        ]
+    Store ->
+        [ "App.Reports"
+        , "Engine.Store.Effects."
+        ]
+    Upgrader ->
+        [ "App.Upgrader."
+        , "Flows.Upgrader.Logic.Adr"
+        , "Flows.Upgrader.Logic.Detect"
+        , "Flows.Upgrader.Logic.Detect."
+        , "Flows.Upgrader.Logic.Scrub"
+        , "Flows.Upgrader.Logic.Scrub."
+        ]
 
 -- | A kernel module and every kernel module it imports, directly or not.
-closure :: Map String Feature -> String -> IO (Set String)
+closure :: Map String Module -> String -> IO (Set String)
 closure kernel = go Set.empty . pure
   where
     go seen = \case
@@ -516,39 +895,15 @@ closure kernel = go Set.empty . pure
                 go (Set.insert name seen) (imported <> rest)
 
 -- | Every module a kernel module's source imports, found by its name alone.
-importsOf :: Map String Feature -> String -> IO [String]
+importsOf :: Map String Module -> String -> IO [String]
 importsOf kernel name = case Map.lookup name kernel of
-    Just feature -> imports feature name
+    Just found -> mapMaybe imported . lines <$> readFile found.file
     Nothing -> fail ("no feature dir holds " <> name)
-
--- | Every module a kernel module's source imports.
-imports :: Feature -> String -> IO [String]
-imports feature name = mapMaybe imported . lines <$> readFile (sourceOf feature name)
   where
     imported line = case words <$> stripPrefix "import " line of
         Just ("qualified" : target : _) -> Just target
         Just (target : _) -> Just target
         _ -> Nothing
-
--- | A module's source file; the suite runs from the package root.
-sourceOf :: Feature -> String -> FilePath
-sourceOf feature name = featureDir feature <> "/" <> map slash name <> ".hs"
-  where
-    slash = \case
-        '.' -> '/'
-        c -> c
-
--- | The store: the only modules that speak SQL.
-isStore :: String -> Bool
-isStore = isPrefixOf "Effects.Store."
-
--- | The effect shell, one module.
-shell :: String
-shell = "App.Shell"
-
--- | The effects, each with its IO interpreter.
-isEffects :: String -> Bool
-isEffects = isPrefixOf "Effects."
 
 -- | A library module that runs effects: files, processes, the environment, exceptions, sockets and HTTP serving, effectful.
 isEffect :: String -> Bool
@@ -570,11 +925,12 @@ isEffect name =
         , "Network.Socket"
         ]
 
--- | The module a source file under a feature's dir defines; none for a file not @.hs@.
-moduleOf :: Feature -> FilePath -> Maybe String
-moduleOf feature file = do
-    relative <- stripPrefix (featureDir feature <> "/") file
+-- | The module a source file under a source dir defines; none for a file not @.hs@ or in a lower-case folder.
+moduleOf :: FilePath -> FilePath -> Maybe String
+moduleOf dir file = do
+    relative <- stripPrefix (dir <> "/") file
     stem <- reverse <$> stripPrefix "sh." (reverse relative)
+    guard (any isUpper (take 1 stem))
     pure (map dot stem)
   where
     dot = \case
