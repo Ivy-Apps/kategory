@@ -23,7 +23,7 @@ does not run on push, so the base is unknown: SKILL.md's Base says how to treat 
 A PR based on an epic needs only two things. Its task is in review with no live
 agent. The PR is ready and free of conflicts. In conflict: Rebase.
 
-The table is for a PR into a default branch. Every gate must hold for the SHA
+Every other PR takes the table. Every gate must hold for the SHA
 you read. Rulesets enforce the approval count only: they do not require CI, and they keep an approval across later pushes.
 
 | Gate | Holds when | Otherwise |
