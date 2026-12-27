@@ -297,7 +297,8 @@ from the same state.
   run's goal when the session binds; `/<role> resume <run>` never is. A
   lead spawned in the background gets its brief as its goal.
 - **A context past its warn limit.** The context guard tells the agent
-  to hand over ([what it says](GUARDRAILS.md#guards)). A `state` lead
+  to hand over ([what it says](GUARDRAILS.md#guards)). For chief the
+  `state-context` notice does, at chief's own lower limit. A `state` lead
   enters handover mode there, and may run past the limit while its agents
   hand back. A top-level lead's hard stop lies far beyond, and is no dead
   stop: it is told again to hand over and relay. A `state` lead runs

@@ -27,7 +27,7 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
 | Answer alone, without a permission | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
 | Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force | that the permission covers it, and what the right answer is |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
-| End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open, no work is only local | that no work is left for it |
+| End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one that its run, now over, marked ready and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
@@ -57,15 +57,19 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
   the user where it went against it and why.
 - **The user can check.** When the user confirms a plan, chief lists its own
   answers in that run beside it. When chief confirms one, it tells the user.
-- **A finished session is ended by default** once its PR is merged.
+- **A finished session is ended by default** once its PR is merged. Before that
+  only the user's word ends it. Chief still watches and merges the PR, and a new
+  agent fixes it when it goes red or conflicts.
 - **A stopped run is closed without asking**, for whatever reason it stopped.
   The checks still hold: an open question, one in its last text, a dialog, an
-  open PR, unsaved work, or a session someone works in again keeps it open.
+  open PR it never marked ready, unsaved work, or a session someone works in again
+  keeps it open. One it did mark ready waits for the merge or the user's word.
   Chief tells the user what it closed, why it had stopped and the way back.
 - **Chief never stops an agent at work by itself.** Only when the user's words
   cancel or move the work, another agent has it, or it made no progress for
   6 hours since chief's message, chief tells the agent to stop itself. Then it
-  archives the run and tells the user.
+  archives the run and tells the user. While a PR it marked ready is open, the
+  archive waits for the merge or the user's word.
 - **A dead run is closed without asking**, open questions included, so it never
   comes back to a list. Closing deletes nothing. Its line names each question,
   unused answer, open PR and unsaved worktree left behind.
