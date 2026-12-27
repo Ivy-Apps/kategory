@@ -105,6 +105,7 @@ module State.Run.EventGen (
     uri,
     replacing,
     fromRight',
+    lenient,
     run,
     start,
     started,
@@ -147,6 +148,7 @@ module State.Run.EventGen (
 import Data.Aeson (Object, Value (..), toJSON)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Either (fromRight)
 import Data.Foldable (toList)
 import Data.List (intercalate)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -1061,6 +1063,10 @@ shardId = fromRight' . newShardId
 -- | The fixture's value: a refusal is a broken fixture.
 fromRight' :: (Show e) => Either e a -> a
 fromRight' = either (error . show) id
+
+-- | The steps taken in order from this state, each refused one skipped.
+lenient :: (step -> s -> Either e s) -> s -> [step] -> s
+lenient take' = foldl (\now step -> fromRight now (take' step now))
 
 genShardRef :: Gen Log.ShardRef
 genShardRef = Gen.choice [pure Log.WholeDiff, Log.Planned <$> genShardId]
