@@ -361,7 +361,7 @@ let
     chiefSkill = ./skills/custom/chief;
   };
   # The kernel's non-test Haskell: its feature libraries' dirs and app/.
-  kernelCode = map (dir: ./kernel + "/${dir}") (state.libraryDirs ++ [ "app" ]);
+  kernelCode = map (dir: ./kernel + "/${dir}") state.codeDirs;
   # `vale-house`: vale with the house style for agent prose, on PATH beside `ctx`.
   vale-house = import ./vale { inherit pkgs; };
   # `pr-ci-wait`: the lead's CI wait on a PR, on PATH beside `ctx`.
