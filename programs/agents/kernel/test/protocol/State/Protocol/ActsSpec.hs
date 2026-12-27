@@ -97,13 +97,11 @@ spec = describe "State.Protocol.Acts" $ do
                 let item = LostLead r1 3 NoRevive
                     key' = keyOf item
                 logged <- forAll (genActsOn key')
-                let shows' = not (null (openAt (after wait) chief logged [item]))
+                let shows' = not . null . openAt (after wait) chief logged $ [item]
                     toldLately =
-                        or
-                            [ stillWithin (after wait) 900 line
-                            | line <- logged
-                            , Chief (Acted (Did _ _)) <- [line.event]
-                            ]
+                        any
+                            (stillWithin (after wait) 900)
+                            [line | line <- logged, Chief (Acted (Did _ _)) <- [line.event]]
                 cover 3 "shown again, though told lately" (shows' && toldLately)
                 cover 10 "shown again" shows'
                 cover 10 "hidden" (not shows')
@@ -128,7 +126,7 @@ spec = describe "State.Protocol.Acts" $ do
         $ it
             "reads the answer and who gave it from the root run, though its child asked, none given in its own session"
         $ map
-            (\decider -> answerGiven (answeredBy decider) qid)
+            ((`answerGiven` qid) . answeredBy)
             [ UserSaid (verbatim "A")
             , provenBy "tabs" (InstructedLine 2)
             , provenBy "small plans" (PermittedPlan 2 plan)
@@ -155,14 +153,11 @@ spec = describe "State.Protocol.Acts" $ do
     qid = QId (runId "kid") 1
     plan = PlanFile (absolutePath "/w/plan.md") (sha256Of "the plan")
     answeredBy decider =
-        rootOf
-            ( engineer
-                "a"
-                [ asksWhich qid Pick (ChildRun (runId "kid"))
-                , Forwarded qid TheUser
-                , Answered qid (Chose "A") TheUser decider
-                ]
-            )
+        rootOf . engineer "a" $
+            [ asksWhich qid Pick (ChildRun (runId "kid"))
+            , Forwarded qid TheUser
+            , Answered qid (Chose "A") TheUser decider
+            ]
 
 -- | Chief logged this deed so long after 'start'.
 did :: NominalDiffTime -> Deed -> [ItemKey] -> Envelope

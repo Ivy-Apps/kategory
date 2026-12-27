@@ -92,12 +92,10 @@ genThread genBody = do
     genOurs =
         Gen.choice
             [ pure limiterInline
-            , ( \body fid posted -> body <> "\n\n" <> renderMarker (FindingMarker fid posted Unstated)
-              )
-                <$> genBody
-                <*> genFindingId
-                <*> genRound
+            , endingInMarker <$> genBody <*> genFindingId <*> genRound
             ]
+    endingInMarker body fid posted =
+        body <> "\n\n" <> renderMarker (FindingMarker fid posted Unstated)
 
 -- | An app bot's comment.
 genBot :: Gen Text -> Gen BotComment
@@ -158,7 +156,7 @@ genAssociation =
 conversationBodies :: Conversation -> [Text]
 conversationBodies c =
     map ((.body) . trustedValue . (.comment)) c.entries
-        <> concatMap (map ((.body) . trustedValue) . (.comments)) c.threads
+        <> foldMap (map ((.body) . trustedValue) . (.comments)) c.threads
 
 {- | A body a reader might trip on: one closing the fence in any case and
 spacing, a line that opens a heading, a long one past the cap, or any text.

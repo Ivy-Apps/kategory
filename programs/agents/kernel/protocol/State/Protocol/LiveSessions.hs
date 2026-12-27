@@ -57,7 +57,7 @@ data Activity
 another setup or harness, whose transcript lies elsewhere, or that has none.
 -}
 tellOf :: LiveSessions -> Maybe AbsPath -> Bool
-tellOf live = maybe False (`isBelow` live.root)
+tellOf live = any (`isBelow` live.root)
 
 {- | By their names alone: a path that reaches the directory through a symlink
 is not below it here.

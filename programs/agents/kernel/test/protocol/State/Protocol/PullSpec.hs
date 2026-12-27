@@ -137,7 +137,7 @@ spec = describe "State.Protocol.Pull" $ do
     describe "an approval" $ do
         it "is missing until the approver gives one that names a commit" $ do
             open approvable {opinions = []} `shouldBe` Ready
-            open approvable {opinions = [Opinion (Just approver) Approves (at 100) Nothing]}
+            open approvable {opinions = [ofNoCommit]}
                 `shouldBe` Ready
         it "counts from the approver alone, whatever the case of the login" $ do
             let from login =
@@ -174,7 +174,7 @@ spec = describe "State.Protocol.Pull" $ do
                 `shouldBe` replicate 6 (NoApprover NotOneLogin)
 
     describe "the approver's words" $ do
-        let wanting = approvable {opinions = [approval {verdict = WantsChanges}]}
+        let wanting = approvable {opinions = [wantsChanges]}
         it
             "want changes until a later push or reply of the agents, then wait for a new look"
             $ do
@@ -254,9 +254,9 @@ spec = describe "State.Protocol.Pull" $ do
             opinions <-
                 forAll . Gen.element $
                     [ []
-                    , [approval {verdict = WantsChanges}]
+                    , [wantsChanges]
                     , [Opinion (Just someone) Approves (at 100) (Just approvedSha)]
-                    , [Opinion (Just approver) Approves (at 100) Nothing]
+                    , [ofNoCommit]
                     ]
             owner <-
                 forAll (Gen.element (NobodyAtWork : map OnHold [minBound ..]))
@@ -264,10 +264,7 @@ spec = describe "State.Protocol.Pull" $ do
                     settled owner (Approver approver) facts . pull . UpForMerge $
                         green {mergeability, checks, opinions}
             annotateShow state
-            assert $ case state of
-                Approved {} -> False
-                Held _ -> False
-                _ -> True
+            assert (not (isApproved state) && state `notElem` map Held [minBound ..])
 
         it "never survives later words of the approver without a later answer"
             . hedgehog
@@ -323,16 +320,10 @@ weakened =
         , \facts green ->
             (NobodyAtWork, Approver approver, facts {viewer = approver}, UpForMerge green)
         )
-    ,
-        ( "merged"
-        , \facts _ -> (NobodyAtWork, Approver approver, facts, MergedAt (at 0))
-        )
-    , ("closed", \facts _ -> (NobodyAtWork, Approver approver, facts, ClosedUnmerged))
-    ,
-        ( "other base"
-        , \facts _ -> (NobodyAtWork, Approver approver, facts, BasedOn (Branch "epic/x"))
-        )
-    , ("draft", \facts _ -> (NobodyAtWork, Approver approver, facts, InDraft))
+    , ("merged", atStage (MergedAt (at 0)))
+    , ("closed", atStage ClosedUnmerged)
+    , ("other base", atStage (BasedOn (Branch "epic/x")))
+    , ("draft", atStage InDraft)
     , ("behind main", onPull (\green -> green {mergeability = Barred BehindMain}))
     , ("a rule", onPull (\green -> green {mergeability = Barred ByRule}))
     , ("conflict", onPull (\green -> green {mergeability = Conflicted}))
@@ -345,13 +336,21 @@ weakened =
     ,
         ( "no commit"
         , onPull
-            (\green -> green {opinions = [Opinion (Just approver) Approves (at 100) Nothing]})
+            (\green -> green {opinions = [ofNoCommit]})
         )
     , ("base changed", onPull (\green -> green {baseChanged = Just (at 100)}))
     , ("words left out", onPull (\green -> green {saidSince = Just (at 101)}))
     ]
   where
-    onPull change facts green = (NobodyAtWork, Approver approver, facts, UpForMerge (change green))
+    onPull change facts green = atStage (UpForMerge (change green)) facts green
+    atStage stage facts _ = (NobodyAtWork, Approver approver, facts, stage)
+
+wantsChanges :: Opinion
+wantsChanges = approval {verdict = WantsChanges}
+
+-- | An approval that names no commit, so it counts for none.
+ofNoCommit :: Opinion
+ofNoCommit = Opinion (Just approver) Approves (at 100) Nothing
 
 open :: OpenFacts -> PullState
 open = settledBy repo
@@ -364,5 +363,17 @@ ownedBy owner = settled owner (Approver approver) repo
 
 isApproved :: PullState -> Bool
 isApproved = \case
-    Approved {} -> True
-    _ -> False
+    Approved _ _ -> True
+    Merged _ -> False
+    Closed -> False
+    OtherBase -> False
+    Draft -> False
+    Conflicting -> False
+    Red _ -> False
+    ChangesRequested _ -> False
+    Commented _ -> False
+    ChecksRunning -> False
+    CheckMissing _ -> False
+    Ready -> False
+    Blocked _ -> False
+    Held _ -> False

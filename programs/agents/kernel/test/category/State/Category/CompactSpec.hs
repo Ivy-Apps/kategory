@@ -1,6 +1,7 @@
 module State.Category.CompactSpec (spec) where
 
 import Data.Char (isDigit)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, annotateShow, assert, evalMaybe, forAll, (===))
@@ -125,9 +126,7 @@ unit; Nothing for anything else.
 -}
 readCompact :: Text -> Maybe Shown
 readCompact out = do
-    let (body, unit) = case Text.unsnoc out of
-            Just (rest, suffix) | Just size <- lookup suffix unitSizes -> (rest, size)
-            _ -> (out, 1)
+    let (body, unit) = fromMaybe (out, 1) (unitSuffixed out)
         (whole, fraction) = Text.breakOn "." body
         digits = Text.filter (/= ',') whole
     wholeValue <- readDigits digits
@@ -137,11 +136,14 @@ readCompact out = do
         _ -> Nothing
     pure Shown {tenths = 10 * wholeValue + tenth, unit}
   where
+    unitSuffixed text = do
+        (rest, suffix) <- Text.unsnoc text
+        (rest,) <$> lookup suffix unitSizes
     unitSizes = zip "KMBT" (iterate (* 1000) 1000)
 
 readDigits :: Text -> Maybe Natural
 readDigits t
-    | not (Text.null t) && Text.all isDigit t = Just (read (Text.unpack t))
+    | not (Text.null t) && Text.all isDigit t = Just . read . Text.unpack $ t
     | otherwise = Nothing
 
 absDiff :: Natural -> Natural -> Natural

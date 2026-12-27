@@ -25,9 +25,10 @@ costs rework, tech debt and bugs.
   the user often dictates the reply. Notify the user (a no-op where no
   notifier exists), then write the question as your final text, no tool call
   after it: the phone shows only text after the last tool call.
-- Every question has the same four parts, in this order. Write them as
-  markdown, not a code block:
-  - 🎯 **What:** the decision, in one sentence.
+- Every question has these parts, in this order. Write them as markdown, not
+  a code block:
+  - 🎯 **What:** what the question is about and why it comes up now, in one
+    sentence. Never the question again: with nothing to add, drop this line.
   - 🧭 **Approach:** how it works today, and what the answer changes.
   - 💡 **Example:** one tiny concrete case.
   - ❓ **Q: ...?** The question, bold, then 2-4 concrete options, your
@@ -37,7 +38,7 @@ costs rework, tech debt and bugs.
   A Confirm right after a plan or a design has only the ❓ part: the message
   above it is its context. A sample:
 
-  🎯 **What:** do old carts survive the price update?
+  🎯 **What:** the price update ships today, and 1 in 5 buyers has a saved cart.
 
   🧭 **Approach:** a cart stores its prices. After the update they can be
   wrong. Your answer decides what a buyer with an old cart sees.

@@ -574,11 +574,10 @@ so the reader sees each one (law Audit).
 -}
 handback :: Text -> RunId -> [Text] -> [Ruling] -> Text
 handback first run important rulings =
-    Text.unlines
-        ( first
-            : ("Run: " <> runIdText run)
-            : important <> map rulingLine (byWeight rulings)
-        )
+    Text.unlines $
+        [first, "Run: " <> runIdText run]
+            <> important
+            <> map rulingLine (byWeight rulings)
 
 -- | The rulings, 'Important' ones first, each weight in the order given.
 byWeight :: [Ruling] -> [Ruling]

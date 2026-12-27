@@ -42,8 +42,8 @@ module State.Role (
 
 import Data.Aeson (Object)
 import Data.Aeson.Types (Parser)
-import Data.Function (on)
-import Data.List (find, nub, nubBy)
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import State.Category.Effect (Handler (..), Unhandled)
@@ -189,7 +189,7 @@ leadOf flowName = LeadRole (role flowName).name
 
 -- | Every role that leads a flow, once each, in the order of its first flow.
 leadRoles :: [LeadRole]
-leadRoles = nub (map leadOf [minBound .. maxBound])
+leadRoles = nubOrdOn leadName (map leadOf [minBound .. maxBound])
 
 leadName :: LeadRole -> AgentRole
 leadName (LeadRole agent) = agent
@@ -211,15 +211,15 @@ table's check finds two readers of one event.
 -}
 drawnSteps :: [AnyStep]
 drawnSteps =
-    nubBy
-        ((==) `on` nameOf)
+    nubOrdOn
+        nameOf
         [step | RoleDef {flow = SomeFlow flow} <- roles, step <- termSteps flow]
   where
     nameOf (AnyStep _ (SomeStep s)) = stepName s
 
 -- | Each drawn step's outcomes, in the flows' order.
 drawnOutcomes :: [AnyOutcome]
-drawnOutcomes = concatMap flowOutcomes drawnSteps
+drawnOutcomes = foldMap flowOutcomes drawnSteps
 
 {- | A reader per drawn outcome, and per historical pick's, keyed by its
 event as 'State.Step.Catalog.outcomeDecoders' are: an old log's pick still
@@ -228,7 +228,7 @@ reads, while 'drawnOutcomes' keeps it unrecordable.
 drawnDecoders :: [(EventName, Object -> Parser AnyOutcome)]
 drawnDecoders =
     [ (outcomeEvent o, const (pure o))
-    | o <- drawnOutcomes <> concatMap flowOutcomes historicalSteps
+    | o <- drawnOutcomes <> foldMap flowOutcomes historicalSteps
     ]
 
 -- | A skip step: the levels that skip its block, and its two outcomes.

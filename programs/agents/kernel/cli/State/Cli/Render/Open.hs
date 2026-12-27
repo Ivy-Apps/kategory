@@ -9,8 +9,8 @@ module State.Cli.Render.Open (
 ) where
 
 import Control.Monad ((<=<))
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
@@ -62,7 +62,7 @@ row = \case
 
 -- | What to do about these rows, each thing once.
 fixes :: [Row] -> [Text]
-fixes = nub . concatMap fix
+fixes = nubOrd . foldMap fix
   where
     fix = \case
         NoRepoRow -> ["name the repositories: chief open <owner/name>..."]

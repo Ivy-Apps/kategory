@@ -70,7 +70,7 @@ projection =
 -- | The run's rows in every table of this projection, from its trace.
 rows :: NonEmpty (Envelope, RunState) -> [Insert]
 rows trace =
-    concat [gapInsert row : evidenceInserts row | row <- gapRows]
+    foldMap (\row -> gapInsert row : evidenceInserts row) gapRows
   where
     final = snd (NonEmpty.last trace)
     gapRows = [GapRow final.run n tracked | (n, tracked) <- final.gaps]

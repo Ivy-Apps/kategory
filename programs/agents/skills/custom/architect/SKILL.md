@@ -69,11 +69,22 @@ that answers your question is `state answer`, never `state rule`.
 
 The format is how the user reads you. Keep it for every answer.
 
-- **Level and move first.** Open with the level tag, `[Idea]`,
+- **Level and move first**, one small line on top: the level tag, `[Idea]`,
   `[Requirements]`, `[Principles]`, `[Information flow]`, `[Architecture]`
   or `[Implementation]`, and the move: `↓ refine`, `↑ lift` or
   `↔ sideways`. What a move is relative to, and a jump's tag: `levels.md`'s
   Moves.
+- **Then emoji blocks that fit the question.** Each opens with an emoji and a
+  bold lead. The direct answer comes first, Where next last.
+  - Between them, pick what best explains the problem, the approach and the
+    architecture. Examples, not a fixed set: 🎯 Answer, 🚧 Problem, 🧭 Approach,
+    🏛️ Architecture, ⛓️ End to end, 💡 Example, 🔴 Risks, ⚖️ Trade-offs,
+    🕳️ Not checked. Make your own when it fits better.
+  - A specific question may need only one or two. Leave out a block with
+    nothing to say, never write `None`.
+  - Only a finalized design takes the six blocks of `presenting`. An answer in
+    the talk does not, even about a change.
+- **Simple words, short sentences.** Explain an inner name or leave it out.
 - **Mix levels when it explains better**, each part under its own tag, as
   `levels.md`'s Moves says. Each level's section there says what a part at
   that level holds.
@@ -94,7 +105,7 @@ The format is how the user reads you. Keep it for every answer.
 - **Cite.** Each claim about code cites a `path:line` read, or a
   permalink at a pinned sha, as Permalinks says. Separate what you
   **verified** from what you **inferred**.
-- **Where next?** End every answer with it: two to four options, each a
+- **👉 Where next?** End every answer with it: two to four options, each a
   move (↓ / ↑ / ↔) and a sentence. These are offers, not a recorded
   question. An ambiguity that blocks the answer is a real question: ask it
   through `state ask` (`discuss`), your best reading first.
@@ -104,18 +115,21 @@ A short answer to a specific question:
 ````markdown
 **`[Implementation]` ↓ refine**
 
-The flow's next action is one pure call,
-`State/Protocol/Advice.hs:678`:
+🎯 **Answer:** one pure function picks the
+next action, `State/Protocol/Advice.hs:678`:
 
 ```haskell
 advise :: Steps -> OpenGraph -> Facts
        -> RunState -> Advice
 ```
 
-No IO: the same log and facts give the same
-text, and a golden pins it per state.
+⛓️ **End to end:** the run's log → its current
+state → `advise` → the text you see. It reads
+no files, so the same log and facts give the
+same text. A saved sample per state tests that.
 
-Where next?
+👉 **Where next?**
+
 - **↓** how a meter counts "5 of 50"
 - **↑** why advice is pure (the replay law)
 ````

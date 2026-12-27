@@ -66,13 +66,9 @@ spec = describe "State.Cli.Render.Open" $ do
                        ]
 
     it "names in its help every kind of line it prints" $
-        [ kind
-        | kind <-
-            "parked"
-                : map (Text.takeWhile (/= '\t')) (Text.lines (printed rows))
-        , kind `notElem` concatMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
-        ]
-            `shouldBe` []
+        let named = foldMap (Text.splitOn ", " . Text.takeWhile (/= ':')) help
+            kinds = "parked" : map (Text.takeWhile (/= '\t')) (Text.lines (printed rows))
+         in filter (`notElem` named) kinds `shouldBe` []
 
     it "names in its help a column for each cell of a line" $
         linesUnlikeHelp help (printed rows) `shouldBe` []

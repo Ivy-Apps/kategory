@@ -72,6 +72,7 @@ import State.Run.Id (
     parseRunId,
     runIdText,
  )
+import State.Show (tshow)
 import System.FilePath (isAbsolute, (</>))
 import Text.Read (readMaybe)
 
@@ -99,7 +100,7 @@ data SpanLink = SpanLink {run :: RunId, spanId :: SpanId}
 -- | @span <run> <seq>@.
 renderSpanLink :: SpanLink -> Text
 renderSpanLink link =
-    Text.unwords ["span", runIdText link.run, Text.pack (show link.spanId.spanSeq)]
+    Text.unwords ["span", runIdText link.run, tshow link.spanId.spanSeq]
 
 -- | The span link a span file's text holds; any other text holds none.
 spanLinkIn :: Text -> Maybe SpanLink

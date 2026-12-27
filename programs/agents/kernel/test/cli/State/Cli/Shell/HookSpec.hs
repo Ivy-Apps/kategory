@@ -5,8 +5,9 @@ binary.
 module State.Cli.Shell.HookSpec (spec) where
 
 import Control.Monad (replicateM, replicateM_, void)
-import Data.Aeson (Value (Null, String), object, (.=))
+import Data.Aeson (Value (Null, String), encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_)
 import Data.Functor ((<&>))
@@ -109,8 +110,8 @@ spec = describe "state-hook over the doubles" $ do
 
                 said <- hook world "resume" sessionStart
 
-                (said.code, said.err) `shouldBe` (0, [])
-                contextOf said `shouldSatisfy` maybe False ("step: gather" `Text.isInfixOf`)
+                shouldSucceedCleanly said
+                contextOf said `shouldSatisfy` any ("step: gather" `Text.isInfixOf`)
 
             it "tells a resumed session its lead's Fuel rows at the run's level" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"], Record ["gather.enough"]]
@@ -120,7 +121,7 @@ spec = describe "state-hook over the doubles" $ do
                 let block =
                         "Your Fuel rows at Balanced:\n\n"
                             <> Render.fuelAt Balanced (Render.Lead (leadOf EngineerFlow))
-                contextOf said `shouldSatisfy` maybe False (block `Text.isInfixOf`)
+                contextOf said `shouldSatisfy` any (block `Text.isInfixOf`)
 
             it "logs the session's start, by its harness, transcript, launch dir and source" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -141,10 +142,10 @@ spec = describe "state-hook over the doubles" $ do
                                         )
                                    ]
                                )
-                contextOf said `shouldSatisfy` maybe False ("session_started" `Text.isInfixOf`)
+                contextOf said `shouldSatisfy` any ("session_started" `Text.isInfixOf`)
 
             it "is silent off the branch the draft PR bound the run to" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 modifyIORef' world (\w -> w {branch = Just (Branch "other")})
 
                 said <- succeeded =<< hook world "resume" sessionStart
@@ -171,7 +172,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said.code `shouldBe` 0
                 contextOf said
-                    `shouldSatisfy` maybe False ("seq 2, type no_such_event (schema_version 1)" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("seq 2, type no_such_event (schema_version 1)" `Text.isInfixOf`)
 
             it
                 "tells a git that cannot start, before any run is found, as context naming none, and still exits 0"
@@ -183,12 +184,12 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.code `shouldBe` 0
                     contextOf said
-                        `shouldSatisfy` maybe False ("state hook resume: " `Text.isPrefixOf`)
+                        `shouldSatisfy` any ("state hook resume: " `Text.isPrefixOf`)
 
             it "names the run of the session's own worktree in what resume and spawn tell" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
                 run <- runOf world
-                _ <- succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
+                succeeds world ["ask", "--kind", "Design", "which", "store?"]
 
                 said <-
                     traverse
@@ -196,7 +197,7 @@ spec = describe "state-hook over the doubles" $ do
                         [("resume", sessionStart), ("spawn", spawned "researcher")]
 
                 map contextOf said
-                    `shouldSatisfy` all (maybe False (("run " <> run <> ": ") `Text.isPrefixOf`))
+                    `shouldSatisfy` all (any (("run " <> run <> ": ") `Text.isPrefixOf`))
 
             it "names the run of the session's own worktree on a log line it does not read" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -206,7 +207,7 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "resume" sessionStart
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": ") `Text.isPrefixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": ") `Text.isPrefixOf`)
 
             it "names the run of the session's own worktree on a disk failure" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -216,15 +217,12 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "resume" sessionStart
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": state hook resume: ") `Text.isPrefixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": state hook resume: ") `Text.isPrefixOf`)
 
             it "is silent for a session bound to a run whose worktree was removed since" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
                 run <- runOf world
-                putFile
-                    world
-                    (bindings <> "/main")
-                    ("run " <> run <> "\n")
+                boundTo world "main" run
                 removeWorktree world "/work"
                 before' <- logged world
 
@@ -235,9 +233,7 @@ spec = describe "state-hook over the doubles" $ do
 
         describe "handback" $ do
             it "records a hand-back seen twice once, telling what it recorded as context" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                _ <- hook world "spawn" (spawnedSlice "s1")
-                _ <- hook world "bind" (spawnResult "implementer")
+                sliceBound world
                 before' <- logged world
                 run <- runOf world
 
@@ -260,17 +256,14 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "logs a refused hand-back seen twice once, with its agent and span, shows it, and tells the worker why"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                    _ <- hook world "spawn" (spawnedSlice "s1")
-                    _ <- hook world "bind" (spawnResult "implementer")
+                    sliceBound world
                     let report = "READY done\nTouches: kernel src, tests\n"
 
                     first <- hook world "handback" (handedBackBy "implementer" "a1" report)
                     _ <- hook world "handback" (handedBackBy "implementer" "a1" report)
                     envelopes <- logged world
-                    shown <- succeeded =<< state world ["show"]
-                    let started =
-                            take 1 (reverse [SpanId e.seq | e <- envelopes, SpanStarted _ <- [e.event]])
+                    shown <- called world ["show"]
+                    started <- take 1 . reverse <$> spanStarts world
 
                     Text.unlines first.out
                         `shouldSatisfy` Text.isInfixOf "Touches: names kernel src"
@@ -299,9 +292,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "denies a worker's hand-back with no token once, telling it what to fix, then lets its retry through"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                    _ <- hook world "spawn" (spawnedSlice "s1")
-                    _ <- hook world "bind" (spawnResult "implementer")
+                    sliceBound world
                     let report = "Done, all green.\n"
                         refusals envelopes =
                             [why | Observed (HandbackRefused _ _ _ why _) <- map (.event) envelopes]
@@ -328,11 +319,11 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "tells the lead how to settle a stashed hand-back with no token, replayed once the worker is gone"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                    _ <- hook world "spawn" (spawnedSlice "s1")
-                    _ <-
-                        succeeded
-                            =<< hook world "handback" (handedBackBy "implementer" "a1" "Done, all green.\n")
+                    sliceSpawned world
+                    hookSucceeds
+                        world
+                        "handback"
+                        (handedBackBy "implementer" "a1" "Done, all green.\n")
 
                     bound <- hook world "bind" (spawnResult "implementer")
 
@@ -344,10 +335,9 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "denies a foreground worker's hand-back with no token to the worker, as its start bound it by its prompt"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                    _ <- hook world "spawn" (spawnedSlice "s1")
+                    sliceSpawned world
                     let prompted = withPrompt (slicePrompt "s1")
-                    _ <- succeeded =<< hook world "begin" (prompted (agentStarted "implementer"))
+                    hookSucceeds world "begin" (prompted (agentStarted "implementer"))
 
                     back <-
                         hook
@@ -368,8 +358,7 @@ spec = describe "state-hook over the doubles" $ do
                             , ("bind", spawnResult "implementer")
                             ]
                         deliveredIn world times = do
-                            _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                            _ <- hook world "spawn" (spawnedSlice "s1")
+                            sliceSpawned world
                             for_ (zip events times) $ \((name, event), again) ->
                                 replicateM_ (if again then 2 else 1) (hook world name event)
                             loggedEvents world
@@ -381,9 +370,7 @@ spec = describe "state-hook over the doubles" $ do
                     repeated `shouldBe` map (const single) repeated
 
             it "lets a worker's hand-back refused for another reason through" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                _ <- hook world "spawn" (spawnedSlice "s1")
-                _ <- hook world "bind" (spawnResult "implementer")
+                sliceBound world
 
                 said <-
                     hook
@@ -402,16 +389,14 @@ spec = describe "state-hook over the doubles" $ do
                     _ <- tenXAtFanOutOf world [plainTask "t1" []]
                     -- Each with the agents still running as it stops.
                     let workers = [("ci-fixer", "f1", ["f2"]), ("fixer", "f2", [])]
-                    for_ workers $ \(role, agent, _) -> do
-                        _ <- succeeded =<< hook world "spawn" (spawnedAs role agent)
-                        succeeded =<< hook world "bind" (spawnResultOf role agent)
+                    for_ workers $ \(role, agent, _) -> agentBound world role agent
                     before' <- logged world
 
                     said <- for workers $ \(role, agent, running) -> do
                         back <- hook world "handback" (handedBackBy role agent "READY fixed\n")
-                        _ <- succeeded =<< hook world "stop" (agentStop role agent running)
+                        hookSucceeds world "stop" (agentStop role agent running)
                         pure (back.code, denialOf back)
-                    events <- map (.event) . drop (length before') <$> logged world
+                    events <- map (.event) <$> logged world `gainedSince` before'
 
                     said `shouldBe` [(0, Nothing), (0, Nothing)]
                     [seen | Observed seen@HandbackRefused {} <- events] `shouldBe` []
@@ -422,12 +407,11 @@ spec = describe "state-hook over the doubles" $ do
                 "takes a ci-fixer's hand-back the 10x lead pipes in, and ends its span with it"
                 $ \world -> do
                     _ <- tenXAtFanOutOf world [plainTask "t1" []]
-                    _ <- succeeded =<< hook world "spawn" (spawnedAs "ci-fixer" "f1")
-                    _ <- succeeded =<< hook world "bind" (spawnResultOf "ci-fixer" "f1")
+                    agentBound world "ci-fixer" "f1"
                     before' <- logged world
 
                     piped <- stateIn world "READY fixed\n" ["handback", "ci-fixer"]
-                    events <- map (.event) . drop (length before') <$> logged world
+                    events <- map (.event) <$> logged world `gainedSince` before'
 
                     piped.code `shouldBe` 0
                     [ending | SpanEnded _ ending _ _ <- events]
@@ -447,20 +431,18 @@ spec = describe "state-hook over the doubles" $ do
                 $ \(route, handBack) ->
                     it ("logs the gap a 10x run's ci-fixer hands back by " <> route) $ \world -> do
                         _ <- tenXAtFanOutOf world [plainTask "t1" []]
-                        _ <- succeeded =<< hook world "spawn" (spawnedAs "ci-fixer" "f1")
-                        _ <- succeeded =<< hook world "bind" (spawnResultOf "ci-fixer" "f1")
+                        agentBound world "ci-fixer" "f1"
                         before' <- logged world
 
                         _ <- succeeded =<< handBack world
-                        events <- map (.event) . drop (length before') <$> logged world
+                        events <- map (.event) <$> logged world `gainedSince` before'
 
                         [(gap.reporter, gapTextText gap.text) | Gapped gap <- events]
                             `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
 
             it "refuses a fixer's hand-back in an engineer run at a step no fixer runs" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                _ <- hook world "spawn" (spawnedAs "fixer" "f1")
-                _ <- hook world "bind" (spawnResultOf "fixer" "f1")
+                implementing world
+                agentBound world "fixer" "f1"
 
                 _ <- hook world "handback" (handedBackBy "fixer" "f1" "READY fixed\n")
                 envelopes <- logged world
@@ -478,10 +460,10 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.code `shouldBe` 0
                     contextOf said
-                        `shouldSatisfy` maybe False ("simplify_plan.done -> generalize_plan" `Text.isInfixOf`)
+                        `shouldSatisfy` any ("simplify_plan.done -> generalize_plan" `Text.isInfixOf`)
 
             it "leaves a child run's hand-back in the lead's worktree be" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 before' <- logged world
 
                 said <- hook world "handback" (handedBack "engineer")
@@ -494,38 +476,25 @@ spec = describe "state-hook over the doubles" $ do
                     "ends its lead's span at the lead's own hand-back, once the child handed back, and stays at pick"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        _ <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
+                        _ <- childReviewed world engineer
                         before' <- loggedEvents world
 
                         said <-
                             hook world "handback" (handedBackBy "review-lead" "a1" "READY\nReviewed.\n")
 
-                        after <- loggedEvents world
-                        shown <- succeeded =<< state world ["show"]
+                        gained <- loggedEvents world `gainedSince` before'
+                        shown <- called world ["show"]
                         said.code `shouldBe` 0
                         contextOf said
-                            `shouldSatisfy` maybe True (not . Text.isInfixOf "state handback:")
-                        drop (length before') after `shouldBe` ["span_ended"]
+                            `shouldSatisfy` all (not . Text.isInfixOf "state handback:")
+                        gained `shouldBe` ["span_ended"]
                         shown `shouldContain` ["step: pick"]
 
                 it "waits at the review's await on the child run alone, not its lead's span too" $ \world -> do
                     engineer <- reviewSpawned world
-                    _ <-
-                        childJudged
-                            world
-                            engineer
-                            ["R1,R2"]
-                            0
-                            ["--verdict", "R1=met", "--verdict", "R2=met"]
-                    atWorktree world "/work"
+                    _ <- childUnreturned world engineer
 
-                    advice <- succeeded =<< state world ["next"]
+                    advice <- called world ["next"]
 
                     advice `shouldSatisfy` any ("until the 1 open hand back" `Text.isInfixOf`)
 
@@ -533,20 +502,13 @@ spec = describe "state-hook over the doubles" $ do
                     "settles the review's await at its lead's hand-back, for a child whose own never came"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        _ <-
-                            childJudged
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
-                        atWorktree world "/work"
+                        _ <- childUnreturned world engineer
 
                         said <-
                             hook world "handback" (handedBackBy "review-lead" "a1" "READY\nReviewed.\n")
 
                         events <- loggedEvents world
-                        shown <- succeeded =<< state world ["show"]
+                        shown <- called world ["show"]
                         said.code `shouldBe` 0
                         drop (length events - 3) events
                             `shouldBe` ["spawned", "handed_back", "span_ended"]
@@ -557,17 +519,11 @@ spec = describe "state-hook over the doubles" $ do
                     $ \world -> do
                         engineer <- reviewSpawned world
                         before' <- logged world
-                        _ <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
+                        _ <- childReviewed world engineer
 
-                        events <- logged world
-                        shown <- succeeded =<< state world ["show"]
-                        [() | SpanEnded {} <- map (.event) (drop (length before') events)]
+                        gained <- logged world `gainedSince` before'
+                        shown <- called world ["show"]
+                        [() | SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
@@ -575,20 +531,12 @@ spec = describe "state-hook over the doubles" $ do
                     "ends its lead's span with the lead's model at its own stop hook, after the child handed back"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        _ <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
+                        _ <- childReviewed world engineer
 
-                        _ <-
-                            succeeded
-                                =<< hook
-                                    world
-                                    "stop"
-                                    (agentStopAnsweredBy "review-lead" "a1" "claude-opus-4-5" [])
+                        hookSucceeds
+                            world
+                            "stop"
+                            (agentStopAnsweredBy "review-lead" "a1" "claude-opus-4-5" [])
 
                         events <- logged world
                         [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
@@ -598,63 +546,24 @@ spec = describe "state-hook over the doubles" $ do
                     "ends the await, and no lead's span, with a child's hand-back while two leads of its role are at work"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "a2")
-                        _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "a2")
+                        agentBound world "review-lead" "a2"
                         before' <- logged world
-                        _ <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
+                        _ <- childReviewed world engineer
 
-                        events <- logged world
-                        shown <- succeeded =<< state world ["show"]
-                        [() | SpanEnded {} <- map (.event) (drop (length before') events)]
+                        gained <- logged world `gainedSince` before'
+                        shown <- called world ["show"]
+                        [() | SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
                 it "hands a finished run back READY past a review-lead span left open" $ \world -> do
-                    _ <- startedIn world ["--child"]
-                    _ <- driveOn world (Record ["fuel.set", "balanced"] : toImplement)
-                    for_ ["a1", "a2"] $ \lead -> do
-                        _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" lead)
-                        succeeded =<< hook world "bind" (spawnResultOf "review-lead" lead)
-                    _ <-
-                        driveOn
-                            world
-                            [ ChildReview [] 0 []
-                            , Record ["pick.final"]
-                            , Handback "pr-describer" ready
-                            , Handback "pr-visualizer" ready
-                            , Handback "pr-simplifier" simplified
-                            , Record ["await_ci.green"]
-                            , Record ["ready.done", prUrl]
-                            , Record ["gaps.done"]
-                            ]
+                    finishedPastLeads world
 
-                    done <- succeeded =<< state world ["next"]
+                    done <- called world ["next"]
                     take 1 done `shouldBe` ["HANDBACK READY " <> prUrl]
 
                 it "keeps the review-leads' span ends after the run finished" $ \world -> do
-                    _ <- startedIn world ["--child"]
-                    _ <- driveOn world (Record ["fuel.set", "balanced"] : toImplement)
-                    for_ ["a1", "a2"] $ \lead -> do
-                        _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" lead)
-                        succeeded =<< hook world "bind" (spawnResultOf "review-lead" lead)
-                    _ <-
-                        driveOn
-                            world
-                            [ ChildReview [] 0 []
-                            , Record ["pick.final"]
-                            , Handback "pr-describer" ready
-                            , Handback "pr-visualizer" ready
-                            , Handback "pr-simplifier" simplified
-                            , Record ["await_ci.green"]
-                            , Record ["ready.done", prUrl]
-                            , Record ["gaps.done"]
-                            ]
+                    finishedPastLeads world
                     finished <- logged world
 
                     stopped <-
@@ -663,7 +572,7 @@ spec = describe "state-hook over the doubles" $ do
                             "stop"
                             (agentStopAnsweredBy "review-lead" "a2" "claude-opus-4-5" [])
 
-                    events <- drop (length finished) <$> logged world
+                    events <- logged world `gainedSince` finished
                     -- a2's own end keeps its model; a1, no longer running, ends with none.
                     ( stopped.code
                         , [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
@@ -674,23 +583,11 @@ spec = describe "state-hook over the doubles" $ do
                     "ends no other lead's span by the fallback for a child that handed back already"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        child <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
-                        _ <- succeeded =<< hook world "spawn" (spawnedAs "review-lead" "a2")
-                        _ <- succeeded =<< hook world "bind" (spawnResultOf "review-lead" "a2")
+                        child <- childReviewed world engineer
+                        agentBound world "review-lead" "a2"
                         before' <- logged world
 
-                        _ <-
-                            succeeded
-                                =<< stateIn
-                                    world
-                                    "READY\nReviewed.\n"
-                                    ["handback", "review-lead", "--child", child]
+                        _ <- succeeded =<< reviewPiped world child "READY\nReviewed.\n"
 
                         after <- logged world
                         length after `shouldBe` length before'
@@ -699,21 +596,15 @@ spec = describe "state-hook over the doubles" $ do
                     "logs no gap again by the fallback for a child that handed back already"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        child <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
+                        child <- childReviewed world engineer
                         before' <- logged world
 
                         _ <-
                             succeeded
-                                =<< stateIn
+                                =<< reviewPiped
                                     world
+                                    child
                                     "READY\nReviewed.\nGap: harness tool papercut the review tool is slow\n"
-                                    ["handback", "review-lead", "--child", child]
 
                         after <- logged world
                         length after `shouldBe` length before'
@@ -722,20 +613,10 @@ spec = describe "state-hook over the doubles" $ do
                     "takes the lead's fallback for a child that handed back already as done"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        child <-
-                            childReview
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
+                        child <- childReviewed world engineer
                         before' <- logged world
 
-                        settled <-
-                            stateIn
-                                world
-                                "READY\nReviewed.\n"
-                                ["handback", "review-lead", "--child", child]
+                        settled <- reviewPiped world child "READY\nReviewed.\n"
 
                         after <- logged world
                         (settled.code, take 1 settled.out)
@@ -746,24 +627,12 @@ spec = describe "state-hook over the doubles" $ do
                     "settles the child by the lead's fallback, its span left open, for a child whose own never came"
                     $ \world -> do
                         engineer <- reviewSpawned world
-                        child <-
-                            childJudged
-                                world
-                                engineer
-                                ["R1,R2"]
-                                0
-                                ["--verdict", "R1=met", "--verdict", "R2=met"]
-                        atWorktree world "/work"
+                        child <- childUnreturned world engineer
 
-                        _ <-
-                            succeeded
-                                =<< stateIn
-                                    world
-                                    "READY\nReviewed.\n"
-                                    ["handback", "review-lead", "--child", child]
+                        _ <- succeeded =<< reviewPiped world child "READY\nReviewed.\n"
 
                         events <- loggedEvents world
-                        shown <- succeeded =<< state world ["show"]
+                        shown <- called world ["show"]
                         drop (length events - 2) events
                             `shouldBe` ["spawned", "handed_back"]
                         shown `shouldContain` ["step: pick"]
@@ -777,9 +646,9 @@ spec = describe "state-hook over the doubles" $ do
                         second' <- childOf world tenX "t2"
 
                         handedUp world first' "1"
-                        between <- succeeded =<< state world ["show"]
+                        between <- called world ["show"]
                         handedUp world second' "2"
-                        after <- succeeded =<< state world ["show"]
+                        after <- called world ["show"]
 
                         between `shouldContain` ["step: engineers"]
                         after `shouldContain` ["step: merge"]
@@ -789,10 +658,10 @@ spec = describe "state-hook over the doubles" $ do
                     first' <- childOf world tenX "t1"
                     handedUp world first' "1"
 
-                    gap <- succeeded =<< state world ["show"]
+                    gap <- called world ["show"]
                     second' <- childOf world tenX "t2"
                     handedUp world second' "2"
-                    after <- succeeded =<< state world ["show"]
+                    after <- called world ["show"]
 
                     gap `shouldContain` ["step: engineers"]
                     after `shouldContain` ["step: merge"]
@@ -803,10 +672,10 @@ spec = describe "state-hook over the doubles" $ do
                     second' <- childOf world tenX "t2"
                     handedUp world first' "1"
 
-                    _ <- succeeded =<< hook world "stop" (agentStop "engineer" "e1" [])
-                    between <- succeeded =<< state world ["show"]
+                    hookSucceeds world "stop" (agentStop "engineer" "e1" [])
+                    between <- called world ["show"]
                     handedUp world second' "2"
-                    after <- succeeded =<< state world ["show"]
+                    after <- called world ["show"]
 
                     between `shouldContain` ["step: engineers"]
                     after `shouldContain` ["step: merge"]
@@ -822,16 +691,16 @@ spec = describe "state-hook over the doubles" $ do
 
                         handedUp world first' "1"
                         again <- logged world
-                        between <- succeeded =<< state world ["show"]
+                        between <- called world ["show"]
                         handedUp world second' "2"
-                        after <- succeeded =<< state world ["show"]
+                        after <- called world ["show"]
 
                         length again `shouldBe` length before'
                         between `shouldContain` ["step: engineers"]
                         after `shouldContain` ["step: merge"]
 
             it "is silent once the drafted PR is merged or closed" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 _ <- hook world "bind" (spawnResult "implementer")
                 before' <- logged world
 
@@ -845,17 +714,9 @@ spec = describe "state-hook over the doubles" $ do
                 length after `shouldBe` length before'
 
         describe "begin" $ do
-            let twoSlices =
-                    Record ["fuel.set", "balanced"]
-                        : toSliceStep
-                            <> [ Slicing ["add", "s1", "Build", "one"]
-                               , Slicing ["add", "s2", "Build", "two"]
-                               , Record ["slice.done"]
-                               ]
-                sliceBrief world slice =
+            let sliceBrief world slice =
                     Text.unlines
-                        <$> (succeeded =<< state world ["brief", "implementer", "--slice", slice])
-                started world agent = hook world "begin" (agentStartedAs "implementer" agent)
+                        <$> called world ["brief", "implementer", "--slice", slice]
                 startedBy world agent prompt =
                     hook world "begin" (withPrompt prompt (agentStartedAs "implementer" agent))
 
@@ -872,11 +733,10 @@ spec = describe "state-hook over the doubles" $ do
                 map (elem "Worktree: /w/s1" . Text.lines) briefs `shouldBe` [True, False]
 
             it "gives each of two implementers spawned one at a time its own slice's brief" $ \world -> do
-                _ <- drive world twoSlices
-                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                first <- started world "i1"
+                slicesSpawned world [("s1", "i1")]
+                first <- implementerStarts world "i1"
                 _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
-                second <- started world "i2"
+                second <- implementerStarts world "i2"
 
                 briefs <- traverse (sliceBrief world) ["s1", "s2"]
                 [contextOf first, contextOf second] `shouldBe` map Just briefs
@@ -884,9 +744,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "gives each of two implementers started while both slices' spans are open its own slice's brief, by its prompt"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
+                    slicesSpawned world [("s1", "i1"), ("s2", "i2")]
 
                     second <- startedBy world "i2" (slicePrompt "s2")
                     first <- startedBy world "i1" (slicePrompt "s1")
@@ -897,11 +755,9 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "tells an implementer started with no prompt while two slices' spans are open nothing, binding none"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
+                    slicesSpawned world [("s1", "i1"), ("s2", "i2")]
 
-                    said <- started world "i1"
+                    said <- implementerStarts world "i1"
 
                     bound <- spanBinds world
                     (said.code, contextOf said, bound) `shouldBe` (0, Nothing, [])
@@ -909,10 +765,8 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "binds an implementer whose start named no prompt at its next hook naming one, so its hand-back ends its own span"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
-                    _ <- started world "i2"
+                    slicesSpawned world [("s1", "i1"), ("s2", "i2")]
+                    _ <- implementerStarts world "i2"
 
                     back <-
                         hook
@@ -928,9 +782,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "binds an implementer to the newest of two spans its prompt briefed, as a failed spawn leaves the older open"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i2")
+                    slicesSpawned world [("s1", "i1"), ("s1", "i2")]
 
                     _ <- startedBy world "i2" (slicePrompt "s1")
 
@@ -941,12 +793,11 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "keeps a resumed implementer's own slice while another span of its role is open"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- started world "i1"
+                    slicesSpawned world [("s1", "i1")]
+                    _ <- implementerStarts world "i1"
                     _ <- hook world "spawn" (spawnedSliceBy "s2" "i2")
 
-                    resumed <- started world "i1"
+                    resumed <- implementerStarts world "i1"
 
                     brief <- sliceBrief world "s1"
                     contextOf resumed `shouldBe` Just brief
@@ -954,9 +805,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "keeps two implementers spawned at once with one prompt on the spans their starts bound, as their spawns' calls end"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i2")
+                    slicesSpawned world [("s1", "i1"), ("s1", "i2")]
                     -- Each start takes the newest span its prompt briefed that no other agent holds.
                     _ <- startedBy world "i1" (slicePrompt "s1")
                     _ <- startedBy world "i2" (slicePrompt "s1")
@@ -975,9 +824,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "binds no worker by its spawn's call to the span another worker's start took, as its call ends before it starts"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i2")
+                    slicesSpawned world [("s1", "i1"), ("s1", "i2")]
                     -- i1's start takes the newest span, the one i2's call started.
                     _ <- startedBy world "i1" (slicePrompt "s1")
                     _ <- hook world "bind" (spawnResultOf "implementer" "i2")
@@ -988,9 +835,8 @@ spec = describe "state-hook over the doubles" $ do
                         `shouldReturn` [(span', AgentId agent) | (span', agent) <- zip (reverse spans) ["i1", "i2"]]
 
             it "logs a worker's bind once when its start and its spawn's call both link it" $ \world -> do
-                _ <- drive world twoSlices
-                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                _ <- started world "i1"
+                slicesSpawned world [("s1", "i1")]
+                _ <- implementerStarts world "i1"
                 _ <- hook world "bind" (spawnResultOf "implementer" "i1")
 
                 filter (== "span_bound") <$> loggedEvents world `shouldReturn` ["span_bound"]
@@ -998,15 +844,10 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "continues an implementer's ended span when it starts again, so its stop ends the continuation"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- started world "i1"
-                    _ <-
-                        succeeded
-                            =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+                    sliceHandedBack world
 
-                    _ <- started world "i1"
-                    _ <- succeeded =<< hook world "stop" (agentStop "implementer" "i1" [])
+                    _ <- implementerStarts world "i1"
+                    hookSucceeds world "stop" (agentStop "implementer" "i1" [])
 
                     spans <- spanStarts world
                     origins <- spanOrigins world
@@ -1018,14 +859,9 @@ spec = describe "state-hook over the doubles" $ do
 
             -- An older kernel reads the continues key away, but refuses the span_bound right after it (ADR 0023).
             it "logs a continuation's span_bound right after its span_started" $ \world -> do
-                _ <- drive world twoSlices
-                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                _ <- started world "i1"
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+                sliceHandedBack world
 
-                _ <- started world "i1"
+                _ <- implementerStarts world "i1"
 
                 envelopes <- logged world
                 let continuations =
@@ -1042,16 +878,11 @@ spec = describe "state-hook over the doubles" $ do
                     `shouldBe` (1, [SpanBound (SpanId seq') (AgentId "i1") | seq' <- continuations])
 
             it "starts a continuation at the commit its worktree is at as it starts again" $ \world -> do
-                _ <- drive world twoSlices
-                _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                _ <- started world "i1"
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+                sliceHandedBack world
                 spawnedAt <- (.commits) <$> readIORef world
                 modifyIORef' world (\w -> w {commits = w.commits + 1})
 
-                _ <- started world "i1"
+                _ <- implementerStarts world "i1"
 
                 envelopes <- logged world
                 [revision start.checkout | Envelope {event = SpanStarted start} <- envelopes]
@@ -1060,16 +891,11 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "logs nothing more for an implementer's start replayed after it continued its span"
                 $ \world -> do
-                    _ <- drive world twoSlices
-                    _ <- hook world "spawn" (spawnedSliceBy "s1" "i1")
-                    _ <- started world "i1"
-                    _ <-
-                        succeeded
-                            =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
-                    _ <- started world "i1"
+                    sliceHandedBack world
+                    _ <- implementerStarts world "i1"
                     before' <- logged world
 
-                    _ <- started world "i1"
+                    _ <- implementerStarts world "i1"
 
                     logged world `shouldReturn` before'
 
@@ -1079,21 +905,19 @@ spec = describe "state-hook over the doubles" $ do
                     tenX <- twoLeadsSpawned world
                     child <- childOf world tenX "t1"
                     handedUp world child "1"
-                    _ <-
-                        succeeded
-                            =<< hook
-                                world
-                                "handback"
-                                (handedBackBy "engineer" "e1" ("READY https://pr/1\nRun: " <> child <> "\n"))
+                    hookSucceeds
+                        world
+                        "handback"
+                        (handedBackBy "engineer" "e1" ("READY https://pr/1\nRun: " <> child <> "\n"))
                     before' <- spanBinds world
 
                     _ <- hook world "begin" (agentStartedAs "engineer" "e1")
 
                     spans <- spanStarts world
                     origins <- spanOrigins world
-                    bound <- spanBinds world
+                    gained <- spanBinds world `gainedSince` before'
                     let newest = length spans - 1
-                    (drop newest origins, drop (length before') bound)
+                    (drop newest origins, gained)
                         `shouldBe` ( [Continues span' | (span', AgentId "e1") <- before']
                                    , [(span', AgentId "e1") | span' <- drop newest spans]
                                    )
@@ -1102,7 +926,7 @@ spec = describe "state-hook over the doubles" $ do
             it "records no spawn of a lead its run binds none of, as the route denies it" $ \world -> do
                 _ <- drive world atResearch
                 before' <- loggedEvents world
-                _ <- succeeded =<< hook world "begin" (typedSkill "engineer" Nothing)
+                hookSucceeds world "begin" (typedSkill "engineer" Nothing)
 
                 routed <- hook world "route" (spawned "researcher")
                 said <- hook world "spawn" (spawned "researcher")
@@ -1122,7 +946,7 @@ spec = describe "state-hook over the doubles" $ do
 
                     said.code `shouldBe` 0
                     contextOf said
-                        `shouldSatisfy` maybe False ("state handback <role>" `Text.isInfixOf`)
+                        `shouldSatisfy` any ("state handback <role>" `Text.isInfixOf`)
 
             it "warns the lead spawning a role off the advice" $ \world -> do
                 _ <-
@@ -1132,8 +956,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 said.code `shouldBe` 0
                 contextOf said
-                    `shouldSatisfy` maybe
-                        False
+                    `shouldSatisfy` any
                         ("state: the advice is SPAWN simplify-plan, not implementer" `Text.isInfixOf`)
 
             it
@@ -1159,13 +982,7 @@ spec = describe "state-hook over the doubles" $ do
                     back <- hook world "handback" (handedBack "researcher")
 
                     (contextOf spawn, enough.code, contextOf back)
-                        `shouldSatisfy` \case
-                            (Just opened, 0, Just closed) ->
-                                "recorded event 4 gather/research.spawned -> gather" `Text.isInfixOf` opened
-                                    && "recorded event 8 gather/research.handed_back -> gather/researchers"
-                                        `Text.isInfixOf` closed
-                                    && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
-                            _ -> False
+                        `shouldSatisfy` gatherMovedOn
 
             it
                 "records a researcher family member's spawn and hand-back as a researcher's, under its own role at the step it was spawned at, and the gather moves on to its notes"
@@ -1184,13 +1001,7 @@ spec = describe "state-hook over the doubles" $ do
                             ]
 
                     (contextOf spawn, enough.code, contextOf back)
-                        `shouldSatisfy` \case
-                            (Just opened, 0, Just closed) ->
-                                "recorded event 4 gather/research.spawned -> gather" `Text.isInfixOf` opened
-                                    && "recorded event 8 gather/research.handed_back -> gather/researchers"
-                                        `Text.isInfixOf` closed
-                                    && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
-                            _ -> False
+                        `shouldSatisfy` gatherMovedOn
                     spans
                         `shouldBe` [ (AgentRole "spike", AgentRole "researcher", Just (StateName "gather/research"))
                                    ]
@@ -1201,7 +1012,7 @@ spec = describe "state-hook over the doubles" $ do
                     _ <- drive world atResearch
                     _ <- hook world "spawn" (spawned "researcher")
                     section <-
-                        succeeded =<< state world ["brief", "researcher", "--section", "research"]
+                        called world ["brief", "researcher", "--section", "research"]
 
                     said <- hook world "begin" (agentStarted "researcher")
 
@@ -1278,11 +1089,9 @@ spec = describe "state-hook over the doubles" $ do
 
             it "tells a researcher's hand-back with another still running to wait for it" $ \world -> do
                 _ <- drive world atResearch
-                _ <- hook world "spawn" (spawnedAs "researcher" "a0")
-                _ <- hook world "bind" (spawnResultOf "researcher" "a0")
+                agentBound world "researcher" "a0"
                 _ <- state world ["record", "gather.research"]
-                _ <- hook world "spawn" (spawned "researcher")
-                _ <- hook world "bind" (spawnResult "researcher")
+                agentBound world "researcher" "a1"
 
                 said <- hook world "handback" (handedBack "researcher")
 
@@ -1299,8 +1108,7 @@ spec = describe "state-hook over the doubles" $ do
 
             it "tells the last researcher's hand-back to ask state next" $ \world -> do
                 _ <- drive world atResearch
-                _ <- hook world "spawn" (spawned "researcher")
-                _ <- hook world "bind" (spawnResult "researcher")
+                agentBound world "researcher" "a1"
 
                 said <- hook world "handback" (handedBack "researcher")
 
@@ -1324,7 +1132,7 @@ spec = describe "state-hook over the doubles" $ do
 
                 (picked.code, said.code) `shouldBe` (2, 0)
                 contextOf said
-                    `shouldSatisfy` maybe False ("Researchers allows 1" `Text.isInfixOf`)
+                    `shouldSatisfy` any ("Researchers allows 1" `Text.isInfixOf`)
                 loggedEvents world
                     `shouldReturn` [ "started"
                                    , "fuel.set"
@@ -1341,12 +1149,40 @@ spec = describe "state-hook over the doubles" $ do
 
                 loggedEvents world `shouldReturn` ["started", "fuel.set", "span_started"]
 
+            it "records a subagent's own spawn under its span, telling nothing" $ \world -> do
+                _ <- drive world [Record ["fuel.set", "balanced"]]
+                agentBound world "implementer" "a1"
+                before' <- logged world
+                let byWorker = KeyMap.insert "agent" (subagentOf "implementer" "a1")
+
+                said <- hook world "spawn" (editedEvent byWorker (spawnedAs "explorer" "a2"))
+
+                new <- logged world `gainedSince` before'
+                (said.code, said.out) `shouldBe` (0, [])
+                [(started.role, started.parent) | SpanStarted started <- map (.event) new]
+                    `shouldBe` [ (AgentRole "explorer", Just (SpanId e.seq))
+                               | e@Envelope {event = SpanStarted _} <- before'
+                               ]
+
+            it "sends a slice's worker at the live version when its brief names none" $ \world -> do
+                implementing world
+                succeeds world ["slice", "change", "s1", "Build more"]
+
+                said <-
+                    hook world "spawn" (spawnedWith "implementer" "a1" "Slice: s1\n\nBuild it.\n")
+
+                shown <- called world ["show"]
+                (contextOf said, filter ("slice s1" `Text.isInfixOf`) shown)
+                    `shouldBe` ( Just
+                                    "run 00010203: recorded 25 span_started -> implementers\nrecorded 26 slice_spawned -> implementers\n"
+                               , ["slice s1: running at brief v2"]
+                               )
+
             it
                 "leaves a researcher's hand-back off the gather to the lead, logging only its span"
                 $ \world -> do
                     _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
-                    _ <- hook world "spawn" (spawned "researcher")
-                    _ <- hook world "bind" (spawnResult "researcher")
+                    agentBound world "researcher" "a1"
 
                     said <- hook world "handback" (handedBack "researcher")
 
@@ -1364,12 +1200,55 @@ spec = describe "state-hook over the doubles" $ do
                                        , "span_ended"
                                        ]
 
+        describe "context" $ do
+            it "tells limits it cannot read, logging nothing" $ \world -> do
+                _ <- startedRun world
+                exported world "AGENT_CONTEXT_LIMITS" "/etc/none.json"
+
+                said <- hook world "context" (contextAt 90 150)
+
+                events <- loggedEvents world
+                (said.code, contextOf said, events)
+                    `shouldBe` ( 0
+                               , Just
+                                    "state hook context: AGENT_CONTEXT_LIMITS /etc/none.json: no such file\n"
+                               , ["started"]
+                               )
+
+            it
+                "holds a subagent no flow runs to its own role's limits, not the main session's"
+                $ \world -> do
+                    started <- called world ["init", "--notes", "/notes"]
+                    let other = subagentOf "general-purpose" "e1"
+                    _ <- hook world "bind" (initRanBy other (Text.unlines started))
+                    let own warn stop = object ["warn" .= (warn :: Int), "stop" .= (stop :: Int)]
+                        limits =
+                            object
+                                [ "main" .= own 1000 2000
+                                , "roles" .= object ["general-purpose" .= own 100 200]
+                                , "other" .= own 1000 2000
+                                ]
+                    putBytes world "/etc/limits.json" (LBS.toStrict (encode limits))
+                    exported world "AGENT_CONTEXT_LIMITS" "/etc/limits.json"
+                    let calledBy agent =
+                            calledAt agent "read" (object ["file_path" .= String "/work/a.hs"]) 90 150
+
+                    lead <- hook world "context" (calledBy Null)
+                    subagent <- hook world "context" (calledBy other)
+
+                    (contextOf lead, take 2 . Text.lines <$> contextOf subagent)
+                        `shouldBe` ( Nothing
+                                   , Just
+                                        [ "context 0k · draining · hard stop 0k"
+                                        , "run 00010203: recorded 3 drain_started -> fuel"
+                                        ]
+                                   )
+
         describe "bind" $ do
             it
                 "leaves an unbound worker's hand-back unrecorded until its spawner's hook binds it, then records it once"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                    _ <- hook world "spawn" (spawnedSlice "s1")
+                    sliceSpawned world
                     before' <- logged world
 
                     early <- hook world "handback" (handedBack "implementer")
@@ -1381,25 +1260,22 @@ spec = describe "state-hook over the doubles" $ do
 
                     (early.code, early.out, length unbound) `shouldBe` (0, [], length before')
                     contextOf bound
-                        `shouldSatisfy` maybe
-                            False
+                        `shouldSatisfy` any
                             ( "state: recorded 26 slice_handed_back -> implementers\nstate: recorded 27 span_ended -> implementers"
                                 `Text.isInfixOf`
                             )
                     (length once, length twice) `shouldBe` (length before' + 3, length once)
-                    contextOf again `shouldSatisfy` maybe False (not . Text.isInfixOf "recorded")
+                    contextOf again `shouldSatisfy` any (not . Text.isInfixOf "recorded")
 
             it
                 "logs the goal typed with a lead skill as the run's instructed goal at its init's bind, once, then removes it"
                 $ \world -> do
-                    _ <-
-                        succeeded
-                            =<< hook world "begin" (typedSkill "engineer" (Just "fix  the build\nnow"))
+                    hookSucceeds world "begin" (typedSkill "engineer" (Just "fix  the build\nnow"))
                     stashed <- fileBytes world goalStash
                     started <- state world ["init", "--notes", "/notes"]
 
-                    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
-                    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+                    hookSucceeds world "bind" (leadInitRan (Text.unlines started.out))
+                    hookSucceeds world "bind" (leadInitRan (Text.unlines started.out))
 
                     goals <- goalsLogged world
                     left <- fileBytes world goalStash
@@ -1407,11 +1283,9 @@ spec = describe "state-hook over the doubles" $ do
                         `shouldBe` (Just "fix  the build\nnow", ["fix  the build\nnow"], Nothing)
 
             it "keeps the goal init was given, and removes the typed one" $ \world -> do
-                _ <-
-                    succeeded =<< hook world "begin" (typedSkill "engineer" (Just "typed goal"))
-                started <- state world ["init", "--notes", "/notes", "--goal", "init's goal"]
+                hookSucceeds world "begin" (typedSkill "engineer" (Just "typed goal"))
 
-                _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+                leadStarted world ["--notes", "/notes", "--goal", "init's goal"]
 
                 goals <- goalsLogged world
                 left <- fileBytes world goalStash
@@ -1419,14 +1293,10 @@ spec = describe "state-hook over the doubles" $ do
 
             it "stashes no goal for a take-over, and drops one typed before it" $ \world -> do
                 run <- startedRun world
-                _ <-
-                    succeeded =<< hook world "begin" (typedSkill "engineer" (Just "an older goal"))
+                hookSucceeds world "begin" (typedSkill "engineer" (Just "an older goal"))
 
-                _ <-
-                    succeeded
-                        =<< hook world "begin" (typedSkill "engineer" (Just ("resume " <> run)))
-                resumed <- state world ["init", "--resume", run]
-                _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines resumed.out))
+                hookSucceeds world "begin" (typedSkill "engineer" (Just ("resume " <> run)))
+                leadStarted world ["--resume", run]
 
                 goals <- goalsLogged world
                 left <- fileBytes world goalStash
@@ -1435,39 +1305,34 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "logs the model the lead's session started with, before its run was, on its init's bind"
                 $ \world -> do
-                    _ <- succeeded =<< hook world "resume" (startedWith (Just leadModel))
-                    started <- state world ["init", "--notes", "/notes"]
+                    hookSucceeds world "resume" (startedWith (Just leadModel))
 
-                    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+                    leadStarted world ["--notes", "/notes"]
 
                     leadModels world `shouldReturn` [Just leadModel]
 
             it "logs no model on the bind when the session's latest start named none" $ \world -> do
-                _ <- succeeded =<< hook world "resume" (startedWith (Just leadModel))
-                _ <- succeeded =<< hook world "resume" (startedWith Nothing)
-                started <- state world ["init", "--notes", "/notes"]
+                hookSucceeds world "resume" (startedWith (Just leadModel))
+                hookSucceeds world "resume" (startedWith Nothing)
 
-                _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
+                leadStarted world ["--notes", "/notes"]
 
                 leadModels world `shouldReturn` [Nothing]
 
             it "binds a take-over whose output a tail cut to its last line" $ \world -> do
                 run <- startedRun world
-                resumed <- succeeded =<< state world ["init", "--resume", run]
+                resumed <- called world ["init", "--resume", run]
 
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "bind"
-                            (leadInitRan (Text.unlines (drop (length resumed - 1) resumed)))
+                hookSucceeds
+                    world
+                    "bind"
+                    (leadInitRan (Text.unlines (drop (length resumed - 1) resumed)))
 
                 fileBytes world (bindings <> "/main")
                     `shouldReturn` Just (encodeUtf8 ("run " <> run <> "\n"))
 
             it "records a worker's hand-back made after its spawner's hook bound it" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                _ <- hook world "spawn" (spawnedSlice "s1")
+                sliceSpawned world
                 run <- runOf world
 
                 bound <- hook world "bind" (spawnResult "implementer")
@@ -1485,27 +1350,22 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "ends a worker's span with its stashed hand-back, replayed after a stop ended the span it linked"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                    _ <- hook world "spawn" (spawnedSlice "s1")
+                    sliceSpawned world
                     run <- runOf world
-                    spans <-
-                        logged world <&> \envelopes ->
-                            [ Text.pack (show envelope.seq)
-                            | envelope@Envelope {event = SpanStarted _} <- envelopes
-                            ]
-                    _ <- succeeded =<< hook world "handback" (handedBack "implementer")
+                    spans <- map (tshow . (.spanSeq)) <$> spanStarts world
+                    hookSucceeds world "handback" (handedBack "implementer")
                     -- The spawner's bind linked the one span, then the stop ran before it bound the worker.
                     putFile world (bindings <> "/span-a1") (Text.unwords ("span" : run : spans))
-                    _ <- succeeded =<< hook world "stop" (agentStop "implementer" "a1" [])
+                    hookSucceeds world "stop" (agentStop "implementer" "a1" [])
 
-                    _ <- succeeded =<< hook world "bind" (spawnResult "implementer")
-                    said <- succeeded =<< state world ["next"]
+                    hookSucceeds world "bind" (spawnResult "implementer")
+                    said <- called world ["next"]
 
                     take 1 said `shouldBe` ["RUN state slice merged s1 <sha>"]
                     filter ("no hand-back recorded" `Text.isInfixOf`) said `shouldBe` []
 
             it "binds no subagent no flow knows, whose hand-back stays its own" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
 
                 said <- hook world "bind" (spawnResult "Explore")
 
@@ -1516,8 +1376,8 @@ spec = describe "state-hook over the doubles" $ do
                 $ \world -> do
                     _ <- drive world [Record ["fuel.set", "balanced"]]
                     _ <- hook world "bind" (spawnResult "researcher")
-                    _ <- succeeded =<< state world ["stop", "blocked", "moved", "on"]
-                    _ <- succeeded =<< state world ["init", "--notes", "/notes2"]
+                    succeeds world ["stop", "blocked", "moved", "on"]
+                    succeeds world ["init", "--notes", "/notes2"]
                     _ <- hook world "spawn" (spawned "researcher")
                     before' <- (,) <$> logged world <*> loggedIn world "/notes2"
 
@@ -1526,7 +1386,7 @@ spec = describe "state-hook over the doubles" $ do
                     ((,) <$> logged world <*> loggedIn world "/notes2") `shouldReturn` before'
 
             it "names the run when it removes a stashed hand-back that is no step's" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 run <- runOf world
                 let stash = bindings <> "/handback-a1.json"
                 putFile world stash "{}"
@@ -1548,7 +1408,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "names the run a bound worker's hand-back failed at, on a log line it does not read"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    implementing world
                     run <- runOf world
                     _ <- hook world "bind" (spawnResult "implementer")
                     editLog world appendUnread
@@ -1556,10 +1416,10 @@ spec = describe "state-hook over the doubles" $ do
                     said <- hook world "handback" (handedBack "implementer")
 
                     contextOf said
-                        `shouldSatisfy` maybe False (("run " <> run <> ": ") `Text.isPrefixOf`)
+                        `shouldSatisfy` any (("run " <> run <> ": ") `Text.isPrefixOf`)
 
             it "names the run a bound worker's hand-back failed at, on a disk failure" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 run <- runOf world
                 _ <- hook world "bind" (spawnResult "implementer")
                 storeDown world
@@ -1567,10 +1427,10 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "handback" (handedBack "implementer")
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
 
             it "names the spawner's run a stashed hand-back failed at, on a disk failure" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 run <- runOf world
                 _ <- hook world "handback" (handedBack "implementer")
                 storeDown world
@@ -1578,15 +1438,12 @@ spec = describe "state-hook over the doubles" $ do
                 said <- hook world "bind" (spawnResult "implementer")
 
                 contextOf said
-                    `shouldSatisfy` maybe False (("run " <> run <> ": state hook bind: ") `Text.isInfixOf`)
+                    `shouldSatisfy` any (("run " <> run <> ": state hook bind: ") `Text.isInfixOf`)
 
             it "names a bound spawner's run when it binds its worker" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 run <- runOf world
-                putFile
-                    world
-                    (bindings <> "/main")
-                    ("run " <> run <> "\n")
+                boundTo world "main" run
 
                 said <- hook world "bind" (spawnResult "implementer")
 
@@ -1596,12 +1453,9 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "binds no worker for a spawner bound to a run whose worktree was removed since, and stays silent"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    implementing world
                     run <- runOf world
-                    putFile
-                        world
-                        (bindings <> "/main")
-                        ("run " <> run <> "\n")
+                    boundTo world "main" run
                     removeWorktree world "/work"
 
                     said <- hook world "bind" (spawnResult "implementer")
@@ -1611,7 +1465,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "tells a git that cannot start as context naming the run, never as a removed worktree"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    implementing world
                     run <- runOf world
                     _ <- hook world "bind" (spawnResult "implementer")
                     modifyIORef' world (\w -> w {gitOnPath = False})
@@ -1619,17 +1473,14 @@ spec = describe "state-hook over the doubles" $ do
                     said <- hook world "handback" (handedBack "implementer")
 
                     contextOf said
-                        `shouldSatisfy` maybe False (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
+                        `shouldSatisfy` any (("run " <> run <> ": state hook handback: ") `Text.isPrefixOf`)
 
             it
                 "records nothing and stays silent for a worker bound to a run whose worktree was removed since"
                 $ \world -> do
-                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                    implementing world
                     run <- runOf world
-                    putFile
-                        world
-                        (bindings <> "/a1")
-                        ("run " <> run <> "\n")
+                    boundTo world "a1" run
                     removeWorktree world "/work"
                     before' <- logged world
 
@@ -1645,10 +1496,7 @@ spec = describe "state-hook over the doubles" $ do
                     for_ [[], ["--flow", "architect"]] $ \flow -> do
                         world <- newWorld
                         run <- startedIn world flow
-                        putFile
-                            world
-                            (bindings <> "/main")
-                            ("run " <> run <> "\n")
+                        boundTo world "main" run
 
                         said <- traverse (hook world "route") (editCall : map stateCall writing)
 
@@ -1659,15 +1507,14 @@ spec = describe "state-hook over the doubles" $ do
                 $ \world -> do
                     _ <- drive world (Record ["fuel.set", "balanced"] : atImplement <> built)
                     addRequirements world
-                    _ <- succeeded =<< hook world "spawn" (spawned "refactorer")
-                    _ <- succeeded =<< hook world "bind" (spawnResult "refactorer")
+                    agentBound world "refactorer" "a1"
 
                     routed <-
                         hook
                             world
                             "route"
                             (stateCallFrom (subagentOf "refactorer" "a1") "state requirements")
-                    listed <- succeeded =<< state world ["requirements"]
+                    listed <- called world ["requirements"]
 
                     (routed.code, routed.out, listed)
                         `shouldBe` (0, [], ["- R1 (v1): One", "- R2 (v1): Two"])
@@ -1678,10 +1525,7 @@ spec = describe "state-hook over the doubles" $ do
                 atWorktree world "/work"
                 addWorktree world "/other"
                 _ <- startedRun world
-                putFile
-                    world
-                    (bindings <> "/main")
-                    ("run " <> run <> "\n")
+                boundTo world "main" run
 
                 said <- succeeded =<< hook world "route" (stateCall "state next")
 
@@ -1692,20 +1536,15 @@ spec = describe "state-hook over the doubles" $ do
                 $ \world -> do
                     parent <- startedRun world
                     _ <- directChildAt world parent
-                    _ <-
-                        succeeded
-                            =<< state world ["override", "await_ci", "the", "test", "starts", "here"]
-                    handback <- succeeded =<< state world ["next"]
+                    succeeds world ["override", "await_ci", "the", "test", "starts", "here"]
+                    handback <- called world ["next"]
                     let green = "cd " <> Text.pack childWorktree <> " && state record await_ci.green"
-                    putFile
-                        world
-                        (bindings <> "/main")
-                        ("run " <> parent <> "\n")
-                    inDir world "/work"
+                    boundTo world "main" parent
+                    cdInto world "/work"
 
                     said <- hook world "route" (stateCall green)
-                    inDir world childWorktree
-                    recordedThere <- succeeded =<< state world ["record", "await_ci.green"]
+                    cdInto world childWorktree
+                    recordedThere <- called world ["record", "await_ci.green"]
 
                     handback
                         `shouldContain` [ "Parent runs: " <> green
@@ -1719,11 +1558,8 @@ spec = describe "state-hook over the doubles" $ do
             it "lets a parent run any call in its child's run (#660)" $ \world -> do
                 parent <- startedRun world
                 _ <- directChildAt world parent
-                putFile
-                    world
-                    (bindings <> "/main")
-                    ("run " <> parent <> "\n")
-                inDir world "/work"
+                boundTo world "main" parent
+                cdInto world "/work"
                 let there = "cd " <> Text.pack childWorktree <> " && "
 
                 said <-
@@ -1774,7 +1610,7 @@ spec = describe "state-hook over the doubles" $ do
                             , "https://github.com/o/r/pull/7"
                             ]
                     child <- readIORef world <&> (.disk.cwd)
-                    inDir world "/work"
+                    cdInto world "/work"
 
                     said <-
                         hook
@@ -1836,13 +1672,9 @@ spec = describe "state-hook over the doubles" $ do
                 parent <- startedRun world
                 _ <- directChildAt world parent
                 addWorktree world "/other"
-                inDir world "/other"
+                cdInto world "/other"
                 other <- startedIn world ["--notes", "/other-notes"]
-                putFile
-                    world
-                    (bindings <> "/main")
-                    ("run " <> other <> "\n")
-
+                boundTo world "main" other
                 let there = "cd " <> Text.pack childWorktree <> " && "
 
                 said <-
@@ -1855,10 +1687,7 @@ spec = describe "state-hook over the doubles" $ do
 
             it "is silent for a session bound to a run whose worktree was removed since" $ \world -> do
                 run <- startedRun world
-                putFile
-                    world
-                    (bindings <> "/main")
-                    ("run " <> run <> "\n")
+                boundTo world "main" run
                 removeWorktree world "/work"
 
                 said <- succeeded =<< hook world "route" (stateCall "state next")
@@ -1890,9 +1719,8 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "lets a bound session call state while another session only started in its worktree"
                 $ \world -> do
-                    started <- state world ["init", "--notes", "/notes"]
-                    _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines started.out))
-                    _ <- succeeded =<< hook world "resume" (asSession "s2" sessionStart)
+                    leadStarted world ["--notes", "/notes"]
+                    hookSucceeds world "resume" (asSession "s2" sessionStart)
 
                     said <- succeeded =<< hook world "route" (stateCall "state next")
 
@@ -1905,18 +1733,17 @@ spec = describe "state-hook over the doubles" $ do
                     _ <- engineerAtWork world
 
                     stopped <- hook world "stop" (agentStop "engineer" "e1" ["e1"])
-                    called <- hook world "stop" (stopCall "e1")
+                    byTool <- hook world "stop" (stopCall "e1")
 
-                    (stopped.code, stopped.out, called.code, called.out) `shouldBe` (0, [], 0, [])
-                    filter (== "agent_ended") <$> loggedEventsIn world "/child"
-                        `shouldReturn` ["agent_ended"]
+                    (stopped.code, stopped.out, byTool.code, byTool.out) `shouldBe` (0, [], 0, [])
+                    agentEnds world `shouldReturn` ["agent_ended"]
 
             it "lists a child whose agent stopped with no hand-back, with its resume step" $ \world -> do
                 child <- engineerAtWork world
                 _ <- hook world "stop" (agentStop "engineer" "e1" ["e1"])
                 atWorktree world "/work"
 
-                listed <- succeeded =<< state world ["tasks"]
+                listed <- called world ["tasks"]
                 listed
                     `shouldSatisfy` any
                         (Text.isPrefixOf ("child " <> child <> " engineer stopped, no hand-back at "))
@@ -1929,9 +1756,7 @@ spec = describe "state-hook over the doubles" $ do
 
             it "records nothing in a child run at the stop of a worker its lead spawned" $ \world -> do
                 _ <- engineerAtWork world
-                _ <-
-                    succeeded
-                        =<< hook world "bind" (spawnResultBy "engineer" "e1" "implementer" "w1")
+                hookSucceeds world "bind" (spawnResultBy "engineer" "e1" "implementer" "w1")
                 before' <- loggedEventsIn world "/child"
 
                 said <- hook world "stop" (agentStop "implementer" "w1" ["e1"])
@@ -1943,9 +1768,7 @@ spec = describe "state-hook over the doubles" $ do
                 "records nothing in a child run at the lead's stop for a worker there that runs no more"
                 $ \world -> do
                     _ <- engineerAtWork world
-                    _ <-
-                        succeeded
-                            =<< hook world "bind" (spawnResultBy "engineer" "e1" "implementer" "w1")
+                    hookSucceeds world "bind" (spawnResultBy "engineer" "e1" "implementer" "w1")
                     before' <- loggedEventsIn world "/child"
                     atWorktree world "/work"
 
@@ -1958,14 +1781,13 @@ spec = describe "state-hook over the doubles" $ do
 
                 _ <- hook world "stop" (stopCall "e1")
 
-                filter (== "agent_ended") <$> loggedEventsIn world "/child"
-                    `shouldReturn` ["agent_ended"]
+                agentEnds world `shouldReturn` ["agent_ended"]
 
             it "lists a child at work as before, with no resume step" $ \world -> do
                 child <- engineerAtWork world
                 atWorktree world "/work"
 
-                listed <- succeeded =<< state world ["tasks"]
+                listed <- called world ["tasks"]
 
                 listed
                     `shouldSatisfy` any (Text.isPrefixOf ("child " <> child <> " engineer at "))
@@ -1975,11 +1797,11 @@ spec = describe "state-hook over the doubles" $ do
                 "records nothing for a child run that handed back, by a question up or by its stop"
                 $ \world -> do
                     _ <- engineerAtWork world
-                    _ <- succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
+                    succeeds world ["ask", "--kind", "Design", "which", "store?"]
                     asked <- loggedEventsIn world "/child"
                     _ <- hook world "stop" (agentStop "engineer" "e1" [])
                     afterAsked <- loggedEventsIn world "/child"
-                    _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+                    succeeds world ["stop", "failed", "no", "access"]
                     over <- loggedEventsIn world "/child"
                     _ <- hook world "stop" (agentStop "engineer" "e1" [])
 
@@ -1987,7 +1809,7 @@ spec = describe "state-hook over the doubles" $ do
                     loggedEventsIn world "/child" `shouldReturn` over
 
             it "records nothing for a plain worker's stop" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 _ <- hook world "bind" (spawnResult "implementer")
                 before' <- logRows world
 
@@ -1998,7 +1820,7 @@ spec = describe "state-hook over the doubles" $ do
 
             -- The double keeps no usage row: the store's specs and the E2E prove the rows.
             it "takes a stop's requests, telling nothing and logging no line" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
                 before' <- logRows world
 
                 said <-
@@ -2008,7 +1830,7 @@ spec = describe "state-hook over the doubles" $ do
                 logRows world `shouldReturn` before'
 
             it "counts on stderr the requests a stop drops, storing the rest" $ \world -> do
-                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                implementing world
 
                 said <-
                     hook
@@ -2028,12 +1850,11 @@ spec = describe "state-hook over the doubles" $ do
                 atWorktree world "/work"
 
                 _ <- hook world "stop" (leadStop ["e1"])
-                running <- filter (== "agent_ended") <$> loggedEventsIn world "/child"
+                running <- agentEnds world
                 stopped <- hook world "stop" (leadStop [])
 
                 (running, stopped.code, stopped.out) `shouldBe` ([], 0, [])
-                filter (== "agent_ended") <$> loggedEventsIn world "/child"
-                    `shouldReturn` ["agent_ended"]
+                agentEnds world `shouldReturn` ["agent_ended"]
 
         describe "sent" $ do
             it "logs a message chief sent itself, by its own session, and says nothing" $ \world -> do
@@ -2125,14 +1946,13 @@ spec = describe "state-hook over the doubles" $ do
             it "exits 2 on a hook name it does not know, printing its help" $ \world -> do
                 said <- hook world "nowhere" sessionStart
 
-                (said.code, take 1 said.err) `shouldBe` (2, ["Invalid argument `nowhere'"])
+                said `shouldRefuseSaying` "Invalid argument `nowhere'"
                 said.err `shouldSatisfy` elem "Usage: state-hook COMMAND"
 
             it "exits 2 at an event its hook does not run at" $ \world -> do
                 said <- hook world "resume" (stopCall "e1")
 
-                (said.code, said.err)
-                    `shouldBe` (2, ["state-hook resume does not run at afterTool"])
+                said `shouldRefuseWith` ["state-hook resume does not run at afterTool"]
 
             it "appends nothing on bad usage" $ \world -> do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
@@ -2142,6 +1962,100 @@ spec = describe "state-hook over the doubles" $ do
 
                 after <- logRows world
                 after `shouldBe` before'
+
+-- | 'sliceSpawned', the implementer bound.
+sliceBound :: IORef World -> IO ()
+sliceBound world = do
+    sliceSpawned world
+    hookSucceeds world "bind" (spawnResult "implementer")
+
+-- | 'implementing', slice s1's implementer @a1@ spawned, its spawner's bind yet to come.
+sliceSpawned :: IORef World -> IO ()
+sliceSpawned world = do
+    implementing world
+    hookSucceeds world "spawn" (spawnedSlice "s1")
+
+-- | A Balanced engineer run at its implement step, slice s1 there to build.
+implementing :: IORef World -> IO ()
+implementing world = void $ drive world (Record ["fuel.set", "balanced"] : atImplement)
+
+-- | Binds session @s1@'s agent, @main@ for the session itself, to this run.
+boundTo :: IORef World -> FilePath -> Text -> IO ()
+boundTo world agent run = putFile world (bindings <> "/" <> agent) ("run " <> run <> "\n")
+
+-- | Slice s1's implementer @i1@ spawned, started and handed back @READY@.
+sliceHandedBack :: IORef World -> IO ()
+sliceHandedBack world = do
+    slicesSpawned world [("s1", "i1")]
+    _ <- implementerStarts world "i1"
+    hookSucceeds world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+
+-- | 'twoSlices' with these slices, each to an implementer of this id, spawned in order.
+slicesSpawned :: IORef World -> [(Text, Text)] -> IO ()
+slicesSpawned world spawns = do
+    _ <- drive world twoSlices
+    for_ spawns $ \(slice, agent) ->
+        hookSucceeds world "spawn" (spawnedSliceBy slice agent)
+
+-- | An implementer of this id starts, its event naming no prompt.
+implementerStarts :: IORef World -> Text -> IO Ran
+implementerStarts world = hook world "begin" . agentStartedAs "implementer"
+
+-- | A Balanced run at its slice step, with slices s1 and s2.
+twoSlices :: [Act]
+twoSlices =
+    Record ["fuel.set", "balanced"]
+        : toSliceStep
+            <> [ Slicing ["add", "s1", "Build", "one"]
+               , Slicing ["add", "s2", "Build", "two"]
+               , Record ["slice.done"]
+               ]
+
+{- | The reply to a researcher's spawn, the exit of the @gather.enough@
+recorded after it, and the reply to its hand-back: the gather waited, then moved on to its notes.
+-}
+gatherMovedOn :: (Maybe Text, Int, Maybe Text) -> Bool
+gatherMovedOn = \case
+    (Just opened, 0, Just closed) ->
+        "recorded event 4 gather/research.spawned -> gather" `Text.isInfixOf` opened
+            && "recorded event 8 gather/research.handed_back -> gather/researchers"
+                `Text.isInfixOf` closed
+            && "recorded 9 span_ended -> gather/notes" `Text.isInfixOf` closed
+    _ -> False
+
+-- | 'childReviewed', but its own hand-back never comes.
+childUnreturned :: IORef World -> Text -> IO Text
+childUnreturned world engineer = do
+    child <- childJudged world engineer ["R1,R2"] 0 bothMet
+    child <$ atWorktree world "/work"
+
+-- | The lead's fallback for its child review run: this report piped in with no hook.
+reviewPiped :: IORef World -> Text -> ByteString -> IO Ran
+reviewPiped world child report =
+    stateIn world report ["handback", "review-lead", "--child", child]
+
+-- | A child engineer run finished, the spans of its review-leads @a1@ and @a2@ left open.
+finishedPastLeads :: IORef World -> IO ()
+finishedPastLeads world = do
+    _ <- startedIn world ["--child"]
+    _ <- driveOn world (Record ["fuel.set", "balanced"] : toImplement)
+    for_ ["a1", "a2"] (agentBound world "review-lead")
+    void $
+        driveOn
+            world
+            [ ChildReview [] 0 []
+            , Record ["pick.final"]
+            , Handback "pr-describer" ready
+            , Handback "pr-visualizer" ready
+            , Handback "pr-simplifier" simplified
+            , Record ["await_ci.green"]
+            , Record ["ready.done", prUrl]
+            , Record ["gaps.done"]
+            ]
+
+-- | The ends of agents the child run in @/child@ logged.
+agentEnds :: IORef World -> IO [Text]
+agentEnds world = filter (== "agent_ended") <$> loggedEventsIn world "/child"
 
 -- | A message chief sent there with no command.
 rawTo :: Text -> Text -> ChiefEvent.Deed
@@ -2157,7 +2071,7 @@ toldGoOn world = do
 tellGoOn :: IORef World -> IO [Text]
 tellGoOn world = do
     run' <- otherRun world
-    succeeded =<< state world ["chief", "tell", runIdText run', "go on"]
+    called world ["chief", "tell", runIdText run', "go on"]
 
 -- | Calls that change code: a commit, a push, a PR opened.
 writing :: [Text]
@@ -2169,7 +2083,7 @@ parent's @/work@, where later calls run; its id.
 directChildAt :: IORef World -> Text -> IO Text
 directChildAt world parent = do
     addWorktree world childWorktree
-    inDir world childWorktree
+    cdInto world childWorktree
     startedIn world ["--notes", "/child", "--parent", parent]
 
 {- | A Balanced engineer run holding requirements R1 and R2, whose review
@@ -2179,8 +2093,7 @@ reviewSpawned :: IORef World -> IO Text
 reviewSpawned world = do
     _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
     addRequirements world
-    _ <- succeeded =<< hook world "spawn" (spawned "review-lead")
-    _ <- succeeded =<< hook world "bind" (spawnResult "review-lead")
+    agentBound world "review-lead" "a1"
     runOf world
 
 -- | The review-lead @a1@ 'reviewSpawned' spawns, as a hook names its agent.
@@ -2191,10 +2104,7 @@ reviewLead = subagentOf "review-lead" "a1"
 twoLeadsSpawned :: IORef World -> IO Text
 twoLeadsSpawned world = do
     tenX <- tenXAtFanOutOf world [plainTask "t1" [], plainTask "t2" []]
-    for_ ["e1", "e2"] $ \lead -> do
-        _ <- succeeded =<< hook world "spawn" (spawnedAs "engineer" lead)
-        succeeded =<< hook world "bind" (spawnResultOf "engineer" lead)
-    pure tenX
+    tenX <$ for_ ["e1", "e2"] (agentBound world "engineer")
 
 -- | The 10x's child for this task, started in a worktree of its own; later calls run in the 10x's. Its id.
 childOf :: IORef World -> Text -> Text -> IO Text
@@ -2213,10 +2123,6 @@ handedUp world child pr =
             world
             (encodeUtf8 ("READY https://pr/" <> pr <> "\nRun: " <> child <> "\n"))
             ["handback", "engineer", "--child", child]
-
--- | Later calls run in this directory, in whichever worktree holds it.
-inDir :: IORef World -> FilePath -> IO ()
-inDir world dir = modifyIORef' world (\w -> w {disk = w.disk {cwd = dir}})
 
 -- | Session @s1@'s bindings, under the world's @HOME@.
 bindings :: FilePath
@@ -2270,21 +2176,8 @@ engineerAtWork :: IORef World -> IO Text
 engineerAtWork world = do
     parent <- tenXAtFanOut world
     child <- childRun world parent "/child" "t1"
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "bind"
-                ( initRan
-                    "engineer"
-                    "e1"
-                    ( "started "
-                        <> child
-                        <> "\nrun "
-                        <> child
-                        <> "\n"
-                    )
-                )
+    let printed = Text.unlines ["started " <> child, "run " <> child]
+    hookSucceeds world "bind" (initRan "engineer" "e1" printed)
     pure child
 
 -- | A run session @s1@'s init bound, then taken over by session @s2@; the run's id.

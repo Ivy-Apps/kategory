@@ -45,14 +45,11 @@ under the flow its first line starts. A log the fold refuses has rows in
 the 'GraphFree' groups alone, from its lenient trace: none if that refuses too.
 -}
 rows :: NonEmpty Envelope -> [Insert]
-rows logged@(first :| _) = case runStart first.event of
-    Nothing -> []
-    Just start ->
-        let g = graphOf (runFlowName start.flow)
-         in case trace g logged of
-                Right lines' -> concat [rowsOf lines' | (_, _, rowsOf) <- groups]
-                Left _ -> either (const []) graphFreeRows (traceLenient g logged)
+rows logged@(first :| _) = foldMap (under . graphOf . runFlowName . (.flow)) (runStart first.event)
   where
+    under g = case trace g logged of
+        Right lines' -> concat [rowsOf lines' | (_, _, rowsOf) <- groups]
+        Left _ -> either (const []) graphFreeRows (traceLenient g logged)
     graphFreeRows lines' = concat [rowsOf lines' | (_, needs, rowsOf) <- groups, graphFree needs]
     graphFree = \case
         GraphFree -> True

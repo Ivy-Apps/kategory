@@ -54,6 +54,7 @@ import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
 import State.Artifact (UrlKind (Pr), uriText)
 import State.Artifact qualified as Artifact (Artifact (..))
+import State.Category.Graph (OpenGraph)
 import State.List (lastMaybe)
 import State.Protocol.Hook (Claim (..), latestClaim)
 import State.Protocol.Hook qualified as Hook (claims)
@@ -123,7 +124,7 @@ data Member = Read Lineage | Unread RunId
 
 -- | The run and the runs below it that were read, at any depth.
 everyRun :: Lineage -> [Lineage]
-everyRun lineage = lineage : concat [everyRun child | Read child <- lineage.children]
+everyRun lineage = lineage : [run | Read child <- lineage.children, run <- everyRun child]
 
 -- | The session that leads the run of this log, or the one that started it when none bound it.
 leaderOf :: NonEmpty Envelope -> Maybe SessionId
@@ -134,10 +135,9 @@ leaderOf logged = case latestClaim logged of
 -- | Every session that led the run: the one that started it and each that bound it.
 leadersOf :: Lineage -> Set SessionId
 leadersOf lineage =
-    Set.fromList
-        ( toList (NonEmpty.head lineage.logged).session
+    Set.fromList $
+        toList (NonEmpty.head lineage.logged).session
             <> map (.session) (Hook.claims lineage.logged)
-        )
 
 {- | A run goes on when it is unfinished, unless a run above it is over and the
 same session led both.
@@ -154,7 +154,7 @@ runsGoingOn roots =
     , run.state.run `Set.notMember` leftBehind
     ]
   where
-    runs = concatMap everyRun roots
+    runs = foldMap everyRun roots
     leftBehind =
         Set.fromList
             [ run.state.run
@@ -170,7 +170,7 @@ keptLines = fst . Fold.unvoided . toList . (.logged)
 
 -- | The runs below this one that this kernel cannot read, at any depth.
 unread :: Lineage -> [RunId]
-unread lineage = concatMap below lineage.children
+unread lineage = foldMap below lineage.children
   where
     below = \case
         Read child -> unread child
@@ -230,19 +230,13 @@ the round.
 -}
 heldAcross :: [Lineage] -> [(Lineage, HeldPr)]
 heldAcross roots =
-    map
-        settled
-        ( Map.elems
-            ( Map.unionsWith
-                (<>)
-                [NonEmpty.singleton . (root,) <$> held root | root <- lastFirst]
-            )
-        )
+    map settled . Map.elems . Map.unionsWith (<>) $
+        [NonEmpty.singleton . (root,) <$> held root | root <- lastFirst]
   where
     lastFirst = sortOn (\root -> Down (lastMoved root.logged, root.state.run)) roots
     settled holders = (owner, firmest.pr {claim = sconcat claims})
       where
-        (owner, firmest) = NonEmpty.head (NonEmpty.sortWith (Down . (.grip) . snd) holders)
+        (owner, firmest) = NonEmpty.head . NonEmpty.sortWith (Down . (.grip) . snd) $ holders
         claims = (.pr.claim) . snd <$> NonEmpty.sortWith weight holders
     weight (root, Gripped grip pr) = (Down grip, bearing root.state pr.claim)
 
@@ -274,9 +268,10 @@ lastMoved = (.ts) . lastMove
 -- | The line of 'lastMoved'.
 lastMove :: NonEmpty Envelope -> Envelope
 lastMove logged =
-    fromMaybe
-        (NonEmpty.head logged)
-        (find (moves . effectOf . (.event)) (NonEmpty.reverse logged))
+    fromMaybe (NonEmpty.head logged)
+        . find (moves . effectOf . (.event))
+        . NonEmpty.reverse
+        $ logged
   where
     moves = \case
         Works -> True
@@ -326,7 +321,10 @@ history lineage = refolded (NonEmpty.reverse lineage.logged)
     earlier line now = case line.event of
         Voided _ _ -> refolded
         _ -> back now
-    graph = graphOf (runFlowName lineage.state.start.flow)
+    graph = flowGraph lineage.state.start.flow
+
+flowGraph :: RunFlow -> OpenGraph
+flowGraph = graphOf . runFlowName
 
 -- | Whether the run is not over.
 isActive :: RunState -> Bool
@@ -409,10 +407,10 @@ prKey url = (\pr -> (repoKey pr.repo, pr.number)) <$> prAddress url
 
 -- | What the run's tasks make of a claim of this child run.
 underTasks :: RunState -> RunId -> PrClaim -> PrClaim
-underTasks state run =
+underTasks state run claim =
     foldr
-        (.)
-        id
+        ($)
+        claim
         [ underTask plan sent.child
         | plan <- plansOf state
         , sent <- plan.children
@@ -512,8 +510,10 @@ registeredPrs lineage =
 -- | The plans of the run's fan-outs, each fan-out's newest first: the replaced ones count too.
 plansOf :: RunState -> [TaskWork]
 plansOf state =
-    concat
-        [fan : map Work.asWork (reverse fan.replaced) | fan <- Map.elems state.fans]
+    [ plan
+    | fan <- Map.elems state.fans
+    , plan <- fan : map Work.asWork (reverse fan.replaced)
+    ]
 
 -- | One at work for a root run.
 data AtWork
@@ -554,8 +554,9 @@ atWorkOn (root, pr) = filter onIt (atWork root)
         Turn -> pr.holder == root.state.run
         OpenChild parent open ->
             open.child == RunChild pr.holder
-                || parent `elem` map (.state.run) (foldMap everyRun (holderOf root pr))
+                || parent `elem` fromHolder
                 || (parent `elem` downToHolder && open.family `elem` [fixer, ciFixer])
+    fromHolder = map (.state.run) . foldMap everyRun $ holderOf root pr
     downToHolder =
         [ run.state.run
         | run <- everyRun root
@@ -565,7 +566,7 @@ atWorkOn (root, pr) = filter onIt (atWork root)
 -- | The runs below the PR's holder that this kernel cannot read: any may be at work on it.
 unreadOn :: (Lineage, HeldPr) -> [RunId]
 unreadOn (root, pr) =
-    concatMap unread (holderOf root pr)
+    foldMap unread (holderOf root pr)
 
 -- | The PR's holder, itself or one below this root.
 holderOf :: Lineage -> HeldPr -> Maybe Lineage
@@ -576,7 +577,7 @@ it, in any of them, is a session resumed. Of two logs' newest at one time, an
 end wins.
 -}
 endedSessions :: [NonEmpty Envelope] -> Set SessionId
-endedSessions logs = Map.keysSet (Map.filter snd (Map.unionsWith max (map newest logs)))
+endedSessions = Map.keysSet . Map.filter snd . Map.unionsWith max . map newest
   where
     newest logged =
         Map.fromList
@@ -596,13 +597,17 @@ endedFor roots = \root session ->
   where
     ended =
         endedSessions
-            (mapMaybe (nonEmpty . NonEmpty.filter (not . isClosing)) logs)
-    logs = map (.logged) (concatMap everyRun roots)
+            . mapMaybe (nonEmpty . NonEmpty.filter (not . isClosing) . (.logged))
+            . foldMap everyRun
+            $ roots
 
 -- | Whether this session's last line in the log is the end chief gave it, closing the run.
 endClosedIn :: NonEmpty Envelope -> SessionId -> Bool
 endClosedIn logged session =
-    any isClosing (find ((== Just session) . (.session)) (NonEmpty.reverse logged))
+    any isClosing
+        . find ((== Just session) . (.session))
+        . NonEmpty.reverse
+        $ logged
 
 -- | The end of a session as chief closes its dead run.
 isClosing :: Envelope -> Bool
@@ -636,7 +641,7 @@ own lines count, as a relay's predecessor ends its turn after its successor
 began.
 -}
 inTurn :: [Envelope] -> Bool
-inTurn leads = maybe True (any (acts . (.event))) (sinceArmed leads)
+inTurn leads = all (any (acts . (.event))) (sinceArmed leads)
 
 -- | Whether an event shows an agent in its turn, not only the harness.
 acts :: Event -> Bool
@@ -768,16 +773,16 @@ showsOf = \case
 openIn :: Lineage -> [AtWork]
 openIn lineage =
     map (OpenChild lineage.state.run) open
-        <> concat
-            [ openIn child
-            | Read child <- lineage.children
-            , RunChild child.state.run `elem` map (.child) open
-            ]
+        <> [ below
+           | Read child <- lineage.children
+           , RunChild child.state.run `elem` map (.child) open
+           , below <- openIn child
+           ]
   where
     open =
         filter
             ((`notElem` lostSpans lineage.logged) . (.child))
-            (Fold.ledger (graphOf (runFlowName lineage.state.start.flow)) lineage.state)
+            (Fold.ledger (flowGraph lineage.state.start.flow) lineage.state)
 
 {- | The spans whose agents went with their session: it ended after it started
 them, though it may be resumed since, or it is not the one that leads the run

@@ -6,12 +6,11 @@ the binary does not take: the World specs of @state await@
 -}
 module State.E2E.ReviewerResumeSpec (spec) where
 
-import Control.Monad ((<=<))
-import Data.Aeson (Value (Null))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World (plantedReviewers, readyReview, reviewerRole)
+import State.E2E.Drive
 import State.E2E.Harness
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
@@ -24,15 +23,15 @@ spec = stateSpec $ \bin hookBin -> do
             "is resumed where the harness continues agents, its findings landing in the same review, which completes"
             $ \plain -> do
                 let repo = exporting "STATE_CONTINUER" "SendMessage" plain
-                    lead = succeeded <=< state bin repo
-                    hooked name = succeeded <=< hook hookBin repo name
+                    lead = called bin repo
+                    fired = hooked hookBin repo
                     blockers = worker "a-blockers@api" "blockers-reviewer"
                 run <- skippedFiles bin hookBin repo
                 advised <- lead ["next"]
 
-                _ <- hooked "begin" (agentStarted repo blockers)
+                _ <- fired "begin" (agentStarted repo blockers)
                 _ <-
-                    hooked
+                    fired
                         "handback"
                         ( reportedBy
                             repo
@@ -82,7 +81,7 @@ spec = stateSpec $ \bin hookBin -> do
 
         it "is followed by a fresh successor where the harness continues no agent" $ \repo -> do
             _ <- skippedFiles bin hookBin repo
-            advised <- succeeded =<< state bin repo ["next"]
+            advised <- called bin repo ["next"]
 
             ( filter ("SPAWN " `Text.isPrefixOf`) advised
                 , filter ("RESUME " `Text.isPrefixOf`) advised
@@ -96,59 +95,68 @@ each spawned and handed back by its hooks. The run's id.
 -}
 skippedFiles :: FilePath -> FilePath -> Repo -> IO Text
 skippedFiles bin hookBin repo = do
-    let lead = succeeded <=< state bin repo
-        hooked name = succeeded <=< hook hookBin repo name
-        assigned = ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"] :: [Text]
     createDirectory (repo.work </> "src")
     for_ assigned $ \path -> writeFile (repo.work </> Text.unpack path) "module M where\n"
     git repo ["add", "src"]
     git repo ["commit", "-q", "-m", "change"]
     run <-
-        initBound
-            bin
-            hookBin
-            repo
-            Null
-            repo
-            ["--notes", repo.notes, "--flow", "review", "--base", "main", "--child"]
-    mapM_
+        leadRun bin hookBin repo ["--flow", "review", "--base", "main", "--child"]
+    plannedShard bin hookBin repo
+    tasks <- called bin repo ["tasks"]
+    traverse_ (reviewedBy hookBin repo) (plantedReviewers tasks)
+    pure run
+
+-- | The files the shard api assigns.
+assigned :: [Text]
+assigned = ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
+
+{- | The run taken from its start past its plan, its risks researched: one
+shard, api, of the 'assigned' files.
+-}
+plannedShard :: FilePath -> FilePath -> Repo -> IO ()
+plannedShard bin hookBin repo = do
+    traverse_
         lead
         [["record", "fuel.set", "balanced"], ["next"], ["record", "risk.research"]]
-    _ <- hooked "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
-    _ <- hooked "bind" (spawnResult repo Null "skeptic" "a-skeptic")
-    _ <-
-        hooked
-            "handback"
-            (reportedBy repo (worker "a-skeptic" "skeptic") "READY\nThe facts.\n")
-    mapM_
+    workedThrough
+        hookBin
+        repo
+        Subagent
+            { role = "skeptic"
+            , agent = "a-skeptic"
+            , prompt = "Research it.\n"
+            , report = "READY\nThe facts.\n"
+            }
+    traverse_
         lead
         [ ["record", "risk.enough"]
         , ["record", "risk/notes.done"]
         , ["requirement", "add", "--source", "plan", "The change holds"]
         , ["shard", "add", "api", "--title", "the api", "--why", "it changes"]
-            <> concatMap (\path -> ["--assign", Text.unpack path]) assigned
+            <> foldMap (\path -> ["--assign", Text.unpack path]) assigned
         , ["record", "review_plan.done", "code", "R1"]
         ]
-    tasks <- lead ["tasks"]
-    for_ (plantedReviewers tasks) $ \reviewer -> do
-        let role = reviewerRole reviewer
-            agent = "a-" <> reviewer
-            read'
-                | "blockers" `Text.isPrefixOf` reviewer = take 1 assigned
-                | otherwise = assigned
-            judged
-                | "G1" `Text.isPrefixOf` reviewer = ["## Requirements", "R1 Met it holds"]
-                | otherwise = []
-        _ <-
-            hooked
-                "spawn"
-                (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
-        _ <- hooked "bind" (spawnResult repo Null role agent)
-        hooked
-            "handback"
-            ( reportedBy
-                repo
-                (worker agent role)
-                (readyReview read' ["none"] <> Text.unlines judged)
-            )
-    pure run
+  where
+    lead = called bin repo
+
+{- | This planted reviewer spawned, bound and handed back READY by its hooks:
+the blockers one having read the first 'assigned' file, any other all.
+-}
+reviewedBy :: FilePath -> Repo -> Text -> IO ()
+reviewedBy hookBin repo reviewer =
+    workedThrough
+        hookBin
+        repo
+        Subagent
+            { role = reviewerRole reviewer
+            , agent = "a-" <> reviewer
+            , prompt = "Reviewer: " <> reviewer <> "\nReview it.\n"
+            , report = readyReview read' ["none"] <> Text.unlines judged
+            }
+  where
+    read'
+        | "blockers" `Text.isPrefixOf` reviewer = take 1 assigned
+        | otherwise = assigned
+    judged
+        | "G1" `Text.isPrefixOf` reviewer = ["## Requirements", "R1 Met it holds"]
+        | otherwise = []

@@ -33,7 +33,7 @@ spec :: Spec
 spec = do
     describe "request" $ do
         it "posts a review on the head as a COMMENT, its line comments on the new side" $
-            request repo number aSha (Review "Summary." [single, range])
+            requested (Review "Summary." [single, range])
                 `shouldBe` ( ApiPath "repos/o/r/pulls/65/reviews"
                            , object
                                 [ "commit_id" .= aShaText
@@ -58,16 +58,12 @@ spec = do
                                 ]
                            )
         it "sends no body for a bare review" $ do
-            let (endpoint, payload) = request repo number aSha (BareReview (single :| []))
+            let (endpoint, payload) = requested (BareReview (single :| []))
             endpoint `shouldBe` ApiPath "repos/o/r/pulls/65/reviews"
             field "body" payload `shouldBe` Nothing
             length (lineComments payload) `shouldBe` 1
         it "posts a file-level comment on the comments endpoint, on the head" $
-            request
-                repo
-                number
-                aSha
-                (FileComment (PartFile (path "flake.nix") (body "Pin it.")))
+            (requested . FileComment) (PartFile (path "flake.nix") (body "Pin it."))
                 `shouldBe` ( ApiPath "repos/o/r/pulls/65/comments"
                            , object
                                 [ "commit_id" .= aShaText
@@ -78,7 +74,7 @@ spec = do
                            )
         it "makes every review a COMMENT on the head, a range with its start side" $ hedgehog $ do
             write <- forAll genWrite
-            let (_, payload) = request repo number aSha write
+            let (_, payload) = requested write
             field "commit_id" payload === Just (String aShaText)
             case write of
                 FileComment _ -> field "event" payload === Nothing
@@ -126,6 +122,10 @@ spec = do
                     ]
                 )
                 `shouldBe` Right [Posted (Login "octocat") aSha "moved"]
+
+-- | The endpoint and payload of a write on the fixtures' pull request, at 'aSha'.
+requested :: Write -> (ApiPath, Value)
+requested = request repo number aSha
 
 -- | A line comment is on the new side, and so is a range's start.
 expectedSides :: PartInline -> (Maybe Value, Maybe Value)
