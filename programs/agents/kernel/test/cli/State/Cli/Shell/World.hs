@@ -87,6 +87,7 @@ module State.Cli.Shell.World (
     addWorktree,
     inOtherRun,
     inRunAt,
+    inRunWith,
     byOthersAgent,
     byOthersSession,
     handsOver,
@@ -1195,10 +1196,15 @@ inOtherRun world calls = inRunAt world "/other" otherNotes (const calls)
 top with these notes; later calls run at @/work@ again.
 -}
 inRunAt :: IORef World -> FilePath -> FilePath -> (Text -> IO a) -> IO a
-inRunAt world top dir calls = do
+inRunAt world = inRunWith world []
+
+-- | 'inRunAt', the run started with these options too.
+inRunWith ::
+    IORef World -> [Text] -> FilePath -> FilePath -> (Text -> IO a) -> IO a
+inRunWith world options top dir calls = do
     addWorktree world top
     atWorktree world top
-    done <- calls =<< startedIn world ["--notes", Text.pack dir]
+    done <- calls =<< startedIn world (["--notes", Text.pack dir] <> options)
     done <$ atWorktree world "/work"
 
 -- | The agent of the run 'inOtherRun' started runs this in its session, @s2@.

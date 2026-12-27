@@ -1,12 +1,12 @@
 TheUser Alive GoesOn AsksPick:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Alive StoppedShort AsksPick:
   an agent stopped before it was done: seen
 TheUser Alive GoesOn SharesCode:
-  an agent asks a question: seen
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
+  an agent asks a question: answer, seen
 TheUser Alive StoppedShort SharesCode:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   an agent stopped before it was done: seen
 TheUser Alive GoesOn Parks:
   an agent asks a question: seen
@@ -16,11 +16,11 @@ TheUser Alive Finished Parks:
 TheUser Alive StoppedShort Parks:
   an agent stopped before it was done: seen
 TheUser Alive GoesOn AsksConfirm:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Alive StoppedShort AsksConfirm:
   an agent stopped before it was done: seen
 TheUser Alive GoesOn ConfirmsPlan:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Alive StoppedShort ConfirmsPlan:
   an agent stopped before it was done: seen
 TheUser Alive GoesOn AsksInText:
@@ -90,16 +90,16 @@ TheUser Alive Finished HoldsPr IsMerged:
 TheUser Alive StoppedShort HoldsPr IsMerged:
   an agent stopped before it was done: seen
 TheUser Gone GoesOn AsksPick:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone StoppedShort AsksPick:
   an agent stopped before it was done: seen
 TheUser Gone GoesOn SharesCode:
-  an agent asks a question: seen
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
+  an agent asks a question: answer, seen
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone StoppedShort SharesCode:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   an agent stopped before it was done: seen
 TheUser Gone GoesOn Parks:
   an agent asks a question: seen
@@ -109,12 +109,12 @@ TheUser Gone Finished Parks:
 TheUser Gone StoppedShort Parks:
   an agent stopped before it was done: seen
 TheUser Gone GoesOn AsksConfirm:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone StoppedShort AsksConfirm:
   an agent stopped before it was done: seen
 TheUser Gone GoesOn ConfirmsPlan:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   the session of an agent you did not start is gone: seen, start revive
 TheUser Gone StoppedShort ConfirmsPlan:
   an agent stopped before it was done: seen
@@ -163,22 +163,22 @@ TheUser Gone Finished HoldsPr IsMerged:
 TheUser Gone StoppedShort HoldsPr IsMerged:
   an agent stopped before it was done: seen
 TheUser Unlisted GoesOn AsksPick:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Unlisted StoppedShort AsksPick:
 TheUser Unlisted GoesOn SharesCode:
-  an agent asks a question: seen
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
+  an agent asks a question: answer, seen
 TheUser Unlisted StoppedShort SharesCode:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Unlisted GoesOn Parks:
   an agent asks a question: seen
 TheUser Unlisted Finished Parks:
 TheUser Unlisted StoppedShort Parks:
 TheUser Unlisted GoesOn AsksConfirm:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Unlisted StoppedShort AsksConfirm:
 TheUser Unlisted GoesOn ConfirmsPlan:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 TheUser Unlisted StoppedShort ConfirmsPlan:
 TheUser Unlisted GoesOn AsksInText:
 TheUser Unlisted Finished AsksInText:
@@ -249,7 +249,7 @@ ThisChief Alive Finished Parks:
 ThisChief Alive StoppedShort Parks:
   an agent stopped before it was done: seen
 ThisChief Alive GoesOn AsksConfirm:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 ThisChief Alive StoppedShort AsksConfirm:
   an agent stopped before it was done: seen
 ThisChief Alive GoesOn ConfirmsPlan:
@@ -342,7 +342,7 @@ ThisChief Gone Finished Parks:
 ThisChief Gone StoppedShort Parks:
   an agent stopped before it was done: seen
 ThisChief Gone GoesOn AsksConfirm:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   the session of an agent you started is gone: start revive
 ThisChief Gone StoppedShort AsksConfirm:
   an agent stopped before it was done: seen
@@ -408,7 +408,7 @@ ThisChief Unlisted GoesOn Parks:
 ThisChief Unlisted Finished Parks:
 ThisChief Unlisted StoppedShort Parks:
 ThisChief Unlisted GoesOn AsksConfirm:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 ThisChief Unlisted StoppedShort AsksConfirm:
 ThisChief Unlisted GoesOn ConfirmsPlan:
   an agent asks a question: answer, seen
@@ -516,7 +516,7 @@ ThisChief Cleared Finished HoldsPr HasConflict:
 ThisChief Cleared StoppedShort HoldsPr HasConflict:
   an agent stopped before it was done: seen
 OtherChief Alive GoesOn AsksPick:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
 OtherChief Alive StoppedShort AsksPick:
   an agent stopped before it was done: seen
 OtherChief Alive GoesOn Parks:
@@ -551,7 +551,7 @@ OtherChief Alive Finished HoldsPr HasConflict:
 OtherChief Alive StoppedShort HoldsPr HasConflict:
   an agent stopped before it was done: seen
 OtherChief Gone GoesOn AsksPick:
-  an agent asks a question: seen
+  an agent asks a question: answer, seen
   the session of an agent you started is gone: start revive
 OtherChief Gone StoppedShort AsksPick:
   an agent stopped before it was done: seen

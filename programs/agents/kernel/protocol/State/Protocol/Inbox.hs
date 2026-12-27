@@ -26,6 +26,7 @@ module State.Protocol.Inbox (
     Todo (..),
     actOf,
     todoText,
+    mayAnswer,
 
     -- * What is open
     keyOf,
@@ -97,7 +98,7 @@ import State.Protocol.LiveSessions (
     tellOf,
  )
 import State.Protocol.Open (Agent (..), AgentRun (..), agentsNow)
-import State.Protocol.ProvenAnswer (Needs (..), answerable, planPath)
+import State.Protocol.ProvenAnswer (answerable, openQuestion, planToConfirm)
 import State.Protocol.Pull (
     Approval (..),
     Approver (..),
@@ -229,7 +230,10 @@ data Answerer
       ChiefOnProof
     | -- | Chief's own too, on a permission: it confirms the plan at this path.
       ChiefOnPlan AbsPath
-    | UserAlone
+    | -- | The user's, or chief's on a permission alone.
+      ChiefOnPermission
+    | -- | The user's alone: it waits for no answer now, as when parked, so the kernel refuses chief's.
+      UserAlone
     deriving stock (Eq, Show)
 
 -- | On whose word chief may start a new session for a run, once its own is gone.
@@ -365,13 +369,12 @@ past :: Now -> NominalDiffTime -> UTCTime -> Bool
 past (Now now) wait since = addUTCTime wait since <= now
 
 answererOf :: Bool -> Lineage -> QId -> Answerer
-answererOf startedHere root qid = case answerable root qid of
-    Right (_, needs) | startedHere -> case needs of
-        AnyLine -> ChiefOnProof
-        -- With no plan logged, no proof confirms it.
-        PermissionLine -> maybe UserAlone ChiefOnPlan (planPath root)
-    Right _ -> UserAlone
+answererOf startedHere root qid = case openQuestion root.state qid of
     Left _ -> UserAlone
+    Right asking
+        | Just path <- planToConfirm root asking -> ChiefOnPlan path
+        | startedHere, Right _ <- answerable root qid -> ChiefOnProof
+        | otherwise -> ChiefOnPermission
 
 -- | For chief's own run, and the runs of the agents a chief started.
 mayReviveOf :: RunId -> Set RunId -> Lineage -> MayRevive
@@ -899,7 +902,8 @@ described = \case
 
 todoText :: Todo -> Text
 todoText = \case
-    AnswerOrShow -> "answer it if it is small and you have proof, else show the user"
+    AnswerOrShow ->
+        "answer it " <> mayAnswer <> ", else show the user"
     ShowUser -> "show the user, then `chief seen <handle>`"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
@@ -914,6 +918,10 @@ todoText = \case
     StartFix -> "tell the agent that broke it, or start a fix"
     Merge -> "merge it"
     LeaveAlone -> "nothing"
+
+-- | When chief may answer a question itself, for one it can also answer on proof.
+mayAnswer :: Text
+mayAnswer = "if a permission covers it, or it is small and you have proof"
 
 -- * What is open
 

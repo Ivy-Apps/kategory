@@ -4,12 +4,11 @@ item, one block per item, in the order they come.
 module State.Cli.Render.Inbox (wake, help, handleText, answerMessage) where
 
 import Data.Char (isControl)
-import Data.Foldable (find)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import State.Artifact (AbsPath, Sha256, pathText, sha256Text)
+import State.Artifact (AbsPath, pathText)
 import State.Cli.Render.PullState (pullStateText, whyText)
 import State.FlowName (flowText)
 import State.Protocol.Inbox (
@@ -23,6 +22,7 @@ import State.Protocol.Inbox (
     actOf,
     kindOf,
     kindText,
+    mayAnswer,
     rootIn,
     todoText,
  )
@@ -84,8 +84,8 @@ agent's names one more. Each must exist, and the kernel must take it for that it
 -}
 actText :: [PlanFile] -> Showing -> Text
 actText plans showing = case showing.todo of
-    AnswerOrShow -> case offer.onProof of
-        Just answer -> "if it is small and you have proof: " <> answer <> ", else " <> show'
+    AnswerOrShow -> case offer.ownAnswer of
+        Just answer -> answer <> ", else " <> show'
         Nothing -> show'
     ShowUser -> show'
     TellAgain -> todoText TellAgain <> ": " <> offer.tell
@@ -125,8 +125,8 @@ actText plans showing = case showing.todo of
 data Offer = Offer
     { tell :: Text
     , tellToStop :: Text
-    , onProof :: Maybe Text
-    -- ^ Chief's own answer.
+    , ownAnswer :: Maybe Text
+    -- ^ Chief's own answer, after when it may give one.
     , goOn :: Maybe Text
     -- ^ What brings a PR on: a message, a revive or a round.
     , revive :: Maybe Text
@@ -139,13 +139,19 @@ data Offer = Offer
 offerOf :: [PlanFile] -> ItemKey -> Item -> Offer
 offerOf plans key item = case item of
     QuestionItem open answerer -> case answerer of
-        ChiefOnProof -> plain {onProof = Just (answer open.question.qid)}
-        ChiefOnPlan path ->
+        ChiefOnProof ->
             plain
-                { onProof =
-                    ((answer open.question.qid <> " --plan-sha256 ") <>) . sha256Text
-                        <$> digestIn plans path
+                { ownAnswer =
+                    Just
+                        ( mayAnswer
+                            <> ": "
+                            <> answer open.question.qid
+                        )
                 }
+        ChiefOnPlan path
+            | path `readIn` plans -> onPermission open.question.qid
+            | otherwise -> plain
+        ChiefOnPermission -> onPermission open.question.qid
         UserAlone -> plain
     AgentItem {} -> plain
     LostLead _ _ may -> case may of
@@ -167,6 +173,7 @@ offerOf plans key item = case item of
     GitHubUnread _ _ -> plain
   where
     plain = tellOnly run handle
+    onPermission qid = plain {ownAnswer = Just ("if a permission covers it: " <> answer qid)}
     run = maybe "<run>" (runIdText . (.run)) (rootIn item)
     handle = Just (handleText key)
     revive = reviveForm run handle
@@ -202,7 +209,7 @@ tellOnly run handle =
     Offer
         { tell = tellForm run handle
         , tellToStop = Record.tellToStop run handle
-        , onProof = Nothing
+        , ownAnswer = Nothing
         , goOn = Nothing
         , revive = Nothing
         , onWord = Nothing
@@ -221,9 +228,9 @@ answerMessage qid =
 handleText :: ItemKey -> Text
 handleText (ItemKey (Digest key)) = key
 
--- | The digest of the plan at this path: none if it could not be read.
-digestIn :: [PlanFile] -> AbsPath -> Maybe Sha256
-digestIn plans path = (.sha256) <$> find ((== path) . (.path)) plans
+-- | Whether the plan at this path could be read.
+readIn :: AbsPath -> [PlanFile] -> Bool
+readIn path = any ((== path) . (.path))
 
 factsOf :: [PlanFile] -> Item -> [Text]
 factsOf plans = \case
@@ -232,7 +239,8 @@ factsOf plans = \case
             <> ["asked: " <> timeText open.askedAt]
             <> case answerer of
                 ChiefOnProof -> []
-                ChiefOnPlan path -> planAt path
+                ChiefOnPlan path -> [planAt path]
+                ChiefOnPermission -> []
                 UserAlone -> []
     AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
@@ -268,7 +276,10 @@ factsOf plans = \case
   where
     questionOf root lead asked =
         question root asked : ofRoot root <> ofSession ((.session) <$> lead)
-    planAt path = planFacts path (digestIn plans path)
+    planAt path =
+        "plan: "
+            <> pathText path
+            <> (if path `readIn` plans then "" else " (it cannot be read)")
 
 question :: Root -> Question -> Text
 question root asked =
@@ -280,14 +291,6 @@ question root asked =
         <> kindName asked.kind
         <> "): "
         <> oneLineText asked.text
-
--- | A plan and the digest of its text, none when it could not be read.
-planFacts :: AbsPath -> Maybe Sha256 -> [Text]
-planFacts path = \case
-    Just digest -> [plan, "plan sha256: " <> sha256Text digest]
-    Nothing -> [plan <> " (it cannot be read)"]
-  where
-    plan = "plan: " <> pathText path
 
 pull :: PullRow -> [Text]
 pull row =

@@ -2694,7 +2694,7 @@ deciderData = \case
                 <> "run" .= runIdText chief
                 <> pair "source" (proofSourceEncoding foundIn)
                 <> "quote" .= Artifact.nonBlankText quote
-                <> "opinion" .= opinion
+                <> foldMap ("opinion" .=) opinion
 
 deciderOf :: Object -> Parser Decider
 deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
@@ -2707,7 +2707,7 @@ deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
                     <$> (by .: "run" >>= runIdOf)
                     <*> (by .: "source" >>= proofSourceOf)
                     <*> (Verification.Quote <$> nonBlankAt "quote" by)
-                    <*> (by .: "opinion" >>= ijsonNatural)
+                    <*> (by .:? "opinion" >>= traverse ijsonNatural)
         other -> unknownCase "decider" other
 
 {- | Where a quote stands. @plan_sha256@ and @plan_path@ are optional keys, both

@@ -17,7 +17,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
-import State.Artifact (sha256Of, sha256Text, uriRule)
+import State.Artifact (uriRule)
 import State.Artifact qualified as Artifact
 import State.Category.Flow (scopePath, unqualify)
 import State.Category.Fuel (Fuel (..))
@@ -1142,26 +1142,14 @@ spec = describe "State.Cli.Command" $ do
             | argv <-
                 [ ["answer", "K52 A", "--quote", "We use sqlite"]
                 , ["answer", "0e0e0e0e:4", "A", "--quote", "sqlite", "--file", "docs/rules.md"]
-                , ["answer", "K52 A", "--quote", "small plans", "--plan-sha256"]
-                    <> [sha256Text (sha256Of "the plan")]
                 ]
             ]
-                `shouldBe` [ Just
-                                (Claim (Quote (knownNonBlank "We use sqlite")) UsersOwnLine Nothing, "K52", "A")
+                `shouldBe` [ Just (Claim (Quote (knownNonBlank "We use sqlite")) UsersOwnLine, "K52", "A")
                            , Just
                                 ( Claim
                                     (Quote (knownNonBlank "sqlite"))
                                     (FileOnMain (Review.path "docs/rules.md"))
-                                    Nothing
                                 , "0e0e0e0e:4"
-                                , "A"
-                                )
-                           , Just
-                                ( Claim
-                                    (Quote (knownNonBlank "small plans"))
-                                    UsersOwnLine
-                                    (Just (sha256Of "the plan"))
-                                , "K52"
                                 , "A"
                                 )
                            ]
@@ -1191,8 +1179,6 @@ spec = describe "State.Cli.Command" $ do
                 , ["K52 A", "--file", "docs/rules.md", "--said", "A"]
                 , ["K52 A", "--quote", "x", "--file", "/etc/passwd"]
                 , ["K52 A", "--quote", "x", "--file", "docs/../../rules.md"]
-                , ["K52 A", "--plan-sha256", sha256Text (sha256Of "the plan")]
-                , ["K52 A", "--quote", "x", "--plan-sha256", "AB78"]
                 ]
                 `shouldBe` Right
                     [ ( BadInput
@@ -1212,10 +1198,13 @@ spec = describe "State.Cli.Command" $ do
                         , "--file"
                         , "--file /etc/passwd"
                         , "--file docs/../../rules.md"
-                        , "--plan-sha256"
-                        , "--plan-sha256 AB78"
                         ]
                     ]
+
+        it "refuses an option an answer on proof lacks, never taking it as answer words" $
+            (.what)
+                <$> refusal ["answer", "K52 A", "--quote", "x", "--plan-sha256", "ab"]
+                `shouldBe` Right "--plan-sha256"
 
         it "still tells a plain answer with no words what is missing" $
             map

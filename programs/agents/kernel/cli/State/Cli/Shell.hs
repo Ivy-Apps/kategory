@@ -5019,7 +5019,7 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
                                 )
     wakeFor showings = do
         plans <- traverse planNow (Inbox.plansIn showings)
-        pure (Said (InboxText.wake (rights plans) showings))
+        pure (Said (InboxText.wake (catMaybes plans) showings))
     sessionsTold at blind = \case
         LiveSessions.Whole live -> Inbox.AllTold live
         LiveSessions.Partial why told -> Inbox.NotAllTold (fromMaybe at blind) why told
@@ -5694,19 +5694,13 @@ provenFor chief claim picked relay = runExceptT $ do
         Nothing -> do
             startedThere <-
                 lift (maybe (pure []) firstEventsOf (NonEmpty.head root.logged).session)
-            plan <-
-                lift $
-                    maybe
-                        (pure (Left ProvenAnswer.NotRegistered))
-                        planNow
-                        (ProvenAnswer.planPath root)
+            plan <- lift (maybe (pure Nothing) planNow (ProvenAnswer.planPath root))
             let judged searched =
                     ProvenAnswer.prove
                         Evidence {chief = own, root, startedThere, searched, plan}
                         qid
                         picked
                         claim.quote
-                        claim.planRead
             searched <- case claim.from of
                 ProvenAnswer.UsersOwnLine -> pure ProvenAnswer.InstructedLines
                 -- Any refusal but the quote's stands whatever the file holds: it needs no fetch.
@@ -5730,14 +5724,14 @@ provenFor chief claim picked relay = runExceptT $ do
             , reply == relay.reply
             ]
 
--- | The plan file as it is now.
+-- | The plan file as it is now, if it reads.
 planNow ::
     (RoFileSystem :> es) =>
-    AbsPath -> Eff es (Either ProvenAnswer.PlanUnread ChiefEvent.PlanFile)
+    AbsPath -> Eff es (Maybe ChiefEvent.PlanFile)
 planNow path =
     FileSystem.readContents path <&> \case
-        Readable bytes -> Right (ChiefEvent.PlanFile path (sha256Of bytes))
-        Unreadable -> Left (ProvenAnswer.Unreadable path)
+        Readable bytes -> Just (ChiefEvent.PlanFile path (sha256Of bytes))
+        Unreadable -> Nothing
 
 {- | The file as origin's main holds it now, read in the asking run's worktree.
 Origin itself names the commit, so no local ref is trusted. One that does not

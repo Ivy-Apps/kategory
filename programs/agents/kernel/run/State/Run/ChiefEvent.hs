@@ -126,7 +126,7 @@ data AnswerGiven = AnswerGiven
 data AnswerBy
     = UsersWords
     | ChiefsProof
-    | -- | A permission of the user's to confirm small plans, on this one.
+    | -- | A permission of the user's that covers this plan.
       PlanPermission PlanFile
     deriving stock (Eq, Show)
 

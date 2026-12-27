@@ -964,8 +964,8 @@ data Proof = Proof
     , foundIn :: ProofSource
     -- ^ Not @source@: that is the 'Envelope' field.
     , quote :: Quote
-    , opinion :: Natural
-    -- ^ The seq of the opinion's line in chief's run.
+    , opinion :: Maybe Natural
+    -- ^ The seq of the opinion's line in chief's run. None: a permission carried it.
     }
     deriving stock (Eq, Show)
 
