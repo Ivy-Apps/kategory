@@ -1,9 +1,9 @@
 -- | Text by what it may hold: one line, or kept word for word.
 module Shared.Stored.Text (
-    OneLine (..),
+    OneLine,
     oneLineText,
     parseOneLine,
-    Verbatim (..),
+    Verbatim,
     parseVerbatim,
     knownVerbatim,
     verbatimText,

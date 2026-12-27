@@ -100,8 +100,8 @@ import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (EventId, RunId, eventIdText, runIdText)
 import Shared.Stored.QId (QId (..), parseQId, qidText)
 import Shared.Stored.Text (
-    OneLine (..),
-    Verbatim (..),
+    OneLine,
+    Verbatim,
     flattened,
     knownVerbatim,
     oneLineText,

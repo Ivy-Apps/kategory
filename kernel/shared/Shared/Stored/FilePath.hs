@@ -1,6 +1,6 @@
 -- | A file in a repository's tree, and what it holds at a commit.
 module Shared.Stored.FilePath (
-    Path (..),
+    Path,
     pathText,
     parsePath,
     FileAt (..),

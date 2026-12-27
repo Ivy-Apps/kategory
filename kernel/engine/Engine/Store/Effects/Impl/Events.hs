@@ -1,7 +1,7 @@
 {- | The store's runs and events, read and appended as rows. Every write runs
 in an immediate transaction (@BEGIN IMMEDIATE@): a read-decide-append takes
 the write lock before it reads, so two processes never number an event alike.
-Each row's columns are its entity's ("Data.Entity").
+Each row's columns are its row module's, such as "Engine.Store.EventRow"'s.
 -}
 module Engine.Store.Effects.Impl.Events (
     Write (..),
