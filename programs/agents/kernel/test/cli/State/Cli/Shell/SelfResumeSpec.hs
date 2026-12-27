@@ -746,11 +746,11 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
                 $ \world -> do
                     _ <- relayLaunched world
                     hookSucceeds world "resume" (asSession "s1" sessionStart)
-                    begun <- (.clock) <$> readIORef world
+                    begun <- clockOf world
 
                     awaited <- state world (awaitFor "bound" 5)
 
-                    returned <- (.clock) <$> readIORef world
+                    returned <- clockOf world
                     (awaited.code, awaited.err, diffUTCTime returned begun)
                         `shouldBe` (1, ["the successor did not bind the run in 5s"], 5)
 
@@ -819,12 +819,6 @@ boundLead world = do
     leadStarted world ["--notes", "/notes"]
     _ <- driveOn world atResearch
     runOf world
-
--- | The lead's session bound to the run its @state init@ with these arguments starts.
-leadStarted :: IORef World -> [Text] -> IO ()
-leadStarted world arguments = do
-    started <- called world ("init" : arguments)
-    hookSucceeds world "bind" . leadInitRan . Text.unlines $ started
 
 -- | The lead's context past its handover limit, and its run handed over for it.
 drainedToHandover :: IORef World -> IO ()

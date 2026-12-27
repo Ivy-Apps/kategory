@@ -502,9 +502,6 @@ timed world calls = do
 timedWatch :: IORef World -> IO (Ran, NominalDiffTime)
 timedWatch world = timed world (state world ["chief", "watch"])
 
-clockOf :: IORef World -> IO UTCTime
-clockOf world = (.clock) <$> readIORef world
-
 -- | The time from each of these to the next.
 gapsBetween :: [UTCTime] -> [NominalDiffTime]
 gapsBetween times = zipWith (flip diffUTCTime) times (drop 1 times)

@@ -40,8 +40,6 @@ import State.Run.RunGen (plainTask)
 import State.Step.Artifact (Branch (..), Sha (..), shaText)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
-    Expectation,
-    HasCallStack,
     Spec,
     before,
     beforeWith,
@@ -340,10 +338,6 @@ merge world = state world . mergeCall
 -- | The merge of the PR, with any more arguments.
 mergeCall :: [Text] -> [Text]
 mergeCall more = ["chief", "merge", prUrl] <> more
-
--- | The call says this on stderr.
-complainsOf :: (HasCallStack) => Ran -> Text -> Expectation
-complainsOf ran said = Text.unlines ran.err `shouldSatisfy` Text.isInfixOf said
 
 gitHubDown :: GitHub -> GitHub
 gitHubDown hub = hub {down = Just "HTTP 502"}

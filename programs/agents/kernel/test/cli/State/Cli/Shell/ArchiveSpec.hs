@@ -1195,7 +1195,7 @@ sweptAsResumed ::
 sweptAsResumed world dir resumed asked = do
     run <- parsedRunId resumed
     before' <- loggedIn world dir
-    now <- (.clock) <$> readIORef world
+    now <- clockOf world
     swept <-
         succeeded
             =<< ranProgram world (asGitIsAsked asked (resumedAt now run) (Shell.main sweep))

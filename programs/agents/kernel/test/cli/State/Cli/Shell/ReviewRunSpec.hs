@@ -1251,9 +1251,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "blocks one await call 100 s at most" $ \world -> do
             _ <- resumeAdvised world
-            begun <- (.clock) <$> readIORef world
+            begun <- clockOf world
             succeeds world ["await"]
-            returned <- (.clock) <$> readIORef world
+            returned <- clockOf world
 
             diffUTCTime returned begun `shouldBe` 100
 
