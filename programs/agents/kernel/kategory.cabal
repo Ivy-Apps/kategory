@@ -312,6 +312,7 @@ library log
     , sqlite-simple
     , text
     , time
+    , transformers
 
 library cli
   import:          shared-properties
