@@ -1,6 +1,10 @@
 {- | The unit suite: every folder's specs, in one binary. CI's
 @haskell-tests@ runs it, and the quick runners' GHCi session evaluates its
 'spec', so it exports that too.
+
+The upgrader's specs come last, as they did when it was a library of its own.
+"Flows.Upgrader.Logic.ScrubSpec" holds a scan to ten seconds, and it takes 2.8
+there against 4.1 in the order of the names.
 -}
 module Main (main, spec) where
 
@@ -45,7 +49,6 @@ spec =
         FlowsBlocksSpecs.spec
         FlowsEngineerSpecs.spec
         FlowsTenxSpecs.spec
-        FlowsUpgraderSpecs.spec
         ProcessesChiefSpecs.spec
         ProcessesHandbacksSpecs.spec
         ProcessesHandoverSpecs.spec
@@ -53,3 +56,4 @@ spec =
         ProcessesPosterSpecs.spec
         RunSpecs.spec
         SharedSpecs.spec
+        FlowsUpgraderSpecs.spec

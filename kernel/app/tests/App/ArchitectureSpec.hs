@@ -228,9 +228,8 @@ spec = describe "kernel architecture" $ do
                 (inLayers (/= Store) kernel (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
-{- | The libraries of the kernel's code. Most hold one feature. Features that
-import each other in a loop share one, until the last import that closes the
-loop goes.
+{- | The libraries of the kernel's code. Most hold one feature. Features in a
+loop share one, until the last import that closes the loop goes.
 -}
 data Library
     = Shared
