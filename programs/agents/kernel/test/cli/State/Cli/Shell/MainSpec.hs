@@ -1580,9 +1580,7 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     (child, qid) <- answeredChild world
                     atWorktree world childWorktree
-                    succeeds
-                        world
-                        ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
+                    succeeds world userHandover
                     atWorktree world "/work"
 
                     advised <- called world ["next"]
