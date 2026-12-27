@@ -14,6 +14,7 @@ import Olog.D2 (
     BoxShape (..),
     Label (..),
     header,
+    tshow,
  )
 
 genStatement :: Gen Text
@@ -58,6 +59,3 @@ genArrows = do
 -- | An olog file: the header, then these body lines.
 withHeader :: [Text] -> Text
 withHeader = (header <>) . Text.unlines
-
-tshow :: Int -> Text
-tshow = Text.pack . show
