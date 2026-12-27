@@ -4,10 +4,10 @@ tier to the locked reviewers it seeds.
 -}
 module State.Cli.Shell.ReviewRunSpec (spec) where
 
-import Control.Monad (void, (<=<))
+import Control.Monad (void)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (parseMaybe, withObject, (.:))
+import Data.Aeson.Types (Parser, parseMaybe, withObject, (.:))
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Entity.Event (EventRow (..))
@@ -137,38 +137,26 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "plants the locked set and a reviewer per group, spawns, passes the await by itself, triages, hands back"
             $ \world -> do
                 atPlanWithRequirements world
-                _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+                succeeds world ["record", "review_plan.done", "code", "R1,R2"]
                 planted <- loggedEvents world
-                advised <- succeeded =<< state world ["next"]
+                advised <- called world ["next"]
                 locked <- state world ["reviewer", "drop", "blockers"]
                 listed <- reviewerLines world
                 spawnReviewer world "a0" "house-rules"
                 spawnReviewer world "a1" "blockers"
                 spawnReviewer world "a2" "G1"
                 running <- reviewerLines world
-                busy <- succeeded =<< state world ["next"]
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "house-rules-reviewer" "a0" (cleanReview "house-rules"))
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "blockers-reviewer" "a1" withFinding)
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "reviewer" "a2" (cleanReview "G1"))
+                busy <- called world ["next"]
+                _ <- handsBackAs world "house-rules-reviewer" "a0" (cleanReview "house-rules")
+                _ <- handsBackAs world "blockers-reviewer" "a1" withFinding
+                _ <- handsBackAs world "reviewer" "a2" (cleanReview "G1")
                 done <- reviewerLines world
-                awaited <- succeeded =<< state world ["next"]
+                awaited <- called world ["next"]
                 let kept = ["record", "triage.done", "--decide", "1.blockers.1=kept:major:other"]
                 partial <- state world (kept <> ["--verdict", "R1=met"])
-                _ <- succeeded =<< state world (kept <> verdicts)
-                _ <- succeeded =<< state world ["record", "handback.done"]
-                ended <- succeeded =<< state world ["next"]
+                succeeds world (kept <> verdicts)
+                succeeds world ["record", "handback.done"]
+                ended <- called world ["next"]
 
                 drop (length planted - 4) planted
                     `shouldBe` [ "reviewer_planted"
@@ -182,12 +170,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                , "SPAWN blockers-reviewer --reviewer blockers background: no"
                                , "SPAWN requirement-reviewer --reviewer G1 background: no"
                                ]
-                (locked.code, take 1 locked.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state reviewer: reviewer blockers - locked reviewers cannot be dropped: the kernel's rule seeded it"
-                                   ]
-                               )
+                locked
+                    `shouldRefuseSaying` "state reviewer: reviewer blockers - locked reviewers cannot be dropped: the kernel's rule seeded it"
                 listed
                     `shouldBe` [ "reviewer house-rules (locked): planned"
                                , "reviewer blockers (locked, standard): planned"
@@ -223,13 +207,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             refused <- state world ["record", "review_plan.done", "code"]
             events <- loggedEvents world
 
-            (refused.code, refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: review_plan.done - no requirement is live, and a review with no parent run judges the diff against its own"
-                               , "fix: state requirement add --source plan \"<text>\"  # one per thing the change must do, from the PR's text and linked issue"
-                               ]
-                           )
+            refused
+                `shouldRefuseWith` [ "state record: review_plan.done - no requirement is live, and a review with no parent run judges the diff against its own"
+                                   , "fix: state requirement add --source plan \"<text>\"  # one per thing the change must do, from the PR's text and linked issue"
+                                   ]
             filter (== "reviewer_planted") events `shouldBe` []
 
         it "refuses groups that leave a live requirement out, or overlap" $ \world -> do
@@ -252,12 +233,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             _ <- atPlanAt "low" world ["--pr", prUrl]
             addRequirements world
             refused <- state world ["record", "review_plan.done", "code", "R1", "R2"]
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the requirement groups - 2 groups, past the cap of 1 for 2 live requirements at the run's Fuel"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - 2 groups, past the cap of 1 for 2 live requirements at the run's Fuel"
 
         it "at Balanced, refuses a second group for 5 requirements, and a fifth for 21" $ \world -> do
             _ <- atPlan world ["--pr", prUrl]
@@ -294,18 +271,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "at Max, allows a group per 5 requirements and refuses one more" $ \world -> do
             _ <- atPlanAt "max" world ["--pr", prUrl]
             requirementsAdded world 6
-            advice <- succeeded =<< state world ["next"]
+            advice <- called world ["next"]
             over <-
                 state world ["record", "review_plan.done", "code", "R1,R2", "R3,R4", "R5,R6"]
-            _ <-
-                succeeded
-                    =<< state world ["record", "review_plan.done", "code", "R1,R2,R3", "R4,R5,R6"]
-            (over.code, take 1 over.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the requirement groups - 3 groups, past the cap of 2 for 6 live requirements at the run's Fuel"
-                               ]
-                           )
+            succeeds world ["record", "review_plan.done", "code", "R1,R2,R3", "R4,R5,R6"]
+            over
+                `shouldRefuseSaying` "state record: the requirement groups - 3 groups, past the cap of 2 for 6 live requirements at the run's Fuel"
             filter ("requirement groups:" `Text.isInfixOf`) advice
                 `shouldBe` ["  requirement groups: up to 2 for 6 live requirements"]
 
@@ -326,7 +297,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 )
             ran <- state world ["show"]
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
 
         it
             "stays at review_agents while a reviewer is not done, then moves on to triage by itself"
@@ -334,18 +305,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 grouped world
                 handsBackReady world "a0" "house-rules"
                 spawnReviewer world "a1" "blockers"
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
+                _ <- handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers")
                 spawnReviewer world "a2" "G1"
-                waiting <- succeeded =<< state world ["next"]
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "reviewer" "a2" (cleanReview "G1"))
-                judging <- succeeded =<< state world ["next"]
+                waiting <- called world ["next"]
+                _ <- handsBackAs world "reviewer" "a2" (cleanReview "G1")
+                judging <- called world ["next"]
 
                 take 3 waiting
                     `shouldBe` [ "RUN wait for each reviewer"
@@ -367,18 +331,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 grouped world
                 handsBackReady world "a0" "house-rules"
                 spawnReviewerAs world "security-reviewer" "a1" "blockers"
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "security-reviewer" "a1" (cleanReview "blockers"))
+                _ <- handsBackAs world "security-reviewer" "a1" (cleanReview "blockers")
                 spawnReviewerAs world "security-reviewer" "a2" "G1"
-                waiting <- succeeded =<< state world ["next"]
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "security-reviewer" "a2" (cleanReview "G1"))
-                judging <- succeeded =<< state world ["next"]
+                waiting <- called world ["next"]
+                _ <- handsBackAs world "security-reviewer" "a2" (cleanReview "G1")
+                judging <- called world ["next"]
 
                 (take 2 waiting, take 1 judging)
                     `shouldBe` ( ["RUN wait for each reviewer", "  at review_agents: 2 of 3 reviewers done"]
@@ -405,26 +362,19 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     "READY\nOk.\n"
                     ["handback", "tests-reviewer", "--reviewer", "blockers"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state handback: --reviewer blockers - only the role a reviewer runs as ends it: state handback blockers-reviewer --reviewer blockers"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state handback: --reviewer blockers - only the role a reviewer runs as ends it: state handback blockers-reviewer --reviewer blockers"
 
         it
             "refuses the triage while a finding has no decision, naming each, then rows the kept ones"
             $ \world -> do
                 atTriage world
                 undecided <- state world (["record", "triage.done"] <> verdicts)
-                _ <-
-                    succeeded
-                        =<< state world (["record", "triage.done"] <> decisions <> verdicts)
-                _ <- succeeded =<< state world ["record", "handback.done"]
-                ended <- succeeded =<< state world ["next"]
+                succeeds world (["record", "triage.done"] <> decisions <> verdicts)
+                succeeds world ["record", "handback.done"]
+                ended <- called world ["next"]
 
-                (undecided.code, take 1 undecided.err)
-                    `shouldBe` (2, [unsettledLine "1.tests.1 2.blockers.1"])
+                undecided `shouldRefuseSaying` unsettledLine "1.tests.1 2.blockers.1"
                 take 1 ended `shouldBe` ["DONE R1=met R2=not-met findings: 2.blockers.1"]
 
         it "refuses a keep with no category, naming every form" $ \world -> do
@@ -434,12 +384,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     world
                     (["record", "triage.done", "--decide", "2.blockers.1=kept:major"] <> verdicts)
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: record triage.done - kept:major is not a <decision>; <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>; <category>: bug:<proof>|security:<proof>[:CWE-<number>]|data_integrity:<proof>|requirement:R<number>|performance|design|rule:<path>|tests|other; <proof>: confirmed|potential; <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state record: record triage.done - kept:major is not a <decision>; <decision>: kept:<nit|minor|major|blocker>:<category>|dropped:<reason>; <category>: bug:<proof>|security:<proof>[:CWE-<number>]|data_integrity:<proof>|requirement:R<number>|performance|design|rule:<path>|tests|other; <proof>: confirmed|potential; <reason>: duplicate:<finding-id>|false_positive:<path>:<line>|outside_diff|disputed:<text>|fixed|refuted, fixed and refuted only on an earlier round's finding"
 
         describe "a keep's requirement" $ do
             let keptOn requirement =
@@ -465,26 +411,17 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     refused <- state world (keptOn "R9")
                     rows <- logRows world
 
-                    (refused.code, refused.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state record: 2.blockers.1 - a requirement category names a live requirement the review checks, and R9 is none"
-                                       , "fix: state record triage.done --decide 2.blockers.1=\"<decision>\"  # an id that state requirements lists, or another category; with the other --decide, --note and --verdict flags it had"
-                                       ]
-                                   )
+                    refused
+                        `shouldRefuseWith` [ "state record: 2.blockers.1 - a requirement category names a live requirement the review checks, and R9 is none"
+                                           , "fix: state record triage.done --decide 2.blockers.1=\"<decision>\"  # an id that state requirements lists, or another category; with the other --decide, --note and --verdict flags it had"
+                                           ]
                     ofType "triaged" rows `shouldBe` []
 
         it "takes a duplicate of a finding an earlier triage kept" $ \world -> do
             atTriageLenient world
-            _ <-
-                succeeded =<< state world (["record", "triage.done"] <> decisions <> verdicts)
-            editLog
-                world
-                ( appendEvent
-                    (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) raisedLate)
-                )
-            _ <-
-                succeeded =<< state world ["override", "triage", "a finding was raised late"]
+            succeeds world (["record", "triage.done"] <> decisions <> verdicts)
+            raisedThisRound world raisedLate
+            succeeds world ["override", "triage", "a finding was raised late"]
             ran <-
                 state
                     world
@@ -492,7 +429,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         <> verdicts
                     )
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
 
         it "refuses a false positive when the review logged no head commit" $ \world -> do
             atTriage world
@@ -510,18 +447,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         <> verdicts
                     )
 
-            (refused.code, refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: false_positive - the review logged no head commit to check a line at"
-                               , "fix: state record triage.done --decide \"<id>\"=\"<decision>\"  # each false positive dropped for another reason; with the other --decide, --note and --verdict flags it had"
-                               ]
-                           )
+            refused
+                `shouldRefuseWith` [ "state record: false_positive - the review logged no head commit to check a line at"
+                                   , "fix: state record triage.done --decide \"<id>\"=\"<decision>\"  # each false positive dropped for another reason; with the other --decide, --note and --verdict flags it had"
+                                   ]
 
         describe "a discard's evidence" $ do
             let triageWith decided =
                     ["record", "triage.done"]
-                        <> concatMap
+                        <> foldMap
                             (\d -> ["--decide", d])
                             (filter (not . Text.isPrefixOf "2.G1.1=") reportedDecisions <> [decided])
                         <> verdicts
@@ -543,13 +477,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     atHeadHolding world
                     refused <- state world (triageWith "2.G1.1=dropped:false_positive:src/Api.hs:4")
 
-                    (refused.code, refused.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 4 is past its end"
-                                       , "fix: state record triage.done --decide 2.G1.1=\"<decision>\"  # a path and line the reviewed head holds, or another reason; with the other --decide, --note and --verdict flags it had"
-                                       ]
-                                   )
+                    refused
+                        `shouldRefuseWith` [ "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 4 is past its end"
+                                           , "fix: state record triage.done --decide 2.G1.1=\"<decision>\"  # a path and line the reviewed head holds, or another reason; with the other --decide, --note and --verdict flags it had"
+                                           ]
 
             it "refuses a false positive at a line past a machine word's reach" $ \world -> do
                 atHeadHolding world
@@ -558,24 +489,16 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         (triageWith "2.G1.1=dropped:false_positive:src/Api.hs:18446744073709551617")
 
-                (refused.code, take 1 refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 18446744073709551617 is past its end"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseSaying` "state record: 2.G1.1 - src/Api.hs has 3 lines at the reviewed head: line 18446744073709551617 is past its end"
 
             it "refuses a false positive whose file the reviewed head lacks" $ \world -> do
                 atHeadHolding world
                 refused <-
                     state world (triageWith "2.G1.1=dropped:false_positive:src/Gone.hs:1")
 
-                (refused.code, take 1 refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: 2.G1.1 - a false positive names a line of a file at the reviewed head, and src/Gone.hs is no file there"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseSaying` "state record: 2.G1.1 - a false positive names a line of a file at the reviewed head, and src/Gone.hs is no file there"
 
             it "takes a duplicate of a finding the same triage keeps" $ \world -> do
                 atHeadHolding world
@@ -587,72 +510,28 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atHeadHolding world
                 refused <- state world (triageWith "2.G1.1=dropped:duplicate:1.tests.3")
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: 2.G1.1 - a duplicate names a finding kept, in this triage or an earlier one, and 1.tests.3 is not kept"
-                                   , "fix: state record triage.done --decide 2.G1.1=\"<decision>\"  # a duplicate of a kept finding, or another reason; with the other --decide, --note and --verdict flags it had"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state record: 2.G1.1 - a duplicate names a finding kept, in this triage or an earlier one, and 1.tests.3 is not kept"
+                                       , "fix: state record triage.done --decide 2.G1.1=\"<decision>\"  # a duplicate of a kept finding, or another reason; with the other --decide, --note and --verdict flags it had"
+                                       ]
 
         it
             "refuses the hand-back while a finding raised since the triage has no decision"
             $ \world -> do
                 atTriage world
-                _ <-
-                    succeeded =<< state world (["record", "triage.done"] <> decisions <> verdicts)
-                editLog
-                    world
-                    ( appendEvent
-                        (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) raisedLate)
-                    )
+                succeeds world (["record", "triage.done"] <> decisions <> verdicts)
+                raisedThisRound world raisedLate
                 refused <- state world ["record", "handback.done"]
 
-                (refused.code, take 1 refused.err) `shouldBe` (2, [unsettledLine "2.G1.1"])
+                refused `shouldRefuseSaying` unsettledLine "2.G1.1"
 
         it "refuses the triage once a requirement added since sits in no group" $ \world -> do
-            atPlanWithRequirements world
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
-            for_ groupedReviewers (uncurry (handsBackReady world))
-            _ <-
-                succeeded =<< state world ["requirement", "add", "--source", "plan", "Three"]
-            refused <-
-                state
-                    world
-                    [ "record"
-                    , "triage.done"
-                    , "--verdict"
-                    , "R1=met"
-                    , "--verdict"
-                    , "R2=met"
-                    , "--verdict"
-                    , "R3=met"
-                    ]
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the requirement groups - R3 sit in no group: each live requirement sits in one"
-                               ]
-                           )
+            refused <- outgrownTriage world
+            refused
+                `shouldRefuseSaying` "state record: the requirement groups - R3 sit in no group: each live requirement sits in one"
 
         it "regroups legally: triage.regroup then review_plan.done, no override" $ \world -> do
-            atPlanWithRequirements world
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
-            for_ groupedReviewers (uncurry (handsBackReady world))
-            _ <-
-                succeeded =<< state world ["requirement", "add", "--source", "plan", "Three"]
-            refused <-
-                state
-                    world
-                    [ "record"
-                    , "triage.done"
-                    , "--verdict"
-                    , "R1=met"
-                    , "--verdict"
-                    , "R2=met"
-                    , "--verdict"
-                    , "R3=met"
-                    ]
+            refused <- outgrownTriage world
             regrouped <- state world ["record", "triage.regroup"]
             replanned <- state world ["record", "review_plan.done", "code", "R1,R2,R3"]
             listed <- reviewerLines world
@@ -668,25 +547,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                            ]
 
         it "stops the run at the regroup cap, the way out its refusal offers" $ \world -> do
-            atPlanWithRequirements world
-            _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
-            for_ groupedReviewers (uncurry (handsBackReady world))
+            grouped world
+            allReady world
             for_ [("a3", "G2"), ("a4", "G3")] $ \(agent, slot) -> do
-                _ <- succeeded =<< state world ["record", "triage.regroup"]
-                _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+                succeeds world ["record", "triage.regroup"]
+                succeeds world ["record", "review_plan.done", "code", "R1,R2"]
                 handsBackJudging world agent slot ["R1", "R2"]
             third <- state world ["record", "triage.regroup"]
-            _ <- succeeded =<< state world ["stop", "rounds", "the groups keep changing"]
+            succeeds world ["stop", "rounds", "the groups keep changing"]
             after <- state world ["next"]
 
-            (third.code, third.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: the spend at triage - Regroups allows 2 at this Fuel, all spent"
-                               , "fix: state record triage.done  # with --decide, --note, --verdict as it needs"
-                               , "fix: state stop rounds \"<why>\""
-                               ]
-                           )
+            third
+                `shouldRefuseWith` [ "state record: the spend at triage - Regroups allows 2 at this Fuel, all spent"
+                                   , "fix: state record triage.done  # with --decide, --note, --verdict as it needs"
+                                   , "fix: state stop rounds \"<why>\""
+                                   ]
             (after.code, take 1 after.out)
                 `shouldBe` ( 0
                            , ["STOP rounds the groups keep changing - the run is over: say why in one line"]
@@ -711,22 +586,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "plants no blockers on a --tests shard, house-rules still reading it" $ \world -> do
             atShards world
-            _ <- succeeded =<< state world ["shard", "drop", "ui"]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        [ "shard"
-                        , "add"
-                        , "ui"
-                        , "--title"
-                        , "the ui"
-                        , "--why"
-                        , "it changes"
-                        , "--assign"
-                        , "src/Ui.hs"
-                        , "--tests"
-                        ]
+            succeeds world ["shard", "drop", "ui"]
+            _ <- succeeded =<< addShardWith ["--tests"] world "ui" ["src/Ui.hs"]
             _ <- succeeded =<< planShards world
             listed <- reviewerLines world
 
@@ -755,15 +616,34 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "names both shards of each reviewer that reads two, and of no other" $ \world -> do
             atShards world
             _ <- succeeded =<< planShards world
-            advice <- succeeded =<< state world ["next"]
+            advice <- called world ["next"]
 
             filter ("reads two shards" `Text.isInfixOf`) advice
                 `shouldBe` [ "  a reviewer that reads two shards needs the files and causes of both in its prompt: house-rules@ui (shards ui and api)"
                            ]
 
+        it "drops a dropped shard again as held already, logging nothing" $ \world -> do
+            atShards world
+            succeeds world ["shard", "drop", "ui"]
+            before' <- loggedEvents world
+
+            again <- called world ["shard", "drop", "ui"]
+
+            after <- loggedEvents world
+            (again, after)
+                `shouldBe` (["shard ui dropped already: nothing written", "next: state next"], before')
+
+        it "refuses a shard drop outside the review's plan step" $ \world -> do
+            _ <- startedRun world
+
+            refused <- state world ["shard", "drop", "ui"]
+
+            refused
+                `shouldRefuseSaying` "state shard: a shard or deferral - a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
+
         it "refuses a plan leaving a file of the diff in no shard, naming it" $ \world -> do
             atShards world
-            _ <- succeeded =<< state world ["shard", "drop", "ui"]
+            succeeds world ["shard", "drop", "ui"]
 
             refusedPlan
                 world
@@ -781,17 +661,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "refuses a plan of two or more shards with no seams shard, its fix adding one"
             $ \world -> do
                 atShards world
-                _ <- succeeded =<< state world ["shard", "drop", "seams"]
+                succeeds world ["shard", "drop", "seams"]
                 _ <- succeeded =<< addShard world "wire" ["src/Wire.hs"]
                 refused <- planShards world
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: review_plan.done - a plan of two or more shards holds shard seams for the files where they meet, and it has none beside: api, ui, wire"
-                                   , "fix: state shard add seams --title \"<title>\" --why \"<why>\" --assign 'src/Api.hs'  # an --assign per file where the shards meet, this one a path the plan assigns"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state record: review_plan.done - a plan of two or more shards holds shard seams for the files where they meet, and it has none beside: api, ui, wire"
+                                       , "fix: state shard add seams --title \"<title>\" --why \"<why>\" --assign 'src/Api.hs'  # an --assign per file where the shards meet, this one a path the plan assigns"
+                                       ]
 
         it
             "refuses a shard covering more files of the diff than a shard holds, its fix splitting it"
@@ -800,17 +677,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atPlanWithDiff "balanced" world files
                 refused <- addShard world "core" ["src"]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state shard: core - it covers 13 files to plan, past the 12 a reviewer reads whole: "
-                                        <> Text.unwords files
-                                   , "fix: state shard add core --title 'the core' --why 'it changes' "
-                                        <> Text.unwords (map (\file -> "--assign '" <> file <> "'") (take 12 files))
-                                        <> "  # its first 12; then another shard for the rest, 12 files at most each"
-                                   , "fix: state shard defer 'src/F13.hs' --why \"<why>\"  # this or another file or directory no reviewer needs to read, so it leaves the plan"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state shard: core - it covers 13 files to plan, past the 12 a reviewer reads whole: "
+                                            <> Text.unwords files
+                                       , "fix: state shard add core --title 'the core' --why 'it changes' "
+                                            <> Text.unwords (map (\file -> "--assign '" <> file <> "'") (take 12 files))
+                                            <> "  # its first 12; then another shard for the rest, 12 files at most each"
+                                       , "fix: state shard defer 'src/F13.hs' --why \"<why>\"  # this or another file or directory no reviewer needs to read, so it leaves the plan"
+                                       ]
 
         it
             "refuses no shard over more files than a reviewer reads, and takes it once a deferral leaves the rest"
@@ -819,12 +693,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atPlanWithDiff "balanced" world files
                 refused <- state world ["record", "review_plan.done", "code", "R1,R2"]
                 outside <- state world ["shard", "defer", "docs", "--why", "no such files"]
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ["shard", "defer", "src/F13.hs", "--why", "a fixture, read by the test"]
-                _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+                succeeds
+                    world
+                    ["shard", "defer", "src/F13.hs", "--why", "a fixture, read by the test"]
+                succeeds world ["record", "review_plan.done", "code", "R1,R2"]
                 late <- state world ["shard", "defer", "src/F12.hs", "--why", "too late"]
 
                 map (\ran -> (ran.code, take 1 ran.err)) [refused, outside, late]
@@ -866,51 +738,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atShards world
                 top <- (.disk.cwd) <$> readIORef world
                 putFile world (top </> "src/Old.hs") "module Old where\n"
-                missing <-
-                    state
-                        world
-                        [ "shard"
-                        , "add"
-                        , "wire"
-                        , "--title"
-                        , "the wire"
-                        , "--why"
-                        , "it changes"
-                        , "--assign"
-                        , "src/Wire.hs"
-                        , "--port"
-                        , "src/Gone.hs"
-                        ]
-                _ <- succeeded =<< state world ["shard", "drop", "api"]
+                missing <- addShardWith ["--port", "src/Gone.hs"] world "wire" ["src/Wire.hs"]
+                succeeds world ["shard", "drop", "api"]
                 _ <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "shard"
-                            , "add"
-                            , "api"
-                            , "--title"
-                            , "the api"
-                            , "--why"
-                            , "it changes"
-                            , "--assign"
-                            , "src/Api.hs"
-                            , "--port"
-                            , "src/Old.hs"
-                            ]
+                    succeeded =<< addShardWith ["--port", "src/Old.hs"] world "api" ["src/Api.hs"]
                 _ <- succeeded =<< planShards world
                 blockers <-
-                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers@api"]
+                    called world ["brief", "reviewer", "--reviewer", "blockers@api"]
                 pairedBrief <-
-                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "house-rules@ui"]
+                    called world ["brief", "reviewer", "--reviewer", "house-rules@ui"]
 
-                (missing.code, missing.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state shard: wire - it ports from paths neither in the checkout nor deleted by the diff: src/Gone.hs"
-                                   , "fix: state shard add wire --title 'the wire' --why 'it changes' --assign 'src/Wire.hs'  # each --port a path as the repository's root names it, in the checkout or deleted by the diff"
-                                   ]
-                               )
+                missing
+                    `shouldRefuseWith` [ "state shard: wire - it ports from paths neither in the checkout nor deleted by the diff: src/Gone.hs"
+                                       , "fix: state shard add wire --title 'the wire' --why 'it changes' --assign 'src/Wire.hs'  # each --port a path as the repository's root names it, in the checkout or deleted by the diff"
+                                       ]
                 filter ("Ports: " `Text.isPrefixOf`) blockers
                     `shouldBe` [ "Ports: src/Old.hs. Its code moves or rewrites theirs: check it takes every input the old code took, and treats each the same."
                                ]
@@ -935,15 +776,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     ]
                 )
                 (uncurry (handsBackReady world))
-            _ <- succeeded =<< state world ["record", "triage.regroup"]
+            succeeds world ["record", "triage.regroup"]
             refused <- state world ["shard", "drop", "seams"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
 
     describe "each reviewer's brief" $ do
         let spawn world agent reviewer =
@@ -954,14 +791,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             started world agent = contextOf <$> hook world "begin" (agentStartedAs "reviewer" agent)
             briefOf world reviewer =
                 Text.unlines
-                    <$> (succeeded =<< state world ["brief", "reviewer", "--reviewer", reviewer])
+                    <$> called world ["brief", "reviewer", "--reviewer", reviewer]
 
         it
             "prints a group's id line, what it reviews, its diff, requirements file and the duties of lanes the plan lacks, its packet, then review_group's task"
             $ \world -> do
                 grouped world
 
-                brief <- succeeded =<< state world ["brief", "reviewer", "--reviewer", "G1"]
+                brief <- called world ["brief", "reviewer", "--reviewer", "G1"]
 
                 (take 17 brief, filter ("## " `Text.isPrefixOf`) brief)
                     `shouldBe` (
@@ -993,7 +830,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 grouped world
 
                 brief <-
-                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers"]
+                    called world ["brief", "reviewer", "--reviewer", "blockers"]
 
                 take 4 brief
                     `shouldBe` [ "Reviewer: blockers"
@@ -1059,10 +896,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 first <- Text.lines <$> briefOf world "G1"
                 spawnReviewer world "a1" "G1"
                 -- G1 reviews the whole diff, which a shard planned since splits: its block is refused.
-                editLog world (appendEvent (ShardPlanned (plannedShard (shardId "api"))))
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "reviewer" "a1" (cleanReview "G1"))
+                shardPlannedByHand world
+                _ <- handsBackAs world "reviewer" "a1" (cleanReview "G1")
                 respawn <- Text.lines <$> briefOf world "G1"
 
                 ( filter (`notElem` respawn) first
@@ -1072,9 +907,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "advises no 5th worker for a slot whose 4 failed, and shows it failed" $ \world -> do
             grouped world
-            for_ ["a1", "a2", "a3", "a4"] $ \agent -> do
-                spawnReviewer world agent "G1"
-                hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
+            for_ ["a1", "a2", "a3", "a4"] (breaksOnG1 world)
             advised <- spawnsAdvised world
             listed <- reviewerLines world
 
@@ -1088,9 +921,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 grouped world
                 spawnReviewer world "a1" "G1"
-                for_ ["a2", "a3", "a4"] $ \agent -> do
-                    spawnReviewer world agent "G1"
-                    hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
+                for_ ["a2", "a3", "a4"] (breaksOnG1 world)
                 spans <-
                     length . filter (== "span_started") . pastGather id <$> loggedEvents world
                 fifth <-
@@ -1110,9 +941,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "counts a failed reviewer resumed and failing again as one of its slot's workers"
             $ \world -> do
                 grouped world
-                for_ ["a1", "a2", "a3"] $ \agent -> do
-                    spawnReviewer world agent "G1"
-                    hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
+                for_ ["a1", "a2", "a3"] (breaksOnG1 world)
 
                 _ <- hook world "begin" (agentStartedAs "reviewer" "a3")
                 _ <-
@@ -1130,8 +959,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 spawnReviewer world "a1" "blockers"
                 spawnReviewer world "a2" "G1"
                 for_ [1 :: Int, 2] $ \_ ->
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "blockers-reviewer" "a1" withFinding)
+                    handsBackAs world "blockers-reviewer" "a1" withFinding
                 _ <- leadHandsBack world "G1" (cleanReview "G1")
                 _ <- hook world "handback" (handedBackBy "reviewer" "a2" (cleanReview "G1"))
                 events <- loggedEvents world
@@ -1140,15 +968,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
                 filter (`elem` ["file_reviewed", "finding"]) events
                     `shouldBe` ["file_reviewed", "finding", "file_reviewed", "file_reviewed", "file_reviewed"]
-                (undecided.code, take 1 undecided.err)
-                    `shouldBe` (2, [unsettledLine "1.blockers.1"])
+                undecided `shouldRefuseSaying` unsettledLine "1.blockers.1"
 
         it "names the span of the reviewer's worker that raised each finding" $ \world -> do
             grouped world
             spawnReviewer world "a1" "blockers"
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "blockers-reviewer" "a1" withFinding)
+            _ <- handsBackAs world "blockers-reviewer" "a1" withFinding
             events <- logged world
 
             [a1] <- pure (blockersSpans events)
@@ -1158,9 +983,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             grouped world
             spawnReviewer world "a1" "blockers"
             spawnReviewer world "a2" "blockers"
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "blockers-reviewer" "a1" withFinding)
+            _ <- handsBackAs world "blockers-reviewer" "a1" withFinding
             events <- logged world
 
             [a1, _a2] <- pure (blockersSpans events)
@@ -1179,9 +1002,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 grouped world
                 spawnReviewer world "a1" "blockers"
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "blockers-reviewer" "a1" "READY\nOk.\n")
+                _ <- handsBackAs world "blockers-reviewer" "a1" "READY\nOk.\n"
                 rows <- logRows world
 
                 map
@@ -1203,12 +1024,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atConcern world
             undecided <- state world (["record", "triage.done"] <> verdicts)
 
-            (undecided.code, take 1 undecided.err)
-                `shouldBe` (2, [unsettledLine "1.blockers.c1"])
+            undecided `shouldRefuseSaying` unsettledLine "1.blockers.c1"
 
         it "lists each open concern at the triage, with what its hand-back said" $ \world -> do
             atConcern world
-            next <- succeeded =<< state world ["next"]
+            next <- called world ["next"]
 
             filter
                 (\l -> "1.blockers.c1" `Text.isInfixOf` l || "Unread" `Text.isInfixOf` l)
@@ -1223,18 +1043,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atConcern world
                 raised <- stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
                 undecided <- state world (["record", "triage.done"] <> verdicts)
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ( ["record", "triage.done", "--decide", "1.blockers.1=kept:major:other"]
-                                <> verdicts
-                            )
+                succeeds
+                    world
+                    ( ["record", "triage.done", "--decide", "1.blockers.1=kept:major:other"]
+                        <> verdicts
+                    )
                 rows <- logRows world
 
                 raised.code `shouldBe` 0
-                (undecided.code, take 1 undecided.err)
-                    `shouldBe` (2, [unsettledLine "1.blockers.1"])
+                undecided `shouldRefuseSaying` unsettledLine "1.blockers.1"
                 map
                     (\row -> (payloadAt "finding" row, payloadAt "from_concern" row))
                     (ofType "finding" rows)
@@ -1242,13 +1059,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "settles a concern the triage drops, for its reason" $ \world -> do
             atConcern world
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ( ["record", "triage.done", "--decide", "1.blockers.c1=dropped:outside_diff"]
-                            <> verdicts
-                        )
+            succeeds
+                world
+                ( ["record", "triage.done", "--decide", "1.blockers.c1=dropped:outside_diff"]
+                    <> verdicts
+                )
             rows <- logRows world
 
             map
@@ -1262,10 +1077,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeded =<< stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
             before' <- logRows world
             again <- stateIn world raisedBlock ["concern", "raise", "1.blockers.c1"]
-            after' <- logRows world
+            gained <- logRows world `gainedSince` before'
 
             again.code `shouldBe` 2
-            map (.eventType) (drop (length before') after') `shouldBe` ["refused"]
+            map (.eventType) gained `shouldBe` ["refused"]
 
         it "refuses a raise with no finding block, or from a concern no hand-back left" $ \world -> do
             atConcern world
@@ -1281,15 +1096,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "refuses the hand-back past an override of the triage while a concern is open, the report never final"
             $ \world -> do
                 atConcernLenient world
-                _ <-
-                    succeeded
-                        =<< state world ["override", "handback", "the", "triage", "is", "skipped"]
+                succeeds world ["override", "handback", "the", "triage", "is", "skipped"]
                 ended <- state world ["record", "handback.done", "--assessment", "Ship it."]
                 report <- state world ["report", "review", "--pr", prUrl]
                 run <- runOf world
 
-                (ended.code, take 1 ended.err)
-                    `shouldBe` (2, [unsettledLine "1.blockers.c1"])
+                ended `shouldRefuseSaying` unsettledLine "1.blockers.c1"
                 (report.code, report.err)
                     `shouldBe` ( 3
                                ,
@@ -1303,16 +1115,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "refuses a void that reopens a settled concern once the review is handed back"
             $ \world -> do
                 atConcernLenient world
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ( ["record", "triage.done", "--decide", "1.blockers.c1=dropped:outside_diff"]
-                                <> verdicts
-                            )
-                _ <-
-                    succeeded
-                        =<< state world ["record", "handback.done", "--assessment", "Ship it."]
+                succeeds
+                    world
+                    ( ["record", "triage.done", "--decide", "1.blockers.c1=dropped:outside_diff"]
+                        <> verdicts
+                    )
+                succeeds world ["record", "handback.done", "--assessment", "Ship it."]
                 dropped <- ofType "concern_dropped" <$> logRows world
                 voids <-
                     traverse
@@ -1328,19 +1136,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 grouped world
                 spawnReviewer world "a1" "blockers"
-                editLog world (appendEvent (ShardPlanned (plannedShard (shardId "api"))))
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "blockers-reviewer" "a1" withFinding)
+                shardPlannedByHand world
+                _ <- handsBackAs world "blockers-reviewer" "a1" withFinding
                 rows <- logRows world
                 brief <-
-                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers"]
+                    called world ["brief", "reviewer", "--reviewer", "blockers"]
                 advised <- spawnsAdvised world
 
-                map
-                    (payloadAt "handback_error")
-                    (ofType "span_ended" (pastGather (.eventType) rows))
-                    `shouldBe` [Just (Aeson.String wholeAndShards)]
+                endedWith "handback_error" rows `shouldBe` [Just (Aeson.String wholeAndShards)]
                 brief `shouldContain` ["The last hand-back was rejected: " <> wholeAndShards]
                 advised
                     `shouldContain` ["SPAWN blockers-reviewer --reviewer blockers background: no"]
@@ -1351,14 +1154,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             spawnReviewer world "a2" "G1"
             let gapLine = "Gap: harness tool papercut the diff tool truncates\n"
             _ <-
-                succeeded
-                    =<< hook
-                        world
-                        "handback"
-                        (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers" <> gapLine))
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "reviewer" "a2" ("READY\nOk.\n" <> gapLine))
+                handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers" <> gapLine)
+            _ <- handsBackAs world "reviewer" "a2" ("READY\nOk.\n" <> gapLine)
             rows <- logRows world
 
             map (payloadAt "text") (ofType "gap" rows)
@@ -1374,11 +1171,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     fix =
                         "fix: state record gap --source <harness|code|setup> --kind <kind> --severity <severity> 'tool papercut the diff tool truncates'"
                 hooked <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers" <> gapLine))
+                    handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers" <> gapLine)
                 piped <-
                     succeeded
                         =<< stateIn
@@ -1405,9 +1198,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers" <> "Run: a:b\n"))
                 rows <- logRows world
 
-                map
-                    (payloadAt "handback_concern")
-                    (ofType "span_ended" (pastGather (.eventType) rows))
+                endedWith "handback_concern" rows
                     `shouldBe` [Just (Aeson.toJSON ["Run: a:b is no run id" :: Text])]
 
         it
@@ -1416,43 +1207,23 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 grouped world
                 spawnReviewer world "a1" "blockers"
                 -- Blockers reviews the whole diff, which a shard planned since splits: its block is refused.
-                editLog world (appendEvent (ShardPlanned (plannedShard (shardId "api"))))
+                shardPlannedByHand world
                 _ <- hook world "handback" (handedBackBy "blockers-reviewer" "a1" withFinding)
                 rows <- logRows world
 
-                map
-                    (payloadAt "handback_token")
-                    (ofType "span_ended" (pastGather (.eventType) rows))
-                    `shouldBe` [Just (Aeson.String "failed")]
-                map
-                    (payloadAt "handback_error")
-                    (ofType "span_ended" (pastGather (.eventType) rows))
-                    `shouldBe` [Just (Aeson.String wholeAndShards)]
+                endedWith "handback_token" rows `shouldBe` [Just (Aeson.String "failed")]
+                endedWith "handback_error" rows `shouldBe` [Just (Aeson.String wholeAndShards)]
                 ofType "finding" rows `shouldBe` []
 
         it
             "hands a slot that left assigned files unread over, its successor's brief listing them"
             $ \world -> do
-                atShards world
-                for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
-                _ <- succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs"]
-                _ <- succeeded =<< addShard world "seams" ["src/Wire.hs"]
-                _ <- succeeded =<< planShards world
-                spawnReviewer world "a1" "blockers@api"
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+                apiLeftUnread "balanced" world
                 rows <- logRows world
                 brief <-
-                    succeeded =<< state world ["brief", "reviewer", "--reviewer", "blockers@api"]
+                    called world ["brief", "reviewer", "--reviewer", "blockers@api"]
 
-                map
-                    (payloadAt "handback_token")
-                    (ofType "span_ended" (pastGather (.eventType) rows))
-                    `shouldBe` [Just (Aeson.String "await")]
+                endedWith "handback_token" rows `shouldBe` [Just (Aeson.String "await")]
                 brief
                     `shouldContain` ["Files still to read, the others read already: src/Ui.hs"]
 
@@ -1461,7 +1232,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 resume <- filter ("RESUME " `Text.isPrefixOf`) <$> resumeAdvised world
                 modifyIORef' world $ \w -> w {clock = addUTCTime (9 * 60 + 30) w.clock}
-                awaited <- succeeded =<< state world ["await"]
+                awaited <- called world ["await"]
 
                 map (take 4 . Text.words) resume
                     `shouldBe` [["RESUME", "a1", "--reviewer", "blockers@api"]]
@@ -1473,68 +1244,48 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "has the lead await again, never resend, while a resumed reviewer's window is open"
             $ \world -> do
                 _ <- resumeAdvised world
-                awaited <- succeeded =<< state world ["await"]
+                awaited <- called world ["await"]
 
                 (take 1 awaited, filter ("RESUME " `Text.isPrefixOf`) awaited)
                     `shouldBe` (["RUN state await"], [])
 
         it "blocks one await call 100 s at most" $ \world -> do
             _ <- resumeAdvised world
-            called <- (.clock) <$> readIORef world
-            _ <- succeeded =<< state world ["await"]
-            returned <- (.clock) <$> readIORef world
+            begun <- clockOf world
+            succeeds world ["await"]
+            returned <- clockOf world
 
-            diffUTCTime returned called `shouldBe` 100
+            diffUTCTime returned begun `shouldBe` 100
 
         it "stays at review_agents while a resumed reviewer works, until it hands back" $
             \world -> do
                 _ <- resumeAdvised world
-                _ <- succeeded =<< hook world "begin" (agentStartedAs "blockers-reviewer" "a1")
-                working <- succeeded =<< state world ["next"]
+                hookSucceeds world "begin" (agentStartedAs "blockers-reviewer" "a1")
+                working <- called world ["next"]
                 _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            ( handedBackBy
-                                "blockers-reviewer"
-                                "a1"
-                                (reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"] "blockers@api")
-                            )
-                landed <- succeeded =<< state world ["await"]
+                    handsBackAs
+                        world
+                        "blockers-reviewer"
+                        "a1"
+                        (reviewOf ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"] "blockers@api")
+                landed <- called world ["await"]
 
                 (take 1 working, take 1 landed) `shouldBe` (["RUN state await"], [triageAdvice])
 
         it "takes a READY that left assigned files unread at Low, handing nothing over" $ \world -> do
-            atShardsAt "low" world
-            for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
-            _ <- succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs"]
-            _ <- succeeded =<< addShard world "seams" ["src/Wire.hs"]
-            _ <- succeeded =<< planShards world
-            spawnReviewer world "a1" "blockers@api"
-            _ <-
-                succeeded
-                    =<< hook
-                        world
-                        "handback"
-                        (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+            apiLeftUnread "low" world
             rows <- logRows world
 
-            map
-                (payloadAt "handback_token")
-                (ofType "span_ended" (pastGather (.eventType) rows))
-                `shouldBe` [Just (Aeson.String "ready")]
+            endedWith "handback_token" rows `shouldBe` [Just (Aeson.String "ready")]
 
         it
             "plants house-rules and blockers alone at Low, on a sensitive diff that changes the model"
             $ \world -> do
                 _ <- atPlanAt "low" world ["--pr", prUrl]
                 addRequirements world
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ["record", "review_plan.done", "sensitive", "R1,R2", "--changes-model"]
+                succeeds
+                    world
+                    ["record", "review_plan.done", "sensitive", "R1,R2", "--changes-model"]
 
                 reviewerLines world
                     `shouldReturn` [ "reviewer house-rules (locked): planned"
@@ -1561,17 +1312,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "refuses owners.done while a cause has no owner, its fix needing no hatch" $ \world -> do
             atOwners "balanced" world
             refused <- state world ["record", "owners.done"]
-            _ <- succeeded =<< state world ["cause", "C1", "--owner", "blockers"]
+            succeeds world ["cause", "C1", "--owner", "blockers"]
             owned <- state world ["record", "owners.done"]
 
-            (refused.code, refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: owners.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1"
-                               , "fix: state cause C1 --owner \"<lane>\"  # a lane state show lists, @shard after it on a planned shard; then record owners.done again"
-                               , "fix: state cause C1 --settled --why \"<why>\"  # when no lane answers for it; then record owners.done again"
-                               ]
-                           )
+            refused
+                `shouldRefuseWith` [ "state record: owners.done - each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: C1"
+                                   , "fix: state cause C1 --owner \"<lane>\"  # a lane state show lists, @shard after it on a planned shard; then record owners.done again"
+                                   , "fix: state cause C1 --settled --why \"<why>\"  # when no lane answers for it; then record owners.done again"
+                                   ]
             owned.code `shouldBe` 0
 
     describe "a finding a reviewer raises outside the PR's diff" $ do
@@ -1580,7 +1328,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 atPrReviewPlaces fourPlaces world
                 rows <- logRows world
-                next <- succeeded =<< state world ["next"]
+                next <- called world ["next"]
 
                 map (payloadAt "finding") (ofType "finding" rows)
                     `shouldBe` map (Just . Aeson.String) fourIds
@@ -1590,7 +1338,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "waits for the lead in a review, as each finding does" $ \world -> do
             atReviewPlaces [] fourPlaces world
             rows <- logRows world
-            next <- succeeded =<< state world ["next"]
+            next <- called world ["next"]
 
             map (payloadAt "finding") (ofType "finding" rows)
                 `shouldBe` map (Just . Aeson.String) fourIds
@@ -1604,9 +1352,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "gets no verifier, and leaves the verdict as if it was never raised" $ \world -> do
             atPrReviewPlaces (drop 1 fourPlaces) world
-            _ <- succeeded =<< state world (["record", "triage.done"] <> verdicts)
+            succeeds world (["record", "triage.done"] <> verdicts)
             rows <- logRows world
-            _ <- succeeded =<< state world ["record", "handback.done"]
+            succeeds world ["record", "handback.done"]
             json <- state world ["report", "review", "--pr", prUrl, "--json"]
 
             ofType "verifier_planted" rows <> ofType "verifiers_past_cap" rows `shouldBe` []
@@ -1625,7 +1373,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             map (payloadAt "from_concern") (ofType "finding" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.c1")]
             triagedAs rows `shouldBe` droppedOutside ["1.blockers.1"]
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
 
         it "stays when the lead raises it in a hunk under git's b/ prefix" $ \world -> do
             atPrReviewWith (concernReport "blockers") world
@@ -1654,28 +1402,23 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             unchanged <- triagedAs <$> logRows world
             again <- triage "1.blockers.2=dropped:outside_diff"
 
-            (refused.code, refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state record: 1.blockers.2 - src/Api.hs:40 is outside the PR's diff, and a pr-review only drops such a finding"
-                               , "fix: state record triage.done --decide 1.blockers.2=dropped:outside_diff  # with the other --decide, --note and --verdict flags it had"
-                               ]
-                           )
+            refused
+                `shouldRefuseWith` [ "state record: 1.blockers.2 - src/Api.hs:40 is outside the PR's diff, and a pr-review only drops such a finding"
+                                   , "fix: state record triage.done --decide 1.blockers.2=dropped:outside_diff  # with the other --decide, --note and --verdict flags it had"
+                                   ]
             unchanged `shouldBe` droppedOutside (drop 1 fourIds)
-            (again.code, again.err) `shouldBe` (0, [])
+            shouldSucceedCleanly again
 
         it "can be dropped as fixed in a pr-review when an earlier round posted it" $ \world -> do
             atPrReviewPlaces [] world
-            editLog
-                world
-                (appendEvent (FindingRaised (Log.At (Log.PostedIn (Review.round' 1))) earlier))
+            raisedAt world (Log.PostedIn (Review.round' 1)) earlier
             ran <-
                 state
                     world
                     (["record", "triage.done", "--decide", "1.tests.1=dropped:fixed"] <> verdicts)
             rows <- logRows world
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             triagedAs rows `shouldBe` [(Just "1.tests.1", Just "fixed")]
 
         it "can be kept in a review after the lead dropped it as outside_diff" $ \world -> do
@@ -1685,11 +1428,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         (["record", "triage.done", "--decide", "1.blockers.1=" <> decision] <> verdicts)
             _ <- succeeded =<< decide "dropped:outside_diff"
-            _ <- succeeded =<< state world ["override", "triage", "the finding stands"]
+            succeeds world ["override", "triage", "the finding stands"]
             kept <- decide "kept:blocker:other"
             rows <- logRows world
 
-            (kept.code, kept.err) `shouldBe` (0, [])
+            shouldSucceedCleanly kept
             map (payloadAt "decision") (ofType "triaged" rows)
                 `shouldBe` [Just "dropped", Just "kept"]
 
@@ -1740,7 +1483,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "plants a group per Blocker and Major at triage.done, past the cap at Fuel low"
             $ \world -> do
                 atVerifiable "low" majors world
-                _ <- succeeded =<< state world (triagedKeeping majors)
+                succeeds world (triagedKeeping majors)
                 rows <- logRows world
                 spawns <- spawnsAdvised world
 
@@ -1755,8 +1498,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "plants no group at a review's triage.done" $ \world -> do
             atTriage world
-            _ <-
-                succeeded =<< state world (["record", "triage.done"] <> decisions <> verdicts)
+            succeeds world (["record", "triage.done"] <> decisions <> verdicts)
             rows <- logRows world
 
             ofType "verifier_planted" rows <> ofType "verifiers_past_cap" rows `shouldBe` []
@@ -1764,7 +1506,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "waits at the verifiers' await while a group's verifier works" $ \world -> do
             atVerifying [major] world
             spawnVerifier world "v1" "1"
-            advised <- succeeded =<< state world ["next"]
+            advised <- called world ["next"]
 
             take 1 advised `shouldBe` ["RUN wait for each verifier"]
 
@@ -1786,7 +1528,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "admits a verifier spawn whose prompt is its brief as printed" $ \world -> do
             atVerifying [major] world
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            brief <- verifierBrief world "1"
             started <- hook world "spawn" (spawnedWith "verifier" "v1" (Text.unlines brief))
 
             denialOf started `shouldBe` Nothing
@@ -1797,7 +1539,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atVerifying [major] world
                 references <- securityReferences
 
-                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                brief <- verifierBrief world "1"
 
                 takeWhile (/= Verifier.briefMarker) brief
                     `shouldContain` ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
@@ -1806,7 +1548,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "fences each finding's title, why and fix in the verifier's brief" $ \world -> do
             atVerifying [major] world
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            brief <- verifierBrief world "1"
 
             brief
                 `shouldContain` ("1.blockers.1 src/Api.hs:2 Major" : "Exposure: unstated" : fenced)
@@ -1814,8 +1556,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "marks a Potential finding's proof above the fence" $ \world -> do
             atVerifiableBy id [] "balanced" [major] world
             putApiAtHead world
-            _ <- succeeded =<< state world (triagedKeepingAs "bug:potential" [major])
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            succeeds world (triagedKeepingAs "bug:potential" [major])
+            brief <- verifierBrief world "1"
 
             brief
                 `shouldContain` ( "1.blockers.1 src/Api.hs:2 Major"
@@ -1826,7 +1568,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "shows a stated Exposure above the fence, as its enum names it" $ \world -> do
             atVerifying [major {exposure = Stated Stored}] world
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            brief <- verifierBrief world "1"
 
             brief
                 `shouldContain` ("1.blockers.1 src/Api.hs:2 Major" : "Exposure: Stored" : fenced)
@@ -1835,7 +1577,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "lists the trusted author's PR body, the repo's rules, the earlier threads (none in the doubles) and the ADR index in the verifier's brief, fenced"
             $ \world -> do
                 atVerifying [major] world
-                unindexed <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                unindexed <- verifierBrief world "1"
                 editLog
                     world
                     ( appendEvent
@@ -1844,7 +1586,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                             (Log.Body Log.AdrIndex ("- docs/adrs/0001-x.md - X " <> fenceBreaking))
                         )
                     )
-                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                brief <- verifierBrief world "1"
 
                 filter ("### " `Text.isPrefixOf`) unindexed
                     `shouldBe` ["### pr_body", "### repo_rules", "### earlier_threads"]
@@ -1877,7 +1619,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         { Conversation.threads = limiterConversation.threads <> [onApi]
                         }
                 )
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            brief <- verifierBrief world "1"
 
             take 2 (filter ("## Thread on " `Text.isPrefixOf`) brief)
                 `shouldBe` [ "## Thread on `src/Api.hs:42`, resolved"
@@ -1888,7 +1630,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             atVerifying [major] world
             verifierHandsBack world "v1" "1" (verdictsOf [proven major])
             rows <- logRows world
-            advised <- succeeded =<< state world ["next"]
+            advised <- called world ["next"]
 
             map (payloadAt "finding") (ofType "verified" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
@@ -1899,7 +1641,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 atVerifying [major] world
                 verifierHandsBack world "v1" "1" (verdictsOf [proven major])
-                _ <- succeeded =<< state world ["record", "handback.done"]
+                succeeds world ["record", "handback.done"]
                 report <- state world ["report", "review", "--pr", prUrl, "--json"]
 
                 weighedFacts report
@@ -1919,11 +1661,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atVerifying [major] world
                 verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
                 retried <- spawnsAdvised world
-                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                brief <- verifierBrief world "1"
                 verifierHandsBack world "v2" "1" (verdictsOf [misquoted major])
                 replanted <- spawnsAdvised world
                 replantedBrief <-
-                    succeeded =<< state world ["brief", "verifier", "--verifier", "2"]
+                    verifierBrief world "2"
                 rows <- logRows world
 
                 retried `shouldBe` ["SPAWN verifier --verifier 1 background: no"]
@@ -1941,7 +1683,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atVerifying [major] world
                 spentGroup world "1" (misquoted major)
                 spentGroup world "2" (misquoted major)
-                advised <- succeeded =<< state world ["next"]
+                advised <- called world ["next"]
                 count' <- count "verified" world
                 planted <- count "verifier_planted" world
                 report <- state world ["report", "review", "--pr", prUrl, "--json"]
@@ -1963,12 +1705,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atVerifying [major] world
                 verifierHandsBack world "v1" "1" (verdictsOf [misquoted major])
                 spawnVerifier world "v2" "1"
-                _ <- succeeded =<< hook world "stop" (agentStop "verifier" "v2" [])
+                hookSucceeds world "stop" (agentStop "verifier" "v2" [])
                 replanted <- spawnsAdvised world
-                _ <-
-                    succeeded
-                        =<< hook world "handback" (handedBackBy "verifier" "v2" (verdictsOf [proven major]))
-                advised <- succeeded =<< state world ["next"]
+                _ <- handsBackAs world "verifier" "v2" (verdictsOf [proven major])
+                advised <- called world ["next"]
 
                 replanted `shouldBe` ["SPAWN verifier --verifier 2 background: no"]
                 count "verified" world `shouldReturn` 1
@@ -1977,7 +1717,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "plants no group past the cap at Fuel low when a Major's group spent" $ \world -> do
             atVerifiable "low" majors world
             putApiAtHead world
-            _ <- succeeded =<< state world (triagedKeeping majors)
+            succeeds world (triagedKeeping majors)
             spentGroup world "1" (misquoted (apiFinding Major 1))
             planted <- count "verifier_planted" world
 
@@ -1986,7 +1726,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "plants a Minor again when its group spent" $ \world -> do
             atVerifying [minor 1] world
             spentGroup world "1" (misquoted (minor 1))
-            advised <- succeeded =<< state world ["next"]
+            advised <- called world ["next"]
             planted <- count "verifier_planted" world
 
             (take 1 advised, planted)
@@ -1996,7 +1736,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             let nit = apiFinding Nit 1
             atVerifying [nit] world
             spentGroup world "1" (misquoted nit)
-            advised <- succeeded =<< state world ["next"]
+            advised <- called world ["next"]
             planted <- count "verifier_planted" world
 
             (take 1 advised, planted) `shouldBe` ([handbackAdvice], 1)
@@ -2020,7 +1760,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 "1"
                 (verdictsOf [proven (minor 1), misquoted (minor 2)])
             rows <- logRows world
-            brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+            brief <- verifierBrief world "1"
 
             map (payloadAt "finding") (ofType "verified" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
@@ -2044,7 +1784,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     "v1"
                     "1"
                     (verdictsOf [provenQuoting fenceBreaking major])
-                brief <- succeeded =<< state world ["brief", "verifier", "--verifier", "1"]
+                brief <- verifierBrief world "1"
 
                 brief
                     `shouldContain` rejectedFenced
@@ -2055,13 +1795,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "refuses a verdict on a finding triage did not keep" $ \world -> do
             atVerifiable "balanced" [major, minor 2] world
             putApiAtHead world
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ( triagedKeeping [major]
-                            <> ["--decide", "1.blockers.2=dropped:outside_diff"]
-                        )
+            succeeds
+                world
+                ( triagedKeeping [major]
+                    <> ["--decide", "1.blockers.2=dropped:outside_diff"]
+                )
             verifierHandsBack world "v1" "1" (verdictsOf [proven major, proven (minor 2)])
             rows <- logRows world
 
@@ -2107,7 +1845,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         (encodeUtf8 (verdictsOf [proven major]))
                         ["handback", "verifier", "--verifier", "1"]
             rows <- logRows world
-            advised <- succeeded =<< state world ["next"]
+            advised <- called world ["next"]
 
             map (payloadAt "finding") (ofType "verified" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
@@ -2160,11 +1898,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             -- The lead triages the FAILED hand-back before any spawn.
             qid <-
                 askedQId world ["--kind", "Fact", "--from", "skeptic", "why", "no", "access?"]
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ["rule", qid, "--answer", "retry", "--why", "a flake", "--cost", "none"]
+            succeeds
+                world
+                ["rule", qid, "--answer", "retry", "--why", "a flake", "--cost", "none"]
             listed <- readyList world
             readyRoles listed `shouldBe` ["skeptic"]
 
@@ -2177,7 +1913,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             researchedIn world "risk" "researcher" "researcher-4" "FAILED\nNo access.\n"
             advised <- state world ["next"]
             again <- state world ["record", "risk.research"]
-            _ <- succeeded =<< state world ["stop", "rounds", "no research to plan on"]
+            succeeds world ["stop", "rounds", "no research to plan on"]
             after <- state world ["next"]
 
             optionsOf advised `shouldBe` [stopAdvised]
@@ -2192,7 +1928,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "goes on past misses of researchers spawned at once, as one of them qualifies"
             $ \world -> do
                 gatherAt world [] "balanced"
-                _ <- succeeded =<< state world ["record", "risk.research"]
+                succeeds world ["record", "risk.research"]
                 spawnedAtOnce
                     world
                     "researcher"
@@ -2265,7 +2001,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         "spawn"
                         (inputClaimingSpawner (spawnedWith "house-rules-reviewer" "a1" houseRulesBrief))
-                events <- drop (length planned) <$> loggedEvents world
+                events <- loggedEvents world `gainedSince` planned
 
                 map (fmap ("spawner tool alone" `Text.isInfixOf`) . denialOf) [own, claimed]
                     `shouldBe` [Just True, Just True]
@@ -2284,7 +2020,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         world
                         "spawn"
                         (bySpawner (spawnedWith "house-rules-reviewer" "a9" houseRulesBrief))
-                events <- drop (length planned) <$> loggedEvents world
+                events <- loggedEvents world `gainedSince` planned
 
                 (denialOf started, fmap ("ready list" `Text.isInfixOf`) (denialOf again))
                     `shouldBe` (Nothing, Just True)
@@ -2299,7 +2035,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 traverse (const (hook world "spawn" (bySpawner houseRules))) [1 :: Int, 2]
 
             map denialOf fired `shouldBe` [Nothing, Nothing]
-            counted "span_started" . drop (length planned) <$> loggedEvents world
+            counted "span_started" <$> loggedEvents world `gainedSince` planned
                 `shouldReturn` 1
 
         it
@@ -2310,7 +2046,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 planned <- loggedEvents world
                 denied <- hook world "spawn" (deniedEarlier (bySpawner houseRules))
                 own <- hook world "spawn" (deniedEarlier houseRules)
-                events <- drop (length planned) <$> loggedEvents world
+                events <- loggedEvents world `gainedSince` planned
 
                 map (fmap ("spawner tool alone" `Text.isInfixOf`) . denialOf) [denied, own]
                     `shouldBe` [Nothing, Just True]
@@ -2331,15 +2067,15 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 spawned' <- hook world "spawn" houseRules
 
                 denialOf spawned' `shouldBe` Nothing
-                counted "span_started" . drop (length planned) <$> loggedEvents world
+                counted "span_started" <$> loggedEvents world `gainedSince` planned
                     `shouldReturn` 1
 
     describe "a strict run's lost hand-back" $ do
         it "is never released by a FAILED pipe when a drain holds a reviewer's spawn" $ \world -> do
             grouped world
             run <- runOf world
-            resumed <- succeeded =<< state world ["init", "--resume", run]
-            _ <- succeeded =<< hook world "bind" (leadInitRan (Text.unlines resumed))
+            resumed <- called world ["init", "--resume", run]
+            hookSucceeds world "bind" (leadInitRan (Text.unlines resumed))
             drained world
             held <-
                 hook
@@ -2383,9 +2119,9 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             it "refuses a step's spawn recorded by hand" $ \world -> do
                 modifyIORef' world onGitHub
                 _ <- startedIn world ["--flow", "review", "--pr", prUrl]
-                _ <- succeeded =<< state world ["record", "fuel.set", "balanced"]
-                _ <- succeeded =<< state world ["next"]
-                _ <- succeeded =<< state world ["record", "risk.research"]
+                succeeds world ["record", "fuel.set", "balanced"]
+                succeeds world ["next"]
+                succeeds world ["record", "risk.research"]
                 strictHatchRefused
                     world
                     ""
@@ -2417,7 +2153,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
             it "never offers a hatch in its advice at review_agents" $ \world -> do
                 grouped world
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 filter (Text.isInfixOf "SPAWN ") advice `shouldSatisfy` (not . null)
                 filter
@@ -2432,7 +2168,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
     describe "the lead's records when a hook misses, in a review a subagent started" $ do
         it "names state reviewer spawned at review_agents" $ \world -> do
             groupedLenient world
-            advice <- succeeded =<< state world ["next"]
+            advice <- called world ["next"]
             advice
                 `shouldContain` [ "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned <id> once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback <role> --reviewer <id>, or echo FAILED \"<why>\" | state handback <role> --reviewer <id> if it died with none"
                                 ]
@@ -2452,10 +2188,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 _ <-
                     leadHandsBack world "G1" (Text.unlines (drop 1 (Text.lines (cleanReview "G1"))))
                 done <- reviewerLines world
-                awaited <- succeeded =<< state world ["next"]
-                _ <- succeeded =<< state world (["record", "triage.done"] <> verdicts)
-                _ <- succeeded =<< state world ["record", "handback.done"]
-                ended <- succeeded =<< state world ["next"]
+                awaited <- called world ["next"]
+                succeeds world (["record", "triage.done"] <> verdicts)
+                succeeds world ["record", "handback.done"]
+                ended <- called world ["next"]
                 events <- loggedEvents world
 
                 map (.code) spawns `shouldBe` [0, 0, 0]
@@ -2480,7 +2216,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             "keeps the text piped into state handback reviewer on the reviewer_handed_back event"
             $ \world -> do
                 groupedLenient world
-                _ <- succeeded =<< state world ["reviewer", "spawned", "blockers"]
+                succeeds world ["reviewer", "spawned", "blockers"]
                 _ <- leadHandsBack world "blockers" (cleanReview "blockers")
                 rows <- logRows world
 
@@ -2490,7 +2226,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "log a spawn once, the hook's first" $ \world -> do
             groupedLenient world
             spawnReviewer world "a1" "blockers"
-            again <- succeeded =<< state world ["reviewer", "spawned", "blockers"]
+            again <- called world ["reviewer", "spawned", "blockers"]
 
             again
                 `shouldBe` ["reviewer blockers spawned already: nothing written", "next: state next"]
@@ -2499,20 +2235,13 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "log a spawn once, the lead's first: one hand-back each ends the await" $ \world -> do
             groupedLenient world
             handsBackReady world "a0" "house-rules"
-            _ <- succeeded =<< state world ["reviewer", "spawned", "blockers"]
-            _ <- succeeded =<< state world ["reviewer", "spawned", "G1"]
+            succeeds world ["reviewer", "spawned", "blockers"]
+            succeeds world ["reviewer", "spawned", "G1"]
             spawnReviewer world "a1" "blockers"
             spawnReviewer world "a2" "G1"
-            _ <-
-                succeeded
-                    =<< hook
-                        world
-                        "handback"
-                        (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "reviewer" "a2" (cleanReview "G1"))
-            awaited <- succeeded =<< state world ["next"]
+            _ <- handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers")
+            _ <- handsBackAs world "reviewer" "a2" (cleanReview "G1")
+            awaited <- called world ["next"]
 
             take 1 awaited
                 `shouldBe` [triageAdvice]
@@ -2520,12 +2249,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "log a hand-back once, the hook's first" $ \world -> do
             groupedLenient world
             spawnReviewer world "a1" "blockers"
-            _ <-
-                succeeded
-                    =<< hook
-                        world
-                        "handback"
-                        (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
+            _ <- handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers")
             again <- leadHandsBack world "blockers" (cleanReview "blockers")
 
             again
@@ -2537,10 +2261,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
         it "point a repeated rejected hand-back at the retry state next names" $ \world -> do
             groupedLenient world
             spawnReviewer world "a1" "blockers"
-            editLog world (appendEvent (ShardPlanned (plannedShard (shardId "api"))))
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "blockers-reviewer" "a1" withFinding)
+            shardPlannedByHand world
+            _ <- handsBackAs world "blockers-reviewer" "a1" withFinding
             again <- leadHandsBack world "blockers" withFinding
 
             again
@@ -2555,25 +2277,17 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             $ \world -> do
                 groupedLenient world
                 spawnReviewer world "a1" "blockers"
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
+                _ <- handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers")
                 ran <-
                     stateIn
                         world
                         "BLOCKED no shell"
                         ["handback", reviewerRole "blockers", "--reviewer", "blockers"]
 
-                (ran.code, ran.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state handback: the hand-back of reviewer blockers - its worker of version v1 ended already"
-                                   , "fix: state next  # its hand-back is recorded: do what the kernel says next"
-                                   ]
-                               )
+                ran
+                    `shouldRefuseWith` [ "state handback: the hand-back of reviewer blockers - its worker of version v1 ended already"
+                                       , "fix: state next  # its hand-back is recorded: do what the kernel says next"
+                                       ]
 
         it "log a hand-back once, the lead's first: the hook's end of its span is taken" $ \world -> do
             groupedLenient world
@@ -2595,12 +2309,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 _ <- leadHandsBack world "blockers" (cleanReview "blockers")
                 _ <- leadHandsBack world "blockers" (cleanReview "blockers")
                 piped <- logged world
-                _ <-
-                    succeeded
-                        =<< hook
-                            world
-                            "handback"
-                            (handedBackBy "blockers-reviewer" "a1" (cleanReview "blockers"))
+                _ <- handsBackAs world "blockers-reviewer" "a1" (cleanReview "blockers")
                 late <- logged world
 
                 [a1] <- pure (blockersSpans piped)
@@ -2660,12 +2369,8 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             refused <-
                 stateIn world "READY\nOk.\n" ["handback", "implementer", "--reviewer", "G1"]
 
-            (refused.code, take 1 refused.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "state handback: --reviewer G1 - only the role a reviewer runs as ends it: state handback requirement-reviewer --reviewer G1"
-                               ]
-                           )
+            refused
+                `shouldRefuseSaying` "state handback: --reviewer G1 - only the role a reviewer runs as ends it: state handback requirement-reviewer --reviewer G1"
 
     describe "state report review" $ do
         it "prints a finished review's report as text, exit 0" $ \world -> do
@@ -2690,20 +2395,20 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             finishedReview world
             json <- state world ["report", "review", "--pr", prUrl, "--json"]
 
-            (json.code, json.err) `shouldBe` (0, [])
+            shouldSucceedCleanly json
             pure (golden "report/review-report.v3.run.json" (decodeUtf8 json.stdout))
 
         it "prints a finished review's posted summary as markdown, exit 0" $ \world -> do
             finishedReview world
             markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
 
-            (markdown.code, markdown.err) `shouldBe` (0, [])
+            shouldSucceedCleanly markdown
             pure (golden "report/review-summary.md" (decodeUtf8 markdown.stdout))
 
         it "explains a finished pr-review's verdict by the rule that gave it, exit 0" $ \world -> do
             atVerifying [major] world
             verifierHandsBack world "v1" "1" (verdictsOf [proven major])
-            _ <- succeeded =<< state world ["record", "handback.done"]
+            succeeds world ["record", "handback.done"]
             markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
             let why =
                     takeWhile (/= "</details>")
@@ -2711,7 +2416,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                         . dropWhile (/= "<details><summary>Why this verdict</summary>")
                         $ Text.lines (decodeUtf8 markdown.stdout)
 
-            (markdown.code, markdown.err) `shouldBe` (0, [])
+            shouldSucceedCleanly markdown
             filter (not . Text.null) why
                 `shouldBe` [ "- No proven blocker or major. Unproven findings are listed but never count."
                            , "- Other verdicts: Don't merge needs a proven blocker. Changes needed needs a proven major. Review incomplete means data a verdict needs is missing."
@@ -2729,10 +2434,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 atVerifying [major, twin] world
                 verifierHandsBack world "v1" "1" (verdictsOf [proven major])
                 verifierHandsBack world "v2" "2" (verdictsOf [proven twin])
-                _ <- succeeded =<< state world ["record", "handback.done"]
+                succeeds world ["record", "handback.done"]
                 json <- state world ["report", "review", "--pr", prUrl, "--json"]
 
-                (json.code, json.err) `shouldBe` (0, [])
+                shouldSucceedCleanly json
                 fmap (map placesAndMarker) (postedComments json)
                     `shouldBe` Just
                         [
@@ -2842,20 +2547,44 @@ resumeAdvised :: IORef World -> IO [Text]
 resumeAdvised world = do
     modifyIORef' world $ \w -> w {env = Map.insert "STATE_CONTINUER" "SendMessage" w.env}
     atShards world
-    for_ ["seams", "ui", "api"] $ \shard -> succeeded =<< state world ["shard", "drop", shard]
+    dropShards world
     _ <-
         succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
     _ <- succeeded =<< planShards world
     spawnReviewer world "a1" "blockers@api"
     _ <-
-        succeeded
-            =<< hook
-                world
-                "handback"
-                (handedBackBy "blockers-reviewer" "a1" (reviewOf ["src/Api.hs"] "blockers@api"))
+        handsBackAs
+            world
+            "blockers-reviewer"
+            "a1"
+            (reviewOf ["src/Api.hs"] "blockers@api")
     handsBackReady world "a2" "house-rules@api"
     handsBackReady world "a3" "G1@api"
-    succeeded =<< state world ["next"]
+    called world ["next"]
+
+{- | At review_agents at this Fuel, with shards api, of src/Api.hs and
+src/Ui.hs, and seams: api's blockers reviewer a1 handed back with
+src/Ui.hs unread.
+-}
+apiLeftUnread :: Text -> IORef World -> IO ()
+apiLeftUnread fuel world = do
+    atShardsAt fuel world
+    dropShards world
+    _ <- succeeded =<< addShard world "api" ["src/Api.hs", "src/Ui.hs"]
+    _ <- succeeded =<< addShard world "seams" ["src/Wire.hs"]
+    _ <- succeeded =<< planShards world
+    spawnReviewer world "a1" "blockers@api"
+    void $
+        handsBackAs
+            world
+            "blockers-reviewer"
+            "a1"
+            (reviewOf ["src/Api.hs"] "blockers@api")
+
+-- | Each shard of 'atShards' dropped, to plan others.
+dropShards :: IORef World -> IO ()
+dropShards world =
+    for_ ["seams", "ui", "api"] $ \shard -> called world ["shard", "drop", shard]
 
 -- | 'atShards' at this Fuel.
 atShardsAt :: Text -> IORef World -> IO ()
@@ -2870,14 +2599,29 @@ atShardsAt fuel world = do
 
 -- | @state shard add@ of this shard, assigning these paths.
 addShard :: IORef World -> Text -> [Text] -> IO Ran
-addShard world shard assigned =
+addShard = addShardWith []
+
+-- | 'addShard' with these switches too, last.
+addShardWith :: [Text] -> IORef World -> Text -> [Text] -> IO Ran
+addShardWith switches world shard assigned =
     state world $
         ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
-            <> concatMap (\path -> ["--assign", path]) assigned
+            <> foldMap (\path -> ["--assign", path]) assigned
+            <> switches
 
 -- | @review_plan.done@ of a code tier over R1 and R2.
 planShards :: IORef World -> IO Ran
 planShards world = state world ["record", "review_plan.done", "code", "R1,R2"]
+
+-- | Shard api planned in the log by hand, with no command.
+shardPlannedByHand :: IORef World -> IO ()
+shardPlannedByHand world =
+    editLog world . appendEvent . ShardPlanned . plannedShard . shardId $ "api"
+
+-- | The running @agent@ of this role hands back this report, its hook recording it: what the hook printed.
+handsBackAs :: IORef World -> Text -> Text -> Text -> IO [Text]
+handsBackAs world role agent report =
+    succeeded =<< hook world "handback" (handedBackBy role agent report)
 
 -- | The lead spawns @agent@ on this slot, and it hands back READY.
 handsBackReady :: IORef World -> Text -> Text -> IO ()
@@ -2922,7 +2666,7 @@ lostHandback =
 -- | The @SPAWN@ lines of @state next@'s advice.
 spawnsAdvised :: IORef World -> IO [Text]
 spawnsAdvised world =
-    filter ("SPAWN " `Text.isPrefixOf`) <$> (succeeded =<< state world ["next"])
+    filter ("SPAWN " `Text.isPrefixOf`) <$> called world ["next"]
 
 -- | @review_plan.done@ is refused with this line, and plants no reviewer.
 refusedPlan :: IORef World -> Text -> IO ()
@@ -2935,7 +2679,7 @@ refusedPlanOf world switches line = do
         state world (["record", "review_plan.done", "code", "R1,R2"] <> switches)
     events <- loggedEvents world
 
-    (refused.code, take 1 refused.err) `shouldBe` (2, [line])
+    refused `shouldRefuseSaying` line
     filter (== "reviewer_planted") events `shouldBe` []
 
 {- | Each step of a review that spawns, reached in a fresh world: titled,
@@ -2974,14 +2718,10 @@ readyScene (title, reach) = do
     reach world
     spawns <- spawnsAdvised world
     listed <- readyList world
-    pure
-        ( Text.unlines
-            ( ("## " <> title)
-                : "$ state next"
-                : spawns
-                    <> ("$ state next --json" : readyLines listed)
-            )
-        )
+    pure . Text.unlines $
+        ["## " <> title, "$ state next"]
+            <> spawns
+            <> ("$ state next --json" : readyLines listed)
   where
     readyLines = \case
         Aeson.Object top ->
@@ -3031,7 +2771,7 @@ spawnerHarness world = do
 
 -- | @state record@ of this event, which succeeds.
 tookOutcome :: IORef World -> Text -> IO ()
-tookOutcome world event = void (succeeded =<< state world ["record", event])
+tookOutcome world event = succeeds world ["record", event]
 
 -- | The ready list @state next --json@ prints, once it succeeded.
 readyList :: IORef World -> IO Aeson.Value
@@ -3042,28 +2782,22 @@ readyList world = do
 
 -- | Each spawn of a ready list on an assignment: its role, the assignment's id and its brief.
 readySpawns :: Aeson.Value -> [(Text, Text, Text)]
-readySpawns =
-    fromMaybe []
-        . parseMaybe
-            ( withObject "ready list" $ \top ->
-                top .: "spawns"
-                    >>= traverse
-                        ( withObject "spawn" $ \spawn ->
-                            (,,)
-                                <$> spawn .: "role"
-                                <*> (spawn .: "assignment" >>= withObject "assignment" (.: "id"))
-                                <*> spawn .: "brief"
-                        )
-            )
+readySpawns = spawnsListed $ \spawn ->
+    (,,)
+        <$> spawn .: "role"
+        <*> (spawn .: "assignment" >>= withObject "assignment" (.: "id"))
+        <*> spawn .: "brief"
 
 -- | The role of each spawn of a ready list, in its order.
 readyRoles :: Aeson.Value -> [Text]
-readyRoles =
-    fromMaybe []
-        . parseMaybe
-            ( withObject "ready list" $ \top ->
-                top .: "spawns" >>= traverse (withObject "spawn" (.: "role"))
-            )
+readyRoles = spawnsListed (.: "role")
+
+-- | Each spawn of a ready list read so, in its order; none when one does not read.
+spawnsListed :: (Aeson.Object -> Parser a) -> Aeson.Value -> [a]
+spawnsListed readSpawn = fromMaybe [] . parseMaybe spawns
+  where
+    spawns = withObject "ready list" $ \top ->
+        top .: "spawns" >>= traverse (withObject "spawn" readSpawn)
 
 -- | What this @state brief@ call prints, once it succeeded.
 briefPrinted :: IORef World -> [Text] -> IO Text
@@ -3091,8 +2825,7 @@ plantedAt :: Text -> [Text] -> IORef World -> IO ()
 plantedAt tier argv world = do
     _ <- atPlan world (argv <> ["--pr", prUrl])
     addRequirements world
-    _ <- succeeded =<< state world ["record", "review_plan.done", tier, "R1,R2"]
-    pure ()
+    succeeds world ["record", "review_plan.done", tier, "R1,R2"]
 
 -- | The deep-security references' lines the build's step table carries on its reviewers step.
 securityReferences :: IO [Text]
@@ -3101,6 +2834,28 @@ securityReferences = Table.securityReferences <$> loadSteps
 -- | The reviewers 'grouped' plants, each by the agent the tests send: house-rules, blockers and G1, of R1 and R2.
 groupedReviewers :: [(Text, Text)]
 groupedReviewers = [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1")]
+
+-- | This finding raised so in the log by hand, with no hand-back.
+raisedAt :: IORef World -> Log.RaisedIn -> Finding FindingId -> IO ()
+raisedAt world raisedIn = editLog world . appendEvent . FindingRaised (Log.At raisedIn)
+
+-- | 'raisedAt' this round, by a reviewer of the whole diff.
+raisedThisRound :: IORef World -> Finding FindingId -> IO ()
+raisedThisRound world = raisedAt world (Log.ThisRound Log.WholeDiff Nothing)
+
+-- | Each of 'groupedReviewers' sent and handed back READY.
+allReady :: IORef World -> IO ()
+allReady world = for_ groupedReviewers (uncurry (handsBackReady world))
+
+-- | At @triage@: 'grouped' and 'allReady', requirement R3 added since the plan: the triage judging all three.
+outgrownTriage :: IORef World -> IO Ran
+outgrownTriage world = do
+    grouped world
+    allReady world
+    succeeds world ["requirement", "add", "--source", "plan", "Three"]
+    state world (["record", "triage.done"] <> foldMap met ["R1", "R2", "R3"])
+  where
+    met requirement = ["--verdict", requirement <> "=met"]
 
 -- | At @triage@: 'grouped', every reviewer sent and handed back, 'earlier' and 'found' raised.
 atTriage :: IORef World -> IO ()
@@ -3116,13 +2871,9 @@ atTriageLenient = atTriageIn groupedLenient
 atTriageIn :: (IORef World -> IO ()) -> IORef World -> IO ()
 atTriageIn plant world = do
     plant world
-    for_ groupedReviewers (uncurry (handsBackReady world))
-    editLog
-        world
-        (appendEvent (FindingRaised (Log.At (Log.PostedIn (Review.round' 1))) earlier))
-    editLog
-        world
-        (appendEvent (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) found))
+    allReady world
+    raisedAt world (Log.PostedIn (Review.round' 1)) earlier
+    raisedThisRound world found
 
 {- | At @triage@: 'grouped', every reviewer sent and handed back clean but
 blockers, whose hand-back holds a line the kernel does not read: its
@@ -3144,13 +2895,13 @@ atConcernIn plant world = do
     handsBackReady world "a0" "house-rules"
     handsBackReady world "a2" "G1"
     spawnReviewer world "a1" "blockers"
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "handback"
-                (handedBackBy "blockers-reviewer" "a1" (concernReport "blockers"))
-    pure ()
+    void $ handsBackAs world "blockers-reviewer" "a1" (concernReport "blockers")
+
+-- | The lead spawns @agent@ on G1, and it hands back FAILED.
+breaksOnG1 :: IORef World -> Text -> IO Ran
+breaksOnG1 world agent = do
+    spawnReviewer world agent "G1"
+    hook world "handback" (handedBackBy "reviewer" agent "FAILED\nIt broke.\n")
 
 -- | A clean review by this slot's reviewer, but for a line the kernel does not read: its concern.
 concernReport :: Text -> Text
@@ -3160,18 +2911,15 @@ concernReport slot = cleanReview slot <> "the limiter resets on restart\n"
 finishedReview :: IORef World -> IO ()
 finishedReview world = do
     atReportedTriage world
-    _ <-
-        succeeded
-            =<< state
-                world
-                ( ["record", "triage.done"]
-                    <> concatMap (\d -> ["--decide", d]) reportedDecisions
-                    <> verdicts
-                )
-    _ <-
-        succeeded
-            =<< state world ["record", "handback.done", "--assessment", "Fix the parser first."]
-    pure ()
+    succeeds
+        world
+        ( ["record", "triage.done"]
+            <> foldMap (\d -> ["--decide", d]) reportedDecisions
+            <> verdicts
+        )
+    succeeds
+        world
+        ["record", "handback.done", "--assessment", "Fix the parser first."]
 
 {- | At @triage@ of round 2: 'grouped', every reviewer sent and handed
 back, the diff gathered at 'headSha' with one hunk, and a finding for each
@@ -3186,30 +2934,21 @@ atReportedTriage world = do
             world
             ["--pr", prUrl]
     addRequirements world
-    _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+    succeeds world ["record", "review_plan.done", "code", "R1,R2"]
     -- Each reads the diff's one file, so the review is judged.
     for_ groupedReviewers $ \(agent, reviewer) -> do
         spawnReviewer world agent reviewer
-        succeeded
-            =<< hook
-                world
-                "handback"
-                (handedBackBy (reviewerRole reviewer) agent (reviewOf ["src/Api.hs"] reviewer))
-    for_ reported $ \finding ->
-        editLog
+        handsBackAs
             world
-            ( appendEvent
-                ( FindingRaised
-                    ( Log.At
-                        ( if finding.id.round == Review.round' 2
-                            then Log.ThisRound Log.WholeDiff Nothing
-                            else Log.PostedIn finding.id.round
-                        )
-                    )
-                    finding
-                )
-            )
+            (reviewerRole reviewer)
+            agent
+            (reviewOf ["src/Api.hs"] reviewer)
+    for_ reported $ \finding ->
+        raisedAt world (raisedIn finding.id.round) finding
   where
+    raisedIn round'
+        | round' == Review.round' 2 = Log.ThisRound Log.WholeDiff Nothing
+        | otherwise = Log.PostedIn round'
     api = Review.path "src/Api.hs"
     reported =
         [ Review.findingAt "2.blockers.1" (atLine api (Review.line 12)) Major
@@ -3254,21 +2993,19 @@ justStarted world = do
 and how far it got, in a fixed order; Nothing when one is missing.
 -}
 reportFields :: Ran -> Maybe [(Aeson.Key, Aeson.Value)]
-reportFields ran =
-    Aeson.decodeStrict ran.stdout >>= \case
-        Aeson.Object fields ->
-            traverse
-                (\key -> (key,) <$> KeyMap.lookup key fields)
-                [ "version"
-                , "run"
-                , "pr"
-                , "headSha"
-                , "round"
-                , "progress"
-                , "verdict"
-                , "shortfalls"
-                ]
-        _ -> Nothing
+reportFields ran = do
+    Aeson.Object fields <- Aeson.decodeStrict ran.stdout
+    for
+        [ "version"
+        , "run"
+        , "pr"
+        , "headSha"
+        , "round"
+        , "progress"
+        , "verdict"
+        , "shortfalls"
+        ]
+        $ \key -> (key,) <$> KeyMap.lookup key fields
 
 -- | The body of every inline and file-level comment the JSON report this printed posts.
 postedComments :: Ran -> Maybe [Text]
@@ -3299,16 +3036,10 @@ weighedFacts ran = do
     for (toList findings) $ \finding -> do
         Aeson.Object fields <- pure finding
         Aeson.Object properties <- KeyMap.lookup "properties" fields
-        pure
-            ( Aeson.Object
-                ( KeyMap.filterWithKey
-                    ( \key _ ->
-                        key
-                            `elem` ["severity", "reportedSeverity", "cappedBy", "exposure", "verification"]
-                    )
-                    properties
-                )
-            )
+        pure . Aeson.Object $
+            KeyMap.filterWithKey (\key _ -> key `elem` weighing) properties
+  where
+    weighing = ["severity", "reportedSeverity", "cappedBy", "exposure", "verification"]
 
 {- | An earlier round's finding, this round's (round 2) and one raised after
 the triage, logged by hand: no command raises one until k6 parses the
@@ -3365,14 +3096,12 @@ reviewOf files slot = readyReview files ["none"] <> Text.unlines judged
 
 -- | Each finding's id and span as the projection writes them to @findings@.
 findingSpans :: [Envelope] -> [(Maybe Value, Maybe Value)]
-findingSpans events = case NonEmpty.nonEmpty events of
-    Just log' ->
-        [ (lookup "finding_id" columns, lookup "span_id" columns)
-        | insert <- Registry.rows log'
-        , insert.table == "findings"
-        , let columns = toList insert.values
-        ]
-    Nothing -> []
+findingSpans events =
+    [ (lookup "finding_id" columns, lookup "span_id" columns)
+    | insert <- foldMap Registry.rows (NonEmpty.nonEmpty events)
+    , insert.table == "findings"
+    , let columns = toList insert.values
+    ]
 
 -- | The spans of blockers' workers, oldest first, as @findings.span_id@ names them.
 blockersSpans :: [Envelope] -> [Value]
@@ -3387,6 +3116,10 @@ blockersSpans events =
 payloadAt :: KeyMap.Key -> EventRow -> Maybe Aeson.Value
 payloadAt key row = Aeson.decodeStrictText @Aeson.Object row.payload >>= KeyMap.lookup key
 
+-- | The value under this key of each span end past the review's gather, oldest first.
+endedWith :: KeyMap.Key -> [EventRow] -> [Maybe Aeson.Value]
+endedWith key = map (payloadAt key) . ofType "span_ended" . pastGather (.eventType)
+
 -- | The rows of this event type, in order.
 ofType :: Text -> [EventRow] -> [EventRow]
 ofType kind = filter ((== kind) . (.eventType))
@@ -3398,13 +3131,11 @@ raisedBlock = raisedBlockAt "src/Api.hs:3"
 -- | 'raisedBlock' with its finding at this place.
 raisedBlockAt :: Text -> BS.ByteString
 raisedBlockAt place =
-    encodeUtf8
-        ( Text.unlines
-            [ "F1 " <> place <> " Major the limiter resets on restart"
-            , "   its count lives in memory"
-            , "   Fix: keep the count in the store"
-            ]
-        )
+    encodeUtf8 . Text.unlines $
+        [ "F1 " <> place <> " Major the limiter resets on restart"
+        , "   its count lives in memory"
+        , "   Fix: keep the count in the store"
+        ]
 
 -- | Blockers' review of src/Api.hs with one finding, F1.
 withFinding :: Text
@@ -3419,9 +3150,7 @@ withFinding =
         , "   Fix: keep the count in the store"
         ]
 
-{- | Why a hand-back with no block is rejected.
-| Why the run refuses a whole-diff block once a shard is planned.
--}
+-- | Why the run refuses a whole-diff block once a shard is planned.
 wholeAndShards :: Text
 wholeAndShards =
     "the whole diff - the review reads the diff whole or in planned shards, never both"
@@ -3438,7 +3167,7 @@ count kind world = length . filter (== kind) <$> loggedEvents world
 
 reviewerLines :: IORef World -> IO [Text]
 reviewerLines world =
-    filter ("reviewer " `Text.isPrefixOf`) <$> (succeeded =<< state world ["tasks"])
+    filter ("reviewer " `Text.isPrefixOf`) <$> called world ["tasks"]
 
 {- | A review run of this target past its Fuel, at Balanced, moved past its
 gather; @state next@'s advice at @review_plan@.
@@ -3461,22 +3190,21 @@ gatherAt :: IORef World -> [Text] -> Text -> IO ()
 gatherAt world argv fuel = do
     modifyIORef' world onGitHub
     _ <- startedIn world (["--flow", "review", "--pr", prUrl] <> argv)
-    for_ [["record", "fuel.set", fuel], ["next"]] (succeeded <=< state world)
+    for_ [["record", "fuel.set", fuel], ["next"]] (called world)
 
 -- | This research loop's @research@, then its agent of this role spawned and handing back this report.
 researchedIn :: IORef World -> Text -> Text -> Text -> Text -> IO ()
 researchedIn world loop role agent report = do
-    _ <- succeeded =<< state world ["record", loop <> ".research"]
+    succeeds world ["record", loop <> ".research"]
     researched world role agent report
 
 -- | Agents of this role spawned at once, then each handing back its report, in order.
 spawnedAtOnce :: IORef World -> Text -> [(Text, Text)] -> IO ()
 spawnedAtOnce world role reports = do
     for_ reports $ \(agent, _) -> do
-        _ <- succeeded =<< hook world "spawn" (spawnedAs role agent)
+        hookSucceeds world "spawn" (spawnedAs role agent)
         succeeded =<< hook world "bind" (spawnResultOf role agent)
-    for_ reports $ \(agent, report) ->
-        succeeded =<< hook world "handback" (handedBackBy role agent report)
+    for_ reports (uncurry (handsBackAs world role))
 
 -- | The options @state next@ prints, each a command and what it does.
 optionsOf :: Ran -> [Text]
@@ -3524,7 +3252,7 @@ atReviewOf :: (World -> World) -> [Text] -> [Text] -> IORef World -> IO ()
 atReviewOf changes argv findings world = do
     _ <- atPlanOf changes "balanced" world (argv <> ["--pr", prUrl])
     addRequirements world
-    _ <- succeeded =<< state world ["record", "review_plan.done", "code", "R1,R2"]
+    succeeds world ["record", "review_plan.done", "code", "R1,R2"]
     blockersReport world (placesReport findings)
 
 -- | Every reviewer of 'groupedReviewers' sent and handed back, blockers this report, the others no finding.
@@ -3656,13 +3384,9 @@ atVerifiableBy ::
 atVerifiableBy changes argv fuel raised world = do
     atOwnersBy changes argv fuel world
     settleOwners world
-    for_ groupedReviewers (uncurry (handsBackReady world))
+    allReady world
     for_ raised $ \finding ->
-        editLog
-            world
-            ( appendEvent
-                (FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing)) finding)
-            )
+        raisedThisRound world finding
 
 -- | From 'atOwners', cause C1 given to blockers and the owners done.
 settleOwners :: IORef World -> IO ()
@@ -3671,7 +3395,7 @@ settleOwners world =
         [ ["cause", "C1", "--owner", "blockers"]
         , ["record", "owners.done"]
         ]
-        $ succeeded <=< state world
+        $ called world
 
 {- | A pr-review at @owners@ at this Fuel: its skeptic handed back cause C1,
 which has no owner yet.
@@ -3689,7 +3413,7 @@ atOwnersBy changes argv fuel world = do
         world
         (changes . withChanges [(Review.path "src/Api.hs", Hunk 1 2)] . onGitHub)
     _ <- startedIn world (argv <> ["--flow", "pr-review", "--pr", prUrl])
-    for_ [["record", "fuel.set", fuel], ["next"]] (succeeded <=< state world)
+    for_ [["record", "fuel.set", fuel], ["next"]] (called world)
     researched
         world
         "skeptic"
@@ -3701,7 +3425,7 @@ atOwnersBy changes argv fuel world = do
         , ["next"]
         , ["record", "risk/notes.done"]
         ]
-        $ succeeded <=< state world
+        $ called world
 
 -- | The triage keeping each of these findings at its severity, R1 met and R2 not.
 triagedKeeping :: [Finding FindingId] -> [Text]
@@ -3743,8 +3467,7 @@ atVerifyingBy ::
 atVerifyingBy changes argv raised world = do
     atVerifiableBy changes argv "balanced" raised world
     putApiAtHead world
-    _ <- succeeded =<< state world (triagedKeeping raised)
-    pure ()
+    succeeds world (triagedKeeping raised)
 
 -- | The reviewed head holding src/Api.hs, the file each verdict quotes.
 putApiAtHead :: IORef World -> IO ()
@@ -3763,25 +3486,26 @@ spawn hook admits it.
 -}
 spawnVerifier :: IORef World -> Text -> Text -> IO ()
 spawnVerifier world agent group = do
-    _ <-
-        succeeded
-            =<< hook
-                world
-                "spawn"
-                ( spawnedWith
-                    "verifier"
-                    agent
-                    (Text.unlines ["Verifier: " <> group, Verifier.briefMarker, "Check it."])
-                )
-    _ <- succeeded =<< hook world "bind" (spawnResultOf "verifier" agent)
-    pure ()
+    hookSucceeds
+        world
+        "spawn"
+        ( spawnedWith
+            "verifier"
+            agent
+            (Text.unlines ["Verifier: " <> group, Verifier.briefMarker, "Check it."])
+        )
+    hookSucceeds world "bind" (spawnResultOf "verifier" agent)
+
+-- | The brief @state brief verifier@ prints for this group.
+verifierBrief :: IORef World -> Text -> IO [Text]
+verifierBrief world group =
+    called world ["brief", "verifier", "--verifier", group]
 
 -- | 'spawnVerifier', then the agent hands back this report, its hook recording it.
 verifierHandsBack :: IORef World -> Text -> Text -> Text -> IO ()
 verifierHandsBack world agent group report = do
     spawnVerifier world agent group
-    _ <- succeeded =<< hook world "handback" (handedBackBy "verifier" agent report)
-    pure ()
+    void $ handsBackAs world "verifier" agent report
 
 -- | Both attempts at this group hand back this one verdict line, which the kernel rejects.
 spentGroup :: IORef World -> Text -> Text -> IO ()

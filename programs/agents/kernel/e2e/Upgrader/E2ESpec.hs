@@ -37,13 +37,16 @@ import System.Process (
 import Test.Hspec (
     Expectation,
     Spec,
+    around,
     describe,
     it,
     runIO,
     shouldBe,
+    shouldReturn,
     shouldSatisfy,
  )
 import Upgrader.Detect (detect)
+import Upgrader.Detect.Marker (Tree)
 import Upgrader.Fixtures (frozenTree, pathOf, rendered, treeOf)
 import Upgrader.ScrubGen (token)
 
@@ -52,72 +55,65 @@ spec = do
     detectSpec
     scrubSpec
 
+inTempRoot :: (FilePath -> IO ()) -> IO ()
+inTempRoot = withSystemTempDirectory "upgrader-e2e"
+
 scrubSpec :: Spec
-scrubSpec = describe "upgrader-scrub" $ do
+scrubSpec = describe "upgrader-scrub" . around inTempRoot $ do
     bin <- runIO (getEnv "UPGRADER_SCRUB_BIN")
     let run root args input = do
             env <- scrubEnv root
             scrubIn ReadStdout bin env root args input
-    it "redacts each hit, prints a line per hit, and exits 1" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            let denyFile = root </> "deny.txt"
-            ByteString.writeFile denyFile (encodeUtf8 ("# a comment\n" <> denyWord <> "\n"))
-            result <- run root (repoArgs <> ["--deny-file", denyFile]) (encodeUtf8 dirty)
-            result
-                `shouldBe` ( ExitFailure 1
-                           , Text.unlines
-                                [ "Upgrade notes"
-                                , "See [redacted:abs-path] and mail [redacted:email]."
-                                , "Server [redacted:ip] runs [redacted:private-repo] beside "
-                                    <> publicRepo
-                                    <> ", codename [redacted:deny-list]."
-                                ]
-                           ,
-                               [ hitAt "abs-path" dirty path
-                               , hitAt "email" dirty email
-                               , hitAt "ip" dirty ip
-                               , hitAt "private-repo" dirty privateRepo
-                               , hitAt "deny-list" dirty denyWord
-                               ]
-                           )
-    it "leaves a clean body as it is, and exits 0" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            let clean = "Bump " <> publicRepo <> " in " <> target <> ".\nNo other change.\n"
-            result <- run root repoArgs (encodeUtf8 clean)
-            result `shouldBe` (ExitSuccess, clean, [])
-    it "redacts a secret the real gitleaks finds, at its code-point column" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            -- A GitHub token's shape, built here: the repo is public. Encoded,
-            -- so gitleaks reports it decoded and only its columns place it:
-            -- bytes, one too high past line 1.
-            let encoded = base64 (encodeUtf8 ("ghp_" <> token 36 7))
-                canary =
-                    Text.unlines
-                        ["Résumé der Änderungen ✓", "naïve café: " <> encoded <> " im Text", "Schluss"]
-            (code, out, err) <- run root repoArgs (encodeUtf8 canary)
-            (code, err) `shouldBe` (ExitFailure 1, [hitAt "secret" canary encoded])
-            out `shouldBe` Text.replace encoded "[redacted:secret]" canary
-            out `shouldSatisfy` (not . Text.isInfixOf encoded)
-    it "exits 2 with one line of its own when stdout cannot be written" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            env <- scrubEnv root
-            failsWithOneLine
-                =<< scrubIn ClosedStdout bin env root repoArgs (encodeUtf8 dirty)
-    it "exits 2 with one line of its own when stdin is not UTF-8" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            failsWithOneLine =<< run root repoArgs "bad \xff byte\n"
-    it "exits 2 with one line of its own when the deny file is missing" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            failsWithOneLine
-                =<< run root (repoArgs <> ["--deny-file", root </> "missing"]) "fine\n"
-    it "exits 2 when gh cannot answer, and prints none of the body" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            failsWithOneLine
-                =<< run root repoArgs (encodeUtf8 ("See " <> unanswered <> ".\n"))
-    it "prints its usage and exits 2 without --repo" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            result <- run root [] "fine\n"
-            result `shouldBe` (ExitFailure 2, "", [scrubUsage])
+    it "redacts each hit, prints a line per hit, and exits 1" $ \root -> do
+        let denyFile = root </> "deny.txt"
+        ByteString.writeFile denyFile (encodeUtf8 ("# a comment\n" <> denyWord <> "\n"))
+        result <- run root (repoArgs <> ["--deny-file", denyFile]) (encodeUtf8 dirty)
+        result
+            `shouldBe` ( ExitFailure 1
+                       , Text.unlines
+                            [ "Upgrade notes"
+                            , "See [redacted:abs-path] and mail [redacted:email]."
+                            , "Server [redacted:ip] runs [redacted:private-repo] beside "
+                                <> publicRepo
+                                <> ", codename [redacted:deny-list]."
+                            ]
+                       ,
+                           [ hitAt "abs-path" dirty path
+                           , hitAt "email" dirty email
+                           , hitAt "ip" dirty ip
+                           , hitAt "private-repo" dirty privateRepo
+                           , hitAt "deny-list" dirty denyWord
+                           ]
+                       )
+    it "leaves a clean body as it is, and exits 0" $ \root -> do
+        let clean = "Bump " <> publicRepo <> " in " <> target <> ".\nNo other change.\n"
+        run root repoArgs (encodeUtf8 clean) `shouldReturn` (ExitSuccess, clean, [])
+    it "redacts a secret the real gitleaks finds, at its code-point column" $ \root -> do
+        -- A GitHub token's shape, built here: the repo is public. Encoded,
+        -- so gitleaks reports it decoded and only its columns place it:
+        -- bytes, one too high past line 1.
+        let encoded = base64 (encodeUtf8 ("ghp_" <> token 36 7))
+            canary =
+                Text.unlines
+                    ["Résumé der Änderungen ✓", "naïve café: " <> encoded <> " im Text", "Schluss"]
+        (code, out, err) <- run root repoArgs (encodeUtf8 canary)
+        (code, err) `shouldBe` (ExitFailure 1, [hitAt "secret" canary encoded])
+        out `shouldBe` Text.replace encoded "[redacted:secret]" canary
+        out `shouldSatisfy` (not . Text.isInfixOf encoded)
+    it "exits 2 with one line of its own when stdout cannot be written" $ \root -> do
+        env <- scrubEnv root
+        failsWithOneLine
+            =<< scrubIn ClosedStdout bin env root repoArgs (encodeUtf8 dirty)
+    it "exits 2 with one line of its own when stdin is not UTF-8" $ \root -> do
+        failsWithOneLine =<< run root repoArgs "bad \xff byte\n"
+    it "exits 2 with one line of its own when the deny file is missing" $ \root -> do
+        failsWithOneLine
+            =<< run root (repoArgs <> ["--deny-file", root </> "missing"]) "fine\n"
+    it "exits 2 when gh cannot answer, and prints none of the body" $ \root -> do
+        failsWithOneLine
+            =<< run root repoArgs (encodeUtf8 ("See " <> unanswered <> ".\n"))
+    it "prints its usage and exits 2 without --repo" $ \root -> do
+        run root [] "fine\n" `shouldReturn` (ExitFailure 2, "", [scrubUsage])
   where
     repoArgs = ["--repo", Text.unpack target]
     dirty =
@@ -151,20 +147,19 @@ scrubSpec = describe "upgrader-scrub" $ do
         let dir = root </> "bin"
             gh = dir </> "gh"
         createDirectoryIfMissing True dir
-        writeFile gh $
-            unlines
-                [ "#!/bin/sh"
-                , "[ -z \"${GH_DEBUG+x}\" ] || { echo 'GH_DEBUG reached gh' >&2; exit 9; }"
-                , "case \"$3\" in"
-                , "  github.com/"
-                    <> Text.unpack privateRepo
-                    <> ") echo '{\"visibility\":\"PRIVATE\"}' ;;"
-                , "  github.com/"
-                    <> Text.unpack unanswered
-                    <> ") echo 'gh auth login' >&2; exit 4 ;;"
-                , "  *) echo 'GraphQL: Could not resolve to a Repository with the name x' >&2; exit 1 ;;"
-                , "esac"
-                ]
+        writeFile gh . unlines $
+            [ "#!/bin/sh"
+            , "[ -z \"${GH_DEBUG+x}\" ] || { echo 'GH_DEBUG reached gh' >&2; exit 9; }"
+            , "case \"$3\" in"
+            , "  github.com/"
+                <> Text.unpack privateRepo
+                <> ") echo '{\"visibility\":\"PRIVATE\"}' ;;"
+            , "  github.com/"
+                <> Text.unpack unanswered
+                <> ") echo 'gh auth login' >&2; exit 4 ;;"
+            , "  *) echo 'GraphQL: Could not resolve to a Repository with the name x' >&2; exit 1 ;;"
+            , "esac"
+            ]
         getPermissions gh >>= setPermissions gh . setOwnerExecutable True
         env <- isolated root
         pure $
@@ -245,64 +240,57 @@ base64 bytes = case ByteString.unpack (ByteString.take 3 bytes) of
     alphabet = ['A' .. 'Z'] <> ['a' .. 'z'] <> ['0' .. '9'] <> "+/"
 
 detectSpec :: Spec
-detectSpec = describe "upgrader-detect" $ do
+detectSpec = describe "upgrader-detect" . around inTempRoot $ do
     bin <- runIO (getEnv "UPGRADER_DETECT_BIN")
-    it "prints the report of the tracked files, and exits 0 below standard" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (env, repo) <- trackedRepo root
-            -- Untracked: the report reads git's tree, not the work tree.
-            writeIn repo ("VISION.md", "# Vision\n")
-            result <- readCreateProcessWithExitCode (proc bin [repo]) {env = Just env} ""
-            result
-                `shouldBe` (ExitSuccess, Text.unpack (rendered (detect (treeOf tracked))), "")
-    it "prints the same report from a directory below the root" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (env, repo) <- trackedRepo root
-            result <-
-                readCreateProcessWithExitCode
-                    (proc bin [repo </> "docs" </> "adr"]) {env = Just env}
-                    ""
-            result
-                `shouldBe` (ExitSuccess, Text.unpack (rendered (detect (treeOf tracked))), "")
-    it "reads the current directory when given no DIR" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (env, repo) <- trackedRepo root
-            result <-
-                readCreateProcessWithExitCode
-                    (proc bin []) {env = Just env, cwd = Just repo}
-                    ""
-            result
-                `shouldBe` (ExitSuccess, Text.unpack (rendered (detect (treeOf tracked))), "")
-    it "leaves a tracked file deleted from the work tree unread, and exits 0" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (env, repo) <- trackedRepo root
-            removeFile (repo </> "CLAUDE.md")
-            result <- readCreateProcessWithExitCode (proc bin [repo]) {env = Just env} ""
-            let deleted =
-                    frozenTree
-                        [ (pathOf path, content)
-                        | (path, text) <- tracked
-                        , let content = case path of
-                                "CLAUDE.md" -> Nothing
-                                _ -> Just (encodeUtf8 text)
-                        ]
-            result `shouldBe` (ExitSuccess, Text.unpack (rendered (detect deleted)), "")
-    it "prints its usage and exits 2 when given more than one DIR" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            (env, repo) <- trackedRepo root
-            (code, out, err) <-
-                readCreateProcessWithExitCode (proc bin [repo, repo]) {env = Just env} ""
-            (code, out, lines err)
-                `shouldBe` (ExitFailure 2, "", ["usage: upgrader-detect [DIR]"])
-    it "exits 1 with one line of its own when git fails" $
-        withSystemTempDirectory "upgrader-e2e" $ \root -> do
-            env <- isolated root
-            (code, out, err) <-
-                readCreateProcessWithExitCode
-                    (proc bin [root </> "missing"]) {env = Just env}
-                    ""
-            (code, out, length (lines err)) `shouldBe` (ExitFailure 1, "", 1)
-            err `shouldSatisfy` isPrefixOf "upgrader-detect: "
+    it "prints the report of the tracked files, and exits 0 below standard" $ \root -> do
+        (env, repo) <- trackedRepo root
+        -- Untracked: the report reads git's tree, not the work tree.
+        writeIn repo ("VISION.md", "# Vision\n")
+        readCreateProcessWithExitCode (proc bin [repo]) {env = Just env} ""
+            `shouldReturn` reported (treeOf tracked)
+    it "prints the same report from a directory below the root" $ \root -> do
+        (env, repo) <- trackedRepo root
+        readCreateProcessWithExitCode
+            (proc bin [repo </> "docs" </> "adr"]) {env = Just env}
+            ""
+            `shouldReturn` reported (treeOf tracked)
+    it "reads the current directory when given no DIR" $ \root -> do
+        (env, repo) <- trackedRepo root
+        readCreateProcessWithExitCode
+            (proc bin []) {env = Just env, cwd = Just repo}
+            ""
+            `shouldReturn` reported (treeOf tracked)
+    it "leaves a tracked file deleted from the work tree unread, and exits 0" $ \root -> do
+        (env, repo) <- trackedRepo root
+        removeFile (repo </> "CLAUDE.md")
+        result <- readCreateProcessWithExitCode (proc bin [repo]) {env = Just env} ""
+        let deleted =
+                frozenTree
+                    [ (pathOf path, content)
+                    | (path, text) <- tracked
+                    , let content = case path of
+                            "CLAUDE.md" -> Nothing
+                            _ -> Just (encodeUtf8 text)
+                    ]
+        result `shouldBe` reported deleted
+    it "prints its usage and exits 2 when given more than one DIR" $ \root -> do
+        (env, repo) <- trackedRepo root
+        (code, out, err) <-
+            readCreateProcessWithExitCode (proc bin [repo, repo]) {env = Just env} ""
+        (code, out, lines err)
+            `shouldBe` (ExitFailure 2, "", ["usage: upgrader-detect [DIR]"])
+    it "exits 1 with one line of its own when git fails" $ \root -> do
+        env <- isolated root
+        (code, out, err) <-
+            readCreateProcessWithExitCode
+                (proc bin [root </> "missing"]) {env = Just env}
+                ""
+        (code, out, length (lines err)) `shouldBe` (ExitFailure 1, "", 1)
+        err `shouldSatisfy` isPrefixOf "upgrader-detect: "
+
+-- | What the exe that reports on this tree ends with.
+reported :: Tree -> (ExitCode, String, String)
+reported tree = (ExitSuccess, Text.unpack . rendered . detect $ tree, "")
 
 {- | A repo below standard whose Line-read files the shell must read, and a
 path git would quote without @-z@.

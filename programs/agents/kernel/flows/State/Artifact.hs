@@ -43,6 +43,7 @@ module State.Artifact (
     originRepo,
 ) where
 
+import Control.Monad (guard)
 import Crypto.Hash.SHA256 qualified as SHA256
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -300,23 +301,19 @@ originRepo raw = parseRepo . bare =<< githubPath
   where
     githubPath = case Text.breakOn "://" raw of
         (scheme, rest)
-            | Just remote <- Text.stripPrefix "://" rest ->
-                if scheme `elem` ["ssh", "http", "https"]
-                    then
-                        let (authority, path) = Text.breakOn "/" remote
-                         in onGithub (Text.takeWhile (/= ':') (hostOf authority))
-                                =<< Text.stripPrefix "/" path
-                    else Nothing
-        _ ->
-            -- scp: no slash before the first colon, else git reads a local path.
+            | Just remote <- Text.stripPrefix "://" rest -> do
+                guard (scheme `elem` ["ssh", "http", "https"])
+                let (authority, path) = Text.breakOn "/" remote
+                onGithub (Text.takeWhile (/= ':') (hostOf authority))
+                    =<< Text.stripPrefix "/" path
+        _ -> do
             let (authority, path) = Text.breakOn ":" raw
-             in if Text.any (== '/') authority
-                    then Nothing
-                    else onGithub (hostOf authority) =<< Text.stripPrefix ":" path
+            -- scp: no slash before the first colon, else git reads a local path.
+            guard (not (Text.elem '/' authority))
+            onGithub (hostOf authority) =<< Text.stripPrefix ":" path
     hostOf = snd . Text.breakOnEnd "@"
     onGithub host path
         | Text.toLower host == "github.com" = Just path
         | otherwise = Nothing
-    bare path =
-        let trimmed = fromMaybe path (Text.stripSuffix "/" path)
-         in fromMaybe trimmed (Text.stripSuffix ".git" trimmed)
+    bare = without ".git" . without "/"
+    without suffix path = fromMaybe path (Text.stripSuffix suffix path)

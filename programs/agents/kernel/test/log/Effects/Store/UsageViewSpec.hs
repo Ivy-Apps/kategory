@@ -4,7 +4,7 @@ usage report over it, and the span and run totals derived from it.
 module Effects.Store.UsageViewSpec (spec) where
 
 import Data.Either (isRight)
-import Data.Foldable (toList, traverse_)
+import Data.Foldable (traverse_)
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -15,9 +15,16 @@ import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Doubles.Log (noRuns, runLogInMemory)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.State.Static.Local (evalState)
-import Effects.Log (Log, locked, shipped)
+import Effects.Log (Log, shipped)
 import Effects.Log qualified as Log
-import Effects.Store.Fixtures (atStore, cellsOf, column, contextRun)
+import Effects.Store.Fixtures (
+    atStore,
+    cellsOf,
+    column,
+    contextRun,
+    record,
+    writeLogs,
+ )
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -95,11 +102,11 @@ spec = describe "v_usage" $ do
                     (tokens "cache_write_input_tokens")
                     (tokens "input_tokens")
                     <> zipWith
-                        (\part whole -> maybe True ((<= whole) . Just) part)
+                        (\part whole -> all ((<= whole) . Just) part)
                         (tokens "reasoning_output_tokens")
                         (tokens "output_tokens")
                     <> zipWith3
-                        ( \fiveMinutes oneHour whole -> maybe True ((== whole) . Just) ((+) <$> fiveMinutes <*> oneHour)
+                        ( \fiveMinutes oneHour whole -> all ((== whole) . Just) ((+) <$> fiveMinutes <*> oneHour)
                         )
                         (tokens "cache_write_5m_input_tokens")
                         (tokens "cache_write_1h_input_tokens")
@@ -119,7 +126,7 @@ spec = describe "v_usage" $ do
         $ \dir -> do
             atStore dir $
                 traverse_
-                    (\(ofRun, at, principal) -> locked ofRun (const ([begin ofRun at principal], ())))
+                    (\(ofRun, at, principal) -> record ofRun [begin ofRun at principal])
                     [ (first, 0, ByUser OwnPr)
                     , (second, 100, ByUser OwnPr)
                     , (child, 150, ByRole (Parent second Direct) OwnPr minBound)
@@ -146,7 +153,7 @@ spec = describe "v_usage" $ do
             -- The first run's session writes from 0 to 300, the second's from 100 to 150.
             atStore dir $
                 traverse_
-                    (\(ofRun, written) -> locked ofRun (const (written, ())))
+                    (uncurry record)
                     [ (first, [begin first 0 (ByUser OwnPr), line first 2 300 (Extended "more")])
                     , (second, [begin second 100 (ByUser OwnPr), line second 2 150 (Extended "more")])
                     ]
@@ -167,7 +174,7 @@ spec = describe "v_usage" $ do
         "puts an agent's row in its span's run, with the span's role and step, past the span's end"
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
-            atStore dir (locked run (const (toList contextRun, ())))
+            atStore dir (writeLogs [contextRun])
             view <- viewAt dir [boundAgentRow]
             map (`column` view) ["run_id", "role", "step"]
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
@@ -177,8 +184,8 @@ spec = describe "v_usage" $ do
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
             atStore dir $ do
-                locked run (const (toList contextRun, ()))
-                locked child (const (childLedBy "a0123456789abcdef", ()))
+                writeLogs [contextRun]
+                record child (childLedBy "a0123456789abcdef")
             view <- viewAt dir [boundAgentRow]
             map (`column` view) ["run_id", "role", "step", "span_id"]
                 `shouldBe` [[runIdText child], ["researcher"], ["research"], ["3"]]
@@ -186,15 +193,15 @@ spec = describe "v_usage" $ do
     it "puts a child run's lead's row from before its state init in the child run" $
         withSystemTempDirectory "state-usage" $ \dir -> do
             atStore dir $ do
-                locked run (const (toList contextRun, ()))
-                locked child (const (childLedBy "a0123456789abcdef", ()))
+                writeLogs [contextRun]
+                record child (childLedBy "a0123456789abcdef")
             view <- viewAt dir [boundAgentRow {time = addUTCTime (-10) epoch}]
             column "run_id" view `shouldBe` [runIdText child]
 
     describe "v_spans totals" $ do
         it "sums a span's tokens over its requests in v_usage" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
+                atStore dir (writeLogs [contextRun])
                 stored dir [boundAgentRow, boundAgentRow {requestId = "r2"}]
                 spanTotals dir
                     `shouldReturn` [ ["3", "200", "40", "20", "0"]
@@ -203,7 +210,7 @@ spec = describe "v_usage" $ do
 
         it "reads each span's totals of a run back for state report review" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
+                atStore dir (writeLogs [contextRun])
                 stored dir [boundAgentRow]
                 atStore dir (Log.spanTotals run)
                     `shouldReturn` Map.fromList
@@ -227,7 +234,7 @@ spec = describe "v_usage" $ do
                         ]
                     totals :: (Log :> es) => Eff es (Map.Map SpanId Event.Usage)
                     totals = do
-                        locked run (const (toList contextRun, ()))
+                        writeLogs [contextRun]
                         appendAll rows
                         Log.spanTotals run
                 inStore <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> atStore dir totals
@@ -235,17 +242,9 @@ spec = describe "v_usage" $ do
 
         it "shows the totals a span's end stored when no request of it is in v_usage" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore
-                    dir
-                    ( locked
-                        run
-                        ( const
-                            ( toList
-                                (endedWith 4 (Event.Usage (Just 300) (Just 7) (Just 30) (Just 3) (Just 90)))
-                            , ()
-                            )
-                        )
-                    )
+                atStore dir $
+                    writeLogs
+                        [endedWith 4 (Event.Usage (Just 300) (Just 7) (Just 30) (Just 3) (Just 90))]
                 spanTotals dir
                     `shouldReturn` [ ["3", "\\N", "\\N", "\\N", "\\N"]
                                    , ["4", "300", "7", "30", "3"]
@@ -267,7 +266,7 @@ spec = describe "v_usage" $ do
                             }
                         | (i, (input, cacheRead, cacheWrite, output)) <- zip [1 :: Int ..] requests
                         ]
-                    summed f = Just (fromIntegral (sum (map f requests)))
+                    summed f = Just (sum (map f requests))
                     oldLog =
                         endedWith 3 $
                             Event.Usage
@@ -277,11 +276,11 @@ spec = describe "v_usage" $ do
                                 (summed (\(_, _, cacheWrite, _) -> cacheWrite))
                                 Nothing
                 new <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
-                    atStore dir (locked run (const (toList contextRun, ())))
+                    atStore dir (writeLogs [contextRun])
                     stored dir rows
                     spanTotals dir
                 old <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
-                    atStore dir (locked run (const (toList oldLog, ())))
+                    atStore dir (writeLogs [oldLog])
                     spanTotals dir
                 new === old
 
@@ -292,79 +291,59 @@ spec = describe "v_usage" $ do
             $ \dir -> do
                 atStore
                     dir
-                    ( locked
-                        run
-                        ( const
-                            ( toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing))
-                            , ()
-                            )
-                        )
+                    ( writeLogs
+                        [endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing)]
                     )
                 stored
                     dir
                     [ (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
                     , lead "lead" "s1" 0 (Hook Nothing Nothing)
                     ]
-                runTokens <-
-                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
-                map (`column` runTokens) ["input_tokens", "output_tokens"]
-                    `shouldBe` [["400"], ["27"]]
+                runsColumns dir (Window Nothing Nothing) ["input_tokens", "output_tokens"]
+                    `shouldReturn` [["400"], ["27"]]
 
         it
             "counts the requests of a subagent no span binds, as no span's end reports totals"
             $ withSystemTempDirectory "state-usage"
             $ \dir -> do
-                atStore dir (locked run (const (toList contextRun, ())))
+                atStore dir (writeLogs [contextRun])
                 stored
                     dir
                     [ (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
                     , lead "lead" "s1" 0 (Hook Nothing Nothing)
                     ]
-                runTokens <-
-                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
-                map (`column` runTokens) ["input_tokens", "output_tokens"]
-                    `shouldBe` [["200"], ["40"]]
+                runsColumns dir (Window Nothing Nothing) ["input_tokens", "output_tokens"]
+                    `shouldReturn` [["200"], ["40"]]
 
         it "counts a run's tokens as its spans' totals plus its lead's requests" $
             withSystemTempDirectory "state-usage" $ \dir -> do
                 atStore
                     dir
-                    ( locked
-                        run
-                        ( const
-                            ( toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing))
-                            , ()
-                            )
-                        )
+                    ( writeLogs
+                        [endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing)]
                     )
                 stored dir [boundAgentRow, lead "lead" "s1" 0 (Hook Nothing Nothing)]
-                runTokens <-
-                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
-                map (`column` runTokens) ["input_tokens", "output_tokens"]
-                    `shouldBe` [["500"], ["47"]]
+                runsColumns dir (Window Nothing Nothing) ["input_tokens", "output_tokens"]
+                    `shouldReturn` [["500"], ["47"]]
 
         it
             "counts a child run's lead's requests in the child run only, and an old log's span totals in its run"
             $ withSystemTempDirectory "state-usage"
             $ \dir -> do
                 atStore dir $ do
-                    locked
-                        run
-                        ( const
-                            ( toList (endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing))
-                            , ()
-                            )
-                        )
-                    locked child (const (childLedBy "a0123456789abcdef", ()))
+                    writeLogs
+                        [endedWith 4 (Event.Usage (Just 300) (Just 7) Nothing Nothing Nothing)]
+                    record child (childLedBy "a0123456789abcdef")
                 stored dir [boundAgentRow]
-                runTokens <-
-                    atStore dir (Log.report RunsReport (Window Nothing Nothing))
-                map (`column` runTokens) ["run_id", "input_tokens", "output_tokens"]
-                    `shouldBe` [[runIdText run, runIdText child], ["300", "100"], ["7", "20"]]
+                runsColumns
+                    dir
+                    (Window Nothing Nothing)
+                    ["run_id", "input_tokens", "output_tokens"]
+                    `shouldReturn` [[runIdText run, runIdText child], ["300", "100"], ["7", "20"]]
 
         it "shows the requests no run claims as one unattributed row, not with --run" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                atStore dir (record first [begin first 0 (ByUser OwnPr)])
                 stored
                     dir
                     [ lead "before-init" "s1" (-10) (Hook Nothing Nothing)
@@ -372,8 +351,7 @@ spec = describe "v_usage" $ do
                     , lead "in-first" "s1" 50 (Hook Nothing Nothing)
                     ]
                 let tokensOf window =
-                        (\report -> map (`column` report) ["run_id", "input_tokens", "output_tokens"])
-                            <$> atStore dir (Log.report RunsReport window)
+                        runsColumns dir window ["run_id", "input_tokens", "output_tokens"]
                 tokensOf (Window Nothing Nothing)
                     `shouldReturn` [[runIdText first, "unattributed"], ["100", "200"], ["20", "40"]]
                 tokensOf (Window Nothing (Just first))
@@ -403,20 +381,19 @@ spec = describe "v_usage" $ do
                             <> [boundAgentRow | agentBound]
                 inputs <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
                     atStore dir $ do
-                        locked run (const (toList contextRun, ()))
-                        locked child (const (childLedBy "a0123456789abcdef", ()))
-                        locked first (const ([begin first 0 (ByUser OwnPr)], ()))
-                        locked second (const ([begin second 100 (ByUser OwnPr)], ()))
+                        writeLogs [contextRun]
+                        record child (childLedBy "a0123456789abcdef")
+                        record first [begin first 0 (ByUser OwnPr)]
+                        record second [begin second 100 (ByUser OwnPr)]
                     -- Each request is stored twice, so a sum counting a source each would show it.
                     stored dir (rows <> [row {source = Otel Nothing} | row <- rows])
-                    column "input_tokens"
-                        <$> atStore dir (Log.report RunsReport (Window Nothing Nothing))
-                sum (mapMaybe count inputs) === 100 * fromIntegral (length rows)
+                    runsColumns dir (Window Nothing Nothing) ["input_tokens"]
+                sum (foldMap (mapMaybe count) inputs) === 100 * fromIntegral (length rows)
 
     describe "state report usage" $ do
         it "counts a request no run claims, not with --run" $
             withSystemTempDirectory "state-usage" $ \dir -> do
-                atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                atStore dir (record first [begin first 0 (ByUser OwnPr)])
                 stored
                     dir
                     [ lead "before-init" "s1" (-10) (Hook Nothing Nothing)
@@ -432,8 +409,8 @@ spec = describe "v_usage" $ do
             withSystemTempDirectory "state-usage" $
                 \dir -> do
                     atStore dir $ do
-                        locked run (const (toList contextRun, ()))
-                        locked child (const (childLedBy "a0123456789abcdef", ()))
+                        writeLogs [contextRun]
+                        record child (childLedBy "a0123456789abcdef")
                     stored dir [boundAgentRow]
                     atStore
                         dir
@@ -446,7 +423,7 @@ spec = describe "v_usage" $ do
         it "groups an agent's row by the role and step of the span it was bound to" $
             withSystemTempDirectory "state-usage" $
                 \dir -> do
-                    atStore dir (locked run (const (toList contextRun, ())))
+                    atStore dir (writeLogs [contextRun])
                     stored dir [boundAgentRow]
                     atStore
                         dir
@@ -459,7 +436,7 @@ spec = describe "v_usage" $ do
         it "names the lead's role lead, apart from an agent no span binds" $
             withSystemTempDirectory "state-usage" $
                 \dir -> do
-                    atStore dir (locked run (const (toList contextRun, ())))
+                    atStore dir (writeLogs [contextRun])
                     stored
                         dir
                         [ boundAgentRow
@@ -480,7 +457,7 @@ spec = describe "v_usage" $ do
             "sums each group's tokens over the requests at or after --since and before --until"
             $ withSystemTempDirectory "state-usage"
             $ \dir -> do
-                atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                atStore dir (record first [begin first 0 (ByUser OwnPr)])
                 stored
                     dir
                     [ lead "r1" "s1" 10 (Hook (Just "high") Nothing)
@@ -511,7 +488,7 @@ spec = describe "v_usage" $ do
                         sum . map (read . Text.unpack) . column "input"
                             <$> Log.usageReport range Nothing []
                 (whole, before, after) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
-                    atStore dir (locked first (const ([begin first 0 (ByUser OwnPr)], ())))
+                    atStore dir (record first [begin first 0 (ByUser OwnPr)])
                     stored dir rows
                     atStore
                         dir
@@ -616,6 +593,12 @@ spanTotals dir =
             ( Log.sql
                 "SELECT id, total_input_tokens, total_output_tokens, total_cache_read_input_tokens, total_cache_write_input_tokens FROM v_spans ORDER BY id"
             )
+
+-- | These columns of the runs report over this window.
+runsColumns :: FilePath -> Window -> [Text] -> IO [[Text]]
+runsColumns dir window names =
+    (\report -> map (`column` report) names)
+        <$> atStore dir (Log.report RunsReport window)
 
 -- | A request of a session's lead, this many seconds after 'epoch'.
 lead :: Text -> Text -> NominalDiffTime -> Source Text -> Raw

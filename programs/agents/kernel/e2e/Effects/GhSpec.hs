@@ -56,10 +56,9 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
     it
         "sends a Gather query as gh api graphql, the number as an integer, and reads the reply"
         $ \dir -> do
-            let query = gatherQuery (PrAddress (Repo "acme" "api") 42)
             stubGh dir (answering reply)
 
-            got <- onStub dir (graphql query)
+            got <- onStub dir (graphql gather)
 
             argv <- argvOf dir
             (got, argv)
@@ -68,7 +67,7 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
                                [ "api"
                                , "graphql"
                                , "-f"
-                               , "query=" <> Text.unpack query.document
+                               , "query=" <> Text.unpack gather.document
                                , "-f"
                                , "owner=acme"
                                , "-f"
@@ -99,33 +98,22 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
     it "throws an outage with gh's stderr when gh fails" $ \dir -> do
         stubGh dir "echo 'HTTP 502: Bad Gateway' >&2\nexit 1\n"
 
-        got <-
-            onStub
-                dir
-                (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
+        got <- outageOf dir
 
-        either (\(GhOutage why) -> Just why) (const Nothing) got
-            `shouldBe` Just "gh api graphql: HTTP 502: Bad Gateway\n"
+        got `shouldBe` Just "gh api graphql: HTTP 502: Bad Gateway\n"
 
     it "throws an outage when gh's reply is no JSON" $ \dir -> do
         stubGh dir "echo 'not json'\n"
 
-        got <-
-            onStub
-                dir
-                (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
+        got <- outageOf dir
 
-        either
-            (\(GhOutage why) -> Just (Text.takeWhile (/= ':') (Text.drop 16 why)))
-            (const Nothing)
-            got
+        Text.takeWhile (/= ':') . Text.drop 16 <$> got
             `shouldBe` Just "a reply that is no JSON"
 
     it "returns a partial reply, data with errors, though gh exits 1 on it" $ \dir -> do
         stubGh dir (answering partial <> "echo 'gh: Could not resolve' >&2\nexit 1\n")
 
-        got <-
-            onStub dir (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42)))
+        got <- onStub dir (graphql gather)
 
         got `shouldBe` partial
 
@@ -276,12 +264,16 @@ spec = describe "Effects.Gh" $ around (withSystemTempDirectory "state-gh") $ do
             `shouldBe` ( Right (RateLimit 0 (UTCTime (fromGregorian 1970 1 2) 0))
                        , Left "gh api rate_limit: HTTP 502"
                        )
-  where
-    outageOf dir =
-        either (\(GhOutage why) -> Just why) (const Nothing)
-            <$> onStub
-                dir
-                (try @GhOutage (graphql (gatherQuery (PrAddress (Repo "acme" "api") 42))))
+
+-- | The Gather query of acme\/api's PR 42.
+gather :: GraphQl
+gather = gatherQuery (PrAddress (Repo "acme" "api") 42)
+
+-- | The outage 'gather' throws on the dir's stub, if any.
+outageOf :: FilePath -> IO (Maybe Text)
+outageOf dir =
+    either (\(GhOutage why) -> Just why) (const Nothing)
+        <$> onStub dir (try @GhOutage (graphql gather))
 
 reviews :: ApiPath
 reviews = ApiPath "repos/acme/api/pulls/42/reviews"

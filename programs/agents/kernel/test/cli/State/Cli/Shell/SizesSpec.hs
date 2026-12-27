@@ -9,7 +9,6 @@ import Data.ByteString qualified as BS
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -101,30 +100,25 @@ approved while they work on it.
 -}
 othersAtWork :: IORef World -> IO ()
 othersAtWork world = do
-    pushedAt <- (.clock) <$> readIORef world
-    let agents = zip [1 .. 63] (cycle (doings pushedAt))
-    for_ agents $ \(n, (_, stage)) ->
-        inRunAt
-            world
-            (Text.unpack ("/a" <> tshow n))
-            (Text.unpack ("/a" <> tshow n <> "-notes"))
-            $ \run -> do
-                for_
-                    stage
-                    (const (readiedWith world ("https://github.com/o/r/pull/" <> tshow n)))
-                takenOverBy world ("a" <> tshow n) Null run
+    pushedAt <- clockOf world
+    let agents =
+            [ (n, activity, stage)
+            | (n, (activity, stage)) <- zip [1 .. 63] . cycle $ doings pushedAt
+            ]
+    for_ agents $ \(n, _, stage) -> do
+        let top = Text.unpack ("/" <> sessionOf n)
+        inRunAt world top (top <> "-notes") $ \run -> do
+            for_ stage . const . readiedWith world $
+                "https://github.com/o/r/pull/" <> tshow n
+            takenOverBy world (sessionOf n) Null run
     besideChief
         world
-        (atWork 0 (Working "busy") : [atWork n activity | (n, (activity, _)) <- agents])
+        (atWork 0 (Working "busy") : [atWork n activity | (n, activity, _) <- agents])
+    let opened = Map.fromList [(fromIntegral n, pull stage) | (n, _, Just stage) <- agents]
     modifyIORef' world $ \w ->
         w
-            { sessions = [(SessionId ("a" <> tshow n), AtWork "busy") | (n, _) <- agents]
-            , github =
-                w.github
-                    { pulls =
-                        Map.fromList
-                            (catMaybes [(fromIntegral n,) . pull <$> stage | (n, (_, stage)) <- agents])
-                    }
+            { sessions = [(SessionId (sessionOf n), AtWork "busy") | (n, _, _) <- agents]
+            , github = w.github {pulls = opened}
             }
   where
     doings :: UTCTime -> [(Activity, Maybe Stage)]
@@ -144,14 +138,17 @@ othersAtWork world = do
 -- | The session of the agent with this number.
 atWork :: Int -> Activity -> LiveSession
 atWork n activity =
-    (LineageGen.live ("a" <> tshow n) activity)
+    (LineageGen.live (sessionOf n) activity)
         { title = Just ("Fix issue " <> tshow n)
         }
+
+sessionOf :: Int -> Text
+sessionOf n = "a" <> tshow n
 
 -- | What a watch prints when the run asks 5 minutes in, once it has read every PR twice.
 askedWhileItWatches :: IORef World -> RunId -> IO Ran
 askedWhileItWatches world asker = do
-    asksAt <- addUTCTime 300 . (.clock) <$> readIORef world
+    asksAt <- addUTCTime 300 <$> clockOf world
     ranFor 600 world $
         during asksAt (asksTextIn question asker) (Shell.main ["chief", "watch"])
 

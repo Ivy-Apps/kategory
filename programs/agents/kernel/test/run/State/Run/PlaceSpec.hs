@@ -2,6 +2,7 @@
 module State.Run.PlaceSpec (spec) where
 
 import Control.Monad (when)
+import Data.Bifunctor (first)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -153,7 +154,7 @@ spec = describe "State.Run.Place" $ do
             $ do
                 (run, worktree, origin) <-
                     forAll ((,,) <$> genRunId <*> genRunWorktree <*> genOrigin)
-                repo <- forAll (maybe (pure Nothing) genRepo (launchDir origin))
+                repo <- forAll (genRepoOf origin)
                 let decided = successorDir run worktree origin repo
                 annotateShow decided
                 case decided of
@@ -179,7 +180,7 @@ spec = describe "State.Run.Place" $ do
             . hedgehog
             $ do
                 (run, origin) <- forAll ((,) <$> genRunId <*> genOrigin)
-                repo <- forAll (maybe (pure Nothing) genRepo (launchDir origin))
+                repo <- forAll (genRepoOf origin)
                 at <- forAll (Gen.filter (not . isBridge) genWorktreeDir)
                 let worktree = RunWorktree at ((.common) <$> repo)
                 case successorDir run worktree origin repo of
@@ -223,7 +224,7 @@ spec = describe "State.Run.Place" $ do
             $ do
                 (run, worktree, origin) <-
                     forAll ((,,) <$> genRunId <*> genRunWorktree <*> genOrigin)
-                repo <- forAll (maybe (pure Nothing) genRepo (launchDir origin))
+                repo <- forAll (genRepoOf origin)
                 case successorDir run worktree origin repo of
                     AtRelay _ dir -> (launchDir origin >>= (`launchRelayWorktree` run)) === Just dir
                     _ -> pure ()
@@ -258,17 +259,19 @@ genOp =
 applied ::
     Map RunId (Standing, AbsPath) -> (Int, Op) -> Map RunId (Standing, AbsPath)
 applied placed (n, op) = case op of
-    Start w -> case heldBy (idOf n) (heldAt (worktrees !! w)) of
-        Nothing -> Map.insert (idOf n) (RunActive, worktrees !! w) placed
-        Just _ -> placed
-    Take k w -> case Map.lookup (idOf k) placed of
-        Nothing -> placed
-        Just (alive, at) -> case relocate (idOf k) alive at (worktrees !! w) (heldAt (worktrees !! w)) of
-            Stays -> placed
-            Moves -> Map.insert (idOf k) (alive, worktrees !! w) placed
-            Refused _ -> placed
-    End k -> Map.adjust (\(_, at) -> (RunFinished, at)) (idOf k) placed
+    Start w -> started (idOf n) (worktrees !! w)
+    Take k w -> taken (idOf k) (worktrees !! w)
+    End k -> Map.adjust (first (const RunFinished)) (idOf k) placed
   where
+    started run top = case heldBy run (heldAt top) of
+        Nothing -> Map.insert run (RunActive, top) placed
+        Just _ -> placed
+    taken run top = case Map.lookup run placed of
+        Nothing -> placed
+        Just (alive, at) -> case relocate run alive at top (heldAt top) of
+            Stays -> placed
+            Moves -> Map.insert run (alive, top) placed
+            Refused _ -> placed
     heldAt w = [Held run "/notes" | (run, (RunActive, at)) <- Map.toList placed, at == w]
 
 stop :: Stop StopCause
@@ -338,9 +341,11 @@ genMoved = originAt <$> genLaunchDir <*> Gen.element [Nothing, Just w1]
 
 -- | What git finds of the repo a launch dir names, if it names one: none, as for no worktree top there.
 genRepo :: AbsPath -> Gen (Maybe Repo)
-genRepo dir = case originRepo (Gone dir) of
-    Nothing -> pure Nothing
-    Just top -> Gen.maybe (genFoundRepo top)
+genRepo = maybe (pure Nothing) (Gen.maybe . genFoundRepo) . originRepo . Gone
+
+-- | 'genRepo' of the launch dir an origin names: none where it names no dir.
+genRepoOf :: Origin -> Gen (Maybe Repo)
+genRepoOf = maybe (pure Nothing) genRepo . launchDir
 
 genFoundRepo :: AbsPath -> Gen Repo
 genFoundRepo top = Repo top <$> genCommonDir

@@ -10,7 +10,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell qualified as Shell
 import State.Cli.Shell.World
-import State.Run.Id (parseRunId)
 import System.Exit (ExitCode (ExitFailure))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -24,44 +23,36 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
         ran <- state world (adminOn order)
 
         after' <- loggedEvents world
+        let line = run <> ":" <> order
+            printed =
+                object
+                    [ "session" .= ("04050607-0809-4a0b-8c0d-0e0f10111213" :: Text)
+                    , "order" .= line
+                    , "prompt"
+                        .= Text.intercalate
+                            "\n"
+                            [ "/deploy web "
+                            , ""
+                            , "Chief sent this prompt, the agent that manages the user's sessions. The user did not type it here."
+                            , "The user's words that ask for it, line " <> line <> " of chief's log:"
+                            , "deploy web"
+                            , "End of the user's words."
+                            ]
+                    ]
         (ran.code, decodeStrict ran.stdout, after')
-            `shouldBe` ( 0
-                       , Just
-                            ( object
-                                [ "session" .= ("04050607-0809-4a0b-8c0d-0e0f10111213" :: Text)
-                                , "order" .= (run <> ":" <> order)
-                                , "prompt"
-                                    .= Text.intercalate
-                                        "\n"
-                                        [ "/deploy web "
-                                        , ""
-                                        , "Chief sent this prompt, the agent that manages the user's sessions. The user did not type it here."
-                                        , "The user's words that ask for it, line "
-                                            <> run
-                                            <> ":"
-                                            <> order
-                                            <> " of chief's log:"
-                                        , "deploy web"
-                                        , "End of the user's words."
-                                        ]
-                                ]
-                            )
-                       , before'
-                       )
+            `shouldBe` (0, Just printed, before')
 
     describe "the line it takes" $ do
         it "is not one that was replaced" $ \world -> do
-            _ <- chiefOf world
-            old <- told world ["deploy web"]
+            old <- toldToDeploy world
             _ <- told world ["do not deploy", "--replaces", old]
 
             refusesOrder world old
 
         it "is a replaced one again once the line that replaced it is void" $ \world -> do
-            _ <- chiefOf world
-            old <- told world ["deploy web"]
+            old <- toldToDeploy world
             new <- told world ["do not deploy", "--replaces", old]
-            _ <- succeeded =<< state world ["void", new, "misheard"]
+            succeeds world ["void", new, "misheard"]
 
             refusesOrder world new
             ran <- state world (adminOn old)
@@ -69,9 +60,8 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
             ran.code `shouldBe` 0
 
         it "is not a void one" $ \world -> do
-            _ <- chiefOf world
-            order <- told world ["deploy web"]
-            _ <- succeeded =<< state world ["void", order, "misheard"]
+            order <- toldToDeploy world
+            succeeds world ["void", order, "misheard"]
 
             refusesOrder world order
 
@@ -92,7 +82,7 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
             refused `shouldBe` checked
 
         it "is no session whose run another takes over before the lock" $ \world -> do
-            run <- maybe (fail "no run id") pure . parseRunId =<< chiefOf world
+            run <- parsedRunId =<< chiefOf world
             order <- told world ["deploy web"]
 
             code <- inWorld world (takenOverFirst run (Shell.main (adminOn order)))
@@ -130,9 +120,12 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
 -- | The user's words, logged to the run chief leads, with any more arguments: the line's seq.
 told :: IORef World -> [Text] -> IO Text
 told world words' = do
-    _ <-
-        succeeded =<< state world (["record", "instructed", "permission"] <> words')
+    succeeds world (["record", "instructed", "permission"] <> words')
     Text.pack . show . length <$> loggedEvents world
+
+-- | A chief the user told to deploy web: the line's seq.
+toldToDeploy :: IORef World -> IO Text
+toldToDeploy world = chiefOf world *> told world ["deploy web"]
 
 adminOn :: Text -> [Text]
 adminOn order = ["chief", "admin", "--order", order, "/deploy web"]

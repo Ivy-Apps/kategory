@@ -147,29 +147,37 @@ prKit =
 -- | A term from @Ctx@ to @PR@ through every type, any combinator on each.
 genFlow :: Gen (AnyFlow 'Ctx 'Nothing 'PR)
 genFlow = do
-    AnyFlow ctx <- genEndo ctxKit
-    AnyFlow plan <- genEndo planKit
+    ctx <- genEndo ctxKit
+    plan <- genEndo planKit
     Gen.choice
-        [ ( \(AnyFlow diff) (AnyFlow pr) ->
-                AnyFlow
-                    (ctx :> Do PlanS :> plan :> Do ImplementSlice :> diff :> Do Describe :> pr)
-          )
-            <$> genEndo diffKit
-            <*> genEndo prKit
-        , pure
-            ( AnyFlow
-                ( Loop
-                    "round"
-                    ( ctx
-                        :> Do PlanS
-                        :> plan
-                        :> Do (Breakdown engineers)
-                        :> parallel (Group "engineers" (ChildRuns EngineerFlow)) engineer
-                        :> upTo 9 Stop (Step (Merge engineers))
-                    )
-                )
-            )
+        [ oneDiff ctx plan <$> genEndo diffKit <*> genEndo prKit
+        , pure (parallelRounds ctx plan)
         ]
+
+-- | One diff through every type, its plan, diff and PR worked on by these terms.
+oneDiff ::
+    AnyFlow 'Ctx 'Nothing 'Ctx ->
+    AnyFlow 'Plan 'Nothing 'Plan ->
+    AnyFlow 'Diff 'Nothing 'Diff ->
+    AnyFlow 'PR 'Nothing 'PR ->
+    AnyFlow 'Ctx 'Nothing 'PR
+oneDiff (AnyFlow ctx) (AnyFlow plan) (AnyFlow diff) (AnyFlow pr) =
+    AnyFlow
+        (ctx :> Do PlanS :> plan :> Do ImplementSlice :> diff :> Do Describe :> pr)
+
+-- | Rounds of a plan broken down over parallel engineers, whose PRs merge.
+parallelRounds ::
+    AnyFlow 'Ctx 'Nothing 'Ctx ->
+    AnyFlow 'Plan 'Nothing 'Plan ->
+    AnyFlow 'Ctx 'Nothing 'PR
+parallelRounds (AnyFlow ctx) (AnyFlow plan) =
+    AnyFlow . Loop "round" $
+        ctx
+            :> Do PlanS
+            :> plan
+            :> Do (Breakdown engineers)
+            :> parallel (Group "engineers" (ChildRuns EngineerFlow)) engineer
+            :> upTo 9 Stop (Step (Merge engineers))
   where
     engineer = Do PlanS :> Do ImplementSlice :> Do Describe
 
@@ -183,22 +191,20 @@ genBranching =
             Gen.choice
             [inFresh (pure (AnyFlow (Do Describe)))]
             [ series <$> genEndo diffKit <*> genBranching
-            , inFresh
-                ( ( \(AnyFlow small) (AnyFlow big) ->
-                        AnyFlow
-                            (Do Triage :> Case (#small :-> small :& #big :-> Do ImplementSlice :> big :& End))
-                  )
-                    <$> genBranching
-                    <*> genBranching
-                )
-            , inFresh
-                ( ( \name (AnyFlow f) (AnyFlow g) -> AnyFlow (choice name (#small :-> f :& #big :-> g :& End))
-                  )
-                    <$> genName
-                    <*> genBranching
-                    <*> genBranching
-                )
+            , inFresh (triage <$> genBranching <*> genBranching)
+            , inFresh (eitherWay <$> genName <*> genBranching <*> genBranching)
             ]
+  where
+    triage (AnyFlow small) (AnyFlow big) =
+        AnyFlow $
+            Do Triage :> Case (#small :-> small :& #big :-> Do ImplementSlice :> big :& End)
+
+-- | A choice of this name between two terms, its branches @small@ and @big@.
+eitherWay ::
+    (KnownTy a, NotSum a, Typeable a) =>
+    Name -> AnyFlow a 'Nothing b -> AnyFlow a 'Nothing b -> AnyFlow a 'Nothing b
+eitherWay name (AnyFlow small) (AnyFlow big) =
+    AnyFlow (choice name (#small :-> small :& #big :-> big :& End))
 
 {- | A choice from a diff to its PR over three branches, each entering a
 state of its own: @describe@, @big/refactor@ and @other/describe@. A
@@ -254,27 +260,18 @@ genEndo kit =
         Gen.recursive
             Gen.choice
             [inFresh (Gen.element kit.endo)]
-            ( [ inFresh
-                    ( (\name skips (AnyFlow f) -> AnyFlow (skippableBlock name skips f))
-                        <$> genName
-                        <*> genSkips
-                        <*> genEndo kit
-                    )
+            ( [ inFresh (skipping <$> genName <*> genSkips <*> genEndo kit)
               , series <$> genEndo kit <*> genEndo kit
               , scope <$> genName <*> genEndo kit
-              , inFresh
-                    ( ( \name (AnyFlow f) (AnyFlow g) -> AnyFlow (choice name (#small :-> f :& #big :-> g :& End))
-                      )
-                        <$> genName
-                        <*> genEndo kit
-                        <*> genEndo kit
-                    )
+              , inFresh (eitherWay <$> genName <*> genEndo kit <*> genEndo kit)
               ]
-                <> [ inFresh
-                        ((\name (AnyFlow f) -> AnyFlow (Loop name f)) <$> genName <*> genExiting kit)
+                <> [ inFresh (looped <$> genName <*> genExiting kit)
                    | not (null kit.exiting)
                    ]
             )
+  where
+    skipping name skips (AnyFlow f) = AnyFlow (skippableBlock name skips f)
+    looped name (AnyFlow f) = AnyFlow (Loop name f)
 
 {- | A term's size at most 20 of hedgehog's 100: every leaf sits under a scope
 of its own ('inFresh'), so nearly every term builds, and at full size its
@@ -362,16 +359,11 @@ skipsKept built kept = [name | name <- kept, either (const True) (`bypasses` nam
 
 {- | A run at this level can reach the end without running a step of this
 name: it takes a skip, which leaves the skipped step's state.
-level may skip.
 -}
 bypasses :: OpenGraph -> StateName -> Bool
-bypasses g name =
-    isJust
-        ( pathTo
-            g {edges = Map.filterWithKey (\(from, _) _ -> from.name /= name) g.edges}
-            (At g.inPort)
-            Out
-        )
+bypasses g name = isJust (pathTo without (At g.inPort) Out)
+  where
+    without = g {edges = Map.filterWithKey (\(from, _) _ -> from.name /= name) g.edges}
 
 -- | Each edge starts where the one before it ends: a path of @Cap@.
 composes :: [OutcomeEdge] -> Bool

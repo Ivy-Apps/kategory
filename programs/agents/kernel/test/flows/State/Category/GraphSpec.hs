@@ -32,6 +32,7 @@ import State.Category.FlowGen (
     genWalkTo,
     graphOf,
     pathTo,
+    series,
     threeWay,
  )
 import State.Category.Graph (
@@ -113,11 +114,7 @@ spec = describe "State.Category.Graph" $ do
     -}
     it "graph_has_one_target_per_state_event" . hedgehog $ do
         (AnyFlow flow, g) <-
-            forAll
-                ( Gen.mapMaybe
-                    (\any'@(AnyFlow flow) -> either (const Nothing) (Just . (any',)) (graph flow))
-                    genFlow
-                )
+            forAll (Gen.mapMaybe (\term -> (term,) <$> graphOf term) genFlow)
         Map.size g.edges === arrows flow
 
     it "every_state_is_reached_from_the_start_and_reaches_the_end" . hedgehog $ do
@@ -260,11 +257,9 @@ seqGraphs ::
     Gen (AnyFlow a e1 b) ->
     Gen (AnyFlow b e2 c) ->
     PropertyT IO (OpenGraph, OpenGraph, OpenGraph)
-seqGraphs genF genG = forAll (Gen.mapMaybe builds ((,) <$> genF <*> genG))
+seqGraphs genF genG = forAll (Gen.mapMaybe graphs ((,) <$> genF <*> genG))
   where
-    builds (AnyFlow f, AnyFlow g) = case (graph f, graph g, graph (f :> g)) of
-        (Right left, Right right, Right whole) -> Just (left, right, whole)
-        _ -> Nothing
+    graphs (f, g) = (,,) <$> graphOf f <*> graphOf g <*> graphOf (series f g)
 
 -- | Where the events walk from the in port.
 endOf :: OpenGraph -> [EventName] -> Maybe Node

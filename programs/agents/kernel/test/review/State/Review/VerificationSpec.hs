@@ -32,7 +32,7 @@ import State.Review.FindingGen (
     genStated,
     genVerification,
  )
-import State.Review.Fixtures (quoted, text)
+import State.Review.Fixtures (quoted, reason)
 import State.Review.Fixtures qualified as Fixtures
 import State.Review.TestCode (Code (..))
 import State.Review.Verification (
@@ -41,7 +41,6 @@ import State.Review.Verification (
     GroupStanding (..),
     Proof (..),
     Reach,
-    Reason (..),
     Treatment (..),
     Unchecked (..),
     Verification (..),
@@ -71,16 +70,8 @@ spec = describe "State.Review.Verification" $ do
             $ do
                 kept <- forAll genKept
                 verification <-
-                    forAll
-                        ( Gen.choice
-                            [ Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict
-                            , Proven
-                                <$> Gen.element [Nit, Minor]
-                                <*> genEvidence
-                                <*> pure Nothing
-                                <*> genFixVerdict
-                            ]
-                        )
+                    forAll $
+                        Gen.choice [genReachedProof, genUnreachedProof (Gen.element [Nit, Minor])]
                 verdictRefusal (Just kept) verification === Nothing
 
         it "refuses a Proven Potential finding with no reach, whatever its severity"
@@ -94,16 +85,14 @@ spec = describe "State.Review.Verification" $ do
 
         it "takes a Proven Potential finding with a reach" . hedgehog $ do
             kept <- forAll (Kept <$> genSeverity <*> genPotential)
-            verification <-
-                forAll
-                    (Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict)
+            verification <- forAll genReachedProof
             verdictRefusal (Just kept) verification === Nothing
 
         it "takes an Unproven or Disproven verdict on a kept finding" . hedgehog $ do
             kept <- forAll genKept
             verification <-
-                forAll
-                    (Gen.choice [Unproven <$> genReason, Disproven <$> genReason <*> genEvidence])
+                forAll $
+                    Gen.choice [Unproven <$> genReason, Disproven <$> genReason <*> genEvidence]
             verdictRefusal (Just kept) verification === Nothing
 
         it "refuses any verdict on a finding triage dropped or never decided" . hedgehog $ do
@@ -119,18 +108,7 @@ spec = describe "State.Review.Verification" $ do
                 (category, triaged) <- forAll ((,) <$> genPotential <*> genSeverity)
                 (stated, reviewed, code) <-
                     forAll ((,,) <$> genStated <*> genLocation <*> Gen.element [Test, Production])
-                checked <-
-                    forAll
-                        ( Gen.choice
-                            [ Checked . Unproven <$> genReason
-                            , Checked <$> (Disproven <$> genReason <*> genEvidence)
-                            , -- A verdict an older kernel took, before it refused one with no reach.
-                              Checked
-                                <$> (Proven <$> genSeverity <*> genEvidence <*> pure Nothing <*> genFixVerdict)
-                            , NotChecked <$> Gen.enumBounded
-                            , pure Pending
-                            ]
-                        )
+                checked <- forAll genUnreachedChecking
                 let treated = prTreatment (const code) stated category reviewed triaged checked
                 countedSeverity treated === Nothing
                 assert (collapsed treated)
@@ -140,14 +118,8 @@ spec = describe "State.Review.Verification" $ do
                 forAll ((,,,) <$> genCategory <*> genSeverity <*> genStated <*> genLocation)
             (verified, at, reach, fix) <-
                 forAll ((,,,) <$> genSeverity <*> genEvidence <*> genReach <*> genFixVerdict)
-            let treated =
-                    prTreatment
-                        (const Production)
-                        stated
-                        category
-                        reviewed
-                        triaged
-                        (Checked (Proven verified at (Just reach) fix))
+            let checked = Checked (Proven verified at (Just reach) fix)
+                treated = prTreatment (const Production) stated category reviewed triaged checked
             reachOf treated === if potential category then Just reach else Nothing
 
     describe "checking" $ do
@@ -184,7 +156,7 @@ spec = describe "State.Review.Verification" $ do
     describe "stageOf" $ do
         it "derives the stage from the judgement and the kept finding's checking" $ do
             let fid = Fixtures.findingId "1.blockers.1"
-                unproven = Map.singleton fid (Unproven (Reason (text "No path shown.")))
+                unproven = Map.singleton fid (Unproven (reason "No path shown."))
                 stageWith judgement standing verdicts =
                     stageOf judgement (maybe Map.empty (Map.singleton fid) standing) verdicts [fid]
             [ stageWith Nothing Nothing unproven
@@ -219,8 +191,8 @@ spec = describe "State.Review.Verification" $ do
         it "takes a quote cut from the evidence's line, spaces around it trimmed"
             . hedgehog
             $ do
-                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'z']))
-                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                fileLines <- forAll (genFileOf ['a' .. 'z'])
+                n <- forAll (genLineNumberIn fileLines)
                 slice <-
                     forAll (Gen.filter (Text.any (/= ' ')) (genSliceOf (fileLines !! (n - 1))))
                 (before, after) <- forAll ((,) <$> genSpaces <*> genSpaces)
@@ -228,8 +200,8 @@ spec = describe "State.Review.Verification" $ do
                 quoteRefusal (evidenceAt (fromIntegral n) cut) fileLines === Nothing
 
         it "refuses a quote not on the evidence's line" . hedgehog $ do
-            fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf ['a' .. 'm']))
-            n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+            fileLines <- forAll (genFileOf ['a' .. 'm'])
+            n <- forAll (genLineNumberIn fileLines)
             cut <- forAll ((<> "z") <$> genLineOf ['a' .. 'z'])
             let at = evidenceAt (fromIntegral n) cut
             quoteRefusal at fileLines === Just (QuoteNotAt at)
@@ -237,16 +209,16 @@ spec = describe "State.Review.Verification" $ do
         it "takes a line escaped as a JSON string body as a quote of that line"
             . hedgehog
             $ do
-                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf "ab\\\""))
-                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                fileLines <- forAll (genFileOf "ab\\\"")
+                n <- forAll (genLineNumberIn fileLines)
                 let escaped = jsonStringBody (fileLines !! (n - 1))
                 quoteRefusal (evidenceAt (fromIntegral n) escaped) fileLines === Nothing
 
         it "refuses a quote whose raw and unescaped forms are both off the line"
             . hedgehog
             $ do
-                fileLines <- forAll (Gen.list (Range.linear 1 20) (genLineOf "ab\\\""))
-                n <- forAll (Gen.int (Range.linear 1 (length fileLines)))
+                fileLines <- forAll (genFileOf "ab\\\"")
+                n <- forAll (genLineNumberIn fileLines)
                 cut <- forAll ((<> "z") <$> genLineOf "ab\\\"z")
                 let at = evidenceAt (fromIntegral n) cut
                 quoteRefusal at fileLines === Just (QuoteNotAt at)
@@ -302,6 +274,28 @@ spec = describe "State.Review.Verification" $ do
 genKept :: Gen Decision
 genKept = Kept <$> genSeverity <*> Gen.filter (not . potential) genCategory
 
+-- | A Proven verdict with a reach.
+genReachedProof :: Gen Verification
+genReachedProof =
+    Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict
+
+-- | A Proven verdict with no reach, at a severity of these.
+genUnreachedProof :: Gen Severity -> Gen Verification
+genUnreachedProof severity =
+    Proven <$> severity <*> genEvidence <*> pure Nothing <*> genFixVerdict
+
+-- | Every checking but a Proven verdict that has a reach.
+genUnreachedChecking :: Gen Checking
+genUnreachedChecking =
+    Gen.choice
+        [ Checked . Unproven <$> genReason
+        , Checked <$> (Disproven <$> genReason <*> genEvidence)
+        , -- A verdict an older kernel took, before it refused one with no reach.
+          Checked <$> genUnreachedProof genSeverity
+        , NotChecked <$> Gen.enumBounded
+        , pure Pending
+        ]
+
 genPotential :: Gen Category
 genPotential = Gen.filter potential genCategory
 
@@ -356,14 +350,21 @@ groupsWith findingId standing = Map.insert findingId standing <$> genStandings
 jsonStringBody :: Text -> Text
 jsonStringBody = Text.replace "\"" "\\\"" . Text.replace "\\" "\\\\"
 
+-- | A file's lines of these letters and spaces, at least one line.
+genFileOf :: [Char] -> Gen [Text]
+genFileOf = Gen.list (Range.linear 1 20) . genLineOf
+
+-- | The number of one of the file's lines, from 1.
+genLineNumberIn :: [Text] -> Gen Int
+genLineNumberIn fileLines = Gen.int (Range.linear 1 (length fileLines))
+
 -- | One line's text of these letters and spaces, at least one letter.
 genLineOf :: [Char] -> Gen Text
 genLineOf letters = do
     letter <- Gen.element letters
     rest <-
-        Gen.text
-            (Range.linear 0 30)
-            (Gen.frequency [(4, Gen.element letters), (1, pure ' ')])
+        Gen.text (Range.linear 0 30) $
+            Gen.frequency [(4, Gen.element letters), (1, pure ' ')]
     pure (Text.cons letter rest)
 
 -- | A part of the text, one character or more.
@@ -371,7 +372,7 @@ genSliceOf :: Text -> Gen Text
 genSliceOf whole = do
     start <- Gen.int (Range.linear 0 (Text.length whole - 1))
     size <- Gen.int (Range.linear 1 (Text.length whole - start))
-    pure (Text.take size (Text.drop start whole))
+    pure . Text.take size . Text.drop start $ whole
 
 genSpaces :: Gen Text
 genSpaces = Gen.text (Range.linear 0 3) (pure ' ')

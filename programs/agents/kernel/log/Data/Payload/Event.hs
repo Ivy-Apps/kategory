@@ -215,6 +215,8 @@ import State.Run.Event (
     RunLabel,
     Said (..),
     Session (..),
+    SessionId,
+    Sha,
     Slice (..),
     SliceId,
     SliceJob (..),
@@ -639,27 +641,7 @@ eventData = \case
     ReviewGathered origin source ->
         "source" .= sourceKindText (sourceKind source)
             <> "origin" .= sourceOriginText origin
-            <> case source of
-                Log.DiffIndex diff ->
-                    foldMap (\(Branch base) -> "base" .= base) diff.base
-                        <> foldMap (("head_sha" .=) . Field.encode Field.sha) diff.headSha
-                        <> foldMap (("posted" .=) . Review.roundNumber) diff.lastPosted
-                        <> pair "files" (list diffFileEncoding diff.files)
-                        <> foldMap linesData diff.lines
-                Log.Body _ body -> "body" .= body
-                -- The rendered text stays the body, so an older kernel still reads the line.
-                {- The app bots' comments under a key of their own: an older
-                kernel, which knows no bot author, reads the rest.
-                -}
-                Log.Conversation c ->
-                    "body" .= Conversation.render c
-                        <> pair "conversation" (conversationEncoding c)
-                        <> case c.bots of
-                            [] -> mempty
-                            bots -> pair "bots" (list (pairs . botData) bots)
-                -- An optional key: an older kernel reads the body alone.
-                Log.Description author association body ->
-                    "body" .= body <> pair "author" (pairs (bylineData author association))
+            <> sourceData source
     CausesListed listed ->
         "causes" .= map Artifact.nonBlankText listed.titles
             <> "silent" .= listed.silent
@@ -937,7 +919,7 @@ eventDecoders =
         , \obj ->
             TaskHead
                 <$> taskRefOf obj
-                <*> (obj .: "head_sha" >>= named "head sha" (Field.decode Field.sha))
+                <*> headShaAt obj
         )
     ,
         ( "task_base_changed"
@@ -964,7 +946,7 @@ eventDecoders =
                         <*> (obj .: "worktree" >>= pathOf)
                         <*> (Branch <$> obj .: "branch")
                         <*> nonBlankAt "title" obj
-                        <*> (obj .: "session_id" >>= named "session" (Field.decode Field.session))
+                        <*> sessionAt obj
                     )
         )
     ,
@@ -1024,7 +1006,7 @@ eventDecoders =
             SliceMoved
                 <$> sliceIdAt obj
                 <*> ( SliceMerged
-                        <$> (obj .: "head_sha" >>= named "head sha" (Field.decode Field.sha))
+                        <$> headShaAt obj
                         <*> lineCountsIn obj
                     )
         )
@@ -1089,49 +1071,7 @@ eventDecoders =
         , \obj ->
             ReviewGathered
                 <$> (obj .: "origin" >>= named "source origin" (parseByName sourceOriginText))
-                <*> ( obj .: "source" >>= named "source" (parseByName sourceKindText) >>= \case
-                        DiffIndexKind ->
-                            Log.DiffIndex
-                                <$> ( Log.Diff . fmap Branch
-                                        <$> obj .:? "base"
-                                        <*> (obj .:? "head_sha" >>= traverse (named "head sha" (Field.decode Field.sha)))
-                                        <*> (obj .:? "posted" >>= traverse roundOf)
-                                        <*> (obj .: "files" >>= traverse diffFileOf)
-                                        <*> linesOf obj
-                                    )
-                        BodyOf bodyKind ->
-                            (,) <$> obj .:? "conversation" <*> obj .:? "author" >>= \case
-                                (Nothing, Nothing) -> Log.Body bodyKind <$> obj .: "body"
-                                (Just c, Nothing) -> case bodyKind of
-                                    Log.EarlierThreads ->
-                                        Log.Conversation
-                                            <$> ( (\conversation bots -> conversation {Conversation.bots})
-                                                    <$> conversationOf c
-                                                    <*> (obj .:? "bots" >>= maybe (pure []) (traverse (withObject "bot" botOf)))
-                                                )
-                                    Log.PrBody -> noConversation
-                                    Log.Risk -> noConversation
-                                    Log.RepoRules -> noConversation
-                                    Log.CodeContext -> noConversation
-                                    Log.LinkedIssue -> noConversation
-                                    Log.SimilarPrs -> noConversation
-                                    Log.AdrIndex -> noConversation
-                                (Nothing, Just author) -> case bodyKind of
-                                    Log.PrBody ->
-                                        withObject "author" bylineOf author
-                                            >>= \(by, association) -> Log.Description by association <$> obj .: "body"
-                                    Log.EarlierThreads -> noAuthor
-                                    Log.Risk -> noAuthor
-                                    Log.RepoRules -> noAuthor
-                                    Log.CodeContext -> noAuthor
-                                    Log.LinkedIssue -> noAuthor
-                                    Log.SimilarPrs -> noAuthor
-                                    Log.AdrIndex -> noAuthor
-                                (Just _, Just _) -> noAuthor
-                          where
-                            noConversation = fail "only earlier_threads holds a conversation"
-                            noAuthor = fail "only pr_body names its author"
-                    )
+                <*> sourceOf obj
         )
     ,
         ( "causes_listed"
@@ -1357,6 +1297,19 @@ nonBlankAt key obj = obj .: key >>= named "non-blank line" Artifact.parseNonBlan
 prUri :: Object -> Parser Uri
 prUri obj = obj .: "pr_url" >>= named "absolute URI" parseUri
 
+headShaAt :: Object -> Parser Sha
+headShaAt obj = obj .: "head_sha" >>= headShaNamed
+
+-- | The commit, when the row names one.
+headShaIn :: Object -> Parser (Maybe Sha)
+headShaIn obj = obj .:? "head_sha" >>= traverse headShaNamed
+
+headShaNamed :: Text -> Parser Sha
+headShaNamed = named "head sha" (Field.decode Field.sha)
+
+sessionAt :: Object -> Parser SessionId
+sessionAt obj = obj .: "session_id" >>= named "session" (Field.decode Field.session)
+
 tokensAt :: Object -> Parser Tokens
 tokensAt obj = Tokens <$> (obj .: "tokens" >>= ijsonNatural)
 
@@ -1551,7 +1504,7 @@ handbackRefusalOf obj =
         NoAreaCase -> HandbackRefusal.NoArea <$> obj .: "name"
         NoSimplifiedCase ->
             HandbackRefusal.NoSimplified
-                <$> (obj .:? "head_sha" >>= traverse (named "head sha" (Field.decode Field.sha)))
+                <$> headShaIn obj
         NotAwaitableCase ->
             HandbackRefusal.NotAwaitable
                 <$> obj .: "awaited"
@@ -1658,7 +1611,7 @@ actOf obj =
     marked mark = Chief.Marked mark <$> (obj .: "items" >>= traverse itemKeyOf)
     did deed = Chief.Did <$> deed <*> (obj .: "items" >>= traverse itemKeyOf)
     run = obj .: "run" >>= runIdOf
-    session = obj .: "session_id" >>= named "session" (Field.decode Field.session)
+    session = sessionAt obj
     url key = Url <$> obj .: key
     receiver =
         obj .:? "to"
@@ -1771,7 +1724,7 @@ sliceOf obj =
     Slice
         <$> sliceIdAt obj
         <*> (obj .: "deps" >>= traverse sliceIdNamed)
-        <*> (obj .: "brief" >>= named "non-blank line" Artifact.parseNonBlank)
+        <*> nonBlankAt "brief" obj
         <*> (obj .:? "rows" >>= maybe (pure Builds) sliceJobOf)
 
 sliceJobOf :: [Value] -> Parser SliceJob
@@ -2118,6 +2071,79 @@ shardIdNamed = either (fail . Text.unpack) pure . parseShardId
 
 pathNamed :: Text -> Parser Review.Path
 pathNamed = named "path, no space or colon" Review.parsePath
+
+-- | What a gathered source read, beside its kind.
+sourceData :: Log.Source -> Series
+sourceData = \case
+    Log.DiffIndex diff ->
+        foldMap (\(Branch base) -> "base" .= base) diff.base
+            <> foldMap (("head_sha" .=) . Field.encode Field.sha) diff.headSha
+            <> foldMap (("posted" .=) . Review.roundNumber) diff.lastPosted
+            <> pair "files" (list diffFileEncoding diff.files)
+            <> foldMap linesData diff.lines
+    Log.Body _ body -> "body" .= body
+    -- The rendered text stays the body, so an older kernel still reads the line.
+    {- The app bots' comments under a key of their own: an older
+    kernel, which knows no bot author, reads the rest.
+    -}
+    Log.Conversation c ->
+        "body" .= Conversation.render c
+            <> pair "conversation" (conversationEncoding c)
+            <> case c.bots of
+                [] -> mempty
+                bots -> pair "bots" (list (pairs . botData) bots)
+    -- An optional key: an older kernel reads the body alone.
+    Log.Description author association body ->
+        "body" .= body <> pair "author" (pairs (bylineData author association))
+
+sourceOf :: Object -> Parser Log.Source
+sourceOf obj =
+    obj .: "source" >>= named "source" (parseByName sourceKindText) >>= \case
+        DiffIndexKind -> Log.DiffIndex <$> diffOf obj
+        BodyOf kind -> bodyOf kind obj
+
+diffOf :: Object -> Parser Log.Diff
+diffOf obj =
+    Log.Diff . fmap Branch
+        <$> obj .:? "base"
+        <*> headShaIn obj
+        <*> (obj .:? "posted" >>= traverse roundOf)
+        <*> (obj .: "files" >>= traverse diffFileOf)
+        <*> linesOf obj
+
+-- | A body of this kind: only the earlier threads hold a conversation, and only the PR's own body an author.
+bodyOf :: Log.BodyKind -> Object -> Parser Log.Source
+bodyOf kind obj =
+    (,) <$> obj .:? "conversation" <*> obj .:? "author" >>= \case
+        (Nothing, Nothing) -> Log.Body kind <$> obj .: "body"
+        (Just threads, Nothing) -> case kind of
+            Log.EarlierThreads -> Log.Conversation <$> conversationWithBots threads
+            Log.PrBody -> noConversation
+            Log.Risk -> noConversation
+            Log.RepoRules -> noConversation
+            Log.CodeContext -> noConversation
+            Log.LinkedIssue -> noConversation
+            Log.SimilarPrs -> noConversation
+            Log.AdrIndex -> noConversation
+        (Nothing, Just author) -> case kind of
+            Log.PrBody -> do
+                (by, association) <- withObject "author" bylineOf author
+                Log.Description by association <$> obj .: "body"
+            Log.EarlierThreads -> noAuthor
+            Log.Risk -> noAuthor
+            Log.RepoRules -> noAuthor
+            Log.CodeContext -> noAuthor
+            Log.LinkedIssue -> noAuthor
+            Log.SimilarPrs -> noAuthor
+            Log.AdrIndex -> noAuthor
+        (Just _, Just _) -> noAuthor
+  where
+    conversationWithBots threads = do
+        conversation <- conversationOf threads
+        bots <- obj .:? "bots" >>= maybe (pure []) (traverse (withObject "bot" botOf))
+        pure conversation {Conversation.bots}
+    noConversation = fail "only earlier_threads holds a conversation"
+    noAuthor = fail "only pr_body names its author"
 
 {- | A file of the diff. Its @status@ is the union's discriminator, as
 @git diff --name-status@ names it: a rename or copy adds its @from@ path.

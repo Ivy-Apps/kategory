@@ -23,7 +23,7 @@ import State.Protocol.ProvenAnswer
 import State.Review.Finding (FileAt (..), Path)
 import State.Review.Fixtures qualified as Review
 import State.Review.Verification (Quote (..))
-import State.Run.Ask (Above (..), Kind (..), QId (..), Question (..))
+import State.Run.Ask (Above (..), Kind (..), QId (..))
 import State.Run.ChiefEvent (PlanFile (..))
 import State.Run.Event hiding (Parked, Proof (..), Task (..))
 import State.Run.Event qualified as Event (
@@ -34,6 +34,7 @@ import State.Run.Event qualified as Event (
 import State.Run.EventGen (
     absolutePath,
     answeredHere,
+    asksAt,
     asksWhich,
     inSession,
     launchIn,
@@ -148,17 +149,14 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 `shouldBe` replicate 3 (Left NoOpinion)
 
         it "is missing while its agent works" $
-            judged proven {chief = chiefFrom "a" [opinionOn briefed]}
+            judged (withChiefLog [opinionOn briefed])
                 `shouldBe` Left NoOpinion
 
         it "comes from a second-opinion agent only" $
             judged
-                proven
-                    { chief =
-                        chiefFrom
-                            "a"
-                            [briefing (AgentRole "researcher") briefed, opinionEnded 4 "READY r1:2 A"]
-                    }
+                ( withChiefLog
+                    [briefing (AgentRole "researcher") briefed, opinionEnded 4 "READY r1:2 A"]
+                )
                 `shouldBe` Left NoOpinion
 
         it "is refused, line 1 as received, unless it is ready with this very pick"
@@ -184,20 +182,18 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
 
         it "still counts as an objection once chief voids it and logs another" $
             judged
-                proven
-                    { chief =
-                        chiefFrom "a" $
-                            opinionOn briefed
-                                : opinionEnded 4 "UNSURE r1:2"
-                                : Voided 5 "a slip"
-                                : opinionEnded 4 "READY r1:2 A"
-                                : [opinionOn briefed, opinionEnded 8 "READY r1:2 A"]
-                    }
+                ( withChiefLog $
+                    opinionOn briefed
+                        : opinionEnded 4 "UNSURE r1:2"
+                        : Voided 5 "a slip"
+                        : opinionEnded 4 "READY r1:2 A"
+                        : [opinionOn briefed, opinionEnded 8 "READY r1:2 A"]
+                )
                 `shouldBe` Left (NotAgreed "UNSURE r1:2")
 
         it "counts by its closing message where it ended with no hand-back" $
             map
-                (\ends -> (.proof.opinion) <$> judged proven {chief = chiefFrom "a" ends})
+                (\ends -> (.proof.opinion) <$> judged (withChiefLog ends))
                 [ [opinionOn briefed, opinionClosed 4 (Just "UNSURE r1:2\nwhy")]
                     <> [opinionOn briefed, opinionEnded 6 "READY r1:2 A"]
                 , [opinionOn briefed, opinionClosed 4 (Just "READY r1:2 A")]
@@ -212,12 +208,9 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
                 ( \(closing, handback) ->
                     (.proof.opinion)
                         <$> judged
-                            proven
-                                { chief =
-                                    chiefFrom
-                                        "a"
-                                        [opinionOn briefed, opinionClosed 4 (Just closing), opinionEnded 4 handback]
-                                }
+                            ( withChiefLog
+                                [opinionOn briefed, opinionClosed 4 (Just closing), opinionEnded 4 handback]
+                            )
                 )
                 [("I will hand back.", "READY r1:2 A"), ("READY r1:2 A", "UNSURE r1:2")]
                 `shouldBe` [Right 6, Left (NotAgreed "UNSURE r1:2")]
@@ -225,26 +218,20 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
         it
             "is its closing message again once chief voids the hand-back that replaced it"
             $ judged
-                proven
-                    { chief =
-                        chiefFrom
-                            "a"
-                            [ opinionOn briefed
-                            , opinionClosed 4 (Just "UNSURE r1:2")
-                            , opinionEnded 4 "READY r1:2 A"
-                            , Voided 6 "a slip"
-                            ]
-                    }
+                ( withChiefLog
+                    [ opinionOn briefed
+                    , opinionClosed 4 (Just "UNSURE r1:2")
+                    , opinionEnded 4 "READY r1:2 A"
+                    , Voided 6 "a slip"
+                    ]
+                )
                 `shouldBe` Left (NotAgreed "UNSURE r1:2")
 
         it "proves nothing once chief voids it" $
             judged
-                proven
-                    { chief =
-                        chiefFrom
-                            "a"
-                            [opinionOn briefed, opinionEnded 4 "READY r1:2 A", Voided 5 "a slip"]
-                    }
+                ( withChiefLog
+                    [opinionOn briefed, opinionEnded 4 "READY r1:2 A", Voided 5 "a slip"]
+                )
                 `shouldBe` Left NoOpinion
 
     describe "the quote" $ do
@@ -259,17 +246,14 @@ spec = describe "State.Protocol.ProvenAnswer" $ do
 
         it "is refused once the user replaced the instruction it quotes" $
             judged
-                proven
-                    { chief =
-                        chiefFrom
-                            "a"
-                            [ opinionOn briefed
-                            , opinionEnded 4 "READY r1:2 A"
-                            , Instructed
-                                (Instruction RuleInstruction (verbatim "Use spaces in code.") Nothing)
-                                (Just 2)
-                            ]
-                    }
+                ( withChiefLog
+                    [ opinionOn briefed
+                    , opinionEnded 4 "READY r1:2 A"
+                    , Instructed
+                        (Instruction RuleInstruction (verbatim "Use spaces in code.") Nothing)
+                        (Just 2)
+                    ]
+                )
                 `shouldBe` Left QuoteNotFound
 
     describe "an engineer's confirm of its own plan" $ do
@@ -383,14 +367,14 @@ breaking = \case
     OtherAsker -> do
         from <-
             forAll (Gen.element [Subagent (AgentRole "researcher"), ChildRun (runId "c1")])
-        pure planned {root = rootWith (atConfirm [asksPlan from, sent])}
+        pure (confirming [asksPlan from, sent])
     QuestionsSince -> do
         back <- forAll (Gen.element [[], [stepTook PresentDone]])
-        pure planned {root = asking ([sent, stepTook ConfirmQuestions] <> back)}
+        pure (confirming ([asksPlan Itself, sent, stepTook ConfirmQuestions] <> back))
     AdjustedSince -> do
         back <- forAll (Gen.element [[], [movedTo "confirm"]])
-        pure planned {root = asking ([sent, stepTook ConfirmAdjusted] <> back)}
-    RaisedToSecurity -> pure planned {root = asking [RetaggedSecurity qid, sent]}
+        pure (confirming ([asksPlan Itself, sent, stepTook ConfirmAdjusted] <> back))
+    RaisedToSecurity -> pure (confirming [asksPlan Itself, RetaggedSecurity qid, sent])
     OtherInstruction -> do
         kind <- forAll (Gen.filter (/= PermissionInstruction) Gen.enumBounded)
         pure planned {chief = permitting [saying kind]}
@@ -418,8 +402,6 @@ breaking = \case
     PlanGone -> pure planned {plan = Left (Unreadable planFile)}
     PlanEdited -> pure planned {plan = Right edited}
     DigestMissing -> pure planned
-  where
-    asking = rootWith . atConfirm . (asksPlan Itself :)
 
 confirmed :: Evidence () -> Either Refusal Proven
 confirmed evidence = confirmedReading evidence (Just planSha)
@@ -439,8 +421,11 @@ planned =
 
 -- | 'planned', but the engineer's question at its confirm is of this kind.
 askedAtConfirm :: Kind -> Evidence ()
-askedAtConfirm kind =
-    planned {root = rootWith (atConfirm [asksWhich qid kind Itself, sent])}
+askedAtConfirm kind = confirming [asksWhich qid kind Itself, sent]
+
+-- | 'planned', but these events follow the root's step to its confirm.
+confirming :: [Event] -> Evidence ()
+confirming events = planned {root = rootWith (atConfirm events)}
 
 -- | Chief's run: the launch, an opinion that agrees, then these instructions, the first at seq 5.
 permitting :: [Event] -> Lineage
@@ -449,11 +434,11 @@ permitting given =
 
 -- | Chief's run: the launch, then these events, the first at seq 3.
 launching :: [Event] -> Lineage
-launching =
-    rootOf
-        . led (runId "f1") start
-        . map (SessionId "chief",)
-        . (Launched (launchIn (SessionId "a")) :)
+launching = chiefLogging . (Launched (launchIn (SessionId "a")) :)
+
+-- | Chief's run, every line of it by chief's session.
+chiefLogging :: [Event] -> Lineage
+chiefLogging = rootOf . led (runId "f1") start . map (SessionId "chief",)
 
 saying :: InstructionKind -> Event
 saying kind =
@@ -511,6 +496,10 @@ judged evidence = prove evidence qid pick cut Nothing
 proven :: Evidence ()
 proven = withOpinions ["READY r1:2 A\nbecause"]
 
+-- | 'proven', but chief logs these after the launch, the first at seq 4.
+withChiefLog :: [Event] -> Evidence ()
+withChiefLog events = proven {chief = chiefFrom "a" events}
+
 withOpinions :: [Text] -> Evidence ()
 withOpinions said =
     Evidence
@@ -534,15 +523,12 @@ chiefOn session said =
 
 chiefFrom :: Text -> [Event] -> Lineage
 chiefFrom session events =
-    rootOf . led (runId "f1") start $
-        map
-            (SessionId "chief",)
-            ( Instructed
-                (Instruction RuleInstruction (verbatim "Be brief.\nUse tabs in code.") Nothing)
-                Nothing
-                : Launched (launchIn (SessionId session))
-                : events
-            )
+    chiefLogging $
+        Instructed
+            (Instruction RuleInstruction (verbatim "Be brief.\nUse tabs in code.") Nothing)
+            Nothing
+            : Launched (launchIn (SessionId session))
+            : events
 
 opinionOn :: Text -> Event
 opinionOn = briefing (AgentRole "second-opinion")
@@ -592,10 +578,7 @@ forwarded :: Kind -> [Event]
 forwarded kind = [asks kind, Forwarded qid TheUser]
 
 asks :: Kind -> Event
-asks kind =
-    Asked
-        (Asking (Question qid kind (oneLine "Which?")) (StateName "context") Itself)
-        mempty
+asks kind = asksAt (StateName "context") "Which?" qid kind Itself
 
 firstOf :: Text -> Envelope
 firstOf name = inSession (SessionId "a") (lineOf (runId name) 0 (Started start))

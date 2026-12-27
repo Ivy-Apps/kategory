@@ -1,7 +1,9 @@
 -- | Gap clusters: roots resolved across links, and the cross-run link rules.
 module State.Run.GapClusterSpec (spec) where
 
-import Control.Monad (forM_, when)
+import Control.Monad (when)
+import Data.Foldable (for_)
+import Data.Function (applyWhen)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Hedgehog (Gen, cover, discard, forAll, (/==), (===))
@@ -68,7 +70,7 @@ spec = describe "State.Run.GapCluster" $ do
     describe "properties" $ do
         it "P1: every gap has one root, and a root is its own root" $ hedgehog $ do
             w <- forAll genWorld
-            forM_ (Map.keys w.statuses) $ \gap -> do
+            for_ (Map.keys w.statuses) $ \gap -> do
                 let root = rootIn w gap
                 rootIn w root === root
                 Map.member root w.statuses === True
@@ -109,36 +111,36 @@ spec = describe "State.Run.GapCluster" $ do
             reordered <- forAll (Gen.shuffle (Map.toList w.named))
             let again = replayLinks w.statuses reordered
             again.named === w.named
-            forM_ (Map.keys w.statuses) $ \gap -> rootIn again gap === rootIn w gap
+            for_ (Map.keys w.statuses) $ \gap -> rootIn again gap === rootIn w gap
 
         it "P3: re-linking an accepted link holds already" $ hedgehog $ do
             w <- forAll genWorld
-            forM_ (Map.toList w.named) $ \(dup, root) -> decide w dup root === AlreadyHolds
+            for_ (Map.toList w.named) $ \(dup, root) -> decide w dup root === AlreadyHolds
 
         it "P3: a voided root's members are roots again, other clusters unchanged" $ hedgehog $ do
             w <- forAll genWorld
             gone <- forAll (Gen.element (Map.keys w.statuses))
             let voided = w {statuses = Map.delete gone w.statuses}
             cover 10 "the voided gap had members" (gone `elem` Map.elems w.named)
-            forM_ (Map.keys voided.statuses) $ \gap -> do
+            for_ (Map.keys voided.statuses) $ \gap -> do
                 rootIn voided gap /== gone
                 when (rootIn w gap /= rootIn w gone) $ rootIn voided gap === rootIn w gap
                 when (Map.lookup gap w.named == Just gone) $ rootIn voided gap === gap
 
         it "same root is the equivalence the links generate" $ hedgehog $ do
             w <- forAll genWorld
-            forM_ (Map.toList w.named) $ \(dup, root) -> rootIn w dup === rootIn w root
-            forM_ (Map.keys w.statuses) $ \gap ->
+            for_ (Map.toList w.named) $ \(dup, root) -> rootIn w dup === rootIn w root
+            for_ (Map.keys w.statuses) $ \gap ->
                 (rootIn w gap == gap) === Map.notMember gap w.named
 
         it "an accepted link changes the root only of the dup's cluster" $ hedgehog $ do
             w <- forAll genWorld
-            let accepted =
-                    [(d, r) | d <- Map.keys w.statuses, r <- Map.keys w.statuses, accepts w (d, r)]
+            let gaps = Map.keys w.statuses
+                accepted = filter (accepts w) ((,) <$> gaps <*> gaps)
             when (null accepted) discard
             (dup, root) <- forAll (Gen.element accepted)
             let after = linkIn w (dup, root)
-            forM_ (Map.keys w.statuses) $ \gap ->
+            for_ (Map.keys w.statuses) $ \gap ->
                 rootIn after gap
                     === if rootIn w gap == dup then rootIn w root else rootIn w gap
 
@@ -175,9 +177,7 @@ linkIn w (dup, root) = w {named = Map.insert dup root w.named}
 replayLinks :: Map EventRef GapStatus -> [(EventRef, EventRef)] -> World
 replayLinks statuses = foldl' step (World statuses Map.empty)
   where
-    step w proposal
-        | accepts w proposal = linkIn w proposal
-        | otherwise = w
+    step w proposal = applyWhen (accepts w proposal) (`linkIn` proposal) w
 
 isClosedRoot :: LinkDecision -> Bool
 isClosedRoot = \case

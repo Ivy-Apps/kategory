@@ -1,6 +1,10 @@
 module Olog.CheckSpec (spec) where
 
+import Control.Arrow ((&&&))
 import Data.ByteString qualified as ByteString
+import Data.Foldable (traverse_)
+import Data.Function (on)
+import Data.List (tails)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -16,7 +20,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = do
     describe "the report of a lab olog" $
-        mapM_
+        traverse_
             fixture
             [ "03-kategory-harness"
             , "08b-levels"
@@ -26,7 +30,7 @@ spec = do
 
     describe "the report" $ do
         it "reads each aspect as a sentence, not a fact's ✓" $
-            sections "## arrow sentences" (check diamond)
+            sections "## arrow sentences" diamond
                 `shouldBe` [ "- a run has a step"
                            , "- a run has a log"
                            , "- a step folds to a state"
@@ -36,12 +40,10 @@ spec = do
         it "checks each label for a/an and trailing punctuation" $
             sections
                 "## labels"
-                ( check
-                    [ "a: \"an idea\" {class: type}"
-                    , "b: \"the plan.\" {class: type}"
-                    , "c: \"a\\nset\" {class: type}"
-                    ]
-                )
+                [ "a: \"an idea\" {class: type}"
+                , "b: \"the plan.\" {class: type}"
+                , "c: \"a\\nset\" {class: type}"
+                ]
                 `shouldBe` [ "- a: starts a/an=True ends-punct=False"
                            , "- b: starts a/an=False ends-punct=True"
                            , "- c: starts a/an=True ends-punct=False"
@@ -50,17 +52,15 @@ spec = do
         it "lists each shared label once, line breaks read as spaces" $
             sections
                 "## duplicate"
-                ( check
-                    [ "a: \"a run\" {class: type}"
-                    , "b: \"a\\nrun\" {class: type}"
-                    , "c: \"a run\" {class: type}"
-                    , "d: \"a step\" {class: type}"
-                    ]
-                )
+                [ "a: \"a run\" {class: type}"
+                , "b: \"a\\nrun\" {class: type}"
+                , "c: \"a run\" {class: type}"
+                , "d: \"a step\" {class: type}"
+                ]
                 `shouldBe` ["- a run"]
 
         it "pairs the two paths of a diamond" $
-            sections "## parallel" (check diamond)
+            sections "## parallel" diamond
                 `shouldBe` [ "- a run → has → a step → folds to → a state"
                            , "  vs a run → has → a log → folds to → a state"
                            ]
@@ -71,13 +71,11 @@ spec = do
         it "pairs no walk that goes back and forth" $
             sections
                 "## parallel"
-                ( check
-                    [ "a: \"an idea\" {class: type}"
-                    , "b: \"a plan\" {class: type}"
-                    , "a -> b: \"has\" {class: aspect}"
-                    , "b -> a: \"specifies\" {class: aspect}"
-                    ]
-                )
+                [ "a: \"an idea\" {class: type}"
+                , "b: \"a plan\" {class: type}"
+                , "a -> b: \"has\" {class: aspect}"
+                , "b -> a: \"specifies\" {class: aspect}"
+                ]
                 `shouldBe` []
 
     describe "the parallel pairs" $ do
@@ -85,13 +83,7 @@ spec = do
             arrows <- forAll genArrows
             let pairs = parallelPairs maxPathArrows arrows
             cover 20 "has a pair" (not (null pairs))
-            assert $
-                and
-                    [ pathStart a == pathStart b
-                        && pathEnd a == pathEnd b
-                        && a /= b
-                    | (a, b) <- pairs
-                    ]
+            assert $ all (\(a, b) -> sameEnds a b && a /= b) pairs
 
         it "are made of simple paths of at most the depth" $ hedgehog $ do
             arrows <- forAll genArrows
@@ -125,23 +117,23 @@ spec = do
                , "t <- l: \"folds to\" {class: aspect}"
                , "r -> t: \"✓\" {class: check}"
                ]
+    sameEnds = (==) `on` (pathStart &&& pathEnd)
     chained steps =
         and (zipWith (\a b -> a.target == b.source) steps (drop 1 steps))
     boxesOf path =
         pathStart path : map (.target) (NonEmpty.toList (pathArrows path))
-    distinct = \case
-        [] -> True
-        x : xs -> x `notElem` xs && distinct xs
+    distinct boxes = and [box `notElem` later | box : later <- tails boxes]
 
 -- | The golden of @olog check@ on @test/fixtures/<name>.d2@.
 fixture :: String -> Spec
 fixture name = do
     source <-
-        runIO (decodeUtf8 <$> ByteString.readFile ("test/fixtures/" <> name <> ".d2"))
+        runIO . fmap decodeUtf8 . ByteString.readFile $
+            "test/fixtures/" <> name <> ".d2"
     it name $
         golden
             ("check-" <> name <> ".txt")
-            (either (Text.pack . show) report (parseOlog source))
+            (either (Text.pack . show) report . parseOlog $ source)
   where
     golden file output =
         (defaultGolden file (Text.unpack output))
@@ -154,14 +146,13 @@ fixture name = do
 
 -- | The report on the header and these body lines.
 check :: [Text] -> Text
-check lines' = case parseOlog (withHeader lines') of
-    Right olog -> report olog
-    Left refusal -> error (show refusal)
+check = either (error . show) report . parseOlog . withHeader
 
--- | The lines under the report's heading that starts with @heading@.
-sections :: Text -> Text -> [Text]
+-- | The lines of 'check' under the heading that starts with @heading@.
+sections :: Text -> [Text] -> [Text]
 sections heading =
     takeWhile (not . ("## " `Text.isPrefixOf`))
         . drop 1
         . dropWhile (not . (heading `Text.isPrefixOf`))
         . Text.lines
+        . check

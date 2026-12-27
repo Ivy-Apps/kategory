@@ -31,7 +31,7 @@ spec = describe "State.Run.GapSimilar" $ do
 
         it "keeps the best 3, ties by run then seq" $
             map
-                (\scored -> scored.root.ref)
+                (.root.ref)
                 ( similar
                     (gapText "slow grep")
                     Harness
@@ -49,7 +49,7 @@ spec = describe "State.Run.GapSimilar" $ do
 
         it "lists a code gap of the same repository, its name in another case" $
             map
-                (\scored -> scored.score)
+                (.score)
                 ( similar
                     (gapText "slow grep")
                     Code
@@ -121,8 +121,8 @@ spec = describe "State.Run.GapSimilar" $ do
             (text, source, repo, roots) <- forAll genAsk
             separator <- forAll (Gen.element [", ", " - ", "... ", "/", " ("])
             let loud =
-                    gapText
-                        (Text.intercalate separator (Text.words (Text.toUpper (gapTextText text))))
+                    gapText . Text.intercalate separator . Text.words . Text.toUpper . gapTextText $
+                        text
             similar loud source repo roots === similar text source repo roots
 
         it "suggests nothing for a text of stopwords alone" . hedgehog $ do
@@ -136,7 +136,7 @@ kategory :: Repo
 kategory = Repo "Ivy-Apps" "kategory"
 
 scores :: Text -> [OpenRoot] -> [Rational]
-scores text = map (\scored -> scored.score) . similar (gapText text) Harness Nothing
+scores text = map (.score) . similar (gapText text) Harness Nothing
 
 harness :: EventRef -> Text -> OpenRoot
 harness ref text = OpenRoot ref Harness Nothing (gapText text)

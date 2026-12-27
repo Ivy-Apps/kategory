@@ -1,8 +1,10 @@
 module State.Run.Work.SliceSpec (spec) where
 
-import Control.Monad (foldM, void)
-import Data.Either (fromRight)
+import Control.Arrow ((&&&))
+import Control.Monad (foldM, void, zipWithM)
+import Data.Bifunctor (first)
 import Data.Function ((&))
+import Data.List (genericLength, partition)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -37,10 +39,12 @@ import State.Run.Event (
  )
 import State.Run.EventGen (
     absolutePath,
+    fromRight',
     fuelSet,
     genSha,
     genSlice,
     genSliceId,
+    lenient,
     line,
     logOf,
     sliceId,
@@ -149,17 +153,14 @@ spec = describe "State.Run.Work.Slice" $ do
                 `shouldBe` Right False
 
     describe "a slice's worker" $ do
+        let held work =
+                [ Slice.holds Low (s "s1") move work
+                | move <- [WorkerSent 1, WorkerStopped, SliceMerged sha Nothing]
+                ]
         it
             "holds a spawn or a merge recorded again, and a stop while no worker runs, a never-sent slice's too"
             $ map
-                ( fmap
-                    ( \work ->
-                        [ Slice.holds Low (s "s1") move work
-                        | move <- [WorkerSent 1, WorkerStopped, SliceMerged sha Nothing]
-                        ]
-                    )
-                    . planned
-                )
+                (fmap held . planned)
                 [[add "s1" []], [add "s1" [], send "s1", merge "s1"]]
                 `shouldBe` [Right [False, True, False], Right [True, False, True]]
         it "is refused past the Fuel's retries, a stop counting as one" $
@@ -217,7 +218,7 @@ spec = describe "State.Run.Work.Slice" $ do
             "waits on a done slice until the lead merges it, sending it no worker meanwhile"
             $ ( \work ->
                     ( Work.settled Slice.kind work
-                    , map (.id) (Work.ready Slice.kind [] work)
+                    , readyIds work
                     , Work.unrecorded Slice.kind work (s "s1")
                     )
               )
@@ -225,9 +226,7 @@ spec = describe "State.Run.Work.Slice" $ do
                 `shouldBe` Right (False, [], True)
         it "frees a slice's dependents once it merged, and settles once all merged" $
             map
-                ( fmap
-                    ( \work -> (map (.id) (Work.ready Slice.kind [] work), Work.settled Slice.kind work)
-                    )
+                ( fmap (readyIds &&& Work.settled Slice.kind)
                     . planned
                     . ([add "s1" [], add "s2" ["s1"], send "s1", done "s1", merge "s1"] <>)
                 )
@@ -254,8 +253,7 @@ spec = describe "State.Run.Work.Slice" $ do
         "ready: a slice takes a worker exactly when the graph lists it ready and the send is taken"
         . hedgehog
         $ do
-            fuel <-
-                forAll (Gen.frequency [(3, pure Low), (1, pure Balanced), (1, pure Max)])
+            fuel <- forAll genFuel
             plan <- forAll genPlan
             moves <- forAll (Gen.list (Range.linear 0 30) genMove)
             let base = lenient edited Work.empty plan
@@ -264,12 +262,10 @@ spec = describe "State.Run.Work.Slice" $ do
                     [ (slice.id, Slice.standing fuel work slice)
                     | slice <- Work.nodesOf Slice.kind work
                     ]
-                ready = map (.id) (Work.ready Slice.kind [] work)
+                ready = readyIds work
                 taken slice =
-                    either
-                        (const False)
-                        (/= work)
-                        (Slice.moved fuel (Stamp 99) slice (sent work slice) work)
+                    either (const False) (/= work) $
+                        Slice.moved fuel (Stamp 99) slice (sent work slice) work
             cover 10 "a slice takes a worker" (any (sendable . snd) standings)
             cover 1 "a slice is spent" (any (spent . snd) standings)
             [(slice, sendable standing, spent standing) | (slice, standing) <- standings]
@@ -292,10 +288,7 @@ spec = describe "State.Run.Work.Slice" $ do
                         | slice <- map sliceId ids
                         , attempt <- Work.attemptsOf work slice
                         ]
-                workers =
-                    1
-                        + atFuel fuel Slice.retries
-                        + atFuel fuel Slice.successors
+                workers = 1 + atFuel fuel Slice.retries + atFuel fuel Slice.successors
             cover 5 "a version sent its cap of workers" (workers `elem` perVersion)
             filter (> workers) (Map.elems perVersion) === []
 
@@ -334,10 +327,8 @@ spec = describe "State.Run.Work.Slice" $ do
                     )
             let slices = [sliceOf (Text.pack (show n)) [] | n <- [1 .. count]]
                 live =
-                    fromIntegral
-                        ( length
-                            (Work.nodesOf Slice.kind (lenient (Slice.added fuel 1) Work.empty slices))
-                        )
+                    genericLength . Work.nodesOf Slice.kind $
+                        lenient (Slice.added fuel 1) Work.empty slices
             cover 5 "the plan holds its cap of slices" (live == cap)
             cover 5 "the plan holds its cap of slices at Max" (fuel == Max && live == cap)
             Hedgehog.assert (live <= cap)
@@ -346,15 +337,16 @@ spec = describe "State.Run.Work.Slice" $ do
         . hedgehog
         $ do
             merges <-
-                forAll (Gen.list (Range.linear 1 8) ((,) <$> Gen.element ids <*> genSha))
-            shuffled <- forAll (Gen.shuffle (zip [1 ..] merges))
-            again <- forAll (Gen.element (zip [1 ..] merges))
+                zip [1 ..]
+                    <$> forAll (Gen.list (Range.linear 1 8) ((,) <$> Gen.element ids <*> genSha))
+            shuffled <- forAll (Gen.shuffle merges)
+            again <- forAll (Gen.element merges)
             let joined = foldl (\now (n, merge') -> merged n merge' now) base
                 base = fromRight' (planned [add i [] | i <- ids])
-                once = joined (zip [1 ..] merges)
+                once = joined merges
             cover 10 "a slice merged twice" (length merges > length ids)
             ( Work.statuses (joined shuffled)
-                , Work.statuses (joined (zip [1 ..] merges <> [again]))
+                , Work.statuses (joined (merges <> [again]))
                 )
                 === (Work.statuses once, Work.statuses once)
   where
@@ -373,7 +365,8 @@ spec = describe "State.Run.Work.Slice" $ do
     done slice work =
         Work.ended Slice.kind (s slice) (Work.versionOf work (s slice)) Completed work
     merged n (slice, sha') = fromRight' . Slice.moved Low (Stamp n) (s slice) (SliceMerged sha' Nothing)
-    ringOf = either (Left . sortedRing) Right
+    readyIds = map (.id) . Work.ready Slice.kind []
+    ringOf = first sortedRing
     sortedRing = \case
         SpanGraph (Cycle ring) -> NonEmpty.toList (NonEmpty.sort ring)
         other -> error (show other)
@@ -385,34 +378,26 @@ ids = ["s1", "s2", "s3"]
 sha :: Sha
 sha = Sha (Text.replicate 4 "0123456789")
 
-fromRight' :: (Show e) => Either e a -> a
-fromRight' = either (error . show) id
-
--- | The steps taken in order, each one refused skipped.
-lenient ::
-    (step -> SliceWork -> Either e SliceWork) -> SliceWork -> [step] -> SliceWork
-lenient take' = foldl (\now step -> fromRight now (take' step now))
-
 -- | A plan and a run of moves at some Fuel, mostly unfinished endings of @s1@, so a version's caps come into reach.
 spentVersions :: PropertyT IO (Fuel, SliceWork)
 spentVersions = do
-    fuel <-
-        forAll (Gen.frequency [(3, pure Low), (1, pure Balanced), (1, pure Max)])
+    fuel <- forAll genFuel
     plan <- forAll genPlan
-    moves <-
-        forAll
-            ( Gen.list
-                (Range.linear 10 80)
-                ( Gen.frequency
-                    [ (6, pure (Send "s1"))
-                    , (4, pure (HandBack "s1" BriefHandedOver))
-                    , (1, pure (HandBack "s1" BriefFailed))
-                    , (1, pure (Stop "s1"))
-                    , (1, genMove)
-                    ]
-                )
-            )
+    moves <- forAll (Gen.list (Range.linear 10 80) genSpending)
     pure (fuel, lenient (movedBy fuel) (lenient edited Work.empty plan) moves)
+  where
+    genSpending =
+        Gen.frequency
+            [ (6, pure (Send "s1"))
+            , (4, pure (HandBack "s1" BriefHandedOver))
+            , (1, pure (HandBack "s1" BriefFailed))
+            , (1, pure (Stop "s1"))
+            , (1, genMove)
+            ]
+
+-- | Any Fuel, mostly Low, whose caps are met soonest.
+genFuel :: Gen Fuel
+genFuel = Gen.frequency [(3, pure Low), (1, pure Balanced), (1, pure Max)]
 
 -- | How many of each slice version's workers ended so, by the version they count toward.
 endedPerVersion ::
@@ -454,17 +439,16 @@ genMove = do
 -- | The move as the slice's events take it, a worker sent and ended at the version the lead would name.
 movedBy :: Fuel -> Move -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
 movedBy fuel move work = case move of
-    Send slice -> Slice.moved fuel (Stamp 9) (sliceId slice) (sent work (sliceId slice)) work
+    Send slice -> moved slice (sent work (sliceId slice))
     HandBack slice ending ->
-        Slice.moved
-            fuel
-            (Stamp 9)
-            (sliceId slice)
+        moved
+            slice
             (WorkerEnded (Slice.briefedAt work (sliceId slice)) ending Set.empty)
-            work
-    Stop slice -> Slice.moved fuel (Stamp 9) (sliceId slice) WorkerStopped work
-    Merge slice -> Slice.moved fuel (Stamp 9) (sliceId slice) (SliceMerged sha Nothing) work
+    Stop slice -> moved slice WorkerStopped
+    Merge slice -> moved slice (SliceMerged sha Nothing)
     Rebrief slice brief -> Slice.changed (Slice (sliceId slice) [] (titled brief) Builds) work
+  where
+    moved slice event = Slice.moved fuel (Stamp 9) (sliceId slice) event work
 
 -- | A worker sent to the slice at its live version.
 sent :: SliceWork -> SliceId -> SliceMove
@@ -493,9 +477,10 @@ spent = \case
 -- | Each slice added, waiting on some of those before it.
 genPlan :: Gen [Edit]
 genPlan =
-    traverse
-        (\(n, slice) -> Add . sliceOf slice <$> Gen.subsequence (take n ids))
-        (zip [0 ..] ids)
+    zipWithM
+        (\n slice -> Add . sliceOf slice <$> Gen.subsequence (take n ids))
+        [0 ..]
+        ids
 
 -- | One edit of a few slices, which the plan takes or refuses.
 genEdit :: Gen Edit
@@ -517,9 +502,6 @@ it waits on is taken, takes them all.
 kahn :: [Slice] -> Bool
 kahn = go []
   where
-    go taken left = case [slice | slice <- left, all (`elem` taken) slice.deps] of
-        [] -> null left
-        free ->
-            go
-                (taken <> map (.id) free)
-                [slice | slice <- left, slice.id `notElem` map (.id) free]
+    go taken left = case partition (all (`elem` taken) . (.deps)) left of
+        ([], stuck) -> null stuck
+        (free, waiting) -> go (taken <> map (.id) free) waiting

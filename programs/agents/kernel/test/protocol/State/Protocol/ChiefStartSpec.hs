@@ -4,6 +4,7 @@ import Control.Monad (void)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_)
+import Data.List (unsnoc)
 import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -76,6 +77,7 @@ import State.Run.Id (Digest (..), EventRef (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched), Successor (..))
 import State.Run.SelfResume qualified as SelfResume
 import State.Run.Trigger (Trigger (..))
+import State.Show (tshow)
 import State.Step.Artifact (
     Branch (..),
     NonBlank,
@@ -172,11 +174,8 @@ spec = describe "State.Protocol.ChiefStart" $ do
         it "never_ends_in_a_semicolon" . hedgehog $ do
             role <- forAll Gen.enumBounded
             words' <-
-                forAll
-                    ( Gen.text
-                        (Range.linear 0 20)
-                        (Gen.choice [Gen.unicode, Gen.element ("; \n" :: String)])
-                    )
+                forAll . Gen.text (Range.linear 0 20) $
+                    Gen.choice [Gen.unicode, Gen.element ("; \n" :: String)]
             let prompt = promptOf role Nothing ("a" <> words' <> ";")
             fmap (Text.isSuffixOf ";" . promptText) prompt === Right False
 
@@ -257,7 +256,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                     RoundBranches {head = branch, base = Branch "epic/x"}
                     one
                     (Just Low)
-                    (EventRef (runId "0a1b2c3d") 7)
+                    (EventRef run 7)
                     (verbatim "fix it")
                 )
                 `shouldBe` Right
@@ -301,16 +300,17 @@ spec = describe "State.Protocol.ChiefStart" $ do
     describe "notHeld" $ do
         let onOne = notHeld (PrAddress (Repo "Acme" "api") 1) branch . map rootOf
             r1 = runId "r1"
+            tenXRun = (rootOf (tenX [] [])).state.run
         it "refuses the PR of a run that is not over" $
             onOne [onRound "r1" one []] `shouldBe` Left (HeldByRun r1)
 
         it "names the root whose child run has the PR" $
             onOne [tenX [] [onRound "c1" one []]]
-                `shouldBe` Left (HeldByRun (rootOf (tenX [] [])).state.run)
+                `shouldBe` Left (HeldByRun tenXRun)
 
         it "refuses it for an unreadable child of a run that is not over" $
             onOne [tenX [] [Unread (runId "c1")]]
-                `shouldBe` Left (MaybeHeldBy (rootOf (tenX [] [])).state.run (runId "c1"))
+                `shouldBe` Left (MaybeHeldBy tenXRun (runId "c1"))
 
         it "passes over an unreadable child of a run in another repository" $ do
             let inWidget =
@@ -327,7 +327,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
             let building repo' name =
                     tenX [EpicMoved (fromJust (parseEpicName "x")) (Opens repo' (Branch name))] []
             onOne [building (Repo "acme" "api") "fix/a"]
-                `shouldBe` Left (HeldByRun (rootOf (tenX [] [])).state.run)
+                `shouldBe` Left (HeldByRun tenXRun)
             onOne [building repo "fix/a"] `shouldBe` Right ()
             onOne [building (Repo "acme" "api") "fix/b"] `shouldBe` Right ()
 
@@ -369,21 +369,17 @@ spec = describe "State.Protocol.ChiefStart" $ do
     describe "revivable" $ do
         let revives root = revivable (runId "chief") root.state root.logged
             r1 = runId "r1"
-            inSession by from events = rootOf (led r1 from (map (SessionId by,) events))
+            unbound = rootOf (engineer "r1" [])
+            inSession by from = rootOf . led r1 from . map (SessionId by,)
         it "refuses the caller's own run" $
-            revivable
-                r1
-                (rootOf (engineer "r1" [])).state
-                (rootOf (engineer "r1" [])).logged
-                `shouldBe` Left IsCallers
+            revivable r1 unbound.state unbound.logged `shouldBe` Left IsCallers
 
         it "refuses a run whose log names no session" $
-            revives (rootOf (engineer "r1" [])) `shouldBe` Left LedByNone
+            revives unbound `shouldBe` Left LedByNone
 
         it "takes the session that started a run no session bound" $ do
-            let root = rootOf (engineer "r1" [])
-                started = (\line -> line {Envelope.session = Just (SessionId "s7")}) <$> root.logged
-            revivable (runId "chief") root.state started
+            let started = (\line -> line {Envelope.session = Just (SessionId "s7")}) <$> unbound.logged
+            revivable (runId "chief") unbound.state started
                 `shouldBe` Right
                     (Revival Engineer (SessionId "s7") [] FromActive (start.worktree, start.repo))
 
@@ -425,7 +421,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
             answers <- forAll (Gen.list (Range.linear 0 6) Gen.bool)
             why <- forAll (Gen.text (Range.linear 0 20) Gen.unicode)
             -- The start and the bind come first, so question n is logged as seq n.
-            let qids = [QId r1 n | (n, _) <- zip [2 ..] answers]
+            let qids = map (QId r1) (zipWith const [2 ..] answers)
                 asks = [asksWhich qid Scope Itself | qid <- qids]
                 answered = [answeredHere qid (Chose "A") TheUser | (qid, True) <- zip qids answers]
                 live = asks <> [Forwarded qid TheUser | qid <- qids] <> answered
@@ -442,8 +438,8 @@ spec = describe "State.Protocol.ChiefStart" $ do
 
         it "refuses a child chief closed, naming its root" $
             revives
-                ( rootOf
-                    (led r1 start {Event.principal = byParent} [(leadSession, closedByChief "gone")])
+                ( rootOf $
+                    led r1 start {Event.principal = byParent} [(leadSession, closedByChief "gone")]
                 )
                 `shouldBe` Left (IsChildOf (runId "p1"))
 
@@ -461,7 +457,7 @@ spec = describe "State.Protocol.ChiefStart" $ do
                         rootOf . led r1 from $
                             [(SessionId by, sessionBy (ByInit Nothing)) | by <- binds]
                                 <> map (leadSession,) (concat ending)
-                    latest = foldl' (\_ by -> SessionId by) leadSession binds
+                    latest = maybe leadSession (SessionId . snd) (unsnoc binds)
                 case (child, ending) of
                     (False, Nothing) -> fmap (.leader) (revives root) === Right latest
                     (True, _) -> revives root === Left (IsChildOf (runId "p1"))
@@ -497,16 +493,11 @@ closedByChief = Stopped . Stop ClosedByChief
 -- | The launch of a run's successor, as its relay logs it.
 successor :: Natural -> Event
 successor n =
-    SelfResumed
-        ( SuccessorLaunched
-            ( SelfResume.Launch
-                (Successor (titled "fix it") (tmuxOf n) (titled "linux"))
-                n
-            )
-        )
+    SelfResumed . SuccessorLaunched $
+        SelfResume.Launch (Successor (titled "fix it") (tmuxOf n) (titled "linux")) n
 
 tmuxOf :: Natural -> NonBlank
-tmuxOf n = fromJust (parseNonBlank ("relay-" <> Text.pack (show n)))
+tmuxOf = fromJust . parseNonBlank . ("relay-" <>) . tshow
 
 byParent :: Principal
 byParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
@@ -531,7 +522,7 @@ promptOf role fuel words' =
         (Branch "main")
         branch
         (either (error . show) id (leadOf role fuel))
-        (EventRef (runId "0a1b2c3d") 7)
+        (EventRef run 7)
         (verbatim words')
 
 launchedBy :: Text -> OwnRun -> Launched

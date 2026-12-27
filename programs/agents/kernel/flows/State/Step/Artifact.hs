@@ -115,7 +115,7 @@ module State.Step.Artifact (
     tagged,
 ) where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, when)
 import Data.Aeson (
     KeyValue,
     Object,
@@ -135,7 +135,7 @@ import Data.Aeson.Encoding (
  )
 import Data.Aeson.Types (Parser, Series)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isSpace)
-import Data.Foldable (toList)
+import Data.Foldable (find, toList, traverse_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -575,15 +575,11 @@ data BreakdownError
 breakdown :: NonEmpty Task -> Either BreakdownError Tasks
 breakdown tasks = Tasks tasks <$ foldM check [] tasks
   where
-    check seen task =
-        case ( task.id `elem` seen
-             , filter (`notElem` seen) task.deps
-             , filter (`notElem` seen) (toList (builtOn task.base))
-             ) of
-            (True, _, _) -> Left (TaskTwice task.id)
-            (False, later : _, _) -> Left (DependsLater task.id later)
-            (False, [], later : _) -> Left (BaseLater task.id later)
-            (False, [], []) -> Right (task.id : seen)
+    check seen task = do
+        when (task.id `elem` seen) (Left (TaskTwice task.id))
+        traverse_ (Left . DependsLater task.id) (find (`notElem` seen) task.deps)
+        traverse_ (Left . BaseLater task.id) (find (`notElem` seen) (builtOn task.base))
+        pure (task.id : seen)
 
 taskList :: Tasks -> [Task]
 taskList = toList . tasksInOrder
@@ -714,13 +710,13 @@ taskEncoding task =
             <> "security" .= map topicText (Set.toList task.security)
             <> shapeData task.shape
             <> planData task.plan
-            <> maybe mempty (("repo" .=) . repoText) task.repo
-            <> maybe mempty (("worktree" .=) . shellPathText) task.worktree
+            <> foldMap (("repo" .=) . repoText) task.repo
+            <> foldMap (("worktree" .=) . shellPathText) task.worktree
             <> flowData task.flow
 
 -- | The default flow is omitted: @flow@ is an optional key.
 flowData :: FlowName -> Series
-flowData = maybe mempty ("flow" .=) . namedFlowText
+flowData = foldMap ("flow" .=) . namedFlowText
 
 planData :: PlanCall -> Series
 planData plan = "plan" .= planName plan

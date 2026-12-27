@@ -6,6 +6,7 @@ kernel.
 -}
 module State.Run.ReplaySpec (spec) where
 
+import Control.Monad ((<=<))
 import Data.Aeson (Value, eitherDecodeStrictText, encode, withObject, (.:))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Parser, parseEither)
@@ -70,7 +71,14 @@ import State.Run.Fold (
     replayLenient,
     standingOf,
  )
-import State.Run.RunGen (architectGraph, g, loadSteps, reviewGraph, tenXGraph)
+import State.Run.RunGen (
+    architectGraph,
+    g,
+    loadSteps,
+    replayedOn,
+    reviewGraph,
+    tenXGraph,
+ )
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Show (jsonText)
@@ -199,28 +207,14 @@ spec = describe "an in-flight log, as stored" $ do
     fiveSpans <- runIO (stored "review-five-spans")
     it
         "replays a slot's 5th worker past today's cap: the slot failed at 4, sent no more"
-        $ ( \state ->
-                ( [ ( length (Work.attemptsOf state.reviewers slot)
-                    , Reviewer.lifecycle Max state.reviewers slot
-                    )
-                  | slot <- Reviewer.liveSlots state.reviewers
-                  ]
-                , Reviewer.sendable Max state.reviewers
-                )
-          )
+        $ (\state -> (slotAttempts state, Reviewer.sendable Max state.reviewers))
             <$> replay reviewGraph (logOf fiveSpans)
             `shouldBe` Right ([(4, Reviewer.Failed)], [])
     -- The same run's first 4 workers, its 5th recorded by the lead as a hook missed it.
     fiveSent <- runIO (stored "review-five-sent")
     it
         "replays a slot's 5th worker the lead recorded past today's cap: the slot failed at 4"
-        $ ( \state ->
-                [ ( length (Work.attemptsOf state.reviewers slot)
-                  , Reviewer.lifecycle Max state.reviewers slot
-                  )
-                | slot <- Reviewer.liveSlots state.reviewers
-                ]
-          )
+        $ slotAttempts
             <$> replay reviewGraph (logOf fiveSent)
             `shouldBe` Right [(4, Reviewer.Failed)]
     {- A review run from before the shards' second wave was retired (#838),
@@ -246,7 +240,7 @@ spec = describe "an in-flight log, as stored" $ do
     -}
     lowTrivial <- runIO (stored "review-low-trivial")
     it "replays an old Low review plan that took no group on a trivial diff" $
-        nodeName (snd (replayed reviewGraph lowTrivial)).at
+        stateAt reviewGraph lowTrivial
             `shouldBe` StateName "review_agents"
     {- Run C with five findings and their triage written by hand at
     version 1, the shape before #805's categories and closed discard
@@ -391,7 +385,7 @@ spec = describe "an in-flight log, as stored" $ do
         )
     it
         "replays the old Low run's derisk.enough at skip_derisk as derisk's run, then its own edge"
-        $ [nodeName (snd (replayed g (rowsUpTo n lowBeforeSkips))).at | n <- [4, 5]]
+        $ [stateAt g (rowsUpTo n lowBeforeSkips) | n <- [4, 5]]
             `shouldBe` [StateName "skip_derisk", StateName "derisk/notes"]
     it
         "takes a new pick with no verdict at that run's third review: it holds no requirement"
@@ -416,24 +410,21 @@ no worktree, so it never revives: a finished one stays over.
 oldFlowSpec :: Text -> Text -> Spec
 oldFlowSpec old current = describe "a log of the flow before derisk" $ do
     it "replays cut at gather/notes.done to skip_derisk, the step after it now" $
-        nodeName (snd (replayed g (rowsUpTo 7 old))).at
-            `shouldBe` StateName "skip_derisk"
+        stateAt g (rowsUpTo 7 old) `shouldBe` StateName "skip_derisk"
     it "is refused at plan.done past gather/notes, finished at ready.done or not" $
-        [refusedAt (rowsUpTo n old) | n <- [9, length (Text.lines old)]]
+        [refusedAt g (rowsUpTo n old) | n <- [9, length (Text.lines old)]]
             `shouldBe` [Just "plan.done", Just "plan.done"]
     it
         "with the new steps' rows put in, its ready.done leaves the run live at gaps, and gaps.done ends it"
         $ let (logged, _) = replayed g current
+              lastRow = NonEmpty.last logged
               -- describe.done on to ready.done, then gaps.done.
               tail' = map (.event) (drop 31 (toList (logOf old))) <> [stepTook GapsDone]
-              renumbered =
-                zipWith
-                    (\n event -> (NonEmpty.last logged) {seq = (NonEmpty.last logged).seq + n, event})
-                    [1 ..]
-                    tail'
-              standings k = case replay g (logged <> NonEmpty.fromList (take k renumbered)) of
-                Right state -> Right (nodeName state.at, standingOf state)
-                Left refused -> Left (show refused)
+              renumbered = zipWith (\n event -> lastRow {seq = lastRow.seq + n, event}) [1 ..] tail'
+              standings k =
+                Bifunctor.bimap show (\state -> (nodeName state.at, standingOf state))
+                    . replay g
+                    $ logged <> NonEmpty.fromList (take k renumbered)
            in map standings [5, 6]
                 `shouldBe` [ Right (StateName "gaps", RunActive)
                            , Right (StateName "out", RunFinished)
@@ -443,37 +434,13 @@ oldFlowSpec old current = describe "a log of the flow before derisk" $ do
         $ do
             world <- World.newWorld
             run <- World.startedRun world
-            World.editLog
-                world
-                ( \rows ->
-                    foldl
-                        (flip World.appendEvent)
-                        (take 1 rows)
-                        (map (.event) (NonEmpty.tail (logOf old)))
-                )
+            World.editLog world (restOf old)
             refusals <- traverse (World.refusal world "" . pure) ["show", "next"]
-            refusals
-                `shouldBe` [ ( "state "
-                                <> command
-                                <> ": run "
-                                <> run
-                                <> " does not replay - plan.done - no such arrow out of the end"
-                             ,
-                                 [ "state dump "
-                                    <> run
-                                    <> " prints its events; state init --notes <a new dir> starts afresh"
-                                 ]
-                             )
-                           | command <- ["show", "next"]
-                           ]
-            dumped <- World.succeeded =<< World.state world ["dump", run]
+            refusals `shouldBe` map (unreplayable run "plan.done") ["show", "next"]
+            dumped <- World.called world ["dump", run]
             length dumped `shouldBe` length (Text.lines old)
             afresh <- World.startedRun world
             afresh `shouldNotBe` run
-  where
-    refusedAt rows = case replay g (logOf rows) of
-        Left (NoEdge _ event) -> Just (eventText event)
-        _ -> Nothing
 
 {- | A log of the architect before finalize: its talk's @architect.issue@
 is a pick no flow draws, which still reads typed ('historicalSteps'). A
@@ -483,7 +450,7 @@ so what needs no edge, as its note, still reads.
 oldArchitectSpec :: Text -> Spec
 oldArchitectSpec old = describe "a log of the architect before finalize" $ do
     it "reads every row typed, the old pick under its own name" $
-        map (Codec.eventType . (.event)) (toList (logOf old))
+        eventTypes old
             `shouldBe` [ "started"
                        , "fuel.set"
                        , "architect.issue"
@@ -493,12 +460,7 @@ oldArchitectSpec old = describe "a log of the architect before finalize" $ do
                        , "architect/notes.done"
                        ]
     it "is refused at the old pick on a strict replay" $
-        ( \case
-            Left (NoEdge _ event) -> Just (eventText event)
-            _ -> Nothing
-        )
-            (replay architectGraph (logOf old))
-            `shouldBe` Just "architect.issue"
+        refusedAt architectGraph old `shouldBe` Just "architect.issue"
     it "replays leniently past the old pick and its ticket, its note kept, to out" $
         (\state -> (state.at, state.ticket, Map.size state.tiers))
             <$> replayLenient architectGraph (logOf old)
@@ -512,7 +474,7 @@ refuses it; a lenient one drops both, and stands at the risk loop.
 oldContextSpec :: Text -> Spec
 oldContextSpec old = describe "a log of a review with a context loop" $ do
     it "reads every row typed, the old pick under its own name" $
-        map (Codec.eventType . (.event)) (toList (logOf old))
+        eventTypes old
             `shouldBe` [ "started"
                        , "fuel.set"
                        , "gather.done"
@@ -520,12 +482,7 @@ oldContextSpec old = describe "a log of a review with a context loop" $ do
                        , "context/notes.done"
                        ]
     it "is refused at the old pick on a strict replay" $
-        ( \case
-            Left (NoEdge _ event) -> Just (eventText event)
-            _ -> Nothing
-        )
-            (replay reviewGraph (logOf old))
-            `shouldBe` Just "context.enough"
+        refusedAt reviewGraph old `shouldBe` Just "context.enough"
     it "replays leniently past the old loop, to the risk loop's pick" $
         nodeName . (.at) <$> replayLenient reviewGraph (logOf old)
             `shouldBe` Right (StateName "risk")
@@ -540,7 +497,7 @@ SQLite: the E2E spec runs it over the same rows.
 oldReviewSpec :: Text -> Text -> Spec
 oldReviewSpec awaited judged = describe "a review run of the tier, group and judge steps" $ do
     it "reads every row, its retired tier, group, await and judge rows skipped" $
-        map (Codec.eventType . (.event)) (toList (logOf judged))
+        eventTypes judged
             `shouldBe` [ "started"
                        , "fuel.set"
                        , "requirement_added"
@@ -554,32 +511,18 @@ oldReviewSpec awaited judged = describe "a review run of the tier, group and jud
                        , "handback.done"
                        ]
     it "replays cut at its reviewers' await to gather, the step after fuel now" $
-        nodeName (snd (replayed reviewGraph awaited)).at
-            `shouldBe` StateName "gather"
+        stateAt reviewGraph awaited `shouldBe` StateName "gather"
     it
         "is refused by show, next and resume at handback.done with the start-afresh fix, while dump reads it"
         $ do
             world <- World.newWorld
             run <- World.startedRun world
-            World.editLog
-                world
-                (const (map (\row -> (rowOf row) {runId = run}) (Text.lines judged)))
+            World.editLog world . const $
+                [(rowOf row) {runId = run} | row <- Text.lines judged]
             refusals <- traverse (World.refusal world "" . pure) ["show", "next", "resume"]
             refusals
-                `shouldBe` [ ( "state "
-                                <> command
-                                <> ": run "
-                                <> run
-                                <> " does not replay - handback.done - no such arrow out of the end"
-                             ,
-                                 [ "state dump "
-                                    <> run
-                                    <> " prints its events; state init --notes <a new dir> starts afresh"
-                                 ]
-                             )
-                           | command <- ["show", "next", "resume"]
-                           ]
-            dumped <- World.succeeded =<< World.state world ["dump", run]
+                `shouldBe` map (unreplayable run "handback.done") ["show", "next", "resume"]
+            dumped <- World.called world ["dump", run]
             length dumped `shouldBe` length (Text.lines judged)
 
 {- | A review whose blockers lane was the scream lane, retired since: its
@@ -611,67 +554,34 @@ oldFlowGapsSpec old = describe "a log of the flow before derisk, with gaps" $ do
             , [t | (t, _) <- Set.toList (inserted inserts), t `elem` stepTables]
             )
                 `shouldBe` (
-                               [
-                                   [ Projection.SqlInteger 9
-                                   , Projection.SqlText "harness"
-                                   , Projection.SqlText "open"
-                                   , Projection.SqlNull
-                                   ]
-                               ,
-                                   [ Projection.SqlInteger 23
-                                   , Projection.SqlText "harness"
-                                   , Projection.SqlText "open"
-                                   , Projection.SqlNull
-                                   ]
-                               ,
-                                   [ Projection.SqlInteger 27
-                                   , Projection.SqlText "code"
-                                   , Projection.SqlText "open"
-                                   , Projection.SqlNull
-                                   ]
+                               [ gapRow 9 "harness" "open" Projection.SqlNull
+                               , gapRow 23 "harness" "open" Projection.SqlNull
+                               , gapRow 27 "code" "open" Projection.SqlNull
                                ]
                            , []
                            )
     it "takes a gap's fix and source, each in the gap's row" $ do
         world <- World.newWorld
         run <- World.startedRun world
-        World.editLog
+        World.editLog world (restOf old)
+        World.succeeds
             world
-            ( \rows ->
-                foldl
-                    (flip World.appendEvent)
-                    (take 1 rows)
-                    (map (.event) (NonEmpty.tail (logOf old)))
-            )
-        _ <-
-            World.succeeded
-                =<< World.state
-                    world
-                    ["gap", "fixed", run <> ":23", "--pr", "https://github.com/o/r/pull/2"]
-        _ <-
-            World.succeeded =<< World.state world ["gap", "source", run <> ":9", "code"]
+            ["gap", "fixed", run <> ":23", "--pr", "https://github.com/o/r/pull/2"]
+        World.succeeds world ["gap", "source", run <> ":9", "code"]
         after <- World.logged world
         gapRows (Registry.rows (NonEmpty.fromList after))
-            `shouldBe` [
-                           [ Projection.SqlInteger 9
-                           , Projection.SqlText "code"
-                           , Projection.SqlText "open"
-                           , Projection.SqlNull
-                           ]
-                       ,
-                           [ Projection.SqlInteger 23
-                           , Projection.SqlText "harness"
-                           , Projection.SqlText "fixed"
-                           , Projection.SqlText "https://github.com/o/r/pull/2"
-                           ]
-                       ,
-                           [ Projection.SqlInteger 27
-                           , Projection.SqlText "code"
-                           , Projection.SqlText "open"
-                           , Projection.SqlNull
-                           ]
+            `shouldBe` [ gapRow 9 "code" "open" Projection.SqlNull
+                       , gapRow 23 "harness" "fixed" (Projection.SqlText "https://github.com/o/r/pull/2")
+                       , gapRow 27 "code" "open" Projection.SqlNull
                        ]
   where
+    -- The columns 'gapRows' reads, in its order.
+    gapRow seq' source status fixPrUrl =
+        [ Projection.SqlInteger seq'
+        , Projection.SqlText source
+        , Projection.SqlText status
+        , fixPrUrl
+        ]
     gapRows inserts =
         sort
             [ mapMaybe (`Map.lookup` columns) ["id", "source", "status", "fix_pr_url"]
@@ -684,15 +594,53 @@ oldFlowGapsSpec old = describe "a log of the flow before derisk, with gaps" $ do
         , t <- toList p.tables
         ]
 
+-- | How a command refuses a run whose log takes this event where no arrow leaves.
+unreplayable :: Text -> Text -> Text -> (Text, [Text])
+unreplayable run event command =
+    ( "state "
+        <> command
+        <> ": run "
+        <> run
+        <> " does not replay - "
+        <> event
+        <> " - no such arrow out of the end"
+    ,
+        [ "state dump "
+            <> run
+            <> " prints its events; state init --notes <a new dir> starts afresh"
+        ]
+    )
+
+-- | The run's own first row, then every event of the fixture past its first.
+restOf :: Text -> [EventRow] -> [EventRow]
+restOf fixture rows =
+    foldl (flip World.appendEvent) (take 1 rows) . map (.event) . NonEmpty.tail $
+        logOf fixture
+
+-- | The type of each event of the fixture, in order.
+eventTypes :: Text -> [Text]
+eventTypes = map (Codec.eventType . (.event)) . toList . logOf
+
+-- | The event a strict replay of the fixture finds no edge for, if that is why it refuses.
+refusedAt :: OpenGraph -> Text -> Maybe Text
+refusedAt graph rows = case replay graph (logOf rows) of
+    Left (NoEdge _ event) -> Just (eventText event)
+    _ -> Nothing
+
+-- | Each live slot's workers so far, and where the slot stands at Max.
+slotAttempts :: RunState -> [(Int, Reviewer.Lifecycle)]
+slotAttempts state =
+    [ ( length (Work.attemptsOf state.reviewers slot)
+      , Reviewer.lifecycle Max state.reviewers slot
+      )
+    | slot <- Reviewer.liveSlots state.reviewers
+    ]
+
 {- | The v3 plan of the review the log replays to, on the head its gather
 read, as 'plannedJson' states it.
 -}
 planOf :: NonEmpty Envelope -> Post.PostPlan
-planOf logged = case Report.reviewReport
-    prUrl
-    Map.empty
-    logged
-    (either (error . show) id (replay reviewGraph logged)) of
+planOf logged = case Report.reviewReport prUrl Map.empty logged (replayedOn reviewGraph logged) of
     Left refusal -> error ("the review does not report: " <> show refusal)
     Right report -> case Report.reportHead report of
         Nothing -> error "the fixture's gather read no head"
@@ -719,7 +667,11 @@ rowsUpTo n = Text.unlines . take n . Text.lines
 replayed :: OpenGraph -> Text -> (NonEmpty Envelope, RunState)
 replayed graph rows =
     let logged = logOf rows
-     in (logged, either (error . show) id (replay graph logged))
+     in (logged, replayedOn graph logged)
+
+-- | Where the run the fixture replays to stands.
+stateAt :: OpenGraph -> Text -> StateName
+stateAt graph rows = nodeName (replayedOn graph (logOf rows)).at
 
 -- | The run's log, read from the rows as the store reads them.
 logOf :: Text -> NonEmpty Envelope
@@ -756,9 +708,9 @@ aeson, which keeps every key and value: the event decoder reads the JSON, not
 its spacing or key order.
 -}
 rowOf :: Text -> EventRow
-rowOf line = either (error . ("not a dump line: " <>)) id $ do
-    value <- eitherDecodeStrictText line
-    parseEither parser value
+rowOf =
+    either (error . ("not a dump line: " <>)) id
+        . (parseEither parser <=< eitherDecodeStrictText)
   where
     parser :: Value -> Parser EventRow
     parser = withObject "dump line" $ \o -> do

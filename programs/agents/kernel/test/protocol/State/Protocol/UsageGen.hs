@@ -1,6 +1,7 @@
 -- | Generators of a request's counts: each one 'parseUsageRow' takes.
 module State.Protocol.UsageGen (genRaw, genReported, genUsageRow) where
 
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
@@ -47,7 +48,7 @@ genRaw = do
         <*> pure cacheWrite
         <*> pure cacheWrite5m
         <*> pure cacheWrite1h
-        <*> pure (answer + if reported then reasoning else 0)
+        <*> pure (answer + fromMaybe 0 reasoned)
   where
     -- The lead, which has no parent, or a subagent with no parent known or another agent as its parent.
     agents :: [(Maybe Text, Maybe Text)]

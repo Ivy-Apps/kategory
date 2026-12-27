@@ -24,6 +24,7 @@ module State.Run.Epic (
     epicPr,
 ) where
 
+import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -103,9 +104,7 @@ final PR waits on the user's approval, and a run that ends first leaves it
 open with nobody to merge it.
 -}
 allMerged :: Map EpicName Epic -> Either Refusal ()
-allMerged epics = case [name | (name, epic) <- Map.toList epics, unmerged epic] of
-    name : _ -> Left (EpicUnmerged name)
-    [] -> Right ()
+allMerged = traverse_ (Left . EpicUnmerged) . Map.keys . Map.filter unmerged
   where
     unmerged = \case
         Open _ -> True

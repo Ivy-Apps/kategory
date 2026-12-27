@@ -6,7 +6,7 @@ module Effects.GitSpec (spec) where
 import Control.Exception (IOException)
 import Data.Bifunctor (bimap, first)
 import Data.Either (isLeft)
-import Data.Foldable (traverse_)
+import Data.Foldable (for_, traverse_)
 import Data.Functor (void)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -130,21 +130,8 @@ filesAt = describe "fileAt" $ do
 
             real
                 `shouldBe` inDoubleOn
-                    Worktree
-                        { gitDir = Right "/work/.git"
-                        , head = Just sha
-                        , branch = Just (Branch "main")
-                        , numstats = []
-                        , origin = Nothing
-                        , history = []
-                        , onOrigin = []
-                        , pullHeads = []
-                        , committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
-                        , mergeBases = []
-                        , trees = noTrees
-                        , originBranches = []
-                        , originTips = []
-                        , reaches = Map.empty
+                    (bare (Just sha))
+                        { committed = [((sha, Text.pack file), Text.pack text) | (file, text) <- contents]
                         }
                     program
             real
@@ -157,7 +144,7 @@ filesAt = describe "fileAt" $ do
                            ]
 
     it "throws at a commit the repo lacks" $ \repo ->
-        inRepo repo (fileAt (Sha (Text.replicate 40 "f")) (path "a.txt"))
+        inRepo repo (fileAt missing (path "a.txt"))
             `shouldThrow` anyIOException
   where
     contents =
@@ -224,7 +211,7 @@ blobs = describe "listBlobs" $ do
     it "throws at a commit the repo lacks" $ \repo ->
         inRepo
             repo
-            (listBlobs (Sha (Text.replicate 40 "f")) (Adr.Exact (path "a.txt") :| []))
+            (listBlobs missing (Adr.Exact (path "a.txt") :| []))
             `shouldThrow` anyIOException
   where
     asciiFiles =
@@ -294,21 +281,10 @@ merges = describe "mergeBase" $ do
 
             real
                 `shouldBe` inDoubleOn
-                    Worktree
-                        { gitDir = Right "/work/.git"
-                        , head = Just lone
-                        , branch = Just (Branch "lone")
-                        , numstats = []
-                        , origin = Nothing
+                    (bare (Just lone))
+                        { branch = Just (Branch "lone")
                         , history = [repo.head, feat, trunk]
-                        , onOrigin = []
-                        , pullHeads = []
-                        , committed = []
                         , mergeBases = [(pair, repo.head) | pair <- take 3 asked]
-                        , trees = noTrees
-                        , originBranches = []
-                        , originTips = []
-                        , reaches = Map.empty
                         }
                     program
             real
@@ -317,7 +293,7 @@ merges = describe "mergeBase" $ do
     it "throws at a commit the repo lacks" $ \repo ->
         inRepo
             repo
-            (mergeBase (Sha (Text.replicate 40 "f")) (Branch (shaText repo.head)))
+            (mergeBase missing (Branch (shaText repo.head)))
             `shouldThrow` anyIOException
 
 fetches :: SpecWith Cloned
@@ -346,8 +322,7 @@ fetches = describe "fetchCommit" $ do
     it
         "answers as git does: a commit here, one origin has, a missing pull ref, a pull ref past the commit, an unknown sha"
         $ \cloned -> do
-            let missing = Sha (Text.replicate 40 "f")
-                program :: (Git :> es) => Eff es [Outcome]
+            let program :: (Git :> es) => Eff es [Outcome]
                 program =
                     traverse
                         (fmap outcome . uncurry fetchCommit)
@@ -466,7 +441,7 @@ works = describe "localWork" $ do
     it "cannot tell with a merged head this repo lacks" $ \cloned -> do
         child <- childOf cloned
 
-        kind <$> workIn cloned child [Sha (Text.replicate 40 "f")]
+        kind <$> workIn cloned child [missing]
             `shouldReturn` Unreadable ""
 
     it
@@ -489,7 +464,7 @@ works = describe "localWork" $ do
 workSteps ::
     (Git :> es, RoFileSystem :> es, WrFileSystem :> es) => Sha -> Eff es [LocalWork]
 workSteps tip = do
-    clean <- traverse localWork [[], [tip], [Sha (Text.replicate 40 "f")]]
+    clean <- traverse localWork [[], [tip], [missing]]
     writeText "note.txt" "untracked\n"
     dirty <- localWork [tip]
     pure (map kind (clean <> [dirty]))
@@ -497,7 +472,7 @@ workSteps tip = do
 -- | A linked worktree of the clone, detached at its HEAD's commit on origin's branch.
 childOf :: Cloned -> IO FilePath
 childOf cloned = do
-    let child = cloned.repo.home </> "worktrees" </> "w"
+    let child = placeIn cloned "w"
     tip <- headIn cloned.repo.work
     _ <- inRepo cloned.repo (worktreeAdd child tip)
     pure child
@@ -524,24 +499,14 @@ unlocks = describe "worktreeUnlock" $ do
     it
         "answers as the double does: our lock, once and again, another's, one with no reason, a main checkout, no worktree"
         $ \repo -> do
-            let dir = repo.home </> "worktrees"
-                lock name options = gitIn repo.work (["worktree", "lock"] <> options <> [dir </> name])
-            _ <- inRepo repo (traverse (\name -> worktreeAdd (dir </> name) repo.head) held)
-            _ <- lock "ours" ["--reason", "chief"]
-            _ <- lock "theirs" ["--reason", "chief of others"]
-            _ <- lock "silent" []
+            let added :: (Git :> es) => FilePath -> Eff es ()
+                added top = traverse_ (\name -> worktreeAdd (top </> name) repo.head) held
+            inRepo repo (added (worktreesOf repo))
+            lockHeld repo
 
-            real <- inRepo repo (unlockSteps dir)
+            real <- inRepo repo (unlockSteps (worktreesOf repo))
 
-            let locks =
-                    Map.fromList
-                        [ ("/state/ours", Just chief)
-                        , ("/state/theirs", Just (LockReason "chief of others"))
-                        , ("/state/silent", Nothing)
-                        ]
-                double = inDoubleLocked noCheckouts {locks} (bare (Just repo.head)) $ do
-                    traverse_ (\name -> worktreeAdd ("/state" </> name) repo.head) held
-                    unlockSteps "/state"
+            let double = inDoubleHeld repo (added "/state" >> unlockSteps "/state")
             real
                 `shouldBe` [ Right Unlocked
                            , Right WasNotLocked
@@ -553,27 +518,17 @@ unlocks = describe "worktreeUnlock" $ do
             real `shouldBe` double
 
     it "reads each kind of lock as the double does, a deleted worktree's too" $ \repo -> do
-        let dir = repo.home </> "worktrees"
-            lock name options = gitIn repo.work (["worktree", "lock"] <> options <> [dir </> name])
-            asked :: (Git :> es) => FilePath -> Eff es [Either Text.Text Lock]
+        let asked :: (Git :> es) => FilePath -> Eff es [Either Text.Text Lock]
             asked top = traverse (lockAt . (top </>)) (held <> ["free", "none"])
             added :: (Git :> es) => FilePath -> Eff es ()
             added top = traverse_ (\name -> worktreeAdd (top </> name) repo.head) (held <> ["free"])
-        inRepo repo (added dir)
-        _ <- lock "ours" ["--reason", "chief"]
-        _ <- lock "theirs" ["--reason", "chief of others"]
-        _ <- lock "silent" []
-        removeDirectoryRecursive (dir </> "ours")
+        inRepo repo (added (worktreesOf repo))
+        lockHeld repo
+        removeDirectoryRecursive (worktreesOf repo </> "ours")
 
-        real <- inRepo repo (asked dir)
+        real <- inRepo repo (asked (worktreesOf repo))
         main' <- inRepo repo (lockAt repo.work)
 
-        let locks =
-                Map.fromList
-                    [ ("/state/ours", Just chief)
-                    , ("/state/theirs", Just (LockReason "chief of others"))
-                    , ("/state/silent", Nothing)
-                    ]
         real
             `shouldBe` map
                 Right
@@ -584,11 +539,7 @@ unlocks = describe "worktreeUnlock" $ do
                 , NotLocked
                 ]
         main' `shouldBe` Right NotLocked
-        real
-            `shouldBe` inDoubleLocked
-                noCheckouts {locks}
-                (bare (Just repo.head))
-                (added "/state" >> asked "/state")
+        real `shouldBe` inDoubleHeld repo (added "/state" >> asked "/state")
 
     it "unlocks one whose directory is gone, and leaves another's lock in place" $ \repo -> do
         let gone = repo.home </> "gone"
@@ -606,6 +557,29 @@ unlocks = describe "worktreeUnlock" $ do
         filter ((== "locked") . take 6) listed `shouldBe` ["locked theirs"]
   where
     held = ["ours", "theirs", "silent"]
+    -- Locks each held worktree of the repo, 'inDoubleHeld' the same ones under @/state@.
+    lockHeld :: Repo -> IO ()
+    lockHeld repo =
+        for_
+            [ ("ours", ["--reason", "chief"])
+            , ("theirs", ["--reason", "chief of others"])
+            , ("silent", [])
+            ]
+            $ \(name, options) ->
+                gitIn
+                    repo.work
+                    (["worktree", "lock"] <> options <> [worktreesOf repo </> name])
+
+-- | The program on the double at the repo's HEAD, a worktree of each kind of lock under @/state@.
+inDoubleHeld :: Repo -> Eff Doubled a -> a
+inDoubleHeld repo = inDoubleLocked noCheckouts {locks} (bare (Just repo.head))
+  where
+    locks =
+        Map.fromList
+            [ ("/state/ours", Just chief)
+            , ("/state/theirs", Just (LockReason "chief of others"))
+            , ("/state/silent", Nothing)
+            ]
 
 chief :: LockReason
 chief = LockReason "chief"
@@ -625,7 +599,7 @@ worktrees = around withRepo $ do
     it
         "adds a worktree detached at the commit, its missing parents made, git's top inside it"
         $ \repo -> do
-            let child = repo.home </> "worktrees" </> "r1"
+            let child = worktreesOf repo </> "r1"
 
             (added, top, branch) <-
                 inRepo repo $
@@ -640,12 +614,12 @@ worktrees = around withRepo $ do
     it
         "answers as git does: adds, refuses a taken path, removes from inside, refuses a gone one"
         $ \repo -> do
-            real <- inRepo repo (lifecycle (repo.home </> "worktrees" </> "r1") repo.head)
+            real <- inRepo repo (lifecycle (worktreesOf repo </> "r1") repo.head)
 
             real `shouldBe` inDouble (lifecycle "/state/worktrees/r1" repo.head)
 
     it "adds a worktree again where one was deleted by hand, once pruned" $ \repo -> do
-        let child = repo.home </> "worktrees" </> "r1"
+        let child = worktreesOf repo </> "r1"
         _ <- inRepo repo (worktreeAdd child repo.head)
         removeDirectoryRecursive child
 
@@ -659,7 +633,7 @@ worktrees = around withRepo $ do
     it
         "answers as git does: removes a clean worktree only if clean, never one holding an untracked or ignored file, which a forced removal takes"
         $ \repo -> do
-            real <- inRepo repo (ifClean (repo.home </> "worktrees") repo.head)
+            real <- inRepo repo (ifClean (worktreesOf repo) repo.head)
 
             real `shouldBe` inDouble (ifClean "/state/worktrees" repo.head)
             real `shouldBe` [Done, Refused, Refused, Done]
@@ -667,7 +641,7 @@ worktrees = around withRepo $ do
     it
         "keeps a worktree holding only ignored files, which plain git removes, if clean"
         $ \repo -> do
-            let child = repo.home </> "worktrees" </> "ignored"
+            let child = worktreesOf repo </> "ignored"
             _ <- inRepo repo (worktreeAdd child repo.head)
             writeFile (child </> ".gitignore") ".gitignore\n*.log\n"
             writeFile (child </> "build.log") "kept\n"
@@ -680,7 +654,7 @@ worktrees = around withRepo $ do
     it
         "keeps a worktree whose HEAD holds a commit no branch, tag or remote reaches, if clean"
         $ \repo -> do
-            let child = repo.home </> "worktrees" </> "detached"
+            let child = worktreesOf repo </> "detached"
             _ <- inRepo repo (worktreeAdd child repo.head)
             _ <- commitIn child [] "only here"
 
@@ -690,7 +664,7 @@ worktrees = around withRepo $ do
             doesDirectoryExist child `shouldReturn` True
 
     it "removes a worktree whose commits a branch reaches, if clean" $ \repo -> do
-        let child = repo.home </> "worktrees" </> "branched"
+        let child = worktreesOf repo </> "branched"
         _ <- inRepo repo (worktreeAdd child repo.head)
         _ <- commitIn child [] "on a branch"
         _ <- gitIn child ["switch", "--quiet", "-c", "topic"]
@@ -796,7 +770,7 @@ placements = describe "worktreePlace" $ do
             other = placeIn cloned "other"
         _ <- inRepo cloned.repo (worktreePlace chief one (NewBranch (cut "one" "main")))
         _ <- inRepo cloned.repo (worktreeAdd other cloned.repo.head)
-        mapM_ removeDirectoryRecursive [one, other]
+        traverse_ removeDirectoryRecursive [one, other]
 
         removed <- inRepo cloned.repo (worktreeRemove one RecordOnly)
 
@@ -815,8 +789,7 @@ placements = describe "worktreePlace" $ do
     it
         "answers as git does: a taken path, a held, taken or missing branch, a missing base or commit, a standing record, locks"
         $ \cloned -> do
-            real <-
-                inRepo cloned.repo (placing (cloned.repo.home </> "worktrees") cloned.onBase)
+            real <- inRepo cloned.repo (placing (worktreesOf cloned.repo) cloned.onBase)
 
             real
                 `shouldBe` inDoubleOn (atOrigin cloned) (placing "/state/worktrees" cloned.onBase)
@@ -869,10 +842,7 @@ placing dir tip =
         , ("taken path", place "a" (onBranch "topic"))
         , ("missing branch", place "b" (onBranch "gone"))
         , ("missing base", place "b" (NewBranch (cut "c" "gone")))
-        ,
-            ( "missing commit"
-            , place "b" (Existing (Detached (Sha (Text.replicate 40 "f"))))
-            )
+        , ("missing commit", place "b" (Existing (Detached missing)))
         , ("detached at origin", place "d" (AtOrigin (Branch "main")))
         , ("record of a standing one", worktreeRemove (dir </> "d") RecordOnly)
         , ("forced, locked", worktreeRemove (dir </> "d") Forced)
@@ -924,11 +894,10 @@ found = describe "findBranch" $ do
                         ]
                     , Right (Branch "main")
                     )
-                worktreesDir = cloned.repo.home </> "worktrees"
 
-            real <- inRepo cloned.repo (program worktreesDir)
+            real <- inRepo cloned.repo (program (worktreesOf cloned.repo))
 
-            real `shouldBe` expected cloned.repo.work worktreesDir
+            real `shouldBe` expected cloned.repo.work (worktreesOf cloned.repo)
             inDoubleOn (atOrigin cloned) (program "/state/worktrees")
                 `shouldBe` expected "/work" "/state/worktrees"
 
@@ -941,7 +910,7 @@ found = describe "findBranch" $ do
             `shouldReturn` (Right (InWorktree at), Right (Just (OnBranch (Branch "gone"))))
 
     it "tells a branch it cannot ask origin for from one origin lacks" $ \cloned -> do
-        removeDirectoryRecursive (cloned.repo.work </> ".." </> "origin")
+        removeDirectoryRecursive cloned.origin
 
         asked <-
             inRepo
@@ -962,10 +931,7 @@ found = describe "findBranch" $ do
                        ]
 
     it "has no default branch where origin's HEAD is detached" $ \cloned -> do
-        _ <-
-            gitIn
-                (cloned.repo.work </> ".." </> "origin")
-                ["switch", "--quiet", "--detach", "main"]
+        _ <- gitIn cloned.origin ["switch", "--quiet", "--detach", "main"]
 
         inRepo cloned.repo defaultBranch
             `shouldReturn` Left "origin's HEAD names no branch"
@@ -1010,6 +976,10 @@ names = describe "branchNamed" $
         , "a\\b"
         ]
 
+-- | A commit no repo here holds.
+missing :: Sha
+missing = Sha (Text.replicate 40 "f")
+
 cut :: Text.Text -> Text.Text -> Cut
 cut new base = Cut {branch = Branch new, base = Branch base}
 
@@ -1017,7 +987,11 @@ onBranch :: Text.Text -> StartPoint
 onBranch = Existing . OnBranch . Branch
 
 placeIn :: Cloned -> FilePath -> FilePath
-placeIn cloned name = cloned.repo.home </> "worktrees" </> name
+placeIn cloned name = worktreesOf cloned.repo </> name
+
+-- | Where the state home keeps worktrees.
+worktreesOf :: Repo -> FilePath
+worktreesOf repo = repo.home </> "worktrees"
 
 -- | Why the worktree at the path is locked, as git keeps it; a failure for no lock.
 lockOf :: FilePath -> IO Text.Text

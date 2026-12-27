@@ -13,7 +13,7 @@ module State.GraphQl (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (join)
+import Control.Monad (foldM, join)
 import Data.Aeson (FromJSON, Key, Object, Value (String))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
@@ -75,9 +75,9 @@ optionalErrors prefixes = parseEither $ withObject "reply" $ \reply -> do
 
 -- | The object at the end of these keys.
 objectAt :: [Text] -> Object -> Parser Object
-objectAt keys start = foldl step (pure start) keys
+objectAt keys start = foldM step start keys
   where
-    step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
+    step parent key = parent .: Key.fromText key >>= withObject (Text.unpack key) pure
 
 -- | This key of the object at the outer one: Nothing when either is absent or null.
 optionalIn :: (FromJSON a) => Key -> Key -> Object -> Parser (Maybe a)

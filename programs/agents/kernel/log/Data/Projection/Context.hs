@@ -21,9 +21,9 @@ module Data.Projection.Context (
 ) where
 
 import Control.Monad (mfilter)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.Json (jsonText)
-import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -89,7 +89,7 @@ projection =
 -- | The run's rows in every table of this projection, from its trace.
 rows :: NonEmpty (Envelope, RunState) -> [Insert]
 rows trace =
-    concatMap (\e -> lineRows e <> labelRows e) lines'
+    foldMap (\e -> lineRows e <> labelRows e) lines'
         <> [ stopgapInsert (StopgapRow final.run at stopgap)
            | (at, stopgap) <- Map.toList final.stopgaps
            ]
@@ -324,7 +324,7 @@ artifacts =
     -- A file's kinds, then a URL's: both spell their other kind @other@.
     artifactKinds =
         enumIn
-            ( nub
+            ( nubOrd
                 ( map fileKindText [minBound .. maxBound]
                     <> map urlKindText [minBound .. maxBound]
                 )

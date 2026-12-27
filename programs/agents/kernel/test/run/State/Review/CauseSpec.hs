@@ -146,8 +146,8 @@ spec = do
                     forAll (Gen.filter ((`Set.notMember` others) . laneSlotOf) genLaneSlot)
                 inside <- forAll (Gen.filter (/= outside) genLaneSlot)
                 settledWhy <- forAll genNonBlank
-                let ids = map causeId [1 ..]
-                    listed = zipWith (\cid _ -> Cause cid (titled "a cause")) ids fates
+                let fated = zip (map causeId [1 ..]) fates
+                    listed = [Cause cid (titled "a cause") | (cid, _) <- fated]
                     planted = Set.insert (laneSlotOf inside) others
                     -- Each fate, the owner it gives its cause and what the check names it.
                     given = \case
@@ -157,9 +157,9 @@ spec = do
                         Unplanted' -> (Just (OwnedBy outside), \cid -> Just (NotPlanted cid outside))
                     owners =
                         Map.fromList
-                            [(cid, owner) | (cid, fate) <- zip ids fates, Just owner <- [fst (given fate)]]
+                            [(cid, owner) | (cid, fate) <- fated, Just owner <- [fst (given fate)]]
                     named =
-                        [unowned | (cid, fate) <- zip ids fates, Just unowned <- [snd (given fate) cid]]
+                        [unowned | (cid, fate) <- fated, Just unowned <- [snd (given fate) cid]]
                 unownedCauses listed owners planted === named
     describe "laneSlot" $ do
         it "reads back each lane's slot it gives" . hedgehog $ do
@@ -225,6 +225,6 @@ genHandback =
             (Range.linear 0 5)
             ( Gen.choice
                 [ genTitle
-                , genTitle >>= \title -> render (1, title)
+                , render . (1,) =<< genTitle
                 ]
             )

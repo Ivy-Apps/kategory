@@ -36,6 +36,7 @@ import State.Run.Event qualified as AgentLaunch (AgentLaunch (..))
 import State.Run.Event qualified as Event (Start (..), Url (..))
 import State.Run.EventGen (
     absolutePath,
+    asksAt,
     fuelSet,
     genText,
     inSession,
@@ -81,13 +82,10 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` replicate 2 (Just (GoesOn (runId "e1") EngineerFlow))
 
         it "refuses a run whose log names no session" $
-            refusedTarget (engineer "e1" (fuelSet Balanced : finished))
-                `shouldBe` Just (NoSession (runId "e1"))
+            refusedTarget unboundEngineer `shouldBe` Just (NoSession (runId "e1"))
 
         it "takes the session that started a run none bound" $
-            sessionOf
-                (scopeIn (alone (inLead (engineer "e1" (fuelSet Balanced : finished)))))
-                `shouldBe` leadSession
+            (sessionOf . scopeIn . alone . inLead) unboundEngineer `shouldBe` leadSession
 
         it "refuses a run chief's own session leads" $
             refusedTarget (inSessionOf chief (finishedEngineer []))
@@ -180,10 +178,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` replicate 2 [OpenPr (HeldPr one PrReady (runId "c1"))]
 
         it "refuses each fact that was not gathered" $
-            either
-                toList
-                (const [])
-                (gate (scopeIn (alone (finishedEngineer (ready one)))) [] Map.empty)
+            refusals (gate (scopeIn (alone (finishedEngineer (ready one)))) [] Map.empty)
                 `shouldBe` [ UnknownPr (HeldPr one PrReady (runId "e1")) "it was not asked about"
                            , UnsafePlace workDir (CannotCheck "it was not checked")
                            ]
@@ -196,10 +191,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldSatisfy` isRight
 
         it "allows no remote only for a 10x root's own run directory, a main checkout" $
-            [ either
-                toList
-                (const [])
-                (gateOf (alone root) {work = const (NoRemote checkout)})
+            [ refusals (gateOf (alone root) {work = const (NoRemote checkout)})
             | root <- [finishedTenX [] [], finishedEngineer []]
             , checkout <- [MainCheckout, LinkedWorktree]
             ]
@@ -212,22 +204,12 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                 `shouldBe` map Just ["/t/a.jsonl", "/t/a.jsonl", "/t/b.jsonl"]
 
         it "names the session's harness as its log does" $
-            Map.lookup
-                "harness"
-                ( jsonOf
-                    ( alone
-                        ( inLead
-                            ( engineer
-                                "e1"
-                                (startedUnder "opencode" Nothing Nothing : fuelSet Balanced : finished)
-                            )
-                        )
-                    )
-                )
+            (Map.lookup "harness" . jsonOf . alone . inLead . engineer "e1")
+                (startedUnder "opencode" Nothing Nothing : fuelSet Balanced : finished)
                 `shouldBe` Just "opencode"
 
         it "has no transcript and no harness of a session none names" $ do
-            let pass = jsonOf (alone (inLead (engineer "e1" (fuelSet Balanced : finished))))
+            let pass = jsonOf . alone . inLead $ unboundEngineer
             map (`Map.lookup` pass) ["transcript", "harness"]
                 `shouldBe` [Just Null, Just Null]
 
@@ -303,7 +285,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     (alone (finishedEngineer [begunIn "/work", begunIn "/main"]))
                         { launched =
                             [ launchIn leadSession
-                            , (launchIn other) {AgentLaunch.worktree = absolutePath "/c"}
+                            , launchedAt (absolutePath "/c") other
                             ]
                         }
                 )
@@ -313,23 +295,18 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                            ]
 
         it "names the launch of every session that led the run, and of no other" $ do
-            let launchedAt session dir =
-                    (launchIn (SessionId session)) {AgentLaunch.worktree = absolutePath dir}
+            let
                 -- The start, then a bind of each session that took the run over.
                 relayed =
                     ledBy
                         (SessionId "starter" :| [SessionId "second", leadSession])
                         (engineer "e1" ([bind, bind, fuelSet Balanced] <> finished))
-            placesToCheck
-                ( scopeIn
-                    (alone relayed)
-                        { launched =
-                            [ launchedAt "starter" "/starter"
-                            , launchedAt "second" "/second"
-                            , launchedAt "stranger" "/stranger"
-                            ]
-                        }
-                )
+                launched =
+                    [ launchedAt (absolutePath "/starter") (SessionId "starter")
+                    , launchedAt (absolutePath "/second") (SessionId "second")
+                    , launchedAt (absolutePath "/stranger") (SessionId "stranger")
+                    ]
+            placesToCheck (scopeIn (alone relayed) {launched})
                 `shouldBe` [ Place (absolutePath "/second") IfThere
                            , Place (absolutePath "/starter") IfThere
                            , Place workDir IfThere
@@ -360,8 +337,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             let done =
                     unlocks
                         shared
-                        (Map.singleton workDir held)
-                        (Map.singleton workDir (Use lock (concatMap goingOnOf users)))
+                        (inWorkDir held)
+                        (inWorkDir (Use lock (foldMap goingOnOf users)))
                         (Map.singleton other (runsOfOther users))
                 free =
                     (held, lock) == (NoLocalWork, LockedByChief)
@@ -373,10 +350,9 @@ spec = describe "State.Protocol.ChiefArchive" $ do
             nubOrd (map fst done.kept) === [workDir | not (free || silent)]
 
         it "names work that is nowhere else once, whoever locked it" $
-            [ (unlocks shared (Map.singleton workDir (Holds "1 file")) uses Map.empty).kept
+            [ (unlocks shared (inWorkDir (Holds "1 file")) (inWorkDir (Use lock [])) Map.empty).kept
             | lock <-
                 [NotLocked, LockedOtherwise (Just "mine"), LockUnreadable "why", LockedByChief]
-            , let uses = Map.singleton workDir (Use lock [])
             ]
                 `shouldBe` map
                     (map (workDir,))
@@ -388,9 +364,9 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
         it "names who still uses it, and keeps a lock it was told nothing of" $ do
             let keptBy uses =
-                    (.kept) . unlocks shared (Map.singleton workDir NoLocalWork) uses . Map.fromList
+                    (.kept) . unlocks shared (inWorkDir NoLocalWork) uses . Map.fromList
                 over = (other, [inSessionOf other (finishedEngineer [])])
-                chiefsWith = Map.singleton workDir . Use LockedByChief . goingOnOf
+                chiefsWith = inWorkDir . Use LockedByChief . goingOnOf
             keptBy (chiefsWith Another) [over]
                 `shouldBe` [(workDir, UsedBy (runId "e2") (Just other))]
             keptBy (chiefsWith UnreadRun) [over]
@@ -412,14 +388,12 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                         (.unlock) $
                             unlocks
                                 shared
-                                (Map.singleton workDir NoLocalWork)
-                                (Map.singleton workDir (Use LockedByChief [child]))
-                                ( Map.singleton
-                                    other
-                                    [inSessionOf other (tenX (bind : spawned : events) [child]), child]
-                                )
+                                (inWorkDir NoLocalWork)
+                                (inWorkDir (Use LockedByChief [child]))
+                                (Map.singleton other [inSessionOf other root, child])
                       where
                         child = inSessionOf childLeader (engineerFrom childLead "c1" [bind])
+                        root = tenX (bind : spawned : events) [child]
                 map unlockedOf ((,) <$> [other, leadSession] <*> [[], [stopped]])
                     `shouldBe` [[], [workDir], [], []]
 
@@ -431,8 +405,8 @@ spec = describe "State.Protocol.ChiefArchive" $ do
                     done =
                         unlocks
                             (scopeIn (alone root))
-                            (Map.singleton workDir NoLocalWork)
-                            (Map.singleton workDir (Use LockedByChief [child]))
+                            (inWorkDir NoLocalWork)
+                            (inWorkDir (Use LockedByChief [child]))
                             Map.empty
                 (done.unlock, done.kept) `shouldBe` ([workDir], [])
 
@@ -468,13 +442,23 @@ spec = describe "State.Protocol.ChiefArchive" $ do
   where
     answered = "state answer r7f2:2 \"<answer>\"  # in session a, with the user's answer"
     refusedTarget = either Just (const Nothing) . target chief . rootOf
+    refusals = either toList (const [])
+    unboundEngineer = engineer "e1" (fuelSet Balanced : finished)
     said = outputLine (scopeIn (alone (finishedEngineer [])))
     shared =
         scopeIn
             (alone (finishedEngineer []))
                 { bound = finishedEngineer [] : goingOnOf ItsOwn
-                , launched = [(launchIn other) {AgentLaunch.worktree = workDir}]
+                , launched = [launchedAt workDir other]
                 }
+
+-- | 'launchIn' this session, its agent in this worktree.
+launchedAt :: AbsPath -> SessionId -> AgentLaunch
+launchedAt dir session = (launchIn session) {AgentLaunch.worktree = dir}
+
+-- | This of the one worktree 'workDir'.
+inWorkDir :: a -> Map AbsPath a
+inWorkDir = Map.singleton workDir
 
 -- | The facts of an archive of the named run.
 data World = World
@@ -554,21 +538,16 @@ worldOf settled handed ending bads =
                 <> [Unread (runId "u1") | has HasUnreadRoot]
                 <> [inLead (engineer "e2" [bind]) | has HasRootGoingOn]
                 <> [inLead (engineer "e3" []) | has HasUnboundGoingOn]
-                <> [ inLead
-                        ( engineer
-                            "e4"
-                            ( [asks (runId "e4") 1 | has AsksInUnbound]
-                                <> [fuelSet Balanced]
-                                <> ending
-                            )
-                        )
-                   ]
+                <> [neverBound]
         , launched = [launchIn leadSession]
         , prs = prAt
         , work = workAt
         }
   where
     has = (`Set.member` bads)
+    neverBound =
+        inLead . engineer "e4" $
+            [asks (runId "e4") 1 | has AsksInUnbound] <> [fuelSet Balanced] <> ending
     prAt url
         | url `elem` [one, two] = handed
         | url == working, has HasOpenPr = PrOpen
@@ -580,23 +559,11 @@ worldOf settled handed ending bads =
         | path == absolutePath "/work/b", has HasUncheckedPlace = Unreadable "offline"
         | otherwise = NoLocalWork
     root =
-        inLead
-            ( engineerFrom
-                start {Event.worktree = engineerDir}
-                "e1"
-                ( [bind]
-                    <> [asks (runId "e1") 2 | has AsksInOverRoot]
-                    <> ready one
-                    <> ending
-                )
-            )
+        inLead . engineerFrom start {Event.worktree = engineerDir} "e1" $
+            [bind] <> [asks (runId "e1") 2 | has AsksInOverRoot] <> ready one <> ending
     child =
-        inLead
-            ( engineerFrom
-                childLead {Event.worktree = childDir}
-                "c1"
-                [asks (runId "c1") 1 | has AsksInChild]
-            )
+        inLead . engineerFrom childLead {Event.worktree = childDir} "c1" $
+            [asks (runId "c1") 1 | has AsksInChild]
     unreadChild = [Unread (runId "c2") | has HasUnreadChild]
     engineerDir = absolutePath "/wt/e1"
     childDir = absolutePath "/wt/c1"
@@ -705,10 +672,7 @@ handover =
 
 -- | A question of the run's own, logged at this seq, in triage.
 asks :: RunId -> Natural -> Event
-asks asker n = Asked (Asking (questionOf (QId asker n)) (StateName "context") Itself) mempty
-
-questionOf :: QId -> Question
-questionOf qid = Question qid Pick (oneLine "Which?")
+asks asker n = asksAt (StateName "context") "Which?" (QId asker n) Pick Itself
 
 -- | A commit as GitHub writes it, in full.
 commit :: Text
@@ -716,7 +680,9 @@ commit = Text.replicate 40 "a"
 
 -- | A question of the run @r@, waiting so.
 asksIn :: Standing -> Waits -> Refusal
-asksIn standing waits = Asks run leadSession (questionOf (QId run 2)) waits standing
+asksIn standing waits = Asks run leadSession question waits standing
+  where
+    question = Question (QId run 2) Pick (oneLine "Which?")
 
 -- | GitHub's reply to 'prStateQuery' with these fields of the PR.
 pullRequest :: [Pair] -> Value

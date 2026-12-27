@@ -1,5 +1,6 @@
 module State.Cli.Render.MermaidSpec (spec) where
 
+import Data.Foldable (traverse_)
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -89,7 +90,7 @@ spec = describe "State.Cli.Render.Mermaid" $ do
                 ]
 
     it "classes each state of every flow at most once, and only its own states" $
-        mapM_
+        traverse_
             ((`shouldSatisfy` classedOnceAmongOwn) . Text.lines)
             [render engineer, render tenX, render architect, render reviewRun]
   where

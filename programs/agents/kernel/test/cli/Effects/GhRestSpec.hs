@@ -1,6 +1,7 @@
 -- | How a REST response @gh api -i@ printed reads: status, header fields, body.
 module Effects.GhRestSpec (spec) where
 
+import Data.Function (on)
 import Data.List (nubBy)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -20,7 +21,7 @@ spec = describe "Effects.Gh.parseIncluded" $ do
         let got = parseIncluded unauthorized
 
         ( fmap (.status.statusCode) got
-            , header "x-github-request-id" . (.headers) =<< got
+            , headerOf "x-github-request-id" got
             , (.body) <$> got
             )
             `shouldBe` ( Just 401
@@ -33,8 +34,8 @@ spec = describe "Effects.Gh.parseIncluded" $ do
         let got = parseIncluded ok
 
         ( fmap (.status.statusCode) got
-            , header "X-RateLimit-Remaining" . (.headers) =<< got
-            , header "x-ratelimit-reset" . (.headers) =<< got
+            , headerOf "X-RateLimit-Remaining" got
+            , headerOf "x-ratelimit-reset" got
             , (.body) <$> got
             )
             `shouldBe` ( Just 200
@@ -44,9 +45,9 @@ spec = describe "Effects.Gh.parseIncluded" $ do
                        )
 
     it "joins a repeated field's values in order" $
-        ( header "vary" . (.headers)
-            =<< parseIncluded "HTTP/2.0 204 No Content\nVary: Accept\r\nvary: Cookie\r\n\r\n"
-        )
+        headerOf
+            "vary"
+            (parseIncluded "HTTP/2.0 204 No Content\nVary: Accept\r\nvary: Cookie\r\n\r\n")
             `shouldBe` Just "Accept, Cookie"
 
     it "reads an empty body as empty" $
@@ -75,7 +76,7 @@ spec = describe "Effects.Gh.parseIncluded" $ do
             code <- forAll (Gen.integral (Range.linear 100 599))
             fields <-
                 forAll
-                    ( nubBy (\a b -> Text.toLower (fst a) == Text.toLower (fst b))
+                    ( nubBy ((==) `on` Text.toLower . fst)
                         <$> Gen.list (Range.linear 0 8) genField
                     )
             payload <- forAll genBody
@@ -91,6 +92,10 @@ spec = describe "Effects.Gh.parseIncluded" $ do
             fmap (\r -> map (\(name, _) -> header (Text.toUpper name) r.headers) fields) got
                 === Just (map (Just . snd) fields)
             fmap (.body) got === Just (encodeUtf8 payload)
+
+-- | The value of this field, when gh printed a response that has it.
+headerOf :: Text -> Maybe RestResponse -> Maybe Text
+headerOf name got = header name . (.headers) =<< got
 
 -- | A response as gh prints it: the status line ended by LF, each field by CRLF.
 printed :: Natural -> [(Text, Text)] -> Text -> Text

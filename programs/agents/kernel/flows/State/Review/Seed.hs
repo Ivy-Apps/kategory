@@ -58,7 +58,7 @@ tierText = \case
 
 -- | Every tier's name, as a usage line offers them: @a|b|c@.
 tierChoices :: Text
-tierChoices = Text.intercalate "|" (map tierText (tiers SweepClean))
+tierChoices = Text.intercalate "|" . map tierText . tiers $ SweepClean
 
 -- | Every tier at this sweep; only a docs-only diff is swept.
 tiers :: Sweep -> [Tier]

@@ -238,14 +238,7 @@ reviewReport pr totals events state =
             (runFacts totals events)
             state.assessment
             verdicts
-            Log.Staffing
-                { tiered = state.tiered
-                , live =
-                    [ (slot, standing slot)
-                    | slot <- Reviewer.liveSlots state.reviewers
-                    ]
-                , standings = Verifier.standings (fuelOf state) state.verifiers
-                }
+            (staffingOf state)
             state.review
     latest =
         let view = viewWith Log.latestView
@@ -254,17 +247,27 @@ reviewReport pr totals events state =
                 , hunks
                 , view
                 }
-    standing slot
-        | Reviewer.failed (fuelOf state) state.reviewers slot = Log.LiveFailed
-        | slot `elem` Reviewer.unsettled (fuelOf state) state.reviewers =
-            Log.LiveUnsettled
-        | otherwise = Log.LiveSettled
     verdicts =
         Map.fromList
             [ (rid, judgement)
             | Just picks <- [state.judgement]
             , (Keyed rid _, judgement) <- Map.toList picks.verdicts
             ]
+
+-- | Where the review's reviewers and verifiers stand at the run's Fuel.
+staffingOf :: RunState -> Log.Staffing
+staffingOf state =
+    Log.Staffing
+        { tiered = state.tiered
+        , live = [(slot, standing slot) | slot <- Reviewer.liveSlots state.reviewers]
+        , standings = Verifier.standings (fuelOf state) state.verifiers
+        }
+  where
+    standing slot
+        | Reviewer.failed (fuelOf state) state.reviewers slot = Log.LiveFailed
+        | slot `elem` Reviewer.unsettled (fuelOf state) state.reviewers =
+            Log.LiveUnsettled
+        | otherwise = Log.LiveSettled
 
 {- | How the run went, from each span's tokens, as the store's @v_spans@
 derives them, and its whole log. 'spenderOf' says whose span each is. Each

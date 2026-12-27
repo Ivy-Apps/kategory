@@ -23,8 +23,7 @@ spec = describe "the user's feedback over the doubles" $ before newWorld $ do
                 _ <- driveOut world acts
                 next <- state world ["next"]
                 fed <-
-                    succeeded
-                        =<< state world ["feedback", "--sentiment", "negative", "make", "it", "blue"]
+                    called world ["feedback", "--sentiment", "negative", "make", "it", "blue"]
                 again <- state world ["next"]
                 events <- map (.event) <$> logged world
                 ( map (Text.takeWhile (/= ' ')) (recorded fed)
@@ -42,22 +41,15 @@ spec = describe "the user's feedback over the doubles" $ before newWorld $ do
         "refuses a sentiment other than negative, neutral or positive, logging nothing"
         $ \world -> do
             _ <- startedRun world
-            before' <- loggedEvents world
-            ran <- state world ["feedback", "--sentiment", "angry", "make", "it", "blue"]
-            logged' <- loggedEvents world
-            (ran.code, ran.err, logged')
-                `shouldBe` ( 2
-                           ,
-                               [ "state feedback: --sentiment angry - a sentiment is negative|neutral|positive"
-                               , "fix: state help"
-                               ]
-                           , before'
-                           )
+            ran <-
+                loggingNothing world $
+                    state world ["feedback", "--sentiment", "angry", "make", "it", "blue"]
+            ran
+                `shouldRefuseWith` [ "state feedback: --sentiment angry - a sentiment is negative|neutral|positive"
+                                   , "fix: state help"
+                                   ]
 
     it "refuses feedback with no sentiment, logging nothing" $ \world -> do
         _ <- startedRun world
-        before' <- loggedEvents world
-        ran <- state world ["feedback", "make", "it", "blue"]
-        logged' <- loggedEvents world
-        (ran.code, take 1 ran.err, logged')
-            `shouldBe` (2, ["Missing: --sentiment negative|neutral|positive"], before')
+        ran <- loggingNothing world $ state world ["feedback", "make", "it", "blue"]
+        ran `shouldRefuseSaying` "Missing: --sentiment negative|neutral|positive"

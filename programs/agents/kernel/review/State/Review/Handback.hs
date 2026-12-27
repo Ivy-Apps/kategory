@@ -43,8 +43,8 @@ import Control.Monad (guard, mfilter, (<=<))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isAlphaNum, isDigit, isSpace)
 import Data.Either (partitionEithers)
-import Data.Foldable (toList)
-import Data.List (find, partition, tails)
+import Data.Foldable (asum, toList)
+import Data.List (find, inits, partition, tails)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -54,6 +54,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Category.Fuel (parseByName)
+import State.List (repeated)
 import State.Requirement.Id (
     RequirementId,
     firstId,
@@ -66,6 +67,7 @@ import State.Review.Finding (
     Finding (..),
     FindingId,
     FindingNo,
+    Line,
     Location (..),
     Path,
     PlaceRead (..),
@@ -322,20 +324,28 @@ parseBlock diffFiles listed raw =
     )
   where
     (preamble, sections) =
-        sectioned (filter (not . fence) (map Text.stripEnd (Text.lines raw)))
+        sectioned . blockLines $ raw
     lines' section = concat [body | (at, body) <- sections, at == section]
     (coverageErrors, coverage) =
-        partitionEithers (map coveragePath (filter (not . Text.null) (lines' Coverage)))
+        partitionEithers . map coveragePath . filter (not . Text.null) . lines' $
+            Coverage
     (findingErrors, written) =
-        partitionEithers
-            (diffFindings diffFiles (Set.fromList coverage) (lines' Findings))
+        partitionEithers . diffFindings diffFiles (Set.fromList coverage) . lines' $
+            Findings
     findings = renumbered written
     (requirements, requirementErrors) = requirementsIn listed (lines' Requirements)
     coveragePath line =
         maybe
             (Left (MalformedLine Coverage line))
             (Right . unprefixed diffFiles . locationPath)
-            (readLocation (unbulleted (Text.stripStart line)))
+            . readLocation
+            . unbulleted
+            . Text.stripStart
+            $ line
+
+-- | A block's lines, their trailing spaces dropped, but for a code fence's own.
+blockLines :: Text -> [Text]
+blockLines = filter (not . fence) . map Text.stripEnd . Text.lines
 
 {- | The finding blocks the lead raises from a concern, as a reviewer writes
 them under @## Findings@, given the diff's files, each place read as
@@ -346,20 +356,13 @@ severity, and one does at least. An Exposure word it does not know reads as
 -}
 findingBlocks :: Set Path -> Text -> Either Text (NonEmpty (Finding FindingNo))
 findingBlocks diffFiles raw =
-    case partitionEithers
-        ( diffFindings
-            diffFiles
-            Set.empty
-            (filter (not . fence) (map Text.stripEnd (Text.lines raw)))
-        ) of
+    case partitionEithers . diffFindings diffFiles Set.empty . blockLines $ raw of
         ([], findings) ->
-            maybe
-                ( Left
-                    "no finding block, F<k> <path>:<line> <Severity> <title>, with its why and Fix: lines indented"
-                )
-                Right
-                (nonEmpty (map foundFinding findings))
-        (errors, _) -> Left (Text.intercalate " " (map renderBlockError errors))
+            maybe (Left noFinding) Right . nonEmpty . map foundFinding $ findings
+        (errors, _) -> Left (Text.unwords (map renderBlockError errors))
+  where
+    noFinding =
+        "no finding block, F<k> <path>:<line> <Severity> <title>, with its why and Fix: lines indented"
 
 {- | The findings under a Findings section ('findingsIn'), each at the diff
 file its path means ('unprefixed'), given the diff's files and the others
@@ -413,7 +416,7 @@ unprefixed diffFiles written
     inDiff = (`Set.member` diffFiles)
     raw = pathText written
     dotless = fromMaybe written (without "./" written)
-    stripped = fromMaybe dotless (listToMaybe (mapMaybe (`without` dotless) ["a/", "b/"]))
+    stripped = fromMaybe dotless (without "a/" dotless <|> without "b/" dotless)
     without prefix = parsePath <=< Text.stripPrefix prefix . pathText
     endings =
         [ file
@@ -457,20 +460,19 @@ findingsIn known = \case
     line : rest
         | Text.null line -> findingsIn known rest
         | Nothing <- nonNone line -> findingsIn known rest
-        | otherwise ->
-            let header = findingHeader line
-                (keyed, rest') = span (\l -> isJust header && isJust (exposureKey l)) rest
-                (indentedBody, after) = span (\l -> Text.null l || indented l) rest'
-                body = keyed <> indentedBody
-                read' =
-                    header >>= \written ->
-                        findingOf known written (filter (not . Text.null) (map Text.strip body))
-             in ( case read' of
-                    Nothing -> [Left (MalformedLine Findings (Text.stripEnd (Text.unlines (line : body))))]
-                    Just (finding, Rated) -> [Right finding]
-                    Just (finding, Unrated) -> [Right finding, Left (UnratedFinding line)]
-                )
-                    <> findingsIn known after
+        | otherwise -> bullet <> findingsIn known after
+      where
+        header = findingHeader line
+        (keyed, rest') = span (\l -> isJust header && isJust (exposureKey l)) rest
+        (indentedBody, after) = span (\l -> Text.null l || indented l) rest'
+        body = keyed <> indentedBody
+        read' = do
+            written <- header
+            findingOf known written . filter (not . Text.null) . map Text.strip $ body
+        bullet = case read' of
+            Nothing -> [Left . MalformedLine Findings . Text.stripEnd . Text.unlines $ line : body]
+            Just (finding, Rated) -> [Right finding]
+            Just (finding, Unrated) -> [Right finding, Left (UnratedFinding line)]
 
 -- | Whether a finding's header named its severity, or it took Minor for none.
 data Rating = Rated | Unrated
@@ -507,10 +509,8 @@ idUnmarked line = case Text.breakOn " " line of
 -- | The line less a CommonMark bullet before it: @- @, @* @ or @+ @.
 unbulleted :: Text -> Text
 unbulleted line =
-    maybe
-        line
-        Text.stripStart
-        (listToMaybe (mapMaybe (`Text.stripPrefix` line) ["- ", "* ", "+ "]))
+    maybe line Text.stripStart . asum . map (`Text.stripPrefix` line) $
+        ["- ", "* ", "+ "]
 
 {- | One finding from its header, @F<k> <place> <Severity> <title>@, and its
 indented lines: the why, then the @Fix:@ line, beside what its Exposure
@@ -530,18 +530,14 @@ findingOf :: Set Path -> Text -> [Text] -> Maybe (ReadFinding, Rating)
 findingOf known header body = do
     let (k, afterK) = word header
     no <- Text.stripPrefix "F" k >>= parseFindingNo
-    (before, (location, placed), afterPlace) <- splitWhere place (Text.words afterK)
+    (before, (location, placed), afterPlace) <-
+        splitWhere (findingPlace known header) (Text.words afterK)
     let (inHeader, after) = headerExposure afterPlace
         ((severity, rating), titleWords) = case after of
             rated : rest | Just given <- severityAfterPlace rated -> ((given, Rated), before <> rest)
             _ -> case splitAtFirst severityWord before of
                 Just (pre, given, post) -> ((given, Rated), pre <> post <> after)
                 Nothing -> ((Minor, Unrated), before <> after)
-        exposure = case (inHeader, mapMaybe exposureKey body) of
-            (Just given, _) -> ExposureNamed given
-            (Nothing, written : _) ->
-                maybe (ExposureUnnamed written) (ExposureNamed . fst) (valueExposure written)
-            (Nothing, []) -> ExposureAbsent
     title <- parseNonBlank (Text.unwords titleWords) <|> parseNonBlank header
     pure
         ( readFinding
@@ -557,7 +553,7 @@ findingOf known header body = do
                   exposure = Unstated
                 }
             placed
-            exposure
+            (exposureIn inHeader body)
         , rating
         )
   where
@@ -566,18 +562,33 @@ findingOf known header body = do
         Just (above, fixLine, more) -> (above, Just (fixLine : more))
         Nothing -> (unkeyed, Nothing)
     joined = parseNonBlank . Text.strip . Text.unwords
-    place words' = do
-        (location, placed, after) <- readPlace endsBefore words'
-        guard (pathLike known (locationPath location))
-        pure ((location, placed), after)
+
+-- | The place a finding's header gives from the words given on, and the words past it.
+findingPlace ::
+    Set Path -> Text -> [Text] -> Maybe ((Location, PlaceRead), [Text])
+findingPlace known header words' = do
+    (location, placed, after) <- readPlace endsBefore words'
+    guard (pathLike known (locationPath location))
+    pure ((location, placed), after)
+  where
     {- The finding's severity follows its place, so no title starts there. A
     header opening with its severity has none there: @F1 Major a.ts: 3 minor slips@. -}
     endsBefore rest = case snd (headerExposure rest) of
         [] -> True
-        next : _ ->
-            isJust (severityAfterPlace next)
-                && not (any (isJust . severityWord) (take 1 (drop 1 (Text.words header))))
-    severityWord = parseSeverity . bareWord
+        next : _ -> isJust (severityAfterPlace next) && not severityFirst
+    severityFirst = any (isJust . severityWord) . take 1 . drop 1 . Text.words $ header
+
+-- | The severity a word names, its markup dropped.
+severityWord :: Text -> Maybe Severity
+severityWord = parseSeverity . bareWord
+
+-- | What a finding's Exposure read gave: the header's, else the first key line's below it.
+exposureIn :: Maybe Exposure -> [Text] -> ExposureRead
+exposureIn inHeader body = case (inHeader, mapMaybe exposureKey body) of
+    (Just given, _) -> ExposureNamed given
+    (Nothing, written : _) ->
+        maybe (ExposureUnnamed written) (ExposureNamed . fst) (valueExposure written)
+    (Nothing, []) -> ExposureAbsent
 
 {- | The Exposure a header names with its key right after the place,
 @F1 src/a.ts:42 Exposure: Stored Major ...@, and the words past its word.
@@ -667,12 +678,11 @@ splitAtFirst readItem = splitWhere $ \case
 items from each on, and gives those it leaves.
 -}
 splitWhere :: ([a] -> Maybe (b, [a])) -> [a] -> Maybe ([a], b, [a])
-splitWhere readFront = go []
-  where
-    go seen items = case (readFront items, items) of
-        (Just (read', rest), _) -> Just (reverse seen, read', rest)
-        (Nothing, item : rest) -> go (item : seen) rest
-        (Nothing, []) -> Nothing
+splitWhere readFront items =
+    asum
+        [ (\(read', after) -> (before, read', after)) <$> readFront from
+        | (before, from) <- zip (inits items) (tails items)
+        ]
 
 {- | The first verdict on each listed id under Requirements, and an error
 for each other line: one that is no verdict, a verdict given again or on an
@@ -686,7 +696,7 @@ requirementsIn ::
 requirementsIn listed lines' =
     ( Map.fromListWith (\_ first -> first) onListed
     , errors
-        <> [RepeatedRequirement rid | (rid, n) <- Map.toList counts, n > (1 :: Int)]
+        <> map RepeatedRequirement (repeated judged)
         <> map (UnlistedRequirement . fst) others
         <> [MissingRequirements missing | not (Set.null missing)]
     )
@@ -696,18 +706,17 @@ requirementsIn listed lines' =
         not (Text.null line)
             && (not (Set.null listed) || not (numbered 'R' line || isNothing (nonNone line)))
     (onListed, others) = partition ((`Set.member` listed) . fst) verdicts
-    counts = Map.fromListWith (+) [(rid, 1) | (rid, _) <- onListed]
-    missing = Set.difference listed (Map.keysSet counts)
+    judged = map fst onListed
+    missing = Set.difference listed (Set.fromList judged)
 
 -- | @R<n> Met|Not met|Unverified <why>@, the verdict in any case.
 verdictOf :: Text -> Either BlockError (RequirementId, (Judgement, NonBlank))
 verdictOf line = maybe (Left (MalformedLine Requirements line)) Right $ do
     requirement <- parseRequirementId rid
     (judgement, why) <-
-        listToMaybe
-            [ (judgement, why)
+        asum
+            [ (judgement,) <$> afterLabel (judgementLabel judgement)
             | judgement <- [minBound .. maxBound]
-            , Just why <- [afterLabel (judgementLabel judgement)]
             ]
     reason <-
         parseNonBlank (Text.dropWhile (\c -> isSpace c || c `elem` separators) why)
@@ -740,7 +749,7 @@ numbered letter line = case Text.uncons (fst (word line)) of
     Nothing -> False
 
 indented :: Text -> Bool
-indented = maybe False (isSpace . fst) . Text.uncons
+indented = any (isSpace . fst) . Text.uncons
 
 -- | A CommonMark code fence line, opening or closing: three backticks or tildes.
 fence :: Text -> Bool
@@ -791,7 +800,7 @@ renderBlock block =
   where
     findingLines = case block.findings of
         [] -> ["none"]
-        findings -> concatMap (renderFinding localId . foundFinding) findings
+        findings -> foldMap (renderFinding localId . foundFinding) findings
     requirementLines
         | Map.null block.requirements = []
         | otherwise =
@@ -926,15 +935,11 @@ parseVerdicts ::
     Text ->
     VerdictBlock
 parseVerdicts sole payload body =
-    finish
-        ( foldl'
-            add
-            (VerdictBlock Map.empty [])
-            ( map (BelowLineOne,) (unfenced (map (unbulleted . Text.strip) (Text.lines body)))
-                <> lineOne
-            )
-        )
+    finish . foldl' add (VerdictBlock Map.empty []) $ belowLineOne <> lineOne
   where
+    belowLineOne =
+        map (BelowLineOne,) . unfenced . map (unbulleted . Text.strip) . Text.lines $
+            body
     lineOne = [(OnLineOne, line) | let line = Text.strip payload, not (Text.null line)]
     finish block = block {errors = reverse block.errors}
     add block (at, line) = case verdictLine sole at line of
@@ -988,10 +993,7 @@ renderVerdictLine fid verdict =
         findingIdText fid : verificationCaseText (verificationCase verdict) : case verdict of
             Proven severity evidence reach fix ->
                 [severityText severity, atKeyword, evidenceText evidence]
-                    <> concat
-                        [ [reachKeyword, Text.unwords (map locationText (toList at))]
-                        | Just (Reach at) <- [reach]
-                        ]
+                    <> foldMap (\(Reach at) -> reachKeyword : map locationText (toList at)) reach
                     <> [fixKeyword, fixVerdictCaseText (fixVerdictCase fix)]
                     <> map quoted (fixQuotes fix)
             Unproven why -> [quoted (reasonText why)]
@@ -1002,7 +1004,10 @@ renderVerdictLine fid verdict =
         locationText (evidenceLocation evidence)
             <> " "
             <> quoted (evidenceQuote evidence)
-    quoted text' = "\"" <> text' <> "\""
+
+-- | A text in the grammar's quote marks.
+quoted :: Text -> Text
+quoted text' = "\"" <> text' <> "\""
 
 -- | The grammar's keywords: before the evidence's place, the reach's places and the fix's verdict.
 atKeyword, reachKeyword, fixKeyword :: Text
@@ -1031,79 +1036,100 @@ reasonText (Reason why) = nonBlankText why
 
 -- | A verdict after its finding's id, if it reads, and how each of its reach's places read.
 findingVerdictOf :: Text -> Maybe (Verification, [PlaceRead])
-findingVerdictOf rest = case word rest of
-    (raw, more) ->
-        parseByName verificationCaseText raw >>= \case
-            ProvenCase -> provenOf more
-            UnprovenCase -> (,[]) . Unproven . Reason <$> (parseNonBlank =<< quotedWhole more)
-            DisprovenCase ->
-                (,[])
-                    <$> listToMaybe
-                        [ verdict
-                        | (before, after) <- Text.breakOnAll ("\"" <> spaced atKeyword) more
-                        , Just verdict <-
-                            [ Disproven . Reason
-                                <$> (parseNonBlank =<< quotedWhole (before <> "\""))
-                                <*> evidenceOf (Text.drop (1 + Text.length (spaced atKeyword)) after)
-                            ]
-                        ]
+findingVerdictOf rest =
+    parseByName verificationCaseText raw >>= \case
+        ProvenCase -> provenOf more
+        UnprovenCase -> (,[]) . Unproven . Reason <$> quotedWhole more
+        DisprovenCase -> (,[]) <$> disprovenOf more
   where
-    provenOf more = do
-        let (severityRaw, afterSeverity) = word more
-        severity <- parseSeverity severityRaw
-        placed <- Text.stripPrefix (atKeyword <> " ") (Text.stripStart afterSeverity)
-        let (place, afterPlace) = word placed
-        (path, line) <- placeOf place
-        opened <- Text.stripPrefix "\"" (Text.stripStart afterPlace)
-        listToMaybe
-            [ ( Proven severity (Evidence path line (Quote quote)) (Reach <$> reach) fix
-              , placed'
-              )
-            | (inner, after) <- Text.breakOnAll "\" " opened
-            , Just quote <- [parseNonBlank inner]
-            , Just (places, fix) <- [reachAndFix (Text.drop 2 after)]
-            , let reach = fmap fst <$> nonEmpty places
-                  placed' = map snd places
-            ]
-    reachAndFix text' = case Text.breakOn (spaced fixKeyword) (" " <> text') of
-        (reachPart, fixPart) -> do
-            fixed <- Text.stripPrefix (spaced fixKeyword) fixPart
-            reach <- case word reachPart of
-                ("", _) -> Just []
-                (keyword, places)
-                    | keyword == reachKeyword -> do
-                        read' <- reachPlaces =<< placesOf places
-                        read' <$ guard (not (null read'))
-                _ -> Nothing
-            (reach,) <$> fixOf fixed
-    fixOf fixed = case word fixed of
-        (raw, after) ->
-            parseByName fixVerdictCaseText raw >>= \case
-                FixKeptCase -> FixKept <$ guard (Text.null after)
-                FixImprovedCase -> FixImproved <$> (parseNonBlank =<< quotedWhole after)
-                FixDroppedCase -> FixDropped . Reason <$> (parseNonBlank =<< quotedWhole after)
+    (raw, more) = word rest
+
+-- | What follows @proven@: the severity, the evidence, the reach and the fix.
+provenOf :: Text -> Maybe (Verification, [PlaceRead])
+provenOf text' = do
+    let (severityRaw, afterSeverity) = word text'
+    severity <- parseSeverity severityRaw
+    placed <- Text.stripPrefix (atKeyword <> " ") (Text.stripStart afterSeverity)
+    let (place, afterPlace) = word placed
+    (path, line) <- evidencePlace place
+    opened <- Text.stripPrefix "\"" (Text.stripStart afterPlace)
+    asum
+        [ do
+            quote <- parseNonBlank inner
+            (places, fix) <- reachAndFix (Text.drop 2 after)
+            let reach = Reach . fmap fst <$> nonEmpty places
+            pure
+                (Proven severity (Evidence path line (Quote quote)) reach fix, map snd places)
+        | (inner, after) <- Text.breakOnAll "\" " opened
+        ]
+
+-- | What follows @disproven@: the quoted reason, then the evidence.
+disprovenOf :: Text -> Maybe Verification
+disprovenOf text' =
+    asum
+        [ Disproven . Reason
+            <$> quotedWhole (before <> "\"")
+            <*> evidenceOf (Text.drop (Text.length closing) after)
+        | (before, after) <- Text.breakOnAll closing text'
+        ]
+  where
+    closing = "\"" <> spaced atKeyword
+    evidenceOf evidence = do
+        let (place, quote) = word evidence
+        (path, line) <- evidencePlace place
+        Evidence path line . Quote <$> quotedWhole quote
+
+-- | The one line evidence cites, which a strict 'parseLocation' place always has.
+evidencePlace :: Text -> Maybe (Path, Line)
+evidencePlace place =
+    parseLocation place >>= \case
+        AtLines path lines' -> Just (path, linesStart lines')
+        InFile _ -> Nothing
+
+-- | What follows a proven verdict's quote: the reach's places, none where it has no reach, and the fix.
+reachAndFix :: Text -> Maybe ([(Location, PlaceRead)], FixVerdict)
+reachAndFix text' = do
+    fixed <- Text.stripPrefix (spaced fixKeyword) fixPart
+    (,) <$> reachOf reachPart <*> fixOf fixed
+  where
+    (reachPart, fixPart) = Text.breakOn (spaced fixKeyword) (" " <> text')
+
+-- | The places after the reach's keyword, one at least, or none for a blank text.
+reachOf :: Text -> Maybe [(Location, PlaceRead)]
+reachOf text' = case word text' of
+    ("", _) -> Just []
+    (keyword, places)
+        | keyword == reachKeyword ->
+            mfilter (not . null) (reachPlaces =<< placesOf places)
+        | otherwise -> Nothing
+  where
+    -- A comma between places is a slip 'reachRead' repairs, so read as written it is no place.
+    placesOf places = Text.words places <$ guard (not (Text.any (== ',') places))
     reachPlaces = \case
         [] -> Just []
         -- The next word may be a place of its own, so no form that needs the place to end reads.
         places -> do
             (location, how, others) <- readPlace (const False) places
             ((location, how) :) <$> reachPlaces others
-    -- A comma between places is a slip 'reachRead' repairs, so read as written it is no place.
-    placesOf places = Text.words places <$ guard (not (Text.any (== ',') places))
-    evidenceOf text' = do
-        let (place, quote) = word text'
-        (path, line) <- placeOf place
-        Evidence path line . Quote <$> (parseNonBlank =<< quotedWhole quote)
-    spaced keyword = " " <> keyword <> " "
-    -- Evidence cites one line, which a strict 'parseLocation' place always has.
-    placeOf place = case parseLocation place of
-        Just (AtLines path lines') -> Just (path, linesStart lines')
-        Just (InFile _) -> Nothing
-        Nothing -> Nothing
+
+-- | What follows the fix's keyword.
+fixOf :: Text -> Maybe FixVerdict
+fixOf text' =
+    parseByName fixVerdictCaseText raw >>= \case
+        FixKeptCase -> FixKept <$ guard (Text.null after)
+        FixImprovedCase -> FixImproved <$> quotedWhole after
+        FixDroppedCase -> FixDropped . Reason <$> quotedWhole after
+  where
+    (raw, after) = word text'
+
+-- | A keyword as it stands inside a line, a space on each side.
+spaced :: Text -> Text
+spaced keyword = " " <> keyword <> " "
 
 -- | The text between a double quote opening it and one closing it, its outer spaces dropped first.
-quotedWhole :: Text -> Maybe Text
-quotedWhole raw = Text.stripPrefix "\"" (Text.strip raw) >>= Text.stripSuffix "\""
+quotedWhole :: Text -> Maybe NonBlank
+quotedWhole =
+    parseNonBlank <=< Text.stripSuffix "\"" <=< Text.stripPrefix "\"" . Text.strip
 
 {- | Each way to repair a verdict line's syntax slips, for 'findingVerdictOf'
 to read again. As RFC 9413 (4.1, 5.1, 6) advises, it tolerates syntax, each
@@ -1190,7 +1216,7 @@ data Token = Word Text | Quoted Text
 tokenText :: Token -> Text
 tokenText = \case
     Word written -> written
-    Quoted inner -> "\"" <> inner <> "\""
+    Quoted inner -> quoted inner
 
 {- | Each way to read a text's spans, the earliest closes first. A quote
 opens at a double quote, a backtick or U+201C that starts a word, and may
@@ -1219,7 +1245,7 @@ closings marked = case Text.uncons marked of
             [ (inner, after)
             | (inner, closing) <- Text.breakOnAll (Text.singleton closer) inside
             , let after = Text.drop 1 closing
-            , maybe True (isSpace . fst) (Text.uncons after)
+            , all (isSpace . fst) (Text.uncons after)
             ]
     _ -> []
 
@@ -1235,45 +1261,46 @@ endPunctuation = (`elem` (".,;:!?" :: String))
 
 -- | The words and quotes after a verdict word, each slip repaired.
 repaired :: VerificationCase -> [Token] -> [Token]
-repaired verdict = reasoned . placed . undashed . keyed . reached . map spelled
+repaired = \case
+    ProvenCase -> withFix . oneLined . undashed . atAdded . reachRead . map spelled
+    UnprovenCase -> wordsQuoted . oneLined . undashed . map spelled
+    DisprovenCase -> disprovenReason . oneLined . undashed . map spelled
   where
-    reasoned = case verdict of
-        ProvenCase -> withFix
-        UnprovenCase -> \tokens' -> maybe tokens' (pure . Quoted) (wordsOnly tokens')
-        DisprovenCase -> disprovenReason
     spelled = \case
         Word written | written == fixKeyword <> ":" -> Word fixKeyword
         token -> token
-    reached = case verdict of
-        ProvenCase -> reachRead
-        UnprovenCase -> id
-        DisprovenCase -> id
-    keyed = case verdict of
-        ProvenCase -> atAdded
-        UnprovenCase -> id
-        DisprovenCase -> id
-    -- A proven verdict's severity then its place, with no @at@ between.
-    atAdded = \case
-        severity@(Word written) : place@(Word written') : rest
-            | isJust (parseSeverity written)
-            , isAtLines (readLocation written') ->
-                severity : Word atKeyword : place : rest
-        tokens' -> tokens'
-    undashed = \case
-        Word keyword : place@(Word _) : Word dash : quote@(Quoted _) : rest
-            | keyword == atKeyword
-            , dash `elem` ["-", "\x2013", "\x2014"] ->
-                Word keyword : place : undashed (quote : rest)
-        token : more -> token : undashed more
-        [] -> []
-    -- Only the place right before a quote is the evidence's: a reach reads its own ranges.
-    placed = \case
-        Word keyword : Word place : quote@(Quoted _) : rest
-            | keyword == atKeyword ->
-                Word keyword : Word (startOf place) : quote : placed rest
-        token : more -> token : placed more
-        [] -> []
-    -- A range keeps its start line, as SARIF's @region.startLine@ does.
+
+-- | A proven verdict's severity then its place, the @at@ missing between them added.
+atAdded :: [Token] -> [Token]
+atAdded = \case
+    severity@(Word written) : place@(Word written') : rest
+        | isJust (parseSeverity written)
+        , isAtLines (readLocation written') ->
+            severity : Word atKeyword : place : rest
+    tokens' -> tokens'
+
+-- | The evidence with no dash between its place and its quote.
+undashed :: [Token] -> [Token]
+undashed = \case
+    Word keyword : place@(Word _) : Word dash : quote@(Quoted _) : rest
+        | keyword == atKeyword
+        , dash `elem` ["-", "\x2013", "\x2014"] ->
+            Word keyword : place : undashed (quote : rest)
+    token : more -> token : undashed more
+    [] -> []
+
+{- | The evidence's place with one line: a range keeps its start line, as
+SARIF's @region.startLine@ does. Only the place right before a quote is the
+evidence's: a reach reads its own ranges.
+-}
+oneLined :: [Token] -> [Token]
+oneLined = \case
+    Word keyword : Word place : quote@(Quoted _) : rest
+        | keyword == atKeyword ->
+            Word keyword : Word (startOf place) : quote : oneLined rest
+    token : more -> token : oneLined more
+    [] -> []
+  where
     startOf place = case readLocation place of
         Just (AtLines path lines') -> locationText (atLine path (linesStart lines'))
         Just (InFile _) -> place
@@ -1296,7 +1323,7 @@ reachRead tokens' = case break isQuoted tokens' of
     isReachWord written =
         Text.toLower (fromMaybe written (Text.stripSuffix ":" written))
             `elem` [reachKeyword, "assumption"]
-    unquoted = concatMap $ \case
+    unquoted = foldMap $ \case
         Quoted inner -> Word <$> placesIn inner
         Word written -> Word <$> placesIn written
     -- A comma splits places too, so a path holding one is cut: no repo seen names one.
@@ -1321,9 +1348,8 @@ withFix = \case
   where
     fixText fix rest = case fix of
         FixKeptCase -> rest
-        FixImprovedCase -> quotedWords rest
-        FixDroppedCase -> quotedWords rest
-    quotedWords rest = maybe rest (pure . Quoted) (wordsOnly rest)
+        FixImprovedCase -> wordsQuoted rest
+        FixDroppedCase -> wordsQuoted rest
 
 -- | A disproven verdict's unquoted reason: the words before the last @at@ ahead of the first quote.
 disprovenReason :: [Token] -> [Token]
@@ -1340,15 +1366,14 @@ isQuoted = \case
     Quoted _ -> True
     Word _ -> False
 
+-- | An unquoted text as one quote; the tokens as they are when there is none or one is a quote.
+wordsQuoted :: [Token] -> [Token]
+wordsQuoted tokens' = maybe tokens' (pure . Quoted) (wordsOnly tokens')
+
 -- | The words joined, when there is a word at least and no quote.
 wordsOnly :: [Token] -> Maybe Text
-wordsOnly tokens' =
-    Text.unwords . toList
-        <$> ( nonEmpty
-                =<< traverse
-                    ( \case
-                        Word written -> Just written
-                        Quoted _ -> Nothing
-                    )
-                    tokens'
-            )
+wordsOnly = fmap (Text.unwords . toList) . nonEmpty <=< traverse unquoted
+  where
+    unquoted = \case
+        Word written -> Just written
+        Quoted _ -> Nothing
