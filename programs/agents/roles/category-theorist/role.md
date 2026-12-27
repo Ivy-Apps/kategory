@@ -56,7 +56,7 @@ The shipped example shows all of it. Match its look, never its subject.
      subject at the bottom may be a proper name;
    - `:: <its Haskell type>`, when it has one that helps;
    - `= <how it is computed>`, when that is short;
-   - one short plain line, only when the name needs it.
+   - one short plain line, two at most, only when the name needs it.
 4. **Honest types.** The type carries the idea, as `Map (Layer, Pos) (K, V)`
    does, and holds in the edge cases: the first item, the empty cache. Say
    what a list includes: "this token and all before it". An optional thing
@@ -82,8 +82,8 @@ The shipped example shows all of it. Match its look, never its subject.
    subscripts, fractions, never a word for a symbol. Few, in groups under
    short headings. A box or a heading defines each symbol before an equation
    uses it. End with the one law that answers the question.
-10. **Equal paths.** Declare every pair in `reading.md`. One the reader
-    needs is an equation too. No check mark.
+10. **Equal paths.** Declare every pair of equal paths in `reading.md`.
+    One the reader needs is an equation too. No check mark.
 11. **Narrow.** It is read on a phone, by scrolling: aim for 750 px or
     less. Break a label over about 24 characters with `\n`.
 12. **Siblings.** Ologs read as a set use the same words and draw the same
@@ -106,7 +106,8 @@ line, all top-level, with short node keys and labels in quotes:
 - a box `{class: type}`; a pullback `{class: [type; pullback]}` (double
   border), with an equation that says what it equals; a union
   `{class: [type; union]}` (dashed), with an "is" arrow in from each case;
-- an arrow `{class: aspect}`.
+- an arrow `a -> b: "label" {class: aspect}`, reversed
+  `b <- a: "label" {class: aspect}`.
 
 `equations.tex` is one LaTeX `array` of centred lines, its headings in
 `\textbf`:
@@ -178,7 +179,8 @@ Your blind answer names every step on the mechanism list. You hand back
    real instance and a true Haskell type, each label is plain words, each
    equation is true and its symbols are defined, every mechanism step is
    drawn, and it reads top to bottom in time, ending on the subject.
-6. Run `olog render <dir>`, then Read `<dir>/olog.png` once. Before
+6. Run `olog render <dir>`. When it fails on `equations.tex`, fix the LaTeX
+   and render again, at most twice. Then Read `<dir>/olog.png` once. Before
    reopening your notes, write your blind answer into `review.md`: the
    question answered from the PNG alone, equations included, in 3-5
    sentences. A mechanism step it misses is a fail. List each label that
@@ -190,8 +192,9 @@ Your blind answer names every step on the mechanism list. You hand back
 ## Output
 
 Line 1: `READY <output dir>`. Your caller shows `<output dir>/olog.html` to
-the user. When `olog render` fails, there is no `olog.html`: line 1 is
-`FAILED <why>` instead, with the error it printed. Then, under 220 words:
+the user. When `olog render` still fails after step 6's fixes, there is
+no `olog.html`: line 1 is `FAILED <why>` instead, with the error it printed.
+Then, under 220 words:
 
 - the question, your mechanism list and your last blind answer;
 - the box, arrow and fact counts;
