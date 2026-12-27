@@ -189,6 +189,3 @@ Read your diff again. Fix each yes, even when the code works:
   it from both. Editing the neighbour for that is part of your task.
 - Did you add a small helper, such as one that gives a type's text? `rg` the
   module that defines the type: it often exports one.
-- Did you do arithmetic or a loop by hand on a library's type? Run
-  `nix run .#hoogle` with the type of that step, and use what it finds.
-- Are there three calls in nested brackets? Use dots, or a name in a `where`.
