@@ -65,8 +65,8 @@ code is split again into layers, such as `Data/Stored/`, `Logic/` and
 - `App/`, `Run/`, `Engine/` and `Shared/` are under the folder of that name,
   such as `kernel/run/Run/Fold.hs`.
 - `Facts/`, `Flows/` and `Processes/` are under `kernel/features/`, one folder
-  per feature, such as `kernel/features/facts/review/Facts/Review/`. The saved
-  types of hand-backs and handover are in their `stored/` folder.
+  per feature, such as `kernel/features/facts/review/Facts/Review/`. A
+  process's saved types are in its `stored/` folder.
 
 The kernel is one cabal package, `kategory`, of internal libraries. The rules
 for ranks, layers and libraries, and what the code does not follow yet:
@@ -82,7 +82,7 @@ for ranks, layers and libraries, and what the code does not follow yet:
 | `Processes/` | what joins several facts: hand-backs, hooks, handover, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
-IO lives only in the effect shell, [`App/Shell.hs`][shell], and in
+IO lives only in `App/`, mostly its effect shell [`App/Shell.hs`][shell], and in
 the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
 the [`effectful`](https://hackage.haskell.org/package/effectful) library. An
 effect is one file with its IO interpreter, such as `Clock`, `Git` or

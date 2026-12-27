@@ -21,8 +21,9 @@ read git and GitHub, append, print     effect shell
 
 - **Pure core, effects at the edge.** The functions that decide what a run
   does are pure: no clock, no file, no network. Reading git and GitHub, the
-  clock, the store and printing are effects, each an `effectful` effect in
-  an `Effects/` folder, run by the shell.
+  clock, the store and printing are effects, each an `effectful` effect run
+  by the shell. IO is only in the `Effects` modules and in `app`, where
+  `App/Store/Log.hs` holds the log's effect.
 - **Algebraic data, total functions.** Events, states and advice are sum
   types. Untrusted text is parsed into them once, at the edge. Every
   function on (state, event) is defined on every pair: a pair with no edge

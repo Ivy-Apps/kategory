@@ -24,6 +24,7 @@ repo as an import edge and checks the resulting graph against rules.
   ```
   flake.nix -> lib/, shells/ and adapters/ -> modules/ and programs/
   modules/ -> programs/
+  programs/agents/ -> kernel/
   ```
 
 - **`adapters/` is its own layer.** An adapter takes `inputs`, picks what a
