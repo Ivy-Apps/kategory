@@ -584,7 +584,7 @@ tellToStop run item =
             run
             item
             "This work ends here: <why>. Stop your run with state stop and say why. Then end your turn."
-        <> ", then archive it once it stopped, and tell the user"
+        <> ", then archive it once it stopped (while a PR it marked ready is open: only on the user's word), and tell the user"
 
 -- | How long an agent makes no progress, at work too, before it counts as hung.
 hungAfter :: NominalDiffTime

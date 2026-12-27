@@ -15,9 +15,16 @@ Each is a `##` heading, unless a pull request collapses it. `None` means "I look
 
 - **🎯 What:** what changes for the reader, and how it was before. One or two
   sentences.
-- **🧭 Approach:** the most important block. It has five parts. A tiny
-  change needs only a few sentences and no parts:
-  1. The key idea: why this works, in one or two sentences.
+- **🧭 Approach:** the most important block. Big change or tiny, it opens with the
+  key piece, in a line or two: the one real thing that makes the change happen,
+  and what is different about it now. The reader cannot replay the change without
+  it. Give its essence, not the implementation details. If only instructions do
+  it, say so. Example: "The command is still `chief archive <run>`. It no longer
+  refuses an open PR, because we removed that check."
+
+  The block has five parts. A tiny change needs only a few sentences and no
+  parts:
+  1. The opening above, plus one sentence on why it works.
   2. 🚧 Before: what was not possible or not good, and what exactly stopped it.
   3. 🔧 What we change: each piece and what it does, with a short real excerpt
      of the key parts.
@@ -76,7 +83,7 @@ You tell chief "deploy", and it does the rest. Before, you opened the admin sess
 
 ## 🧭 Approach
 
-Chief gets no new power on the machine. It gets an approved, logged way to start the admin agent, which could already ask for a deploy.
+The key piece is a new command, `chief admin`. It starts the admin agent, which could already ask for a deploy. Chief itself gets no new power.
 
 **🚧 Before: what stopped chief**
 

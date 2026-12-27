@@ -170,16 +170,17 @@ Reply like: `K52 A`
   `<urls> merged to main. Bring main in when it suits you, by rebase or merge, as
   you see fit. Your step does not change. Then state next.` They are in the
   `agent` rows of `chief open`.
-- **Done or stopped:** `chief archive <run>`, without asking. Tell the user what
-  you closed, why it had stopped and the way back it prints.
+- **Done or stopped:** `chief archive <run>`, without asking. While its PR is
+  open, only on the user's word. Tell the user what you closed, why it had
+  stopped and the way back it prints.
 - **Quiet:** read its last text with the command in the item. Find the cause, and
   send one message on how to go on. The item comes back: `chief seen <handle>`.
   The 6 h item still comes. It counts from the last progress, not from your
   message, so read that time in `chief acts`:
   - No message since the last progress: send it.
   - Sent less than 6 h ago: `chief take <handle>`.
-  - Sent 6 h ago or more: stop and archive it without asking (`agents.md`), even
-    when the item says to show the user. Then tell the user.
+  - Sent 6 h ago or more: stop it without asking (`agents.md`), even when the item
+    says to show the user. Then tell the user, and archive it as Done or stopped says.
 - **A session gone:** do what its item prints. Several at once: `agents.md` first.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line

@@ -119,7 +119,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                         [ "wait until it finishes, then archive again"
                         , "only when the user's words cancel or move the work, another agent has it, or it made no progress for 6 h since your message (chief acts shows when you sent it): chief tell "
                             <> agent
-                            <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped, and tell the user"
+                            <> " 'This work ends here: <why>. Stop your run with state stop and say why. Then end your turn.', then archive it once it stopped (while a PR it marked ready is open: only on the user's word), and tell the user"
                         ]
                     )
 
@@ -178,8 +178,8 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             said
                 `shouldBe` "state chief: worktree /agent - its repository has no remote, so its work is nowhere else"
 
-        it "an open PR, and one GitHub does not tell of" $ \world -> do
-            agent <- agentWithPr world
+        it "a PR never handed over, open or one GitHub does not tell of" $ \world -> do
+            agent <- agentWithDraft world
             down <- refusal world "" (archive agent)
             gitHubSays world "OPEN" (headOf 0)
 
@@ -242,7 +242,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
                 `shouldBe` "state chief: worktree /agent - it holds work that is nowhere else: its HEAD holds commits no branch of origin reaches"
 
         it "every reason at once, each named" $ \world -> do
-            agent <- agentWithPr world
+            agent <- agentWithDraft world
             putFile world "/agent/new.txt" "x"
 
             ran <- state world (archive agent)
@@ -324,6 +324,25 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
         it "names the session of a stopped run, which fell short of its end" $ \world -> do
             agent <- agentOf world []
             stoppedIn world
+
+            passed <- passOf world agent
+
+            passed `shouldBe` passJson Null True
+
+        it "takes a PR handed over, open or one GitHub does not tell of" $ \world -> do
+            agent <- agentWithPr world
+            down <- passOf world agent
+            gitHubSays world "OPEN" (headOf 0)
+
+            open <- passOf world agent
+
+            [down, open] `shouldBe` replicate 2 (passJson Null True)
+
+        it "takes the open PR a run handed over before it stopped" $ \world -> do
+            agent <- agentOf world []
+            asAgent world (readied world)
+            stoppedIn world
+            gitHubSays world "OPEN" (headOf 0)
 
             passed <- passOf world agent
 
@@ -1246,7 +1265,7 @@ passOf :: IORef World -> Text -> IO (Maybe Value)
 passOf world agent =
     decodeStrictText . Text.concat <$> called world (archive agent)
 
--- | The pass of session s9: who refuses while it lives, and whether a run of it goes on.
+-- | The pass of session s9: who refuses while it lives, and whether what its text asks still counts.
 passJson :: Value -> Bool -> Maybe Value
 passJson live unfinished =
     Just . object $
@@ -1416,6 +1435,13 @@ agentWithPr :: IORef World -> IO Text
 agentWithPr world = do
     agent <- agentOf world []
     agent <$ asAgent world (handsOver world)
+
+-- | An engineer's run that stopped with 'prUrl' made and not handed over.
+agentWithDraft :: IORef World -> IO Text
+agentWithDraft world = do
+    agent <- agentOf world []
+    agentRecords world [["artifact", prUrl, "--kind", "pr", "--tier", "useful"]]
+    agent <$ stoppedIn world
 
 -- | The agent's child on a task recorded as gone in the agent's run.
 recordedGone :: IORef World -> Text -> IO ()
