@@ -267,7 +267,6 @@ pkgs.runCommand "state"
       tooling = haskell.mkPackage {
         name = "kernel";
         package = unwrapped;
-        dir = "programs/agents/kernel";
         root = ./.;
         inherit sourceDirs;
         components = {

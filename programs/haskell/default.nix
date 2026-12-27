@@ -120,13 +120,11 @@ in
       name,
       # The Haskell derivation, before justStaticExecutables.
       package,
-      # Its directory from the repository root.
-      dir,
-      # The same directory as a path, `./.`. What evaluation reads comes from
-      # here, not `package.src`: an evaluation that builds nothing, as `nix flake
+      # Its directory as a path, `./.`. What evaluation reads comes from here,
+      # not `package.src`: an evaluation that builds nothing, as `nix flake
       # check --no-build`, copies no source to the store.
       root,
-      # Its Haskell source dirs from `dir`: the linters and ghcid's staleness
+      # Its Haskell source dirs from `root`: the linters and ghcid's staleness
       # check read them.
       sourceDirs,
       # Its cabal components by name: `libraries` (the main one too) and
@@ -146,6 +144,8 @@ in
       testFlags ? [ ],
     }:
     let
+      # `root` from the repository root, where the runners enter it.
+      dir = lib.removePrefix "${toString ../..}/" (toString root);
       inherit (components) testSuites;
       unitSuites = components.unitSuites or { };
       libraries = components.libraries or [ ];

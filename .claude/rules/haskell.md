@@ -150,8 +150,7 @@ A new Haskell package gets the whole toolset from one call in its
 tooling = haskell.mkPackage {
   name = "foo";            # runners are foo-quick-typecheck, foo-test, ...
   package = unwrapped;     # the haskellPackages derivation
-  dir = "programs/foo";    # from the repo root
-  root = ./.;              # the same dir, as a path
+  root = ./.;              # its folder, as a path
   sourceDirs = [ "app" "src" "test" ]; # lint and ghcid staleness
   components = {
     libraries = [ "foo" ];   # optional
@@ -180,11 +179,11 @@ compiles every suite once, the feature suites too. `haskell-tests` runs its
 suite whole. `haskell-e2e` runs a part per spec file, `kernel-e2e-<label>` such
 as `kernel-e2e-State.E2E.Chief`, and `kernel-e2e-leftover`, every example no
 part took. A part that matches no example fails; the leftover one may be empty.
-Install
-the package with `dontCheck` and `setBuildTargets` on its executables, so a
-profile never waits on a suite or a testlib. A sub-library's dependencies go
-in `libraryHaskellDepends`: cabal configures every component even then. Never name the passthru attribute `dev`: stdenv reads a
-dependency's `dev` as its dev output.
+Install the package with `dontCheck` and `setBuildTargets` on its executables,
+so a profile never waits on a suite or a testlib. A sub-library's dependencies
+go in `libraryHaskellDepends`: cabal configures every component even then.
+Never name the passthru attribute `dev`: stdenv reads a dependency's `dev` as
+its dev output.
 
 `olog` is the second package. Its runners are `olog-<call>`, the kernel's
 ladder above with `kernel` swapped for `olog` (no feature suites): `olog-test`,
