@@ -36,7 +36,7 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
-      # `olog` (programs/olog), its tooling in `passthru.tooling`.
+      # `olog` (programs/olog), its tooling, example and check in `passthru`.
       ologOf =
         pkgs:
         import ./programs/olog {
@@ -128,6 +128,10 @@
           # `require('playwright')` from an empty directory and finds Chromium,
           # which on Linux it also launches headless.
           playwright = import ./programs/playwright/check.nix { inherit pkgs; };
+
+          # That every olog in docs/ologs draws, and that its saved olog.svg is
+          # that drawing.
+          ologs = (ologOf pkgs).saved;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could

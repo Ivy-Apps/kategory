@@ -16,6 +16,8 @@ and that lane's reviewer, `shared/regressions.md` `regressions-reviewer` and
 `requirement-reviewer`. `blockers-reviewer/deep-security.md` is
 `blockers-reviewer`'s alone, so it is not under `shared/`: `default.nix`
 renders it from the deep-security skill's `references.nix`.
+`category-theorist/example.md` is rendered there too: it names the drawn
+`docs/ologs/harness-overview`, `olog.example`.
 
 `shared/common.md` is what every worker needs: asking its caller, the
 hand-back, its context budget. No step row names it: the base profile lists

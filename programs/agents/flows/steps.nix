@@ -796,7 +796,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = engProse ++ [ "topics/checks.md" ];
+        prose = [ "category-theorist/example.md" ] ++ engProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
       # The full check, inside `ready` and wherever lead.md's Checks send it.

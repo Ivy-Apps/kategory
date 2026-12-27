@@ -13,12 +13,12 @@ adapters/       - bind flake inputs to host-agnostic programs and modules (agent
 modules/        - Home Manager modules a host imports (state-listener)
 programs/       - reusable, host-agnostic program configs
 programs/agents/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
-programs/olog/  - `olog`, its own Haskell package: checks and draws ologs
+programs/olog/  - `olog`, its own Haskell package: checks and draws ologs in the house style, saved in docs/ologs/
 programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
 programs/shell-check/ - `writeShellApplication` and its rules
 shells/         - dev shells (default for repo recipes)
 deslop/         - the architecture rules `deslop check .` enforces, and their baseline
-docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
+docs/           - harness docs (docs/harness/), ADRs (docs/adr/) and ologs (docs/ologs/)
 .claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
 ```
 A rule loads only on a Read of a matching path: read code with Read, or Read its rule yourself.
@@ -65,7 +65,8 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
    `python-tests` and `shell-embedded` for `programs/claude-code`,
    `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
    and `just tech ts` for `programs/playwright`,
-   `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
+   `.claude/rules/haskell.md` for Haskell, `ologs` for `programs/olog` or
+   `docs/ologs`, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
    An added, moved or re-pointed import: `nix develop -c just architecture`.
 3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and

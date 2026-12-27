@@ -1,0 +1,34 @@
+title: "How does a run know where it is when only its history is saved?" {class: title; near: top-center}
+
+cm: "a state command\n:: [Text]\nthat saves an event" {class: type}
+ob: "an observation\n:: Event\n= Observed o\nchanges no state" {class: type}
+vd: "a void event\n:: Event\n= Voided n why\nerases nothing" {class: type}
+ol: "an earlier event\n:: Envelope" {class: type}
+ev: "an event\n:: Event" {class: type}
+lg: "a saved log\n:: NonEmpty Envelope\nrows in SQLite, never edited" {class: type}
+kl: "a log without its\ncancelled events\n:: [Envelope]" {class: type}
+rs: "a run state\n:: RunState\n.at: the current step\n.meters: what is used of each limit\n.workers: the agents at work\n.pending: the open questions\n.tiers: how important each note is\ncomputed, never edited" {class: type}
+en: "a new envelope\n:: Envelope\n= event + number + time\nnot saved yet" {class: type}
+cr: "a check result\n:: Either Refusal RunState\nLeft: a refusal, wrong event\nRight: the state after it" {class: type}
+sv: "a list of rows to save\n:: [Envelope]\nLeft: only a note of the refusal\nRight: the new envelope" {class: type}
+an: "a printed answer\n:: Either Failure Output\nLeft: why, and the line that fixes it\nRight: what was recorded" {class: type}
+nl: "a longer log\n:: NonEmpty Envelope\n= log <> rows" {class: type}
+ns: "a next run state\n:: RunState\n= replay longerLog" {class: type}
+rn: "a run of kategory,\nan agent harness" {class: type}
+
+cm -> ev: "is parsed into\nparseCommand >=> planOf" {class: aspect}
+ob -> ev: "is" {class: aspect}
+vd -> ev: "is" {class: aspect}
+vd -> ol: "cancels, by number n" {class: aspect}
+ol -> lg: "is a row of" {class: aspect}
+lg -> kl: "is filtered to\nfst . unvoided" {class: aspect}
+kl -> rs: "is folded into\nfoldM append" {class: aspect}
+ev -> en: "is wrapped into\nstamped" {class: aspect}
+rs -> cr: "judges the event in\nflip append envelope" {class: aspect}
+en -> cr: "is checked before\nit is saved in\nappend state" {class: aspect}
+cr -> an: "is printed as\nsnd . record" {class: aspect}
+cr -> sv: "turns into\nfst . record" {class: aspect}
+lg -> nl: "is the start of\n(<> rows)" {class: aspect}
+sv -> nl: "is added at the end of\n(log <>)" {class: aspect}
+nl -> ns: "is folded by the\nnext command into\nreplay" {class: aspect}
+ns -> rn: "tells the place of" {class: aspect}

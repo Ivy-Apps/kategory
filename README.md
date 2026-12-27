@@ -18,6 +18,7 @@ pull request. One `nix run`, nothing to clone.
 | [docs/KATEGORY.md](docs/KATEGORY.md) | Install, update, OpenCode and the disclaimer |
 | [docs/harness/README.md](docs/harness/README.md) | How the harness works and why |
 | [docs/adr/](docs/adr/) | Architecture decisions |
+| [docs/ologs/](docs/ologs/) | Ologs: one picture per question about how something works |
 
 ## Directory Structure
 
@@ -29,10 +30,11 @@ programs/
   agents/       - vendor-free agent config: instructions, skills, roles, the state kernel
   claude-code/  - the Claude Code build (claude-kategory)
   opencode/     - the OpenCode build (opencode-kategory)
+  olog/         - checks and draws the ologs in docs/ologs/
   tech-checks/  - per-language lint, format and test checks
 shells/         - dev shells
 deslop/         - architecture rules
-docs/           - harness docs and ADRs
+docs/           - harness docs, ADRs and ologs
 ```
 
 ## Common Commands
