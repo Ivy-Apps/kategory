@@ -11,8 +11,8 @@ repo as an import edge and checks the resulting graph against rules.
 ## Decision
 
 - **Deslop checks the import graph.** `just architecture` runs `deslop check
-  .` against `deslop/rules/architecture.yaml`, and `just check` runs it, so CI
-  fails on a violation.
+  .` against `deslop/rules/architecture.yaml`, and both `just check` and
+  CI's `rest` job run it, so CI fails on a violation.
 - **Imports flow one way:**
 
   ```

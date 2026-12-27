@@ -101,7 +101,7 @@ let
   tooling = haskell.mkPackage {
     name = "olog";
     package = unwrapped;
-    dir = "programs/olog";
+    root = ./.;
     inherit sourceDirs;
     components = {
       libraries = [ "olog" ];
