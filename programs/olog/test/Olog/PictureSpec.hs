@@ -6,7 +6,7 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Olog.D2 (tshow)
+import Olog.D2 (Label (..), tshow)
 import Olog.Picture
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -28,7 +28,7 @@ spec = do
 
         it "is not changed by a second pass" $ hedgehog $ do
             once <- svgOf <$> forAll genDrawing
-            fmap svgFile (picture "Why?" once) === Right once
+            fmap svgFile (picture (Label "Why?") once) === Right once
 
     describe "the SVG" $ do
         it "has one size on its frame, canvas, background and mask" $
@@ -48,11 +48,11 @@ spec = do
                            \<mask width=\"200\" height=\"265\"></mask></svg></svg>"
 
         it "is refused with the message of a LaTeX error" $
-            picture "Why?" "<g data-mjx-error=\"Undefined control sequence \\foo\">"
+            picture (Label "Why?") "<g data-mjx-error=\"Undefined control sequence \\foo\">"
                 `shouldBe` Left "equations.tex: Undefined control sequence \\foo"
 
-    it "names the olog, escaped, in the SVG and the page" $ do
-        let drawn = picture "is a < \"b\" & c?" (d2Svg small)
+    it "names the olog, escaped, on one line, in the SVG and the page" $ do
+        let drawn = picture (Label "is a < \"b\"\n& c?") (d2Svg small)
             name = "is a &lt; &quot;b&quot; &amp; c?"
         fmap svgFile drawn
             `shouldSatisfy` any (Text.isInfixOf ("aria-label=\"" <> name <> "\""))
@@ -114,7 +114,7 @@ d2Svg drawing =
             <> "\""
 
 svgOf :: Drawing -> Text
-svgOf = either (error . Text.unpack) svgFile . picture "Why?" . d2Svg
+svgOf = either (error . Text.unpack) svgFile . picture (Label "Why?") . d2Svg
 
 -- | The width and height of the outermost @<svg>@.
 canvasOf :: Text -> (Int, Int)

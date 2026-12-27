@@ -102,6 +102,11 @@ badEquations =
     , ("a backtick", "`x`", "equations.tex:1: ")
     , ("a $", "${x}", "equations.tex:1: ")
     , ("an @", "@x", "equations.tex:1: ")
+    ,
+        ( "a live link"
+        , "x\n\\mmlToken{mi}[href=\"javascript:alert(1)\"]{x}"
+        , "equations.tex:2: "
+        )
     ]
 
 {- | Tails that would make d2 read a local file into the SVG: an icon, one

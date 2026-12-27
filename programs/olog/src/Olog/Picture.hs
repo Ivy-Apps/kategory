@@ -11,7 +11,7 @@ import Control.Monad (guard)
 import Data.Fixed (Milli)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Olog.D2 (tshow)
+import Olog.D2 (Label, oneLine, tshow)
 import Text.Read (readMaybe)
 
 -- | Only 'picture' makes one, so its canvas holds its equations.
@@ -29,13 +29,15 @@ pad = 20
 {- | The picture of the olog with this title, from d2's SVG. Left: why not,
 such as an error in the LaTeX, which d2 draws as text with exit code 0.
 -}
-picture :: Text -> Text -> Either Text Picture
-picture title svg = case between "data-mjx-error=\"" "\"" svg of
+picture :: Label -> Text -> Either Text Picture
+picture label svg = case between "data-mjx-error=\"" "\"" svg of
     Just (_, message, _) -> Left ("equations.tex: " <> message)
     Nothing -> case fitted svg of
         Just (canvas, drawing) ->
             Right Picture {title, element = named title canvas drawing}
         Nothing -> Left "its SVG holds no canvas with a block of equations"
+  where
+    title = oneLine label
 
 svgFile :: Picture -> Text
 svgFile drawn = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" <> drawn.element

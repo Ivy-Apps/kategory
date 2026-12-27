@@ -12,7 +12,7 @@ import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
-import Olog.D2 (Olog, Refusal, ologTitle, oneLine, parseOlog, tshow)
+import Olog.D2 (Olog, Refusal, ologTitle, parseOlog, tshow)
 import Olog.Equations (Equations, equationsText, parseEquations)
 import Olog.Picture (htmlPage, pad, picture, svgFile)
 import System.Exit (ExitCode (..))
@@ -70,8 +70,8 @@ render dir = runExceptT $ do
     svg <-
         ExceptT
             (run "d2" ["--layout=elk", "--omit-version", "-", "-"] (d2Source source))
-    let title = oneLine (ologTitle source.olog)
-    drawn <- except (first (ToolFailed "d2") (picture title svg))
+    drawn <-
+        except (first (ToolFailed "d2") (picture (ologTitle source.olog) svg))
     _ <-
         ExceptT (run "rsvg-convert" ["--output", dir </> "olog.png"] (svgFile drawn))
     liftIO $ do
