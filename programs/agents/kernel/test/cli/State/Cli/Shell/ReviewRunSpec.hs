@@ -779,7 +779,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             refused
                 `shouldRefuseSaying` "state shard: seams - reviewers sit on it: house-rules@seams, blockers@seams, G1@seams. A shard its reviewers were planted on stays"
 
-    describe "a plan with two faults is told" $ do
+    describe "with two faults at once, review_plan.done tells" $ do
         it "a group's unknown requirement, before one in two groups" $ \world -> do
             atPlanWithThree world
             refused <- planGrouped world ["R1,R2", "R1,R3,R9"]
@@ -2618,20 +2618,13 @@ beforePlanStep world = do
     _ <- startedIn world ["--flow", "review", "--pr", prUrl]
     addRequirements world
 
--- | The run stopped: 'runStopped' is what a later record is told.
-stopRun :: IORef World -> IO ()
-stopRun world = succeeds world ["stop", "failed", "no", "access"]
-
-runStopped :: Text
-runStopped = "state record: the event - the run stopped: failed no access"
-
 {- | At @review_plan@ at Low with no requirement and seven shards of a file
 each, whose reviewers are past the cap.
 -}
 atSevenShards :: IORef World -> IO ()
 atSevenShards world = do
     atPlanOverFiles "low" world (map fileOf shards)
-    for_ shards $ \shard -> succeeded =<< addShard world shard [fileOf shard]
+    shardsAdded world [(shard, [fileOf shard]) | shard <- shards]
   where
     shards = "seams" : ["m" <> tshow n | n <- [1 .. 6 :: Int]]
     fileOf shard = "src/" <> shard <> ".hs"
@@ -2703,24 +2696,12 @@ dropShards world =
 atShardsAt :: Text -> IORef World -> IO ()
 atShardsAt fuel world = do
     atPlanWithDiff fuel world ["src/Api.hs", "src/Ui.hs", "src/Wire.hs"]
-    for_
+    shardsAdded
+        world
         [ ("api", ["src/Api.hs"])
         , ("ui", ["src/Ui.hs"])
         , ("seams", ["src/Wire.hs"])
         ]
-        $ \(shard, assigned) -> succeeded =<< addShard world shard assigned
-
--- | @state shard add@ of this shard, assigning these paths.
-addShard :: IORef World -> Text -> [Text] -> IO Ran
-addShard = addShardWith []
-
--- | 'addShard' with these switches too, last.
-addShardWith :: [Text] -> IORef World -> Text -> [Text] -> IO Ran
-addShardWith switches world shard assigned =
-    state world $
-        ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
-            <> foldMap (\path -> ["--assign", path]) assigned
-            <> switches
 
 -- | @review_plan.done@ of a code tier over R1 and R2.
 planShards :: IORef World -> IO Ran

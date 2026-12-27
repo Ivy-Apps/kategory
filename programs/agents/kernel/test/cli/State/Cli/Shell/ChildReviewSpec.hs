@@ -626,7 +626,9 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 twoCausesAtPlanOver
                     [(Review.path file, Hunk 1 1) | file <- ["src/Ui.hs", "src/Api.hs"]]
                     world
-                shardsAdded world [("ui", "src/Ui.hs"), ("api", "src/Api.hs"), ("seams", "src")]
+                shardsAdded
+                    world
+                    [("ui", ["src/Ui.hs"]), ("api", ["src/Api.hs"]), ("seams", ["src"])]
                 succeeds world ["cause", "C1", "--owner", "house-rules@api"]
                 succeeds world ["cause", "C2", "--owner", "house-rules@ui"]
                 refused <- state world planDone
@@ -728,21 +730,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             researchedReview world
             modifyIORef' world (withChanges [(Review.path "src/Api.hs", Hunk 1 1)])
             succeeds world ["next"]
-            refused <-
-                state
-                    world
-                    [ "shard"
-                    , "add"
-                    , "api"
-                    , "--title"
-                    , "the api"
-                    , "--why"
-                    , "it changes"
-                    , "--assign"
-                    , "src/Api.hs"
-                    , "--after"
-                    , "ui"
-                    ]
+            refused <- addShardWith ["--after", "ui"] world "api" ["src/Api.hs"]
 
             refused `shouldRefuseSaying` "Invalid option `--after'"
 
@@ -771,7 +759,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             let numbered name = [name <> tshow n | n <- [1 .. 24 :: Int]]
                 files = map (<> ".hs") (numbered "src/F")
             twoCausesAtPlanOver [(Review.path file, Hunk 1 1) | file <- files] world
-            shardsAdded world (zip ("seams" : numbered "s") files)
+            shardsAdded world (zip ("seams" : numbered "s") (map pure files))
             refused <- state world planDone
 
             refused
@@ -793,7 +781,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "the requirement the child never judged, before the unknown one" $ \world -> do
             pastChildReview world 0 bothMet
-            succeeds world ["requirement", "add", "--source", "plan", "Three"]
+            requirementAdded world "Three"
             refused <- state world ["record", "pick.loop", "--verdict", "R9=met"]
 
             refused
@@ -823,7 +811,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "the problem in no fix slice, before the stopped run" $ \world -> do
             pastNotMetReview world
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
             refused <- state world ["record", "pick.loop"]
 
             refused
@@ -880,9 +868,9 @@ untakenPick world = do
     pastNotMetReview world
     waitsUntaken world notes
 
-{- | The run started in these notes, which later calls run in, handed over by
-its lead, and no session took it over: this one is another. The refusal of a
-record that says so.
+{- | The lead of the run started in these notes, where later calls run, handed
+it over, and later calls are of session @s2@, which has not taken it over; the
+refusal of a record that says so.
 -}
 waitsUntaken :: IORef World -> FilePath -> IO Text
 waitsUntaken world dir = do
@@ -913,23 +901,6 @@ unreadIn world dir = do
 lastRowIn :: IORef World -> FilePath -> IO EventRow
 lastRowIn world dir =
     logRowsIn world dir >>= maybe (fail "no row logged") (pure . snd) . unsnoc
-
--- | These shards added, each assigned its path.
-shardsAdded :: IORef World -> [(Text, Text)] -> IO ()
-shardsAdded world shards =
-    for_ shards $ \(shard, assigned) ->
-        succeeds
-            world
-            [ "shard"
-            , "add"
-            , shard
-            , "--title"
-            , shard
-            , "--why"
-            , "it changes"
-            , "--assign"
-            , assigned
-            ]
 
 -- | The record that ends @review_plan@: a code tier, R1 and R2 in one group.
 planDone :: [Text]

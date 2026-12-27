@@ -154,8 +154,8 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
             ran
                 `shouldRefuseSaying` "state record: record pick.final - tests pass=met is not R<number>=<verdict>"
 
-    describe "a pick.loop recorded at another step" $ do
-        it "tells a picked row in no fix slice before the missing arrow" $ \world -> do
+    describe "with two faults at once, pick.loop tells" $ do
+        it "a picked row in no fix slice, before the missing arrow" $ \world -> do
             atStep world "fix_pr"
 
             ran <- state world ["record", "pick.loop", "--row", "A"]
@@ -163,17 +163,16 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
             ran
                 `shouldRefuseSaying` "state record: pick.loop - row A sit in no fix slice: each picked problem sits in one"
 
-        it "tells the run's stop before the missing arrow" $ \world -> do
+        it "the run's stop, before the missing arrow" $ \world -> do
             atStep world "plan"
             addRequirements world
-            succeeds world ["stop", "failed", "no", "access"]
+            stopRun world
 
             ran <- state world (["record", "pick.loop"] <> bothMet)
 
-            ran
-                `shouldRefuseSaying` "state record: the event - the run stopped: failed no access"
+            ran `shouldRefuseSaying` runStopped
 
-        it "tells the missing arrow before the requirements with no verdict" $ \world -> do
+        it "the missing arrow, before the requirements with no verdict" $ \world -> do
             atStep world "plan"
             addRequirements world
 

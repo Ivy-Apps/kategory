@@ -489,21 +489,22 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                            )
             loopedAfter world fixes `shouldReturn` ["pick.loop -> fixers"]
 
-        it "tells a row the pick does not pick before a row in two fix slices" $ \world -> do
-            atOverlappingSlices world
+        describe "with two faults at once, pick.loop tells" $ do
+            it "a row the pick does not pick, before a row in two fix slices" $ \world -> do
+                atOverlappingSlices world
 
-            ran <- state world (pickLoop [1, 2, 3])
+                ran <- state world (pickLoop [1, 2, 3])
 
-            ran
-                `shouldRefuseSaying` "state record: pick.loop - the fix slices hold row 1.blockers.4, which the pick does not pick"
+                ran
+                    `shouldRefuseSaying` "state record: pick.loop - the fix slices hold row 1.blockers.4, which the pick does not pick"
 
-        it "tells a row in two fix slices before picked rows in none" $ \world -> do
-            atOverlappingSlices world
+            it "a row in two fix slices, before picked rows in none" $ \world -> do
+                atOverlappingSlices world
 
-            ran <- state world (pickLoop [1, 2, 3, 4])
+                ran <- state world (pickLoop [1, 2, 3, 4])
 
-            ran
-                `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1 sit in more than one fix slice: each sits in exactly one"
+                ran
+                    `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1 sit in more than one fix slice: each sits in exactly one"
 
         it "refuses two fix slices for two problems, its fix merging them into one" $ \world -> do
             _ <-

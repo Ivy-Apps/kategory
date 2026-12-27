@@ -51,6 +51,11 @@ module State.Cli.Shell.World (
     atPlanOf,
     atPlanOverFiles,
     atPlanWithDiff,
+    addShard,
+    addShardWith,
+    shardsAdded,
+    stopRun,
+    runStopped,
     withChanges,
     withFolder,
     putFile,
@@ -881,6 +886,30 @@ atPlanOverFiles fuel world files =
             fuel
             world
             ["--pr", prUrl]
+
+-- | These shards added in this order, each assigned its paths.
+shardsAdded :: IORef World -> [(Text, [Text])] -> IO ()
+shardsAdded world shards =
+    for_ shards $ \(shard, assigned) -> succeeded =<< addShard world shard assigned
+
+-- | @state shard add@ of this shard, assigning these paths.
+addShard :: IORef World -> Text -> [Text] -> IO Ran
+addShard = addShardWith []
+
+-- | 'addShard' with these switches too, last.
+addShardWith :: [Text] -> IORef World -> Text -> [Text] -> IO Ran
+addShardWith switches world shard assigned =
+    state world $
+        ["shard", "add", shard, "--title", "the " <> shard, "--why", "it changes"]
+            <> foldMap (\path -> ["--assign", path]) assigned
+            <> switches
+
+-- | The run stopped: 'runStopped' is what a later record is told.
+stopRun :: IORef World -> IO ()
+stopRun world = succeeds world ["stop", "failed", "no", "access"]
+
+runStopped :: Text
+runStopped = "state record: the event - the run stopped: failed no access"
 
 -- | ctx giving a diff of these files, each modified in this one hunk.
 withChanges :: [(Path, Hunk)] -> World -> World
