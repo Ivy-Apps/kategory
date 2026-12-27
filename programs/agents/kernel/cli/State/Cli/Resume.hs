@@ -16,6 +16,7 @@ module State.Cli.Resume (
     contextCalls,
     contextObserved,
     itemLoad,
+    keptOf,
     loadedItems,
     packet,
     tieredIndex,
