@@ -10,8 +10,8 @@ reached. Every other fix is parse-checked over a sample per code (CodeSpec).
 -}
 module App.Shell.FixSpec (spec) where
 
-import App.Testlib.Continues (continues)
 import App.Record (Slot (..))
+import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (filler)
 import App.Testlib.World
 import Control.Monad (replicateM_, void)
