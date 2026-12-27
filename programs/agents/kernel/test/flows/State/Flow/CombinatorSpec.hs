@@ -13,7 +13,7 @@ spec = describe "State.Flow.Combinator" $ do
     -- No layer lists a flow's picks and skips: the flow's term names each way on.
     it
         "names each label of a choice and both ways of a skippable block as the events a run records"
-        $ map (eventText . outcomeEvent) (concatMap flowOutcomes (termSteps sized))
+        $ map (eventText . outcomeEvent) (foldMap flowOutcomes (termSteps sized))
             `shouldBe` ["size.small", "size.big", "skip_tidy.skip", "skip_tidy.run"]
   where
     sized ::

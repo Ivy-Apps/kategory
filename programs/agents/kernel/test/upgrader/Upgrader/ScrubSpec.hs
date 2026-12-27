@@ -5,7 +5,9 @@ public, so none appears as a literal.
 module Upgrader.ScrubSpec (spec) where
 
 import Control.Exception (evaluate)
+import Data.Bifunctor (first)
 import Data.Either (isLeft)
+import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Set qualified as Set
@@ -113,7 +115,7 @@ spec = do
             scrub context "see /etc/nix/nix.conf."
                 `shouldBe` Scrubbed "see [redacted:abs-path]." [hit AbsPath 1 5]
         it "redacts a home path, a Windows path, a UNC share and a file URI" $
-            mapM_
+            traverse_
                 (redacts AbsPath)
                 ["~/notes/a.md", "C:\\Users\\x\\a.txt", "\\\\srv\\share", "file:///var/x"]
         it "redacts a path glued to a flag" $
@@ -150,7 +152,9 @@ spec = do
         it "redacts the local user at any host" $
             redacts UserHost (userName <> "@buildbox")
         it "redacts anyone at the local host, dotted or not" $
-            mapM_ (redacts UserHost) ["root@" <> hostLabel, "root@" <> hostLabel <> ".lan"]
+            traverse_
+                (redacts UserHost)
+                ["root@" <> hostLabel, "root@" <> hostLabel <> ".lan"]
         it "leaves another machine's user@host and an action's ref" $
             leaves context "root@buildbox actions/checkout@v4 pkg@1.2.3 @scope/pkg"
 
@@ -182,7 +186,7 @@ spec = do
         it "redacts an IPv4 address with its port" $
             redacts Ip (dotted [10, 20, 30, 40] <> ":8080")
         it "redacts an IPv6 address, compressed or full" $
-            mapM_
+            traverse_
                 (redacts Ip)
                 [ colons ["2400", "cafe", "", "1"]
                 , colons ["2a00", "1", "2", "3", "4", "5", "6", "7"]
@@ -232,7 +236,7 @@ spec = do
                         , "home/" <> userName
                         , "x;Users\\" <> userName <> "\\y"
                         ]
-             in scrub (asked context body) body
+             in scrubAsked context body
                     `shouldBe` Scrubbed
                         ( Text.unwords
                             [ "/data/[redacted:user]/notes"
@@ -259,7 +263,7 @@ spec = do
 
     describe "host" $ do
         it "redacts the host's first label and its full name, in any case" $
-            mapM_ (redacts Host) [Text.toUpper hostLabel, hostLabel <> ".lan"]
+            traverse_ (redacts Host) [Text.toUpper hostLabel, hostLabel <> ".lan"]
         it "leaves the name inside a longer word" $
             leaves context (hostLabel <> "x x" <> hostLabel)
         it "never redacts localhost" $
@@ -282,9 +286,9 @@ spec = do
 
     describe "private-repo" $ do
         it "redacts each way a body names a private repository" $
-            mapM_ (redactsMention Private) (bareMentions <> references)
+            traverse_ (redactsMention Private) (bareMentions <> references)
         it "redacts one gh cannot see when a GitHub reference names it" $
-            mapM_ (redactsMention NotFound) references
+            traverse_ (redactsMention NotFound) references
         it "redacts nothing a secret holds when a name runs into it" $
             let body = "see zqorg/" <> secret
                 secrets = [Span 10 (10 + Text.length secret)]
@@ -391,7 +395,7 @@ spec = do
                 "To get started with GitHub CLI, please run:  gh auth login\nmore\n"
                 `shouldBe` Left "gh exited 4: To get started with GitHub CLI, please run:  gh auth login"
         it "is an error for a network failure or an answer it cannot read" $
-            mapM_
+            traverse_
                 (\(exit, out, err) -> ghAnswer exit out err `shouldSatisfy` isLeft)
                 [
                     ( ExitFailure 1
@@ -450,14 +454,9 @@ spec = do
   where
     coverClasses out = do
         cover 5 "clean body" (null out.hits)
-        mapM_
-            ( \cls ->
-                cover
-                    5
-                    (fromString (Text.unpack (classId cls)))
-                    (cls `elem` map (.hitClass) out.hits)
-            )
-            coveredClasses
+        traverse_ (coverClass (map (.hitClass) out.hits)) coveredClasses
+    coverClass found cls =
+        cover 5 (fromString . Text.unpack . classId $ cls) (cls `elem` found)
 
 -- | The body @see <x> now@ comes back with x replaced whole, as one hit.
 redacts :: Class -> Text -> Expectation
@@ -466,20 +465,20 @@ redacts cls = redactsWhole cls context
 redactsWhole :: Class -> Context -> Text -> Expectation
 redactsWhole cls ctx x =
     let body = "see " <> x <> " now"
-     in scrub (asked ctx body) body
+     in scrubAsked ctx body
             `shouldBe` Scrubbed ("see " <> placeholderOf cls <> " now") [hit cls 1 5]
 
 -- | The body @<prefix><x>@ comes back with x replaced whole, as one hit.
 redactsAfter :: Class -> Text -> Text -> Expectation
 redactsAfter cls prefix x =
     let body = prefix <> x
-     in scrub (asked context body) body
+     in scrubAsked context body
             `shouldBe` Scrubbed
                 (prefix <> placeholderOf cls)
                 [hit cls 1 (Text.length prefix + 1)]
 
 leaves :: Context -> Text -> Expectation
-leaves ctx body = scrub (asked ctx body) body `shouldBe` Scrubbed body []
+leaves ctx body = scrubAsked ctx body `shouldBe` Scrubbed body []
 
 hit :: Class -> Int -> Int -> Hit
 hit cls line column = Hit cls (Line line) (Column column)
@@ -494,6 +493,10 @@ hostLabel = "zq" <> "box"
 server = "zq" <> "srv"
 repo = "zqorg/" <> "zqapp"
 target = "zqowner/" <> "zqrepo"
+
+-- | The scrub of a body after the shell has asked gh about its repositories.
+scrubAsked :: Context -> Text -> Scrubbed
+scrubAsked ctx body = scrub (asked ctx body) body
 
 {- | The context with gh's answer for every repository the body names, as
 the shell asks: a name it holds no answer for is a public one.
@@ -511,7 +514,7 @@ reposOf :: [(Text, Visibility)] -> Text -> Context
 reposOf answers =
     asked
         context
-            { visibility = Map.fromList [(repoNamed r, v) | (r, v) <- answers]
+            { visibility = Map.fromList (map (first repoNamed) answers)
             }
 
 scrubRepos :: [(Text, Visibility)] -> Text -> Scrubbed

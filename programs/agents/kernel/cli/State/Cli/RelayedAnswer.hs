@@ -21,7 +21,7 @@ import Data.Bifunctor (first)
 import Data.Char (isAlphaNum)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
-import Data.List (find)
+import Data.List (find, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, listToMaybe, mapMaybe)
@@ -97,9 +97,9 @@ resolve members answers = do
     asked = concat [Waiting.askable root | Read root <- members]
     relayOf (before, (to, reply)) = do
         relay <- first (orPartOf before) $ case to of
-            TypedCode code -> byCode code reply
+            TypedCode code -> byCode asked code reply
             TypedQId qid -> byQId members qid reply
-        relay <$ holdsNoOther relay reply
+        relay <$ holdsNoOther asked relay
     orPartOf before failure =
         failure
             { fixes =
@@ -107,46 +107,53 @@ resolve members answers = do
                     failure.fixes
                     [relayOtherForm (Waiting.typedText to) | Just to <- [before]]
             }
-    byCode code reply = case Waiting.named code asked of
-        [one] -> Right (Relay one.root.run one.question reply)
-        [] ->
-            Left
-                ( refused
-                    (Waiting.codeText code)
-                    "no question open or answered through chief has this code"
-                    ( "chief open"
-                        :| [ relayForm "<qid>"
-                                `commented` "a question closed otherwise, as by a ruling, takes its full qid"
-                           ]
-                    )
+
+-- | The one of these questions with this code.
+byCode :: [Askable] -> Waiting.Code -> Reply -> Either Failure Relay
+byCode asked code reply = case Waiting.named code asked of
+    [one] -> Right (Relay one.root.run one.question reply)
+    [] ->
+        Left
+            ( refused
+                (Waiting.codeText code)
+                "no question open or answered through chief has this code"
+                ( "chief open"
+                    :| [ relayForm "<qid>"
+                            `commented` "a question closed otherwise, as by a ruling, takes its full qid"
+                       ]
                 )
-        one : others ->
-            Left
-                ( refused
-                    (Waiting.codeText code)
-                    ( "several questions share this code: "
-                        <> Text.intercalate ", " (map inRun (one : others))
-                    )
-                    ( fmap
-                        (\each -> relayForm (qidText each.question.qid) `commented` inRun each)
-                        (one :| others)
-                    )
+            )
+    one : others ->
+        Left
+            ( refused
+                (Waiting.codeText code)
+                ( "several questions share this code: "
+                    <> Text.intercalate ", " (map inRun (one : others))
                 )
+                ( fmap
+                    (\each -> relayForm (qidText each.question.qid) `commented` inRun each)
+                    (one :| others)
+                )
+            )
+  where
     inRun one = questionInRun one.question.qid one.root.run
-    -- @K52 A and N7 3@ must not give the first question both answers.
-    holdsNoOther relay = \case
-        Other _ -> Right ()
-        Chose words' -> for_ (listToMaybe (mapMaybe named (pieces words'))) $ \word ->
-            Left
-                ( refused
-                    (qidText relay.question.qid)
-                    ("its answer names another question, " <> word)
-                    ( ( relayForm ("<code> " <> slotName AnswerSlot <> ", <code>")
-                            `commented` "a comma before each code"
-                      )
-                        :| [relayOtherForm (qidText relay.question.qid)]
-                    )
+
+-- | Refuses an answer that names one of these questions: @K52 A and N7 3@ must not give the first both answers.
+holdsNoOther :: [Askable] -> Relay -> Either Failure ()
+holdsNoOther asked relay = case relay.reply of
+    Other _ -> Right ()
+    Chose words' -> for_ (listToMaybe (mapMaybe named (pieces words'))) $ \word ->
+        Left
+            ( refused
+                (qidText relay.question.qid)
+                ("its answer names another question, " <> word)
+                ( ( relayForm ("<code> " <> slotName AnswerSlot <> ", <code>")
+                        `commented` "a comma before each code"
+                  )
+                    :| [relayOtherForm (qidText relay.question.qid)]
                 )
+            )
+  where
     named word =
         Waiting.typedQuestion word >>= \case
             TypedCode code -> word <$ listToMaybe (Waiting.named code asked)
@@ -302,8 +309,6 @@ below child why =
 refused :: Text -> Text -> NonEmpty Text -> Failure
 refused question = Failure BadInput ("question " <> question)
 
+-- | The first item that comes again later.
 doubled :: (Eq a) => [a] -> Maybe a
-doubled = \case
-    [] -> Nothing
-    one : rest | one `elem` rest -> Just one
-    _ : rest -> doubled rest
+doubled items = listToMaybe [one | one : later <- tails items, one `elem` later]

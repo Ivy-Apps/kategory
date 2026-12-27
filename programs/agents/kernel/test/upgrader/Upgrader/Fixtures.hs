@@ -20,6 +20,7 @@ module Upgrader.Fixtures (
     frozenTree,
 ) where
 
+import Data.Bifunctor (bimap)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
@@ -35,12 +36,9 @@ import Upgrader.Detect.Stack (Stack)
 
 -- | The tree of these tracked files, each read as the shell reads it.
 treeOf :: [(FilePath, Text)] -> Tree
-treeOf files =
-    treeFrom
-        (map fst parsed)
-        [(path, encodeUtf8 content) | (path, content) <- parsed]
+treeOf files = treeFrom (map fst parsed) parsed
   where
-    parsed = [(pathOf path, content) | (path, content) <- files]
+    parsed = map (bimap pathOf encodeUtf8) files
 
 -- | A fixture's path, which is always a repo path.
 pathOf :: FilePath -> RepoPath
@@ -48,21 +46,23 @@ pathOf path = fromMaybe (error ("not a repo path: " <> path)) (repoPath path)
 
 -- | Whether the report on these files has the item.
 present :: Item -> [(FilePath, Text)] -> Bool
-present item files =
-    item
-        `elem` [finding.item | finding <- items (detect (treeOf files)), finding.present]
+present item =
+    elem item . map (.item) . filter (.present) . items . reportOn
 
 -- | The items the report on these files lists, present or not.
 listed :: [(FilePath, Text)] -> [Item]
-listed files = [finding.item | finding <- items (detect (treeOf files))]
+listed = map (.item) . items . reportOn
 
 -- | The stacks the report on these files names.
 stacksOf :: [(FilePath, Text)] -> [Stack]
-stacksOf files = stacks (detect (treeOf files))
+stacksOf = stacks . reportOn
 
 -- | Whether the report on these files says the repository has a UI.
 uiOf :: [(FilePath, Text)] -> Bool
-uiOf files = ui (detect (treeOf files))
+uiOf = ui . reportOn
+
+reportOn :: [(FilePath, Text)] -> Report
+reportOn = detect . treeOf
 
 -- | The report as @upgrader-detect@ prints it.
 rendered :: Report -> Text

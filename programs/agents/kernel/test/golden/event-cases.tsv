@@ -1,0 +1,513 @@
+type	version	payload
+acted	1	{"task":"t1","breakdown":9,"url":"https://github.com/o/r/pull/7"}
+agent_ended	1	{"agent":"a1b2"}
+agent_error	1	{"agent":"a1b2","error_type":"account_blocked","detail":"the error text"}
+agent_error	1	{"agent":"a1b2","error_type":"auth_failed","detail":"the error text"}
+agent_error	1	{"agent":"a1b2","error_type":"invalid_request","detail":"the error text"}
+agent_error	1	{"agent":"a1b2","error_type":"output_limit","detail":"the error text"}
+agent_error	1	{"agent":"a1b2","error_type":"server_error","detail":"the error text"}
+agent_error	1	{"agent":"a1b2","error_type":"unknown","detail":"the error text"}
+agent_error	1	{"error_type":"rate_limited","detail":"You've hit your limit"}
+answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"caller"}}
+answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"instructed","seq":3,"plan_path":"/w/plan.md","plan_sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},"quote":"small plans","opinion":17}}
+answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"instructed","seq":3},"quote":"no new verb","opinion":17}}
+answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"repo_file","repo":"o/r","revision":"0123456789abcdef0123456789abcdef01234567","path":"docs/x.md","line":12},"quote":"no new verb","opinion":17}}
+answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"user_said","words":"K52 A,\nN7 3"}}
+answered	1	{"qid":"c1:3","reply":"other","answer":"neither","by":{"kind":"parent_run","run":"r7f2"}}
+architect.discuss	1	{}
+architect.doc	1	{}
+architect.engineer	1	{}
+architect.enough	1	{}
+architect.finalize	1	{}
+architect.issue	1	{}
+architect.prompt	1	{}
+architect.research	1	{}
+artifact	1	{"artifact_kind":"brief","location":{"kind":"file","path":"/𙕆򃔾𫋿","sha256":"dbd56506210235c7c6a2af895817d263ef265a8119d0496b50214b7fb6b47c88","size_bytes":2771817237589163},"derived_from":2543496522683691,"span":6910435452899618,"tier":"archive"}
+artifact	1	{"artifact_kind":"doc","location":{"kind":"url","url":"ftp:"},"derived_from":544363148764244,"span":2855169975601272,"tier":"core"}
+artifact	1	{"artifact_kind":"download","location":{"kind":"file","path":"/","sha256":"ad8d2466919100ba544d575f406706b9c107a266c15e5d1f242d115d5309b79d","size_bytes":567513667150349},"derived_from":131791335826267,"span":9007199254740991,"labels":["4"],"tier":"archive"}
+artifact	1	{"artifact_kind":"intent","location":{"kind":"file","path":"/","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","size_bytes":683599081075839},"derived_from":75217642429561,"span":382636711178191,"tier":"archive"}
+artifact	1	{"artifact_kind":"issue","location":{"kind":"url","url":"http:Z@"},"derived_from":2898278534803855,"span":1464220031932649,"labels":["a"],"tier":"archive"}
+artifact	1	{"artifact_kind":"notes","location":{"kind":"file","path":"/񓺓󡀓񀩕񆗇򅔁񰙢/񉄄񺆵򬄶/􃊾񽲍􈺷񍻲򛖕򇲃򈃑","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","size_bytes":3084424549422045},"derived_from":665376571837782,"span":1817733695333916,"tier":"archive"}
+artifact	1	{"artifact_kind":"other","location":{"kind":"file","path":"/􋥥","sha256":"148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940","size_bytes":9007199254740991},"derived_from":0,"span":2498088224337899,"tier":"core"}
+artifact	1	{"artifact_kind":"other","location":{"kind":"url","url":"https:)&a"},"derived_from":9007199254740991,"span":274474683125529,"tier":"useful"}
+artifact	1	{"artifact_kind":"plan","location":{"kind":"file","path":"/notes/r7f2/plan.md","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","size_bytes":3},"derived_from":4,"span":9,"tier":"core"}
+artifact	1	{"artifact_kind":"pr","location":{"kind":"url","url":"https://github.com/o/r/pull/7"},"labels":["design","v2.1_draft-B"],"tier":"archive"}
+artifact	1	{"artifact_kind":"pr_body","location":{"kind":"file","path":"/򻉴􄯅𹴂񒍃ﰆ򭣵񏊪","sha256":"4660c144b1d7a9753ecba6e96fa7a6986ae5bcc30249f550e8bbc5944d0f2012","size_bytes":7328575292173488},"derived_from":9007199254740991,"span":0,"labels":["d"],"tier":"useful"}
+artifact	1	{"artifact_kind":"report","location":{"kind":"file","path":"/򺧵/򖿢򽉷㾐򅹒󔗔","sha256":"9c5bece453d6a70122842471d822b341567c98a9fa6dd443974b46b902549944","size_bytes":3234006613382774},"derived_from":2716341094236000,"span":4919633933248856,"tier":"archive"}
+artifact	1	{"artifact_kind":"requirements","location":{"kind":"file","path":"/","sha256":"336013bca11355da58acb86a4bf958802a58cd701b22f01b0d588aba565b87b4","size_bytes":1137743443211626},"derived_from":561664143423994,"span":555891656557374,"labels":["y"],"tier":"useful"}
+artifact	1	{"artifact_kind":"research","location":{"kind":"file","path":"/","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","size_bytes":3984974696139585},"derived_from":0,"span":1374041957171168,"labels":["K","a.y-C.SC.e..9_0_9aZa"],"tier":"core"}
+artifact	1	{"artifact_kind":"review","location":{"kind":"file","path":"/","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","size_bytes":9007199254740991},"derived_from":158386941476554,"tier":"archive"}
+artifact	1	{"artifact_kind":"task_list","location":{"kind":"file","path":"/","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","size_bytes":0},"labels":["X"],"tier":"core"}
+artifact	1	{"artifact_kind":"ticket","location":{"kind":"url","url":"ftp:Za!~Z~,_"},"derived_from":6724564885529590,"labels":["0","9","q"],"tier":"archive"}
+artifact	1	{"artifact_kind":"transcript","location":{"kind":"file","path":"/򻼅񡻑","sha256":"2d40f90320e94ffc61be1ca4f9418080bd9f9584555bc5b58c15afbd1e09314c","size_bytes":1961513271690353},"derived_from":1456778757068248,"span":2031413731336118,"labels":["0","z_zz-arb-_50"],"tier":"core"}
+asked	1	{"qid":"c1:3","question_kind":"design","question":"v1 or v2?","step":"plan","from":{"kind":"self"},"labels":["Design","code"]}
+asked	1	{"qid":"c1:3","question_kind":"fact","question":"which port?","step":"plan","from":{"kind":"subagent","role":"researcher"}}
+asked	1	{"qid":"c1:3","question_kind":"stuck","question":"what now?","step":"plan","from":{"kind":"child_run","run":"c1"}}
+asked	1	{"qid":"৐񦛵񠔦񰝃󅼋:649","question_kind":"security","question":"𼀒񡹝𞐤𞷬񢪳𺋷󱽊󴩱󄪡򆑺򡰈","step":"򖣏􆘃𜾏󗄌","from":{"kind":"self"}}
+asked	1	{"qid":"巠񯳴:78","question_kind":"confirm","question":"񩯠","step":"𔺍񁔿񴐁","from":{"kind":"self"}}
+asked	1	{"qid":"𺺘񕤊:309","question_kind":"pick","question":"򕁣񐻮񥙌","step":"񲽠𔑈󿉽𷞯𺲚􉻚","from":{"kind":"self"}}
+asked	1	{"qid":"񟧐:1","question_kind":"scope","question":"","step":"𥨏","from":{"kind":"self"},"labels":["9..z_.9"]}
+breakdown.done	1	{"tasks":[{"id":"t1","title":"FH2Yrm","deps":[],"base":{"kind":"on_epic","epic":"KRK6eM"},"branch":"񶙚􃔓𫧡𼄖󺽋񉆄񾏚𭈸񵣏򎸉򽣜𳛹󑝇","fuel":"balanced","qa":false,"heavy":true,"security":["ci","database"],"shape":{"kind":"own_pr"},"plan":"child_confirms","repo":"._0__a/Z.0","worktree":"/@aa9a--@9@9_@+@_"},{"id":"t2","title":"33UBTUc","deps":["t1"],"base":{"kind":"on_epic","epic":"7HgKtsFPR"},"branch":"","fuel":"low","qa":true,"heavy":true,"security":["auth","secrets"],"shape":{"kind":"round_on","pr_url":"𕦨򱵁򝧧񵏼񓥀򦣀򹵮򎵎򪳒"},"plan":"child_confirms","repo":"-Zaa._0/._Z0.-_","worktree":"/+@_+-@@/.9-+Z.Z","flow":"10x"},{"id":"t3","title":"lXhyzqoQVaw","deps":["t1"],"base":{"kind":"on_default"},"branch":"򼂔󫸊󃉣","fuel":"balanced","qa":true,"heavy":false,"security":["secrets"],"shape":{"kind":"round_on","pr_url":"󃀛痠򊰉"},"plan":"child_confirms","repo":"Za-0000/a0Z.0-0","flow":"review"}]}
+breakdown.done	1	{"tasks":[{"id":"t1","title":"gF8D","deps":[],"base":{"kind":"on_epic","epic":"8WC"},"branch":"𚦕","fuel":"balanced","qa":true,"heavy":true,"security":[],"shape":{"kind":"round_on","pr_url":"󂬠𥥵򥂤"},"plan":"parent_decided","repo":"._-/a_..","worktree":"//+","flow":"upgrader"},{"id":"t2","title":"TS","deps":["t1"],"base":{"kind":"on_task","task":"t1"},"branch":"𞈗","fuel":"max","qa":false,"heavy":true,"security":["auth"],"shape":{"kind":"round_on","pr_url":"񿬄򴣰񕣙󻘃񫍨󶚯"},"plan":"parent_decided","repo":"aa-a/0-_","worktree":"/","flow":"fleet"}]}
+breakdown.done	1	{}
+cause_owned	1	{"cause":"C1","reviewer":"blockers","shard":"api"}
+cause_owned	1	{"cause":"C1","reviewer":"data-model"}
+cause_owned	1	{"cause":"C1","reviewer":"regressions"}
+cause_owned	1	{"cause":"C1","reviewer":"tests"}
+cause_owned	1	{"cause":"C2","reviewer":"blockers"}
+cause_owned	1	{"cause":"C2","reviewer":"scream"}
+cause_owned	1	{"cause":"C3","reviewer":"house-rules"}
+cause_owned	1	{"cause":"C3","settled":"no lane reads the deploy script"}
+causes_listed	1	{"causes":["an empty body drops the request - verified, src/Api.hs:40"],"silent":1}
+chief_acted	1	{"act":"answered","items":[],"qid":"c1:3","question":"Confirm the plan?","reply":"chose","answer":"v1","line":"a1:9","by":{"kind":"plan_permission","path":"/w/plan.md","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}}
+chief_acted	1	{"act":"answered","items":[],"qid":"c1:3","question":"Confirm the plan?","reply":"chose","answer":"v1","line":"a1:9","by":{"kind":"proof"}}
+chief_acted	1	{"act":"answered","items":[],"qid":"c1:3","question":"Confirm the plan?","reply":"other","answer":"neither","line":"a1:9","by":{"kind":"user"}}
+chief_acted	1	{"act":"archived","items":["0123456789abcdef"],"run":"z9","session_id":"s2"}
+chief_acted	1	{"act":"issue_closed","items":["0123456789abcdef"],"issue_url":"https://github.com/o/r/issues/7"}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567"}
+chief_acted	1	{"act":"revived","items":["0123456789abcdef"],"run":"z9","session_id":"s3"}
+chief_acted	1	{"act":"round_started","items":["0123456789abcdef"]}
+chief_acted	1	{"act":"seen","items":["0123456789abcdef"]}
+chief_acted	1	{"act":"taken","items":["0123456789abcdef"]}
+chief_acted	1	{"act":"told","items":["0123456789abcdef"],"run":"z9","address":"uds:/s2","text":"go on"}
+chief_acted	1	{"act":"told","items":[],"to":"worker","text":"go\non"}
+ci/ci/pick.loop	2	{"rows":["A"],"verdicts":[]}
+ci/confirm.questions	1	{}
+ci/derisk.research	1	{}
+ci/fix.done	1	{"head_sha":"331df598dfe007dc659535f89ff5a961e63eb755","touches":["data_model","auth"]}
+ci/gaps.done	1	{}
+ci/gather.research	1	{}
+ci/merge.next_round	1	{}
+ci/notes.done	1	{}
+ci/plan.done	1	{"path":"򤫁"}
+ci/plan/ci/review.clean	1	{"head_sha":"8b8d5745ccdc4df29d257ec731e732838582fedf"}
+ci/present.done	1	{}
+ci/research.handed_back	1	{}
+ci/research.spawned	1	{}
+ci/review/ready.done	1	{"url":"񗻜𕩟򄉫󂑱􄙼⃡"}
+concern_dropped	1	{"concern":"1.G3.c6","reason":"duplicate","duplicate_of":"3.house-rules.4","note":"E ## a"}
+concern_dropped	1	{"concern":"1.blockers.c1","reason":"disputed","dispute":"the limit is per process by design"}
+concern_dropped	1	{"concern":"1.blockers.c1","reason":"outside_diff","note":"the concern is about the old handler"}
+concern_dropped	1	{"concern":"1.regressions.c1","reason":"false_positive","path":"s","line":78,"note":"&commat;u"}
+concern_dropped	1	{"concern":"1.scream.c3","reason":"duplicate","duplicate_of":"3.house-rules.1","note":"hF7 pRU0 Hiu"}
+concern_dropped	1	{"concern":"3.G3.c5","reason":"duplicate","duplicate_of":"4.data-model.4","note":"rd4sz"}
+concern_dropped	1	{"concern":"3.tests.c4","reason":"disputed","dispute":"8hui","note":"11B O PYaV"}
+context.enough	1	{}
+context.research	1	{}
+deliver.issue	1	{}
+deliver.notes	1	{}
+derisk.enough	1	{}
+drain_finished	1	{}
+drain_started	1	{"tokens":400123}
+epic_merged	1	{"epic":"payments"}
+epic_opened	1	{"epic":"payments","repo":"o/r","branch":"epic/payments"}
+epic_ready	1	{"epic":"payments","pr_url":"https://github.com/o/r/pull/7"}
+extend	1	{"reason":"the plan grew a slice"}
+feedback	1	{"sentiment":"negative","text":"the button reads Save, not Submit"}
+feedback	1	{"sentiment":"neutral","text":"the copy is fine"}
+feedback	1	{"sentiment":"positive","text":"fast and clean"}
+file_deferred	1	{"path":"vendor","reason":"third-party code, reviewed where it comes from"}
+file_reviewed	1	{"reviewer":"G2","shard":"api","path":"src/Api.hs"}
+file_reviewed	1	{"reviewer":"blockers","path":"src/Main.hs"}
+file_reviewed	1	{"reviewer":"data-model","shard":"docs","path":"P"}
+file_reviewed	1	{"reviewer":"house-rules","shard":"ui","path":"N2/D/.N8Hwx"}
+file_reviewed	1	{"reviewer":"regressions","path":"XB-"}
+file_reviewed	1	{"reviewer":"scream","shard":"ui","path":"71/ZL"}
+file_reviewed	1	{"reviewer":"tests","shard":"db","path":"B"}
+finding	1	{"finding":"1.G2.1","from_concern":"1.G2.c2","location":"t:13","end_line":33,"severity":"major","title":"6","why":"e","fix":"﹫u"}
+finding	1	{"finding":"1.blockers.5","location":"src/Main.hs","severity":"blocker","title":"the limiter resets on restart","why":"its count lives in memory","fix":"keep the count in the store","exposure":"exposed"}
+finding	1	{"finding":"1.blockers.7","location":"src/Main.hs","severity":"blocker","title":"the limiter resets on restart","why":"its count lives in memory","fix":"keep the count in the store","exposure":"published"}
+finding	1	{"finding":"1.blockers.8","location":"src/Main.hs","severity":"blocker","title":"the limiter resets on restart","why":"its count lives in memory","fix":"keep the count in the store","exposure":"internal"}
+finding	1	{"finding":"1.tests.1","posted":2,"location":"src/Api.hs","severity":"blocker","title":"the limiter resets on restart","why":"its count lives in memory","fix":"keep the count in the store"}
+finding	1	{"finding":"2.data-model.1","from_concern":"2.data-model.c1","location":"2","severity":"minor","title":"Z R","why":"NJ w","fix":"Ti","exposure":"internal"}
+finding	1	{"finding":"2.regressions.9","from_concern":"2.regressions.c4","location":"gH","severity":"nit","title":"9 c","why":"JiJ","fix":"s2W 6UR vH yiDh","exposure":"stored"}
+finding	1	{"finding":"4.scream.16","from_concern":"4.scream.c19","location":"qnT:224","severity":"minor","title":"· Kn4fWSh 0OEommM3kp XBZm &#x40;u R7HXSg15LX","why":"hKT N v h x6O tV1I7UtY p6l9kS","fix":"GH9uqiLCA QU6xWlNS 0QNeL 2YiR yRJ4 bAHn"}
+finding	1	{"finding":"6.G9.9","from_concern":"6.G9.c12","location":"-1WSo/iLe2z/_DW/uR7","severity":"nit","title":"7hi6 G8zc UDtb3 &#x40;u KK15R bl","why":"rH hXMZhqtCgT zmCH https://x.io/@u","fix":"l kKMEAi AzOqAB6FUM"}
+finding	1	{"finding":"6.house-rules.5","from_concern":"6.house-rules.c13","location":"At/SVd/3","severity":"major","title":"RIxPQG","why":"Lp FLOO oM szCyzT0 NF ypOK","fix":"cM 6vyLed","exposure":"unshipped"}
+finding	1	{"finding":"8.tests.11","shard":"api","span":3479980215255175,"location":"DZMx41JY/tS/pAF","severity":"minor","title":"· Fx uOIm xzFH9c1 V 4zmH end.","why":"oF &commat;u 4s 3yrKHPAw1t N Upcufb why? 7BeU","fix":"6cU6N3z7 iMi9"}
+fleet.enough	1	{}
+fleet.research	1	{}
+forwarded	1	{"qid":"c1:3","to":{"kind":"caller"}}
+forwarded	1	{"qid":"c1:3","to":{"kind":"parent_run","run":"r7f2"}}
+forwarded	1	{"qid":"c1:3","to":{"kind":"user"}}
+fuel.set	1	{"level":"max"}
+gap	1	{"source":"code","gap_kind":"other","severity":"slowdown","area":"plan","text":"slow","reporter":"engineer","evidence":[]}
+gap	1	{"source":"code","gap_kind":"process","severity":"slowdown","area":"𚦟𣃐򇅥񰁽","text":"󪚵󹤇","reporter":"","evidence":[{"kind":"url","url":"https:"}]}
+gap	1	{"source":"harness","gap_kind":"ci","severity":"papercut","area":"񏡍󝝔󼌏󄬔𲮈򵫇","text":"񁩔򛕑","reporter":"񺋕𛢵","evidence":[]}
+gap	1	{"source":"harness","gap_kind":"permission","severity":"slowdown","area":"","text":"𜽚","reporter":"","evidence":[]}
+gap	1	{"source":"harness","gap_kind":"prose","severity":"blocker","area":"𞅷񍿄","text":"񓈦񞉗󥌉","reporter":"򕬛򸪈헞芁","evidence":[{"kind":"event","event":"򺆘󩋚🩢:503406287276944"}]}
+gap	1	{"source":"harness","gap_kind":"tool","severity":"blocker","area":"","text":"󽻰","reporter":"","evidence":[]}
+gap	1	{"source":"setup","gap_kind":"kernel","severity":"slowdown","area":"","text":"򣿺򱐸內","reporter":"","evidence":[]}
+gap_fix_proposed	1	{"gap":3,"pr_url":"https://github.com/o/r/pull/8"}
+gap_fixed	1	{"gap":3,"pr_url":"https://github.com/o/r/pull/8"}
+gap_same	1	{"gap":3,"root":"a1b2:4"}
+gap_sourced	1	{"gap":3,"source":"code"}
+gap_sourced	1	{"gap":3,"source":"harness"}
+gap_sourced	1	{"gap":3,"source":"setup"}
+gap_wont_fix	1	{"gap":3,"reason":"out of scope"}
+gather.done	1	{}
+gather/await_ci.green	1	{"head_sha":"2fa50dcf6623cf7064725e548762c6294dcdbc93"}
+gather/ci/handback.done	1	{"assessment":" rkC7hv "}
+gather/gather.enough	1	{}
+gather/gather/brief.written	1	{"path":"󄯲񿲡𸼲󰀮񹝄󨈎𜱈"}
+gather/gather/plan/ready.skipped	1	{"url":"𸄢򬾯󁇷򝚚񂦁󠋴𲼏򢘹󺂈󇶡"}
+gather/implement.done	1	{"head_sha":"ac7c27a0f98ca79d5b90649d9b7ed59e0f212f4aea01d20eb3caaf3bf9cb9aa6","touches":["interface","data_model"]}
+gather/plan/plan/refactor.done	1	{"head_sha":"5f20527ad952ffd12a6a77a705d6874213321d9a420d6c0ad1ecab5c2b4b94ff"}
+gather/review/architect.review	1	{}
+gather/review/generalize_plan.done	1	{}
+gather/review/skip_derisk.skip	1	{}
+gather/round/review_code.handed_back	1	{}
+gather/triage.done	1	{"verdicts":[{"kind":"keyed","requirement":"R1","version":2,"outcome":"met"}]}
+gathered	2	{"source":"adr_index","origin":"gathered","body":"the text gathered"}
+gathered	2	{"source":"code_context","origin":"gathered","body":"the text gathered"}
+gathered	2	{"source":"diff_index","origin":"gathered","base":"origin/main","head_sha":"0123456789abcdef0123456789abcdef01234567","posted":2,"files":[{"path":"src/new.hs","status":"added","hunks":[{"start":1,"count":12}]}],"lines_added":12,"lines_removed":0}
+gathered	2	{"source":"diff_index","origin":"gathered","files":[{"path":"src/new.hs","status":"added","hunks":[{"start":1,"count":12}]},{"path":"src/Main.hs","status":"modified","hunks":[{"start":3,"count":2},{"start":40,"count":0}]},{"path":"src/old.hs","status":"deleted","hunks":[]},{"path":"src/To.hs","status":"renamed","from":"src/From.hs","hunks":[{"start":7,"count":1}]},{"path":"src/Copy.hs","status":"copied","from":"src/Main.hs","hunks":[]},{"path":"bin/run","status":"type_changed","hunks":[]},{"path":"package-lock.json","status":"modified","filtered":"generated","hunks":[{"start":1,"count":300}]},{"path":"vendor/lib.js","status":"added","filtered":"vendored","hunks":[{"start":1,"count":80}]},{"path":"fixtures/big.json","status":"added","filtered":"noise","hunks":[{"start":1,"count":900}]},{"path":"src/lib.rs","status":"modified","test_spans":[{"start":20,"end":38}],"hunks":[{"start":1,"count":40}]},{"path":"src/Helpers.hs","status":"added","test_attr":"set","hunks":[{"start":1,"count":9}]},{"path":"tests/real.rs","status":"modified","test_attr":"unset","hunks":[{"start":2,"count":3}]}]}
+gathered	2	{"source":"earlier_threads","origin":"gathered","body":"## Conversation, oldest first\n\n**us** (2026-01-02T03:35:27Z, comment, hidden: outdated): 򠜌񿼇񤐲򐲢󾚢򡇉􇻴𜤎񻙕񬆂\n\n2 more comments not read.\n\n2 more reviews not read.\n\n1 comment not by us or an owner, member or collaborator left out.\n\n## 2.tests.11 on `odd path 񯤲򝋽񔧲敏𰐌򦽰񆔡񁭑􌋂󫥎𫱍񟖫`, posted in round 6, outdated, not read as a finding\n\n**us** (2026-01-02T07:58:23Z, hidden: off-topic): 񀟈􊄂򰔜󧳰񶵣򃊑񽪀򘟨\n\n<!-- review:F2.tests.11 round:6 -->\n\n2 more comments not read.\n\n2 comments not by us or an owner, member or collaborator left out.\n\n## 5.data-model.4 on `odd path 򩐔薗󑷖􅪁񱚮ᬤ򿐈򍿨𻩭򇴤𙽚񑠓`, posted in round 4, resolved, outdated, not read as a finding\n\n**us** (2026-01-02T14:50:42Z, hidden: spam): 򔽄𣌁𫾧\n\n<!-- review:F5.data-model.4 round:4 -->\n\n**us** (2026-01-02T14:03:27Z): 򞑥񲂝򴺧򈌅򚪵󓤙񹹓𳎨򒭝௢\n\n**us** (2026-01-02T18:24:57Z): 釁򩤜𩒔𨤫񁈹\n\n2 more comments not read.\n\n1 comment not by us or an owner, member or collaborator left out.\n\n## Summary bullets not read as findings\n\n򫞬ཱི𯛚񁍋򜓔𓤿𷁿󋱐","conversation":{"entries":[{"kind":"comment","viewer":true,"association":"BOT","created_at":"2026-01-02T03:35:27.000Z","body":"򠜌񿼇񤐲򐲢󾚢򡇉􇻴𜤎񻙕񬆂","hidden":true,"hidden_reason":"outdated"}],"threads":[{"odd_path":"odd path 񯤲򝋽񔧲敏𰐌򦽰񆔡񁭑􌋂󫥎𫱍񟖫","resolved":false,"outdated":true,"comments":[{"viewer":true,"association":"BOT","created_at":"2026-01-02T07:58:23.000Z","body":"񀟈􊄂򰔜󧳰񶵣򃊑񽪀򘟨\n\n<!-- review:F2.tests.11 round:6 -->","hidden":true,"hidden_reason":"off-topic"}],"not_read":2,"untrusted":2},{"odd_path":"odd path 򩐔薗󑷖􅪁񱚮ᬤ򿐈򍿨𻩭򇴤𙽚񑠓","resolved":true,"outdated":true,"comments":[{"viewer":true,"association":"CONTRIBUTOR","created_at":"2026-01-02T14:50:42.000Z","body":"򔽄𣌁𫾧\n\n<!-- review:F5.data-model.4 round:4 -->","hidden":true,"hidden_reason":"spam"},{"viewer":true,"association":"FIRST_TIMER","created_at":"2026-01-02T14:03:27.000Z","body":"򞑥񲂝򴺧򈌅򚪵󓤙񹹓𳎨򒭝௢"},{"viewer":true,"association":"MEMBER","created_at":"2026-01-02T18:24:57.000Z","body":"釁򩤜𩒔𨤫񁈹"}],"not_read":2,"untrusted":1}],"bullets_not_read":["򫞬ཱི𯛚񁍋򜓔𓤿𷁿󋱐"],"comments_not_read":2,"reviews_not_read":2,"threads_not_read":0,"untrusted":1},"bots":[{"login":"renovate","created_at":"2026-01-02T04:32:37.000Z","body":"遷񄃓󄦠󹙷"}]}
+gathered	2	{"source":"earlier_threads","origin":"gathered","body":"## Conversation, oldest first\n\n**us** (2026-01-02T05:58:40Z, review): 􃔃󘈥𼥤𬯢\n\n2 more reviews not read.\n\n2 comments not by us or an owner, member or collaborator left out.\n\n## 6.house-rules.5 on `vr`, posted in round 6, resolved, not read as a finding\n\n**us** (2026-01-02T05:19:55Z): 񬟕󶥿󵰢\n\n<!-- review:F6.house-rules.5 round:6 -->\n\n**us** (2026-01-02T13:57:44Z, hidden): 󼶘灓󉖑\n\n**@bob** (2026-01-02T17:24:14Z, hidden: outdated): 򿹀󖬽𾳦򢿛󸋤򑠾򧗤𝈛􁟚\n\n1 more comment not read.","conversation":{"entries":[{"kind":"review","viewer":true,"association":"FIRST_TIME_CONTRIBUTOR","created_at":"2026-01-02T05:58:40.000Z","body":"􃔃󘈥𼥤𬯢"}],"threads":[{"path":"vr","resolved":true,"outdated":false,"comments":[{"viewer":true,"association":"MEMBER","created_at":"2026-01-02T05:19:55.000Z","body":"񬟕󶥿󵰢\n\n<!-- review:F6.house-rules.5 round:6 -->"},{"viewer":true,"association":"BOT","created_at":"2026-01-02T13:57:44.000Z","body":"󼶘灓󉖑","hidden":true},{"login":"bob","association":"OWNER","created_at":"2026-01-02T17:24:14.000Z","body":"򿹀󖬽𾳦򢿛󸋤򑠾򧗤𝈛􁟚","hidden":true,"hidden_reason":"outdated"}],"not_read":1,"untrusted":0}],"bullets_not_read":[],"comments_not_read":0,"reviews_not_read":2,"threads_not_read":0,"untrusted":2}}
+gathered	2	{"source":"earlier_threads","origin":"inherited","body":""}
+gathered	2	{"source":"earlier_threads","origin":"inherited","body":"## Conversation, oldest first\n\n**us** (2026-01-02T06:55:54Z, comment): 񢫩\n\n**us** (2026-01-02T12:39:47Z, review): 󟟫󚃥󎁌𚩮󜿝󢀘򎚂񂞾𺔥񬱽񸦙򄕑􆓻𹖾򲋂򹘤󡑐󰈕\n\n**us** (2026-01-02T17:59:57Z, comment, hidden: outdated): 𲱗\n\n**@carol-1** (2026-01-02T04:15:52Z, review, hidden: spam): 򯮏𝮘򱅌烠񒯪򌊺񀂕󮁁񖗂򺻞𫸡\n\n2 more reviews not read.\n\n3 comments not by us or an owner, member or collaborator left out.\n\n## 5.G5.11 on `odd path 󻰧􎻃򣲋񩌉򛅳󾻚􉸴:355`, posted in round 6, resolved, not read as a finding\n\n**us** (2026-01-02T05:00:02Z): 򩾆򆟢𥙢󷖻򩱩\n\n<!-- review:F5.G5.11 round:6 -->\n\n**us** (2026-01-02T06:48:54Z): 򫱑􈟅򎉵􉀏𢱲򍁺󓈭􎱌񂥾\n\n2 more comments not read.\n\n1 comment not by us or an owner, member or collaborator left out.\n\n## Thread on `24mGs4Z/CYdqZ7_x`, resolved\n\n**us** (2026-01-02T10:51:19Z): 🟠 Major · 💬 Other\n\n**The limit resets on restart.**\n\nThe counter lives in memory.\n\n**Fix:** Keep the counter in Redis.\n\n<!-- review-location: src/limiter.ts:42 -->\n<!-- review:1.regressions.1 round:1 -->\n\n**@bob** (2026-01-02T13:57:26Z): Ⳓ\n\n**@alice** (2026-01-02T09:37:42Z, hidden: off-topic): 񊟶𬹝𮶥𰱴􉘭򾜬𦂲󂯍󭣁\n\n2 comments not by us or an owner, member or collaborator left out.\n\n## Summary bullets not read as findings\n\n򳡩􎎎𿋕撛󮉀𲨪󒥡𜺞󿲵󉏛񚘈򊵵򞽈񿒳鱦\n\n󜷴","conversation":{"entries":[{"kind":"comment","viewer":true,"association":"MEMBER","created_at":"2026-01-02T06:55:54.000Z","body":"񢫩"},{"kind":"review","viewer":true,"association":"MANNEQUIN","created_at":"2026-01-02T12:39:47.000Z","body":"󟟫󚃥󎁌𚩮󜿝󢀘򎚂񂞾𺔥񬱽񸦙򄕑􆓻𹖾򲋂򹘤󡑐󰈕"},{"kind":"comment","viewer":true,"association":"BOT","created_at":"2026-01-02T17:59:57.000Z","body":"𲱗","hidden":true,"hidden_reason":"outdated"},{"kind":"review","login":"carol-1","association":"OWNER","created_at":"2026-01-02T04:15:52.000Z","body":"򯮏𝮘򱅌烠񒯪򌊺񀂕󮁁񖗂򺻞𫸡","hidden":true,"hidden_reason":"spam"}],"threads":[{"odd_path":"odd path 󻰧􎻃򣲋񩌉򛅳󾻚􉸴","line":355,"resolved":true,"outdated":false,"comments":[{"viewer":true,"association":"FIRST_TIMER","created_at":"2026-01-02T05:00:02.000Z","body":"򩾆򆟢𥙢󷖻򩱩\n\n<!-- review:F5.G5.11 round:6 -->"},{"viewer":true,"association":"BOT","created_at":"2026-01-02T06:48:54.000Z","body":"򫱑􈟅򎉵􉀏𢱲򍁺󓈭􎱌񂥾"}],"not_read":2,"untrusted":1},{"path":"24mGs4Z/CYdqZ7_x","resolved":true,"outdated":false,"comments":[{"viewer":true,"association":"BOT","created_at":"2026-01-02T10:51:19.000Z","body":"🟠 Major · 💬 Other\n\n**The limit resets on restart.**\n\nThe counter lives in memory.\n\n**Fix:** Keep the counter in Redis.\n\n<!-- review-location: src/limiter.ts:42 -->\n<!-- review:1.regressions.1 round:1 -->"},{"login":"bob","association":"COLLABORATOR","created_at":"2026-01-02T13:57:26.000Z","body":"Ⳓ"},{"login":"alice","association":"MEMBER","created_at":"2026-01-02T09:37:42.000Z","body":"񊟶𬹝𮶥𰱴􉘭򾜬𦂲󂯍󭣁","hidden":true,"hidden_reason":"off-topic"}],"not_read":0,"untrusted":2}],"bullets_not_read":["򳡩􎎎𿋕撛󮉀𲨪󒥡𜺞󿲵󉏛񚘈򊵵򞽈񿒳鱦","󜷴"],"comments_not_read":0,"reviews_not_read":2,"threads_not_read":0,"untrusted":3}}
+gathered	2	{"source":"earlier_threads","origin":"inherited","body":"## Conversation, oldest first\n\n**us** (2026-01-02T09:11:28Z, comment, hidden: spam): \n\n**us** (2026-01-02T08:55:08Z, comment): 񾀨򕅐򅴏殿񆇜𘕧񞕥򽆞􈀕񷰂󏫕􆾭󧷊񖌄򰏆𖪒\n\n**us** (2026-01-02T06:44:32Z, review): 򐷖򅐤񏫗ꦞ󯵄׺򖎆󕠁󱒄񄶩\n\n2 more comments not read.\n\n2 more reviews not read.\n\n## 9.blockers.8 on `odd path 󧃊󢫘򂹚󠒩󲎃򟉣𙅏𥔇:231`, posted in round 3, resolved, outdated, not read as a finding\n\n**us** (2026-01-02T08:43:49Z, hidden: spam): 񜾻𾵴󾳗󲵳񒤦񁡶󑨞򑌀񠿔𮚆񻘝򗢄忼񿇁󭡻򼻜\n\n<!-- review:F9.blockers.8 round:3 -->\n\n**us** (2026-01-02T21:23:19Z, hidden: spam): \n\n**us** (2026-01-02T20:39:52Z, hidden: outdated): 𢕰򵀶𴊔񴨥򻌄򂤊󒧳񁶴꠻󧍒񉆏񙝪𷖍񀞾󤦷𮋒𪶬󤚓󪀗\n\n3 more comments not read.\n\n1 comment not by us or an owner, member or collaborator left out.\n\n## 8.scream.19 on `odd path 䧤򽶶𬀾򸳱䶗򮬼`, posted in round 4, resolved, outdated, not read as a finding\n\n**us** (2026-01-02T23:01:28Z, hidden: spam): 񑓝󧊐𱘯󱂨򼠹󟩷\n\n<!-- review:F8.scream.19 round:4 -->\n\n**us** (2026-01-02T20:01:19Z, hidden: outdated): 񚸷򈞖🌇񝩿򶗸󇚅򤜌\n\n1 comment not by us or an owner, member or collaborator left out.\n\n2 more review threads not read.","conversation":{"entries":[{"kind":"comment","viewer":true,"association":"OWNER","created_at":"2026-01-02T09:11:28.000Z","body":"","hidden":true,"hidden_reason":"spam"},{"kind":"comment","viewer":true,"association":"COLLABORATOR","created_at":"2026-01-02T08:55:08.000Z","body":"񾀨򕅐򅴏殿񆇜𘕧񞕥򽆞􈀕񷰂󏫕􆾭󧷊񖌄򰏆𖪒"},{"kind":"review","viewer":true,"association":"BOT","created_at":"2026-01-02T06:44:32.000Z","body":"򐷖򅐤񏫗ꦞ󯵄׺򖎆󕠁󱒄񄶩"}],"threads":[{"odd_path":"odd path 󧃊󢫘򂹚󠒩󲎃򟉣𙅏𥔇","line":231,"resolved":true,"outdated":true,"comments":[{"viewer":true,"association":"BOT","created_at":"2026-01-02T08:43:49.000Z","body":"񜾻𾵴󾳗󲵳񒤦񁡶󑨞򑌀񠿔𮚆񻘝򗢄忼񿇁󭡻򼻜\n\n<!-- review:F9.blockers.8 round:3 -->","hidden":true,"hidden_reason":"spam"},{"viewer":true,"association":"BOT","created_at":"2026-01-02T21:23:19.000Z","body":"","hidden":true,"hidden_reason":"spam"},{"viewer":true,"association":"BOT","created_at":"2026-01-02T20:39:52.000Z","body":"𢕰򵀶𴊔񴨥򻌄򂤊󒧳񁶴꠻󧍒񉆏񙝪𷖍񀞾󤦷𮋒𪶬󤚓󪀗","hidden":true,"hidden_reason":"outdated"}],"not_read":3,"untrusted":1},{"odd_path":"odd path 䧤򽶶𬀾򸳱䶗򮬼","resolved":true,"outdated":true,"comments":[{"viewer":true,"association":"BOT","created_at":"2026-01-02T23:01:28.000Z","body":"񑓝󧊐𱘯󱂨򼠹󟩷\n\n<!-- review:F8.scream.19 round:4 -->","hidden":true,"hidden_reason":"spam"},{"viewer":true,"association":"MEMBER","created_at":"2026-01-02T20:01:19.000Z","body":"񚸷򈞖🌇񝩿򶗸󇚅򤜌","hidden":true,"hidden_reason":"outdated"}],"not_read":0,"untrusted":1}],"bullets_not_read":[],"comments_not_read":2,"reviews_not_read":2,"threads_not_read":2,"untrusted":0},"bots":[{"login":"renovate","created_at":"2026-01-02T03:43:24.000Z","body":"󈐄򋼈򩷂󜉴𸶞񖡸򗮪𽏖򯒄ﭐ"},{"login":"renovate","created_at":"2026-01-02T10:11:09.000Z","body":"󣽔򕧐𢦨󯥑񙼇󴯚𱊜怜񵃯򕄀񬓢򆏮򎂧","hidden":true,"hidden_reason":"outdated"}]}
+gathered	2	{"source":"earlier_threads","origin":"inherited","body":"## Conversation, oldest first\n\n**us** (2026-01-02T17:03:42Z, comment, hidden: off-topic): 񇌋󍳥񘚂򿬉\n\n**us** (2026-01-02T17:59:11Z, comment): 󆑍񬨩񷑣󲮨\n\n1 comment not by us or an owner, member or collaborator left out.\n\n## 1.G6.8 on `odd path 򭎞򹪆򾭙󕵕򜝒􁋱򲄛񿟃:204`, posted in round 3, outdated, not read as a finding\n\n**us** (2026-01-02T14:17:36Z): 􄒕忥\n\n<!-- review:F1.G6.8 round:3 -->\n\n## Thread on `odd path :8`\n\n**us** (2026-01-02T07:07:14Z, hidden: outdated): 🟠 Major · 💬 Other\n\n**The limit resets on restart.**\n\nThe counter lives in memory.\n\n**Fix:** Keep the counter in Redis.\n\n<!-- review-location: src/limiter.ts:42 -->\n<!-- review:1.regressions.1 round:1 -->\n\n**us** (2026-01-02T05:13:14Z, hidden: outdated): 󿒏􂯦򎆣􁇿󥧭𑏓󯪩򿆹񆱛񦂚򄺭񟼜񄴜\n\n1 more comment not read.\n\n2 comments not by us or an owner, member or collaborator left out.\n\n2 more review threads not read.","conversation":{"entries":[{"kind":"comment","viewer":true,"association":"BOT","created_at":"2026-01-02T17:03:42.000Z","body":"񇌋󍳥񘚂򿬉","hidden":true,"hidden_reason":"off-topic"},{"kind":"comment","viewer":true,"association":"COLLABORATOR","created_at":"2026-01-02T17:59:11.000Z","body":"󆑍񬨩񷑣󲮨"}],"threads":[{"odd_path":"odd path 򭎞򹪆򾭙󕵕򜝒􁋱򲄛񿟃","line":204,"resolved":false,"outdated":true,"comments":[{"viewer":true,"association":"NONE","created_at":"2026-01-02T14:17:36.000Z","body":"􄒕忥\n\n<!-- review:F1.G6.8 round:3 -->"}],"not_read":0,"untrusted":0},{"odd_path":"odd path ","line":8,"resolved":false,"outdated":false,"comments":[{"viewer":true,"association":"NONE","created_at":"2026-01-02T07:07:14.000Z","body":"🟠 Major · 💬 Other\n\n**The limit resets on restart.**\n\nThe counter lives in memory.\n\n**Fix:** Keep the counter in Redis.\n\n<!-- review-location: src/limiter.ts:42 -->\n<!-- review:1.regressions.1 round:1 -->","hidden":true,"hidden_reason":"outdated"},{"viewer":true,"association":"FIRST_TIME_CONTRIBUTOR","created_at":"2026-01-02T05:13:14.000Z","body":"󿒏􂯦򎆣􁇿󥧭𑏓󯪩򿆹񆱛񦂚򄺭񟼜񄴜","hidden":true,"hidden_reason":"outdated"}],"not_read":1,"untrusted":2}],"bullets_not_read":[],"comments_not_read":0,"reviews_not_read":0,"threads_not_read":2,"untrusted":1},"bots":[{"login":"coderabbitai","created_at":"2026-01-02T17:49:59.000Z","body":"򦨋𢲤㡜𩆳񫡪𸶬򬥃󂏩󈗆𘻺","hidden":true,"hidden_reason":"outdated"}]}
+gathered	2	{"source":"earlier_threads","origin":"inherited","body":"## Conversation, oldest first\n\n**us** (2026-01-02T17:45:54Z, review, hidden: off-topic): 񑘨𒇌􏀑򩾍𬀖𽮔𜳈󋐿񶡁񞬯\n\n**@alice** (2026-01-02T17:21:11Z, comment, hidden: off-topic): 󍣗򚗍\n\n**us** (2026-01-02T15:06:01Z, comment): 𫽓񷐂򠏾򿸙\n\n1 more comment not read.\n\n## 1.data-model.7 on `Y/y3/xv_M.4:229`, posted in round 3, not read as a finding\n\n**us** (2026-01-02T19:57:15Z, hidden: spam): 𷬛󃑟󞼏񠦉񂯚񢟳񟖒򕽠\n\n<!-- review:F1.data-model.7 round:3 -->\n\n**us** (2026-01-02T06:12:40Z, hidden: spam): 𿕈𒣢𼩗\n\n**us** (2026-01-02T11:04:24Z, hidden: spam): 𓵆󕙼𦰐񍔳\n\n1 comment not by us or an owner, member or collaborator left out.\n\n## Summary bullets not read as findings\n\n墓\n\n1 more review thread not read.","conversation":{"entries":[{"kind":"review","viewer":true,"association":"BOT","created_at":"2026-01-02T17:45:54.000Z","body":"񑘨𒇌􏀑򩾍𬀖𽮔𜳈󋐿񶡁񞬯","hidden":true,"hidden_reason":"off-topic"},{"kind":"comment","login":"alice","association":"MEMBER","created_at":"2026-01-02T17:21:11.000Z","body":"󍣗򚗍","hidden":true,"hidden_reason":"off-topic"},{"kind":"comment","viewer":true,"association":"BOT","created_at":"2026-01-02T15:06:01.000Z","body":"𫽓񷐂򠏾򿸙"}],"threads":[{"path":"Y/y3/xv_M.4","line":229,"resolved":false,"outdated":false,"comments":[{"viewer":true,"association":"MEMBER","created_at":"2026-01-02T19:57:15.000Z","body":"𷬛󃑟󞼏񠦉񂯚񢟳񟖒򕽠\n\n<!-- review:F1.data-model.7 round:3 -->","hidden":true,"hidden_reason":"spam"},{"viewer":true,"association":"FIRST_TIMER","created_at":"2026-01-02T06:12:40.000Z","body":"𿕈𒣢𼩗","hidden":true,"hidden_reason":"spam"},{"viewer":true,"association":"MEMBER","created_at":"2026-01-02T11:04:24.000Z","body":"𓵆󕙼𦰐񍔳","hidden":true,"hidden_reason":"spam"}],"not_read":0,"untrusted":1}],"bullets_not_read":["墓"],"comments_not_read":1,"reviews_not_read":0,"threads_not_read":1,"untrusted":0},"bots":[{"login":"renovate","created_at":"2026-01-02T07:06:05.000Z","body":"򵈈򼏩󝽊𰠮󽶮𼷲𼵰񕕽ͨ𖊼񺏑񊃪","hidden":true,"hidden_reason":"outdated"}]}
+gathered	2	{"source":"earlier_threads","origin":"inherited","body":"## Conversation, oldest first\n\n1 more comment not read.\n\n## 2.regressions.7 on `X`, posted in round 4, resolved, outdated, not read as a finding\n\n**us** (2026-01-02T10:19:19Z, hidden: spam): 󴹉\n\n<!-- review:F2.regressions.7 round:4 -->\n\n## Summary bullets not read as findings\n\n򟥻򜳣\n\n1 more review thread not read.","conversation":{"entries":[],"threads":[{"path":"X","resolved":true,"outdated":true,"comments":[{"viewer":true,"association":"BOT","created_at":"2026-01-02T10:19:19.000Z","body":"󴹉\n\n<!-- review:F2.regressions.7 round:4 -->","hidden":true,"hidden_reason":"spam"}],"not_read":0,"untrusted":0}],"bullets_not_read":["򟥻򜳣"],"comments_not_read":1,"reviews_not_read":0,"threads_not_read":1,"untrusted":0}}
+gathered	2	{"source":"linked_issue","origin":"gathered","body":"the text gathered"}
+gathered	2	{"source":"pr_body","origin":"gathered","body":"the text gathered"}
+gathered	2	{"source":"pr_body","origin":"gathered","body":"􌉣𽬵򰿴򽘋򏯪򮁃󿽛񨐊񄹛","author":{"viewer":true,"association":"CONTRIBUTOR"}}
+gathered	2	{"source":"pr_body","origin":"inherited","body":"𞲕","author":{"login":"bob","association":"FIRST_TIME_CONTRIBUTOR"}}
+gathered	2	{"source":"repo_rules","origin":"gathered","body":"the text gathered"}
+gathered	2	{"source":"risk","origin":"gathered","body":"the text gathered"}
+gathered	2	{"source":"similar_prs","origin":"gathered","body":"the text gathered"}
+gone	1	{"child":"c1","kind":"handed_over","handover":"context"}
+gone	1	{"child":"c1","kind":"handed_over","handover":"crash"}
+gone	1	{"child":"c1","kind":"handed_over","handover":"user"}
+gone	1	{"child":"c1","kind":"released","why":"its session closed"}
+handback.done	1	{}
+handback_refused	1	{"agent":"a1b2","role":"implementer","span":191,"error_type":"no_area","name":"kernel src","handback":"READY fixed"}
+handback_refused	1	{"role":"implementer","error_type":"no_simplified","head_sha":"0123456789abcdef0123456789abcdef01234567","handback":"AWAIT a review"}
+handback_refused	1	{"role":"implementer","error_type":"no_token","handback":"AWAIT a review"}
+handback_refused	1	{"role":"implementer","error_type":"not_awaitable","awaited":"a review","run":"c1","handback":"AWAIT a review"}
+handback_refused	1	{"role":"implementer","error_type":"why","detail":"the run stopped","handback":"AWAIT a review"}
+handback_repaired	1	{"role":"blockers-reviewer","finding":"1.blockers.4","repair":"place_unread","place":"src/a.ts:x"}
+handback_repaired	1	{"role":"fixer","finding":"1.data-model.11","repair":"place_reread","place":"𿢆󖇎𣻪򌸔򔯬񆻌񻭯"}
+handback_repaired	1	{"role":"fixer","finding":"3.regressions.5","repair":"exposure_unread","word":""}
+handback_repaired	1	{"role":"fixer","finding":"7.tests.17","repair":"verdict_reread","line":"󓜹􃮏򢪍򼽴񶇞򣝊"}
+handback_repaired	1	{"role":"implementer","finding":"2.scream.1","repair":"exposure_unread","word":"񰑳"}
+handback_repaired	1	{"role":"implementer","finding":"4.G2.10","repair":"place_reread","place":"􀻨󉁀􌻓"}
+handback_repaired	1	{"role":"researcher","finding":"2.house-rules.2","repair":"verdict_reread","line":""}
+handed_back	1	{"child":"c1","kind":"finished","summary":"READY https://github.com/o/r/pull/7"}
+handed_back	1	{"child":"c1","task":"t1","breakdown":9,"kind":"asks_up","qid":"c1:3"}
+handed_back	1	{"child":"c1","task":"t1","breakdown":9,"kind":"awaits","on":"ci","summary":"https://github.com/o/r/pull/7"}
+handed_back	1	{"child":"c1","task":"t1","breakdown":9,"kind":"awaits","on":"merge","summary":"https://github.com/o/r/pull/7"}
+handed_back	1	{"child":"c1","task":"t1","breakdown":9,"kind":"ended","reason":"rounds","detail":"three rounds, still red"}
+handed_back	1	{"child":"c1","task":"t1","breakdown":9,"kind":"finished","summary":"READY https://github.com/o/r/pull/7","important":true}
+handed_back	1	{"child":"𔚓񖄭ꊐ󙖸⨯","task":"t3","breakdown":1680,"kind":"ended","reason":"blocked","detail":"򴝥񓈱󬵗񲑽򻱩𑬝񿵋򗽜󟭷񯅍"}
+handed_back	1	{"child":"񥱀󷴽򼎻񧅝򚚈","task":"t1","breakdown":427,"kind":"ended","reason":"failed","detail":"􈕴"}
+handed_back	1	{"child":"򬶇","task":"t2","breakdown":18,"kind":"ended","reason":"replan","detail":"񭆿𪞫"}
+handover	1	{"reason":"context","summary":"slice A built","next_steps":["build slice B","open the PR"]}
+handover	1	{"reason":"crash","summary":"𥔾􏅓󱦘򓱾","next_steps":["򌿒򌘛𲞭񖬔򂺨񍣇𣢐󂣊򒈢򨽝􇭲񗅝𞵣"]}
+handover	1	{"reason":"user","summary":"䲢񺀲򦖂񸁻","next_steps":["󥈊𔁏񨶰񎪍"]}
+handover_context	1	{"input_tokens":312480}
+hard_stop_crossed	1	{"tokens":300000}
+held	1	{"task":"t1","breakdown":9,"url":"https://github.com/o/r/pull/7"}
+implement.done	1	{"head_sha":"0123456789abcdef0123456789abcdef01234567","touches":["interface","data_model","auth"]}
+instructed	1	{"instruction_kind":"goal","text":"Ship the stopgap rows.\nKeep it small."}
+instructed	1	{"instruction_kind":"permission","text":"you may rebase the epic"}
+instructed	1	{"instruction_kind":"rule","text":"K52 B","about":{"qid":"c1:3","reply":"chose","answer":"B"},"replaces":4}
+instructed	1	{"instruction_kind":"rule","text":"𦘶","about":{"qid":"󇝥󰇎:199","reply":"other","answer":"𛂅򇅿󜀨󫲔"},"replaces":602}
+instructed	1	{"instruction_kind":"scope","text":"only the kernel","replaces":4}
+item_loaded	1	{"seq":17,"tokens":2304}
+items_shown	1	{"items":[{"key":"0123456789abcdef","about":["question","r1","3"],"run":"r1"},{"key":"00000000000000ff","about":["main_red","acme/api","0a1b"]},{"key":"00000000000000fe","about":["pr_red","https://github.com/acme/api/pull/1","0a1b"],"run":"r1","pr_url":"https://github.com/acme/api/pull/1"}]}
+launched	1	{"repo":"o/r","worktree":"/work/b","branch":"fix/login","title":"Fix the login redirect","session_id":"s1"}
+merge.done	1	{"url":"򉾴񼟸򚦱򣵺"}
+mode.bootstrap	1	{}
+mode.stop	1	{}
+note	1	{"topic":"decisions","text":"the cap stays at 1 MiB","labels":["design"],"tier":"useful"}
+note	1	{"topic":"decisions","text":"the cap stays at 1 MiB","tier":"core"}
+note	1	{"topic":"󻝦󀉸򷾟󁵇񚾥񋛂󌋹","text":"󑧒򔇭򖟝񓂇","labels":["Z"],"tier":"archive"}
+overridden	1	{"to":"review","reason":"the user said so"}
+owners.done	1	{}
+parked	1	{"qid":"c1:3","reason":"waits on the user"}
+pick.loop	2	{"rows":["A","B"],"verdicts":[{"kind":"keyed","requirement":"R1","version":1,"outcome":"met"},{"kind":"keyed","requirement":"R2","version":2,"outcome":"not_met"},{"kind":"legacy","text":"the docs build","outcome":"unverified"}]}
+plan/architect.explain	1	{}
+plan/ci/ticket.written	1	{"url":"򊉻𽪲񛸼򍻟󂩍򮡷"}
+plan/fuel.set	1	{"level":"balanced"}
+plan/fuel.set	1	{"level":"low"}
+plan/gather.interview	1	{}
+plan/pick.final	2	{"rows":["B"],"verdicts":[{"kind":"keyed","requirement":"R1","version":1,"outcome":"unverified"}]}
+plan/plan/adopt.done	1	{}
+plan/plan/confirm.confirmed	1	{}
+plan/prompt_how.spawn	1	{}
+plan/review/round/explain.done	1	{}
+plan/review_code.spawned	1	{}
+plan/review_plan.done	2	{"tier":"docs-only","changes_model":false,"changes_tests":false,"sweep_hit":true,"groups":[["R19","R18"]]}
+plan/risk.research	1	{}
+plan/round/review_group.done	1	{}
+plan/visual.done	1	{"head_sha":"85a28b7de09c59c8f75e0d4833e8f740cae72732f37fa9cd2236a5942e72f2cd"}
+predecessor_ended	1	{}
+prompt_how.give	1	{}
+prompt_kind.10x	1	{}
+prompt_kind.engineer	1	{}
+refused	1	{"code":"no_edge","message":"no such step","fix":"run state next"}
+relay_refused	1	{"reason":"agents_at_work"}
+relay_refused	1	{"reason":"finished"}
+relay_refused	1	{"reason":"restart_cap"}
+relay_refused	1	{"reason":"stopped"}
+reopened	1	{"reason":"the blocker is fixed"}
+requirement_added	1	{"requirement":"R1","source":"plan","text":"D"}
+requirement_added	1	{"requirement":"R12","source":"pr_body","text":" Kf5Ak "}
+requirement_added	1	{"requirement":"R3","source":"security","text":"y"}
+requirement_added	1	{"requirement":"R5","source":"linked_issue","text":" VD "}
+requirement_added	1	{"requirement":"R6","source":"decision","text":"lRiF"}
+requirement_changed	1	{"requirement":"R16","text":" dB "}
+requirement_dropped	1	{"requirement":"R1"}
+requirement_judged	1	{"reviewer":"G1","requirement":"R3","judgement":"unverified","reason":"no test reads the expiry"}
+requirement_judged	1	{"reviewer":"blockers","requirement":"R1","judgement":"met","reason":"vpTvZX6C9r"}
+requirement_judged	1	{"reviewer":"data-model","shard":"docs","requirement":"R4","judgement":"not_met","reason":"0Esb1hf"}
+requirement_judged	1	{"reviewer":"house-rules","requirement":"R5","judgement":"not_met","reason":"I"}
+requirement_judged	1	{"reviewer":"regressions","requirement":"R30","judgement":"unverified","reason":"LYRM"}
+requirement_judged	1	{"reviewer":"scream","requirement":"R1","judgement":"not_met","reason":"QU"}
+requirement_judged	1	{"reviewer":"tests","requirement":"R23","judgement":"unverified","reason":" C76lfL "}
+restarted	1	{}
+resume_context	1	{"input_tokens":41210}
+resumed	1	{"child":"c1","task":"t1","breakdown":9}
+resumed	1	{"child":"c1"}
+retagged	1	{"qid":"c1:3","question_kind":"security"}
+retiered	1	{"target":12,"tier":"archive"}
+retiered	1	{"target":12,"tier":"core"}
+retiered	1	{"target":12,"tier":"useful"}
+review/await_ci.red	1	{"head_sha":"a16dc971314fed979b485474494b1786b3ba2993","failing":["test","test","lint"]}
+review/ci/round/derisk_research.spawned	1	{}
+review/ci/slice.done	1	{}
+review/derisk_interview.asked	1	{}
+review/detect.done	1	{}
+review/pick.final	2	{"rows":["A"],"verdicts":[{"kind":"keyed","requirement":"R1","version":1,"outcome":"met"},{"kind":"legacy","text":"the docs build","outcome":"not_met"}]}
+review/plan/fix.done	1	{"head_sha":"5787f657a9a8e8264c7fe41127163fc4c01f9a7e","touches":["interface","auth"]}
+review/re_review.clean	1	{"head_sha":"3ce495e3a01de0e4c5856ff478cfc764c13c1e1e35e642de197eae021f7e7274"}
+review/re_review.rows	1	{"head_sha":"d3a9c1d4c0a5d50f6f1ecbcdd85d2edc5554f333cacb7ae0577062a998b2d658"}
+review/review/breakdown.done	1	{"tasks":[{"id":"t1","title":" 5 ","deps":[],"base":{"kind":"on_default"},"branch":"񸑓𻝑󡄀󭪮􋽣𰻽󍽖򍹖򳐝𯶎𥏀񂉠󛓋􊹞񿓄򗹳큘􌶑","fuel":"max","qa":false,"heavy":false,"security":["database"],"shape":{"kind":"round_on","pr_url":"񜔩񇮻􏡣񊳥񕍫򼍰𿧆"},"plan":"parent_decided","repo":".0_Z_/.-","worktree":"/_-@a-999@a-_/@-Z","flow":"architect"},{"id":"t2","title":"t0xmAZ3","deps":["t1"],"base":{"kind":"on_epic","epic":"MhxTyZAN"},"branch":"􃻦򝴟򚣇𖲹񡅝󄋕𦺿􍖛񭅄򗔚򇒅󴚭𕡌󕤝򎌂􀊟񽾄򒮒񥸴󛅏","fuel":"max","qa":true,"heavy":true,"security":[],"shape":{"kind":"own_pr"},"plan":"child_confirms","repo":"-0_-.a00aa/a0a_a","worktree":"//a/0+@a/./","flow":"review"},{"id":"t3","title":"SKQQ1","deps":[],"base":{"kind":"on_task","task":"t2"},"branch":"嫱󕇗񰘫񁜦󿠶𺙭򤨞򹩸𽘬䔟񯯣񚌊򁫒愮膻󜑐񁱲","fuel":"low","qa":true,"heavy":true,"security":["ci"],"shape":{"kind":"round_on","pr_url":"񚐜󓩹򯥀򲥤򭣋𩼞󸰩󇣄󡘷􍜅𱮱󈰊򚰤"},"plan":"child_confirms","repo":"_Z/Z0","flow":"pr-review"},{"id":"t4","title":"I0kKpyXuL","deps":["t3"],"base":{"kind":"on_default"},"branch":"񣪥𙨠򩉝񥗛窊𱖚","fuel":"max","qa":true,"heavy":false,"security":["secrets"],"shape":{"kind":"round_on","pr_url":"򃑵򢨁󒒣񢊫󏋚򒂔𘖉󏚜񶰆񚍹󶨼򻲗"},"plan":"parent_decided","repo":"Z00Z/_.0.a_Z.","worktree":"/ZZa9/"},{"id":"t5","title":"ZFTALpqU","deps":["t1","t2","t4"],"base":{"kind":"on_epic","epic":"F9fKr7"},"branch":"𙧖","fuel":"low","qa":false,"heavy":true,"security":["ci","database"],"shape":{"kind":"own_pr"},"plan":"parent_decided","repo":"..a_00_Z-/a0","worktree":"//_90"}]}
+review/review/gather/derisk.interview	1	{}
+review/round/discuss.asked	1	{}
+review/round/doc.written	1	{"path":"絒񺖕񝠕񹒒󇼃񲸮􎲯"}
+review/round/simplify_pr.done	1	{"head_sha":"c27232ba3b992e484fdb39a645ddb64c5d3c9e39"}
+review/simplify_plan.done	1	{}
+review/standards_plan.done	1	{}
+review_plan.done	2	{"tier":"code","changes_model":false,"changes_tests":true,"sweep_hit":false,"groups":[["R3"],["R3","R8"]]}
+review_plan.done	2	{"tier":"docs-only","changes_model":true,"changes_tests":true,"sweep_hit":false,"groups":[]}
+review_plan.done	2	{"tier":"sensitive","changes_model":false,"changes_tests":false,"sweep_hit":false,"groups":[["R38","R4","R37"]]}
+reviewer_dropped	1	{"reviewer":"G2"}
+reviewer_dropped	1	{"reviewer":"blockers","shard":"api"}
+reviewer_dropped	1	{"reviewer":"data-model"}
+reviewer_dropped	1	{"reviewer":"house-rules","shard":"api"}
+reviewer_dropped	1	{"reviewer":"regressions","shard":"db"}
+reviewer_dropped	1	{"reviewer":"scream"}
+reviewer_dropped	1	{"reviewer":"tests"}
+reviewer_handed_back	1	{"reviewer":"G1","handback_token":"failed","handback_error":" ZlSCtQH "}
+reviewer_handed_back	1	{"reviewer":"G1","handback_token":"ready","handback":""}
+reviewer_handed_back	1	{"reviewer":"blockers","handback_token":"failed","handback_error":"8Lm1fk","handback":"񊧦񵥩񐎸񺜲򬲐󓓀򩻔𺯚󆐪"}
+reviewer_handed_back	1	{"reviewer":"blockers","handback_token":"needs_decision","handback":"󥞏񈟞񢬅󣐚󖐡󒔋򶮥򆎖󬚕񪚚񻚅󖅅󇆊򉦲󷇝󪨶񣰖"}
+reviewer_handed_back	1	{"reviewer":"data-model","handback_token":"blocked","handback_concern":["򶊪􆫴󇼫򁑜򨄠򇧆򢿍","񦥩󁃼ᡝ󻗠򐰑"],"handback":"񬪓󹱃񝬵􊩓򜋽񹢑򛙕򃌚􃮄"}
+reviewer_handed_back	1	{"reviewer":"data-model","handback_token":"failed","handback_concern":["𰘛󌄁􍾳󭰴񜔥󅔌򥴺􀺯媛󘲔󕶛𗈈󏺣","򄺽򑴞󜔿󵣞򯎺􇗸񇞡񏃂"],"handback":"􌔆񕓣򄸰󜰐𚈰"}
+reviewer_handed_back	1	{"reviewer":"house-rules","handback_token":"failed","handback_error":"4Y","handback":"񢸥򩫁"}
+reviewer_handed_back	1	{"reviewer":"regressions","handback_token":"failed","handback_error":" CLXI3Du ","handback":""}
+reviewer_handed_back	1	{"reviewer":"scream","shard":"db","handback_token":"failed","handback_error":" n5Y7ZgU3 ","handback":"򏣺󃗥𯐿𦥚򁕍"}
+reviewer_handed_back	1	{"reviewer":"tests","handback_token":"await","handback_concern":["􈫮񚔿􆇔򬂂󖀅𢅎򝢗򯧰񮹔"],"handback":"򌐓񃴯󙹐󁙳򄁠𱶔🖃"}
+reviewer_planted	2	{"reviewer":"G8","requirements":["R15"],"shard":"docs"}
+reviewer_planted	2	{"reviewer":"blockers","depth":"deep","shard":"api"}
+reviewer_planted	2	{"reviewer":"blockers","depth":"standard","shard":"db"}
+reviewer_planted	2	{"reviewer":"data-model"}
+reviewer_planted	2	{"reviewer":"house-rules"}
+reviewer_planted	2	{"reviewer":"regressions"}
+reviewer_planted	2	{"reviewer":"scream","shard":"db"}
+reviewer_planted	2	{"reviewer":"tests"}
+reviewer_spawned	1	{"reviewer":"G5","shard":"db"}
+reviewer_spawned	1	{"reviewer":"blockers","shard":"db"}
+reviewer_spawned	1	{"reviewer":"data-model"}
+reviewer_spawned	1	{"reviewer":"house-rules","shard":"db"}
+reviewer_spawned	1	{"reviewer":"regressions"}
+reviewer_spawned	1	{"reviewer":"scream","shard":"docs"}
+reviewer_spawned	1	{"reviewer":"tests"}
+reviewer_stopped	1	{"reviewer":"G2","shard":"ui"}
+reviewer_stopped	1	{"reviewer":"blockers","shard":"api"}
+reviewer_stopped	1	{"reviewer":"data-model"}
+reviewer_stopped	1	{"reviewer":"house-rules","shard":"docs"}
+reviewer_stopped	1	{"reviewer":"regressions","shard":"api"}
+reviewer_stopped	1	{"reviewer":"scream","shard":"docs"}
+reviewer_stopped	1	{"reviewer":"tests"}
+revived	1	{}
+round/ci/breakdown.done	1	{"tasks":[{"id":"t1","title":"CdaaJDdXYL","deps":[],"base":{"kind":"on_epic","epic":"LZ2"},"branch":"񰊯񥉅򤟼򻈓󺏕񷸎􁗿򃂗򆋜򟅣񤆻􍠾","fuel":"balanced","qa":false,"heavy":false,"security":["ci"],"shape":{"kind":"round_on","pr_url":"򊻅񴌧􈴦󥭤꟤𰚈"},"plan":"parent_decided","repo":"Z-Z0/-","worktree":"/","flow":"pr-review"},{"id":"t2","title":"IRoBWX0PYC","deps":[],"base":{"kind":"on_default"},"branch":"񱡉򐣥퐎","fuel":"balanced","qa":false,"heavy":false,"security":["auth","database"],"shape":{"kind":"own_pr"},"plan":"child_confirms","worktree":"/+9+@0/_+Z090@-0-","flow":"pr-review"},{"id":"t3","title":" J3qzL7Iv ","deps":["t1","t2"],"base":{"kind":"on_epic","epic":"ns33v1"},"branch":"񣪱񂦍񧐋򪋨򂛿򟯗󱶋񻌄𭂯񑌟񳜍񥨉㗟󜵎񦏚󚮍󴀴","fuel":"low","qa":false,"heavy":false,"security":["ci"],"shape":{"kind":"round_on","pr_url":"󮼝󗕓򮻌򾶱"},"plan":"child_confirms","repo":"-_Z0_../.Z","worktree":"/9Z","flow":"fleet"},{"id":"t4","title":" WOEVkdA1u5lN ","deps":[],"base":{"kind":"on_task","task":"t3"},"branch":"􋾶􄡩񡑮󞢧𠚧","fuel":"low","qa":true,"heavy":false,"security":["ci","auth"],"shape":{"kind":"round_on","pr_url":"𐛇򃈆󰊂𜖎񀽾񷢢󆘦󝂧𾢬񀘉𨴋󿀰󽃛𫦓"},"plan":"child_confirms","repo":"--/_ZaZ","worktree":"/99a0_Z@-0/@Z+aa_","flow":"pr-review"}]}
+round/ci/confirm.adjusted	1	{}
+round/ci/round/implement_slice.done	1	{}
+round/ci/skip_refine.skip	1	{}
+round/deliver.doc	1	{}
+round/derisk_research.handed_back	1	{}
+round/describe.done	1	{"head_sha":"38a288be8bbcaafb51865bce8cc1a68d669254c7532158c505b974b7847565b7"}
+round/draft.done	1	{"url":"","base":"򱵰","branch":"ᶯ𢺏󚿻򠢮󌄾"}
+round/fix_pr.done	1	{"head_sha":"60f7a320d83efeb9f62e5d03f3464fb282523bae"}
+round/fix_slice.done	1	{}
+round/interview.asked	1	{}
+round/judged.done	1	{}
+round/review.rows	1	{"head_sha":"4e1794d7535342ae796141daf2113a07c97bae52"}
+round/review/adjust.done	1	{"correction":" U6Nx "}
+round/review/round/align_plan.done	1	{}
+round/risk.enough	1	{}
+round/triage.done	1	{"verdicts":[{"kind":"legacy","text":"the docs build","outcome":"not_met"}]}
+round/triage.regroup	1	{}
+ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"event","event":"h:0123456789abcdef"}}
+ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"event","event":"r7f2:4"}}
+ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"none"},"important":true}
+ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"obvious","reason":"the docs say so"}}
+session_ended	1	{"reason":"cleared","context_peak_tokens":180000}
+session_ended	1	{"reason":"closed_by_chief"}
+session_ended	1	{"reason":"exited"}
+session_ended	1	{"reason":"logged_out"}
+session_ended	1	{"reason":"other"}
+session_ended	1	{"reason":"resumed"}
+session_started	1	{"harness":"claude-code","source":"init","agent":"a1b2c3"}
+session_started	1	{"harness":"claude-code","transcript_path":"/home/u/t.jsonl","launch_dir":"/home/u/repo","source":"startup","request_model":"opus","provider_name":"anthropic"}
+session_started	1	{"harness":"opencode","source":"resume"}
+session_started	1	{"harness":"񕡳򒲐𱢲㺌􆖑󽫓񑡘񔃯󻜛񻨰񠭅𛶡񋙆񟻌󇺐󎘸񭜝񰖞뢻","transcript_path":"/𝱥񧂌𨷉/󑈶񿿛","launch_dir":"/򁛑𷎥񫻈򙳏𿓛𘑁񜄭𜅡񛇳/󥜓󴢪򀖴򨟲𱼔󞍞󺺌/񰂰ᶏ񽫛򿟳󫭷񺽬񹛻","source":"compact","request_model":"󒭕󅰿󠜡񽟰󓐐򾃙󮤭󰱱񹿹𧯇󼑲񿏵򱓜򸂨񆨻񳞛􌥼","provider_name":"򔔉󖇚񥉥򖄃𿺑󩇚󖟸񤚱󩋡󹲄􆬱󢕘񚺌"}
+session_started	1	{"harness":"񳨌񥭤","transcript_path":"/񝩬𯘔񎠷󥠰󮉧/򬥣邖񸄈񁟐","launch_dir":"/񱖢񀊈򤡴򗩅/񉎧𸻂𷯯󯄲","source":"clear","request_model":"񳌳񎻑򱅑𺝱𗎾","provider_name":"򡻇򿑛"}
+shard	2	{"shard":"api","title":"the HTTP layer","why":"its handlers change together","assigned":["src/Api.hs","src/Api/Auth.hs"],"context":["src/Db.hs"],"ports":["src/OldApi.hs"]}
+shard	2	{"shard":"specs","title":"the API's tests","why":"they pin the handlers","assigned":["test/Api"],"context":[],"tests":true}
+shard_dropped	1	{"shard":"api"}
+skip_derisk.run	1	{}
+skip_polish.run	1	{}
+skip_polish.skip	1	{}
+skip_refactor.run	1	{}
+skip_refactor.skip	1	{}
+skip_refine.run	1	{}
+slice_added	1	{"slice":"s3","deps":[],"brief":" kWKc6CP ","rows":[{"kind":"row","label":"C"},{"kind":"row","label":"C"},{"kind":"unmet","key":{"kind":"keyed","requirement":"R2","version":2}}]}
+slice_added	1	{"slice":"s3","deps":[],"brief":"bn"}
+slice_added	1	{"slice":"s5","deps":[],"brief":"zzm97fR8g","rows":[{"kind":"unmet","key":{"kind":"legacy","text":"the docs build"}}]}
+slice_changed	1	{"slice":"s2","deps":["s3","s3","s1"],"brief":" Bg2DnGt "}
+slice_changed	1	{"slice":"s4","deps":["s5","s3"],"brief":"FLVKgK","rows":[{"kind":"row","label":"A"},{"kind":"unmet","key":{"kind":"keyed","requirement":"R2","version":2}},{"kind":"unmet","key":{"kind":"keyed","requirement":"R2","version":2}}]}
+slice_changed	1	{"slice":"s5","deps":["s4","s1"],"brief":" PTNzE ","rows":[{"kind":"unmet","key":{"kind":"legacy","text":"R1"}},{"kind":"unmet","key":{"kind":"legacy","text":"the docs build"}}]}
+slice_dropped	1	{"slice":"s2"}
+slice_handed_back	1	{"slice":"s4","version":0,"ending":"handed_over","touches":["interface","data_model"]}
+slice_handed_back	1	{"slice":"s4","version":1971144832727471,"ending":"failed","touches":["interface","auth"]}
+slice_handed_back	1	{"slice":"s4","version":370825907135376,"ending":"done"}
+slice_merged	1	{"slice":"s1","head_sha":"73a62dbb4c20eb30a206406acbe6d9edf63ac775"}
+slice_merged	1	{"slice":"s1","head_sha":"bc4daa520b30ab06cba5c7b6c639030c9a51eb39","files":3,"lines_added":2955,"lines_removed":3850}
+slice_spawned	1	{"slice":"s2","version":9007199254740991}
+slice_stopped	1	{"slice":"s2"}
+slice_worktree	1	{"slice":"s2","worktree":"/"}
+span_bound	1	{"span":5,"agent":"a1b2"}
+span_ended	1	{"span":0,"status_code":"ok","handback_token":"failed","handback":"","input_tokens":10191312570241,"output_tokens":43874815289485,"cache_write_input_tokens":0,"context_peak_tokens":26128046581609}
+span_ended	1	{"span":10,"status_code":"ok","handback_token":"blocked","handback_concern":["Unread above every section: No shell.","No verdict on R1."],"handback":"BLOCKED no access\nNo shell."}
+span_ended	1	{"span":3799810705887419,"status_code":"ok","handback_token":"await","handback":"􆾌񹍏񜡽𑶔񤯄𙥵","input_tokens":3189718303922095,"output_tokens":2227761662468796,"cache_read_input_tokens":3875666503985685,"cache_write_input_tokens":1964927935651801,"context_peak_tokens":4661623447899380,"response_model":"󇿤󷍖彪񕶛󘍺󧁿򪕑","head_revision":"b81cfb432414b0b5113ecff232b505b3667f993b05a7539faec5fec9f93a281e"}
+span_ended	1	{"span":5912611680446434,"status_code":"ok","handback_token":"needs_decision","handback_concern":["򧠜􈔺񔯗򩚢񫊌񋞸񸴩"],"handback":"𸒳򟮈򃏩򪨜񳁬󀶓󢿭󞙺","input_tokens":759848504991073,"output_tokens":5167142705928897,"cache_read_input_tokens":4278817743471758,"cache_write_input_tokens":2076893566646527,"context_peak_tokens":6160563527949363,"response_model":"㥳򴶕혟򶩙񻴚񠻦񍆯񸦞󍐹񮩳󒠶󠂀򣧻󗓦","head_revision":"cc3bf5df3d0812983392311a59714b75544e3802"}
+span_ended	1	{"span":7,"status_code":"error","error_type":"no_handback","final_message":"Built it.\nAll green.","input_tokens":50}
+span_ended	1	{"span":8,"status_code":"ok","handback_token":"failed","handback_error":"no ## Coverage section","handback":"READY\nOk."}
+span_ended	1	{"span":9,"status_code":"ok","handback_token":"ready","handback_dropped":["F2 :3 Major no path\n   Why.\n   Fix: Fix."],"handback":"READY\n## Coverage\nsrc/Main.hs\n## Findings\nF2 :3 Major no path\n   Why.\n   Fix: Fix."}
+span_started	1	{"agent_role":"Explore","harness":"opencode","brief":"find the codec"}
+span_started	1	{"agent_role":"𮫑","agent_family":"﨧򬌌򟌫񸬛󼑏񝣻񼰗","harness":"󖱉񧦎𾎓󉛒𒕀󶘌񏭓牞򖴧󰞆򨊝񷱰񙞑򋱞󓃳󜜰󉑓","brief":"","parent_span":2978119863813030,"request_model":"","provider_name":"􇉚󇲪𱡕󩇢񱂙򩇁񜻆󺠍󃓯񃰡󴛥񩧤","step":"𨰶񇕵󊻔񬿴񡂕􏷶򗒟򹲴󥊓񴪜򋆩񎽘􊔎","worktree":"/󁣎򻝸򒕳󥫙򁋆󦦍󨥱/𫅓𫬆񔺨𶯩򳿄򒶋󥢂󾯝𝀴𘕡/򳾎󖆠/򫄃","base_revision":"f90f856131a785df332f2a70f7cb506ffbd64b174a0bbde52fee44cc542ea1aa","continues":5686797748917542}
+spawn_refused	1	{"reason":"at_cap"}
+spawn_refused	1	{"role":"engineer","reason":"draining"}
+spawn_refused	1	{"role":"researcher","reason":"not_ready"}
+spawn_refused	1	{"role":"reviewer","reason":"spawner_only"}
+spawned	1	{"kind":"tasked","child":"c1","worktree":"/wt/t1","task":"t1","breakdown":9}
+spawned	1	{"kind":"untasked","child":"c1","worktree":"/wt/c1"}
+spawning	1	{"task":"t1","breakdown":9}
+started	1	{"flow":"10x","notes_dir":"/n","worktree":"/w","principal":{"kind":"parent_run","run":"r7f2","link":{"kind":"task","task":"t1"},"shape":{"kind":"own_pr"},"plan":"child_confirms"},"interface":["await"]}
+started	1	{"flow":"architect","notes_dir":"/n","worktree":"/w","principal":{"kind":"parent_run","run":"r7f2","link":{"kind":"direct"},"shape":{"kind":"own_pr"},"plan":"child_confirms"},"interface":[]}
+started	1	{"flow":"engineer","notes_dir":"/n","worktree":"/w","principal":{"kind":"parent_run","run":"r7f2","link":{"kind":"untasked"},"shape":{"kind":"round_on","pr_url":"https://github.com/o/r/pull/7"},"plan":"parent_decided"},"interface":[]}
+started	1	{"flow":"engineer","notes_dir":"/notes/r7f2","worktree":"/work/r7f2","repo":"o/r","deadline":"2026-12-10T12:00:00.000Z","principal":{"kind":"user","shape":{"kind":"own_pr"}},"interface":["ask_user","await","notify","hooks","background","spawner","continuer"]}
+started	1	{"flow":"fleet","notes_dir":"񡌃","worktree":"/","repo":"0/_","principal":{"kind":"user","shape":{"kind":"round_on","pr_url":"𩕲򬥭"}},"interface":[]}
+started	1	{"flow":"fleet","notes_dir":"򉥿","worktree":"/","repo":"Z/Z","deadline":"1970-08-25T00:27:36.522Z","principal":{"kind":"caller","shape":{"kind":"round_on","pr_url":""}},"interface":[]}
+started	1	{"flow":"pr-review","notes_dir":"􂸉󽕘驸񠈺񴽈󻍋󼹬󟾥􃚁","worktree":"/󛄎𱧹򮧏񐯭񄃙򤑅򹪿/񦑇􄴮򹶕","repo":"0-/Z-_a0_Z.","deadline":"1972-10-15T05:41:18.778Z","review_pr":"񬕨󌥿ꢰ􁭩򻖴񖤸󵙆𓨶򽕌󴡊","principal":{"kind":"caller","shape":{"kind":"own_pr"}},"interface":["hooks"]}
+started	1	{"flow":"review","notes_dir":"/n","worktree":"/w","repo":"o/r","review_pr":"https://github.com/o/r/pull/7","principal":{"kind":"user","shape":{"kind":"own_pr"}},"interface":[]}
+started	1	{"flow":"review","notes_dir":"/n","worktree":"/w","review_base":"main","principal":{"kind":"parent_run","run":"r7f2","link":{"kind":"direct"},"shape":{"kind":"own_pr"},"plan":"child_confirms"},"interface":[]}
+started	1	{"flow":"upgrader","notes_dir":"ꮅ񦘏񨡃􅹡󪫛󃼭","worktree":"/","repo":"a/Z","deadline":"1987-07-25T00:28:20.911Z","principal":{"kind":"caller","shape":{"kind":"own_pr"}},"interface":[]}
+started	1	{"flow":"upgrader","notes_dir":"𑕸򞌬򤿞󢅹񊣇􀠴󟞸򊥊򡏥󼟡","worktree":"/򆗁","repo":"Z0/aZ-aZ-","deadline":"2000-12-19T04:52:57.895Z","principal":{"kind":"parent_run","run":"𭥖󚺩뛷񺋚򒄐","link":{"kind":"direct"},"shape":{"kind":"round_on","pr_url":"񴟠񮛑"},"plan":"child_confirms"},"interface":["ask_user","await"]}
+stop	1	{"reason":"blocked","detail":"no access to the repo"}
+stop	1	{"reason":"closed","detail":"its session is gone"}
+stop	1	{"reason":"failed","detail":""}
+stop	1	{"reason":"replan","detail":"󵬮잊񁡊񐼘"}
+stop	1	{"reason":"rounds","detail":"𣸃"}
+stopgap_set	1	{"key":"ac5","task":"t4","breakdown":419,"value":[false],"reason":" CXXuSHbVpY "}
+stopgap_set	1	{"key":"deploy.window","value":{"days":[1,2],"from":"09:00","note":null},"reason":"no typed event holds it"}
+stopgap_set	1	{"key":"gd.ybs","task":"t2","breakdown":3482,"value":true,"reason":"bG"}
+stopgap_set	1	{"key":"review.focus_area","task":"t1","breakdown":9,"value":"x","reason":"the reviewer asked"}
+stopgap_unset	1	{"key":"deploy.window","reason":"deployed"}
+stopgap_unset	1	{"key":"review.focus_area","task":"t1","breakdown":9,"reason":"reviewed"}
+successor_launched	1	{"session_name":"run-0a1b-2","tmux_session":"run-0a1b","platform":"linux-systemd","restart":2}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"delivered","pr_url":"https://github.com/o/r/pull/7"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"in_ci","pr_url":"https://github.com/o/r/pull/7"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"in_review","pr_url":"https://github.com/o/r/pull/7"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"kept","pr_url":"https://github.com/o/r/pull/7"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"merged","pr_url":"https://github.com/o/r/pull/7"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"parked","reason":"waits on a decision","pr_url":"https://github.com/o/r/pull/7"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"parked","reason":"waits on a decision"}}
+task	1	{"task":"t1","breakdown":9,"state":{"kind":"round","pr_url":"https://github.com/o/r/pull/7"}}
+task_added	1	{"breakdown":2463,"task":{"id":"t1","title":" KVE06W ","deps":[],"base":{"kind":"on_default"},"branch":"򹧭󥔹򏆊휫􀖍𼃱򇹐𢓒􉩃񓟗","fuel":"low","qa":false,"heavy":false,"security":["ci","auth"],"shape":{"kind":"own_pr"},"plan":"parent_decided","repo":"Z0a_./.--a_aZ_","worktree":"/Z//-/@@.9a/@_","flow":"fleet"}}
+task_added	1	{"breakdown":298,"task":{"id":"t6","title":" 7QAvMtgN ","deps":["t2","t5"],"base":{"kind":"on_task","task":"t1"},"branch":"񙷠򇪹􀙘񽆚𙍢𚾙󣱯𘵘򦽳󣤺򼓻","fuel":"low","qa":true,"heavy":true,"security":["ci","database"],"shape":{"kind":"own_pr"},"plan":"parent_decided","repo":"_Z00_0-/0","worktree":"/Z9_a_09-Z9@9Z0.+/","flow":"pr-review"}}
+task_added	1	{"breakdown":3397,"task":{"id":"t2","title":"0pSiun","deps":["t1"],"base":{"kind":"on_default"},"branch":"𨠯񲶳񲸐򥰳𴺘𗂴򄱅򍪯􊢌󎷮񡴉󲜏𐙉𣎴","fuel":"balanced","qa":false,"heavy":true,"security":["database"],"shape":{"kind":"own_pr"},"plan":"parent_decided","repo":".-Z/000_._.","worktree":"/+","flow":"review"}}
+task_added	1	{"breakdown":384,"task":{"id":"t1","title":" z ","deps":[],"base":{"kind":"on_default"},"branch":"򗯪𘹞","fuel":"low","qa":false,"heavy":false,"security":[],"shape":{"kind":"own_pr"},"plan":"child_confirms","repo":"_/Z_","worktree":"/","flow":"architect"}}
+task_added	1	{"breakdown":52,"task":{"id":"t1","title":" h ","deps":[],"base":{"kind":"on_default"},"branch":"","fuel":"max","qa":false,"heavy":false,"security":[],"shape":{"kind":"round_on","pr_url":""},"plan":"parent_decided","repo":"_/_","worktree":"/","flow":"upgrader"}}
+task_added	1	{"breakdown":9,"task":{"id":"t1","title":"Task t1","deps":[],"base":{"kind":"on_epic","epic":"payments"},"branch":"t1","fuel":"balanced","qa":false,"heavy":false,"security":[],"shape":{"kind":"own_pr"},"plan":"child_confirms"}}
+task_added	1	{"breakdown":9,"task":{"id":"t2","title":"Task t2","deps":["t1"],"base":{"kind":"on_task","task":"t1"},"branch":"t2","fuel":"max","qa":true,"heavy":true,"security":["ci","auth","database","secrets"],"shape":{"kind":"round_on","pr_url":"https://github.com/o/r/pull/7"},"plan":"parent_decided","repo":"o/r","worktree":"/wt/t2","flow":"10x"}}
+task_base_changed	1	{"task":"t1","breakdown":9,"base":{"kind":"on_default"},"reason":"t2 merged"}
+task_base_changed	1	{"task":"t1","breakdown":9,"base":{"kind":"on_epic","epic":"payments"},"reason":"restack"}
+task_base_changed	1	{"task":"t1","breakdown":9,"base":{"kind":"on_task","task":"t2"},"reason":"restack onto t2"}
+task_base_changed	1	{"task":"t1","breakdown":9,"base":{"kind":"on_task","task":"t3"},"reason":"restack onto a later task","deps":["t2","t3"]}
+task_changed	1	{"breakdown":1386,"task":{"id":"t1","title":"Ebh","deps":[],"base":{"kind":"on_epic","epic":"OwWM"},"branch":"򞨥򂡢🿏","fuel":"balanced","qa":true,"heavy":true,"security":[],"shape":{"kind":"own_pr"},"plan":"child_confirms","repo":"-.a0/.0","worktree":"/+/a09a-","flow":"review"}}
+task_changed	1	{"breakdown":183,"task":{"id":"t1","title":"fy","deps":[],"base":{"kind":"on_default"},"branch":"󌧚","fuel":"balanced","qa":false,"heavy":true,"security":[],"shape":{"kind":"round_on","pr_url":"󠘃"},"plan":"child_confirms","repo":".a/-","worktree":"/-","flow":"10x"}}
+task_changed	1	{"breakdown":1919,"task":{"id":"t4","title":" xMe ","deps":["t3"],"base":{"kind":"on_task","task":"t1"},"branch":"𩽖𰇟𯶳򊺲򗣈􃕱򌫧󙂑𸤨񱉝򡐌","fuel":"balanced","qa":true,"heavy":false,"security":[],"shape":{"kind":"round_on","pr_url":"񊮽򉟛󜛼򰚾񉼻񡦷򁷚𩧞򲋈𷔡𖪚"},"plan":"child_confirms","repo":"._Z0_/-","worktree":"/+_999-0/a-0/+","flow":"upgrader"}}
+task_changed	1	{"breakdown":20,"task":{"id":"t1","title":"O","deps":[],"base":{"kind":"on_default"},"branch":"","fuel":"balanced","qa":false,"heavy":false,"security":[],"shape":{"kind":"round_on","pr_url":""},"plan":"parent_decided","worktree":"/","flow":"architect"}}
+task_changed	1	{"breakdown":227,"task":{"id":"t2","title":"C","deps":[],"base":{"kind":"on_task","task":"t1"},"branch":"󨜍􏘅􁙈򴼎񴪍","fuel":"low","qa":false,"heavy":false,"security":["ci"],"shape":{"kind":"own_pr"},"plan":"child_confirms","repo":"0-/Za","worktree":"//@/9.","flow":"architect"}}
+task_changed	1	{"breakdown":2478,"task":{"id":"t1","title":" wr5pU5V ","deps":[],"base":{"kind":"on_default"},"branch":"𺲖","fuel":"max","qa":true,"heavy":false,"security":["database"],"shape":{"kind":"round_on","pr_url":"󖆥󀀸񃞌򨠀󃌚󰻶󽅾󸎾񮃛򭴎"},"plan":"child_confirms","repo":"../-","worktree":"/-@@/@-a","flow":"pr-review"}}
+task_changed	1	{"breakdown":33,"task":{"id":"t2","title":" 7b6 ","deps":[],"base":{"kind":"on_epic","epic":"sddO"},"branch":"󷻏","fuel":"low","qa":true,"heavy":false,"security":["ci"],"shape":{"kind":"own_pr"},"plan":"child_confirms","repo":"_/0_","worktree":"/"}}
+task_changed	1	{"breakdown":385,"task":{"id":"t1","title":" J ","deps":[],"base":{"kind":"on_default"},"branch":"񒀅󙘰","fuel":"low","qa":true,"heavy":false,"security":[],"shape":{"kind":"round_on","pr_url":"𵪇芋"},"plan":"parent_decided","repo":"_a/_","worktree":"/0","flow":"pr-review"}}
+task_changed	1	{"breakdown":611,"task":{"id":"t4","title":" XnYk0Z ","deps":[],"base":{"kind":"on_task","task":"t3"},"branch":"񱛒","fuel":"max","qa":true,"heavy":false,"security":["auth","secrets"],"shape":{"kind":"round_on","pr_url":"􌸋󼦎"},"plan":"parent_decided","repo":"-_Za-0-/.0","worktree":"/Z0aa0ZaZ@_-/aZa.","flow":"fleet"}}
+task_dropped	1	{"task":"t3","breakdown":3951}
+task_head	1	{"task":"t1","breakdown":9,"head_sha":"0123456789abcdef0123456789abcdef01234567"}
+triage.done	1	{"verdicts":[{"kind":"legacy","text":"R1","outcome":"unverified"}]}
+triaged	2	{"finding":"1.blockers.1","decision":"dropped","reason":"disputed","dispute":"the limit is per process by design"}
+triaged	2	{"finding":"1.blockers.1","decision":"dropped","reason":"duplicate","duplicate_of":"1.blockers.2"}
+triaged	2	{"finding":"1.blockers.1","decision":"dropped","reason":"outside_diff"}
+triaged	2	{"finding":"1.blockers.1","decision":"dropped","reason":"refuted"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"major","category":"bug","confidence":"confirmed"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"data_integrity","confidence":"potential"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"design"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"other"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"rule","rule_path":".claude/rules/haskell.md"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"security","confidence":"confirmed"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"security","confidence":"potential","cwe":"CWE-79"}
+triaged	2	{"finding":"1.blockers.1","decision":"kept","severity":"minor","category":"tests"}
+triaged	2	{"finding":"1.regressions.1","decision":"kept","severity":"blocker","category":"performance"}
+triaged	2	{"finding":"2.G3.4","decision":"kept","severity":"blocker","category":"requirement","requirement":"R4"}
+triaged	2	{"finding":"2.house-rules.2","decision":"dropped","reason":"fixed"}
+triaged	2	{"finding":"3.scream.3","decision":"kept","severity":"blocker","category":"other"}
+triaged	2	{"finding":"5.G6.17","decision":"kept","severity":"nit","category":"performance"}
+triaged	2	{"finding":"5.data-model.14","decision":"dropped","reason":"refuted"}
+triaged	2	{"finding":"7.tests.9","decision":"dropped","reason":"false_positive","path":"SsN/nDc4Fui-","line":1668,"note":"A 6 ANl5C3b BxQUtZ Hvu07FP"}
+user_needed	1	{"text":"add the deploy key","blocks":[{"task":"t1","breakdown":9},{"task":"t2","breakdown":9}],"url":"https://github.com/o/r/settings/keys"}
+user_needed	1	{"text":"approve the app","blocks":[]}
+user_needed_done	1	{"need":5,"note":"added it"}
+user_needed_done	1	{"need":5}
+verified	1	{"finding":"1.G5.8","verification":"proven","severity":"nit","path":"p/Ju","line":592,"quote":"fcl","reach":[{"location":"y"}],"fix":"kept"}
+verified	1	{"finding":"1.blockers.1","verification":"proven","severity":"minor","path":"src/Api.hs","line":42,"quote":"expected","fix":"dropped","fix_reason":"the fix breaks the old clients"}
+verified	1	{"finding":"1.blockers.3","verification":"disproven","reason":"the token is checked first","path":"src/Main.hs","line":12,"quote":"checkToken req"}
+verified	1	{"finding":"1.house-rules.5","verification":"proven","severity":"blocker","path":"H-/3rV/x7t","line":945,"quote":"O0kR q5znb6Q WRJY `` --&gt; lqYr7aY \\&#64;u","reach":[{"location":"mBG"}],"fix":"dropped","fix_reason":"rYx5pU @&#8203;u XQNIRzD cpi RHcPWSa"}
+verified	1	{"finding":"2.G2.2","verification":"unproven","reason":"BC5 S1"}
+verified	1	{"finding":"4.regressions.1","verification":"disproven","reason":"why?","path":".Q/b","line":395,"quote":"qRQ G D"}
+verified	1	{"finding":"5.data-model.5","verification":"proven","severity":"major","path":"-G2Y/TMeh/BVG","line":1003,"quote":"niARH GMe","reach":[{"location":"Ml/Sru-:58","end_line":1135},{"location":"vn2/.xQ"}],"fix":"improved","improved_fix":"aSKR wYoSJ1"}
+verified	1	{"finding":"5.tests.1","verification":"proven","severity":"blocker","path":"-X.2s/10a/JxABS","line":590,"quote":"JcOnYy vR D gT1Xnq k69","reach":[{"location":"D.o/EW"},{"location":"q/t"}],"fix":"kept"}
+verified	1	{"finding":"6.scream.18","verification":"proven","severity":"nit","path":"OZk.5G/W.p_rY","line":1617,"quote":"YreIgTT VhMoIwTi mcAa5 ``` B CeimVIG Da","reach":[{"location":"gE43GH/P5bQh_E/vbccEyr/-:546","end_line":1137},{"location":"f.Yhum/6"},{"location":"NC/RQ/y-B"}],"fix":"kept"}
+verified.done	1	{}
+verifier_planted	1	{"group":23,"findings":["6.G2.6","2.G7.3","6.data-model.12","3.G8.15","9.G7.5","3.regressions.11","9.tests.2"]}
+verifier_planted	1	{"group":42,"findings":["4.blockers.4","8.tests.1","9.G6.12","4.G3.2","6.G9.6","6.G7.6","7.blockers.1","4.regressions.2","3.house-rules.18","7.blockers.13","1.G6.2","1.G6.4","1.G6.6","6.G2.9","2.scream.3","5.G11.15","4.G7.13","6.regressions.2","9.G6.13","5.G4.12","1.house-rules.2"]}
+verifiers_past_cap	1	{"findings":["3.house-rules.14","4.G2.12","5.G2.11","4.tests.12","6.data-model.9","7.G8.1","5.data-model.8","3.scream.14","5.tests.14","2.G4.8","5.regressions.5","1.regressions.17","5.G4.15","2.house-rules.6","4.G8.7","1.tests.9","5.tests.4","6.blockers.6"]}
+verify.done	1	{}
+verify_plan.done	1	{}
+voided	1	{"seq":7,"reason":"logged in the wrong run"}
+wake_armed	1	{"after_seconds":1800}
+wake_checked	1	{"decision":"slept","reason":"awaiting_user","quiet_seconds":300}
+wake_checked	1	{"decision":"slept","reason":"recent","quiet_seconds":300}
+wake_checked	1	{"decision":"slept","reason":"run_ended","quiet_seconds":300}
+wake_checked	1	{"decision":"woke","reason":"silent","quiet_seconds":1925}
+wake_checked	1	{"decision":"woke","reason":"usage_limit","quiet_seconds":1860}
+watchdog_wait	1	{"start_time":"2026-12-04T10:00:00.000Z","end_time":"2026-12-04T10:02:30.250Z","attempts":5,"http_response_status_code":429}
+worker_handed_back	1	{"role":"implementer","line":"READY abc123"}
+worktree_moved	1	{"worktree":"/work/b","repo":"o/r"}
+worktree_moved	1	{"worktree":"/work/c"}

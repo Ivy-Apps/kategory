@@ -37,12 +37,11 @@ import State.Step.Artifact (Repo (..))
 -- | One item of each kind that wakes chief.
 samples :: [Item]
 samples =
-    [ QuestionItem (openQuestion (QId run 3) Nothing) ChiefOnProof
-    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3))) True
-    , AgentItem r1 (agent (Asking "Ok?") (Just (at 3))) False
-    , AgentItem r1 (agent (AtDialog "permission") (Just (at 3))) False
-    , UnmovedItem
-        (Relayed r1 Nothing (openQuestion (QId run 3) Nothing).question 4 (at 4) 4)
+    [ QuestionItem asked ChiefOnProof
+    , AgentItem r1 (since3 (Asking "Ok?")) True
+    , AgentItem r1 (since3 (Asking "Ok?")) False
+    , AgentItem r1 (since3 (AtDialog "permission")) False
+    , UnmovedItem (Relayed r1 Nothing asked.question 4 (at 4) 4)
     , LostLead r1 3 OnChiefsWord
     , LostLead r1 3 OnUsersWord
     , QuietLead r1 3
@@ -54,18 +53,17 @@ samples =
     , QuietItem r1 leadSession Still (at 4) (Idle Nothing) False
     , QuietItem r1 leadSession (StillSixHours (at 4)) (at 4) (Idle Nothing) False
     ]
-        <> [ PullItem (row state) (Idle Nothing) OnChiefsWord
-           | state <-
-                [ Merged (at 3)
-                , Conflicting
-                , Red (pure "ci")
-                , Commented (at 3)
-                , Ready
-                , Blocked ByRule
-                , Blocked BehindMain
-                , Approved (Approval headSha (at 3)) []
-                ]
-           ]
+        <> map
+            (\state -> PullItem (row state) (Idle Nothing) OnChiefsWord)
+            [ Merged (at 3)
+            , Conflicting
+            , Red (pure "ci")
+            , Commented (at 3)
+            , Ready
+            , Blocked ByRule
+            , Blocked BehindMain
+            , Approved (Approval headSha (at 3)) []
+            ]
         <> [ SlowCheck (row ChecksRunning) (Idle Nothing) OnChiefsWord
            , MainRed (Repo "acme" "api") headSha
            , PrNotFound one
@@ -73,6 +71,9 @@ samples =
            , SessionsUnread (at 3) "why"
            , GitHubUnread (at 3) "why"
            ]
+  where
+    asked = openQuestion (QId run 3) Nothing
+    since3 activity = agent activity (Just (at 3))
 
 r1 :: Root
 r1 = Root (runId "r1") EngineerFlow Nothing

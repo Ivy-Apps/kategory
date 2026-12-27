@@ -106,7 +106,7 @@ valid = \case
     Bool _ -> Right ()
     Null -> Right ()
   where
-    text = maybe (Right ()) (Left . Noncharacter) . Text.find isNoncharacter
+    text = traverse_ (Left . Noncharacter) . Text.find isNoncharacter
 
 {- | Bounded checks only: an exponent as large as @1e1000000000@ is never
 expanded into the integer it names.

@@ -2,7 +2,7 @@ module State.Protocol.UsageSpec (spec) where
 
 import Control.Arrow ((&&&))
 import Control.Exception (evaluate)
-import Data.Aeson (Value, encode, object, toJSON, (.=))
+import Data.Aeson (ToJSON (..), Value, encode, object, (.=))
 import Data.Aeson.Types (Pair)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
@@ -116,22 +116,17 @@ spec = describe "State.Protocol.Usage" $ do
 
         it
             "adds the cache's reads and writes to a hook's input, its output kept as it holds the thinking"
-            $ ((,) <$> Usage.inputTokens <*> (.output))
-                <$> parseUsageRow
-                    (normalized session Main (reportedBy (Hook (Just "high") (Just 5))))
+            $ (Usage.inputTokens &&& (.output)) <$> leadRow (Hook (Just "high") (Just 5))
                 `shouldBe` Right (100, 20)
 
         it "adds a plugin's reasoning to its output, as OpenCode leaves it out" $
-            (.output)
-                <$> parseUsageRow (normalized session Main (reportedBy (Plugin (Just 5))))
-                `shouldBe` Right 25
+            (.output) <$> leadRow (Plugin (Just 5)) `shouldBe` Right 25
 
         it "makes a lead's request no agent's, a subagent's its own, each the session's" $
-            map
-                ( \key ->
-                    ((.session) &&& (.agent)) (normalized session key (reportedBy (Plugin Nothing)))
-                )
-                [Main, AgentKey (AgentId "a0123456789abcdef")]
+            [ (raw.session, raw.agent)
+            | key <- [Main, AgentKey (AgentId "a0123456789abcdef")]
+            , let raw = normalized session key (reportedBy (Plugin Nothing))
+            ]
                 `shouldBe` [("session-1", Nothing), ("session-1", Just "a0123456789abcdef")]
 
     describe "decodeOtlpLogs" $ do
@@ -160,7 +155,7 @@ spec = describe "State.Protocol.Usage" $ do
                 whole <- evalEither (decode [front <> back])
                 apart <- evalEither (traverse (decode . pure) [front, back])
                 decode [front, back] === Right whole
-                whole.rows === concatMap (.rows) apart
+                whole.rows === foldMap (.rows) apart
                 whole.rejected === sum (map (.rejected) apart)
 
         it
@@ -205,18 +200,17 @@ spec = describe "State.Protocol.Usage" $ do
         it "rejects a count of a million digits in seconds" $ do
             -- Sized for the quadratic Integer parse (a minute and more), a
             -- poster's body well under the wire cap.
-            let huge = object ["intValue" .= Text.replicate 1000000 "9"]
+            let huge = intValue (Text.replicate 1000000 "9")
                 record =
-                    replaceAttribute
-                        "input_tokens"
-                        huge
-                        (apiRequest AsNumber EventTimestamp Nothing good)
+                    replaceAttribute "input_tokens" huge $
+                        apiRequest AsNumber EventTimestamp Nothing good
                 refused = decode [[record]] == Right OtlpUsage {rows = [], rejected = 1}
             done <- timeout (10 * 1000000) (evaluate refused)
             done `shouldBe` Just True
   where
     session = SessionId "session-1"
     otel = good {source = Otel (Just "high")}
+    leadRow = parseUsageRow . normalized session Main . reportedBy
     refusal = either Just (const Nothing) . parseUsageRow
     reasoningOf = \case
         Otel _ -> Nothing
@@ -305,11 +299,7 @@ request resources =
 render :: LogRecord -> Value
 render record =
     object
-        ( record.fields
-            <> [ "attributes"
-                    .= [object ["key" .= key, "value" .= value] | (key, value) <- record.attributes]
-               ]
-        )
+        (record.fields <> ["attributes" .= map (uncurry attribute) record.attributes])
 
 -- | Claude Code's api_request record of these OTel counts, its int64s and time spelled so.
 apiRequest :: IntSpelling -> TimeSpelling -> Maybe Text -> Raw -> LogRecord
@@ -333,7 +323,7 @@ apiRequest ints timing effort raw =
                 <> stamped
         }
   where
-    int n = object ["intValue" .= spelled (toInteger n)]
+    int = intValue . spelled . toInteger
     spelled n = case ints of
         AsNumber -> toJSON n
         AsString -> toJSON (show n)
@@ -356,18 +346,26 @@ apiRequest ints timing effort raw =
 text :: Text -> Value
 text value = object ["stringValue" .= value]
 
+-- | An OTLP int value, spelled as this JSON.
+intValue :: (ToJSON a) => a -> Value
+intValue spelled = object ["intValue" .= spelled]
+
+-- | An OTLP attribute.
+attribute :: Text -> Value -> Value
+attribute key value = object ["key" .= key, "value" .= value]
+
 -- | A record with this flaw: a time spelled only in @event.timestamp@ loses it with 'NoTime'.
 flawed :: Flaw -> LogRecord -> LogRecord
 flawed flaw record = case flaw of
-    NoRequestId -> record {attributes = filter ((/= "request_id") . fst) record.attributes}
-    NegativeCount -> replace "output_tokens" (object ["intValue" .= (-1 :: Int)])
-    FractionalCount -> replace "input_tokens" (object ["intValue" .= (1.5 :: Double)])
-    NoTime ->
-        record {attributes = filter ((/= "event.timestamp") . fst) record.attributes}
+    NoRequestId -> without "request_id"
+    NegativeCount -> replace "output_tokens" (intValue (-1 :: Int))
+    FractionalCount -> replace "input_tokens" (intValue (1.5 :: Double))
+    NoTime -> without "event.timestamp"
     EmptyModel -> replace "model" (text "")
-    ModelNotText -> replace "model" (object ["intValue" .= (5 :: Int)])
+    ModelNotText -> replace "model" (intValue (5 :: Int))
   where
     replace key value = replaceAttribute key value record
+    without key = record {attributes = filter ((/= key) . fst) record.attributes}
 
 -- | The record with this attribute's value replaced.
 replaceAttribute :: Text -> Value -> LogRecord -> LogRecord
@@ -398,17 +396,19 @@ genRecords =
             [ do
                 ints <- Gen.enumBounded
                 timing <- Gen.enumBounded
-                uncurry (apiRequest ints timing) <$> genOtel
-            , flawed
-                <$> Gen.enumBounded
-                <*> (uncurry (apiRequest AsNumber EventTimestamp) <$> genOtel)
+                genRequest ints timing
+            , flawed <$> Gen.enumBounded <*> genRequest AsNumber EventTimestamp
             , genOtherEvent
             ]
+
+-- | A request record that makes a row, its int64s and time spelled so.
+genRequest :: IntSpelling -> TimeSpelling -> Gen LogRecord
+genRequest ints timing = uncurry (apiRequest ints timing) <$> genOtel
 
 -- | Another event, carrying a request's attributes: only the body names the request event.
 genOtherEvent :: Gen LogRecord
 genOtherEvent = do
-    record <- uncurry (apiRequest AsNumber EventTimestamp) <$> genOtel
+    record <- genRequest AsNumber EventTimestamp
     body <-
         Gen.element
             [ ["body" .= text "claude_code.managed_settings_resolved"]
@@ -429,10 +429,7 @@ genNoisy resources = do
             [ "resourceLogs"
                 .= [ object
                         [ "resource"
-                            .= object
-                                [ "attributes"
-                                    .= [object ["key" .= ("service.name" :: Text), "value" .= text "claude-code"]]
-                                ]
+                            .= object ["attributes" .= [attribute "service.name" (text "claude-code")]]
                         , "schemaUrl" .= ("" :: Text)
                         , "scopeLogs"
                             .= [ object

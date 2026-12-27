@@ -51,16 +51,8 @@ spec = describe "State.Run.IJson" $ do
             levels <- forAll (Gen.list (Range.linear 0 4) Gen.bool)
             first <- forAll genIJson
             second <- forAll genIJson
-            let repeated =
-                    "{"
-                        <> jsonText (String key)
-                        <> ": "
-                        <> jsonText (ijsonValue first)
-                        <> ", "
-                        <> jsonText (String key)
-                        <> ": "
-                        <> jsonText (ijsonValue second)
-                        <> "}"
+            let member value = jsonText (String key) <> ": " <> jsonText (ijsonValue value)
+                repeated = "{" <> member first <> ", " <> member second <> "}"
             parseIJson (foldr nest repeated levels)
                 === Left (RepeatedKey (Key.fromText key))
 
@@ -149,6 +141,5 @@ noncharacters =
     map
         chr
         ( [0xFDD0 .. 0xFDEF]
-            <> concat
-                [[plane * 0x10000 + 0xFFFE, plane * 0x10000 + 0xFFFF] | plane <- [0 .. 16]]
+            <> [plane * 0x10000 + point | plane <- [0 .. 16], point <- [0xFFFE, 0xFFFF]]
         )

@@ -8,6 +8,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
+import Data.Tuple (swap)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -62,20 +63,15 @@ spec = do
 
     describe "overBudget" $ do
         it "names the largest core items first, and stops once the rest fits" $
-            map
-                (itemSeq . (.ref))
-                (overBudget (Tokens 2000) [note 1 Core 5000, note 2 Core 9000, note 3 Core 100])
+            seqsOver (Tokens 2000) [note 1 Core 5000, note 2 Core 9000, note 3 Core 100]
                 `shouldBe` [2]
         it "names no item while core fits" $
             overBudget (Tokens 2000) [note 1 Core 8000] `shouldBe` []
         it
             "names every sized core item when the kernel facts alone are over, never a useful or unsized one"
-            $ map
-                (itemSeq . (.ref))
-                ( overBudget
-                    (Tokens 12000)
-                    [note 1 Core 300, note 2 Useful 900, note 3 Core 200, url 4 Core]
-                )
+            $ seqsOver
+                (Tokens 12000)
+                [note 1 Core 300, note 2 Useful 900, note 3 Core 200, url 4 Core]
                 `shouldBe` [1, 3]
 
     describe "index" $ do
@@ -107,7 +103,7 @@ spec = do
             hedgehog $ do
                 (lines', tiers) <- forAll genLog
                 [(itemSeq item.ref, item.tier) | item <- index tiers lines']
-                    === sortOn (\(n, t) -> (t, n)) (Map.toList tiers)
+                    === sortOn swap (Map.toList tiers)
 
         it "moves only the retiered item's tier" $
             hedgehog $ do
@@ -124,54 +120,44 @@ spec = do
         it
             "lists a digest under its source's newest snapshot, fresh, and not on its own"
             $ digestsIn
-                (index (tiered [1, 2] Useful) [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1])
+                (tiered [1, 2] Useful)
+                [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1]
                 `shouldBe` [(1, [(2, Fresh)])]
 
         it "marks a digest stale once its source has a newer snapshot" $
             digestsIn
-                ( index
-                    (tiered [1, 2, 3] Useful)
-                    [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1, filed 3 "/w/ci.md" 500]
-                )
+                (tiered [1, 2, 3] Useful)
+                [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1, filed 3 "/w/ci.md" 500]
                 `shouldBe` [(3, [(2, Stale)])]
 
         it "keeps a re-snapshotted digest fresh, listed by its newest snapshot" $
             digestsIn
-                ( index
-                    (tiered [1, 2, 3] Useful)
-                    [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1, digested 3 "/w/d.md" 2]
-                )
+                (tiered [1, 2, 3] Useful)
+                [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1, digested 3 "/w/d.md" 2]
                 `shouldBe` [(1, [(3, Fresh)])]
 
         it "lists a digest under its source whatever its own tier" $
             digestsIn
-                ( index
-                    (Map.fromList [(1, Archive), (2, Core)])
-                    [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1]
-                )
+                (Map.fromList [(1, Archive), (2, Core)])
+                [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1]
                 `shouldBe` [(1, [(2, Fresh)])]
 
         it "lists a digest label with no --from as an item of its own" $
             digestsIn
-                ( index
-                    (tiered [1, 2] Useful)
-                    [ filed 1 "/w/ci.md" 400
-                    , derived 2 "/w/d.md" 4 Nothing (Set.singleton digestLabel)
-                    ]
-                )
+                (tiered [1, 2] Useful)
+                [ filed 1 "/w/ci.md" 400
+                , derived 2 "/w/d.md" 4 Nothing (Set.singleton digestLabel)
+                ]
                 `shouldBe` [(1, []), (2, [])]
 
         it "lists a digest as an item of its own while its source is none" $
-            digestsIn
-                (index (tiered [2] Useful) [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1])
+            digestsIn (tiered [2] Useful) [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1]
                 `shouldBe` [(2, [])]
 
         it "lists a digest of a digest as an item of its own" $
             digestsIn
-                ( index
-                    (tiered [1, 2, 3] Useful)
-                    [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1, digested 3 "/w/dd.md" 2]
-                )
+                (tiered [1, 2, 3] Useful)
+                [filed 1 "/w/ci.md" 400, digested 2 "/w/d.md" 1, digested 3 "/w/dd.md" 2]
                 `shouldBe` [(1, [(2, Fresh)]), (3, [])]
 
         it "lists each file path's newest snapshot once, as an item or a digest" $
@@ -200,8 +186,11 @@ spec = do
                             (Map.fromListWith max [(path, n) | (n, (path, _)) <- zip [1 ..] steps])
                         )
   where
-    digestsIn items =
-        [(itemSeq item.ref, [(d.seq, d.freshness) | d <- item.digests]) | item <- items]
+    seqsOver cap = map (itemSeq . (.ref)) . overBudget cap
+    digestsIn tiers lines' =
+        [ (itemSeq item.ref, [(d.seq, d.freshness) | d <- item.digests])
+        | item <- index tiers lines'
+        ]
     endedAt ended = Span {spanId = SpanId 1, role = AgentRole "researcher", ended, bytes = 0}
     note n tier tokens = Item (NoteItem n (Note "t" "")) tier (Sized (Tokens tokens)) []
     url n tier =
@@ -223,7 +212,7 @@ genLog = do
     urlLine = linked
 
 tiered :: [Natural] -> Tier -> Map Natural Tier
-tiered seqs tier = Map.fromList [(n, tier) | n <- seqs]
+tiered seqs tier = Map.fromSet (const tier) (Set.fromList seqs)
 
 noted :: Natural -> Text.Text -> Envelope
 noted n text = line n (Noted "traps" text mempty Useful)
@@ -240,31 +229,21 @@ digested n path from = derived n path 4 (Just from) (Set.singleton digestLabel)
 derived ::
     Natural -> FilePath -> Int -> Maybe Natural -> Set.Set RunLabel -> Envelope
 derived n path size from labels =
-    line
-        n
-        ( ArtifactLogged
-            ( File
-                (FileArtifact Plan (FileRef (absolutePath path) (sha256Of bytes) (sizeOf bytes)))
-            )
-            from
-            Nothing
-            labels
-            Useful
-        )
+    line n $
+        ArtifactLogged (File (FileArtifact Plan ref)) from Nothing labels Useful
   where
+    ref = FileRef (absolutePath path) (sha256Of bytes) (sizeOf bytes)
     bytes = encodeUtf8 (Text.replicate size "x")
 
 linked :: Natural -> Envelope
 linked n =
-    line
-        n
-        ( ArtifactLogged
+    line n $
+        ArtifactLogged
             (Url Issue (uri "https://github.com/o/r/issues/7"))
             Nothing
             Nothing
             mempty
             Useful
-        )
 
 line :: Natural -> Event -> Envelope
 line n event =

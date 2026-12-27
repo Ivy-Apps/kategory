@@ -134,7 +134,7 @@ spec = describe "kernel architecture" $ do
     -- any file the package builds from, tests and golden files too. The word
     -- is spelled in two halves so this file does not hold it either.
     it "names no principal mode in any of its files" $ do
-        dirs <- nub . concatMap (.sourceDirs) <$> cabalStanzas
+        dirs <- nub . foldMap (.sourceDirs) <$> cabalStanzas
         files <- (cabalFile :) . concat <$> traverse packageFiles dirs
         sources <- traverse (\file -> (file,) <$> ByteString.readFile file) files
         [ file
@@ -154,7 +154,7 @@ spec = describe "kernel architecture" $ do
         effects <-
             traverse
                 ( \(name, modules) ->
-                    (name,) . concatMap (filter isEffect) <$> traverse (importsOf kernel) modules
+                    (name,) . foldMap (filter isEffect) <$> traverse (importsOf kernel) modules
                 )
                 reached
         [found | found@(_, _ : _) <- effects] `shouldBe` []
@@ -360,7 +360,7 @@ one of the package's own libraries.
 stanzas :: String -> Either String [Stanza]
 stanzas cabal = do
     parsed <-
-        sequence
+        sequenceA
             [ stanza kind (unwords rest) body
             | (header, body) <- blocks (filter content (lines cabal))
             , ':' `notElem` header

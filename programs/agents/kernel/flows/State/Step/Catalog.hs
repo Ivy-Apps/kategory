@@ -15,6 +15,7 @@ module State.Step.Catalog (
     allSteps,
     historicalSteps,
     unrecordedEvents,
+    stepEvents,
     termSteps,
     termSkips,
     flowOutcomes,
@@ -173,7 +174,7 @@ outcomeData (AnyOutcome _ o) = payload o
 a flow's picks and skips are read where the flows are known ("State.Role").
 -}
 outcomeDecoders :: [(EventName, Object -> Parser AnyOutcome)]
-outcomeDecoders = concatMap readers layers
+outcomeDecoders = foldMap readers layers
   where
     readers (SomeLayer l) = map (reader l) decoders
     reader ::
@@ -187,7 +188,7 @@ data AnyStep where
 
 -- | Every step 'State.Category.Flow.Do' draws, layer by layer, in the order the flows run them.
 allSteps :: [AnyStep]
-allSteps = concatMap stepsOf layers
+allSteps = foldMap stepsOf layers
   where
     stepsOf (SomeLayer l) = map (AnyStep l) layerSteps
 
@@ -232,12 +233,8 @@ unrecordedEvents =
     | AnyStep _ (SomeStep s) <- allSteps
     , name <- unrecorded (outcomes s)
     ]
-        <> [ EventName (stepName GatherSources) name
-           | name <- Step.outcomeNames (outcomes GatherSources)
-           ]
-        <> [ EventName (stepName VerifyPlan) name
-           | name <- Step.outcomeNames (outcomes VerifyPlan)
-           ]
+        <> stepEvents GatherSources
+        <> stepEvents VerifyPlan
   where
     unrecorded :: Step.Outcomes e o -> [Step.OutcomeName]
     unrecorded = \case
@@ -248,6 +245,10 @@ unrecordedEvents =
         Step.ExitsOneOf _ -> []
         Step.Branches -> []
         Step.OpensChildren -> []
+
+-- | A step's events: its exit and continuing ones, or one per branch.
+stepEvents :: (StepSet k) => Sing (s :: k) -> [EventName]
+stepEvents s = map (EventName (stepName s)) (Step.outcomeNames (outcomes s))
 
 {- | The pick and skip steps of a term: a flow names its own, with its
 labels, so no layer lists them. In the term's order; a fork's child is
@@ -324,5 +325,5 @@ shownEdges g place = sortOn (shown . fst) (outOf place g.edges)
         Just rank -> (0 :: Int, rank, declared event)
         Nothing -> (1, 0, 0)
     declared event = case stepNamed event.step of
-        Just (AnyStep _ (SomeStep s)) -> length (takeWhile (/= event.outcome) (Step.outcomeNames (outcomes s)))
+        Just (AnyStep _ (SomeStep s)) -> length (takeWhile (/= event) (stepEvents s))
         Nothing -> 0

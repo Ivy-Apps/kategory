@@ -187,14 +187,10 @@ spec = describe "State.Run.Gap" $ do
                 expected = case closing of
                     Just c -> Closed c
                     Nothing -> maybe Open FixProposed (lastOf proposals)
-            (fmap (.status) . lookup 1 . (.gaps) <$> replayed events)
-                === Right (Just expected)
+            (statusOf <$> replayed events) === Right (Just expected)
 
         it "logs the PR proposed again no more: a retry appends no line" $
-            ( (\state -> append g state (line 3 (GapMoved 1 (Propose pr1))))
-                <$> replayed [GapMoved 1 (Propose pr1)]
-            )
-                `shouldBe` Right (Right AlreadyLogged)
+            retried (GapMoved 1 (Propose pr1)) `shouldBe` Right (Right AlreadyLogged)
 
         it "refuses a move on a seq that is no gap unknown_gap" . hedgehog $ do
             -- Seq 1 is the gap: every other seq is the started line or no line.
@@ -226,19 +222,9 @@ spec = describe "State.Run.Gap" $ do
                 `shouldBe` Left (UnknownGap 2 (Sources Code) [EventRef run 1])
 
         it "takes a move on a run that stopped" $
-            fmap
-                (fmap (.status) . lookup 1 . (.gaps))
-                ( replay
-                    g
-                    ( logOf
-                        ( started
-                            :| [ Gapped gap
-                               , Stopped (Stop (Gave Blocked) "no access")
-                               , GapMoved 1 (Close (Fixed pr1))
-                               ]
-                        )
-                    )
-                )
+            statusOf
+                <$> replayed
+                    [Stopped (Stop (Gave Blocked) "no access"), GapMoved 1 (Close (Fixed pr1))]
                 `shouldBe` Right (Just (Closed (Fixed pr1)))
 
         it "links an open gap to the root it names, in any run" . hedgehog $ do
@@ -260,10 +246,7 @@ spec = describe "State.Run.Gap" $ do
                 `shouldBe` Right (Just (Linked root2))
 
         it "logs the link made already no more: a retry appends no line" $
-            ( (\state -> append g state (line 3 (GapSame 1 root1)))
-                <$> replayed [GapSame 1 root1]
-            )
-                `shouldBe` Right (Right AlreadyLogged)
+            retried (GapSame 1 root1) `shouldBe` Right (Right AlreadyLogged)
 
         it "refuses a link on a gap with a fix proposed gap_pending, naming its PR" $
             replayed [GapMoved 1 (Propose pr1), GapSame 1 root1]
@@ -300,6 +283,8 @@ spec = describe "State.Run.Gap" $ do
     gap = bareGap "the hook drops a line"
     -- A run with a gap at seq 1, then these events.
     replayed events = replay g (logOf (started :| Gapped gap : events))
+    -- This event appended to a run that logged it already.
+    retried event = (\state -> append g state (line 3 event)) <$> replayed [event]
     moves = [Propose pr1, Close (Fixed pr2), Close wontFix]
     repeats proposals = or (zipWith (==) proposals (drop 1 proposals))
     lastOf = listToMaybe . reverse

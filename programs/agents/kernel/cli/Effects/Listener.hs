@@ -147,9 +147,9 @@ bound port = bracketOnError (socket AF_INET Stream defaultProtocol) Socket.close
 idled :: NominalDiffTime -> IORef Double -> IO Ended
 idled idle seen = do
     quiet <- realToFrac <$> (subtract <$> readIORef seen <*> getMonotonicTime)
-    case compare quiet idle of
-        LT -> sleepIO (idle - quiet) >> idled idle seen
-        _ -> pure Idled
+    if quiet < idle
+        then sleepIO (idle - quiet) >> idled idle seen
+        else pure Idled
 
 {- | One request answered: its batch stored before the 200. A store refusal
 answers 503 first, then stops the listener.

@@ -166,17 +166,7 @@ offerOf plans key item = case item of
     SessionsUnread _ _ -> plain
     GitHubUnread _ _ -> plain
   where
-    plain =
-        Offer
-            { tell = tellForm run handle
-            , tellToStop = Record.tellToStop run handle
-            , onProof = Nothing
-            , goOn = Nothing
-            , revive = Nothing
-            , onWord = Nothing
-            , archive = Nothing
-            , merge = Nothing
-            }
+    plain = tellOnly run handle
     run = maybe "<run>" (runIdText . (.run)) (rootIn item)
     handle = Just (handleText key)
     revive = reviveForm run handle
@@ -205,6 +195,20 @@ offerOf plans key item = case item of
         (Nothing, AtWork, _) -> told
         (Nothing, Idle _, _) -> told
     told = plain {goOn = Just plain.tell}
+
+-- | The offer every item has: to tell the agent of this run, about the item of this handle.
+tellOnly :: Text -> Maybe Text -> Offer
+tellOnly run handle =
+    Offer
+        { tell = tellForm run handle
+        , tellToStop = Record.tellToStop run handle
+        , onProof = Nothing
+        , goOn = Nothing
+        , revive = Nothing
+        , onWord = Nothing
+        , archive = Nothing
+        , merge = Nothing
+        }
 
 -- | What chief sends the agent whose question was answered. Other wordings were ignored in tests.
 answerMessage :: QId -> Text
@@ -264,32 +268,44 @@ factsOf plans = \case
   where
     questionOf root lead asked =
         question root asked : ofRoot root <> ofSession ((.session) <$> lead)
-    question root asked =
-        "question "
-            <> codeText (questionCode root asked.qid)
-            <> " ("
-            <> qidText asked.qid
-            <> ", "
-            <> kindName asked.kind
-            <> "): "
-            <> oneLineText asked.text
-    planAt path = case digestIn plans path of
-        Just digest -> [plan, "plan sha256: " <> sha256Text digest]
-        Nothing -> [plan <> " (it cannot be read)"]
-      where
-        plan = "plan: " <> pathText path
-    pull row =
-        [ "pr: " <> urlText row.url
-        , "state: " <> pullStateText row.state
-        , "head: " <> shaText row.head
-        ]
-            <> ofRoot row.root
-            <> ofSession row.session
-    ofRoot root =
-        [ "run: "
-            <> runIdText root.run
-            <> " "
-            <> flowText root.flow
-            <> foldMap ((" " <>) . repoText) root.repo
-        ]
-    ofSession = foldMap (\(SessionId session) -> ["session: " <> session])
+    planAt path = planFacts path (digestIn plans path)
+
+question :: Root -> Question -> Text
+question root asked =
+    "question "
+        <> codeText (questionCode root asked.qid)
+        <> " ("
+        <> qidText asked.qid
+        <> ", "
+        <> kindName asked.kind
+        <> "): "
+        <> oneLineText asked.text
+
+-- | A plan and the digest of its text, none when it could not be read.
+planFacts :: AbsPath -> Maybe Sha256 -> [Text]
+planFacts path = \case
+    Just digest -> [plan, "plan sha256: " <> sha256Text digest]
+    Nothing -> [plan <> " (it cannot be read)"]
+  where
+    plan = "plan: " <> pathText path
+
+pull :: PullRow -> [Text]
+pull row =
+    [ "pr: " <> urlText row.url
+    , "state: " <> pullStateText row.state
+    , "head: " <> shaText row.head
+    ]
+        <> ofRoot row.root
+        <> ofSession row.session
+
+ofRoot :: Root -> [Text]
+ofRoot root =
+    [ "run: "
+        <> runIdText root.run
+        <> " "
+        <> flowText root.flow
+        <> foldMap ((" " <>) . repoText) root.repo
+    ]
+
+ofSession :: Maybe SessionId -> [Text]
+ofSession = foldMap (\(SessionId session) -> ["session: " <> session])

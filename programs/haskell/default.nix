@@ -46,9 +46,71 @@ let
       lib.mapAttrsToList (var: value: "export ${var}=${lib.escapeShellArg "${value}"}") env
       ++ lib.mapAttrsToList (var: exe: "export ${var}=${binPath exe}") bins
     );
+
+  # Every default-language and default-extensions of a .cabal file's text as
+  # GHC's `-X` flags: hlint does not read that file, and without
+  # OverloadedRecordDot it calls the brackets in `(cfg m).fuel` redundant. A
+  # field's value ends at the first word with no capital, the next field's name.
+  languageFlags =
+    cabal:
+    let
+      groupsOf = regex: text: lib.filter lib.isList (builtins.split regex text);
+      valuesOf = field: lib.concatLists (groupsOf "([A-Z][A-Za-z0-9]*)" (lib.elemAt field 1));
+    in
+    lib.pipe cabal [
+      (groupsOf "default-(language|extensions):(([[:space:],]+[A-Z][A-Za-z0-9]*)+)")
+      (lib.concatMap valuesOf)
+      lib.unique
+      (map (word: "-X${word}"))
+    ];
 in
 {
   inherit tools;
+
+  # `hoogle "<type or name>"` over GHC's own packages and the direct
+  # dependencies of the packages `toolings` were made for (mkPackage's
+  # results), offline. Not nixpkgs' hoogleWithPackages: it indexes the whole
+  # closure and keeps 800 MiB of docs in the installed one.
+  hoogle =
+    toolings:
+    let
+      dependencies = lib.unique (
+        lib.concatMap (tooling: lib.concatMap withParts tooling.dependencies) toolings
+      );
+      # A package and those of its dependencies its own name begins, such as
+      # hspec's hspec-expectations: `shouldBe` is documented only there.
+      withParts =
+        dep:
+        [ dep ]
+        ++ lib.filter (
+          part: part ? haddockDir && lib.hasPrefix "${dep.pname}-" part.pname
+        ) dep.getCabalDeps.libraryHaskellDepends;
+      generate = shellCheck.writeShellApplication {
+        name = "hoogle-database";
+        runtimeInputs = [
+          hpkgs.hoogle
+          pkgs.coreutils
+        ];
+        text = shellCheck.fragment ./hoogle-database.sh;
+      };
+      database = pkgs.runCommand "hoogle-database" { } ''
+        ${lib.getExe generate} "$out" ${hpkgs.ghc.doc}/share/doc/ghc/html/libraries ${
+          lib.escapeShellArgs (
+            lib.concatMap (dep: [
+              dep.pname
+              "${dep.haddockDir dep}"
+            ]) dependencies
+          )
+        }
+      '';
+    in
+    shellCheck.writeShellApplication {
+      name = "hoogle";
+      runtimeInputs = [ (pkgs.haskell.lib.compose.justStaticExecutables hpkgs.hoogle) ];
+      text = ''
+        exec hoogle search --database=${database} "$@"
+      '';
+    };
 
   # Every name it makes starts with `name`: the flake wires `shell` as
   # `devShells.<name>` and merges `apps`, `<name>-quick-typecheck` and the rest,
@@ -114,6 +176,10 @@ in
       cabalConfig = config {
         cabal_file = "${package.pname}.cabal";
         source_dirs = sourceDirs;
+        hlint_flags = [
+          "--hint=${../../.hlint.yaml}"
+        ]
+        ++ languageFlags (builtins.readFile "${package.src}/${package.pname}.cabal");
         test_flags = testFlags;
         failure_report = failureReport;
         bins = testEnv.bins or { };
@@ -247,7 +313,7 @@ in
       );
       toolchain = shell.nativeBuildInputs;
 
-      # `run` is cabal.sh's run_test (a unit suite) or run_test_bins.
+      # `run` is cabal.sh's run_test (a unit suite), run_test_bins or run_coverage.
       testRunner =
         run: call: suite:
         cabalRunner toolchain {
@@ -266,6 +332,7 @@ in
           quick-typecheck = ghcidRunner "quick-typecheck";
           quick-test = ghcidRunner "quick-test";
           build = cabalRunner toolchain { call = "build"; };
+          coverage = testRunner "run_coverage" "coverage" testSuites.test;
           # The linters and formatters alone: no GHC toolchain to fetch or evaluate.
           lint = cabalRunner (lib.attrValues tools) { call = "lint"; };
           format = cabalRunner (lib.attrValues tools) { call = "format"; };
@@ -291,6 +358,14 @@ in
     in
     {
       inherit shell;
+      # The Haskell packages it depends on, but for GHC's own: those are null.
+      dependencies = lib.filter (dep: dep != null) (
+        lib.concatMap (deps: package.getCabalDeps.${deps}) [
+          "libraryHaskellDepends"
+          "executableHaskellDepends"
+          "testHaskellDepends"
+        ]
+      );
       apps = lib.mapAttrs' (call: drv: {
         name = "${name}-${call}";
         value = {

@@ -13,8 +13,9 @@ module Doubles.GitHubPulls (
 
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.Key qualified as Key
+import Data.Aeson.Types (Pair)
 import Data.Foldable (toList)
-import Data.List (partition)
+import Data.List (partition, unfoldr)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -121,17 +122,11 @@ answer :: GraphQl -> GitHub -> Value
 answer query hub
     | query.variables /= repoVariables hub.repo = replied [["repository"]] Null
     | otherwise =
-        replied
-            [["repository", alias number] | (number, Nothing) <- asked]
-            ( object
-                ( ("defaultBranchRef" .= branch hub.facts)
-                    : [ Key.fromText (alias number) .= maybe Null pullJson pull
-                      | (number, pull) <- asked
-                      ]
-                )
-            )
+        replied [["repository", alias number] | (number, Nothing) <- asked] $
+            object (("defaultBranchRef" .= branch hub.facts) : map askedPull asked)
   where
     replied = reply query.document hub.facts.viewer . map notFound
+    askedPull (number, pull) = Key.fromText (alias number) .= maybe Null pullJson pull
     asked =
         [ (number, Map.lookup number hub.pulls)
         | number <- mapMaybe (numberIn . snd) (Text.breakOnAll marker query.document)
@@ -153,16 +148,14 @@ answer query hub
 
 -- | GitHub's reply to the query for the open PRs of many repositories.
 openAnswer :: GraphQl -> GitHub -> Value
-openAnswer query hub = openPrsReply query (ofRepos (map snd query.variables))
+openAnswer query hub = openPrsReply query (unfoldr nextRepo (map snd query.variables))
   where
-    ofRepos = \case
-        StringVariable owner : StringVariable name : rest ->
-            ( if repoKey (Repo owner name) == repoKey hub.repo
-                then listedBy query pulls
-                else Fails "NOT_FOUND" []
-            )
-                : ofRepos rest
-        _ -> []
+    nextRepo = \case
+        StringVariable owner : StringVariable name : rest -> Just (ofRepo (Repo owner name), rest)
+        _ -> Nothing
+    ofRepo repo
+        | repoKey repo == repoKey hub.repo = listedBy query pulls
+        | otherwise = Fails "NOT_FOUND" []
     pulls =
         [ (stateText pull.stage, listedPr hub.repo number pull)
         | (number, pull) <- Map.toAscList hub.pulls
@@ -202,35 +195,26 @@ pullJson pull =
             ClosedUnmerged -> [mainBase]
             BasedOn base -> ["baseRefName" .= branchText base, "isDraft" .= False]
             InDraft -> [mainBase, "isDraft" .= True]
-            UpForMerge open ->
-                [ mainBase
-                , "isDraft" .= False
-                , "headRefName" .= branchText open.branch
-                , "mergeStateStatus" .= mergeState open
-                , "statusCheckRollup" .= rollup (map checkJson open.checks)
-                , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
-                , "comments" .= page (map commentNode open.said)
-                , basesChanged (toList open.baseChanged)
-                , headCommit
-                    open.committed
-                    ( [(Just who, at) | (who, at) <- open.pushes]
-                        <> map (Nothing,) open.otherSuites
-                    )
-                , -- As GitHub, each opinion is in the list of reviews too.
-                  reviews
-                    [reviewNode opinion.author opinion.at "" [] | opinion <- open.opinions]
-                ]
+            UpForMerge open -> mainBase : "isDraft" .= False : openPairs open
   where
     itsState = "state" .= stateText pull.stage
     mainBase = "baseRefName" .= ("main" :: Text)
-    mergeState :: OpenFacts -> Text
-    mergeState open = case open.mergeability of
-        Mergeable
-            | all ((== Passed) . (.outcome)) open.checks -> "CLEAN"
-            | otherwise -> "UNSTABLE"
-        Conflicted -> "DIRTY"
-        Barred BehindMain -> "BEHIND"
-        Barred ByRule -> "BLOCKED"
+
+-- | What GitHub tells only of a PR up for merge.
+openPairs :: OpenFacts -> [Pair]
+openPairs open =
+    [ "headRefName" .= branchText open.branch
+    , "mergeStateStatus" .= mergeState open
+    , "statusCheckRollup" .= rollup (map checkJson open.checks)
+    , "latestOpinionatedReviews" .= page (map opinionJson open.opinions)
+    , "comments" .= page (map commentNode open.said)
+    , basesChanged (toList open.baseChanged)
+    , headCommit open.committed $
+        [(Just who, at) | (who, at) <- open.pushes] <> map (Nothing,) open.otherSuites
+    , -- As GitHub, each opinion is in the list of reviews too.
+      reviews [reviewNode opinion.author opinion.at "" [] | opinion <- open.opinions]
+    ]
+  where
     opinionJson opinion =
         opinionNode
             ( case opinion.verdict of
@@ -238,6 +222,16 @@ pullJson pull =
                 WantsChanges -> "CHANGES_REQUESTED"
             )
             opinion
+
+-- | GitHub's @MergeStateStatus@.
+mergeState :: OpenFacts -> Text
+mergeState open = case open.mergeability of
+    Mergeable
+        | all ((== Passed) . (.outcome)) open.checks -> "CLEAN"
+        | otherwise -> "UNSTABLE"
+    Conflicted -> "DIRTY"
+    Barred BehindMain -> "BEHIND"
+    Barred ByRule -> "BLOCKED"
 
 -- | GitHub's @PullRequestState@.
 stateText :: Stage -> Text

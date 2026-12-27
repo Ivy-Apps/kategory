@@ -1,9 +1,10 @@
 module State.Protocol.ReadySpec (spec) where
 
 import Data.Maybe (isJust)
-import Hedgehog (Gen, assert, cover, forAll, (===))
+import Hedgehog (Gen, Range, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Category.Meter (Limit (..), limitAtMost)
 import State.Protocol.Advice (AdvisedSpawn (..), Assignment (..))
 import State.Protocol.Hook (Origin (..))
@@ -36,8 +37,7 @@ spec = do
         it "law: never past what the budget leaves, nor past the respawns left"
             . hedgehog
             $ do
-                leaves <-
-                    forAll (Gen.choice [pure PerGroup, UpTo <$> Gen.integral (Range.linear 0 12)])
+                leaves <- forAll (genLimit (Range.linear 0 12))
                 charged <- forAll (Gen.maybe (Gen.integral (Range.linear 0 4)))
                 let allowed = allowance leaves charged
                 cover 10 "charged" (isJust charged)
@@ -125,15 +125,14 @@ startedOn = \case
 -- | A ready list of one to a few spawns, each step's own letting one more start.
 genReady :: Gen [Listed]
 genReady =
-    Gen.list
-        (Range.linear 1 5)
-        ( Gen.choice
-            [ OnAssignment <$> genAgentRole <*> genAssignment
-            , OfStep
-                <$> genAgentRole
-                <*> Gen.choice [pure PerGroup, UpTo <$> Gen.integral (Range.linear 1 5)]
-            ]
-        )
+    Gen.list (Range.linear 1 5) . Gen.choice $
+        [ OnAssignment <$> genAgentRole <*> genAssignment
+        , OfStep <$> genAgentRole <*> genLimit (Range.linear 1 5)
+        ]
+
+-- | One spawn per group, or up to a count in this range.
+genLimit :: Range Natural -> Gen Limit
+genLimit range = Gen.choice [pure PerGroup, UpTo <$> Gen.integral range]
 
 genAsked :: Gen AdvisedSpawn
 genAsked = AdvisedSpawn <$> genAgentRole <*> Gen.maybe genAssignment

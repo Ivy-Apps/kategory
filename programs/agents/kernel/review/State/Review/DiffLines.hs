@@ -62,7 +62,7 @@ sectionsOf :: Map Path LineCount -> DiffFolder -> Either String Sections
 sectionsOf lengths folder = do
     sections <- diffSections folder
     Map.fromList
-        <$> sequence
+        <$> sequenceA
             [ (path,) <$> sectionOf count section
             | section <- sections
             , Just path <- [parsePath section.path]

@@ -225,8 +225,8 @@ scopeOf aim bound launched =
             (aim.named : [lineage | Read lineage <- bound, isLed lineage])
     isLed lineage = leaderOf lineage.logged == Just aim.session
     roots = filter ((`Set.notMember` below) . (.state.run)) led
-    below = Set.fromList (map (.state.run) (concatMap (drop 1 . everyRun) led))
-    unreadRuns = nubOrd ([run | Unread run <- bound] <> concatMap unread roots)
+    below = Set.fromList (map (.state.run) (foldMap (drop 1 . everyRun) led))
+    unreadRuns = nubOrd ([run | Unread run <- bound] <> foldMap unread roots)
 
 -- | This root run that this session leads and the runs below it, whatever else the session leads.
 treeOf :: Lineage -> SessionId -> [AgentLaunch] -> Scope
@@ -248,7 +248,7 @@ closedRoots :: Scope -> [Lineage]
 closedRoots = (.roots)
 
 runsOf :: Scope -> [Lineage]
-runsOf = concatMap everyRun . (.roots)
+runsOf = foldMap everyRun . (.roots)
 
 -- | The PRs to ask GitHub about, each by the URL its 'PrState' is given under.
 prsToAsk :: Scope -> [Url]
@@ -709,32 +709,9 @@ passJson pass =
 atWorkText :: Map RunId Release -> NonEmpty (RunId, AtWork) -> Text
 atWorkText releasable working =
     "still at work: "
-        <> Text.intercalate "; " (map (uncurry one) (toList working) <> repairs)
+        <> Text.intercalate "; " (map (uncurry atWorkIn) (toList working) <> repairs)
         <> ". Then archive again, or ask the user to end the session by hand"
   where
-    one root = \case
-        Turn -> "run " <> runIdText root <> " is in its turn: wait until the turn ends"
-        OpenChild run open -> case open.child of
-            RunChild child ->
-                "child run "
-                    <> runIdText child
-                    <> " ("
-                    <> roleText open.family
-                    <> ") of run "
-                    <> runIdText run
-                    <> " has not handed back: wait for it"
-            SpanChild (SpanId n) ->
-                "agent "
-                    <> roleText open.family
-                    <> " (span "
-                    <> tshow n
-                    <> ") of run "
-                    <> runIdText run
-                    <> " has not ended: wait for it"
-                    <> ", or if its agent is gone, in run "
-                    <> runIdText run
-                    <> ": "
-                    <> voidCommand (tshow n)
     -- One entry a run: a stopped one is reopened and stopped again once for all its children.
     repairs =
         [ "for each child whose agent is gone, in run "
@@ -753,6 +730,32 @@ atWorkText releasable working =
     released run release gone = case release of
         AsItGoesOn -> gone
         Reopened stop -> reopenLine run : gone <> [stopLine stop]
+
+-- | Who still works for this root run, and what to wait for.
+atWorkIn :: RunId -> AtWork -> Text
+atWorkIn root = \case
+    Turn -> "run " <> runIdText root <> " is in its turn: wait until the turn ends"
+    OpenChild run open -> case open.child of
+        RunChild child ->
+            "child run "
+                <> runIdText child
+                <> " ("
+                <> roleText open.family
+                <> ") of run "
+                <> runIdText run
+                <> " has not handed back: wait for it"
+        SpanChild (SpanId n) ->
+            "agent "
+                <> roleText open.family
+                <> " (span "
+                <> tshow n
+                <> ") of run "
+                <> runIdText run
+                <> " has not ended: wait for it"
+                <> ", or if its agent is gone, in run "
+                <> runIdText run
+                <> ": "
+                <> voidCommand (tshow n)
 
 -- | Whether the session's end is in its runs' logs, with no line of it since.
 endLogged :: Scope -> Bool
@@ -839,11 +842,11 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
         says why = Right (path, why)
     usersOf path goingOn =
         mapMaybe userOf goingOn
-            <> concat
-                [ usersBy launch.session
-                | launch <- sharers scope
-                , launch.worktree == path
-                ]
+            <> [ user
+               | launch <- sharers scope
+               , launch.worktree == path
+               , user <- usersBy launch.session
+               ]
     usersBy sharer = case Map.findWithDefault [] sharer theirs of
         [] -> [LaunchedThere sharer]
         runs -> mapMaybe userOf runs
@@ -859,7 +862,7 @@ unlocks scope work uses theirs = Unlocks {unlock, kept}
         Set.fromList . map (.state.run) . runsGoingOn $
             scope.roots
                 <> [ lineage
-                   | Read lineage <- concatMap (.goingOn) uses <> concat theirs
+                   | Read lineage <- foldMap (.goingOn) uses <> concat theirs
                    ]
     ours = Set.fromList (map (.state.run) (runsOf scope))
 
