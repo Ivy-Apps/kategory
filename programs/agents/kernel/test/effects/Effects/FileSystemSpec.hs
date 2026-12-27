@@ -4,8 +4,10 @@ import Concurrently (bothAtOnce)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (try)
 import Data.List (sort)
-import Effectful (liftIO, runEff)
+import Effectful (Eff, IOE, liftIO, runEff)
 import Effects.FileSystem (
+    RoFileSystem,
+    WrFileSystem,
     createDirectory,
     exists,
     inDirectory,
@@ -39,31 +41,31 @@ spec = describe "Effects.FileSystem" $ around (withSystemTempDirectory "state-fs
         let file = dir </> "pointer"
 
         text <-
-            runEff . runFileSystemIO $ writeText file "/notes ünïcode\n" >> readText file
+            onDisk $ writeText file "/notes ünïcode\n" >> readText file
 
         text `shouldBe` Just "/notes ünïcode\n"
 
     it "reads no text of an absent file" $ \dir ->
-        (runEff . runFileSystemIO $ readText (dir </> "absent")) `shouldReturn` Nothing
+        onDisk (readText (dir </> "absent")) `shouldReturn` Nothing
 
     it "throws on the bytes of an absent file" $ \dir -> do
-        read' <- try (runEff . runFileSystemIO $ readBytes (dir </> "absent"))
+        read' <- try (onDisk $ readBytes (dir </> "absent"))
 
         either isDoesNotExistError (const False) read' `shouldBe` True
 
     it "creates a directory and its missing parents" $ \dir -> do
         let deep = dir </> "a" </> "b"
 
-        runEff . runFileSystemIO $
+        onDisk $
             createDirectory deep >> createDirectory deep >> writeText (deep </> "f") "x"
 
-        (runEff . runFileSystemIO $ readText (deep </> "f")) `shouldReturn` Just "x"
+        onDisk (readText (deep </> "f")) `shouldReturn` Just "x"
 
     it "replaces a file's text whole, leaving no temp file beside it" $ \dir -> do
         let file = dir </> "binding"
 
         text <-
-            runEff . runFileSystemIO $
+            onDisk $
                 writeText file "old" >> writeTextAtomic file "run ünïcode\n" >> readText file
 
         text `shouldBe` Just "run ünïcode\n"
@@ -72,33 +74,33 @@ spec = describe "Effects.FileSystem" $ around (withSystemTempDirectory "state-fs
     it "removes a file, and one already absent" $ \dir -> do
         let file = dir </> "stash"
 
-        runEff . runFileSystemIO $
+        onDisk $
             writeText file "x" >> removeFile file >> removeFile file
 
         Directory.listDirectory dir `shouldReturn` []
 
     it "lists a directory's names, and none of an absent one" $ \dir -> do
         names <-
-            runEff . runFileSystemIO $
+            onDisk $
                 createDirectory (dir </> "s1")
                     >> writeText (dir </> "main") "x"
                     >> listDirectory dir
-        absent <- runEff . runFileSystemIO $ listDirectory (dir </> "absent")
+        absent <- onDisk $ listDirectory (dir </> "absent")
 
         (sort names, absent) `shouldBe` (["main", "s1"], [])
 
     it "resolves relative paths against the directory it runs in" $ \dir -> do
-        runEff . runFileSystemIO $ createDirectory (dir </> "work")
+        onDisk $ createDirectory (dir </> "work")
 
         text <-
-            runEff . runFileSystemIO . inDirectory (dir </> "work") $
+            onDisk . inDirectory (dir </> "work") $
                 writeText "f" "x" >> readText (dir </> "work" </> "f")
 
         text `shouldBe` Just "x"
 
     it "scopes the directory to its own thread, not the process" $ \dir -> do
         let (dirA, dirB) = (dir </> "a", dir </> "b")
-        runEff . runFileSystemIO $
+        onDisk $
             createDirectory dirA
                 >> createDirectory dirB
                 >> writeText (dirA </> "marker-a") "x"
@@ -108,21 +110,21 @@ spec = describe "Effects.FileSystem" $ around (withSystemTempDirectory "state-fs
         -- process-wide change of directory fails every run, not by timing.
         bothAtOnce
             ( do
-                found <- runEff . runFileSystemIO . inDirectory dirA $ do
+                found <- onDisk . inDirectory dirA $ do
                     liftIO (putMVar aIn () >> takeMVar bIn)
                     exists "marker-a" <* liftIO (putMVar aChecked ())
                 found `shouldBe` True
             )
             ( do
                 takeMVar aIn
-                runEff . runFileSystemIO . inDirectory dirB $
+                onDisk . inDirectory dirB $
                     liftIO (putMVar bIn () >> takeMVar aChecked)
             )
 
     it "starts a child without the descriptors this process was started with" $ \_ -> do
         (readEnd, writeEnd) <- Posix.createPipe
         keepDescriptors
-        child <- runEff . runFileSystemIO $ procHere "cat" []
+        child <- onDisk $ procHere "cat" []
 
         -- The child waits on its stdin, so it outlives this process's own end of
         -- the pipe: the pipe ends at once only when the child has none.
@@ -130,3 +132,7 @@ spec = describe "Effects.FileSystem" $ around (withSystemTempDirectory "state-fs
             Posix.closeFd writeEnd
             timeout 10000000 (Posix.fdToHandle readEnd >>= hGetContents')
                 `shouldReturn` Just ""
+
+-- | The effects run on the real disk.
+onDisk :: Eff '[WrFileSystem, RoFileSystem, IOE] a -> IO a
+onDisk = runEff . runFileSystemIO

@@ -5,8 +5,8 @@ slots are filled.
 module State.Cli.CodeSpec (spec, continues) where
 
 import Data.Char (isAsciiLower)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -123,49 +123,38 @@ spec = do
     steps <- runIO loadSteps
     describe "refusalCode" $ do
         it "names each refusal constructor by its code" $
-            golden
-                "refusal-codes.txt"
-                (Text.unlines (nub (map ((.codeText) . refusalCode) (samplesWith ids))))
+            golden "refusal-codes.txt" . Text.unlines . nubOrd . map codeOf $
+                samplesWith ids
 
         it "gives no two constructors the same code" $
             let codes = map refusalCode (constructorSamples ids)
-             in nub codes `shouldBe` codes
+             in nubOrd codes `shouldBe` codes
 
         it "never names a refusal other" $
             map refusalCode (samplesWith ids) `shouldSatisfy` notElem (RefusalCode "other")
 
         it "spells every code in snake_case" $
-            map ((.codeText) . refusalCode) (samplesWith ids)
+            map codeOf (samplesWith ids)
                 `shouldSatisfy` all (Text.all (\c -> isAsciiLower c || c == '_'))
 
         it "gives a wrapped refusal its inner code" $
             map
-                refusalCode
-                [ FoldRefused (NotAllowed (Ask.NoBasis ids.qid))
-                , FoldRefused (FanRefused (Task.WorkRefused (Work.AtWork ids.task)))
-                ]
+                (refusalCode . FoldRefused)
+                [NotAllowed (Ask.NoBasis ids.qid), childRefused (Work.AtWork ids.task)]
                 `shouldBe` [RefusalCode "no_basis", RefusalCode "at_work"]
 
         it "names a void that breaks the log void_breaks, whatever it breaks" $
-            refusalCode
-                ( FoldRefused
-                    ( VoidBreaks
-                        3
-                        ( BreaksAt
-                            4
-                            (FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Unknown ids.task))))
-                        )
-                    )
-                )
+            (refusalCode . FoldRefused . VoidBreaks 3 . BreaksAt 4 . childGraphRefused)
+                (Work.Unknown ids.task)
                 `shouldBe` RefusalCode "void_breaks"
 
     describe "explainRefusal's fix" $ do
         it "prints each code's fix lines" $
-            golden "refusal-fixes.txt" (Text.unlines (concatMap fixLines (samplesWith ids)))
+            golden "refusal-fixes.txt" (Text.unlines (foldMap fixLines (samplesWith ids)))
 
         it
             "runs as written once the agent's slots are filled: state commands, cd and && alone"
-            $ concatMap (problems steps) (samplesWith ids) `shouldBe` []
+            $ foldMap (problems steps) (samplesWith ids) `shouldBe` []
 
         it "law: a fix line re-adding a shard adds the same shard, its scope too"
             . hedgehog
@@ -183,10 +172,8 @@ spec = do
                         )
                 -- The fix drops the missing port, giving back the shard as drawn.
                 let refused =
-                        FoldRefused
-                            ( ReviewRefused
-                                (Log.PortsMissing shard {Log.ports = shard.ports <> [missing]} (missing :| []))
-                            )
+                        FoldRefused . ReviewRefused $
+                            Log.PortsMissing shard {Log.ports = shard.ports <> [missing]} (missing :| [])
                 [ event
                   | fix <- toList (fixesOf refused)
                   , (_, _, OnRun (Record (Plain event)), _) <-
@@ -196,7 +183,7 @@ spec = do
 
         it "runs as written, and names the run's ids, whatever they are" . hedgehog $ do
             drawn <- forAll genIds
-            concatMap (problems steps) (samplesWith drawn) === []
+            foldMap (problems steps) (samplesWith drawn) === []
             let missing =
                     [ (code, fix)
                     | refusal <- constructorSamples drawn
@@ -366,7 +353,7 @@ linesProblems steps refusal fixes =
                    ]
     isCd segment = take 1 segment.tokens == ["cd"]
     -- A slot's @<name>@, not a redirection's @<@.
-    placeholder = maybe False (isAsciiLower . fst) . Text.uncons . Text.drop 1
+    placeholder = any (isAsciiLower . fst) . Text.uncons . Text.drop 1
     isView segment = case segment.tokens of
         "state" : sub : _ -> sub `elem` ["show", "pending", "resume", "dump", "requirements", "sql"]
         _ -> False
@@ -561,10 +548,7 @@ hatchVariants = [StrictHatch hatch | hatch <- [minBound .. maxBound], hatch /= O
 
 -- | The refusals that share a code with a constructor sample: a child's agent at work is @at_work@.
 childVariants :: Ids -> [CommandRefusal]
-childVariants given =
-    [ FoldRefused
-        (FanRefused (Task.WorkRefused (Work.ChildAtWork given.task given.run)))
-    ]
+childVariants given = [FoldRefused . childRefused $ Work.ChildAtWork given.task given.run]
 
 -- | The refusals that share a code with a constructor sample: a gap's source on a seq that is no gap is @unknown_gap@.
 sourceVariants :: Ids -> [CommandRefusal]
@@ -608,70 +592,45 @@ constructorSamples given =
            , StrictHatch Override
            , UnreadyResearch (Name "risk")
            , ResearchSpent 4
-           , TriageRefused
-                ( Log.NoLiveRequirement
-                    (OnFinding (Review.findingId "1.blockers.2"))
-                    (requirementId 9)
-                )
-           , TriageRefused
-                ( Log.DuplicateNotKept
-                    (OnFinding (Review.findingId "1.blockers.2"))
-                    (Review.findingId "1.blockers.1")
-                )
-           , TriageRefused
-                ( Log.NotInDiff
-                    (Review.findingId "1.blockers.2")
-                    (InFile (Review.path "src/Api.hs"))
-                )
-           , TriageRefused
-                ( Log.NoFileAtHead
-                    (OnConcern (Review.concernId "1.blockers.c1"))
-                    (Review.path "src/Gone.hs")
-                )
-           , TriageRefused
-                ( Log.PastFileEnd
-                    (OnFinding (Review.findingId "1.blockers.2"))
+           , TriageRefused (Log.NoLiveRequirement (OnFinding finding2) (requirementId 9))
+           , TriageRefused (Log.DuplicateNotKept (OnFinding finding2) finding1)
+           , TriageRefused (Log.NotInDiff finding2 (InFile (Review.path "src/Api.hs")))
+           , TriageRefused (Log.NoFileAtHead (OnConcern concern) (Review.path "src/Gone.hs"))
+           , TriageRefused $
+                Log.PastFileEnd
+                    (OnFinding finding2)
                     (Review.path "src/Api.hs")
                     (Review.line 40)
                     (LineCount 12)
-                )
-           , FixSliceRefused
-                ( Fold.Unsliced
-                    [(slice, row "F1" :| [unmet 2]), (other, row "F2" :| [])]
-                    (Requirement.NotLive (unmet 2 :| []))
-                )
-           , FixSliceRefused
-                ( Fold.Unsliced
-                    [(other, row "F1" :| [row "F2"]), (slice, row "F2" :| [])]
-                    (Requirement.Overlapping (row "F2" :| []))
-                )
-           , FixSliceRefused
-                ( Fold.Unsliced
-                    [(slice, row "F1" :| [])]
-                    (Requirement.Ungrouped (row "F3" :| [unmet 4]))
-                )
-           , FixSliceRefused
-                ( Fold.Unsliced
-                    [(slice, row "F1" :| []), (other, row "F2" :| [])]
-                    (Requirement.TooManyGroups 2 1)
-                )
+           , unsliced
+                [(slice, row "F1" :| [unmet 2]), (other, row "F2" :| [])]
+                (Requirement.NotLive (unmet 2 :| []))
+           , unsliced
+                [(other, row "F1" :| [row "F2"]), (slice, row "F2" :| [])]
+                (Requirement.Overlapping (row "F2" :| []))
+           , unsliced
+                [(slice, row "F1" :| [])]
+                (Requirement.Ungrouped (row "F3" :| [unmet 4]))
+           , unsliced
+                [(slice, row "F1" :| []), (other, row "F2" :| [])]
+                (Requirement.TooManyGroups 2 1)
            , FixSliceRefused (Fold.FixSlicesLive (slice :| [other]))
            , SliceJobFixed
                 (Event.Slice slice [] (titled "Fix it") (Event.Fixes (row "F1" :| [unmet 2])))
-           , LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3) GapCluster.UnknownRoot
-           , LinkRefused
-                (EventRef run 5)
-                (EventRef (runId "a1b2") 3)
-                ( GapCluster.ClosedRoot
-                    (EventRef (runId "a1b2") 2)
-                    (Gap.Fixed (uri "https://github.com/o/r/pull/7"))
-                )
-           , LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3) GapCluster.Cycle
+           , linkRefused GapCluster.UnknownRoot
+           , linkRefused $
+                GapCluster.ClosedRoot (EventRef (runId "a1b2") 2) (Gap.Fixed (uri pull7))
+           , linkRefused GapCluster.Cycle
            ]
   where
+    unsliced groups = FixSliceRefused . Fold.Unsliced groups
+    linkRefused = LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3)
     task = given.task
     slice = given.slice
     other = sliceId "s9"
+    finding1 = Review.findingId "1.blockers.1"
+    finding2 = Review.findingId "1.blockers.2"
+    api = shardId "api"
     row = Event.Row . Label
     unmet n = Event.Unmet (Keyed (requirementId n) (Version 1))
     qid = given.qid
@@ -702,32 +661,31 @@ constructorSamples given =
         , NotAllowed (Ask.ConfirmedRules qid Ask.Design)
         , NotAbove qid TheUser
         , UnknownBasis qid (Hashed (Digest "00000000deadbeef"))
-        , FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Unknown task)))
-        , FanRefused (Task.WorkRefused (Work.StillRunning task run))
-        , FanRefused (Task.WorkRefused (Work.SpawnedTwice run))
-        , FanRefused (Task.WorkRefused (Work.UnknownChild run [runId "c4d5"]))
-        , FanRefused (Task.WorkRefused (Work.ChildOver run))
-        , FanRefused (Task.WorkRefused (Work.AtWork task))
-        , FanRefused (Task.WorkRefused (Work.StopUntriaged run))
-        , FanRefused (Task.WorkRefused (Work.AwaitsUser run))
-        , FanRefused (Task.WorkRefused (Work.Busy (task :| [])))
+        , childGraphRefused (Work.Unknown task)
+        , childRefused (Work.StillRunning task run)
+        , childRefused (Work.SpawnedTwice run)
+        , childRefused (Work.UnknownChild run [runId "c4d5"])
+        , childRefused (Work.ChildOver run)
+        , childRefused (Work.AtWork task)
+        , childRefused (Work.StopUntriaged run)
+        , childRefused (Work.AwaitsUser run)
+        , childRefused (Work.Busy (task :| []))
         , FanRefused (Task.Unmerged (task :| []))
         , FanRefused (Task.NotARound task)
-        , FanRefused (Task.NotItsRound task (Url "https://github.com/o/r/pull/7"))
-        , FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Exists task)))
-        , FanRefused (Task.TaskMerged task (Url "https://github.com/o/r/pull/7"))
+        , FanRefused (Task.NotItsRound task (Url pull7))
+        , childGraphRefused (Work.Exists task)
+        , FanRefused (Task.TaskMerged task (Url pull7))
         , FanRefused Task.NoTaskAdded
         , FanRefused (Task.Taken task 3)
-        , FanRefused (Task.WorkRefused (Work.NotTasked run))
-        , FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Cycle (task :| []))))
-        , FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Dropped task)))
-        , FanRefused
-            (Task.WorkRefused (Work.ChildGraph (Work.Needed task (TaskId "t9" :| []))))
-        , SliceRefused (Work.SpanGraph (Work.Unknown slice))
-        , SliceRefused (Work.SpanGraph (Work.Exists slice))
-        , SliceRefused (Work.SpanGraph (Work.Cycle (slice :| [])))
-        , SliceRefused (Work.SpanGraph (Work.Dropped slice))
-        , SliceRefused (Work.SpanGraph (Work.Needed slice (sliceId "s9" :| [])))
+        , childRefused (Work.NotTasked run)
+        , childGraphRefused (Work.Cycle (task :| []))
+        , childGraphRefused (Work.Dropped task)
+        , childGraphRefused (Work.Needed task (TaskId "t9" :| []))
+        , sliceGraphRefused (Work.Unknown slice)
+        , sliceGraphRefused (Work.Exists slice)
+        , sliceGraphRefused (Work.Cycle (slice :| []))
+        , sliceGraphRefused (Work.Dropped slice)
+        , sliceGraphRefused (Work.Needed slice (other :| []))
         , SliceRefused (Work.Unsettled (slice :| []))
         , SliceRefused (Work.Full 8)
         , SliceRefused (Work.Unstopped slice)
@@ -743,51 +701,41 @@ constructorSamples given =
         , RequirementRefused (Requirement.Dropped requirement)
         , RequirementRefused (Requirement.Taken requirement)
         , ReviewerRefused (Reviewer.KeptLocked given.reviewer)
-        , ReviewerRefused
-            (Reviewer.SpanRefused (Work.SpanGraph (Work.Unknown given.reviewer)))
-        , ReviewerRefused
-            (Reviewer.SpanRefused (Work.SpanGraph (Work.Exists given.reviewer)))
-        , ReviewerRefused
-            (Reviewer.SpanRefused (Work.SpanGraph (Work.Dropped given.reviewer)))
+        , reviewerGraphRefused (Work.Unknown given.reviewer)
+        , reviewerGraphRefused (Work.Exists given.reviewer)
+        , reviewerGraphRefused (Work.Dropped given.reviewer)
         , VerifierUnbriefed (VerifierGroup 1)
-        , ReviewRefused (Log.UnknownFinding (Review.findingId "1.blockers.1"))
-        , ReviewRefused (Log.FindingTaken (Review.findingId "1.blockers.1"))
-        , ReviewRefused (Log.ShardTaken (shardId "api"))
-        , ReviewRefused (Log.UnknownShard (shardId "api"))
+        , ReviewRefused (Log.UnknownFinding finding1)
+        , ReviewRefused (Log.FindingTaken finding1)
+        , ReviewRefused (Log.ShardTaken api)
+        , ReviewRefused (Log.UnknownShard api)
         , ReviewRefused Log.MixedShards
-        , ReviewRefused (Log.ShardReviewed (shardId "api") (given.reviewer :| []))
+        , ReviewRefused (Log.ShardReviewed api (given.reviewer :| []))
         , ReviewRefused (Log.Unassigned (Review.path "src/Api.hs" :| []))
         , ReviewRefused (Log.Unmatched (Review.path "src/Gone.hs" :| []))
-        , ReviewRefused
-            ( Log.SeamsMissing
-                (shardOf "api" ["src/Api.hs"] :| [shardOf "ui" ["src/Ui.hs"]])
-            )
-        , ReviewRefused
-            (Log.SeamsTests (shardOf "seams" ["src/Wire.hs"]) {Log.scope = Log.TestsOnly})
-        , ReviewRefused
-            ( Log.ShardTooLarge
+        , ReviewRefused . Log.SeamsMissing $
+            shardOf "api" ["src/Api.hs"] :| [shardOf "ui" ["src/Ui.hs"]]
+        , ReviewRefused $
+            Log.SeamsTests (shardOf "seams" ["src/Wire.hs"]) {Log.scope = Log.TestsOnly}
+        , ReviewRefused $
+            Log.ShardTooLarge
                 (Log.ReadShard (shardOf "api" ["src"]))
                 ( Review.path "src/F1.hs"
                     :| [Review.path ("src/F" <> Text.pack (show n) <> ".hs") | n <- [2 .. 13 :: Int]]
                 )
-            )
-        , ReviewRefused
-            ( Log.PortsMissing
+        , ReviewRefused $
+            Log.PortsMissing
                 (shardOf "api" ["src/Api.hs"]) {Log.ports = [Review.path "src/Old.hs"]}
                 (Review.path "src/Old.hs" :| [])
-            )
         , ReviewRefused (Log.NothingToDefer (Review.path "gen"))
         , ReviewRefused (Log.DeferredTwice (Review.path "src"))
         , ReviewRefused (Log.GatheredTwice (Log.BodyOf Log.Risk))
         , ReviewRefused (Log.GatherIncomplete (Log.DiffIndexKind :| []))
         , ReviewRefused (Log.NotThisRound (Review.findingId "2.blockers.1"))
-        , ReviewRefused (Log.NotNew (Review.findingId "1.blockers.1"))
-        , ReviewRefused
-            ( Log.Unsettled
-                ( OnFinding (Review.findingId "1.blockers.1")
-                    :| [OnFinding (Review.findingId "1.G1.2"), OnConcern concern]
-                )
-            )
+        , ReviewRefused (Log.NotNew finding1)
+        , ReviewRefused . Log.Unsettled $
+            OnFinding finding1
+                :| [OnFinding (Review.findingId "1.G1.2"), OnConcern concern]
         , ReviewRefused (Log.UnknownConcern concern)
         , ReviewRefused (Log.ConcernSettled concern)
         , ReviewRefused (Log.UnknownCause (causeId 3))
@@ -803,14 +751,14 @@ constructorSamples given =
         , VoidBreaks 4 (BreaksAt 5 StartedTwice)
         , UnknownGap
             5
-            (Gap.Moves (Gap.Close (Gap.WontFix (oneLine "it's out of scope"))))
+            (Gap.Moves . Gap.Close . Gap.WontFix $ oneLine "it's out of scope")
             [EventRef run 4]
         , GapClosed (EventRef run 5) Gap.Code (Gap.WontFix (oneLine "out of scope"))
         , GapLinked
             (EventRef run 5)
             (EventRef run 3)
-            (Gap.Moving (Gap.Close (Gap.Fixed (uri "https://github.com/o/r/pull/7"))))
-        , GapPending (EventRef run 5) (uri "https://github.com/o/r/pull/7")
+            (Gap.Moving . Gap.Close . Gap.Fixed $ uri pull7)
+        , GapPending (EventRef run 5) (uri pull7)
         , SpanNotOpen (SpanId 6)
         , EpicRefused (Epic.EpicExists epic)
         , EpicRefused (Epic.EpicNotOpen epic)
@@ -846,13 +794,31 @@ reviewerVariants given =
 -- | The refusals that name what is open, with none open.
 noneOpen :: Ids -> [CommandRefusal]
 noneOpen given =
-    [ FoldRefused
-        (UnknownGap 5 (Gap.Moves (Gap.Propose (uri "https://github.com/o/r/pull/7"))) [])
+    [ FoldRefused (UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) [])
     , FoldRefused (NoActiveInstruction 7 GoalInstruction [])
     , FoldRefused (NoOpenNeed 8 [])
     , OutsideRunTree (EventRef given.run 10) (runId "a1b2") []
     , FoldRefused (Ungroupable [] (Requirement.NotLive (requirement :| [])))
     ]
+
+-- | The fold's refusal of a task's child run.
+childRefused :: Work.ChildRefusal TaskId -> Refusal
+childRefused = FanRefused . Task.WorkRefused
+
+-- | The fold's refusal of an edit of the task plan.
+childGraphRefused :: Work.Refusal TaskId -> Refusal
+childGraphRefused = childRefused . Work.ChildGraph
+
+-- | The fold's refusal of an edit of the slice plan.
+sliceGraphRefused :: Work.Refusal SliceId -> Refusal
+sliceGraphRefused = SliceRefused . Work.SpanGraph
+
+-- | The fold's refusal of an edit of the reviewers' plan.
+reviewerGraphRefused :: Work.Refusal Slot -> Refusal
+reviewerGraphRefused = ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph
+
+pull7 :: Text
+pull7 = "https://github.com/o/r/pull/7"
 
 requirement :: Requirement.RequirementId
 requirement = requirementId 1

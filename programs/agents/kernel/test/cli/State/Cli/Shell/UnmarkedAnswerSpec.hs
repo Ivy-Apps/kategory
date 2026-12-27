@@ -8,7 +8,7 @@ import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.Text (Text)
 import State.Cli.Shell.World
-import Test.Hspec (Spec, before, describe, it, shouldBe)
+import Test.Hspec (Spec, before, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec
 spec = describe "a plain state answer over the doubles" $ before newWorld $ do
@@ -23,17 +23,15 @@ spec = describe "a plain state answer over the doubles" $ before newWorld $ do
                 $ \world -> do
                     _ <- chiefOf world
 
-                    (run, qid, refused, before', after') <- inOtherRun world $ do
+                    inOtherRun world $ do
                         (run, qid) <- askedHere world
                         takenOverBy world "s2" Null run
                         before' <- loggedEventsIn world otherNotes
-                        refused <- refusal world "" ("answer" : qid : words')
-                        after' <- loggedEventsIn world otherNotes
-                        pure (run, qid, refused, before', after')
 
-                    (refused, after')
-                        `shouldBe` (
-                                       ( "state answer: run "
+                        refused <- refusal world "" ("answer" : qid : words')
+
+                        refused
+                            `shouldBe` ( "state answer: run "
                                             <> run
                                             <> " - session s2 leads it, and a plain answer or park by chief would be taken as the user's own there"
                                        ,
@@ -42,8 +40,7 @@ spec = describe "a plain state answer over the doubles" $ before newWorld $ do
                                                 <> " <answer>\" --said \"<the user's words>\"  # once the user answered it"
                                            ]
                                        )
-                                   , before'
-                                   )
+                        loggedEventsIn world otherNotes `shouldReturn` before'
 
     it "takes chief's answer in its own fleet run" $ \world -> do
         _ <- chiefOf world
@@ -58,29 +55,29 @@ spec = describe "a plain state answer over the doubles" $ before newWorld $ do
         _ <- chiefOf world
 
         answeredInOther world (takenOverBy world "s1" Null)
-            >>= (`shouldBe` (0, "answered"))
+            `shouldReturn` (0, "answered")
 
     it "takes chief's answer in a run no session took over" $ \world -> do
         _ <- chiefOf world
 
-        answeredInOther world (const (pure ())) >>= (`shouldBe` (0, "answered"))
+        answeredInOther world (const (pure ())) `shouldReturn` (0, "answered")
 
     it "takes the answer of a session whose fleet run does not read" $ \world -> do
         _ <- chiefOf world
         editLog world appendUnread
 
         answeredInOther world (takenOverBy world "s2" Null)
-            >>= (`shouldBe` (0, "answered"))
+            `shouldReturn` (0, "answered")
 
     it "takes the answer of a session that leads no fleet run" $ \world -> do
         _ <- boundRun world
 
         answeredInOther world (takenOverBy world "s2" Null)
-            >>= (`shouldBe` (0, "answered"))
+            `shouldReturn` (0, "answered")
 
     it "takes the answer of a call that names no session" $ \world ->
         answeredInOther world (takenOverBy world "s2" Null)
-            >>= (`shouldBe` (0, "answered"))
+            `shouldReturn` (0, "answered")
 
 {- | A question asked in another run, bound so, then answered from this
 session's shell: the call's exit code and the last event it left.

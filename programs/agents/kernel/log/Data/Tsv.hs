@@ -20,6 +20,7 @@ module Data.Tsv (
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
+import Data.Function (applyWhen)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -66,7 +67,7 @@ cell = \case
     Blob bytes -> "\\\\x" <> Text.concat (map hex (ByteString.unpack bytes))
 
 hex :: Word8 -> Text
-hex byte = Text.pack ((if byte < 16 then ('0' :) else id) (showHex byte ""))
+hex byte = Text.pack . applyWhen (byte < 16) ('0' :) $ showHex byte ""
 
 escaped :: Char -> Text
 escaped = \case

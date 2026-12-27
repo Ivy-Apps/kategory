@@ -18,7 +18,8 @@ module Upgrader.ScrubGen (
 ) where
 
 import Data.Char (toUpper)
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
@@ -104,17 +105,17 @@ genNames = Gen.filter apart $ do
         Names {user, hostLabel, hostName = hostLabel <> domain, deny, repos, secrets}
   where
     apart names =
-        length (nub (map fst names.repos)) == length names.repos
+        length (nubOrd (map fst names.repos)) == length names.repos
             && and
                 [ not (Text.toLower hidden `Text.isInfixOf` Text.toLower kept)
                 | hidden <-
                     names.deny
                         <> [names.hostLabel, names.hostName]
-                        <> [repo | (repo, v) <- names.repos, isRedacted v]
-                , kept <-
-                    "zqowner/zqrepo"
-                        : [repo | (repo, v) <- names.repos, not (isRedacted v)]
+                        <> map fst redacted
+                , kept <- "zqowner/zqrepo" : map fst left
                 ]
+      where
+        (redacted, left) = partition (isRedacted . snd) names.repos
 
 -- | gh's answers that redact a repository however a body names it.
 isRedacted :: Visibility -> Bool
@@ -306,7 +307,7 @@ genIp = do
     port <- Gen.element ["", ":443", ":8080"]
     -- The leading address of a host name such as nip.io's.
     suffix <- Gen.element ["", ".nip.io"]
-    first <- Text.pack . flip showHex "" <$> Gen.int (Range.linear 0x2400 0x2fff)
+    first <- hex <$> Gen.int (Range.linear 0x2400 0x2fff)
     groups <- Gen.list (Range.singleton 7) genGroup
     (<> suffix)
         <$> Gen.element
@@ -407,14 +408,17 @@ genSegment :: Gen Text
 genSegment = Gen.text (Range.linear 1 8) Gen.alphaNum
 
 genGroup :: Gen Text
-genGroup = Text.pack . flip showHex "" <$> Gen.int (Range.linear 0 0xffff)
+genGroup = hex <$> Gen.int (Range.linear 0 0xffff)
+
+hex :: Int -> Text
+hex = Text.pack . flip showHex ""
 
 dotted :: [Int] -> Text
 dotted = Text.intercalate "." . map (Text.pack . show)
 
 -- | LENGTH letters and digits from a fixed SEED: high in entropy, as a key is.
 token :: Int -> Int -> Text
-token len seed = Text.pack (take len (map pick (drop 1 (iterate step seed))))
+token len = Text.pack . take len . map pick . drop 1 . iterate step
   where
     step x = (x * 1103515245 + 12345) `mod` 2147483648
     pick x = alphabet !! ((x `div` 65536) `mod` length alphabet)

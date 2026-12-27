@@ -58,13 +58,14 @@ spec = describe "State.Cli.Render.Acts" $ do
         terminalLines
             . map row
             $ [ sample AnsweredCase
-              , DeedRow (at 0) (answer 4 "Tabs?" (Other "no, spaces") ChiefsProof)
-              , DeedRow (at 0) (answer 5 "Plan?" (Chose "approve") (PlanPermission plan))
+              , deedRow (answer 4 "Tabs?" (Other "no, spaces") ChiefsProof)
+              , deedRow (answer 5 "Plan?" (Chose "approve") (PlanPermission plan))
               , sample ToldCase
-              , DeedRow (at 0) (Told (SentTo (Recipient "uds:/s7")) (verbatim "one\ntwo"))
+              , deedRow (Told (SentTo (Recipient "uds:/s7")) (verbatim "one\ntwo"))
               ]
                 <> map sample [MergedCase, ArchivedCase, RevivedCase, IssueClosedCase]
                 <> [LaunchRow (at 0) launch, MoreRow 12]
+    deedRow = DeedRow (at 0)
     answer line question reply by =
         Answered
             ( AnswerGiven
@@ -76,5 +77,5 @@ spec = describe "State.Cli.Render.Acts" $ do
             )
     plan = PlanFile (absolutePath "/w/plan.md") (sha256Of "the plan")
     sample act = case actOn (ItemKey (Digest "ab00000000000000") :| []) act of
-        Did deed _ -> DeedRow (at 0) deed
+        Did deed _ -> deedRow deed
         Marked _ _ -> error "a mark is no row"

@@ -1,6 +1,7 @@
 module State.Protocol.CloseIssueSpec (spec) where
 
-import Data.Aeson (Value (Null), object, (.=))
+import Data.Aeson (Key, Value (Null), object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -66,8 +67,9 @@ spec = describe "closing an issue" $ do
 
         it "is never found inside a longer name" $ hedgehog $ do
             repo <- forAll genRepo
-            before' <- forAll (Gen.text (Range.linear 0 3) (Gen.element nameChars))
-            after' <- forAll (Gen.text (Range.linear 0 3) (Gen.element nameChars))
+            let inName = Gen.text (Range.linear 0 3) (Gen.element nameChars)
+            before' <- forAll inName
+            after' <- forAll inName
             cover 10 "only before" (not (Text.null before') && Text.null after')
             cover 10 "only after" (Text.null before' && not (Text.null after'))
 
@@ -126,9 +128,7 @@ spec = describe "closing an issue" $ do
                 `shouldBe` [Closed, NotClosed "GitHub left it OPEN"]
         it "tells GitHub's words when it refused" $
             parseCloseReply
-                ( object
-                    ["data" .= object ["closeIssue" .= Null], "errors" .= [errorOf "FORBIDDEN"]]
-                )
+                (object [answered "closeIssue" Null, "errors" .= [errorOf "FORBIDDEN"]])
                 `shouldBe` NotClosed "GitHub's words"
 
 ab :: Repo
@@ -138,13 +138,13 @@ standing :: Value -> Either Unusable Standing
 standing = fmap (.standing) . parseIssue (IssueRef ab 12)
 
 replyWith :: Bool -> Value -> Value
-replyWith archived issue = object ["data" .= object ["repository" .= repository archived issue]]
+replyWith archived issue = object [answered "repository" (repository archived issue)]
 
 repository :: Bool -> Value -> Value
 repository archived issue = object ["isArchived" .= archived, "issueOrPullRequest" .= issue]
 
 failed :: Text -> Value -> Value
-failed kind repo = object ["data" .= object ["repository" .= repo], "errors" .= [errorOf kind]]
+failed kind repo = object [answered "repository" repo, "errors" .= [errorOf kind]]
 
 errorOf :: Text -> Value
 errorOf kind = object ["type" .= kind, "message" .= ("GitHub's words" :: Text)]
@@ -160,7 +160,11 @@ issueJson state canClose home =
         ]
 
 closeReply :: Value -> Value
-closeReply closed = object ["data" .= object ["closeIssue" .= closed]]
+closeReply closed = object [answered "closeIssue" closed]
+
+-- | The data of a reply, all of it this one field.
+answered :: Key -> Value -> Pair
+answered field value = "data" .= object [field .= value]
 
 -- | A repository whose name ends in a letter or a digit, so no suffix the match drops is its own.
 genRepo :: Gen Repo

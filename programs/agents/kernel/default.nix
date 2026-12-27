@@ -51,6 +51,8 @@ let
       STATE_ROLES = roles;
       HOOK_VOCABULARY = vocabulary;
       STATE_STALL = ./stall.json;
+      # Not AGENT_CONTEXT_LIMITS: that would set limits in every spec.
+      SHIPPED_CONTEXT_LIMITS = contextLimits;
       UPGRADER_SKILL = upgraderSkill;
       CHIEF_SKILL = chiefSkill;
     };
@@ -120,6 +122,7 @@ let
       temporary,
       text,
       time,
+      transformers,
       unix,
       wai,
       warp,
@@ -128,14 +131,13 @@ let
     mkDerivation {
       pname = "kategory";
       version = "0.8.0";
-      # The lint configs too, so `haskell-lint` reads the source through `src`.
+      # fourmolu's config too, so `haskell-lint` reads the source through `src`.
       src = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions (
           [
             ./kategory.cabal
             ./fourmolu.yaml
-            ./.hlint.yaml
             # The goldens the specs compare against, from the package root.
             ./test/golden
             # PostSpec holds this schema to the kernel's constants.
@@ -175,6 +177,7 @@ let
         temporary
         text
         time
+        transformers
         unix
         wai
         warp

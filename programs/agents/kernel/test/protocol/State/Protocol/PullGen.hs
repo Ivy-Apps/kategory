@@ -120,15 +120,10 @@ genApprovable = do
     ci <- if null required then Gen.enumBounded else pure Passed
     onMain <- Gen.enumBounded
     inApproval <- Gen.subsequence [says approver 100]
-    settledWords <-
-        Gen.list (Range.linear 0 3) (says approver <$> Gen.integral (Range.linear 0 99))
-    others <-
-        Gen.list (Range.linear 0 3) (says someone <$> Gen.integral (Range.linear 0 900))
-    answered <-
-        Gen.list
-            (Range.linear 0 2)
-            (says approver <$> Gen.integral (Range.linear 101 200))
-    reply <- says agent <$> Gen.integral (Range.linear 201 300)
+    settledWords <- Gen.list (Range.linear 0 3) (saysWithin approver 0 99)
+    others <- Gen.list (Range.linear 0 3) (saysWithin someone 0 900)
+    answered <- Gen.list (Range.linear 0 2) (saysWithin approver 101 200)
+    reply <- saysWithin agent 201 300
     changed <- Gen.maybe (Gen.integral (Range.linear 0 99))
     since <- Gen.maybe (Gen.integral (Range.linear 0 100))
     outsider <- Gen.element [Approves, WantsChanges]
@@ -152,3 +147,6 @@ genApprovable = do
             , baseChanged = at <$> changed
             }
         )
+  where
+    -- Words said from one of these seconds to the other.
+    saysWithin login from to = says login <$> Gen.integral (Range.linear from to)

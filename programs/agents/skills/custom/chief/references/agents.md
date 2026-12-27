@@ -27,7 +27,8 @@ one that still goes on. It prints the text to send too.
 - No progress for 6 h since your message: the user set this rule, so ask nobody.
   Count from the time `chief acts` shows, not from the item. `SKILL.md`, Quiet,
   says what to do before that.
-- The agent stops itself and shows up as stopped: archive it and tell the user.
+- The agent stops itself and shows up as stopped: archive it, unless its PR is open
+  (`pull-requests.md`, Archive), and tell the user.
   It does not stop: show the user, with its session's name.
 
 ## Dead runs
@@ -63,4 +64,4 @@ the gone items.
    ```
 
 5. Tell the user in one line which agents go on and which wait for their word.
-6. The setup changed too: hand over now, as the last act (`handover.md`).
+6. The setup changed too: drain, then hand over (`SKILL.md`, Handover).

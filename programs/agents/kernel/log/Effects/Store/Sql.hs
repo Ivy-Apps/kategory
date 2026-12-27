@@ -28,12 +28,14 @@ module Effects.Store.Sql (
 ) where
 
 import Control.Exception (bracket, finally, throwIO, try)
-import Control.Monad (forM, (>=>))
+import Control.Monad ((>=>))
+import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8With, encodeUtf8)
 import Data.Text.Encoding.Error (lenientDecode)
+import Data.Traversable (for)
 import Data.Tsv (Cell (..), Result (..))
 import Database.SQLite3 (
     ColumnType (..),
@@ -96,7 +98,7 @@ select (ReadOnly db) sql params =
                 if readonly == 0
                     then pure (Left NotReadOnly)
                     else
-                        either (\(e :: SQLError) -> Left (Failed e.sqlErrorDetails)) Right
+                        first (\(e :: SQLError) -> Failed e.sqlErrorDetails)
                             <$> try (SQLite.bind statement params >> resultOf statement)
 
 {- | The one statement this text holds, prepared: refused when the
@@ -140,7 +142,7 @@ resultOf :: Statement -> IO Result
 resultOf statement = do
     count <- SQLite.columnCount statement
     let columns = [0 .. count - 1]
-    header <- forM columns (SQLite.columnName statement >=> maybe noName pure)
+    header <- for columns (SQLite.columnName statement >=> maybe noName pure)
     Result header <$> rowsFrom columns
   where
     -- Only out of memory names none.

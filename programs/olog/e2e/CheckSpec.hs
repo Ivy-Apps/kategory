@@ -14,12 +14,17 @@ spec = describe "olog" $ do
     bin <- runIO (getEnv "OLOG_BIN")
     root <- runIO getCurrentDirectory
     let olog args = readCreateProcessWithExitCode (proc bin args) ""
+        -- A temp file holding the header `olog` prints, then these lines.
+        withHeaderAnd tail' act =
+            withSystemTempDirectory "olog" $ \dir -> do
+                let file = dir </> "olog.d2"
+                (_, printed, _) <- olog ["header"]
+                writeFile file (printed <> tail')
+                act file
 
     it "checks the header it prints, with no findings" $
-        withSystemTempDirectory "olog" $ \dir -> do
-            (_, printed, _) <- olog ["header"]
-            writeFile (dir </> "olog.d2") printed
-            (code, out, _) <- olog ["check", dir </> "olog.d2"]
+        withHeaderAnd "" $ \file -> do
+            (code, out, _) <- olog ["check", file]
             (code, lines out)
                 `shouldBe` ( ExitSuccess
                            ,
@@ -38,10 +43,7 @@ spec = describe "olog" $ do
         out `shouldContain` "- a set of requirements specifies an idea"
 
     it "refuses an unsupported line with its file and line, exit 1" $
-        withSystemTempDirectory "olog" $ \dir -> do
-            (_, printed, _) <- olog ["header"]
-            let file = dir </> "olog.d2"
-            writeFile file (printed <> "\na: {\n")
+        withHeaderAnd "\na: {\n" $ \file -> do
             (code, out, err) <- olog ["check", file]
             (code, out, takeWhile (/= ' ') err)
                 `shouldBe` (ExitFailure 1, "", file <> ":65:")
@@ -52,7 +54,7 @@ spec = describe "olog" $ do
 
     it "exits 2 on a usage error" $ do
         codes <-
-            mapM
+            traverse
                 (fmap (\(code, _, _) -> code) . olog)
                 [[], ["draw"], ["check"], ["check", "a", "b"]]
         codes `shouldBe` replicate 4 (ExitFailure 2)

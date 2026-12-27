@@ -48,7 +48,7 @@ import State.Protocol.AdviceLint (firstLineProblems, lint)
 import State.Protocol.Hook (Begin (..), flowSkill, leadSkillName)
 import State.Protocol.Printed (printed)
 import State.Protocol.Record (commandOption)
-import State.Protocol.Relay (Crossing (..), crossingText)
+import State.Protocol.Relay (Crossing (..), DrainPace (..), crossingText)
 import State.Review.Finding (Severity (Major), atLine)
 import State.Review.Fixtures (findingAt, line, path)
 import State.Review.Log (
@@ -117,6 +117,7 @@ import State.Run.RunGen (
     loadSteps,
     mergeSha,
     plainTask,
+    replayedOn,
     reviewGraph,
     runAt,
     tenXAt,
@@ -209,9 +210,9 @@ spec = describe "the advice at every state" $ do
         $ golden
             "advice/arms.txt"
             ( Text.unlines
-                ( concatMap (armLines steps) arms
-                    <> concatMap (beginLines steps) begins
-                    <> concatMap (probeLines steps) probes
+                ( foldMap (armLines steps) arms
+                    <> foldMap (beginLines steps) begins
+                    <> foldMap (probeLines steps) probes
                 )
             )
     it
@@ -247,93 +248,56 @@ spec = describe "the advice at every state" $ do
         ]
     -- A fresh pr-review of a diff from main, past its Fuel step.
     prReviewAt fuel =
-        either
-            (error . show)
-            id
-            ( replay
-                (RunGen.flowGraph PrReviewFlow)
-                ( logOf
-                    ( Started
-                        ( Start
-                            (Reviews PrReview (ReviewsFrom (Branch "main")))
-                            "notes"
-                            (ByUser OwnPr)
-                            Set.empty
-                            (absolutePath "/work")
-                            Nothing
-                            Nothing
-                        )
-                        :| [fuelSet fuel]
-                    )
-                )
-            )
+        ranIn
+            (RunGen.flowGraph PrReviewFlow)
+            (Reviews PrReview (ReviewsFrom (Branch "main")))
+            [fuelSet fuel]
     -- A Balanced review of a diff from main, planned at code: house-rules, blockers and a group of R1 planted, blockers' finding raised.
     reviewAt =
-        either
-            (error . show)
-            id
-            ( replay
-                reviewGraph
-                ( logOf
-                    ( Started
-                        ( Start
-                            (Reviews Review (ReviewsFrom (Branch "main")))
-                            "notes"
-                            (ByUser OwnPr)
-                            Set.empty
-                            (absolutePath "/work")
-                            Nothing
-                            Nothing
-                        )
-                        :| [ fuelSet Balanced
-                           , ReviewGathered Gathered (Body PrBody "# Limit requests\n\nAdds a limiter.")
-                           , ReviewGathered Gathered (Body RepoRules "CLAUDE.md\n")
-                           , ReviewGathered
-                                Gathered
-                                (Body CodeContext "## researcher\n\nThe limiter wraps every handler.")
-                           , ReviewGathered
-                                Gathered
-                                (Body Risk "## skeptic\n\nREADY\nA restart resets the count.")
-                           , ReviewGathered Gathered (Body SimilarPrs "#12 Add a rate limit")
-                           , Overridden (StateName "review_plan") "the sources are gathered"
-                           , ReviewerPlanted (wholeDiff (Locked HouseRules))
-                           , ReviewerPlanted (wholeDiff (Locked (Blockers Standard)))
-                           , ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
-                           , Took
-                                mempty
-                                ( outcome
-                                    (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
-                                )
-                           , -- Untriaged, so triage's advice lists every decision's form.
-                             FindingRaised
-                                (Log.At (ThisRound WholeDiff Nothing))
-                                (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (line 3)) Major)
-                           ]
-                    )
+        ranIn
+            reviewGraph
+            (Reviews Review (ReviewsFrom (Branch "main")))
+            [ fuelSet Balanced
+            , ReviewGathered Gathered (Body PrBody "# Limit requests\n\nAdds a limiter.")
+            , ReviewGathered Gathered (Body RepoRules "CLAUDE.md\n")
+            , ReviewGathered
+                Gathered
+                (Body CodeContext "## researcher\n\nThe limiter wraps every handler.")
+            , ReviewGathered
+                Gathered
+                (Body Risk "## skeptic\n\nREADY\nA restart resets the count.")
+            , ReviewGathered Gathered (Body SimilarPrs "#12 Add a rate limit")
+            , Overridden (StateName "review_plan") "the sources are gathered"
+            , ReviewerPlanted (wholeDiff (Locked HouseRules))
+            , ReviewerPlanted (wholeDiff (Locked (Blockers Standard)))
+            , ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
+            , Took
+                mempty
+                ( outcome
+                    (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
                 )
-            )
+            , -- Untriaged, so triage's advice lists every decision's form.
+              FindingRaised
+                (Log.At (ThisRound WholeDiff Nothing))
+                (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (line 3)) Major)
+            ]
     -- A fresh run of a flow its role leads, past its Fuel step.
-    ledAt led fuel =
-        either
-            (error . show)
-            id
-            ( replay
-                (RunGen.flowGraph (ledFlow led))
-                ( logOf
-                    ( Started
-                        ( Start
-                            (Leads led)
-                            "notes"
-                            (ByUser OwnPr)
-                            Set.empty
-                            (absolutePath "/work")
-                            Nothing
-                            Nothing
-                        )
-                        :| [fuelSet fuel]
-                    )
-                )
-            )
+    ledAt led fuel = ranIn (RunGen.flowGraph (ledFlow led)) (Leads led) [fuelSet fuel]
+
+-- | The user's run of this flow after these events, started in @/work@.
+ranIn :: OpenGraph -> RunFlow -> [Event] -> RunState
+ranIn graph flow events =
+    replayedOn graph . logOf $ Started begun :| events
+  where
+    begun =
+        Start
+            flow
+            "notes"
+            (ByUser OwnPr)
+            Set.empty
+            (absolutePath "/work")
+            Nothing
+            Nothing
 
 {- | A titled run of the engineer from @slice@ on: at this Fuel, these
 events past the draft PR.
@@ -466,20 +430,20 @@ for each call the kernel expects first: any one of them is on the advice.
 -}
 armLines :: Steps -> Action -> [Text]
 armLines steps action =
-    [ Text.intercalate
-        "\n"
-        ( ("== " <> name <> ", " <> lead <> " lead, " <> whoName who)
-            : flowLines who
-                <> ["at: " <> stateNameText state | Just state <- [seedAt]]
-                <> ( deliver Map.empty from action
-                        : expectLines (toList (expected steps from action))
-                   )
-        )
+    [ caseText (name <> ", " <> lead <> " lead") (Skill flow) $
+        ["at: " <> stateNameText state | Just state <- [seedAt]]
+            <> [deliver Map.empty from action]
+            <> expectLines (toList (expected steps from action))
     | (lead, from) <- [("user", userLead), ("child", childLead)]
     ]
   where
     (name, flow, seedAt) = armOf action
-    who = Skill flow
+
+-- | A case of a pinned file: its title line, its @flow:@ line and these lines.
+caseText :: Text -> Who -> [Text] -> Text
+caseText title who told =
+    Text.intercalate "\n" $
+        ("== " <> title <> ", " <> whoName who) : flowLines who <> told
 
 -- | A user's lead, whose interface can do anything but hand its spawns to a spawner.
 userLead :: Start
@@ -578,17 +542,10 @@ alone. Its @expect:@ lines are the action's.
 -}
 probeLines :: Steps -> (Text, Text, Action) -> [Text]
 probeLines steps (name, notice, action) =
-    [ Text.intercalate
-        "\n"
-        ( ("== " <> name <> ", user lead, " <> whoName who)
-            : flowLines who
-                <> ( Text.stripEnd notice <> " " <> deliver Map.empty userLead action
-                        : expectLines (toList (expected steps userLead action))
-                   )
-        )
+    [ caseText (name <> ", user lead") (Skill TenX) $
+        (Text.stripEnd notice <> " " <> deliver Map.empty userLead action)
+            : expectLines (toList (expected steps userLead action))
     ]
-  where
-    who = Skill TenX
 
 {- | Each notice a lead meets with an action: at the context guard's
 warning, child leads still at work, the lead spawns nothing and waits.
@@ -597,7 +554,7 @@ probes :: [(Text, Text, Action)]
 probes =
     [
         ( "handover mode, await children"
-        , crossingText WarnCrossed
+        , crossingText HoldsNewWork WarnCrossed
         , AwaitChildren (TaskId "t1" :| [TaskId "t2"])
         )
     ]
@@ -625,15 +582,10 @@ flowLines = \case
 -}
 beginLines :: Steps -> (Text, Who, Maybe WorkerBegin, Begin) -> [Text]
 beginLines steps (kind, who, begun, begin) =
-    [ Text.intercalate
-        "\n"
-        ( ("== begin " <> kind <> ", " <> whoName who)
-            : flowLines who
-                <> ( Text.stripEnd
-                        (beginText steps ((g,runAt [],absolutePath "/work",) <$> begun) begin)
-                        : expectLines [expect]
-                   )
-        )
+    [ caseText ("begin " <> kind) who $
+        Text.stripEnd
+            (beginText steps ((g,runAt [],absolutePath "/work",) <$> begun) begin)
+            : expectLines [expect]
     | Just expect <- [beginExpected begun begin]
     ]
 

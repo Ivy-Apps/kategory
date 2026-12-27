@@ -22,7 +22,7 @@ import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as ByteString
-import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effects.Backoff (fraction)
@@ -46,8 +46,7 @@ spec = describe "the first create-review payload" $
                 payload `shouldBe` foldl' (flip snd) golden (differences (firstMarker plan))
             Left unexpected -> expectationFailure unexpected
   where
-    firstMarker plan = case partMarkers plan of
-        (marker, _) :| _ -> marker
+    firstMarker = fst . NonEmpty.head . partMarkers
 
 -- | The poster's first write on a pull request with nothing posted yet.
 firstWrite :: PostPlan -> Either String (ApiPath, Value)

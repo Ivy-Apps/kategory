@@ -124,13 +124,20 @@ spec = describe "State.Cli.Render.Inbox" $ do
         "offers chief's own answer only where it may give one, and none to a last text"
         $ map
             offers
-            ( map (QuestionItem (openQuestion (QId run 3) Nothing)) [ChiefOnProof, UserAlone]
+            ( map
+                (QuestionItem (openQuestion (QId run 3) Nothing))
+                [ChiefOnProof, ChiefOnPermission, UserAlone]
                 <> map (AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))) [True, False]
             )
-            `shouldBe` [["chief seen", "chief answer"], ["chief seen"], ["chief tell"], ["chief seen"]]
+            `shouldBe` [ ["chief seen", "chief answer"]
+                       , ["chief seen", "chief answer"]
+                       , ["chief seen"]
+                       , ["chief tell"]
+                       , ["chief seen"]
+                       ]
 
     it
-        "has the user shown a plan that cannot be read, naming its path and no digest"
+        "has the user shown a plan that cannot be read, naming its path"
         $ filter
             (\line -> any (`Text.isInfixOf` line) ["plan", "chief answer"])
             (Text.lines (wake [] (showingsOf [planConfirm])))

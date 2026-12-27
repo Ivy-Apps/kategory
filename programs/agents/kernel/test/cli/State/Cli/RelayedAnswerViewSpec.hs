@@ -48,11 +48,11 @@ spec :: Spec
 spec = describe "an answer chief relayed" $ do
     steps <- runIO loadSteps
     let answered = itemsUnder "answered:" . shown steps
+        answeredIn = answered . userRun
 
     it "names who decided it, and an answer of the run's own session no one" $
         map
-            ( \decider -> answered (userRun (forwarded Itself <> [Answered asked b TheUser decider]))
-            )
+            (answeredIn . (forwarded Itself <>) . pure . Answered asked b TheUser)
             [ InAgentSession
             , said "K52 B"
             , proven (InstructedLine 3)
@@ -88,20 +88,18 @@ spec = describe "an answer chief relayed" $ do
             `shouldBe` ["r7f2:1 Design: Which? - \"B\" (the user, through chief: \"K52 B\")"]
 
     it "keeps what a reply that is no option asks of the run" $
-        answered
-            ( userRun
-                [ asksOf Pick Itself
-                , Forwarded asked TheUser
-                , Answered asked (Other "drop it") TheUser (said "K52 drop it")
-                ]
-            )
+        answeredIn
+            [ asksOf Pick Itself
+            , Forwarded asked TheUser
+            , Answered asked (Other "drop it") TheUser (said "K52 drop it")
+            ]
             `shouldBe` [ "r7f2:1 Pick: Which? - \"drop it\" (none of the options: it may be a new request - re-plan for it, or take it up as one) (the user, through chief: \"K52 drop it\")"
                        ]
 
     describe "that replaced chief's own" $ do
         it "says so when the text differs, and nothing when it is the same" $
             map
-                (\reply -> drop 1 (answered (userRun (replacedBy reply Itself))))
+                (drop 1 . answeredIn . (`replacedBy` Itself))
                 [b, a]
                 `shouldBe` [ ["  replaced: chief had answered \"A\". Check what you did with it"]
                            , []
@@ -109,7 +107,7 @@ spec = describe "an answer chief relayed" $ do
 
         it "names the child run that asked the question, to tell it, and no other asker" $
             map
-                (drop 1 . answered . userRun)
+                (drop 1 . answeredIn)
                 [ replacedOn ofChild 4 b (ChildRun child)
                 , -- The run's own, about the child's stop: the child never asked it.
                   replacedBy b (ChildRun child)
@@ -124,21 +122,19 @@ spec = describe "an answer chief relayed" $ do
 
     describe "the user's words logged beside" $ do
         it "stand under the answer they are newer than" $
-            answered (userRun (forwarded Itself <> [answeredHere asked a TheUser, beside]))
+            answeredIn (forwarded Itself <> [answeredHere asked a TheUser, beside])
                 `shouldBe` [ "r7f2:1 Design: Which? - A"
                            , "  the user also said, through chief: \"B\" (\"K52 B\")"
                            ]
 
         it "are left out once a newer answer settled them" $
-            answered
-                ( userRun
-                    ( forwarded Itself
-                        <> [ answeredHere asked a TheUser
-                           , beside
-                           , Voided 4 "the user came back"
-                           , answeredHere asked b TheUser
-                           ]
-                    )
+            answeredIn
+                ( forwarded Itself
+                    <> [ answeredHere asked a TheUser
+                       , beside
+                       , Voided 4 "the user came back"
+                       , answeredHere asked b TheUser
+                       ]
                 )
                 `shouldBe` ["r7f2:1 Design: Which? - B"]
 
@@ -149,24 +145,21 @@ spec = describe "an answer chief relayed" $ do
                            ]
 
         it "print with the question when it holds no answer" $
-            answered (userRun unanswered)
+            answeredIn unanswered
                 `shouldBe` ["r7f2:1 Design: Which? - the user said, through chief: \"B\" (\"K52 B\")"]
 
     it
         "names, in resume's instructions, the question the user's words are about, and the reply"
         $ itemsUnder
             "instructions (2, newest first):"
-            ( resumed
-                ( userRun
-                    ( forwarded Itself
-                        <> [ answeredHere asked a TheUser
-                           , besideWith b "K52 B, N7 3"
-                           , Instructed
-                                (Instruction RuleInstruction (verbatim "no new verb") Nothing)
-                                Nothing
-                           ]
-                    )
-                )
+            ( resumed . userRun $
+                forwarded Itself
+                    <> [ answeredHere asked a TheUser
+                       , besideWith b "K52 B, N7 3"
+                       , Instructed
+                            (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                            Nothing
+                       ]
             )
             `shouldBe` [ "6 rule \"no new verb\""
                        , "5 rule \"K52 B, N7 3\" (the reply to r7f2:1: \"B\")"
@@ -225,7 +218,7 @@ spec = describe "an answer chief relayed" $ do
                 ]
             hostile = views ("x" <> old) ("y" <> reply) words' quote
         map linesOf hostile === map linesOf (views "x" "y" "w" "q")
-        assert (not (any (Text.any (\c -> isControl c && c /= '\n')) hostile))
+        assert . not . any (Text.any (\c -> isControl c && c /= '\n')) $ hostile
   where
     a = Chose "A"
     b = Chose "B"

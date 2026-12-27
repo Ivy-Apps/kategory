@@ -13,7 +13,7 @@ module Data.Payload.Upcast (
     upcastFrom,
 ) where
 
-import Data.Aeson (Object, Value (..))
+import Data.Aeson (Key, Object, Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
@@ -117,7 +117,7 @@ upcastFrom upcasts kind version payload
     | version < 1 || version > versionOf upcasts kind = Nothing
     | otherwise =
         Just
-            ( foldl
+            ( foldl'
                 (flip upcast)
                 payload
                 (drop (fromIntegral (version - 1)) (upcastersOf upcasts kind))
@@ -132,9 +132,7 @@ refuses it.
 -}
 upcast :: Upcaster -> Object -> Object
 upcast = \case
-    PickVerdictsByText -> \payload -> case KeyMap.lookup "verdicts" payload of
-        Just verdicts -> KeyMap.insert "verdicts" (overArray legacyVerdict verdicts) payload
-        Nothing -> payload
+    PickVerdictsByText -> overKey "verdicts" (overArray legacyVerdict)
     TriagedWithCategory -> \payload -> case (KeyMap.lookup "decision" payload, KeyMap.lookup "reason" payload) of
         (Just (String "kept"), _) -> KeyMap.insert "category" (String "other") payload
         (Just (String "dropped"), Just (String word)) -> case word of
@@ -147,9 +145,7 @@ upcast = \case
                         (KeyMap.insert "reason" (String "disputed") payload)
                 | otherwise -> payload
         _ -> payload
-    FilesFiltered -> \payload -> case KeyMap.lookup "files" payload of
-        Just files -> KeyMap.insert "files" (overArray filtered files) payload
-        Nothing -> payload
+    FilesFiltered -> overKey "files" (overArray filtered)
     AfterRetired -> KeyMap.delete "after"
     TrivialRetired -> KeyMap.delete "trivial"
   where
@@ -171,3 +167,9 @@ upcast = \case
             _ -> id
         )
             (KeyMap.delete "generated" file)
+
+-- | The object with the value under this key changed, or as it is without the key.
+overKey :: Key -> (Value -> Value) -> Object -> Object
+overKey key f object = case KeyMap.lookup key object of
+    Just value -> KeyMap.insert key (f value) object
+    Nothing -> object

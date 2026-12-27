@@ -7,7 +7,8 @@
 #   decide   `state chief archive`: the kernel checks the caller and all that is
 #            open, and prints the session as one JSON object
 #   harness  the session runs under this one, as no other's processes are seen
-#   asks     an unfinished run's session asks nothing in its text
+#   asks     the session of an unfinished run, or of an open PR, asks nothing in
+#            its text
 #   idle     every process of the session, read as the last step before each
 #   end      SIGINT, then SIGTERM, which may leave it on the phone's list
 #   record   `state chief archive --ended --session`, only once that session is

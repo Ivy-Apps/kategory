@@ -4,6 +4,7 @@ itself only once every slice is merged.
 -}
 module State.Cli.Shell.SliceSpec (spec) where
 
+import Data.Foldable (traverse_)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
@@ -66,7 +67,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                     concat beforeBoth `shouldNotContain` [spawnOf "S3"]
                     mergedBoth `shouldContain` [spawnOf "S3"]
                 (_, []) -> expectationFailure "no output after S2's merge"
-            recorded (concat (drop (length atSliceStep + 1) outs))
+            recordedPastSliceStep outs
                 `shouldBe` [ "slice_added -> slice"
                            , "slice_added -> slice"
                            , "slice_added -> slice"
@@ -106,22 +107,22 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                            , Slicing ["spawned", "S1"]
                            ]
                     )
-            _ <- succeeded =<< state world ["slice", "change", "S1", "Build it twice"]
-            changed <- succeeded =<< state world ["next"]
+            succeeds world ["slice", "change", "S1", "Build it twice"]
+            changed <- called world ["next"]
             changed
                 `shouldContain` [ "  slice S1: running; its brief changed while running, so its worker must hand back for brief v2"
                                 ]
 
             _ <- handBack world "S1" "READY\nBrief: v1\n"
-            stale <- succeeded =<< state world ["next"]
+            stale <- called world ["next"]
             take 1 stale `shouldBe` [spawnOf "S1"]
             stale
                 `shouldContain` [ "  slice S1: its brief changed to v2 after its worker took an older one: spawn a successor now, from that worker's commit"
                                 ]
 
-            _ <- succeeded =<< state world ["slice", "spawned", "S1"]
+            succeeds world ["slice", "spawned", "S1"]
             _ <- handBack world "S1" "READY\nBrief: v2\n"
-            done <- succeeded =<< state world ["next"]
+            done <- called world ["next"]
             take 1 done `shouldBe` ["RUN state slice merged S1 <sha>"]
             done
                 `shouldContain` ["  slice S1: done at brief v2; merge its branch into the PR branch"]
@@ -144,12 +145,11 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
         it "makes a fix slice of --row and --unmet among the brief's words" $ \world -> do
             _ <- drive world [Record ["fuel.set", "balanced"]]
             addRequirements world
-            _ <-
-                succeeded
-                    =<< state world ["slice", "add", "S1", "Fix", "--row", "A", "it", "--unmet", "R2"]
-            _ <-
-                succeeded =<< state world ["slice", "change", "S1", "--row", "B", "--row", "B"]
-            _ <- succeeded =<< state world ["slice", "change", "S1", "Fix", "it", "well"]
+            succeeds
+                world
+                ["slice", "add", "S1", "Fix", "--row", "A", "it", "--unmet", "R2"]
+            succeeds world ["slice", "change", "S1", "--row", "B", "--row", "B"]
+            succeeds world ["slice", "change", "S1", "Fix", "it", "well"]
             events <- logged world
             let unmetR2 = Unmet (Keyed (requirementId 2) (Version 1))
             [(slice.brief, slice.job) | slice <- slicesLogged events]
@@ -160,7 +160,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
 
         it "adds a slice with neither flag as one that builds" $ \world -> do
             _ <- drive world [Record ["fuel.set", "balanced"]]
-            _ <- succeeded =<< state world ["slice", "add", "S1", "Build", "it"]
+            succeeds world ["slice", "add", "S1", "Build", "it"]
             events <- logged world
             map (.job) (slicesLogged events) `shouldBe` [Builds]
 
@@ -172,10 +172,8 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
 
         it "refuses a cycle, an unknown slice and a duplicate id, each with a fix line" $ \world -> do
             _ <- drive world [Record ["fuel.set", "balanced"]]
-            _ <- succeeded =<< state world ["slice", "add", "S1", "Build", "one"]
-            _ <-
-                succeeded
-                    =<< state world ["slice", "add", "S2", "--after", "S1", "Build", "two"]
+            succeeds world ["slice", "add", "S1", "Build", "one"]
+            succeeds world ["slice", "add", "S2", "--after", "S1", "Build", "two"]
             refused <-
                 traverse
                     (state world)
@@ -190,8 +188,8 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
     describe "the hooks and the lead recording one move" $ do
         it "log a spawn once, the hook's first or the lead's" $ \world -> do
             _ <- drive world drawnOnly
-            _ <- succeeded =<< hook world "spawn" (spawnedSlice "s1")
-            again <- succeeded =<< state world ["slice", "spawned", "s1"]
+            hookSucceeds world "spawn" (spawnedSlice "s1")
+            again <- called world ["slice", "spawned", "s1"]
             hookFirst <- count "slice_spawned" world
 
             again
@@ -200,15 +198,14 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
 
         it "log a spawn once, the lead's first" $ \world -> do
             _ <- drive world (drawnOnly <> [Slicing ["spawned", "s1"]])
-            _ <- succeeded =<< hook world "spawn" (spawnedSlice "s1")
+            hookSucceeds world "spawn" (spawnedSlice "s1")
 
             (,) <$> count "slice_spawned" world <*> count "span_started" world
                 `shouldReturn` (1, 1)
 
         it "log a hand-back once, the hook's first" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< hook world "handback" (handedBack "implementer")
+            drawnAndSent world
+            hookSucceeds world "handback" (handedBack "implementer")
             piped <- handBack world "s1" "READY\nDone.\n"
 
             piped
@@ -216,8 +213,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             count "slice_handed_back" world `shouldReturn` 1
 
         it "log a hand-back once, the lead's first: the hook's is held, no refusal" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             _ <- handBack world "s1" "READY\nDone.\n"
             piped <- loggedEvents world
             late <- hook world "handback" (handedBack "implementer")
@@ -230,8 +226,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
         it
             "refuses a change of a slice's job once its implementer was sent, its fix adding a new fix slice"
             $ \world -> do
-                _ <- drive world drawnOnly
-                sentByHook world
+                drawnAndSent world
                 _ <- handBack world "s1" "READY\nDone.\n"
                 before' <- loggedEvents world
 
@@ -243,17 +238,16 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                    [ "state slice drop s1 && state slice add \"<id>\" --row A \"<brief>\"  # a new slice takes the new job"
                                    ]
                                )
-                filter (== "slice_changed") . drop (length before') <$> loggedEvents world
+                filter (== "slice_changed") <$> loggedEvents world `gainedSince` before'
                     `shouldReturn` []
-                mapM_ (ranAsWritten world) fixes
+                traverse_ (ranAsWritten world) fixes
                 map (.job) . slicesLogged <$> logged world
                     `shouldReturn` [Builds, Fixes (Row (Label "A") :| [])]
 
         it "log a stop once, the hook's first" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< hook world "stop" (stopCall "a1")
-            again <- succeeded =<< state world ["slice", "stopped", "s1"]
+            drawnAndSent world
+            hookSucceeds world "stop" (stopCall "a1")
+            again <- called world ["slice", "stopped", "s1"]
 
             again
                 `shouldBe` ["slice s1 stopped already: nothing written", "next: state next"]
@@ -261,10 +255,9 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 `shouldReturn` (1, 1)
 
         it "log a stop once, the lead's first" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< state world ["slice", "stopped", "s1"]
-            _ <- succeeded =<< hook world "stop" (stopCall "a1")
+            drawnAndSent world
+            succeeds world ["slice", "stopped", "s1"]
+            hookSucceeds world "stop" (stopCall "a1")
 
             (,) <$> count "slice_stopped" world <*> count "span_ended" world
                 `shouldReturn` (1, 1)
@@ -273,9 +266,9 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
         it "is sent a fixer, whose spawn the hook logs, never an implementer's" $ \world -> do
             outs <- driveOut world fixDrawn
             last outs `shouldContain` ["SPAWN fixer --slice s1 background: yes"]
-            _ <- succeeded =<< hook world "spawn" (spawnedSlice "s1")
+            hookSucceeds world "spawn" (spawnedSlice "s1")
             byImplementer <- count "slice_spawned" world
-            _ <- succeeded =<< hook world "spawn" (spawnedWith "fixer" "a2" (fixBrief "s1"))
+            hookSucceeds world "spawn" (spawnedWith "fixer" "a2" (fixBrief "s1"))
             (byImplementer,) <$> count "slice_spawned" world `shouldReturn` (0, 1)
 
     describe "the lead's records when a hook misses" $ do
@@ -303,7 +296,7 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                         )
                 events <- loggedEvents world
 
-                recorded (concat (drop (length atSliceStep + 1) outs))
+                recordedPastSliceStep outs
                     `shouldBe` [ "slice_added -> slice"
                                , "slice_added -> slice"
                                , "slice_added -> slice"
@@ -326,8 +319,8 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             $ \world -> do
                 _ <- drive world (drawnOnly <> [Slicing ["spawned", "s1"]])
                 merged <-
-                    succeeded =<< state world ["slice", "merged", "s1", Text.replicate 40 "a"]
-                said <- succeeded =<< state world ["next"]
+                    called world ["slice", "merged", "s1", Text.replicate 40 "a"]
+                said <- called world ["next"]
 
                 recorded (merged <> said)
                     `shouldBe` ["slice_merged -> skip_refactor", "skip_refactor.skip -> spawn_review"]
@@ -335,12 +328,11 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
 
     describe "a worker that ended with no hand-back recorded" $ do
         it "is flagged by next until its hand-back is piped in" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< hook world "stop" (agentStop "implementer" "a1" [])
-            flagged <- succeeded =<< state world ["next"]
+            drawnAndSent world
+            hookSucceeds world "stop" (agentStop "implementer" "a1" [])
+            flagged <- called world ["next"]
             _ <- handBack world "s1" "READY\nDone.\n"
-            piped <- succeeded =<< state world ["next"]
+            piped <- called world ["next"]
 
             take 1 flagged `shouldBe` ["RUN state handback implementer --slice s1"]
             flagged
@@ -350,12 +342,11 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             filter ("no hand-back recorded" `Text.isInfixOf`) piped `shouldBe` []
 
         it "keeps its pipe ahead of the handover while the run drains" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< hook world "stop" (agentStop "implementer" "a1" [])
+            drawnAndSent world
+            hookSucceeds world "stop" (agentStop "implementer" "a1" [])
             drained world
 
-            flagged <- succeeded =<< state world ["next"]
+            flagged <- called world ["next"]
 
             take 1 flagged `shouldBe` ["RUN state handback implementer --slice s1"]
 
@@ -369,26 +360,24 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                            , Record ["slice.done"]
                            ]
                     )
-            _ <- succeeded =<< hook world "spawn" (spawnedSliceBy "s1" "a1")
-            _ <- succeeded =<< hook world "bind" (spawnResultOf "implementer" "a1")
-            _ <- succeeded =<< hook world "spawn" (spawnedSliceBy "s2" "a2")
-            _ <- succeeded =<< hook world "bind" (spawnResultOf "implementer" "a2")
-            _ <- succeeded =<< hook world "stop" (agentStop "implementer" "a1" ["a2"])
+            hookSucceeds world "spawn" (spawnedSliceBy "s1" "a1")
+            hookSucceeds world "bind" (spawnResultOf "implementer" "a1")
+            hookSucceeds world "spawn" (spawnedSliceBy "s2" "a2")
+            hookSucceeds world "bind" (spawnResultOf "implementer" "a2")
+            hookSucceeds world "stop" (agentStop "implementer" "a1" ["a2"])
             _ <- handBack world "s1" "READY\nDone.\n"
-            _ <- succeeded =<< hook world "stop" (agentStop "implementer" "a2" [])
-            said <- succeeded =<< state world ["next"]
+            hookSucceeds world "stop" (agentStop "implementer" "a2" [])
+            said <- called world ["next"]
 
             said
                 `shouldContain` [ "  slice s2: its worker ended with no hand-back recorded: pipe it in with state handback implementer --slice s2"
                                 ]
 
         it "shows the closing message its worker stopped with, its first line cut short" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
+            drawnAndSent world
             let closing = "\n" <> Text.replicate 130 "x" <> "\nmore"
-            _ <-
-                succeeded =<< hook world "stop" (agentStopSaying "implementer" "a1" closing)
-            flagged <- succeeded =<< state world ["next"]
+            hookSucceeds world "stop" (agentStopSaying "implementer" "a1" closing)
+            flagged <- called world ["next"]
 
             flagged
                 `shouldContain` [ "  slice s1: its worker ended with no hand-back recorded: pipe it in with state handback implementer --slice s1; it closed on: "
@@ -397,32 +386,26 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                 ]
 
         it "is not flagged once its real hand-back follows its closing message" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <-
-                succeeded =<< hook world "stop" (agentStopSaying "implementer" "a1" "All done.")
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "implementer" "a1" "READY\nDone.\n")
-            said <- succeeded =<< state world ["next"]
+            drawnAndSent world
+            hookSucceeds world "stop" (agentStopSaying "implementer" "a1" "All done.")
+            hookSucceeds world "handback" (handedBackBy "implementer" "a1" "READY\nDone.\n")
+            said <- called world ["next"]
 
             take 1 said `shouldBe` ["RUN state slice merged s1 <sha>"]
             filter ("no hand-back recorded" `Text.isInfixOf`) said `shouldBe` []
 
         it "is not flagged once its stop is recorded" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< hook world "stop" (stopCall "a1")
-            said <- succeeded =<< state world ["next"]
+            drawnAndSent world
+            hookSucceeds world "stop" (stopCall "a1")
+            said <- called world ["next"]
 
             filter ("no hand-back recorded" `Text.isInfixOf`) said `shouldBe` []
 
         it "ends a worker's span the lead stops after the run stopped, moving no slice" $ \world -> do
-            _ <- drive world drawnOnly
-            sentByHook world
-            _ <- succeeded =<< state world ["stop", "blocked", "no", "access"]
+            drawnAndSent world
+            succeeds world ["stop", "blocked", "no", "access"]
 
-            _ <- succeeded =<< hook world "stop" (stopCall "a1")
+            hookSucceeds world "stop" (stopCall "a1")
 
             (,) <$> count "slice_stopped" world <*> count "span_ended" world
                 `shouldReturn` (0, 1)
@@ -433,13 +416,10 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             -- Its worker starts past main's commit, the one base the git double counts from.
             modifyIORef' world (\w -> w {commits = 1})
             sentByHook world
-            _ <-
-                succeeded
-                    =<< hook world "handback" (handedBackBy "implementer" "a1" "READY\nDone.\n")
+            hookSucceeds world "handback" (handedBackBy "implementer" "a1" "READY\nDone.\n")
             let range = shaText (headOf 1) <> "..." <> shaText (headOf 1)
 
-            merged <-
-                succeeded =<< state world ["slice", "merged", "s1", shaText (headOf 1)]
+            merged <- called world ["slice", "merged", "s1", shaText (headOf 1)]
             events <- logged world
 
             take 1 merged
@@ -486,8 +466,8 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                    [ "state slice change f2 --row 1.blockers.3  # so they fix only what the pick picks"
                                    ]
                                )
-                mapM_ (ranAsWritten world) fixes
-                recorded <$> (succeeded =<< state world (pickLoop [1, 2, 3]))
+                traverse_ (ranAsWritten world) fixes
+                recorded <$> called world (pickLoop [1, 2, 3])
                     `shouldReturn` ["pick.loop -> fixers"]
 
         it "refuses a row in two fix slices, its fix keeping it in the first" $ \world -> do
@@ -536,8 +516,8 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                , "state record pick.loop  # with the same flags: their fixers fix them"
                                ]
                            )
-            mapM_ (ranAsWritten world) (take 1 fixes)
-            recorded <$> (succeeded =<< state world ["record", "pick.final"])
+            traverse_ (ranAsWritten world) (take 1 fixes)
+            recorded <$> called world ["record", "pick.final"]
                 `shouldReturn` ["pick.final -> describe"]
 
         it "keeps on the fix's join the union of its round's fixers' Touches" $ \world -> do
@@ -566,14 +546,14 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
             $ \world -> do
                 _ <- drive world (atFirstPick 3 <> touchedRound "f1" "f2" "auth" "none")
 
-                said <- succeeded =<< state world ["next"]
+                said <- called world ["next"]
 
                 said `shouldContain` ["  fixers touched: auth - a full review, no --fixes"]
 
         it "asks the re-review for the fixes alone when no fixer touched such an area" $ \world -> do
             _ <- drive world (atFirstPick 3 <> touchedRound "f1" "f2" "interface" "none")
 
-            said <- succeeded =<< state world ["next"]
+            said <- called world ["next"]
 
             said `shouldContain` ["  fixers touched: interface - a --fixes review"]
   where
@@ -585,9 +565,11 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
     fixBrief slice = "Slice: " <> slice <> "\nBrief: v1\n\nFix it.\n"
     -- The spawn hook sends s1's implementer a1, its spawner's hook binding it.
     sentByHook world = do
-        _ <- succeeded =<< hook world "spawn" (spawnedSlice "s1")
-        _ <- succeeded =<< hook world "bind" (spawnResult "implementer")
-        pure ()
+        hookSucceeds world "spawn" (spawnedSlice "s1")
+        hookSucceeds world "bind" (spawnResult "implementer")
+    drawnAndSent world = drive world drawnOnly *> sentByHook world
+    -- What each act after the slice step recorded, of 'driveOut' from the start.
+    recordedPastSliceStep = recorded . concat . drop (length atSliceStep + 1)
     count kind world = length . filter (== kind) <$> loggedEvents world
     spawnOf slice = "SPAWN implementer --slice " <> slice <> " background: yes"
     sentDoneMerged slice = [Slicing ["spawned", slice], SliceHandback slice ready, Merged slice]
@@ -596,13 +578,13 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
     -- At Balanced, the first pick after a child review that kept this many rows ('childFindings').
     atFirstPick kept = atReview <> [Commit, ChildReview [] kept []]
     -- The @--row@ flags of these of the child's rows, by number.
-    rowFlags = concatMap (\k -> ["--row", childRow k])
+    rowFlags = foldMap (\k -> ["--row", childRow k])
     childRow k = "1.blockers." <> Text.pack (show (k :: Int))
     pickLoop rows = ["record", "pick.loop"] <> rowFlags rows
     -- The first fix line run as written, then the pick.loop it refused: its recorded lines.
     loopedAfter world fixes = do
-        mapM_ (ranAsWritten world) (take 1 fixes)
-        recorded <$> (succeeded =<< state world ["record", "pick.loop"])
+        traverse_ (ranAsWritten world) (take 1 fixes)
+        recorded <$> called world ["record", "pick.loop"]
     {- The child's three rows fixed by two fix slices, the first holding two,
     each fixer's Touches: line naming these areas, then the fix's join.
     -}

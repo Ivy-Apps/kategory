@@ -62,9 +62,7 @@ sameOwner source repo root =
         Code -> ofRepo
         Setup -> ofRepo
   where
-    ofRepo = case (repo, root.repo) of
-        (Just ours, Just theirs) -> sameRepo ours theirs
-        _ -> False
+    ofRepo = or (sameRepo <$> repo <*> root.repo)
 
 -- | |A ∩ B| / |A ∪ B|; two empty sets score 0, so a text of stopwords alone matches nothing.
 jaccard :: Set Text -> Set Text -> Rational

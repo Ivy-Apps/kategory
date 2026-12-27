@@ -55,7 +55,7 @@ import State.Review.Post (
 import State.Show (jsonText)
 import State.Step.Artifact (Sha, nonBlankText, parseSha, shaText)
 import State.Step.ArtifactGen (genSha)
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -113,9 +113,8 @@ spec = describe "State.Review.Post" $ do
                 `shouldBe` "Summary.\n\nNot posted."
 
         it "cuts a full body's text on a character to keep the line within bodyLimit" $ do
-            let full =
-                    bodyText
-                        (withLine (body (Text.replicate (bodyLimit `div` 2) "é")) "Not posted.")
+            let full = bodyText (withLine twoByteBody "Not posted.")
+                twoByteBody = body (Text.replicate (bodyLimit `div` 2) "é")
             bodyBytes full `shouldSatisfy` (<= bodyLimit)
             full `shouldSatisfy` Text.isSuffixOf "é\n\nNot posted."
 
@@ -148,42 +147,35 @@ spec = describe "State.Review.Post" $ do
                 `shouldSatisfy` isLeft
 
         it "refuses more than commentsPerReview inline comments" $
-            decoded
-                ( planDoc
-                    [partDoc "summary" (replicate (commentsPerReview + 1) (inlineDoc "a.hs" "c"))]
-                )
-                `shouldSatisfy` isLeft
+            let tooMany = replicate (commentsPerReview + 1) (inlineDoc "a.hs" "c")
+             in decoded (planDoc [partDoc "summary" tooMany]) `shouldSatisfy` isLeft
 
         it "refuses a startLine not before its line" $
-            decoded
-                ( planDoc
-                    [ partDoc
-                        "summary"
-                        [ object
-                            [ "path" .= ("a.hs" :: Text)
-                            , "line" .= (3 :: Int)
-                            , "startLine" .= (3 :: Int)
-                            , "body" .= ("c" :: Text)
-                            ]
+            let emptyRange =
+                    object
+                        [ "path" .= ("a.hs" :: Text)
+                        , "line" .= (3 :: Int)
+                        , "startLine" .= (3 :: Int)
+                        , "body" .= ("c" :: Text)
                         ]
-                    ]
-                )
-                `shouldSatisfy` isLeft
+             in decoded (planDoc [partDoc "summary" [emptyRange]]) `shouldSatisfy` isLeft
 
     describe "review-report.v3.schema.json" $ do
         it "holds the kernel's version and inline comments per review" $
-            do
-                schema <- Aeson.eitherDecodeFileStrict "schema/review-report.v3.schema.json"
-                (schema >>= parseEither versionAndInlineLimit)
-                    `shouldBe` Right (reportVersion3, commentsPerReview)
+            readSchema versionAndInlineLimit
+                `shouldReturn` Right (reportVersion3, commentsPerReview)
 
-        it "holds the kernel's stage names" $ do
-            schema <- Aeson.eitherDecodeFileStrict "schema/review-report.v3.schema.json"
-            (schema >>= parseEither stageEnum)
-                `shouldBe` Right (map stageName [minBound .. maxBound])
+        it "holds the kernel's stage names" $
+            readSchema stageEnum
+                `shouldReturn` Right (map stageName [minBound .. maxBound])
   where
     decoded = parseEither postPlanOf
     overLimit = Text.replicate (bodyLimit + 1) "x"
+
+readSchema :: (Value -> Parser a) -> IO (Either String a)
+readSchema parser =
+    (parseEither parser =<<)
+        <$> Aeson.eitherDecodeFileStrict "schema/review-report.v3.schema.json"
 
 -- | The schema's `version` const and a part's `inline` maxItems.
 versionAndInlineLimit :: Value -> Parser (Int, Int)
@@ -220,18 +212,8 @@ countedPlan :: PostPlan
 countedPlan =
     completePlan
         { parts =
-            known
-                ( postPart
-                    (body "s")
-                    [ PartInline
-                        { path = path "a.hs"
-                        , lines = oneLine (line 1)
-                        , body = markedBody "1"
-                        }
-                    ]
-                    [PartFile {path = path "flake.nix", body = markedBody "2"}]
-                )
-                :| [known (postPart (body "t") [anInline] [])]
+            part "s" [inlineOf (markedBody "1")] [onFlake (markedBody "2")]
+                :| [part "t" [anInline] []]
         }
 
 {- | Round 2's plan of two parts: finding 1 on two comments of part 1 and
@@ -241,17 +223,11 @@ repeatedPlan :: PostPlan
 repeatedPlan =
     completePlan
         { parts =
-            known (postPart (body "s") [onFinding "1", onFinding "1"] [])
-                :| [known (postPart (body "t") [onFinding "1"] [onFile "2"])]
+            part "s" [onFinding1, onFinding1] []
+                :| [part "t" [onFinding1] [onFlake (markedBody "2")]]
         }
   where
-    onFinding n =
-        PartInline
-            { path = path "a.hs"
-            , lines = oneLine (line 1)
-            , body = markedBody n
-            }
-    onFile n = PartFile {path = path "flake.nix", body = markedBody n}
+    onFinding1 = inlineOf (markedBody "1")
 
 -- | A comment on round 2's blocker finding @n@, its marker as posted.
 markedBody :: Text -> Body
@@ -264,34 +240,28 @@ completePlan =
         , round = round' 2
         , progress = Complete
         , parts =
-            known
-                ( postPart
-                    (body "**Changes requested.** 2 Major findings.")
-                    [ PartInline
-                        { path = path "src/Parser.hs"
-                        , lines = spanning (line 10) (line 12)
-                        , body =
-                            body
-                                "The parser drops the last token.\n\n<!-- review:F2.correctness.1 round:2 -->"
-                        }
-                    ]
-                    [ PartFile
-                        { path = path "flake.nix"
-                        , body = body "Pin the input.\n\n<!-- review:F2.reproducibility.1 round:2 -->"
-                        }
-                    ]
-                )
-                :| [ known
-                        ( postPart
-                            (body "Part 2 of 2: the rest of the findings.")
-                            [ PartInline
-                                { path = path "src/Lexer.hs"
-                                , lines = oneLine (line 7)
-                                , body = body "An unused import."
-                                }
-                            ]
-                            []
-                        )
+            part
+                "**Changes requested.** 2 Major findings."
+                [ PartInline
+                    { path = path "src/Parser.hs"
+                    , lines = spanning (line 10) (line 12)
+                    , body =
+                        body
+                            "The parser drops the last token.\n\n<!-- review:F2.correctness.1 round:2 -->"
+                    }
+                ]
+                [ onFlake
+                    (body "Pin the input.\n\n<!-- review:F2.reproducibility.1 round:2 -->")
+                ]
+                :| [ part
+                        "Part 2 of 2: the rest of the findings."
+                        [ PartInline
+                            { path = path "src/Lexer.hs"
+                            , lines = oneLine (line 7)
+                            , body = body "An unused import."
+                            }
+                        ]
+                        []
                    ]
         }
 
@@ -301,15 +271,24 @@ inProgressPlan =
         { headSha = aSha
         , round = round' 1
         , progress = InProgress Triaged
-        , parts =
-            known (postPart (body "Triaged: 3 findings, verification next.") [] []) :| []
+        , parts = part "Triaged: 3 findings, verification next." [] [] :| []
         }
 
 aSha :: Sha
 aSha = known (parseSha "0123456789abcdef0123456789abcdef01234567")
 
+part :: Text -> [PartInline] -> [PartFile] -> PostPart
+part summary inline = known . postPart (body summary) inline
+
 anInline :: PartInline
-anInline = PartInline {path = path "a.hs", lines = oneLine (line 1), body = body "c"}
+anInline = inlineOf (body "c")
+
+inlineOf :: Body -> PartInline
+inlineOf comment =
+    PartInline {path = path "a.hs", lines = oneLine (line 1), body = comment}
+
+onFlake :: Body -> PartFile
+onFlake comment = PartFile {path = path "flake.nix", body = comment}
 
 body :: Text -> Body
 body = known . parseBody
