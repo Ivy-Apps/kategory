@@ -641,9 +641,9 @@ A run that never set its Fuel counts as Max.
 ## The caps
 
 Every loop in a flow holds a capped step, so every loop is bounded between
-overrides. Each cap counts one thing (a meter) and is sized by the run's Fuel. The meters, the
-work graph's caps (slices, reviewers, requirement groups), their limits and
-what happens at each cap are in
+overrides. Each cap counts one thing (a meter) and is sized by the run's
+Fuel. The meters, the work graph's caps (slices, reviewers, requirement
+groups), their limits and what happens at each cap are in
 [GUARDRAILS: Fuel and caps](GUARDRAILS.md#fuel-and-caps).
 
 ## Keeping this page true
