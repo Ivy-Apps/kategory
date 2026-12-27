@@ -74,12 +74,13 @@
       # `nix fmt` - treefmt, the one door to every formatter.
       formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
 
-      # `nix flake check` (run by `just check` in CI) validates every installed
-      # SKILL.md - frontmatter present, name matches the directory, description
-      # within the Agent Skills limit - the Claude Code MCP catalog logic and the
-      # Playwright environment. The `<tech>-<kind>` checks at the end are the
-      # groups `just tech <tech>` builds, each with no host evaluation; CI builds
-      # this set on aarch64-linux (`check`) and x86_64-linux (`checks-x86_64`).
+      # `nix flake check` validates every installed SKILL.md - frontmatter
+      # present, name matches the directory, description within the Agent Skills
+      # limit - the Claude Code MCP catalog logic and the Playwright environment.
+      # The `<tech>-<kind>` checks at the end are the groups `just tech <tech>`
+      # builds, each with no host evaluation; `just tech rest` builds all the
+      # others. CI builds each check once on x86_64-linux (`tech`), and the set
+      # on aarch64-linux on main (`arm`).
       checks = lib.forAllSystems (
         pkgs:
         let
