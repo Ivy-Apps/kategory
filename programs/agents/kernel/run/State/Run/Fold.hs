@@ -14,6 +14,7 @@ module State.Run.Fold (
     traceLenient,
     Worker (..),
     WorkerNode (..),
+    nodeSlice,
     ChildId (..),
     Open (..),
     ledger,
@@ -544,9 +545,9 @@ briefedNode slices family brief =
         (Nothing, Nothing, Just group) -> OnVerifier group
         (Nothing, Nothing, Nothing) -> OnNoNode
 
--- | The slice a worker works, if it works one.
-workerSlice :: Worker -> Maybe SliceId
-workerSlice worker = case worker.node of
+-- | The slice a worker on this node works, if it works one.
+nodeSlice :: WorkerNode -> Maybe SliceId
+nodeSlice = \case
     OnSlice slice -> Just slice
     OnReviewer _ -> Nothing
     OnVerifier _ -> Nothing
@@ -1479,7 +1480,7 @@ unreportedBy :: Worker -> Maybe Text -> RunState -> RunState
 unreportedBy worker message state =
     state
         { endedUnreported =
-            maybe id (`Map.insert` message) (workerSlice worker) state.endedUnreported
+            maybe id (`Map.insert` message) (nodeSlice worker.node) state.endedUnreported
         , endedNoHandback = state.endedNoHandback <> [worker]
         }
 
@@ -1512,7 +1513,8 @@ handedBackLate ended told state = case break (isSpan ended) state.endedNoHandbac
         let unparked =
                 state
                     { endedNoHandback = before <> after
-                    , endedUnreported = maybe id Map.delete (workerSlice worker) state.endedUnreported
+                    , endedUnreported =
+                        maybe id Map.delete (nodeSlice worker.node) state.endedUnreported
                     }
          in Right $ case worker.node of
                 OnReviewer reviewer ->

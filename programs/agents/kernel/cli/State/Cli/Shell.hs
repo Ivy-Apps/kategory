@@ -2861,7 +2861,7 @@ handbackSettled steps handback read' locked@(LockedRun _ run) =
         either
             (handbackRefused locked handback own child)
             settled
-            (handbackPlan steps locked role agentId child (sliceOf =<< node) message)
+            (handbackPlan steps locked role agentId child (Fold.nodeSlice =<< node) message)
     settled plan =
         Says . either (failureText "handback") (.text)
             <$> recordEnding locked sources added ended plan
@@ -2870,14 +2870,6 @@ handbackSettled steps handback read' locked@(LockedRun _ run) =
     ended = maybeToList $ do
         spanId <- own
         spanEnd run.state spanId spanEnding handback.usage read'.head
-
--- | The slice a span's worker works: the one its brief names, if its job takes it.
-sliceOf :: WorkerNode -> Maybe SliceId
-sliceOf = \case
-    OnSlice slice -> Just slice
-    OnReviewer _ -> Nothing
-    OnVerifier _ -> Nothing
-    OnNoNode -> Nothing
 
 {- | What a hand-back's block adds, and how it ends its span: a reviewer's is
 settled first ('reviewerTold'), then a verifier's verdicts ('verifierTold'), and
