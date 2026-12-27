@@ -506,6 +506,31 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 ran
                     `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1 sit in more than one fix slice: each sits in exactly one"
 
+            it "a row in two fix slices, before two slices for two problems" $ \world -> do
+                _ <-
+                    drive
+                        world
+                        ( atFirstPick 2
+                            <> [fixSlice "f1" (rowFlags [1, 2]), fixSlice "f2" (rowFlags [1])]
+                        )
+
+                ran <- state world (pickLoop [1, 2])
+
+                ran
+                    `shouldRefuseSaying` "state record: pick.loop - row 1.blockers.1 sit in more than one fix slice: each sits in exactly one"
+
+            it "two fix slices for two problems, before the run's stop" $ \world -> do
+                _ <-
+                    drive
+                        world
+                        (atFirstPick 2 <> [fixSlice "f1" (rowFlags [1]), fixSlice "f2" (rowFlags [2])])
+                stopRun world
+
+                ran <- state world (pickLoop [1, 2])
+
+                ran
+                    `shouldRefuseSaying` "state record: pick.loop - 2 fix slices for row 1.blockers.1, row 1.blockers.2: 2 problems or fewer take one, as a fixer's start costs more than the split saves"
+
         it "refuses two fix slices for two problems, its fix merging them into one" $ \world -> do
             _ <-
                 drive
