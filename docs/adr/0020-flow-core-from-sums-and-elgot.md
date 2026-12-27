@@ -77,7 +77,8 @@ fixReReview =
   | `Extend` | the user is asked whether to go on; `extend` grants the budget again |
 
   A step with no `Meter` cannot be capped (a compile error). `graph`
-  refuses a `Loop` whose body caps no step, so every loop is bounded.
+  refuses a `Loop` whose body caps no step, so every loop is bounded between
+  overrides.
 - **A pick and its action are two steps, two events.** The agent records
   the pick, `gather.research`, then the action's own event. The fold, the
   advice and the graph need no special case.

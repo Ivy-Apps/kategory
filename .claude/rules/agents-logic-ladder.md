@@ -10,8 +10,11 @@ paths:
 
 ## The logic ladder
 
-**Agent behaviour lives on the first rung that can hold it: pure Haskell
-(the kernel's no-IO modules) >> impure Haskell (the kernel's effect shell,
+First, the vision's principle "Text first, code once understood"
+(`programs/agents/VISION.md`): text or code?
+
+**A rule that belongs in code lives on the first rung that can hold it: pure
+Haskell (the kernel's no-IO modules) >> impure Haskell (the kernel's effect shell,
 e.g. `kernel/cli/State/Cli/Shell.hs`) >> hooks (`kernel/hooks.nix`,
 `state-hook`) >> prose (skills, roles, instructions).**
 
@@ -40,15 +43,14 @@ Pick the rung by asking, in order:
   backend, proven by tests; a best-effort hook only adds to prose
   ([#851](https://github.com/ILIYANGERMANOV/nixos/issues/851)).
 - Is it judgment, taste or a fallback sentence, or would a program limit the
-  agent or force a chain of commands (ADR 0013)? Prose.
+  agent or force a chain of commands (ADR 0013)? Prose: "Text first, code once
+  understood" keeps it text.
 
 What follows:
 
 - The kernel is the source of truth.
 - Prose may repeat a kernel or hook rule as encouragement, context or
   confirmation, but never contradicts the kernel.
-- A rule never lives only in prose when it could be code.
-- When prose keeps getting broken, move the rule toward the kernel.
 - A hook is a thin adapter calling a kernel function, and never holds logic
   the kernel could hold.
 

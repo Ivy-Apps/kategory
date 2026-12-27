@@ -8,7 +8,9 @@
 | Guards | secret, read, wait and context guards | best effort: they fail open |
 
 What keeps a run from looping forever, deciding what it should not, or
-wasting its context. Each behaviour sits on the strongest layer that can
+wasting its context. The vision's principle
+[Text first, code once understood](../../programs/agents/VISION.md#principles)
+says when a rule belongs in code. It then sits on the strongest layer that can
 hold it: the logic ladder
 ([ADR 0013](../adr/0013-deterministic-programs-over-instructions.md),
 [the reliability pyramid](README.md#the-reliability-pyramid)). The flows:
@@ -91,8 +93,11 @@ They sit in each kind of work, under
 [`Run/Work/`](../../programs/agents/kernel/run/State/Run/Work), and the
 groups cap in [`Requirement.hs`](../../programs/agents/kernel/flows/State/Requirement.hs).
 
-Every cap but the in-flight one refuses the spend past it, whatever its mode
+Every cap the kernel counts, but the in-flight one, refuses the spend past
+it, whatever its mode
 ([`spend`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L1285)).
+So every loop is bounded between overrides: an override out of a loop, or the
+user's yes to more, grants a fresh budget.
 The mode ([`AtCap`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Meter.hs#L72))
 only picks what the advice offers at the used-up step
 ([`capRecords`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Record.hs#L157)):
