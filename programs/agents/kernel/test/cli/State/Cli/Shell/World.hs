@@ -49,6 +49,7 @@ module State.Cli.Shell.World (
     requirementsAdded,
     atPlanAt,
     atPlanOf,
+    atPlanOverFiles,
     atPlanWithDiff,
     withChanges,
     withFolder,
@@ -864,16 +865,21 @@ atPlanOf edit fuel world target = do
   where
     fromMain w = w {ctxDiffs = ((Branch "main", headOf w.commits), prDiff) : w.ctxDiffs}
 
--- | A review of 'prUrl' at @review_plan@ at this Fuel with R1 and R2 and a gathered diff of these files, each modified.
+-- | 'atPlanOverFiles' with R1 and R2.
 atPlanWithDiff :: Text -> IORef World -> [Text] -> IO ()
 atPlanWithDiff fuel world files = do
-    _ <-
+    atPlanOverFiles fuel world files
+    addRequirements world
+
+-- | A review of 'prUrl' at @review_plan@ at this Fuel with a gathered diff of these files, each modified, and no requirement.
+atPlanOverFiles :: Text -> IORef World -> [Text] -> IO ()
+atPlanOverFiles fuel world files =
+    void $
         atPlanOf
             (withChanges [(Fixtures.path file, Hunk 1 1) | file <- files])
             fuel
             world
             ["--pr", prUrl]
-    addRequirements world
 
 -- | ctx giving a diff of these files, each modified in this one hunk.
 withChanges :: [(Path, Hunk)] -> World -> World
