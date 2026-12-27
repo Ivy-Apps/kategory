@@ -28,8 +28,15 @@ import State.Run.EventGen (
     stopgapKey,
     titled,
  )
-import State.Run.Fold (RunState (..), replay)
-import State.Run.RunGen (childOf, loadSteps, plainTask, taskAddArgs, tenXGraph)
+import State.Run.Fold (RunState (..))
+import State.Run.RunGen (
+    childOf,
+    loadSteps,
+    plainTask,
+    replayedOn,
+    taskAddArgs,
+    tenXGraph,
+ )
 import State.Run.Stopgap (StopgapAt (..))
 import State.Step.Artifact qualified as Artifact (Task (..))
 import State.Step.Fan (Outcome (BreakdownDone), engineers)
@@ -106,10 +113,7 @@ spec = describe "State.Cli.Shell" $ do
 -- | A 10x run of these events after its start, at seq 0.
 replayed :: [Event] -> RunState
 replayed =
-    either (error . show) id
-        . replay tenXGraph
-        . logOf
-        . (Started start {Event.flow = Leads TenX} :|)
+    replayedOn tenXGraph . logOf . (Started start {Event.flow = Leads TenX} :|)
 
 -- | The event @state <argv>@ records; none when refused.
 recordedIn :: Steps -> RunState -> [Text] -> Maybe Event
