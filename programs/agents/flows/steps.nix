@@ -1,5 +1,5 @@
 # The step table of #351's flows (#360 "Step table schema"): plain data, one
-# row per step of the kernel's `State.Category.Step`. A step's types and
+# row per step of the kernel's `Engine.Graph.Step`. A step's types and
 # outcomes are the kernel's alone: a row holds only what the kernel lacks.
 # The runner is a sum, checked by flows/default.nix:
 #   { runner = "inline"; task; }        the lead runs the step itself
@@ -14,7 +14,7 @@
 # instruction fragments it reads, by name (programs/agents/default.nix);
 # `ops` what it may call: `ask`, `await`, `notify`, `spawn:<role>`. `flows`
 # names the flows the step is in, `engineer`, `10x`, `architect`, `upgrader`, `fleet` or `review`. A role leads
-# the flow named after it, the review-lead the `review` flow (the kernel's `State.Role`, and
+# the flow named after it, the review-lead the `review` flow (the kernel's `Run.Role`, and
 # flows/default.nix's `leads`), so the `engineer` flow's inline rows are the engineer role's.
 # `offFlow` is a `role`'s work outside the flows: the
 # kernel never sees it, and only the derivation reads it.
@@ -73,7 +73,7 @@ let
 
   # The roles a review-lead's reviewers run as, `<lane>-reviewer` for a
   # locked lane and `requirement-reviewer` for a requirement group (`roleOf`
-  # in State/Run/Work/Reviewer.hs). The review-lead spawns the one each SPAWN
+  # in Facts/Review/Logic/Evolve.hs). The review-lead spawns the one each SPAWN
   # line names. Read from the `roles/*-reviewer` folders, so each is named
   # once.
   reviewerRoles = builtins.filter (name: builtins.match ".+-reviewer" name != null) (
@@ -129,7 +129,7 @@ let
     "Your prompt holds `Fuel: <level>`; the topic; `notes`, a unique directory under `/tmp`; `roots`, absolute worktree or clone paths and URLs, code as `<path> at origin/main <sha>` with the area's rule files; `questions`, each with the decision it feeds; and `known`, the facts already settled and ${notes}.";
 
   # A research loop's interview, gather's or derisk's: `what` opens it, and
-  # `loop` and `step` name its events, as `State.Flow.Block.researchLoop` makes them.
+  # `loop` and `step` name its events, as `Flows.Blocks.Logic.Block.researchLoop` makes them.
   researchInterview =
     {
       loop,
@@ -681,7 +681,7 @@ in
       lead = "Describe: one pr-simplifier on row S0.";
       # The hand-back's shape, which pr-simplifier's role.md Output repeats, as lead
       # briefs drop this line; the kernel's refusal of a hand-back without the
-      # trailer shows the same shape (State.Cli.Shell), and a kernel test fails
+      # trailer shows the same shape (App.Shell), and a kernel test fails
       # when the two differ.
       task = "Simplify the body of the PR your prompt names, row S0. Hand back `READY` on line 1, then a blank line, then `Simplified: <head sha>` as the last line.";
       tools = [

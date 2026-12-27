@@ -4,7 +4,7 @@ version:       0.1.0
 synopsis:      Check and draw ologs in the house style
 build-type:    Simple
 
--- The kernel's shared-properties (programs/agents/kernel/kategory.cabal),
+-- The kernel's shared-properties (kernel/kategory.cabal),
 -- minus the extensions olog does not use.
 common shared-properties
   default-language:   GHC2024

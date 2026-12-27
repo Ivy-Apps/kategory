@@ -22,7 +22,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
 - **One review run.** `reviewRun` is `fuel > gather > risk > reviewCore`,
   and `reviewCore` is the regroup loop over `review_plan`, the reviewers
   and a capped triage, then the hand-back
-  ([`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs)).
+  ([`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs)).
   It stands alone or runs as a child, each the same graph. The verdict and
   the report are pure functions of the log, not steps.
 - **CI's `pr-review` flow is the same core with three more steps**
@@ -56,16 +56,16 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   line and capped at 600 chars. The view is fitted to its share before it
   is fenced: claims drop first, then the longest human body is cut, then
   humans drop
-  ([`BodyKind.hs`](../../programs/agents/kernel/flows/State/Review/BodyKind.hs),
-  [`Conversation.hs`](../../programs/agents/kernel/review/State/Review/Conversation.hs)).
+  ([`BodyKind.hs`](../../kernel/features/facts/review/Facts/Review/Data/Stored/BodyKind.hs),
+  [`Conversation.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Conversation.hs)).
   Only a quoted code line proves a finding. A source cut at its reader's
   cap names the `state sql` that reads it.
 - **A slot is a reviewer on a shard.** `Slot {reviewer, shard}`, with
   `ShardRef = WholeDiff | Planned ShardId`
-  ([`Slot.hs`](../../programs/agents/kernel/review/State/Review/Slot.hs)).
+  ([`Slot.hs`](../../kernel/features/facts/review/Facts/Review/Data/Stored/Slot.hs)).
   A review that plans no shard reviews the whole diff.
 - **Shards ride the reviewer `Kind`** of ADR 0024, keyed by slot
-  ([`Reviewer.hs`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs)).
+  ([`Evolve.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs)).
   No slot waits on another: every shard starts with the first reviewers,
   as the work graph's antichain.
 - **The lead plans shards by context** at `review_plan`:
@@ -80,7 +80,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   diff (`maxShardFiles`), a `--port` path neither in the checkout nor
   deleted by the diff, a tests-only `seams`, and a shard planned after a
   whole-diff read (`MixedShards`)
-  ([`plannable`](../../programs/agents/kernel/review/State/Review/Log.hs)).
+  ([`plannable`](../../kernel/features/facts/review/Facts/Review/Logic/Log.hs)).
   `defer` leaves files out of the plan for a reason; they still count as
   unread. As `review_plan.done` is recorded the kernel checks the plan
   (`planHolds`): every file of the diff sits in some shard and every
@@ -88,16 +88,16 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   `seams`, else `SeamsMissing`. These checks run in the commands, never in
   the fold, so every log replays.
 - **`seams` is a plain shard with a reserved id**
-  ([`Id.hs`](../../programs/agents/kernel/flows/State/Run/Id.hs)) for the
+  ([`Id.hs`](../../kernel/shared/Shared/Stored/Id.hs)) for the
   files where the others meet. Every locked lane reviews every shard. A
   bug lane's slot (blockers, regressions, data-model) reads one shard; a
   house-rules or tests slot reads two named ones adjacent in the plan,
   `seams` aside (`shardsPerReviewer` in
-  [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
+  [`Seed.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Seed.hs)).
   `seams` stays single. A `--tests` shard plants no slot of a single lane.
   Requirement groups go on `seams`, or on the only shard. A slot's packet
   holds its shard, the other shards and the sources
-  ([`Packet.hs`](../../programs/agents/kernel/review/State/Review/Packet.hs)).
+  ([`Packet.hs`](../../kernel/features/facts/review/Facts/Review/View/Packet.hs)).
 - **Caps by Fuel bound the cost.** The reviewer kind caps the slots one
   plan may plant (refused at `review_plan.done`), the attempts per slot (4)
   and the workers in flight (24). The values are in
@@ -105,7 +105,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   Fuel sizes caps and lanes; it never skips a stage of a review. Low seeds
   house-rules and blockers alone, on every tier, sensitive and docs-only
   too (`lockedReviewers` in
-  [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs)).
+  [`Seed.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Seed.hs)).
   The kernel's default
   Fuel is Max; the reusable workflow
   [`pr-review.yml`](../../.github/workflows/pr-review.yml) defaults its
@@ -113,7 +113,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
 - **The kernel reads the hand-back.** A reviewer hands back `READY`, then
   its Coverage, Findings and Requirements blocks. The kernel parses them
   into the files it read, its findings and its requirement verdicts
-  ([`Handback.hs`](../../programs/agents/kernel/review/State/Review/Handback.hs)).
+  ([`Handback.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Handback.hs)).
   The parse is total, as is the verifier's
   ([Total parsing of model output](../../.claude/rules/agents-kernel.md#total-parsing-of-model-output)).
   A finding's place reads leniently, a finding with no severity stays
@@ -125,9 +125,9 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   locked lane's slot on a planned shard that left files unread is covered
   at Balanced and Max. At Low the files stay unread: the slot settles, and
   the rendered review lists them under "Files not read" (`unreadFiles` in
-  [`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
+  [`Fuel.hs`](../../kernel/shared/Shared/Stored/Fuel.hs)).
   `cover` in
-  [`Attempt.hs`](../../programs/agents/kernel/protocol/State/Protocol/Attempt.hs)
+  [`Attempt.hs`](../../kernel/features/processes/handbacks/Processes/Handbacks/Logic/Attempt.hs)
   picks how:
   - **Resume first.** Where the harness can continue an agent (env
     `STATE_CONTINUER`, Claude Code's `SendMessage`), the kernel advises
@@ -145,14 +145,14 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   child review; in `pr-review` it alone never changes the verdict.
   Unverified sets nothing. A review short of the data a verdict needs gives none:
   `Incomplete`, with each shortfall
-  ([`Finding.hs`](../../programs/agents/kernel/review/State/Review/Finding.hs)).
+  ([`Finding.hs`](../../kernel/features/facts/review/Facts/Review/Data/Stored/Finding.hs)).
 - **`pr-review` is precise over recall.** A finding posted inline or
   counted is proven and serious; when unsure, the review stays quiet.
   - Only Proven counts. A verifier-proven finding posts inline and counts
     at the verifier's severity. A Potential finding is Proven only with a
     reach for its assumption. An unproven or never-checked one goes to a
     collapsed list and never counts. A disproven one is dropped
-    ([`Verification.hs`](../../programs/agents/kernel/review/State/Review/Verification.hs)).
+    ([`Verification.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Verification.hs)).
   - A triage Blocker or Major the verifiers leave unsettled is a
     shortfall: the verdict is `Incomplete`, never Mergeable.
   - Every finding carries one Exposure word: Unshipped, Exposed, Stored,
@@ -165,7 +165,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   - The engineer flow's child review keeps its verdict and has no clamp.
 - **`pr-review` drops a finding outside the diff.** The kernel does it, at
   every severity, by the reviewer's location alone (`place` in
-  [`Render.hs`](../../programs/agents/kernel/review/State/Review/Render.hs)).
+  [`Render.hs`](../../kernel/features/facts/review/Facts/Review/View/Render.hs)).
   A `review` keeps such a finding for its lead to decide.
 
   ```text
@@ -201,37 +201,37 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
     verifier's quote names its own place when that differs.
 - **A review never asks the user.** The review-lead sits on its own rung,
   `ReviewLead`, which answers every kind of question and forwards none
-  ([`Role.hs`](../../programs/agents/kernel/flows/State/Role.hs),
-  [`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)).
+  ([`Role.hs`](../../kernel/run/Run/Role.hs),
+  [`Question.hs`](../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs)).
 - **House-rules is always locked.** Every review seeds the house-rules
   lane, at any Fuel, tier or facts.
 
 ### Laws
 
-Test paths are under `programs/agents/kernel/` unless named in full.
+Test paths are under `kernel/` unless named in full.
 
 | Law | Rule | Test |
 |---|---|---|
-| Partition | a plan is refused exactly when a file is in no shard, naming each one | `test/run/State/Review/LogSpec.hs` |
-| Seams | two or more shards hold `seams`; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
+| Partition | a plan is refused exactly when a file is in no shard, naming each one | `features/facts/review/tests/Facts/Review/Logic/LogSpec.hs` |
+| Seams | two or more shards hold `seams`; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `app/tests/App/Shell/ReviewRunSpec.hs` |
 | Shard size | `state shard add` refuses a shard over 12 files of the diff, deferred ones aside, or porting from a path neither in the checkout nor deleted | `LogSpec.hs`, `ReviewRunSpec.hs` |
-| Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `test/run/State/Run/Work/ReviewerSpec.hs` |
+| Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `features/facts/review/tests/Facts/Review/Logic/EvolveSpec.hs` |
 | In flight | never more workers in flight than the in-flight cap | `ReviewerSpec.hs` |
 | Locked | no sequence of operations drops a locked reviewer once planted | `ReviewerSpec.hs` |
-| Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier, facts and groups | `test/run/State/Review/SeedSpec.hs` |
-| Low unread | at Low a READY that left files unread settles its slot, with no successor; no level leaves unread what a lower one hands on | `test/cli/State/Cli/Shell/ReviewRunSpec.hs`, `test/category/State/Category/FuelSpec.hs` `unread_files_is_monotone` |
-| Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is | `test/log/State/Run/FoldSpec.hs` |
-| No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
+| Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier, facts and groups | `features/facts/review/tests/Facts/Review/Logic/SeedSpec.hs` |
+| Low unread | at Low a READY that left files unread settles its slot, with no successor; no level leaves unread what a lower one hands on | `app/tests/App/Shell/ReviewRunSpec.hs`, `shared/tests/Shared/Stored/FuelSpec.hs` `unread_files_is_monotone` |
+| Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is | `run/tests/Run/FoldSpec.hs` |
+| No lead turn | a child of an engineer run reaches `review_plan` with no lead record | `app/tests/App/Shell/ChildReviewSpec.hs` |
 | Skeptic only | a standalone review spawns only the skeptic before `review_plan` | `ReviewRunSpec.hs` |
-| Readers | the plan lead reads the similar PRs, a reviewer never | `test/flows/State/Review/BodyKindSpec.hs`, `test/run/State/Review/PacketSpec.hs` |
+| Readers | the plan lead reads the similar PRs, a reviewer never | `features/facts/review/tests/Facts/Review/Data/Stored/BodyKindSpec.hs`, `features/facts/review/tests/Facts/Review/View/PacketSpec.hs` |
 | Pure packet | the same log gives a slot the same packet | `PacketSpec.hs` |
-| Verdict | the worst kept severity sets the verdict; in a `review`, Not met makes it at least Changes needed | `test/review/State/Review/FindingSpec.hs` |
-| Total parse | any text reads as a block and its errors; every finding bullet is kept as a finding or as an error | `test/run/State/Review/HandbackSpec.hs` |
-| Only quieter | in `pr-review` the clamp never raises a finding's severity | `test/review/State/Review/ClampSpec.hs` |
+| Verdict | the worst kept severity sets the verdict; in a `review`, Not met makes it at least Changes needed | `features/facts/review/tests/Facts/Review/Data/Stored/FindingSpec.hs` |
+| Total parse | any text reads as a block and its errors; every finding bullet is kept as a finding or as an error | `features/facts/review/tests/Facts/Review/Logic/HandbackSpec.hs` |
+| Only quieter | in `pr-review` the clamp never raises a finding's severity | `features/facts/review/tests/Facts/Review/Logic/ClampSpec.hs` |
 | Missing is quiet | a missing or unparsed Exposure takes the lowest cap | `ClampSpec.hs`, `FindingSpec.hs` |
-| Only proven counts | the `pr-review` verdict reads Proven findings only | `test/review/State/Review/RenderSpec.hs` |
-| Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `test/review/State/Review/RenderSpec.hs` |
-| On the diff | in `pr-review` a finding outside the diff is dropped as it is raised, and the PR reads as if it never was; a `review` keeps it | `RenderSpec.hs`, `ReviewRunSpec.hs`, `test/protocol/State/Protocol/AttemptSpec.hs` |
+| Only proven counts | the `pr-review` verdict reads Proven findings only | `features/facts/review/tests/Facts/Review/View/RenderSpec.hs` |
+| Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `features/facts/review/tests/Facts/Review/View/RenderSpec.hs` |
+| On the diff | in `pr-review` a finding outside the diff is dropped as it is raised, and the PR reads as if it never was; a `review` keeps it | `RenderSpec.hs`, `ReviewRunSpec.hs`, `features/processes/handbacks/tests/Processes/Handbacks/Logic/AttemptSpec.hs` |
 | Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
 
 ## Consequences

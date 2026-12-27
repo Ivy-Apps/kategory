@@ -25,8 +25,9 @@ pull request. One `nix run`, nothing to clone.
 flake.nix       - outputs: packages, apps, devShells, checks
 lib/            - flake helpers (systems, binary caches)
 adapters/       - bind flake inputs to programs
+kernel/         - the `state` kernel, in Haskell
 programs/
-  agents/       - vendor-free agent config: instructions, skills, roles, the state kernel
+  agents/       - vendor-free agent config: instructions, skills, roles
   claude-code/  - the Claude Code build (claude-kategory)
   opencode/     - the OpenCode build (opencode-kategory)
   tech-checks/  - per-language lint, format and test checks

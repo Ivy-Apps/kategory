@@ -800,7 +800,7 @@ $(root_is "finished	0	exit	")"
 # prints next.<n> where the test writes one.
 first_world() {
   logged_in
-  local golden=programs/agents/kernel/test/golden/advice roles=programs/agents/roles
+  local golden=kernel/golden/advice roles=programs/agents/roles
   mkdir -p "$golden" "$roles/implementer" "$roles/reviewer" "$roles/shared"
   touch "$roles/implementer/role.md" "$roles/reviewer/role.md"
   printf '%s\n' "$@" >"$golden/arms.txt"

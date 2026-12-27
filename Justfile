@@ -71,10 +71,10 @@ links: (_build-checks "links")
 adr-refs: (_build-checks "adr-refs")
 
 # CMD names a kernel runner, such as quick-test, test-<feature>, lint or accept:
-# `just kernel test-log Data.Tsv` runs one feature's specs matching a pattern.
+# `just kernel test-log Engine.Store.Tsv` runs one feature's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.
 #
-# Run a Haskell kernel runner, such as `just kernel quick-test State.Table`
+# Run a Haskell kernel runner, such as `just kernel quick-test Run.Table`
 kernel CMD *ARGS:
     nix run .#kernel-{{ CMD }} -- {{ ARGS }}
 

@@ -18,10 +18,10 @@ records --join-->    status s
 
 ## Decision
 
-- **One pure, generic module.** `State/Run/Work.hs` is the work graph.
+- **One pure, generic module.** `Engine/Plan/Work.hs` is the work graph.
   Each kind lives beside it: `Work/Task.hs` (the 10x task),
   `Work/Slice.hs` (the engineer's slice), `Work/Reviewer.hs` (the review's
-  slot). It is not named Graph: `State/Category/Graph.hs` is the flow's
+  slot). It is not named Graph: `Engine/Graph/Graph.hs` is the flow's
   graph.
 - **What varies by kind is a `Kind` record.**
 
@@ -78,7 +78,7 @@ records --join-->    status s
 ### Laws
 
 Each is a hedgehog property in
-`programs/agents/kernel/test/run/State/Run/WorkSpec.hs`.
+`kernel/engine/tests/Engine/Plan/WorkSpec.hs`.
 
 | Law | Rule |
 |---|---|

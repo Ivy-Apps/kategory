@@ -4,7 +4,7 @@
 # The result is the installed `olog`, wrapped with the d2 and rsvg-convert it
 # draws with; `passthru.tooling` its dev shell,
 # runners and checks (programs/haskell). Hand-written in cabal2nix's shape, as
-# the kernel's is (programs/agents/kernel/default.nix says why): every
+# the kernel's is (kernel/default.nix says why): every
 # dependency in olog.cabal is named here too.
 {
   pkgs,

@@ -78,7 +78,7 @@ def test_a_completed_child_hand_back_reaches_the_kernel(
     _ = answer(handed_back("READY abc", directory=tmp_path))
 
     # The lead is bound to no run, so the kernel keeps the hand-back for the
-    # child's binding (State.Protocol.Binding).
+    # child's binding (Processes.Hooks.Logic.Binding).
     stash = own_state_home / "state" / "bindings" / LEAD / f"handback-{CHILD}.json"
     assert json.loads(stash.read_text())["input"] == {"message": "READY abc"}
 

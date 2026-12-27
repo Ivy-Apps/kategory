@@ -255,7 +255,7 @@ the agent picks one:
 One run yields many designs and prompts. `enough` waits for every researcher
 and merges their notes, then waits for every review-lead and child engineer.
 The end names the notes, each design, issue and prompt, and each child's PR.
-Source: [`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs).
+Source: [`Architect/Logic/Flow.hs`](../../kernel/features/flows/architect/Flows/Architect/Logic/Flow.hs).
 
 ```mermaid
 
@@ -339,7 +339,7 @@ then picks a mode: `stop` ends at the report, `bootstrap` goes on. It
 gathers and interviews, then derisks, plans, refines, presents and
 confirms, as the engineer does. `adopt` takes the plan, `ticket` files
 one scrubbed epic issue, and `10x/brief` writes a /10x-engineer prompt.
-Source: [`Upgrader.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Upgrader.hs).
+Source: [`Upgrader/Logic/Flow.hs`](../../kernel/features/flows/upgrader/Flows/Upgrader/Logic/Flow.hs).
 
 ```mermaid
 
@@ -399,7 +399,7 @@ One lead that stays open for weeks. `fleet` is its hub: `research` spawns a
 researcher and returns there at once, and each hand-back lands there too.
 `enough` ends the run: it waits for the researchers still out, then merges
 their notes.
-Source: [`Fleet.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Fleet.hs).
+Source: [`Chief/Logic/Flow.hs`](../../kernel/features/flows/chief/Flows/Chief/Logic/Flow.hs).
 
 ```mermaid
 
@@ -472,9 +472,9 @@ One review of a PR, or of the diff from a base, led by the review-lead:
    The kernel renders the report and derives the verdict from the kept
    findings and the requirement verdicts.
 
-Source: `reviewRun` in [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs),
-the seed rule in [`Seed.hs`](../../programs/agents/kernel/flows/State/Review/Seed.hs),
-the slots and caps in [`Reviewer.hs`](../../programs/agents/kernel/run/State/Run/Work/Reviewer.hs).
+Source: `reviewRun` in [`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs),
+the seed rule in [`Seed.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Seed.hs),
+the slots and caps in [`Evolve.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs).
 It runs three ways:
 
 - standalone: `state init --flow review --pr <url>` or `--base <ref>`;
@@ -534,7 +534,7 @@ differs from [Review](#review) in four places:
    `verify_plan.done` itself. A verifier checks each group. The run
    goes on once every group is settled.
 
-Source: `prReview` in [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs).
+Source: `prReview` in [`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs).
 It starts with `state init --flow pr-review --pr <url>`.
 
 ```mermaid
@@ -635,10 +635,10 @@ became optional still replays: the fold reads that first step's event at
 the `skip_*` state as its `run`.
 
 Sources: `lowSkips` in
-[`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs),
+[`Fuel.hs`](../../kernel/shared/Shared/Stored/Fuel.hs),
 each block's `skippableBlock` in
-[`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs), and
-`due` in [`Advice.hs`](../../programs/agents/kernel/protocol/State/Protocol/Advice.hs),
+[`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs), and
+`due` in [`Next.hs`](../../kernel/app/App/Next.hs),
 where the kernel takes the skip.
 A run that never set its Fuel counts as Max.
 
@@ -653,7 +653,7 @@ groups), their limits and what happens at each cap are in
 ## Keeping this page true
 
 The seven state diagrams above are checked, not trusted. The Nix check
-`rendered` ([`kernel/rendered.nix`](../../programs/agents/kernel/rendered.nix), part of
+`rendered` ([`kernel/rendered.nix`](../../kernel/rendered.nix), part of
 `checks.<system>.agents`) runs `state render mermaid --flow <flow>` for each
 flow and fails when this page does not hold the output exactly, as a whole
 block between blank lines. To update the page after a flow change, paste
