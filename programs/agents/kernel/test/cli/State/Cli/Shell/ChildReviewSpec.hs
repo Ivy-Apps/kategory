@@ -157,7 +157,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 drop (length events - 2) events `shouldBe` ["spawned", "handed_back"]
                 shown `shouldContain` ["step: pick"]
                 recorded picked `shouldBe` ["pick.final -> describe"]
-                lastEvent world
+                (.event) <$> lastLoggedIn world notes
                     `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met Met)))
                 take 1 described `shouldBe` ["SPAWN pr-describer background: yes"]
 
@@ -169,7 +169,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             picked <- called world ["record", "pick.loop"]
 
             recorded picked `shouldBe` ["pick.loop -> fixers"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook
                     (PickLoop (Picks (Set.singleton (Label "1.blockers.1")) (verdicts Met NotMet)))
 
@@ -237,7 +237,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 called world (["record", "pick.final"] <> judging "met" "not-met")
 
             recorded picked `shouldBe` ["pick.final -> describe"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met NotMet)))
 
         it "takes a final pick typing R2 not met after a Stuck question at the pick" $ \world -> do
@@ -259,7 +259,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 called world ["record", "pick.loop", "--row", "1.blockers.2"]
 
             recorded picked `shouldBe` ["pick.loop -> fixers"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook
                     (PickLoop (Picks (Set.singleton (Label "1.blockers.2")) (verdicts Met NotMet)))
 
@@ -283,7 +283,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             recorded settled `shouldBe` ["handed_back -> pick"]
             shown `shouldContain` ["step: pick"]
             recorded picked `shouldBe` ["pick.final -> describe"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met Met)))
 
         it "takes a typed first pick after a child stopped before it triaged" $ \world -> do
@@ -295,7 +295,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 called world (["record", "pick.final"] <> bothMet)
 
             recorded picked `shouldBe` ["pick.final -> describe"]
-            lastEvent world
+            (.event) <$> lastLoggedIn world notes
                 `shouldReturn` stepTook (PickFinal (Picks Set.empty (verdicts Met Met)))
 
     describe "started in the engineer's worktree, which the engineer holds" $ do
@@ -742,6 +742,15 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             (refused.code, sources) `shouldBe` (2, [])
 
     describe "with two faults at once, review_plan.done tells" $ do
+        it "the parent's log it cannot read, before its own" $ \world -> do
+            engineer <- engineerWithRequirements world
+            reviewUnder world engineer "balanced"
+            unread <- unreadIn world notes
+            _ <- unreadIn world "/review"
+            refused <- state world planDone
+
+            refused `shouldRefuseSaying` unread
+
         it "the parent's log it cannot read, before the run no session took over" $ \world -> do
             _ <- untakenReview world
             unread <- unreadIn world notes
@@ -766,6 +775,22 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
                 `shouldRefuseSaying` "state record: review_plan.done - its plants leave 38 live reviewers, past the cap of 24 at the run's Fuel: 180 files fit, in 15 shards of 12"
 
     describe "with two faults at once, pick.loop tells" $ do
+        it "the parent's log it cannot read, before the child's" $ \world -> do
+            reviewOfReview world
+            unread <- unreadIn world notes
+            _ <- unreadIn world "/review-2"
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` unread
+
+        it "the child's log it cannot read, before its own" $ \world -> do
+            pastNotMetReview world
+            unread <- unreadIn world "/review"
+            _ <- unreadIn world notes
+            refused <- state world ["record", "pick.loop"]
+
+            refused `shouldRefuseSaying` unread
+
         it "the child's log it cannot read, before the run no session took over" $ \world -> do
             _ <- untakenPick world
             unread <- unreadIn world "/review"
@@ -855,6 +880,19 @@ pastChildReview world kept judgement = do
 pastNotMetReview :: IORef World -> IO ()
 pastNotMetReview world = pastChildReview world 1 (judging "met" "not-met")
 
+{- | A review run at @/review@ with a parent, the engineer run, and a child
+review of its own at @/review-2@; later calls run in the middle one's worktree.
+-}
+reviewOfReview :: IORef World -> IO ()
+reviewOfReview world = do
+    engineer <- engineerWithRequirements world
+    review <- reviewHere world (runIdText engineer)
+    _ <-
+        startedIn
+            world
+            ["--notes", "/review-2", "--parent", review, "--flow", "review", "--pr", prUrl]
+    atWorktree world (ownWorktreeOf review)
+
 -- | A child review at @review_plan@ that 'waitsUntaken'; the refusal that says so.
 untakenReview :: IORef World -> IO Text
 untakenReview world = do
@@ -874,9 +912,9 @@ refusal of a record that says so.
 -}
 waitsUntaken :: IORef World -> FilePath -> IO Text
 waitsUntaken world dir = do
-    run <- (.runId) <$> lastRowIn world dir
+    run <- runIdText . (.run) <$> lastLoggedIn world dir
     cwd <- (.disk.cwd) <$> readIORef world
-    hookSucceeds world "bind" (leadInitRanIn cwd (initPrinted run))
+    hookSucceeds world "bind" . leadInitRanIn cwd . initPrinted $ run
     succeeds world ["record", "instructed", "goal", "build it"]
     succeeds world userHandover
     exported world "STATE_SESSION" "s2"
@@ -888,19 +926,19 @@ waitsUntaken world dir = do
 -- | The log of the run started in these notes ends in an event no @state@ reads; the refusal of a record that says so.
 unreadIn :: IORef World -> FilePath -> IO Text
 unreadIn world dir = do
+    readable <- lastLoggedIn world dir
     editLogIn world dir appendUnread
-    unread <- lastRowIn world dir
     pure $
         "state record: run "
-            <> unread.runId
+            <> runIdText readable.run
             <> " has an event this state cannot read - seq "
-            <> tshow unread.seq
+            <> tshow (readable.seq + 1)
             <> ", type no_such_event (schema_version 1)"
 
--- | The row the log of the run started in these notes ends in.
-lastRowIn :: IORef World -> FilePath -> IO EventRow
-lastRowIn world dir =
-    logRowsIn world dir >>= maybe (fail "no row logged") (pure . snd) . unsnoc
+-- | The last line of the log of the run started in these notes, which must read.
+lastLoggedIn :: IORef World -> FilePath -> IO Envelope
+lastLoggedIn world dir =
+    loggedIn world dir >>= maybe (fail "no event logged") (pure . snd) . unsnoc
 
 -- | The record that ends @review_plan@: a code tier, R1 and R2 in one group.
 planDone :: [Text]
@@ -1014,8 +1052,8 @@ reviewInit parent = ["--notes", "/review", "--parent", parent, "--flow", "review
 
 -- | The child's lead, review-lead @r1@, bound to it by its init, as the bind hook records it.
 leadBound :: IORef World -> Text -> IO ()
-leadBound world child =
-    hookSucceeds world "bind" (initRan "review-lead" "r1" (initPrinted child))
+leadBound world =
+    hookSucceeds world "bind" . initRan "review-lead" "r1" . initPrinted
 
 -- | The lines of @state init@ that name the run it started.
 initPrinted :: Text -> Text
@@ -1043,11 +1081,6 @@ ownWorktreeOf child = "/home/.local/state/state/worktrees/" <> Text.unpack child
 ownWorktreeGone :: World -> Text -> Expectation
 ownWorktreeGone w child =
     (w.others, Set.member (ownWorktreeOf child) w.disk.dirs) `shouldBe` ([], False)
-
--- | The event the run here logged last.
-lastEvent :: IORef World -> IO Event
-lastEvent world =
-    logged world >>= maybe (fail "no event logged") (pure . (.event) . snd) . unsnoc
 
 -- | Verdicts on R1 and R2, each at version 1.
 verdicts :: Judgement -> Judgement -> Map.Map VerdictKey Judgement
