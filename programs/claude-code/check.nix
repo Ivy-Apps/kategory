@@ -1,6 +1,6 @@
 # Build-time tests for the ~/.claude.json MCP shape, the secret file guard, the
-# hooks' settings, the sleeper's and load/applies.nix, wired into `nix flake check` (and therefore `just check` in
-# CI) as `checks.claude-code`. Which servers a host gets is programs/agents' logic and
+# hooks' settings, the sleeper's and load/applies.nix, wired into `nix flake check`
+# as `checks.claude-code`. Which servers a host gets is programs/agents' logic and
 # is tested in `checks.agents`; here the servers are the records it hands over,
 # secrets already resolved to paths.
 {
