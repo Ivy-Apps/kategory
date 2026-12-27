@@ -1,6 +1,7 @@
 {- | A store table's DDL and a row to write into it, as SQLite stores and
-binds them: shared by the permanent tables ("Data.Entity") and the
-projections ("Engine.Store.Projection"). Pure text and values: the store runs them.
+binds them: shared by the permanent tables
+("Engine.Store.EventRow" and its siblings) and the projections
+("Engine.Store.Projection"). Pure text and values: the store runs them.
 -}
 module Engine.Store.Table (
     Table (..),

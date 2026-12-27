@@ -6,10 +6,6 @@ module Shared.Stored.GitTree (
     Spec (..),
     pathspec,
     parseListing,
-    listed,
-    modeOf,
-    blobIdOf,
-    sizeOf,
 ) where
 
 import Data.Char (isDigit, isHexDigit)

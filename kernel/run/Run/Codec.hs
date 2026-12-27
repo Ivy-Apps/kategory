@@ -87,7 +87,7 @@ import Run.Event (
  )
 import Shared.Show (parseTimeText, timeText)
 import Shared.Stored.FlowName (flowText)
-import Shared.Stored.HttpStatus (HttpStatus (..), parseHttpStatus)
+import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.IJson (maxIJsonInteger)
 import Shared.Stored.StepArtifact (
     Url,

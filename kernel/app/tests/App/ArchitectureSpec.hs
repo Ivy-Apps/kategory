@@ -128,15 +128,16 @@ spec = describe "kernel architecture" $ do
 
     -- The category and its steps never reach the flows, the run or the
     -- command line, nor the run its protocol: a module reaches its own layer
-    -- and those 'mayReach' lists.
+    -- and those 'mayReach' lists. The upgrader's mains are of its layer.
     it "keeps every layer's imports at its own layer or below" $ do
         kernel <- kernelModules
         reached <-
             traverse
                 (\(name, found) -> (name,found.layer,) . Set.toList <$> closure kernel name)
                 (Map.toList kernel)
+        mains <- traverse (\main -> (main,Upgrader,) <$> importsIn main) upgraderMains
         [ (name, upward)
-          | (name, layer, modules) <- reached
+          | (name, layer, modules) <- reached <> mains
           , let upward = inLayers (`notElem` layer : mayReach layer) kernel modules
           , not (null upward)
           ]
@@ -174,7 +175,11 @@ spec = describe "kernel architecture" $ do
                     (name,) . foldMap (filter isEffect) <$> traverse (importsOf kernel) modules
                 )
                 reached
-        [found | found@(_, _ : _) <- effects] `shouldBe` []
+        effectful <-
+            traverse
+                (\name -> (name,) . filter ("Effectful" `isPrefixOf`) <$> importsOf kernel name)
+                (inLayers (== Upgrader) kernel (Map.keys kernel))
+        [found | found@(_, _ : _) <- effects <> effectful] `shouldBe` []
 
     -- The store's layers (#552): the domain < the rows and their mapping < the
     -- store (IO, SQL only). The store speaks rows: it reaches no domain module
@@ -186,11 +191,7 @@ spec = describe "kernel architecture" $ do
             traverse
                 (\name -> (name,) . inLayers isData kernel <$> importsOf kernel name)
                 (inLayers isDomain kernel (Map.keys kernel))
-        [bad | bad@(_, _ : _) <- found]
-            -- The shell names 'Upcasts' to pass it on. It came through
-            -- "App.Store.Log", which shared the type, until each import named
-            -- the module that defines what it takes.
-            `shouldBe` [("App.Shell", ["Engine.Store.Upcast"])]
+        [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
     it "keeps the domain and the payload mapping out of the store's reach" $ do
         kernel <- kernelModules
@@ -696,6 +697,16 @@ mayReach = \case
     run = Review : RunLog : flows
     allButUpgrader = filter (/= Upgrader) layers
 
+{- | The mains of the upgrader's commands. Their library holds the whole
+kernel, so Cabal keeps none of it from them.
+-}
+upgraderMains :: [FilePath]
+upgraderMains =
+    [ "app/mains/adr-check/Main.hs"
+    , "app/mains/upgrader-detect/Main.hs"
+    , "app/mains/upgrader-scrub/Main.hs"
+    ]
+
 -- | The names whose layer passes.
 inLayers :: (Layer -> Bool) -> Map String Module -> [String] -> [String]
 inLayers passes kernel = filter (any (passes . (.layer)) . (`Map.lookup` kernel))
@@ -720,11 +731,43 @@ isDomain = \case
     Upgrader -> False
 
 isData :: Layer -> Bool
-isData = (`elem` [Rows, Payload])
+isData = \case
+    Core -> False
+    Steps -> False
+    FlowTerms -> False
+    RunId -> False
+    Review -> False
+    RunLog -> False
+    Rows -> True
+    Payload -> True
+    Store -> False
+    StoreQuery -> False
+    LogEffect -> False
+    Protocol -> False
+    Effects -> False
+    CommandEffects -> False
+    Commands -> False
+    Upgrader -> False
 
 -- | The layers that may do IO.
 doesIO :: Layer -> Bool
-doesIO = (`elem` [Store, LogEffect, Effects, CommandEffects, Upgrader])
+doesIO = \case
+    Core -> False
+    Steps -> False
+    FlowTerms -> False
+    RunId -> False
+    Review -> False
+    RunLog -> False
+    Rows -> False
+    Payload -> False
+    Store -> True
+    StoreQuery -> False
+    LogEffect -> True
+    Protocol -> False
+    Effects -> True
+    CommandEffects -> True
+    Commands -> False
+    Upgrader -> True
 
 -- | A layer's modules, as 'matches' reads them.
 inLayer :: Layer -> [String]
@@ -939,8 +982,12 @@ closure kernel = go Set.empty . pure
 -- | Every module a kernel module's source imports, found by its name alone.
 importsOf :: Map String Module -> String -> IO [String]
 importsOf kernel name = case Map.lookup name kernel of
-    Just found -> mapMaybe imported . lines <$> readFile found.file
+    Just found -> importsIn found.file
     Nothing -> fail ("no feature dir holds " <> name)
+
+-- | Every module a source file imports, found by its name alone.
+importsIn :: FilePath -> IO [String]
+importsIn file = mapMaybe imported . lines <$> readFile file
   where
     imported line = case words <$> stripPrefix "import " line of
         Just ("qualified" : target : _) -> Just target

@@ -134,7 +134,7 @@ import App.Show (
     workerBegin,
  )
 import App.Show qualified as View
-import App.Store.Log (Appending (..), Log, eventsOnly, runLogIO)
+import App.Store.Log (Appending (..), Log, eventsOnly, runLogIO, shipped)
 import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Exception (Exception, IOException)
@@ -220,7 +220,6 @@ import Engine.Store.Effects.Impl.Migration (
     applicationId,
  )
 import Engine.Store.Query (boundsAt)
-import Engine.Store.Upcast (shipped)
 import Facts.Gaps.Data.Stored.Gap (Evidence (..), GapDraft (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster

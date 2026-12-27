@@ -58,7 +58,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Shared.Show (timeText, tshow)
-import Shared.Stored.HttpStatus (HttpStatus (..), parseHttpStatus)
+import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
 
 data Observation

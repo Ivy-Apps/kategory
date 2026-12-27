@@ -628,8 +628,8 @@ blobRead key = traverse (maybe (Left edited) Right . blobOf)
             <> " does not hash to its key: the store was edited"
 
 {- | A request's counts as a @usage@ row, its totals derived from their parts.
-It lives here, not under "Data.Payload": the domain type is the protocol's,
-a layer above "Data".
+It lives here, not beside "Run.EventCodec": the domain type is the protocol's,
+a layer above the rows and what maps the domain to them.
 -}
 usageRow :: UsageRow -> Usage.UsageRow
 usageRow row =

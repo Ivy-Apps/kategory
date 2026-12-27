@@ -162,7 +162,7 @@ import Numeric.Natural (Natural)
 import Shared.List (lastMaybe)
 import Shared.Show (parsePositive, tshow)
 import Shared.Stored.Artifact (Sha256, sha256Of, sha256Text)
-import Shared.Stored.FilePath (FileAt (..), Path (..), parsePath, pathText)
+import Shared.Stored.FilePath (FileAt (..), Path, parsePath, pathText)
 import Shared.Stored.Fuel (parseByName, parseByNameAnyCase)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (

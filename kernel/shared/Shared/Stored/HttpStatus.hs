@@ -1,6 +1,6 @@
 -- | An HTTP status GitHub answered with.
 module Shared.Stored.HttpStatus (
-    HttpStatus (..),
+    HttpStatus (statusCode),
     parseHttpStatus,
 ) where
 
