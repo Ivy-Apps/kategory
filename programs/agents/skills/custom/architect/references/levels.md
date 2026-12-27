@@ -250,9 +250,9 @@ app -> processes -> run -> flows
     -> facts -> engine -> shared
 ```
 
-`replay` sits in run. IO lives only in app's effect shell. Technical
-detail: the log is one append-only SQLite file, fitted to "durable, local,
-no server" (ADR 0023).
+`replay` sits in run. IO lives only in the `Effects` modules and in
+app's shell. Technical detail: the log is one append-only SQLite file, fitted
+to "durable, local, no server" (ADR 0023).
 
 **↑ groups [Information flow]** The olog the layers group
 (`docs/adr/0014-pure-core-event-sourced-flow.md`):
