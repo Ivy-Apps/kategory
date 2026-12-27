@@ -12,9 +12,9 @@ let
   checksOf =
     prefix: dev:
     {
-      # The hspec unit suite and every other one (`<prefix>-e2e`), each run
-      # from the one package build that compiles them all: the installed
-      # package skips them.
+      # The hspec unit suite and every other one (`<prefix>-e2e`), which runs
+      # as a part per spec file. All run from the one package build that
+      # compiles them: the installed package skips them.
       "${prefix}-tests" = dev.tests.test;
 
       # hlint, fourmolu and cabal-fmt, as `nix run .#<name>-lint -- --full`

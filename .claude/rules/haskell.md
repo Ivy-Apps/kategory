@@ -19,7 +19,7 @@ Check ladder, fastest first. Stop at the rung that covers the edit:
 | `nix run .#kernel-lint [-- --full]` | hlint, `fourmolu --mode check`, `cabal-fmt --check` on the files changed since origin/main; `--full` all, as after a lint config change (`kernel-format` fixes the last two) |
 | `nix run .#kernel-accept` | Not a check: after a test run, moves each `.actual` newer than its golden over it and deletes the rest |
 | `nix run .#kernel-coverage [-- <pattern>]` | Not a check, and in no CI job: `hpc report --per-module` after the unit suite, or the examples the pattern selects |
-| `nix develop -c just tech haskell` | One Nix build of every suite and its two checks (`haskell-tests`, `haskell-e2e`), the lint check, cabal's offline build plan and the runners' shellcheck |
+| `nix develop -c just tech haskell` | One Nix build of every suite and its two checks (`haskell-tests`, and `haskell-e2e` as a part per spec file, side by side), the lint check, cabal's offline build plan and the runners' shellcheck |
 | `nix develop -c just check` | Once, at the end |
 
 `kernel-build` is `cabal build all`. `just kernel <runner> <args>` is the same
@@ -157,7 +157,8 @@ tooling = haskell.mkPackage {
     # key -> cabal suite; each key gets a runner foo-<key> and a check
     # tests.<key>. `test` is the unit suite: the quick runners and the
     # repl's first unit use it. Another key's runner builds every
-    # component first, for the executables its specs run.
+    # component first, for the executables its specs run, and its check
+    # runs a part per `*Spec.hs` in the dir <key>.
     testSuites = { test = "foo-test"; };
     # optional: feature -> a suite of part of the unit specs; each gets
     # only a runner foo-test-<feature>, no check.
@@ -173,8 +174,12 @@ Then wire it in `flake.nix` like `kernelDev`: `tooling.apps` into `apps`,
 `tooling.tests.<key>` as one check per suite, `tooling.lint` and
 `linkFarmFromDrvs` of `tooling.scripts` into `programs/tech-checks/haskell.nix`.
 The kernel's are `haskell-tests` (`tooling.tests.test`, `unit-test`) and
-`haskell-e2e` (`tooling.tests.e2e`). Each runs one suite's binary from the
-same build, which compiles every suite once, the feature suites too. Install
+`haskell-e2e` (`tooling.tests.e2e`). Both run from the same build, which
+compiles every suite once, the feature suites too. `haskell-tests` runs its
+suite whole. `haskell-e2e` runs a part per spec file, `kernel-e2e-<label>` such
+as `kernel-e2e-State.E2E.Chief`, and `kernel-e2e-leftover`, every example no
+part took. A part that matches no example fails; the leftover one may be empty.
+Install
 the package with `dontCheck` and `setBuildTargets` on its executables, so a
 profile never waits on a suite or a testlib. A sub-library's dependencies go
 in `libraryHaskellDepends`: cabal configures every component even then. Never name the passthru attribute `dev`: stdenv reads a

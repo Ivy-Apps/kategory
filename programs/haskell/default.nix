@@ -128,7 +128,8 @@ in
       # Its cabal components by name: `libraries` (the main one too) and
       # `executables` lists, `testSuites` a runner call to its suite. `test`
       # is the unit suite, the one the quick runners run. A call names its
-      # suite's spec dir too: quick-test counts the specs it skips there.
+      # suite's spec dir too: quick-test counts the specs it skips there, and
+      # `tests` makes a part of each.
       # `unitSuites`, optional, a feature to its slice of the unit suite: each
       # gets only a runner, `<name>-test-<feature>`, since the unit suite
       # already runs and checks its specs. A unit suite's runner builds only
@@ -383,27 +384,64 @@ in
           tools.fourmolu-fixpoint
         ]
       );
-      # A check per suite, keyed as `testSuites`, over the one `testBuild`. In a
-      # writable copy of the source: goldens are paths relative to it. The
-      # executables the suites run are the test build's own. ctx's store goes
-      # in the build's dir: a darwin build shares the host's /tmp. A UTF-8
-      # locale, as the Haskell builder's checkPhase has: a spec encodes a
-      # non-ASCII FilePath by it. glibc has C.UTF-8 built in. A failed check
-      # prints its whole log, so the log holds failed examples only.
-      tests = lib.mapAttrs (
-        call: suite:
-        pkgs.runCommand "${name}-${call}"
-          {
-            nativeBuildInputs = package.getCabalDeps.testToolDepends;
-            LANG = "C.UTF-8";
-          }
-          ''
-            cp -r ${package.src} src && chmod -R u+w src && cd src
-            ${exports (exe: "${testBuild}/bin/${exe}") testEnv}export CTX_STORE=$TMPDIR/ctx
-            ${testBuild}/bin/${lib.escapeShellArg suite} --no-color --format=failed-examples ${lib.escapeShellArgs testFlags}
-            touch "$out"
-          ''
-      ) testSuites;
+      # A check per suite, keyed as `testSuites`, over the one `testBuild`. The
+      # unit suite runs whole. Any other is a part per spec file, so Nix runs
+      # them side by side, plus a `leftover` part for the examples no file's
+      # label takes, usually none.
+      tests =
+        let
+          # In a writable copy of the source: goldens are paths relative to it.
+          # The executables the suites run are the test build's own. ctx's store
+          # goes in the build's dir: a darwin build shares the host's /tmp. A
+          # UTF-8 locale, as the Haskell builder's checkPhase has: a spec encodes
+          # a non-ASCII FilePath by it. glibc has C.UTF-8 built in. A failed
+          # check prints its whole log, so the log holds failed examples only.
+          run =
+            checkName: suite: flags:
+            pkgs.runCommand checkName
+              {
+                nativeBuildInputs = package.getCabalDeps.testToolDepends;
+                LANG = "C.UTF-8";
+              }
+              ''
+                cp -r ${package.src} src && chmod -R u+w src && cd src
+                ${exports (exe: "${testBuild}/bin/${exe}") testEnv}export CTX_STORE=$TMPDIR/ctx
+                ${testBuild}/bin/${lib.escapeShellArg suite} --no-color --format=failed-examples ${
+                  lib.escapeShellArgs (testFlags ++ flags)
+                }
+                touch "$out"
+              '';
+          # hspec-discover's label of each spec file in `dir`:
+          # State/E2E/ChiefSpec.hs is `State.E2E.Chief`. It carries no store
+          # context, as it goes in a derivation's name.
+          labelsIn =
+            dir:
+            lib.pipe (lib.filesystem.listFilesRecursive dir) [
+              (map (file: builtins.unsafeDiscardStringContext (lib.removePrefix "${dir}/" (toString file))))
+              (lib.filter (lib.hasSuffix "Spec.hs"))
+              (map (file: lib.replaceStrings [ "/" ] [ "." ] (lib.removeSuffix "Spec.hs" file)))
+            ];
+          # hspec matches a substring of `/label/group/item/`: without the
+          # slashes `State.E2E.Hooks` also takes `State.E2E.HooksSpans`.
+          pattern = label: "/${label}/";
+          split =
+            call: suite:
+            let
+              labels = labelsIn "${package.src}/${call}";
+              part =
+                label:
+                run "${name}-${call}-${label}" suite [
+                  "--match=${pattern label}"
+                  "--fail-on=empty"
+                ];
+              leftover = run "${name}-${call}-leftover" suite (map (label: "--skip=${pattern label}") labels);
+            in
+            pkgs.linkFarmFromDrvs "${name}-${call}" (map part labels ++ [ leftover ]);
+        in
+        lib.mapAttrs split (removeAttrs testSuites [ "test" ])
+        // {
+          test = run "${name}-test" testSuites.test [ ];
+        };
       # The lint runner's checks over the package's source.
       lint = pkgs.runCommand "${name}-lint" { } ''
         cd ${package.src}
