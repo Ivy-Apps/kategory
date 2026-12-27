@@ -5,6 +5,7 @@ module State.Category.FlowGen (
     ctxKit,
     diffKit,
     prKit,
+    ciChecks,
     genEndo,
     genExiting,
     genFlow,
@@ -46,6 +47,7 @@ import State.Category.Flow (
     Shape (..),
     scopePath,
  )
+import State.Category.Flow qualified as Flow
 import State.Category.Fuel (PerFuel (..))
 import State.Category.FuelGen (genSkips)
 import State.Category.Graph (
@@ -142,7 +144,18 @@ prKit :: Kit 'PR
 prKit =
     Kit
         [AnyFlow (Do SimplifyPR), AnyFlow (Do FixPR)]
-        [AnyFlow (Do AwaitCi :> upTo 5 Stop (Step FixPR))]
+        [AnyFlow (ciChecks :> upTo 5 Stop (Step FixPR))]
+
+{- | A pick that exits with the PR or goes on with it. No step of the flows has
+that signature: @await_ci@ has two exits, which a 'Case' must take apart.
+-}
+ciChecks ::
+    Flow
+        (ChoiceS 'PR '[ '("green", 'PR), '("red", 'PR)] '[ExitS, IdS])
+        'PR
+        ('Just 'PR)
+        'PR
+ciChecks = choice "checks" (#green :-> Flow.Exit :& #red :-> Id :& End)
 
 -- | A term from @Ctx@ to @PR@ through every type, any combinator on each.
 genFlow :: Gen (AnyFlow 'Ctx 'Nothing 'PR)

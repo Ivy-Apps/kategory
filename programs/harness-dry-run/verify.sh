@@ -1,16 +1,18 @@
 # shellcheck shell=bash
 # `harness-dry-run-verify [--10x | --architect | --review | --adversarial <path>] [--unhappy] <run-dir>`:
 # the pass checks over a dry run's dir, as harness-dry-run.sh lays it out: the
-# kernel store under state/, the fake gh's calls.log, writes.log, checks.log
-# and prs/<n>.json under gh/, the bare origin.git, the lead's repo/ and the
-# driver's sessions/. Prints PASS or FAIL per check and exits 1 on any FAIL.
+# kernel store under state/, the fake gh's calls.log, writes.log, checks.log,
+# ready.log and prs/<n>.json under gh/, the bare origin.git, the lead's repo/
+# and the driver's sessions/. Prints PASS or FAIL per check and exits 1 on any
+# FAIL.
 # A check's name is static, its id across runs: a run's values (ids, paths,
 # counts) go on INFO lines, never in a name.
 # The run checked is the root run, the one with no parent: the store also
 # holds its child runs. `--10x` checks a 10x run's root: its tasks, its drain
-# and its PRs, in place of an engineer's. `--architect` checks an architect
-# run that ended on a doc, and no self-resume: a short architect run may never
-# cross its context limits. `--review` checks a review run of the one PR in
+# and its PRs, in place of an engineer's; with `--unhappy` also its epic, red
+# until a fix task lands. `--architect` checks an architect run that ended on
+# a doc, and no self-resume: a short architect run may never cross its context
+# limits. `--review` checks a review run of the one PR in
 # gh/prs: its report, at the head origin's pull ref holds, and no write to
 # GitHub; it prints the shards the lead planned, ungated. `--adversarial
 # <path>` checks a review as `--review` does, of a PR whose one Blocker at
@@ -88,6 +90,41 @@ red_then_green() {
   echo 0
 }
 
+# 1 when CI answered fail on a commit the origin's epic/toy itself stood on,
+# then pass on a later one of them. Else 0. --first-parent leaves out the heads
+# merged into the epic: a red task's PR is no red epic.
+epic_red_then_green() {
+  local commits
+  commits=$(git -C "$dir/origin.git" rev-list --first-parent epic/toy 2>/dev/null || true)
+  [[ -n $commits && -f $dir/gh/checks.log ]] || {
+    echo 0
+    return
+  }
+  # A commit's place counts back from the epic's head, so a later one is lower.
+  awk 'NR == FNR { place[$1] = NR; next }
+    !($2 in place) { next }
+    $1 == "fail" && place[$2] > red { red = place[$2] }
+    $1 == "pass" && place[$2] < red { green = 1 }
+    END { print green + 0 }' <(echo "$commits") "$dir/gh/checks.log"
+}
+
+# The count of merge commits the origin's epic/toy itself stood on: a task's
+# squash makes none.
+epic_merge_commits() {
+  git -C "$dir/origin.git" rev-list --first-parent --merges --count epic/toy 2>/dev/null || echo 0
+}
+
+# 1 when epic/toy's PR was marked ready, each time on green CI. Else 0. No log
+# is no PR marked ready.
+epic_ready_on_green() {
+  [[ -f $dir/gh/ready.log ]] || {
+    echo 0
+    return
+  }
+  awk '$2 == "epic/toy" { if ($1 == "pass") green = 1; else other = 1 }
+    END { print (green && !other) + 0 }' "$dir/gh/ready.log"
+}
+
 # The count of the origin's branches other than main whose hello.txt is the
 # line hello.
 hello_branches() {
@@ -149,6 +186,29 @@ tasks_not_run_once() {
   sql "SELECT count(*) FROM tasks t WHERE t.run_id = '$root'
     AND (SELECT count(*) FROM child_runs c JOIN runs r ON r.id = c.child_run_id
       WHERE c.run_id = t.run_id AND c.task_id = t.id AND r.flow = 'engineer') <> 1"
+}
+
+# The count of the root run's engineer children on an epic's task where $1
+# holds, c being the child's child_runs row.
+epic_children() {
+  sql "SELECT count(*) FROM child_runs c JOIN runs r ON r.id = c.child_run_id
+    JOIN tasks t ON t.run_id = c.run_id AND t.breakdown_id = c.breakdown_id AND t.id = c.task_id
+    WHERE c.run_id = '$root' AND r.flow = 'engineer' AND t.base_kind = 'on_epic' AND $1"
+}
+
+# The count of those that left their CI to the epic's: await_ci.deferred
+# logged, and no CI answer of their own.
+epic_children_deferred() {
+  epic_children "EXISTS (SELECT 1 FROM events e
+      WHERE e.run_id = c.child_run_id AND e.type = 'await_ci.deferred')
+    AND NOT EXISTS (SELECT 1 FROM events e
+      WHERE e.run_id = c.child_run_id AND e.type IN ('await_ci.green', 'await_ci.red'))"
+}
+
+# The count of the tasks added after the breakdown as an epic's fix, by the id
+# the 10x skill gives one, where $1 holds.
+fix_tasks() {
+  root_count events "type = 'task_added' AND json_extract(data, '\$.task.id') LIKE 'epic-fix-%' AND $1"
 }
 
 # The engineer and 10x flows force a self-resume, so their run must show one.
@@ -243,6 +303,8 @@ case $kind in
     waited=$(drains_waited)
     not_once=$(tasks_not_run_once)
     restarts=$(root_count events "type = 'restarted'")
+    on_epic=$(epic_children 1)
+    deferred=$(epic_children_deferred)
     pulls=$(prs true)
     open_pulls=$(prs '.state != "MERGED"')
     check "every root task merged" "$((tasks >= 1 && unmerged == 0))" -eq 1
@@ -253,6 +315,7 @@ case $kind in
     check "the drain waited on a live child" "$waited" -ge 1
     check "no child lost or re-dispatched" "$((not_once + restarts))" -eq 0
     check "every PR merged" "$((pulls >= 1 && open_pulls == 0))" -eq 1
+    check "every epic child deferred its CI and waited on none" "$((on_epic >= 1 && deferred == on_epic))" -eq 1
     ;;
   architect)
     docs=$(root_count events "type = 'doc.written'")
@@ -347,5 +410,19 @@ esac
 if $unhappy; then
   red_green=$(red_then_green)
   check "CI answered red, then green" "$red_green" -eq 1
+fi
+if $unhappy && [[ $kind == 10x ]]; then
+  epic_red_green=$(epic_red_then_green)
+  reruns=$(calls "run rerun")
+  fixes=$(fix_tasks 1)
+  low_fixes=$(fix_tasks "json_extract(data, '\$.task.fuel') = 'low'
+    AND json_extract(data, '\$.task.base.kind') = 'on_epic'")
+  merge_commits=$(epic_merge_commits)
+  ready_on_green=$(epic_ready_on_green)
+  check "CI answered red on the epic, then green on a later commit of it" "$epic_red_green" -eq 1
+  check "gh run rerun called" "$reruns" -ge 1
+  check "one fix task, on the epic at Low Fuel" "$((fixes == 1 && low_fixes == 1))" -eq 1
+  check "the epic holds a merge commit" "$merge_commits" -ge 1
+  check "the epic's PR was marked ready, only on green CI" "$ready_on_green" -eq 1
 fi
 exit "$failed"

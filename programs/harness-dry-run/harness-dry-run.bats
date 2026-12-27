@@ -502,7 +502,7 @@ Fuel: Low" ]
   [[ $stderr != *"watcher failed"* ]]
 }
 
-@test "10x-unhappy verifies a 10x run whose CI answers red once" {
+@test "10x-unhappy verifies a 10x run whose epic stays red until a fix" {
   logged_in
   scripted_sessions
   plays 1 "$(root_is "finished	0	exit	")"
@@ -511,7 +511,7 @@ Fuel: Low" ]
 
   [ "$status" -eq 0 ] || fail "exit $status: $stderr"
   [ "$(cat "$BATS_TEST_TMPDIR/verified")" = "--10x --unhappy $(run_dir)" ]
-  [ "$(cat "$BATS_TEST_TMPDIR/ci")" = red-once ]
+  [ "$(cat "$BATS_TEST_TMPDIR/ci")" = epic-red ]
 }
 
 # PR #$1's fixture in the checkout, its head a new commit there on a new base

@@ -117,6 +117,8 @@ import State.Run.RunGen (
  )
 import State.Run.Work qualified as Work
 import State.Run.Work.Task qualified as Task
+import State.Step.Artifact (epicNameText)
+import State.Step.ArtifactGen (genEpicName, genEpicPrefix, genNearMiss)
 import State.Step.Build (Outcome (..))
 import State.Step.Gather (Outcome (..))
 import State.Step.Plan (Outcome (..))
@@ -163,6 +165,33 @@ spec = describe "State.Protocol.Advice" $ do
                         events
                 decided state = (due facts state, advise steps g facts state)
             decided (under one) === decided (under other)
+
+    it
+        "ci_is_deferred_exactly_when_the_pr_github_shows_is_open_and_into_an_epic_else_when_the_logged_draft_is"
+        . hedgehog
+        $ do
+            from <- forAll genStart
+            logged <- forAll genBase
+            shown <- forAll . Gen.frequency $ [(1, pure Nothing), (2, Just <$> genShown)]
+            let under = start {principal = from.principal, interface = from.interface}
+                (into, base) = maybe logged fst shown
+                over = any ((`elem` [IsMerged, IsClosed]) . (.readiness) . snd) shown
+                deferred = into == AnEpic && not over
+                opens prefix (Branch name) = prefix `Text.isPrefixOf` name
+            cover 10 "into epic/<name>" (into == AnEpic && opens "epic/" base)
+            cover 10 "into epic-<name>" (into == AnEpic && opens "epic-" base)
+            cover 10 "into a near miss of an epic" (into == NearMiss)
+            cover 10 "into main" (into == Main)
+            cover 10 "deferred" deferred
+            cover 5 "into an epic, but over" (into == AnEpic && over)
+            cover 5 "no PR shown, an epic logged" (isNothing shown && fst logged == AnEpic)
+            cover 5 "no PR shown, no epic logged" (isNothing shown && fst logged /= AnEpic)
+            cover
+                5
+                "an epic logged, a PR into no epic shown"
+                (isJust shown && fst logged == AnEpic && into /= AnEpic)
+            due noFacts {pr = snd <$> shown} (runUnder under (atCiDraftedInto (snd logged)))
+                === if deferred then Just (stepTook AwaitCiDeferred) else Nothing
 
     it "advice_is_equal_with_or_without_stopgaps" . hedgehog $ do
         events <- forAll genAccepted
@@ -711,6 +740,28 @@ spec = describe "State.Protocol.Advice" $ do
         it "waits on CI on the engineer's own PR, by its url" $
             next withPr (runAt (past 27))
                 `shouldBe` AwaitOn (CiOn (PrsKnown (prUrl :| [])))
+
+        it
+            "offers a wait on CI its green and red alone: the kernel records a deferred one"
+            $ map (.command) (advise steps g withPr (runAt (past 27))).leads
+                `shouldBe` ["state record await_ci.green", "state record await_ci.red <check>..."]
+
+        it
+            "leaves the wait on CI to the agent when no PR was read and the logged draft goes into main"
+            $ due noFacts (runAt (past 27)) `shouldBe` Nothing
+
+        it "defers the CI of a round's PR into an epic, then skips ready" $
+            [ due
+                noFacts
+                    { pr =
+                        Just (prOf IsReady) {draft = DraftPr prUrl (Branch "epic/limits") (Branch "b")}
+                    }
+                (runUnder userRound (past 27 <> went))
+            | went <- [[], [stepTook AwaitCiDeferred]]
+            ]
+                `shouldBe` [ Just (stepTook AwaitCiDeferred)
+                           , Just (stepTook (ReadySkipped prUrl))
+                           ]
 
         it "records ready once GitHub says the PR is ready" $
             due withPr {pr = Just (prOf IsReady)} atReady
@@ -1792,6 +1843,13 @@ knobs fuel = [fuelSet fuel]
 past :: Int -> [Event]
 past n = knobs Balanced <> take n happyPath
 
+-- | 'past' up to the wait on CI, its draft PR logged with this base.
+atCiDraftedInto :: Branch -> [Event]
+atCiDraftedInto base =
+    past 15
+        <> [stepTook (DraftDone (DraftPr (Url "u") base (Branch "b")))]
+        <> drop 16 (take 27 happyPath)
+
 -- | A pick's or a skip's outcome taken: this way out of this step.
 took :: Text -> Text -> Event
 took step way = Took mempty (pickOf step way)
@@ -1876,11 +1934,37 @@ genFanOutEvents tasks = do
     accepted kept e = either (const kept) (const (kept <> [e])) (tenXReplay tasks (kept <> [e]))
 
 genPullRequest :: Gen PullRequest
-genPullRequest =
-    PullRequest
-        <$> (DraftPr . Url <$> genText <*> pure (Branch "main") <*> pure (Branch "b"))
+genPullRequest = genPullRequestInto . snd =<< genBase
+
+genPullRequestInto :: Branch -> Gen PullRequest
+genPullRequestInto base =
+    PullRequest . (\url -> DraftPr (Url url) base (Branch "b"))
+        <$> genText
         <*> genSha
         <*> Gen.element [IsDraft, IsReady, IsMerged, IsClosed]
+
+-- | The PR GitHub shows, and what it goes into.
+genShown :: Gen ((Into, Branch), PullRequest)
+genShown = do
+    base <- genBase
+    (base,) <$> genPullRequestInto (snd base)
+
+-- | What a PR goes into.
+data Into = AnEpic | NearMiss | Main
+    deriving stock (Eq, Show)
+
+-- | A PR's base branch, an epic's twice as often: its name follows either prefix.
+genBase :: Gen (Into, Branch)
+genBase =
+    Gen.frequency
+        [
+            ( 2
+            , (AnEpic,) . Branch
+                <$> ((<>) <$> genEpicPrefix <*> (epicNameText <$> genEpicName))
+            )
+        , (1, (NearMiss,) . Branch . snd <$> genNearMiss)
+        , (1, pure (Main, Branch "main"))
+        ]
 
 -- | The second principal with the first's task shape.
 shapedAs :: Principal -> Principal -> Principal

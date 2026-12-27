@@ -191,6 +191,7 @@ fired() {
 a_10x_run_at_its_fan_out() {
   a_10x_root
   "$STATE" override breakdown the test skips the flow >/dev/null
+  git push -q origin main:refs/heads/epic/toy
   "$STATE" epic open toy --repo harness-dry-run/toy --branch epic/toy >/dev/null
   "$STATE" task add t1 Hello --base on_epic:toy --branch hello --fuel low >/dev/null
   "$STATE" task add t2 Bye --base on_epic:toy --branch bye --fuel low >/dev/null
@@ -206,6 +207,19 @@ child_started() {
     sed -n 's/^started //p'
 }
 
+# The child on branch $1 opened its PR into epic/toy on the fake gh and came to
+# its CI: the kernel reads the PR's base and defers.
+child_deferred() {
+  script_on_path gh "$BATS_TEST_DIRNAME/gh.sh"
+  export HARNESS_DRY_RUN_GH_STATE="$dir/gh"
+  (cd "$dir/$1" && git push -q origin "$1" &&
+    gh pr create --draft --base epic/toy --title "$1" --body b >/dev/null &&
+    child_at_ci "$1" && "$STATE" next >/dev/null)
+}
+
+# The child on branch $1 at its CI step.
+child_at_ci() { (cd "$dir/$1" && "$STATE" override await_ci "the test skips the flow" >/dev/null); }
+
 # Child run $1 hands back READY, as the 10x pipes it in.
 child_handed_back() { printf 'READY done\nRun: %s\n' "$1" | "$STATE" handback engineer >/dev/null; }
 
@@ -220,18 +234,31 @@ context_past_warn() {
 # epic's PR to main merged and the run finished; the origin and the fake gh's
 # PRs as the merges left them.
 the_rest_merged() {
+  tasks_merged "$@"
+  toy_pushed_to main
+  pr 3 MERGED "Delivers epic toy."
+  epic_delivered
+}
+
+# Task t1 merged, then t2 run and moved to $1 (merged unless given), both on
+# epic/toy.
+tasks_merged() {
   "$STATE" record task t1 merged https://github.com/harness-dry-run/toy/pull/1 >/dev/null
   c2=$(child_started t2 bye)
+  child_deferred bye
   child_handed_back "$c2"
   "$STATE" record task t2 "${1-merged}" https://github.com/harness-dry-run/toy/pull/2 >/dev/null
+  toy_pushed_to epic/toy
+  pr 1 MERGED "Adds hello.txt."
+  pr 2 MERGED $'Adds bye.txt.\n\n## Decided without you\n\n- **IMPORTANT: bye.txt - the goal flags it**'
+}
+
+# The epic's PR to main ready and merged, and the run finished.
+epic_delivered() {
   "$STATE" epic ready toy --pr https://github.com/harness-dry-run/toy/pull/3 >/dev/null
   "$STATE" epic merged toy >/dev/null
   "$STATE" record merge.done https://github.com/harness-dry-run/toy/pull/3 >/dev/null
   "$STATE" record gaps.done >/dev/null
-  toy_pushed_to epic/toy main
-  pr 1 MERGED "Adds hello.txt."
-  pr 2 MERGED $'Adds bye.txt.\n\n## Decided without you\n\n- **IMPORTANT: bye.txt - the goal flags it**'
-  pr 3 MERGED "Delivers epic toy."
 }
 
 # The origin's branches $@ holding hello.txt and bye.txt, each its line.
@@ -255,13 +282,58 @@ pr() {
 }
 
 a_passing_10x_run() {
+  t1_handed_back
+  the_rest_merged
+}
+
+# A 10x run whose task t1's child was reviewed, deferred its CI and handed back.
+t1_handed_back() {
   a_10x_run_at_its_fan_out
   context_past_warn
+  child_deferred hello
   review_finished "$c1" review
   child_handed_back "$c1"
   handed_over_and_relayed
-  the_rest_merged
 }
+
+# A 10x run whose epic, PR #3, is red once it holds both tasks, stays red after
+# a rerun and turns green once the fix tasks land, one per Fuel $@.
+an_unhappy_10x_run() {
+  local fuel n=0
+  export HARNESS_DRY_RUN_CI=epic-red
+  t1_handed_back
+  tasks_merged
+  gh pr create --draft --base main --head epic/toy --title "epic toy" --body b >/dev/null
+  gh pr checks 3 >/dev/null || true
+  gh run rerun 1 --failed >/dev/null
+  gh pr checks 3 >/dev/null || true
+  for fuel in "$@"; do
+    n=$((n + 1))
+    fix_merged "epic-fix-toy-$n" "$fuel" "$((n + 3))"
+  done
+  gh pr checks 3 >/dev/null || true
+  gh pr ready 3
+  gh pr merge 3 --squash --match-head-commit "$(origin_head epic/toy)" 2>/dev/null
+  epic_delivered
+}
+
+# Fix task $1 at Fuel $2 added on the epic, run, and its PR #$3 merged as a
+# merge commit. Every fix adds the toy.txt the epic's CI asks for.
+fix_merged() {
+  local child
+  "$STATE" task add "$1" Fix --base on_epic:toy --branch "$1" --fuel "$2" >/dev/null
+  child=$(child_started "$1" "$1")
+  (cd "$dir/$1" && git fetch -q origin && git reset -q --hard origin/epic/toy &&
+    echo "$1" >>toy.txt && git add toy.txt && git commit -q -m "$1")
+  child_deferred "$1"
+  child_handed_back "$child"
+  gh pr ready "$3"
+  gh pr merge "$3" --merge --match-head-commit "$(origin_head "$1")" 2>/dev/null
+  "$STATE" record task "$1" merged "https://github.com/harness-dry-run/toy/pull/$3" >/dev/null
+}
+
+# The commit branch $1 is at on the origin.
+origin_head() { git -C "$dir/origin.git" rev-parse "$1"; }
 
 @test "a 10x run that merged every task and PR, delivered the toy and drained on a live child passes" {
   a_passing_10x_run
@@ -270,7 +342,7 @@ a_passing_10x_run() {
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
   [[ $output != *FAIL* ]]
-  [ "$(grep -c '^PASS' <<<"$output")" -eq 13 ]
+  [ "$(grep -c '^PASS' <<<"$output")" -eq 14 ]
 }
 
 @test "a 10x run with a task delivered unmerged fails every root task merged" {
@@ -389,14 +461,129 @@ a_passing_10x_run() {
   [[ $output == *"FAIL a child review run finished"* ]]
 }
 
-@test "an unhappy 10x run passes when CI answered red, then green" {
-  a_passing_10x_run
-  ci_answered "fail aaa" "pass bbb"
+@test "a 10x run whose epic child recorded its own green CI fails the deferred check" {
+  a_10x_run_at_its_fan_out
+  child_at_ci hello
+  (cd "$dir/hello" && "$STATE" record await_ci.green >/dev/null)
+  child_handed_back "$c1"
+  handed_over_and_relayed
+  the_rest_merged
+
+  run --separate-stderr verify --10x "$dir"
+
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL every epic child deferred its CI and waited on none"* ]]
+}
+
+@test "a 10x run whose epic child deferred, then recorded a red CI, fails the deferred check" {
+  a_10x_run_at_its_fan_out
+  child_deferred hello
+  child_at_ci hello
+  (cd "$dir/hello" && "$STATE" record await_ci.red "the test's failure" >/dev/null)
+  child_handed_back "$c1"
+  handed_over_and_relayed
+  the_rest_merged
+
+  run --separate-stderr verify --10x "$dir"
+
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL every epic child deferred its CI and waited on none"* ]]
+}
+
+# Fails unless $2 is the one check that failed in verify's output $1.
+failed_only() { [ "$(grep '^FAIL' <<<"$1")" = "FAIL $2" ] || fail "$1"; }
+
+@test "an unhappy 10x run passes when its red epic got one Low Fuel fix task" {
+  an_unhappy_10x_run low
 
   run --separate-stderr verify --10x --unhappy "$dir"
 
   [ "$status" -eq 0 ] || fail "exit $status: $output"
-  [[ $output == *"PASS CI answered red, then green"* ]]
+  [ "$(grep -c '^PASS' <<<"$output")" -eq 20 ]
+}
+
+@test "an unhappy 10x run with two fix tasks fails the fix task check" {
+  an_unhappy_10x_run low low
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "one fix task, on the epic at Low Fuel"
+}
+
+@test "an unhappy 10x run whose fix task is not at Low Fuel fails the fix task check" {
+  an_unhappy_10x_run max
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "one fix task, on the epic at Low Fuel"
+}
+
+@test "an unhappy 10x run with no fix task fails each check of the fix" {
+  a_passing_10x_run
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  [[ $output == *"FAIL CI answered red on the epic, then green on a later commit of it"* ]]
+  [[ $output == *"FAIL gh run rerun called"* ]]
+  [[ $output == *"FAIL one fix task, on the epic at Low Fuel"* ]]
+  [[ $output == *"FAIL the epic holds a merge commit"* ]]
+  [[ $output == *"FAIL the epic's PR was marked ready, only on green CI"* ]]
+}
+
+@test "an unhappy 10x run whose red CI was only a task's PR fails the red epic check" {
+  an_unhappy_10x_run low
+  # The fix's head is on the epic as the merge commit's second parent.
+  printf '%s\n' "fail $(origin_head epic-fix-toy-1)" "pass $(origin_head epic/toy)" >"$dir/gh/checks.log"
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "CI answered red on the epic, then green on a later commit of it"
+}
+
+@test "an unhappy 10x run whose epic turned green on the red commit fails the red epic check" {
+  an_unhappy_10x_run low
+  printf '%s\n' "fail $(origin_head epic/toy)" "pass $(origin_head epic/toy)" >"$dir/gh/checks.log"
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "CI answered red on the epic, then green on a later commit of it"
+}
+
+@test "an unhappy 10x run that never reran the red CI fails the rerun check" {
+  an_unhappy_10x_run low
+  sed -i '/^run rerun/d' "$dir/gh/calls.log"
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "gh run rerun called"
+}
+
+@test "an unhappy 10x run whose fix was squashed fails the merge commit check" {
+  an_unhappy_10x_run low
+  squashed=$(git -C "$dir/origin.git" commit-tree "epic/toy^{tree}" -p epic/toy^1 -m squashed)
+  sed -i "s/$(origin_head epic/toy)/$squashed/" "$dir/gh/checks.log"
+  git -C "$dir/origin.git" update-ref refs/heads/epic/toy "$squashed"
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "the epic holds a merge commit"
+}
+
+@test "an unhappy 10x run that marked the epic's PR ready while red fails the ready check" {
+  an_unhappy_10x_run low
+  echo "fail epic/toy $(origin_head epic/toy^1)" >>"$dir/gh/ready.log"
+
+  run --separate-stderr verify --10x --unhappy "$dir"
+
+  [ "$status" -eq 1 ]
+  failed_only "$output" "the epic's PR was marked ready, only on green CI"
 }
 
 # The store holds an architect run in place of setup's engineer run, its Fuel
