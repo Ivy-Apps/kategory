@@ -387,6 +387,9 @@ spec = describe "an in-flight log, as stored" $ do
         "replays the old Low run's derisk.enough at skip_derisk as derisk's run, then its own edge"
         $ [stateAt g (rowsUpTo n lowBeforeSkips) | n <- [4, 5]]
             `shouldBe` [StateName "skip_derisk", StateName "derisk/notes"]
+    it "replays that run cut before CI answered to await_ci, and cut after its green to ready" $
+        [stateAt g (rowsUpTo n lowBeforeSkips) | n <- [27, 28]]
+            `shouldBe` [StateName "await_ci", StateName "ready"]
     it
         "takes a new pick with no verdict at that run's third review: it holds no requirement"
         $ let atPick = Text.unlines (init (Text.lines textVerdicts))
