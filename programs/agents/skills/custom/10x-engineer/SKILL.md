@@ -353,8 +353,8 @@ and, green, runs `gh pr ready`. Resumed with "CI finished" under a parent, do
 the same for the child that awaits it, in the foreground: unrecorded,
 `state next` hands back `AWAIT ci` again. A check also red on the head of the default branch: Base.
 
-A PR into an epic goes straight back to the merge loop. Any other PR, after
-a fixer's push once the child is done: `state record task <id> ci <url>`,
+After a fixer's push once the child is done, a PR into an epic goes straight
+back to the merge loop. Any other PR: `state record task <id> ci <url>`,
 the same wait. Red: a fresh ci-fixer per `references/brief.md`, and the same
 check red 2 rounds in a row is stuck (Failures). `conflicting` takes Rebase
 in `${CLAUDE_SKILL_DIR}/references/merge.md`; `no-checks` follows
@@ -426,9 +426,10 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   with one empty commit, as GitHub refuses a PR with no commits:
   `git -C <clone> push origin "$(git -C <clone> commit-tree 'origin/main^{tree}' -p origin/main -m 'Draft: epic <name>')":refs/heads/epic/<name>`,
   and `state epic open <name> --repo <owner>/<repo> --branch epic/<name>`.
-  An epic that already has a branch and a draft PR keeps both: only
-  `state epic open <name> --repo <owner>/<repo> --branch <its branch>` is left
-  to do.
+  An epic that already has a branch and a draft PR keeps both: skip the push
+  and `gh pr create`, run `state epic open` with `--branch <its branch>`, and
+  add `## Tasks` to its body. Its children skip their CI wait only if the
+  branch is named `epic/<name>` or `epic-<name>`.
 - Right after, open the final PR to `main` as a draft with
   `gh pr create --draft`. Its body is the six blocks for the epic, from the
   plan, in `pr-description`'s shape. Right after the Approach comes `## Tasks`,
@@ -520,14 +521,16 @@ repos go on. The base fix takes CI, the queue and
 the merge loop like any PR; parked, it asks: retry it, or park the PRs it
 holds.
 
-**Red epic.** An epic's PR, draft or ready, is red or conflicting. Red on the
-default branch too: Base. Red on an older head: wait again. Else rerun the
-failed jobs once, `gh run rerun <run> --failed`, and wait again. Still red, or
-conflicting: add a task `epic-fix-<name>-<n>` with
+**Red epic.** An epic's PR, draft or ready, is red or conflicting. An epic a
+child 10x opened: resume that child with the result, and stop here. Red on the
+default branch too: Base. Red on an older head: wait again. Red otherwise:
+rerun the failed jobs once, `gh run rerun <workflow run id> --failed`, and wait
+again. Still red, or conflicting: add a task `epic-fix-<name>-<n>` with
 `--base on_epic:<name> --fuel low` and no confirmation. One open per epic, and
 other tasks go on. Its brief: merge the default branch in, then fix
-<the failure>, or revert the PR that broke it. The same failure after that fix
-is Stuck (Failures 3).
+<the failure>, or revert the PR that broke it. The review covers only the fix
+and the conflict resolution. The same failure after that fix:
+`state ask --kind Stuck`.
 
 Check a worker's claim about broken infrastructure yourself before acting on
 it. Parked work is never discarded: keep its branch and PR.
@@ -555,8 +558,9 @@ with the session, so:
 2. Read `gh pr checks` and the reviews once for each open PR, each live
    epic's PR included. Wait again on each PR whose CI is pending, as CI does,
    but never on a PR into an epic. An epic child at `AWAIT ci`: resume it at
-   once, start no wait. An epic's PR red or conflicting: Red epic. A change
-   request or comment on a task with a running child: `state record held`.
+   once with "Run `state next`." An epic's PR red or conflicting: Red epic.
+   A change request or comment on a task with a running child: `state record
+   held`.
 3. With `restarted` logged, `state next` prints `RESUME` for each child that
    lost its agent: a fresh agent of the role it names, with its spawn
    prompt; its `state init` line resumes its run. A ci-fixer whose `<head>` is no longer the live head pushed: a rebase

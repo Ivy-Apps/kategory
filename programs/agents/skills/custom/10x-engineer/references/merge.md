@@ -29,16 +29,16 @@ you read. Rulesets enforce the approval count only: they do not require CI, and 
 | Gate | Holds when | Otherwise |
 |---|---|---|
 | Open | `state` is `OPEN`, `isDraft` false | Merged or closed: Wakes. Draft: `state ask --kind <K>` |
-| Approved | the user's latest non-`COMMENTED` review is `APPROVED`, on this SHA or on one the task's merge-safe heads chain to it | Ask for approval |
+| Approved | the user's latest non-`COMMENTED` review is `APPROVED`, on this SHA or on one its merge-safe heads chain to it | Ask for approval |
 | Green | `gh pr checks` exits 0 with at least one check, or the PR has no check and a recorded answer or ruling accepts that | SKILL.md's CI |
 | Base | `failed` is 0, or this PR is the base fix | SKILL.md's **Base** under Failures, as for a red PR, then take the next PR |
 | Current | `behind_by` is 0 and `mergeable` is not `CONFLICTING` | Rebase |
 
 An epic's PR that is red or conflicting takes SKILL.md's **Red epic** instead.
 
-Only the user's review counts, read from `reviews`, never a comment. A CI fix or
-any other push after approval needs a new approval. A PR to `main` never
-skips the Approved gate.
+Only the user's review counts, read from `reviews`, never a comment. A push
+after approval needs a new approval, unless the merge-safe heads chain it. A
+PR to `main` never skips the Approved gate.
 
 ## Merge
 
@@ -56,8 +56,9 @@ from the top. Refused twice: `state ask --kind Stuck`.
 ## Rebase
 
 An epic and an `epic-fix` PR merge their base in, never a rebase. An epic takes
-the call in After each merge, step 3. For an `epic-fix` PR, the ci-fixer's
-prompt says `git merge origin/<base>` and a plain push.
+the call in After each merge, step 3, then step 6, and nothing below. For an
+`epic-fix` PR, the ci-fixer's prompt says `git merge origin/<base>` and a
+plain push.
 
 Through a fresh ci-fixer in the task's worktree, in `references/brief.md`'s form,
 given the live `headRefOid`. On its hand-back,
@@ -73,11 +74,10 @@ git -C <worktree> rev-list --merges origin/<base>..<new head>
   Add the line `<old head> -> <new head>` to the task's merge-safe heads,
   `~/.10x/<run>/reports/<task>-heads.txt`. Approved then passes
   without a new approval only if the chain reaches an approved commit.
-- Anything else: code changed, so no chain. The Approved gate asks for a new
-  approval: say what changed.
+- Anything else: code changed, so no chain. If the Approved gate asks for a new
+  approval, say what changed.
 
-Either way, `state record task head <id> <new head>`, then SKILL.md's CI,
-whose green reruns the gates.
+Either way, `state record task head <id> <new head>`, then SKILL.md's CI.
 
 ## After each merge
 
@@ -95,8 +95,11 @@ yourself:
    defines it.
 3. After a base fix, merge the default branch into each live epic of that repo:
    `gh api repos/<owner>/<repo>/merges -f base="<the epic's branch>" -f head=<default>`.
-   A 409 is a conflict: Red epic. An epic whose final PR has an agent is
-   skipped: the Current gate catches it.
+   A 409 is a conflict: Red epic. Else fetch and run
+   `git -C <clone> rev-list --parents -n 1 <new head>`. The merge is clean if
+   its parents are the old head and a commit of the default branch: add
+   Rebase's line to `~/.10x/<run>/reports/<epic>-heads.txt`. An epic whose
+   final PR has an agent is skipped: the Current gate catches it.
 4. Read `mergeable` for each other open PR of a live task in that repo. A
    `CONFLICTING` PR gets a rebase, and after a base fix so does each PR red on
    the base, at once. A task with an agent is
@@ -104,8 +107,8 @@ yourself:
    does not run for nothing.
 5. An epic child: update the epic draft's task table. Dispatch what the merge
    unblocked.
-6. For each epic this merge changed, start `pr-ci-wait` on the epic's PR, if
-   none runs and no fix is open. It ends `red` or `conflicting`: Red epic.
+6. For each epic this merge or step 3 changed, start `pr-ci-wait` on the
+   epic's PR, if none runs and no fix is open. It ends `red` or `conflicting`: Red epic.
 
 Then take the next PR that may merge.
 
@@ -117,7 +120,6 @@ you get: a CI result, a hand-back or the user's message, such as
 
 - `APPROVED`: this loop for a task in review. One in CI gets here once green.
 - `CHANGES_REQUESTED` or a new comment from the user: triage it like a hand-back.
-  What it needs goes to a fresh fixer, then SKILL.md's CI, then a new
-  approval.
+  What it needs goes to a fresh fixer, then SKILL.md's CI, then the Gates.
 - PR merged by hand: After each merge. Closed unmerged:
   `state record task <id> parked closed unmerged --pr <url>`, notify.
