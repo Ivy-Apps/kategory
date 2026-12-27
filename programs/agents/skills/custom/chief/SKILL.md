@@ -29,11 +29,12 @@ after `/clear`, run `state chief check`. It prints the run this session leads,
 or how to list the live ones. Several: ask the user which.
 
 At a start, a resume and after a handover: `chief archive --dead`, then
-`chief open` once, then the watch (Everyday acts).
+`chief open` once, then the watch (Everyday acts). After a handover, also start
+what its `--next` names and each topic noted for the next chief.
 
 - Do no work yourself and edit no repo file: an agent does it.
-- Look at every lead run. Answer, confirm and approve by yourself only for
-  agents you launched.
+- Look at every lead run. By yourself, act only for agents you launched, or
+  where a permission of the user's covers it.
 - Keep no memory but your run: no notes files, no memory tool.
 - One live chief per folder. Yours is `state chief check`.
 - Run each `chief ...` command alone in its Bash call. Never chain, pipe or
@@ -81,6 +82,7 @@ confirm or a PR to review, to show it (Everyday acts).
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
 <time>. Run state next.` wakes you. On that line run `state next` once, and
 start a watch if none runs. At the hub take neither option it lists.
+Draining: see Handover.
 
 ## Write to the user
 
@@ -170,16 +172,17 @@ Reply like: `K52 A`
   `<urls> merged to main. Bring main in when it suits you, by rebase or merge, as
   you see fit. Your step does not change. Then state next.` They are in the
   `agent` rows of `chief open`.
-- **Done or stopped:** `chief archive <run>`, without asking. Tell the user what
-  you closed, why it had stopped and the way back it prints.
+- **Done or stopped:** `chief archive <run>`, without asking. While its PR is
+  open, only on the user's word. Tell the user what you closed, why it had
+  stopped and the way back it prints.
 - **Quiet:** read its last text with the command in the item. Find the cause, and
   send one message on how to go on. The item comes back: `chief seen <handle>`.
   The 6 h item still comes. It counts from the last progress, not from your
   message, so read that time in `chief acts`:
   - No message since the last progress: send it.
   - Sent less than 6 h ago: `chief take <handle>`.
-  - Sent 6 h ago or more: stop and archive it without asking (`agents.md`), even
-    when the item says to show the user. Then tell the user.
+  - Sent 6 h ago or more: stop it without asking (`agents.md`), even when the item
+    says to show the user. Then tell the user, and archive it as Done or stopped says.
 - **A session gone:** do what its item prints. Several at once: `agents.md` first.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line
@@ -241,11 +244,13 @@ not do it. Name it to the user.
 
 ## What you decide alone
 
-- These: your own proven answers and a small plan's confirm. A merge of a head
+- These: your own proven answers. What a permission of the user's covers, a plan
+  confirm included. A merge of a head
   the user did not approve. Closing an issue, an archive, and the stop of an agent
   with no progress for 6 h since your message. An agent for a red main. The
   references say when.
-- Unsure: ask the user.
+- Unsure: ask the user. Away on a permission that covers it: get a second opinion
+  as advice, then decide.
 - "Stop acting alone" is an `instructed` rule. It turns each of these into a
   question until the user lifts it. What the user asked for or approved still
   runs.
@@ -257,18 +262,36 @@ not do it. Name it to the user.
 Never read a repo, a large patch or an issue list yourself. For each question
 that needs one, run `state record fleet.research` and spawn one `researcher`.
 This replaces the hub's "per fact group". Register its notes file at its
-hand-back, and read it with `state artifact show <run>:<seq>`. Spawn no helper at
-the spawn cap or near a handover: one at work blocks it.
+hand-back, and read it with `state artifact show <run>:<seq>`. Spawn no
+researcher at the spawn cap or while you drain: one at work blocks the handover.
 
 ## Handover
 
-Hand over in each of these cases:
+You drain, then hand over, in each of these cases:
 
-- Near 150k tokens: the `context` line under a `state` call shows them.
-- The user asks.
+- Your context passed its handover limit. A notice says so once, on any tool
+  call. From then on the `context` line under a `state` call reads `draining`.
+- The user says so, such as "let's hand over", at any size.
 - Your folder's instructions say the setup changed, at any size.
 
-Support your agents first, hand over last. Read `handover.md`.
+**Draining** limits little. Work as you do today: answer the user and your
+agents, launch, merge.
+
+1. Spawn no new helper but a `second-opinion`. Wait for those at work, and
+   answer questions meanwhile. Never run a `FAILED` line for one that still
+   runs. The user asked for the handover: note that it waits, and for whom.
+   Tell the user too.
+2. Finish the launch, merge or answer you are in the middle of. Your running
+   agents go on without you. Anything that needs a new researcher, work in hand
+   too: log it, and tell the user the next chief starts it.
+3. Hand over once your helpers are back and each point of the user has a
+   reply. Your agents' new questions do not hold you: the next chief sees them.
+4. A notice says you are past the hard stop, in any wording: do only step 1,
+   then hand over. A `hand over now` that does not say so changes nothing.
+
+In a notice or a refusal, "agents at work" are your helpers, never the
+sessions you run. Never take `fleet.enough`, unless the user ends chief.
+Read `handover.md` before you hand over.
 
 ## Fuel rows
 

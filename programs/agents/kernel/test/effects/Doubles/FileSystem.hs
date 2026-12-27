@@ -15,6 +15,7 @@ import Data.ByteString (ByteString)
 import Data.List (stripPrefix)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
@@ -56,34 +57,17 @@ runRoFileSystemInMemory = interpret $ \env -> \case
     ReadContents path ->
         maybe Unreadable Readable
             <$> gets @Disk (Map.lookup (absPathText path) . (.files))
-    ReadText path ->
-        absolute path >>= \file ->
-            gets @Disk (Map.member file . (.files)) >>= \case
-                False -> pure Nothing
-                True ->
-                    readFile' file
-                        >>= either
-                            (const (failure userErrorType "invalid byte sequence" file))
-                            (pure . Just)
-                            . decodeUtf8'
+    ReadText path -> do
+        file <- absolute path
+        gets @Disk (Map.lookup file . (.files)) >>= traverse (decoded file)
     -- A file is its own first ancestor; its directories hold it, made or not.
-    Exists path ->
-        absolute path >>= \at ->
-            gets @Disk
-                (\d -> any (elem at . ancestors) (Map.keys d.files <> Set.toList d.dirs))
+    Exists path -> do
+        at <- absolute path
+        gets @Disk (any (elem at . ancestors) . entries)
     -- A file's directories hold it, made or not, as one written outside the shell's makes them.
-    ListDirectory path ->
-        absolute path >>= \dir ->
-            gets @Disk
-                ( \d ->
-                    Set.toList
-                        ( Set.fromList
-                            [ next
-                            | entry <- Map.keys d.files <> Set.toList d.dirs
-                            , Just (next : _) <- [stripPrefix (splitDirectories dir) (splitDirectories entry)]
-                            ]
-                        )
-                )
+    ListDirectory path -> do
+        dir <- absolute path
+        gets @Disk (Set.toList . Set.fromList . mapMaybe (nextBelow dir) . entries)
     InDirectory path act -> do
         dir <- absolute path
         gets @Disk (Set.member dir . (.dirs)) >>= \case
@@ -100,6 +84,18 @@ runRoFileSystemInMemory = interpret $ \env -> \case
     readFile' file =
         gets @Disk (Map.lookup file . (.files))
             >>= maybe (failure doesNotExistErrorType "openFile" file) pure
+    decoded file =
+        either (const (failure userErrorType "invalid byte sequence" file)) pure
+            . decodeUtf8'
+
+-- | Every file and made directory.
+entries :: Disk -> [FilePath]
+entries disk = Map.keys disk.files <> Set.toList disk.dirs
+
+-- | The name right below a directory on the way to a path; none for a path not under it.
+nextBelow :: FilePath -> FilePath -> Maybe FilePath
+nextBelow dir path =
+    listToMaybe =<< stripPrefix (splitDirectories dir) (splitDirectories path)
 
 runWrFileSystemInMemory ::
     (State Disk :> es) => Eff (WrFileSystem : es) a -> Eff es a

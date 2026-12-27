@@ -17,7 +17,10 @@ module State.E2E.Drive (
     reopenOf,
     fleetRun,
     openRows,
+    flowRun,
     childRun,
+    childOn,
+    startedApart,
     directChild,
     childAtWork,
     childQuestion,
@@ -40,9 +43,14 @@ module State.E2E.Drive (
     spawnsOnPrompt,
     drive,
     driveOn,
+    startAt,
+    pipedBack,
     reviewedIn,
     strictlyReviewed,
     strictlyAtPlan,
+    Subagent (..),
+    workedThrough,
+    spawnBoundWith,
     contextHandover,
     researched,
     toImplement,
@@ -67,9 +75,9 @@ module State.E2E.Drive (
     fixed,
 ) where
 
-import Control.Monad (void, (<=<))
+import Control.Monad (void)
 import Data.Aeson (Value (Null))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -113,16 +121,12 @@ hand-back's hook replied.
 -}
 workerAt :: FilePath -> Repo -> Value -> Text -> IO [Text]
 workerAt hookBin repo agent w = do
-    _ <-
-        succeeded =<< hook hookBin repo "spawn" (spawnedAs repo agent "researcher" w)
-    _ <-
-        succeeded =<< hook hookBin repo "bind" (spawnResult repo agent "researcher" w)
-    succeeded
-        =<< hook
-            hookBin
-            repo
-            "handback"
-            (reportedBy repo (worker w "researcher") researched)
+    spawnBound hookBin repo agent "researcher" w
+    hooked
+        hookBin
+        repo
+        "handback"
+        (reportedBy repo (worker w "researcher") researched)
 
 {- | A 10x run at its fan-out in the repo's worktree, and the engineer @e1@ it
 spawned for task @t1@, whose hooks fire in the 10x's worktree: it ran its
@@ -170,7 +174,7 @@ handedOverLaunchedApart bin hookBin repo = do
             Null
             repo
             ["--notes", repo.notes, "--goal", "ship it"]
-    _ <- succeeded =<< state bin repo contextHandover
+    _ <- called bin repo contextHandover
     pure launched
 
 {- | A worktree of the repo where Claude Code's remote control puts one for
@@ -191,7 +195,7 @@ relayedTenX :: FilePath -> FilePath -> Repo -> IO (Repo, FilePath)
 relayedTenX bin hookBin repo = do
     (tenX, _, run) <- handedOverTenX bin hookBin repo
     let relayDir = relayWorktreeOf repo run
-    relayed <- succeeded =<< state bin tenX relaySuccessor
+    relayed <- called bin tenX relaySuccessor
     relayed `shouldSatisfy` elem ("successor dir: " <> Text.pack relayDir)
     pure (tenX, relayDir)
 
@@ -213,7 +217,7 @@ handedOverTenX bin hookBin repo = do
             Null
             tenX
             ["--notes", tenX.work, "--goal", "ship it"]
-    _ <- succeeded =<< state bin tenX contextHandover
+    _ <- called bin tenX contextHandover
     pure (tenX, bridge, run)
 
 -- | The relay's own worktree of the run in the repo, @<repo>/.claude/worktrees/relay-<run>@.
@@ -236,11 +240,10 @@ lawRuns =
                     repo
                     (Record ["stopgap", "a.b", "\"x\"", "--reason", "r"] : balancedPath)
             void
-                ( succeeded
-                    =<< state
-                        bin
-                        repo
-                        ["record", "gap", "--source", "harness", "the plan step was slow"]
+                ( called
+                    bin
+                    repo
+                    ["record", "gap", "--source", "harness", "the plan step was slow"]
                 )
         )
     , ("a 10x run at its fan-out", \bin repo -> void (tenXAtFanOut bin repo))
@@ -251,10 +254,10 @@ lawRuns =
 -}
 tenXAtFanOut :: FilePath -> Repo -> IO Text
 tenXAtFanOut bin repo = do
-    run <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+    run <- flowRun bin repo "10x"
     for_
         (brokenDownTo [plainTask "t1" [], plainTask "t2" ["t1"]])
-        (succeeded <=< state bin repo)
+        (called bin repo)
     pure run
 
 -- | A child of a lead: its task, its worktree, its run's id, and its next action before it stopped.
@@ -268,30 +271,24 @@ reopened. The lead's id and its stopped children.
 stoppedChildren ::
     FilePath -> FilePath -> Repo -> [Text] -> IO (Text, [Stopped])
 stoppedChildren bin hookBin repo tasks = do
-    parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+    parent <- flowRun bin repo "10x"
     for_
         (brokenDownTo [plainTask task [] | task <- tasks])
-        (succeeded <=< state bin repo)
+        (called bin repo)
     children <- for tasks $ \task -> do
         let engineer = "e-" <> task
-        _ <-
-            succeeded
-                =<< hook hookBin repo "spawn" (spawnedAs repo Null "engineer" engineer)
-        _ <-
-            succeeded
-                =<< hook hookBin repo "bind" (spawnResult repo Null "engineer" engineer)
+        spawnBound hookBin repo Null "engineer" engineer
         at <- worktree repo ("w-" <> Text.unpack task)
         run <- childRun bin at parent ("n-" <> Text.unpack task) task
-        Stopped task at run <$> (succeeded =<< state bin at ["next"])
-    _ <- succeeded =<< hook hookBin repo "resume" (sessionFrom "resume" repo)
-    for_ children $ \child -> succeeded =<< state bin child.at ["stop", "replan", "the", "lead", "died"]
-    _ <- succeeded =<< state bin repo ["stop", "replan", "the", "lead", "died"]
+        Stopped task at run <$> called bin at ["next"]
+    _ <- hooked hookBin repo "resume" (sessionFrom "resume" repo)
+    for_ children $ \child -> called bin child.at ["stop", "replan", "the", "lead", "died"]
+    _ <- called bin repo ["stop", "replan", "the", "lead", "died"]
     _ <-
-        succeeded
-            =<< state
-                bin
-                repo
-                ["init", "--resume", Text.unpack parent, "--reopen", "a new epic goes on"]
+        called
+            bin
+            repo
+            ["init", "--resume", Text.unpack parent, "--reopen", "a new epic goes on"]
     pure (parent, children)
 
 -- | The lead's reopen of this task's stopped child.
@@ -301,7 +298,7 @@ reopenOf task = ["retry", Text.unpack task, "--reopen", "--why", "the plan holds
 -- | A fleet run of the user's, bound by the session @s1@.
 fleetRun :: FilePath -> FilePath -> Repo -> IO Text
 fleetRun bin hookBin repo =
-    initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
+    leadRun bin hookBin repo ["--flow", "fleet"]
 
 {- | The rows of this kind that @state chief open@ prints for the session @s1@,
 which leads the fleet run. It exits 1 here, as no @CHIEF_SESSIONS@ tells the
@@ -311,6 +308,10 @@ openRows :: FilePath -> Repo -> Text -> IO [[Text]]
 openRows bin repo kind =
     filter ((== [kind]) . take 1) . map (Text.splitOn "\t") . (.out)
         <$> state bin (exporting "STATE_SESSION" "s1" repo) ["chief", "open"]
+
+-- | A run of this flow in the repo's own notes; its id.
+flowRun :: FilePath -> Repo -> String -> IO Text
+flowRun bin repo flow = startedIn bin repo ["--notes", repo.notes, "--flow", flow]
 
 -- | The child run a parent's brief starts for this task, its notes in @dir@ under the repo's root; its id.
 childRun :: FilePath -> Repo -> Text -> FilePath -> Text -> IO Text
@@ -326,6 +327,14 @@ childRun bin repo parent dir task =
         , Text.unpack task
         ]
 
+{- | The parent's child on this task, the @n@th by its worktree and its notes:
+that worktree and the child's id.
+-}
+childOn :: FilePath -> Repo -> Text -> Int -> Text -> IO (Repo, Text)
+childOn bin repo parent n task = do
+    at <- worktree repo ("w" <> show n)
+    (at,) <$> childRun bin at parent ("n" <> show n) task
+
 -- | A direct child of a parent at no fan-out, its notes in @dir@ under the repo's root; its id.
 directChild :: FilePath -> Repo -> Text -> FilePath -> IO Text
 directChild bin repo parent dir =
@@ -338,15 +347,13 @@ directChild bin repo parent dir =
 childAtWork :: FilePath -> Repo -> IO Text
 childAtWork bin repo = do
     parent <- tenXAtFanOut bin repo
-    w1 <- worktree repo "w1"
-    childRun bin w1 parent "n1" "t1"
+    snd <$> childOn bin repo parent 1 "t1"
 
 -- | A child run of a 10x fan-out in its own worktree, asking a Pick; that worktree and the question's id.
 childQuestion :: FilePath -> Repo -> IO (Repo, Text)
 childQuestion bin repo = do
     parent <- tenXAtFanOut bin repo
-    w1 <- worktree repo "w1"
-    _ <- childRun bin w1 parent "n1" "t1"
+    (w1, _) <- childOn bin repo parent 1 "t1"
     (w1,) <$> askedQid bin w1 "Pick" ["which", "lib?"]
 
 {- | Three runs, each in its own worktree and notes: the top 10x at its
@@ -366,7 +373,7 @@ data Tree = Tree
 
 treeOfRuns :: FilePath -> Repo -> IO Tree
 treeOfRuns bin repo = do
-    top <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+    top <- flowRun bin repo "10x"
     _ <- brokenDown bin repo [(plainTask "t1" []) {flow = TenXFlow}]
     w1 <- worktree repo "w1"
     let mid = w1 {notes = repo.root </> "n1"}
@@ -375,14 +382,14 @@ treeOfRuns bin repo = do
     w2 <- worktree repo "w2"
     let grand = w2 {notes = repo.root </> "n2"}
     grandRun <- briefedRun bin mid "engineer" "g1" grand
-    grandFirst <- succeeded =<< state bin grand ["next"]
+    grandFirst <- called bin grand ["next"]
     pure Tree {top, mid, midRun, midSpawn, grand, grandRun, grandFirst}
 
 -- | A 10x run's breakdown of these tasks, agreed and recorded; the @next@ after it.
 brokenDown :: FilePath -> Repo -> [Task] -> IO [Text]
 brokenDown bin repo tasks = do
-    for_ (brokenDownTo tasks) (succeeded <=< state bin repo)
-    succeeded =<< state bin repo ["next"]
+    for_ (brokenDownTo tasks) (called bin repo)
+    called bin repo ["next"]
 
 -- | The calls that record an agreed breakdown of these tasks ('breakdownArgs').
 brokenDownTo :: [Task] -> [[String]]
@@ -391,7 +398,7 @@ brokenDownTo = map (map Text.unpack) . breakdownArgs
 -- | The child run the parent's brief for this role and task starts in the child's notes, by the brief's init line; its id.
 briefedRun :: FilePath -> Repo -> String -> String -> Repo -> IO Text
 briefedRun bin parent role task child = do
-    brief <- succeeded =<< state bin parent ["brief", role, "--task", task]
+    brief <- called bin parent ["brief", role, "--task", task]
     case map Text.unpack . Text.words <$> lastMaybe brief of
         Just ("state" : "init" : flags) ->
             startedIn
@@ -407,12 +414,18 @@ own its @cd@ line names, where it runs.
 briefedChild ::
     FilePath -> Repo -> [String] -> Repo -> FilePath -> IO (Text, Repo)
 briefedChild bin parent briefArgs from notes =
-    briefedInit bin parent briefArgs from notes >>= \case
-        [line, _, next]
-            | Just run <- Text.stripPrefix "started " line
-            , Just top <- ownWorktreeNamed next ->
-                pure (run, parent {work = Text.unpack top, notes})
-        other -> fail ("not started in a worktree of its own: " <> show other)
+    startedApart parent notes =<< briefedInit bin parent briefArgs from notes
+
+{- | The run a @state init@ from the parent's worktree started, of what it
+printed: its id, and the worktree of its own it names, with these notes.
+-}
+startedApart :: Repo -> FilePath -> [Text] -> IO (Text, Repo)
+startedApart parent notes = \case
+    [line, _, next]
+        | Just run <- Text.stripPrefix "started " line
+        , Just top <- ownWorktreeNamed next ->
+            pure (run, parent {work = Text.unpack top, notes})
+    other -> fail ("not started in a worktree of its own: " <> show other)
 
 {- | What the parent's brief's one @state init@ line prints, run as written
 by @sh@ from this directory, its @<dir>@ these notes and its @<branch>@
@@ -420,11 +433,11 @@ by @sh@ from this directory, its @<dir>@ these notes and its @<branch>@
 -}
 briefedInit :: FilePath -> Repo -> [String] -> Repo -> FilePath -> IO [Text]
 briefedInit bin parent briefArgs from notes = do
-    said <- succeeded =<< state bin parent briefArgs
+    said <- called bin parent briefArgs
     line <- case filter ("state init " `Text.isInfixOf`) said of
         [one] ->
-            pure
-                (Text.replace "<dir>" (Text.pack notes) (Text.replace "<branch>" "main" one))
+            pure . Text.replace "<dir>" (Text.pack notes) . Text.replace "<branch>" "main" $
+                one
         _ -> fail ("not one init line: " <> show said)
     succeeded =<< shellLine bin from line
 
@@ -453,7 +466,7 @@ reachingFork :: OpenGraph -> Place -> ([[Text]], [Text])
 reachingFork g place = case Fold.childFork g place of
     Just (_, scoped)
         | scoped.fan `elem` fanOuts ->
-            let breakdown = stateNameText (qualify place.scope (breakdownName scoped.fan))
+            let breakdown = stateNameText . qualify place.scope . breakdownName $ scoped.fan
              in (
                     [ ["override", breakdown, "the", "plan", "is", "agreed"]
                     , taskAddArgs (plainTask "t1" [])
@@ -494,13 +507,15 @@ followed :: FilePath -> Text -> Repo -> [String] -> IO ()
 followed bin fix repo argv = do
     take 1 argv
         `shouldSatisfy` all (\verb -> ("state " <> Text.pack verb) `Text.isInfixOf` fix)
-    void (succeeded =<< state bin repo argv)
+    void (called bin repo argv)
 
 -- | @state ask --kind <kind> <question>@; the id it prints.
 askedQid :: FilePath -> Repo -> String -> [String] -> IO Text
 askedQid bin repo kind question = do
-    asked : _ <- succeeded =<< state bin repo (["ask", "--kind", kind] <> question)
-    pure (Text.drop (Text.length "asked ") asked)
+    asked <- called bin repo (["ask", "--kind", kind] <> question)
+    case foldMap Text.words (take 1 asked) of
+        ["asked", qid] -> pure qid
+        _ -> fail ("no question asked: " <> show asked)
 
 -- | The plan the lead writes to the notes dir; its path.
 writtenPlan :: Repo -> IO FilePath
@@ -517,14 +532,7 @@ relay :: FilePath -> Repo -> [Text] -> IO ()
 relay bin parent output = case dropWhile (not . ("HANDBACK " `Text.isPrefixOf`)) output of
     handback : run : _
         | Just report <- Text.stripPrefix "HANDBACK " handback ->
-            void
-                ( succeeded
-                    =<< stateIn
-                        bin
-                        parent
-                        (Text.unpack (Text.unlines [report, run]))
-                        ["handback", "engineer"]
-                )
+            void . pipedBack bin parent ["engineer"] . Text.unlines $ [report, run]
     _ -> expectationFailure ("no hand-back in " <> show output)
 
 -- | What a scenario does between two @state next@ calls.
@@ -584,58 +592,50 @@ driveOn bin repo acts = do
     rest <- traverse (\act -> (<>) <$> perform act <*> next) acts
     pure (recorded (concat (first : rest)))
   where
-    next = succeeded =<< state bin repo ["next"]
+    next = called bin repo ["next"]
     perform = \case
-        Record argv -> succeeded =<< state bin repo ("record" : argv)
-        Handback role report -> do
-            sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
-            succeeded =<< stateIn bin repo (Text.unpack (report sha)) ["handback", role]
+        Record argv -> called bin repo ("record" : argv)
+        Handback role report -> backAtHead [role] report
         Commit -> [] <$ commitLine repo
         OpenPr -> [] <$ writeFile repo.prJson (pullRequest True "OPEN")
         Override to ->
-            succeeded =<< state bin repo ["override", to, "the", "test", "starts", "here"]
+            called bin repo (startAt to)
         -- The spawn's PreToolUse, then its PostToolUse, which binds the worker.
         Spawn role ->
             (<>)
-                <$> hooked "spawn" (spawned repo role)
-                <*> hooked "bind" (spawnResult repo Null role "a1")
-        HandsBack role message -> hooked "handback" (reportedBack repo role message)
+                <$> fired "spawn" (spawned repo role)
+                <*> fired "bind" (spawnResult repo Null role "a1")
+        HandsBack role message -> fired "handback" (reportedBack repo role message)
         AskUser kind question -> do
-            asked <- succeeded =<< state bin repo (["ask", "--kind", kind] <> question)
-            case concatMap Text.words (take 1 asked) of
-                ["asked", qid] -> succeeded =<< state bin repo ["answer", Text.unpack qid, "yes"]
-                _ -> [] <$ expectationFailure ("no question asked: " <> show asked)
+            qid <- askedQid bin repo kind question
+            called bin repo ["answer", Text.unpack qid, "yes"]
         Planned -> do
             path <- writtenPlan repo
-            succeeded =<< state bin repo ["record", "plan.done", path]
-        Slicing argv -> succeeded =<< state bin repo ("slice" : argv)
-        SliceHandback slice report -> slicedBack "implementer" slice report
-        FixerHandback slice report -> slicedBack "fixer" slice report
-        Merged slice -> do
-            sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
-            succeeded =<< state bin repo ["slice", "merged", slice, Text.unpack sha]
-        FixJoined -> do
-            sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
-            succeeded =<< state bin repo ["record", "fix.done", Text.unpack sha]
+            called bin repo ["record", "plan.done", path]
+        Slicing argv -> called bin repo ("slice" : argv)
+        SliceHandback slice report -> backAtHead ["implementer", "--slice", slice] report
+        FixerHandback slice report -> backAtHead ["fixer", "--slice", slice] report
+        Merged slice -> calledAtHead ["slice", "merged", slice]
+        FixJoined -> calledAtHead ["record", "fix.done"]
         ChildReview groups kept judgement -> [] <$ childReview bin repo groups kept judgement
-    slicedBack role slice report = do
-        sha <- Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
-        succeeded
-            =<< stateIn
-                bin
-                repo
-                (Text.unpack (report sha))
-                ["handback", role, "--slice", slice]
+    backAtHead from report = pipedBack bin repo from . report =<< revision repo "HEAD"
+    calledAtHead argv = do
+        sha <- revision repo "HEAD"
+        called bin repo (argv <> [Text.unpack sha])
     -- The context a hook replies with, line by line, as the CLI prints it.
-    hooked name event = do
+    fired name event = do
         hookBin <- getEnv "STATE_HOOK_BIN"
-        said <- succeeded =<< hook hookBin repo name event
-        pure (concatMap contextLines said)
+        said <- hooked hookBin repo name event
+        pure (foldMap contextLines said)
     contextLines reply =
-        maybe
-            []
+        foldMap
             (map (unstated . aboutNoRun) . Text.lines)
             (replyField "context" [reply])
+
+-- | This report piped into @state handback@ with these arguments, which must succeed: what it printed.
+pipedBack :: FilePath -> Repo -> [String] -> Text -> IO [Text]
+pipedBack bin repo from report =
+    succeeded =<< stateIn bin repo (Text.unpack report) ("handback" : from)
 
 {- | A child review run of the worktree's run, at its review fork, with no
 hook: started by its brief's init line, run as written in the parent's
@@ -664,31 +664,24 @@ then prints.
 -}
 reviewedIn :: FilePath -> Repo -> [String] -> Int -> [String] -> IO [Text]
 reviewedIn bin lead groups kept judgement = do
-    let run = succeeded <=< state bin lead
-    mapM_
+    let run = called bin lead
+    traverse_
         run
         [ ["record", "fuel.set", "low"]
         , ["override", "review_plan", "the sources are gathered"]
         , ["record", "review_plan.done", "code"] <> groups
         ]
     tasks <- run ["tasks"]
-    let reviewers = map Text.unpack (plantedReviewers tasks)
-    mapM_ (\reviewer -> run ["reviewer", "spawned", reviewer]) reviewers
-    mapM_
-        ( \reviewer ->
-            succeeded
-                =<< stateIn
-                    bin
-                    lead
-                    (Text.unpack (childHandback kept tasks (Text.pack reviewer)))
-                    [ "handback"
-                    , Text.unpack (reviewerRole (Text.pack reviewer))
-                    , "--reviewer"
-                    , reviewer
-                    ]
-        )
-        reviewers
-    mapM_
+    let reviewers = plantedReviewers tasks
+    for_ reviewers $ \reviewer ->
+        run ["reviewer", "spawned", Text.unpack reviewer]
+    for_ reviewers $ \reviewer ->
+        pipedBack
+            bin
+            lead
+            [Text.unpack (reviewerRole reviewer), "--reviewer", Text.unpack reviewer]
+            (childHandback kept tasks reviewer)
+    traverse_
         run
         [ ["record", "triage.done"] <> map Text.unpack (keeping kept) <> judgement
         , ["record", "handback.done"]
@@ -705,28 +698,30 @@ what its @state next@ then prints.
 strictlyReviewed :: FilePath -> Repo -> IO [Text]
 strictlyReviewed bin repo = do
     hookBin <- getEnv "STATE_HOOK_BIN"
-    let run = succeeded <=< state bin repo
-        hooked name = succeeded <=< hook hookBin repo name
+    let run = called bin repo
     _ <- strictlyAtPlan bin repo "READY\nThe facts.\n"
     -- A review with no parent plans on a live requirement.
     _ <- run ["requirement", "add", "--source", "plan", "The change holds"]
     _ <- run ["record", "review_plan.done", "code", "R1"]
     tasks <- run ["tasks"]
-    for_ (plantedReviewers tasks) $ \reviewer -> do
-        let role = reviewerRole reviewer
-            agent = "a-" <> reviewer
-        _ <-
-            hooked
-                "spawn"
-                (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
-        _ <- hooked "bind" (spawnResult repo Null role agent)
-        hooked
-            "handback"
-            (reportedBy repo (worker agent role) (childHandback 0 tasks reviewer))
-    mapM_
+    for_ (plantedReviewers tasks) $ \reviewer ->
+        workedThrough
+            hookBin
+            repo
+            Subagent
+                { role = reviewerRole reviewer
+                , agent = "a-" <> reviewer
+                , prompt = "Reviewer: " <> reviewer <> "\nReview it.\n"
+                , report = childHandback 0 tasks reviewer
+                }
+    traverse_
         run
         [["record", "triage.done", "--verdict", "R1=met"], ["record", "handback.done"]]
     run ["next"]
+
+-- | The override that sets a run at this step.
+startAt :: String -> [String]
+startAt step = ["override", step, "the", "test", "starts", "here"]
 
 {- | A review run the user started here, past its start, at Low, moved by
 legal moves alone to @review_plan@: its risk loop's skeptic hands back
@@ -736,14 +731,37 @@ this report by its hooks, a strict review planning on research. What its
 strictlyAtPlan :: FilePath -> Repo -> Text -> IO [Text]
 strictlyAtPlan bin repo report = do
     hookBin <- getEnv "STATE_HOOK_BIN"
-    let run = succeeded <=< state bin repo
-        hooked name = succeeded <=< hook hookBin repo name
-    mapM_ run [["record", "fuel.set", "low"], ["next"], ["record", "risk.research"]]
-    _ <- hooked "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
-    _ <- hooked "bind" (spawnResult repo Null "skeptic" "a-skeptic")
-    _ <- hooked "handback" (reportedBy repo (worker "a-skeptic" "skeptic") report)
-    mapM_ run [["record", "risk.enough"], ["record", "risk/notes.done"]]
+    let run = called bin repo
+    traverse_
+        run
+        [["record", "fuel.set", "low"], ["next"], ["record", "risk.research"]]
+    workedThrough
+        hookBin
+        repo
+        Subagent
+            { role = "skeptic"
+            , agent = "a-skeptic"
+            , prompt = "Research it.\n"
+            , report
+            }
+    traverse_ run [["record", "risk.enough"], ["record", "risk/notes.done"]]
     run ["next"]
+
+-- | A subagent of the lead's: the prompt it is spawned with, and the message it hands back.
+data Subagent = Subagent {role :: Text, agent :: Text, prompt :: Text, report :: Text}
+
+-- | The lead spawns this subagent, its result binds it, and it hands back, each by its hook.
+workedThrough :: FilePath -> Repo -> Subagent -> IO ()
+workedThrough hookBin repo Subagent {role, agent, prompt, report} = do
+    spawnBoundWith hookBin repo role agent prompt
+    void $
+        hooked hookBin repo "handback" (reportedBy repo (worker agent role) report)
+
+-- | The lead spawns this child of this role with this prompt, and its result binds it.
+spawnBoundWith :: FilePath -> Repo -> Text -> Text -> Text -> IO ()
+spawnBoundWith hookBin repo role child prompt = do
+    _ <- hooked hookBin repo "spawn" (spawnedWith repo role child prompt)
+    void $ hooked hookBin repo "bind" (spawnResult repo Null role child)
 
 unstated :: Text -> Text
 unstated line = fromMaybe line (Text.stripPrefix "state: " line)
@@ -834,18 +852,26 @@ throughDerisk =
 
 -- | A Balanced run to its first Simplify of the PR.
 toSimplifyPr :: [Act]
-toSimplifyPr =
+toSimplifyPr = toSimplifyPrKeeping 1
+
+-- | 'toSimplifyPr', its child review keeping this many findings.
+toSimplifyPrKeeping :: Int -> [Act]
+toSimplifyPrKeeping kept =
     Record ["fuel.set", "balanced"]
         : toImplement
-            <> [ ChildReview [] 1 []
+            <> [ ChildReview [] kept []
                , Record ["pick.final"]
                , Handback "pr-describer" ready
                , Handback "pr-visualizer" ready
                ]
 
 balancedPath :: [Act]
-balancedPath =
-    toSimplifyPr
+balancedPath = balancedKeeping 1
+
+-- | A Balanced run to its end, its child review keeping this many findings.
+balancedKeeping :: Int -> [Act]
+balancedKeeping kept =
+    toSimplifyPrKeeping kept
         <> [ Handback "pr-simplifier" simplified
            , Record ["await_ci.green"]
            , Record ["ready.done", prUrlString]
@@ -883,47 +909,11 @@ balancedTranscript =
 
 -- | Balanced, its child review clean: the pick takes final, so no fix loop.
 cleanPath :: [Act]
-cleanPath =
-    Record ["fuel.set", "balanced"]
-        : toImplement
-            <> [ ChildReview [] 0 []
-               , Record ["pick.final"]
-               , Handback "pr-describer" ready
-               , Handback "pr-visualizer" ready
-               , Handback "pr-simplifier" simplified
-               , Record ["await_ci.green"]
-               , Record ["ready.done", prUrlString]
-               , Record ["gaps.done"]
-               ]
+cleanPath = balancedKeeping 0
 
+-- | A clean child review moves the parent as one with a finding does.
 cleanTranscript :: [Text]
-cleanTranscript =
-    [ "fuel.set -> gather"
-    , "gather.research -> gather/research"
-    , "gather/research.spawned -> gather"
-    , "gather.interview -> interview"
-    , "interview.asked -> gather"
-    , "gather/research.handed_back -> gather"
-    , "span_ended -> gather"
-    , "gather.enough -> gather/notes"
-    , "gather/notes.done -> skip_derisk"
-    , "skip_derisk.run -> derisk"
-    , "derisk.enough -> derisk/notes"
-    , "derisk/notes.done -> plan"
-    ]
-        <> refinedTranscript
-        <> ["confirm.confirmed -> draft"]
-        <> oneSliceTranscript
-        <> [ "skip_refactor.skip -> spawn_review"
-           , "pick.final -> describe"
-           , "describe.done -> skip_polish"
-           , "skip_polish.run -> visual"
-           , "visual.done -> simplify_pr"
-           , "simplify_pr.done -> await_ci"
-           , "await_ci.green -> ready"
-           , "ready.done -> gaps"
-           , "gaps.done -> out"
-           ]
+cleanTranscript = balancedTranscript
 
 {- | Low: its one researcher, then the kernel skips derisk (so no skeptic),
 the refine passes, the refactor and the PR's polish (visual, simplify_pr).

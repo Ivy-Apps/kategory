@@ -188,7 +188,7 @@ outcomeLine lineage prs kept = \case
             <> [ "answer to " <> code answer.root answer.question <> " not used yet"
                | answer <- unmoved lineage
                ]
-            <> concatMap prLeft prs
+            <> foldMap prLeft prs
             <> map keptLine kept
     code root question = codeText (questionCode root question.qid)
     prLeft (url, state) = case state of

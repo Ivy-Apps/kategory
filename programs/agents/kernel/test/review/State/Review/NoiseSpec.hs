@@ -21,51 +21,39 @@ import State.Review.Noise (
     parseAttributes,
  )
 import State.Review.Skip (Filter (..))
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "State.Review.Noise" $ do
     describe "classify" $ do
         it "marks a path as git did with ctx's old default attributes" $
-            [(raw, byDefault raw) | (raw, _) <- oldDefaults] `shouldBe` oldDefaults
+            verdicts oldDefaults `shouldBe` oldDefaults
         it "marks an SQLx offline query file as generated" $
-            [(raw, byDefault raw) | (raw, _) <- sqlxQueries] `shouldBe` sqlxQueries
+            verdicts sqlxQueries `shouldBe` sqlxQueries
         it "marks a Go file whose leading comments say it is generated" $
             [ (raw, header, classify (attrs []) (path raw) (PathAndHeader header))
             | (raw, header, _) <- goHeaders
             ]
                 `shouldBe` goHeaders
         it "marks a file whose attribute is set, with no default rule" $
-            classify (attrs [(FilterAttr Noise, Set)]) (path "docs/big.md") PathRules
+            classifyOne Noise Set "docs/big.md" PathRules
                 `shouldBe` Just Noise
         it "keeps a lockfile the repo opts back in" $
-            classify (attrs [(FilterAttr Generated, Unset)]) (path "flake.lock") PathRules
+            classifyOne Generated Unset "flake.lock" PathRules
                 `shouldBe` Nothing
         it "lets an opt-out block only its own filter" $
-            classify
-                (attrs [(FilterAttr Generated, Unset)])
-                (path "vendor/Cargo.lock")
-                PathRules
+            classifyOne Generated Unset "vendor/Cargo.lock" PathRules
                 `shouldBe` Just Vendored
         it "keeps a generated Go file the repo opts back in" $
-            classify
-                (attrs [(FilterAttr Generated, Unset)])
-                (path "api.pb.go")
-                (PathAndHeader [goMarker])
+            classifyOne Generated Unset "api.pb.go" (PathAndHeader [goMarker])
                 `shouldBe` Nothing
         it "lets the default apply to an unspecified attribute" $
-            classify
-                (attrs [(FilterAttr Generated, Unspecified)])
-                (path "Cargo.lock")
-                PathRules
+            classifyOne Generated Unspecified "Cargo.lock" PathRules
                 `shouldBe` Just Generated
         it
             "leaves a file whose attribute is unspecified, with no default rule, in review"
-            $ classify
-                (attrs [(FilterAttr Noise, Unspecified)])
-                (path "docs/big.md")
-                PathRules
+            $ classifyOne Noise Unspecified "docs/big.md" PathRules
                 `shouldBe` Nothing
         it "marks a renamed or copied file only as a path no default rule reads"
             . hedgehog
@@ -82,8 +70,8 @@ spec = describe "State.Review.Noise" $ do
             $ do
                 (given, p, header) <- forAll genCase
                 f <- forAll Gen.enumBounded
-                assert
-                    (maybe False (<= f) (classify (attrs (given <> [(FilterAttr f, Set)])) p header))
+                assert . any (<= f) $
+                    classify (attrs (given <> [(FilterAttr f, Set)])) p header
         it "marks no filter by the review-test attribute" . hedgehog $ do
             (given, p, header) <- forAll genCase
             state <- forAll Gen.enumBounded
@@ -109,11 +97,8 @@ spec = describe "State.Review.Noise" $ do
                     ]
         it "reads any other value as set" . hedgehog $ do
             value <-
-                forAll
-                    ( Gen.filter
-                        (`notElem` ["unset", "false", "unspecified"])
-                        (Gen.text (Range.linear 0 12) Gen.alphaNum)
-                    )
+                forAll . Gen.filter (`notElem` ["unset", "false", "unspecified"]) $
+                    Gen.text (Range.linear 0 12) Gen.alphaNum
             noiseValue value
                 === Right (Map.singleton (path "a.txt") (attrs [(FilterAttr Noise, Set)]))
         it "reads review-test" $
@@ -121,20 +106,22 @@ spec = describe "State.Review.Noise" $ do
                 `shouldBe` Right (Map.singleton (path "a.rs") (attrs [(TestAttr, Set)]))
         it "reads each path's review attributes and ignores the others" . hedgehog $ do
             entries <- forAll genEntries
-            parseAttributes (Text.concat (concatMap render entries))
+            parseAttributes (Text.concat (foldMap render entries))
                 === Right
                     ( Map.fromList
-                        [ (path raw, attrs (attrStates fields))
+                        [ (path raw, attrs states)
                         | (raw, fields) <- entries
-                        , not (null (attrStates fields))
+                        , let states = attrStates fields
+                        , not (null states)
                         ]
                     )
         it "reads no output as no attributes" $
             parseAttributes "" `shouldBe` Right Map.empty
         it "refuses output that ends mid-entry" $
-            isLeft (parseAttributes "Cargo.lock\0linguist-generated\0") `shouldBe` True
+            parseAttributes "Cargo.lock\0linguist-generated\0" `shouldSatisfy` isLeft
   where
-    byDefault raw = classify (attrs []) (path raw) PathRules
+    verdicts table = [(raw, classify (attrs []) (path raw) PathRules) | (raw, _) <- table]
+    classifyOne attr state = classify (attrs [(FilterAttr attr, state)]) . path
     noiseValue value = parseAttributes ("a.txt\0review-noise\0" <> value <> "\0")
 
 {- | Each path's verdict from @git check-attr@ with ctx's old NOISE_DEFAULTS
@@ -272,7 +259,7 @@ genNoisePath :: Gen Path
 genNoisePath = do
     dirs <- Gen.list (Range.linear 0 3) (Gen.element dirPool)
     name <- Gen.element namePool
-    pure (path (Text.intercalate "/" (dirs <> [name])))
+    pure . path . Text.intercalate "/" $ dirs <> [name]
   where
     dirPool =
         [ "src"
@@ -299,16 +286,17 @@ genNoisePath = do
 
 genHeader :: Gen [Text]
 genHeader =
-    Gen.list
-        (Range.linear 0 5)
-        ( Gen.element
+    Gen.list (Range.linear 0 5) $
+        Gen.element
             ["", "// license", goMarker, goMarker <> "\r", "package main", "import x"]
-        )
 
-{- | A path's check-attr attributes and values, review attributes mixed with
-others git reports. A review attribute carries the state its value means.
+{- | An attribute's name and value as check-attr prints them. A review
+attribute carries the state its value means.
 -}
-genEntries :: Gen [(Text, [(Maybe (Attr, AttrState), Text, Text)])]
+type Field = (Maybe (Attr, AttrState), Text, Text)
+
+-- | A path's fields, review attributes mixed with others git reports.
+genEntries :: Gen [(Text, [Field])]
 genEntries = do
     paths <- Gen.set (Range.linear 0 6) genNoisePath
     traverse
@@ -327,9 +315,8 @@ genEntries = do
             <$> Gen.element ["text", "eol", "diff", "linguist-language"]
             <*> Gen.element ["set", "unset", "lf", "Go"]
 
-attrStates ::
-    [(Maybe (Attr, AttrState), Text, Text)] -> [(Attr, AttrState)]
+attrStates :: [Field] -> [(Attr, AttrState)]
 attrStates fields = [state | (Just state, _, _) <- fields]
 
-render :: (Text, [(Maybe (Attr, AttrState), Text, Text)]) -> [Text]
+render :: (Text, [Field]) -> [Text]
 render (raw, fields) = [attribute raw name value | (_, name, value) <- fields]

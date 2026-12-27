@@ -55,6 +55,8 @@ spec = describe "State.Table" $ do
         problems = fromLeft [] . parseSteps roles
         reparse = problems . encode . Object
         rowNamed key = fromMaybe (error "no such row") (KeyMap.lookup key rows)
+        -- The table with one row changed.
+        withRow key change = KeyMap.insert key (change (rowNamed key)) rows
         -- 'Steps' and 'Roles' have no Eq: what is checked is the list of problems.
         roleProblems = fromLeft [] . parseRoles . encode
         withRoles members = Map.union (Map.fromList members) listed
@@ -108,17 +110,10 @@ spec = describe "State.Table" $ do
                            ]
 
         it "refuses a row run by a family's member, as its head runs the family's steps" $
-            fromLeft
-                []
-                ( parseRoles (encode (withRoles [("spike", "researcher")]))
-                    >>= ( `parseSteps`
-                            encode
-                                ( Object
-                                    (KeyMap.insert "research" (setField "runner" "spike" (rowNamed "research")) rows)
-                                )
-                        )
-                )
-                `shouldBe` ["research: spike is in researcher's family, so researcher runs the step"]
+            let spiked = parseRoles (encode (withRoles [("spike", "researcher")]))
+                table' = encode . Object $ withRow "research" (setField "runner" "spike")
+             in fromLeft [] (spiked >>= (`parseSteps` table'))
+                    `shouldBe` ["research: spike is in researcher's family, so researcher runs the step"]
 
     -- A group names its runner in the term ('State.Category.Flow.Group'), so the fold needs no table: it must be the table's.
     it "runs each forked step's group by the table's runner of that step" $ do
@@ -150,32 +145,23 @@ spec = describe "State.Table" $ do
         reparse (KeyMap.delete "fix" rows) `shouldBe` ["fix: no row"]
 
     it "refuses an inline row with a lead" $
-        reparse
-            (KeyMap.insert "plan" (setField "lead" "Spawn one." (rowNamed "plan")) rows)
+        reparse (withRow "plan" (setField "lead" "Spawn one."))
             `shouldBe` ["plan: an inline step has no lead"]
 
     it "refuses a role's row without a lead" $
-        reparse
-            (KeyMap.insert "fix_slice" (dropField "lead" (rowNamed "fix_slice")) rows)
+        reparse (withRow "fix_slice" (dropField "lead"))
             `shouldBe` ["fix_slice: a step run by fixer needs a lead"]
 
     it "refuses a row in no flow" $
-        reparse
-            ( KeyMap.insert
-                "fix"
-                (setValue "flows" (Array (pure (String "qa"))) (rowNamed "fix"))
-                rows
-            )
+        reparse (withRow "fix" (setValue "flows" (Array (pure (String "qa")))))
             `shouldBe` ["fix: flows names qa, which is no flow"]
 
     it "refuses a row run by a role that leads a flow" $
-        reparse
-            (KeyMap.insert "fix_slice" (setField "runner" "10x" (rowNamed "fix_slice")) rows)
+        reparse (withRow "fix_slice" (setField "runner" "10x"))
             `shouldBe` ["fix_slice: 10x leads a flow, so it runs no step as a subagent"]
 
     it "refuses references on every row but the reviewers step's" $
-        [ reparse
-            (KeyMap.insert key (setValue "references" someReferences (rowNamed key)) rows)
+        [ reparse (withRow key (setValue "references" someReferences))
         | key <- KeyMap.keys rows
         , key /= "review_group"
         ]
@@ -185,12 +171,7 @@ spec = describe "State.Table" $ do
                        ]
 
     it "reads references on the reviewers step" $
-        reparse
-            ( KeyMap.insert
-                "review_group"
-                (setValue "references" someReferences (rowNamed "review_group"))
-                rows
-            )
+        reparse (withRow "review_group" (setValue "references" someReferences))
             `shouldBe` []
 
     it "refuses a row for no step" $

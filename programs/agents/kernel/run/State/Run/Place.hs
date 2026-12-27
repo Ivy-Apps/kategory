@@ -199,7 +199,7 @@ start in one. These three are the one place to change if that layout changes.
 
 -- | Whether the directory is a worktree Claude Code's remote control made for a session.
 isBridge :: AbsPath -> Bool
-isBridge = maybe False (("bridge-" `isPrefixOf`) . snd) . claudeWorktree
+isBridge = any (("bridge-" `isPrefixOf`) . snd) . claudeWorktree
 
 {- | The repo a successor of a moved origin starts in, as the origin's path
 names it: @<repo>@ of @<repo>/.claude/worktrees/<name>@, where Claude Code

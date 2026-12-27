@@ -1,6 +1,7 @@
 -- | A task, and a legacy breakdown's tasks, read as the log spells them.
 module State.Run.CodecSpec (spec) where
 
+import Control.Monad (void)
 import Data.Aeson (Value, eitherDecodeStrictText)
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
@@ -68,7 +69,7 @@ spec = describe "State.Run.Codec" $ do
     it
         "refuses a breakdown that is empty, names a task twice or depends on a later task"
         $ map
-            (either Left (const (Right ())) . decodeBreakdown . breakdownJson)
+            (void . decodeBreakdown . breakdownJson)
             [ []
             , [plainTask "t1" [], plainTask "t1" []]
             , [plainTask "t1" ["t2"], plainTask "t2" []]
@@ -85,14 +86,12 @@ spec = describe "State.Run.Codec" $ do
 
     it "reads a task's shape and plan as the log tags them" $
         map
-            (\task -> decodeTask (taskJson task) == Right task)
+            readsBack
             [roundTask "t1" "https://pr/1", (plainTask "t1" []) {plan = ParentDecided}]
             `shouldBe` [True, True]
 
     it "reads a task's repo and worktree, each without the other" $
-        map
-            (\task -> decodeTask (taskJson task) == Right task)
-            [placed, placed {worktree = Nothing}, placed {repo = Nothing}]
+        map readsBack [placed, placed {worktree = Nothing}, placed {repo = Nothing}]
             `shouldBe` [True, True, True]
 
     it
@@ -186,7 +185,7 @@ spec = describe "State.Run.Codec" $ do
                             <*> Gen.element [" of the tests", ", interface", "x"]
                         ]
                     )
-            rest <- forAll (Gen.maybe ((<>) <$> Gen.element [".", ";"] <*> genProse))
+            rest <- forAll (Gen.maybe genSentenceOn)
             let raw = first' <> fold rest
             nonNone raw === Just raw
 
@@ -239,7 +238,7 @@ spec = describe "State.Run.Codec" $ do
 
         it "refuses a breakdown whose task is based on a later task, or on itself" $
             map
-                (either Left (const (Right ())) . decodeBreakdown . breakdownJson)
+                (void . decodeBreakdown . breakdownJson)
                 [ [(plainTask "t1" []) {base = OnTask (TaskId "t2")}, plainTask "t2" []]
                 , [(plainTask "t1" []) {base = OnTask (TaskId "t1")}]
                 ]
@@ -265,6 +264,10 @@ decodeBreakdown = decodedBy breakdownOf
 decodeTask :: Text -> Either Text Task
 decodeTask = decodedBy taskOf
 
+-- | Whether a task's JSON decodes to the task it was written from.
+readsBack :: Task -> Bool
+readsBack task = decodeTask (taskJson task) == Right task
+
 decodedBy :: (Value -> Parser a) -> Text -> Either Text a
 decodedBy parser raw = first Text.pack (eitherDecodeStrictText raw >>= parseEither parser)
 
@@ -273,7 +276,7 @@ saysNone :: Gen Text
 saysNone = do
     word' <- Gen.element ["none", "nothing"] >>= traverse' anyCase
     spaced <- (\l r -> l <> word' <> r) <$> spaces <*> spaces
-    rest <- Gen.maybe ((<>) <$> Gen.element [".", ";"] <*> genProse)
+    rest <- Gen.maybe genSentenceOn
     pure (spaced <> fold rest)
   where
     spaces = Gen.element ["", " ", "  "]
@@ -286,6 +289,10 @@ genWord =
     Gen.filter
         ((`notElem` ["none", "nothing"]) . Text.toLower)
         (Gen.text (Range.linear 1 8) Gen.alphaNum)
+
+-- | What follows a first sentence: the stop that ends it, then any prose.
+genSentenceOn :: Gen Text
+genSentenceOn = (<>) <$> Gen.element [".", ";"] <*> genProse
 
 -- | Any prose after a first sentence, stops and commas included.
 genProse :: Gen Text

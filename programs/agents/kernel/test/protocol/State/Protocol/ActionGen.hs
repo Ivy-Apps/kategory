@@ -1,6 +1,7 @@
 -- | Generators for the protocol's advice: the actions 'State.Protocol.Advice.deliver' prints.
 module State.Protocol.ActionGen (genAction) where
 
+import Data.List.NonEmpty (NonEmpty)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -34,7 +35,7 @@ genAction =
         , Advice.OnHold <$> genQuestion <*> genOneLine
         , Advice.AwaitOn
             <$> Gen.choice
-                [ Advice.CiOn . Advice.PrsKnown <$> Gen.nonEmpty (Range.linear 1 3) genUrl
+                [ Advice.CiOn . Advice.PrsKnown <$> few genUrl
                 , pure (Advice.CiOn Advice.PrUnknown)
                 , Advice.MergeOf <$> genText
                 ]
@@ -42,10 +43,9 @@ genAction =
         , Advice.TriageStop <$> genRunId <*> Gen.maybe genTaskId <*> genStop
         , Advice.TriageHandback <$> genAgentRole <*> genOneLine
         , Advice.AwaitWorker <$> genWorker
-        , Advice.AwaitChildren <$> Gen.nonEmpty (Range.linear 1 3) genTaskId
-        , Advice.AwaitMerge
-            <$> Gen.nonEmpty (Range.linear 1 3) ((,) <$> genTaskId <*> Gen.maybe genUrl)
-        , Advice.Run <$> Gen.nonEmpty (Range.linear 1 3) genOption
+        , Advice.AwaitChildren <$> few genTaskId
+        , Advice.AwaitMerge <$> few ((,) <$> genTaskId <*> Gen.maybe genUrl)
+        , Advice.Run <$> few genOption
         , Advice.Stopped <$> genStop
         , Advice.Done
             <$> Gen.choice
@@ -57,6 +57,8 @@ genAction =
                 ]
         ]
   where
+    few :: Gen a -> Gen (NonEmpty a)
+    few = Gen.nonEmpty (Range.linear 1 3)
     genAssignment =
         Gen.choice [ForTask <$> genTaskId, ForSlice <$> genSliceId]
     genUrl = Url <$> Gen.element ["https://pr/1", "https://pr/2"]

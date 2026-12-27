@@ -15,7 +15,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Doubles.Log (Access (Writable), withAccess)
 import Effects.Sessions (SessionState (Idle))
 import Numeric.Natural (Natural)
-import State.Artifact (sha256Of, sha256Text)
+import State.Artifact (sha256Of)
 import State.Cli.Shell.ChiefWorld (deeds)
 import State.Cli.Shell.World
 import State.Review.Finding (lineFrom)
@@ -71,7 +71,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
             source <- InstructedLine <$> lastSeq world isInstructed
             proof <- proofOf world source "sqlite"
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             ran.out `shouldSatisfy` any (Text.isInfixOf userRule)
             answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
 
@@ -91,7 +91,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                     (fromJust (lineFrom 2))
                 )
                 "use sqlite"
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
         ran.out `shouldSatisfy` any (Text.isInfixOf "We use sqlite, always.")
         answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
 
@@ -100,7 +100,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         $ \world -> do
             qid <- launchedAsking world "Design"
             agreedOn world qid
-            _ <- succeeded =<< state world (onFile qid)
+            succeeds world (onFile qid)
             mainHolds world "All gone.\n"
             before' <- rowsOfBoth world
 
@@ -141,49 +141,42 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             it ("refuses a question of kind " <> Text.unpack kind) $ \world -> do
                 qid <- launchedAsking world kind
                 agreedOn world qid
-                refusesAll
-                    world
-                    ("holds it as " <> kind <> ", a kind only the user answers")
-                    (byUsersWords qid)
+                refusesKind world kind (byUsersWords qid)
 
     describe "a plan's confirm" $ do
-        it
-            "is recorded on the user's permission, with the plan file as chief read it"
-            $ \world -> do
-                qid <- confirmingPlan world
-                agreedOn world qid
-
-                ran <- state world (onPermission qid)
-
-                source <-
-                    flip PermittedPlan planRead
-                        <$> lastSeq world isInstructed
-                proof <- proofOf world source "small plans"
-                (ran.code, ran.err) `shouldBe` (0, [])
-                ran.out `shouldSatisfy` any (Text.isInfixOf userPermission)
-                answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
-
-        it "is refused once the plan changed after chief read it, naming how to go on" $ \world -> do
-            qid <- confirmingPlan world
-            agreedOn world qid
-            putFile world planFile "the plan, edited since"
-
-            refusesAll
-                world
-                ( Text.unlines
-                    [ "fix: read the plan again: /other/plan.md"
-                    , "fix: get a new second opinion on it"
-                    , "fix: run the same command with --plan-sha256 "
-                        <> sha256Text (sha256Of "the plan, edited since")
-                    ]
+        for_ ["engineer", "10x"] $ \flow ->
+            it
+                ( "is recorded on the user's permission, with the plan file as it is then, for a run of "
+                    <> Text.unpack flow
                 )
-                (byPermission qid)
+                $ \world -> do
+                    qid <- confirmingPlanOf world flow
+                    putFile world planFile "the plan, edited since"
+
+                    ran <- state world (onPermission qid)
+
+                    shouldSucceedCleanly ran
+                    ran.out `shouldSatisfy` any (Text.isInfixOf userPermission)
+                    recordedOnPermission world $
+                        flip
+                            PermittedPlan
+                            (PlanFile (absolutePath planFile) (sha256Of "the plan, edited since"))
+
+        it "is recorded without its plan where the file cannot be read" $ \world -> do
+            qid <- confirmingPlan world
+            removeFile world planFile
+            succeeds world (onPermission qid)
+            recordedOnPermission world InstructedLine
+
+        it "is recorded without a plan where its run registered none" $ \world -> do
+            qid <- confirming world
+            succeeds world (onPermission qid)
+            recordedOnPermission world InstructedLine
 
         it
             "is logged by chief with the plan, printed the same by a rerun that logs nothing"
             $ \world -> do
                 qid <- confirmingPlan world
-                agreedOn world qid
                 takenOverBy world "s2" Null (Text.takeWhile (/= ':') qid)
                 modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
                 let answering = "chief" : onPermission qid
@@ -193,7 +186,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 again <- state world answering
 
                 after' <- rowsOfBoth world
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
                 for_ ["address: uds:/s2", "text:", "plan: /other/plan.md"] $ \line ->
                     ran.out `shouldSatisfy` elem line
                 givers <-
@@ -204,7 +197,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                     `shouldBe` (0, ["plan: /other/plan.md"], True)
 
         it
-            "is offered by the watch with the digest of the plan as it is then, on the same item"
+            "is offered by the watch where a permission covers it, the same after an edit of the plan"
             $ \world -> do
                 qid <- confirmingPlan world
 
@@ -212,22 +205,16 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 putFile world planFile "the plan, edited since"
                 second <- state world ["chief", "watch"]
 
-                for_ [(first', "the plan"), (second, "the plan, edited since")] $
-                    \(ran, text) -> do
-                        let digest = sha256Text (sha256Of text)
-                        ran.out `shouldSatisfy` elem "  plan: /other/plan.md"
-                        ran.out `shouldSatisfy` elem ("  plan sha256: " <> digest)
-                        take 1 ran.out
-                            `shouldSatisfy` any
-                                ( Text.isInfixOf
-                                    ( "chief answer '"
-                                        <> qid
-                                        <> " <option>' --quote '<line>' --plan-sha256 "
-                                        <> digest
-                                    )
-                                )
-                let itemsIn ran = filter ("item " `Text.isPrefixOf`) ran.out
-                itemsIn second `shouldBe` itemsIn first'
+                first'.out `shouldSatisfy` elem "  plan: /other/plan.md"
+                take 1 first'.out
+                    `shouldSatisfy` any
+                        ( Text.isInfixOf
+                            ( "if a permission covers it: chief answer '"
+                                <> qid
+                                <> " <option>' --quote '<line>', else show the user"
+                            )
+                        )
+                second.out `shouldBe` first'.out
 
         for_ unpermitted $ \(name, why, given, claim) ->
             it ("is refused " <> name) $ \world -> do
@@ -236,32 +223,23 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 given world
                 refusesAll world why ((qid <> " A") : claim)
 
-        it "is refused where its run registered no plan" $ \world -> do
-            qid <- confirming world
-            agreedOn world qid
-            refusesAll world "its run registered no plan" (byPermission qid)
-
         it "gives way to the user's own words" $ \world -> do
             qid <- confirmingPlan world
-            agreedOn world qid
-            _ <- succeeded =<< state world (onPermission qid)
+            succeeds world (onPermission qid)
 
             ran <- state world ["answer", qid <> " B", "--said", "B, not that plan"]
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             map fst <$> answersIn world otherNotes `shouldReturn` [Chose "A", Chose "B"]
 
     it "refuses a question its run raised to security" $ \world -> do
         _ <- launchedAsking world "Design"
         qid <- inChild world $ do
             fact <- askedQId world ["--kind", "Fact", "which", "store?"]
-            fact <$ (succeeded =<< state world ["forward", fact, "--raise", "security"])
+            fact <$ called world ["forward", fact, "--raise", "security"]
         _ <- byOthersAgent world ["forward", qid]
         agreedOn world qid
-        refusesAll
-            world
-            "holds it as Security, a kind only the user answers"
-            (byUsersWords qid)
+        refusesKind world "Security" (byUsersWords qid)
 
     it "refuses a question a run below raised to security and then closed" $ \world -> do
         QId root _ <- asQId <$> launchedAsking world "Design"
@@ -270,25 +248,19 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         _ <- byOthersAgent world ["forward", qid]
         _ <-
             asChildAgent world $
-                succeeded =<< state world ["forward", qid, "--raise", "security"]
+                called world ["forward", qid, "--raise", "security"]
         editLogIn
             world
             midNotes
             (appendEvent (answeredHere (asQId qid) (Chose "B") (ParentRun root)))
         agreedOn world qid
-        refusesAll
-            world
-            "holds it as Security, a kind only the user answers"
-            (byUsersWords qid)
+        refusesKind world "Security" (byUsersWords qid)
 
     it "refuses a user's kind without reading the file, as while origin is down" $ \world -> do
         qid <- launchedAsking world "Security"
         agreedOn world qid
         modifyIORef' world (\w -> w {originBranches = []})
-        refusesAll
-            world
-            "holds it as Security, a kind only the user answers"
-            (byFile qid)
+        refusesKind world "Security" (byFile qid)
 
     it "refuses a file for a run that names no repo" $ \world -> do
         mainHolds world rulesOnMain
@@ -329,16 +301,14 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
     it "goes by the hand-back that replaced an opinion's closing message" $ \world -> do
         qid <- launchedAsking world "Design"
         closedSaying world "o1" qid "Let me hand back.\n"
-        _ <-
-            succeeded
-                =<< hook
-                    world
-                    "handback"
-                    (handedBackBy "second-opinion" "o1" ("READY " <> qid <> " A\n"))
+        hookSucceeds
+            world
+            "handback"
+            (handedBackBy "second-opinion" "o1" ("READY " <> qid <> " A\n"))
 
         ran <- state world (onUsersWords qid)
 
-        (ran.code, ran.err) `shouldBe` (0, [])
+        shouldSucceedCleanly ran
 
     it
         "takes the user's own answer though chief piped in an opinion that asks the question"
@@ -353,7 +323,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
             ran <- state world ["answer", qid <> " B", "--said", "B"]
 
-            (ran.code, ran.err) `shouldBe` (0, [])
+            shouldSucceedCleanly ran
             map fst <$> answersIn world otherNotes `shouldReturn` [Chose "B"]
 
     for_ quotes $ \(name, why, given, claim) ->
@@ -426,38 +396,20 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
     unpermitted =
         [
             ( "on a rule, though it is the user's"
-            , "no line of a permission of the user's in force holds the quote \"sqlite\""
+            , "holds it as Confirm, a kind only the user answers"
             , \_ -> pure ()
             , ["--quote", "sqlite"]
             )
         ,
             ( "on a file, as while origin is down"
-            , "a plan's confirm takes no --file"
+            , "holds it as Confirm, a kind only the user answers"
             , \world -> modifyIORef' world (\w -> w {originBranches = []})
             , ["--quote", "use sqlite", "--file", "docs/rules.md"]
-            )
-        ,
-            ( "while the plan file cannot be read"
-            , "its plan file cannot be read: /other/plan.md"
-            , (`removeFile` planFile)
-            , ["--quote", "small plans"]
-            )
-        ,
-            ( "with no digest of the plan chief read"
-            , "it confirms a plan, and no --plan-sha256 says which text of it you read"
-            , \_ -> pure ()
-            , ["--quote", "small plans"]
             )
         ]
 
     quotes =
         [
-            ( "a plan's digest, as it confirms none"
-            , "it confirms no plan, so --plan-sha256 does not fit it"
-            , \_ -> pure ()
-            , ["--quote", "sqlite", "--plan-sha256", sha256Text (sha256Of "the plan")]
-            )
-        ,
             ( "a quote the user never said"
             , "among the user's own words in chief's run"
             , \_ -> pure ()
@@ -468,8 +420,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             , "among the user's own words in chief's run"
             , \world -> do
                 atWorktree world "/other"
-                _ <-
-                    succeeded =<< state world ["record", "instructed", "goal", "ship the parser"]
+                succeeds world ["record", "instructed", "goal", "ship the parser"]
                 atWorktree world "/work"
             , ["--quote", "ship the parser"]
             )
@@ -520,7 +471,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
         ,
             ( "the user answered"
             , "it waits for no answer: its run holds \"B\""
-            , \world qid -> void (succeeded =<< state world ["answer", qid <> " B", "--said", "B"])
+            , \world qid -> succeeds world ["answer", qid <> " B", "--said", "B"]
             )
         ]
 
@@ -553,14 +504,14 @@ askingUnlaunched world kind = do
 
 -- | 'askingUnlaunched', in a repo of the origin the world has by now, if any.
 askingFromOther :: IORef World -> Text -> IO Text
-askingFromOther world = askingAfter world (pure ())
+askingFromOther world = askingAfter world "engineer" (pure ())
 
--- | 'askingFromOther', once the asking run did this.
-askingAfter :: IORef World -> IO () -> Text -> IO Text
-askingAfter world prepared kind = do
+-- | 'askingFromOther', in a run of this flow, once it did this.
+askingAfter :: IORef World -> Text -> IO () -> Text -> IO Text
+askingAfter world flow prepared kind = do
     chiefSaysRule world
     exported world "STATE_SESSION" "s2"
-    qid <- inOtherRun world $ do
+    qid <- inRunWith world ["--flow", flow] "/other" otherNotes . const $ do
         prepared
         askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
     qid <$ sessionExported world
@@ -569,29 +520,30 @@ askingAfter world prepared kind = do
 Chief logged the user's permission.
 -}
 confirmingPlan :: IORef World -> IO Text
-confirmingPlan world = confirmingAfter world $ do
+confirmingPlan world = confirmingPlanOf world "engineer"
+
+-- | 'confirmingPlan', in a run of this flow.
+confirmingPlanOf :: IORef World -> Text -> IO Text
+confirmingPlanOf world flow = confirmingAfter world flow $ do
     putFile world planFile "the plan"
-    _ <-
-        succeeded =<< state world ["override", "plan", "the", "test", "starts", "here"]
-    void (succeeded =<< state world ["record", "plan.done", Text.pack planFile])
+    succeeds world ["override", "plan", "the", "test", "starts", "here"]
+    succeeds world ["record", "plan.done", Text.pack planFile]
 
 -- | 'confirmingPlan', but its run registered no plan.
 confirming :: IORef World -> IO Text
-confirming world = confirmingAfter world (pure ())
+confirming world = confirmingAfter world "engineer" (pure ())
 
--- | The launched run does this, then asks at its confirm.
-confirmingAfter :: IORef World -> IO () -> IO Text
-confirmingAfter world planned = do
+-- | The launched run of this flow does this, then asks at its confirm.
+confirmingAfter :: IORef World -> Text -> IO () -> IO Text
+confirmingAfter world flow planned = do
     withOrigin world widgetUrl
     mainHolds world rulesOnMain
-    qid <- askingAfter world (planned >> atConfirm) "Confirm"
-    _ <-
-        succeeded =<< state world ["record", "instructed", "permission", userPermission]
+    qid <- askingAfter world flow (planned >> atConfirm) "Confirm"
+    succeeds world ["record", "instructed", "permission", userPermission]
     qid <$ launched world
   where
     atConfirm =
-        void
-            (succeeded =<< state world ["override", "confirm", "the", "test", "asks", "here"])
+        succeeds world ["override", "confirm", "the", "test", "asks", "here"]
 
 planFile :: FilePath
 planFile = "/other/plan.md"
@@ -599,15 +551,15 @@ planFile = "/other/plan.md"
 userPermission :: Text
 userPermission = "You may confirm small plans yourself."
 
-onPermission, byPermission :: Text -> [Text]
-onPermission qid = "answer" : byPermission qid
-byPermission qid =
-    [ qid <> " A"
-    , "--quote"
-    , "small plans"
-    , "--plan-sha256"
-    , sha256Text planRead.sha256
-    ]
+onPermission :: Text -> [Text]
+onPermission qid = ["answer", qid <> " A", "--quote", "small plans"]
+
+-- | The launched run holds one answer: chief's, on the user's permission alone, from this source at its seq.
+recordedOnPermission :: IORef World -> (Natural -> ProofSource) -> IO ()
+recordedOnPermission world source = do
+    at <- lastSeq world isInstructed
+    proof <- proofWith world (source at) "small plans" Nothing
+    answersIn world otherNotes `shouldReturn` [(Chose "A", ByProof proof)]
 
 -- | The plan as 'confirmingPlan' registers it.
 planRead :: PlanFile
@@ -620,13 +572,11 @@ rulesOnMain = "# Rules\nWe use sqlite, always.\n"
 chiefSaysRule :: IORef World -> IO ()
 chiefSaysRule world = do
     _ <- chiefOf world
-    _ <- succeeded =<< state world ["record", "instructed", "rule", userRule]
-    pure ()
+    succeeds world ["record", "instructed", "rule", userRule]
 
 launched :: IORef World -> IO ()
 launched world =
-    void
-        (succeeded =<< state world (replacing "--session" "s2" (launchOf "the parser")))
+    succeeds world (replacing "--session" "s2" (launchOf "the parser"))
 
 -- | Origin's main holds this rules file. The repo's own HEAD, ahead of it, holds another.
 mainHolds :: IORef World -> Text -> IO ()
@@ -683,9 +633,7 @@ opined world qid = opinedOn world (opinionPrompt qid)
 closedSaying :: IORef World -> Text -> Text -> Text -> IO ()
 closedSaying world agent qid message = do
     spawnedAndBound world "second-opinion" agent (opinionPrompt qid)
-    _ <-
-        succeeded =<< hook world "stop" (agentStopSaying "second-opinion" agent message)
-    pure ()
+    hookSucceeds world "stop" (agentStopSaying "second-opinion" agent message)
 
 opinionPrompt :: Text -> Text
 opinionPrompt qid = "Question " <> qid <> ": which store?\nJudge it alone.\n"
@@ -697,13 +645,17 @@ opinedOn world = reportedBy world "second-opinion" "o1"
 -- | The proof of this quote from this source, by the opinion chief's run logged last.
 proofOf :: IORef World -> ProofSource -> Text -> IO Proof
 proofOf world foundIn quote = do
-    chief <- fromJust . parseRunId <$> runOf world
     opinion <- lastSeq world isEnd
-    pure (Proof chief foundIn (Quote (fromJust (parseNonBlank quote))) opinion)
+    proofWith world foundIn quote (Just opinion)
   where
     isEnd = \case
         SpanEnded {} -> True
         _ -> False
+
+proofWith :: IORef World -> ProofSource -> Text -> Maybe Natural -> IO Proof
+proofWith world foundIn quote opinion = do
+    chief <- fromJust . parseRunId <$> runOf world
+    pure (Proof chief foundIn (Quote (fromJust (parseNonBlank quote))) opinion)
 
 isInstructed :: Event -> Bool
 isInstructed = \case
@@ -719,7 +671,11 @@ lastSeq world holds =
 
 -- | The answers the run of these notes logged, and who decided each.
 answersIn :: IORef World -> FilePath -> IO [(Reply, Decider)]
-answersIn world dir =
-    ( \run -> [(reply, decider) | Envelope {event = Answered _ reply _ decider} <- run]
-    )
-        <$> loggedIn world dir
+answersIn world dir = do
+    run <- loggedIn world dir
+    pure [(reply, decider) | Envelope {event = Answered _ reply _ decider} <- run]
+
+-- | The answer is refused because the run holds its question as this kind ('refusesAll').
+refusesKind :: IORef World -> Text -> [Text] -> IO ()
+refusesKind world kind =
+    refusesAll world ("holds it as " <> kind <> ", a kind only the user answers")

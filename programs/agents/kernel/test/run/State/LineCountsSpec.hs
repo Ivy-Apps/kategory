@@ -67,12 +67,7 @@ genRow =
 -- | Rows as @git diff --numstat@ prints them, each line ending in a newline.
 numstat :: [(Natural, Natural, Text)] -> Text
 numstat rows =
-    Text.concat
-        [ Text.pack (show added)
-            <> "\t"
-            <> Text.pack (show removed)
-            <> "\t"
-            <> path
-            <> "\n"
+    Text.unlines
+        [ Text.intercalate "\t" [Text.pack (show added), Text.pack (show removed), path]
         | (added, removed, path) <- rows
         ]

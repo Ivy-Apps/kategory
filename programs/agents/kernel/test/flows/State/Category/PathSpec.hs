@@ -3,8 +3,8 @@ module State.Category.PathSpec (spec) where
 import Data.Foldable (find)
 import Data.List (isPrefixOf)
 import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
 import Hedgehog (Gen, assert, evalEither, evalMaybe, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -109,16 +109,15 @@ genSkip = do
   where
     withSkips flow = do
         g <- graphOf flow
-        skips <-
-            nonEmpty
+        (g,)
+            <$> nonEmpty
                 [ (place, event, edge)
                 | ((place, event), edge) <- Map.toList g.edges
                 , event.outcome == OutcomeName "skip"
                 ]
-        Just (g, skips)
 
+-- | Where a path starts and where it ends.
 ends :: [OutcomeEdge] -> Maybe (TyVal, TyVal)
 ends path = do
-    first <- listToMaybe path
-    final <- listToMaybe (reverse path)
-    pure (first.dom, final.cod)
+    edges <- nonEmpty path
+    pure ((NonEmpty.head edges).dom, (NonEmpty.last edges).cod)

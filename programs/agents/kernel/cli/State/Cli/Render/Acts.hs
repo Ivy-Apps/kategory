@@ -64,7 +64,7 @@ help =
         <> chiefsProof
         <> "."
     , described [planKind] planColumns
-        <> " A small plan chief confirmed by the user's permission."
+        <> " A plan chief confirmed by the user's permission."
     , described [actCaseText ToldCase] toldColumns
         <> " The message was printed or sent. That does not say it arrived."
     , described [actCaseText MergedCase] mergedColumns

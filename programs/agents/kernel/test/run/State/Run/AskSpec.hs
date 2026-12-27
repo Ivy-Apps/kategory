@@ -139,24 +139,19 @@ spec = describe "State.Run.Ask" $ do
                 `shouldBe` [True, False]
 
     describe "andThen" $ do
+        let askedOf kind handler = ruledQid <$> handler (asking kind)
         it "lets the parent rule on what the child forwards" $
-            fmap
-                ruledQid
-                ( ( beforeConfirm Lead (Reading Design PassOn)
-                        `andThen` beforeConfirm Orchestrator (Reading Design (RuleOn proposal))
-                  )
-                    (asking Design)
-                )
+            Design
+                `askedOf` ( beforeConfirm Lead (Reading Design PassOn)
+                                `andThen` beforeConfirm Orchestrator (Reading Design (RuleOn proposal))
+                          )
                 `shouldBe` Right (Just qid)
 
         it "stops at the first ruling, so the parent never sees it" $
-            fmap
-                ruledQid
-                ( ( beforeConfirm Lead (Reading Fact (RuleOn proposal))
-                        `andThen` beforeConfirm User (Reading Fact PassOn)
-                  )
-                    (asking Fact)
-                )
+            Fact
+                `askedOf` ( beforeConfirm Lead (Reading Fact (RuleOn proposal))
+                                `andThen` beforeConfirm User (Reading Fact PassOn)
+                          )
                 `shouldBe` Right (Just qid)
 
     describe "ask" $ do
@@ -293,34 +288,21 @@ spec = describe "State.Run.Ask" $ do
     it "orders rulings by weight, Important first, each weight's order kept"
         . hedgehog
         $ do
-            rulings <-
-                forAll
-                    ( Gen.list
-                        (Range.linear 0 6)
-                        ( Gen.mapMaybe
-                            (either (const Nothing) Just)
-                            (rule (Up TheUser) Orchestrator Pick <$> genQuestion <*> genProposal)
-                        )
-                    )
+            rulings <- forAll (Gen.list (Range.linear 0 6) genRuling)
             let weighing weight = filter ((== weight) . (.proposal.weight))
                 weights = map (.proposal.weight) (byWeight rulings)
             cover
                 10
                 "both weights"
-                (all (\w -> not (null (weighing w rulings))) [Routine, Important])
+                (all (not . null . (`weighing` rulings)) [Routine, Important])
             map (`weighing` byWeight rulings) [Important, Routine]
                 === map (`weighing` rulings) [Important, Routine]
             assert (and (zipWith (>=) weights (drop 1 weights)))
 
     it "keeps every hand-back line one line" . hedgehog $ do
         question <- forAll genQuestion
-        ruling <-
-            forAll
-                ( Gen.mapMaybe
-                    (either (const Nothing) Just)
-                    (rule (Up TheUser) Orchestrator Pick <$> genQuestion <*> genProposal)
-                )
-        assert (not (Text.any breaksLine (questionLine question)))
+        ruling <- forAll genRuling
+        assert . not . Text.any breaksLine . questionLine $ question
         let handbackLines = Text.lines (handback "READY ref" (runId "r7f2") [] [ruling])
         length handbackLines === 3
         filter (Text.any breaksLine) handbackLines === []
@@ -380,6 +362,12 @@ table =
         )
     , (Stuck, [Forwards, Forwards, Answers, AnswersIf OneRetry, Answers])
     ]
+
+-- | A 10x's ruling on a question bound for the user, read as a Pick.
+genRuling :: Gen Ruling
+genRuling =
+    Gen.mapMaybe (either (const Nothing) Just) $
+        rule (Up TheUser) Orchestrator Pick <$> genQuestion <*> genProposal
 
 genSecurity :: Gen Question
 genSecurity = (\q -> Question q.qid Security q.text) <$> genQuestion

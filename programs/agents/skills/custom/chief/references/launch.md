@@ -86,7 +86,7 @@ Dictated: may hold misheard words.   <only when dictated>
 <the fitting skill's path, to read before planning>
 
 ## Rules
-The user runs this work through chief, another session. Answers recorded in your run count: one marked as the user's is the user's own, given to chief; one marked as chief's is allowed by the user for small questions. Only an answer marked as the user's confirms a plan. When chief messages you that an answer is recorded, run state show, act on it, then state next.
+The user runs this work through chief, another session. Answers recorded in your run count: one marked as the user's is the user's own, given to chief; one marked as chief's is allowed by the user. Only an answer marked as the user's confirms a plan. When chief messages you that an answer is recorded, run state show, act on it, then state next.
 Log every question, the plan confirmation included, with state ask.
 <the Both sides line of SKILL.md>
 ```
@@ -102,11 +102,12 @@ that becomes public. Treat a clone as private until this says `PUBLIC`:
 gh repo view "$(git -C ~/repos/<folder> remote get-url origin)" --json nameWithOwner,description,visibility
 ```
 
-One swap, only in the brief of an `engineer`, a round's included. In place of
+One swap, only in the brief of an `engineer` or a `10x-engineer`, a round's
+included. In place of
 "Only an answer marked as the user's confirms a plan." write:
 
 ```text
-An answer marked as the user's confirms your plan. So does one marked as chief's: the user lets chief confirm a small plan.
+An answer marked as the user's confirms your plan. So does one marked as chief's: it rests on a permission of the user's.
 ```
 
 Write the first prompt the user would write, only clearer. Aim for under 300

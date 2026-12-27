@@ -68,7 +68,7 @@ spec = describe "the advice lint" $ do
             (who, from) <- forAllWith (Text.unpack . fst) (Gen.element principals)
             events <- forAll (genAcceptedOn [] flow)
             run <-
-                either (const discard) pure (replay flow (logOf (Started from :| events)))
+                either (const discard) pure . replay flow . logOf $ Started from :| events
             handing <-
                 forAll (Gen.element [Nothing, Just Relay.Drains, Just Relay.HandedOn])
             ending <- forAll (Gen.element endings)
@@ -94,7 +94,7 @@ spec = describe "the advice lint" $ do
     -- The generated runs never hold a hand-back behind a worker: the shell's 'heldBy' alone.
     it
         "flags nothing state next prints for a child's lead held by its worker at work"
-        $ let held = heldBy childLead [fixer] (stub (Done (OutputEnd Nothing)))
+        $ let held = heldBy childLead [fixer] . stub . Done . OutputEnd $ Nothing
               run = fresh {start = childLead}
            in lint run held (printed run held) `shouldBe` []
 
@@ -116,13 +116,7 @@ spec = describe "the advice lint" $ do
         it "a placeholder the run knows, its notes" $
             problems "  write `<notes>/plan.md`" `shouldBe` [Unfilled "notes"]
         it "a PR's url once the run's draft is recorded" $
-            map
-                (.problem)
-                ( lint
-                    (fresh {drafted = Just draft})
-                    (stub run1)
-                    "RUN state next\n  state record ready.done <pr-url>"
-                )
+            problemsAt (fresh {drafted = Just draft}) "  state record ready.done <pr-url>"
                 `shouldBe` [Unfilled "pr-url"]
         it "a worker named by its span" $
             problems "AWAIT worker fixer span 7" `shouldBe` [SpanCode]
@@ -145,7 +139,7 @@ spec = describe "the advice lint" $ do
         it "a hand-back line, copied as written, with no tail" $
             firstLineProblems
                 childLead
-                (AwaitOn (CiOn (PrsKnown (Url "https://pr/1" :| []))))
+                (AwaitOn . CiOn . PrsKnown $ Url "https://pr/1" :| [])
                 "HANDBACK AWAIT ci https://pr/1"
                 `shouldBe` []
         it "a long missed-hook fallback" $
@@ -162,7 +156,8 @@ spec = describe "the advice lint" $ do
                 `shouldBe` []
   where
     -- The lines under a first line that breaks no rule.
-    problems = map (.problem) . lint fresh (stub run1) . ("RUN state next\n" <>)
+    problems = problemsAt fresh
+    problemsAt run = map (.problem) . lint run (stub run1) . ("RUN state next\n" <>)
     fresh = runAt []
     run1 = Run (commandOption "state next" "read the advice" :| [])
     fixer = Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode

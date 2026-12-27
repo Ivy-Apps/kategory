@@ -1,6 +1,7 @@
 -- | The stacks and the UI flag on one fixture tree per stack, and their traps.
 module Upgrader.Detect.StackSpec (spec) where
 
+import Control.Arrow ((&&&))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Upgrader.Detect.Stack (Stack (..))
 import Upgrader.Fixtures (
@@ -55,20 +56,18 @@ spec = do
 
     describe "android" $ do
         it "is a fresh AGP 9 Compose project, ids only in the catalog" $
-            (stacksOf androidComposeFresh, uiOf androidComposeFresh)
-                `shouldBe` ([Android], True)
+            stacksAndUi androidComposeFresh `shouldBe` ([Android], True)
         it "is an app on Views, with a layout" $
-            (stacksOf androidViews, uiOf androidViews) `shouldBe` ([Android], True)
+            stacksAndUi androidViews `shouldBe` ([Android], True)
         it "is an app naming its plugins only by catalog alias" $
-            (stacksOf androidCatalogOnly, uiOf androidCatalogOnly)
-                `shouldBe` ([Android], True)
+            stacksAndUi androidCatalogOnly `shouldBe` ([Android], True)
         it "is a library by its manifest, with no UI" $
             let library =
                     [ ("settings.gradle", "include ':lib'\n")
                     , ("lib/build.gradle", "plugins { id 'com.android.library' }\n")
                     , ("lib/src/main/AndroidManifest.xml", "<manifest />\n")
                     ]
-             in (stacksOf library, uiOf library) `shouldBe` ([Android], False)
+             in stacksAndUi library `shouldBe` ([Android], False)
         it "is not a Kotlin JVM build, nor a manifest outside a Gradle build" $
             map
                 stacksOf
@@ -104,3 +103,5 @@ spec = do
                     )
                 ]
                 `shouldBe` False
+  where
+    stacksAndUi = stacksOf &&& uiOf

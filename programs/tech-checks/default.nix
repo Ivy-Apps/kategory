@@ -15,6 +15,8 @@
   kernelDev,
   # olog's (programs/olog), the same.
   ologDev,
+  # The Haskell library search (programs/haskell).
+  hoogle,
   # The installed `state`, which python-tests builds a real run store with.
   state,
   # The fake GitHub, which python-tests posts reviews to.
@@ -54,4 +56,11 @@ import ./shell.nix {
     extraFiles
     ;
 }
-// import ./haskell.nix { inherit pkgs kernelDev ologDev; }
+// import ./haskell.nix {
+  inherit
+    pkgs
+    kernelDev
+    ologDev
+    hoogle
+    ;
+}

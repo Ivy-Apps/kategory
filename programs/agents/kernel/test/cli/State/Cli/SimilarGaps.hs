@@ -15,7 +15,7 @@ similarIn =
 -- | The lines for these open gaps, each its run:seq, score and text, as the new gap's roots.
 alike :: Text -> [(Text, Text, Text)] -> [Text]
 alike new =
-    concatMap
+    foldMap
         ( \(root, score, text) ->
             [ "similar: " <> root <> " " <> score <> " " <> text
             , "fix: state gap same " <> new <> " " <> root

@@ -10,7 +10,6 @@ module State.Protocol.AdviceLint (
     Violation (..),
     Problem (..),
     lint,
-    lintFree,
     firstLineProblems,
 ) where
 
@@ -25,7 +24,6 @@ import State.Protocol.Advice (Action, Advice (..), copiedAsWritten)
 import State.Protocol.Record (Recordable (..), recordables)
 import State.Run.Event (Start)
 import State.Run.Fold (RunState (..))
-import Test.Hspec (Expectation, shouldBe)
 
 -- | A line of the advice and what is wrong with it.
 data Violation = Violation {line :: Text, problem :: Problem}
@@ -60,18 +58,10 @@ lint :: RunState -> Advice -> Text -> [Violation]
 lint run advice text = case Text.lines text of
     [] -> []
     first : rest ->
-        [ Violation first problem
-        | problem <- firstLineProblems run.start advice.action first
-        ]
-            <> [ Violation line problem
-               | line <- first : rest
-               , problem <- lineProblems run line
+        map (Violation first) (firstLineProblems run.start advice.action first)
+            <> [ Violation line problem | line <- first : rest, problem <- lineProblems run line
                ]
             <> [Violation line FallbackAgain | line <- drop 1 (filter isFallback rest)]
-
--- | The run's printed advice breaks no rule.
-lintFree :: RunState -> Advice -> Text -> Expectation
-lintFree run advice text = lint run advice text `shouldBe` []
 
 {- | What is wrong with the advice's first line: its token, and, where the
 kernel's 'copiedAsWritten' says the agent does not take it as written, its
@@ -79,18 +69,17 @@ words tail. No list of tokens: one the kernel adds is held to the same rule.
 -}
 firstLineProblems :: Start -> Action -> Text -> [Problem]
 firstLineProblems start action line =
-    [NoToken | not (isToken (Text.takeWhile (not . isSpace) line))]
+    [NoToken | not . isToken . Text.takeWhile (not . isSpace) $ line]
         <> [NoTail | not (copiedAsWritten start action), not (" - " `Text.isInfixOf` line)]
   where
     isToken word = not (Text.null word) && Text.all (\c -> isAsciiUpper c || c == '_') word
 
 lineProblems :: RunState -> Text -> [Problem]
 lineProblems run line =
-    [ Terse p | p <- found, Text.length p == 1, isNothing (Text.find (== '|') p)
-    ]
+    [Terse p | p <- found, Text.length p == 1, isNothing (Text.find (== '|') p)]
         <> [Unfilled p | p <- found, Text.length p > 1, not (supplied run p)]
         <> [SpanCode | spanCode line]
-        <> [BareEvent e | e <- bareEvents line]
+        <> map BareEvent (bareEvents line)
         <> [UnindentedFix | "fix: " `Text.isPrefixOf` line]
         <> [ LongFact width
            | " " `Text.isPrefixOf` line
@@ -188,10 +177,9 @@ placeholders line = case Text.breakOn "<" line of
 
 -- | @span@ then a number: how the kernel once named a worker.
 spanCode :: Text -> Bool
-spanCode line =
-    any
-        (maybe False (isDigit . fst) . Text.uncons . Text.drop 5 . snd)
-        (Text.breakOnAll "span " line)
+spanCode =
+    any (any (isDigit . fst) . Text.uncons . Text.drop 5 . snd)
+        . Text.breakOnAll "span "
 
 {- | Each event a recordable names, @plan.done@ or scoped
 @gather/research.spawned@, that does not follow @state record@.
@@ -204,7 +192,7 @@ bareEvents line =
     , (twoBack, oneBack) /= ("state", "record")
     ]
   where
-    ws = Text.words (Text.map (\c -> if eventChar c then c else ' ') line)
+    ws = Text.words . Text.map (\c -> if eventChar c then c else ' ') $ line
     eventChar c = isAsciiLower c || isDigit c || c `elem` ("_/." :: String)
 
 -- | A step's outcome as @state record@ takes it, its scope aside.
@@ -212,7 +200,7 @@ isEvent :: Text -> Bool
 isEvent word =
     "." `Text.isInfixOf` name && Set.member name eventNames
   where
-    name = snd (unqualify (Text.dropWhileEnd (== '.') word))
+    name = snd . unqualify . Text.dropWhileEnd (== '.') $ word
 
 eventNames :: Set Text
 eventNames = Set.fromList (map (.name) recordables)

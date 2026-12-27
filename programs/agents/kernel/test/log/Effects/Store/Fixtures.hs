@@ -7,6 +7,7 @@ module Effects.Store.Fixtures (
     atStore,
     atStoreWith,
     writeLogs,
+    record,
     appended,
     appendedAll,
     shippedProjections,
@@ -46,6 +47,7 @@ import Effects.Store.Events qualified as Store
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import State.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -92,6 +94,7 @@ import State.Run.Event (
     Harness (..),
     Model (..),
     Provider (..),
+    RunId,
     Session (..),
     SessionId (..),
     SpanEnding (..),
@@ -158,15 +161,17 @@ refuses after one put between ends the log there.
 asking :: [Event] -> Gen (NonEmpty Envelope)
 asking events = do
     let first = line 1 started
-    (rest, ended) <- go (replayed (first :| [])) [first] 2 events
+    rest <- go (replayed (first :| [])) [first] 2 events
     -- A run that left its flow takes no stop: only a live one ends on one.
     stop <-
         if Fold.over (replayed (first :| rest))
             then pure []
             else Gen.element [[], [Event.Stopped (Stop (Gave Blocked) "stuck")]]
-    pure (first :| rest <> [line (ended + 1) event | ended > 1, event <- stop])
+    pure
+        (first :| rest <> [line (seqAfter rest) event | not (null rest), event <- stop])
   where
     replayed = either (error . show) id . Fold.replay g
+    seqAfter rest = fromIntegral (length rest) + 2
     -- @before@: the lines so far, newest first.
     go state before n pending' = do
         between <-
@@ -175,102 +180,101 @@ asking events = do
                 , (1, Just <$> questionOn state n)
                 , (1, Just <$> contextOn state before)
                 ]
-        case (between, pending') of
-            (Just event, _)
-                | Right (Fold.Appended next) <- Fold.append g state (line n event) ->
-                    first' (line n event :) <$> go next (line n event : before) (n + 1) pending'
-            (_, event : rest) -> case Fold.append g state (line n event) of
-                Right (Fold.Appended next) ->
-                    first' (line n event :) <$> go next (line n event : before) (n + 1) rest
-                Right Fold.AlreadyLogged -> pure ([], n - 1)
-                Left _ -> pure ([], n - 1)
-            (_, []) -> pure ([], n - 1)
-    first' f (xs, n) = (f xs, n)
-    questionOn state n =
-        Gen.choice
-            ( ( ( \kind text from ->
-                    Asked (Asking (Question (QId run n) kind text) (Fold.nodeName state.at) from)
-                )
-                    <$> Gen.enumBounded
-                    <*> genOneLine
-                    <*> Gen.element [Itself, Subagent (AgentRole "researcher")]
-                    <*> genRunLabels
-              )
-                : [ Gen.choice
-                        [ pure (Event.RetaggedSecurity qid)
-                        , RuledOn qid <$> genProposal
-                        , pure (Forwarded qid TheUser)
-                        , (\reply -> Answered qid reply TheUser) <$> genReply <*> genDecider
-                        , QuestionParked qid <$> genOneLine
-                        ]
-                  | open <- take 1 (reverse state.pending)
-                  , let qid = open.asking.question.qid
-                  ]
-            )
-    contextOn state before =
-        Gen.choice
-            ( [ Noted <$> genText <*> genText <*> genRunLabels <*> Gen.enumBounded
-              , FedBack <$> Gen.enumBounded <*> genNonBlank
-              , Observed <$> genObservation
-              , ArtifactLogged
-                    <$> genArtifact
-                    <*> Gen.maybe (Gen.element (dangling : artifacts))
-                    <*> Gen.maybe (SpanId <$> Gen.element (dangling : spans'))
-                    <*> genRunLabels
-                    <*> Gen.enumBounded
-              , HandedOver
-                    <$> ( Handover
-                            <$> Gen.enumBounded
-                            <*> genVerbatim
-                            <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
-                        )
-              , SpanStarted
-                    <$> ( SpanStart
-                            (AgentRole "researcher")
-                            (AgentRole "researcher")
-                            (Harness "claude-code")
-                            <$> genText
-                            <*> Gen.maybe (SpanId <$> Gen.element (dangling : spans'))
-                            <*> Gen.maybe genModel
-                            <*> Gen.maybe (StateName <$> genText)
-                            <*> genCheckout
-                            <*> pure Fresh
-                        )
-              , Gapped <$> genGap
-              , StopgapSet
-                    <$> Gen.element stopgapPool
-                    <*> genIJson
-                    <*> genNonBlank
+        let taken event = case Fold.append g state (line n event) of
+                Right (Fold.Appended next) -> Just (line n event, next)
+                Right Fold.AlreadyLogged -> Nothing
+                Left _ -> Nothing
+            put (logged, next) left = (logged :) <$> go next (logged : before) (n + 1) left
+        case (taken =<< between, pending') of
+            (Just new, _) -> put new pending'
+            (Nothing, event : left) | Just new <- taken event -> put new left
+            (Nothing, _) -> pure []
+
+-- | A question asked at this seq, or a step of the oldest one still open.
+questionOn :: RunState -> Natural -> Gen Event
+questionOn state n =
+    Gen.choice $
+        asked
+            : [ Gen.choice (stepsOf open.asking.question.qid)
+              | open <- take 1 (reverse state.pending)
               ]
-                <> [ SpanEnded (SpanId open) <$> genSpanEnding <*> genResponse <*> Gen.maybe genSha
-                   | open <- take 1 [w.spawnedAt | w <- state.workers]
-                   ]
-                <> [ GapMoved gap <$> genGapMove
-                   | (gap, _) <- take 1 (reverse state.gaps)
-                   ]
-                <> [ GapSourced gap <$> Gen.enumBounded
-                   | (gap, _) <- take 1 state.gaps
-                   ]
-                -- A link names a gap of this run or of another, which the store need not hold.
-                <> [ GapSame gap
-                        <$> Gen.element
-                            ( EventRef (runId "f0re") 3
-                                : [EventRef run other | (other, _) <- state.gaps, other /= gap]
-                            )
-                   | (gap, _) <- take 1 (reverse state.gaps)
-                   ]
-                <> [ StopgapUnset place <$> genNonBlank
-                   | place <- take 1 (Map.keys state.stopgaps)
-                   ]
-                <> [ Retiered <$> Gen.element items <*> Gen.enumBounded
-                   | Just items <- [nonEmpty (Map.keys state.tiers)]
-                   ]
-            )
-      where
-        -- No line of a generated log has this seq: a reference the trace does not hold.
-        dangling = 100000
-        artifacts = [e.seq | e <- before, ArtifactLogged {} <- [e.event]]
-        spans' = [e.seq | e <- before, SpanStarted _ <- [e.event]]
+  where
+    asked =
+        ask
+            <$> Gen.enumBounded
+            <*> genOneLine
+            <*> Gen.element [Itself, Subagent (AgentRole "researcher")]
+            <*> genRunLabels
+    ask kind text = Asked . Asking (Question (QId run n) kind text) (Fold.nodeName state.at)
+    stepsOf qid =
+        [ pure (Event.RetaggedSecurity qid)
+        , RuledOn qid <$> genProposal
+        , pure (Forwarded qid TheUser)
+        , (\reply -> Answered qid reply TheUser) <$> genReply <*> genDecider
+        , QuestionParked qid <$> genOneLine
+        ]
+
+{- | A line of the run's context: one any run takes, or one on a span, gap,
+stopgap or artifact this run holds. @before@: the lines so far, newest first.
+-}
+contextOn :: RunState -> [Envelope] -> Gen Event
+contextOn state before =
+    Gen.choice . concat $
+        [ anyTime
+        , [ SpanEnded (SpanId open) <$> genSpanEnding <*> genResponse <*> Gen.maybe genSha
+          | open <- take 1 [w.spawnedAt | w <- state.workers]
+          ]
+        , [GapMoved gap <$> genGapMove | (gap, _) <- take 1 (reverse state.gaps)]
+        , [GapSourced gap <$> Gen.enumBounded | (gap, _) <- take 1 state.gaps]
+        , [ GapSame gap <$> Gen.element (linksOf gap)
+          | (gap, _) <- take 1 (reverse state.gaps)
+          ]
+        , [StopgapUnset place <$> genNonBlank | place <- take 1 (Map.keys state.stopgaps)]
+        , [ Retiered <$> Gen.element items <*> Gen.enumBounded
+          | Just items <- [nonEmpty (Map.keys state.tiers)]
+          ]
+        ]
+  where
+    anyTime =
+        [ Noted <$> genText <*> genText <*> genRunLabels <*> Gen.enumBounded
+        , FedBack <$> Gen.enumBounded <*> genNonBlank
+        , Observed <$> genObservation
+        , ArtifactLogged
+            <$> genArtifact
+            <*> Gen.maybe (Gen.element (dangling : artifacts))
+            <*> earlierSpan
+            <*> genRunLabels
+            <*> Gen.enumBounded
+        , HandedOver <$> handover
+        , SpanStarted <$> spanStart
+        , Gapped <$> genGap
+        , StopgapSet <$> Gen.element stopgapPool <*> genIJson <*> genNonBlank
+        ]
+    handover =
+        Handover
+            <$> Gen.enumBounded
+            <*> genVerbatim
+            <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
+    spanStart =
+        SpanStart
+            (AgentRole "researcher")
+            (AgentRole "researcher")
+            (Harness "claude-code")
+            <$> genText
+            <*> earlierSpan
+            <*> Gen.maybe genModel
+            <*> Gen.maybe (StateName <$> genText)
+            <*> genCheckout
+            <*> pure Fresh
+    earlierSpan = Gen.maybe (SpanId <$> Gen.element (dangling : spans'))
+    -- A link names a gap of this run or of another, which the store need not hold.
+    linksOf gap =
+        EventRef (runId "f0re") 3
+            : [EventRef run other | (other, _) <- state.gaps, other /= gap]
+    -- No line of a generated log has this seq: a reference the trace does not hold.
+    dangling = 100000
+    artifacts = [e.seq | e <- before, ArtifactLogged {} <- [e.event]]
+    spans' = [e.seq | e <- before, SpanStarted _ <- [e.event]]
 
 -- | Where the generated stopgaps live: few, so a set often replaces one.
 stopgapPool :: [StopgapAt]
@@ -295,11 +299,7 @@ raw dir = SQLite.withConnection (dir </> "kernel-v2.db")
 
 -- | One line appended, as the kernel's write appends it.
 appended :: Store -> Envelope -> IO ()
-appended store e =
-    Store.locked
-        store
-        (runIdText e.run)
-        (const (Just (Batch (writeOf (e :| [])) []), ()))
+appended store = appendedAll store . (:| [])
 
 -- | Every line appended in one write.
 appendedAll :: Store -> NonEmpty Envelope -> IO ()
@@ -442,8 +442,11 @@ atStoreWith upcasts dir program =
 -- | Appends each run's whole log to the store, under that run's lock.
 writeLogs :: (Log :> es) => [NonEmpty Envelope] -> Eff es ()
 writeLogs logs =
-    for_ logs $ \logged ->
-        locked (NonEmpty.head logged).run (const (toList logged, ()))
+    for_ logs $ \logged -> record (NonEmpty.head logged).run (toList logged)
+
+-- | Appends these lines to the run's log, whatever it holds.
+record :: (Log :> es) => RunId -> [Envelope] -> Eff es ()
+record ofRun events = locked ofRun (const (events, ()))
 
 -- | A report's lines, each split into its cells: no cell holds a raw tab.
 cellsOf :: Text -> [[Text]]

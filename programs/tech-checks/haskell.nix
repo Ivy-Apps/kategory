@@ -4,6 +4,8 @@
   pkgs,
   kernelDev,
   ologDev,
+  # The search over both packages' dependencies (programs/haskell).
+  hoogle,
 }:
 let
   # One package's checks, each name starting with `prefix`.
@@ -34,4 +36,14 @@ let
 in
 # `haskell-` first in every name: `just tech haskell` and CI's tech matrix
 # build the checks by that prefix.
-checksOf "haskell" kernelDev // checksOf "haskell-olog" ologDev
+checksOf "haskell" kernelDev
+// checksOf "haskell-olog" ologDev
+// {
+  # It finds by type and by name with no network, which the sandbox lacks.
+  # hspec documents `shouldBe` only in its dependency hspec-expectations.
+  haskell-hoogle = pkgs.runCommand "haskell-hoogle" { nativeBuildInputs = [ hoogle ]; } ''
+    hoogle "(a -> m b) -> (b -> m c) -> a -> m c" | grep -F '(>=>) ::'
+    hoogle shouldBe | grep -F 'shouldBe ::'
+    touch "$out"
+  '';
+}

@@ -30,7 +30,7 @@ actsDone kept =
     shown <> [MoreRow (genericLength older) | not (null older)]
   where
     (shown, older) =
-        genericSplitAt newestShown (concatMap rowOf (sortOn (Down . (.seq)) kept))
+        genericSplitAt newestShown (foldMap rowOf (sortOn (Down . (.seq)) kept))
     rowOf line = case line.event of
         Chief (Acted (Did deed _)) -> [DeedRow line.ts deed]
         Chief (Acted (Marked _ _)) -> []

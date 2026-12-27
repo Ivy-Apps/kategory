@@ -79,19 +79,13 @@ spec = describe "the admin session's start" $ do
     it
         "refuses a prompt one byte over the limit, counted in UTF-8 over both their words, and takes one at it"
         $ do
-            let bytes = ByteString.length . encodeUtf8
-                around =
-                    either
-                        (error . show)
-                        (bytes . promptText . (.prompt))
-                        (admittedOn (saying "\233") "a")
+            let promptBytes = ByteString.length . encodeUtf8 . promptText . (.prompt)
+                around = either (error . show) promptBytes (admittedOn (saying "\233") "a")
                 -- Two-byte characters in the user's line, the rest in chief's words.
                 room = maxPromptBytes - around
                 line = saying (Text.replicate (1 + room `div` 4) "\233")
                 rest = room - 2 * (room `div` 4)
-                sized extra =
-                    bytes . promptText . (.prompt)
-                        <$> admittedOn line (Text.replicate (1 + rest + extra) "a")
+                sized extra = promptBytes <$> admittedOn line (Text.replicate (1 + rest + extra) "a")
             sized 0 `shouldBe` Right maxPromptBytes
             sized 1 `shouldBe` Left (TooLong (PromptTooLong (maxPromptBytes + 1)))
 

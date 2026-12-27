@@ -4,6 +4,7 @@ its own; the run records them in the scope it sits in.
 -}
 module State.Flow.InlineSpec (spec) where
 
+import Control.Monad (foldM, (<=<))
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -137,11 +138,9 @@ type Step = Steps -> RunState -> Event
 steps before it wrote, by the user, of the 10x flow.
 -}
 walk :: Steps -> [Step] -> Either Refusal RunState
-walk steps = go []
+walk steps = replayed <=< foldM append []
   where
-    go events = \case
-        [] -> replayed events
-        next : rest -> replayed events >>= \state -> go (events <> [next steps state]) rest
+    append events next = (\state -> events <> [next steps state]) <$> replayed events
     replayed events = replay inline (logOf (Started start {Event.flow = Leads TenX} :| events))
 
 -- | An event the shell or a hook appends as it is: no name to resolve.

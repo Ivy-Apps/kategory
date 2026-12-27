@@ -284,9 +284,9 @@ isAdr names dir file =
 numbered :: Names -> Text -> Bool
 numbered names name = case names of
     Numbered -> startsWithDigit (numberFirst name)
-    AdrPrefixed -> maybe False startsWithDigit (Text.stripPrefix "adr-" name)
+    AdrPrefixed -> any startsWithDigit (Text.stripPrefix "adr-" name)
   where
-    startsWithDigit = maybe False (isDigit . fst) . Text.uncons
+    startsWithDigit = any (isDigit . fst) . Text.uncons
 
 -- | A file name from where its number starts: an optional @adr-@ dropped.
 numberFirst :: Text -> Text
@@ -344,7 +344,7 @@ parse path text =
   where
     (front, body) = frontMatter (fileLines text)
     headings = mapMaybe heading body
-    beforeSections = takeWhile (maybe True ((< 2) . fst) . heading) body
+    beforeSections = takeWhile (all ((< 2) . fst) . heading) body
 
 -- | Lines as an editor shows them: a byte order mark and each line's @\\r@ dropped.
 fileLines :: Text -> [Text]
@@ -371,7 +371,7 @@ heading :: Text -> Maybe (Int, Text)
 heading line
     | Text.length indent <= 3
     , level >= 1 && level <= 6
-    , maybe True (isSpace . fst) (Text.uncons after) =
+    , all (isSpace . fst) (Text.uncons after) =
         Just (level, closed (Text.strip after))
     | otherwise = Nothing
   where

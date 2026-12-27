@@ -573,12 +573,12 @@ currentRound log' =
 
 -- | The diff the round gathered, once it has.
 diffOf :: ReviewLog -> Maybe Diff
-diffOf log' = case Map.lookup DiffIndexKind log'.sources of
-    Just (_, DiffIndex diff) -> Just diff
-    Just (_, Body _ _) -> Nothing
-    Just (_, Conversation _) -> Nothing
-    Just (_, Description {}) -> Nothing
-    Nothing -> Nothing
+diffOf log' =
+    Map.lookup DiffIndexKind log'.sources >>= \case
+        (_, DiffIndex diff) -> Just diff
+        (_, Body _ _) -> Nothing
+        (_, Conversation _) -> Nothing
+        (_, Description {}) -> Nothing
 
 {- | The reviewer read the file in the shard: the whole diff while none is
 planned, or a planned one. Coverage is a set: any order or repeat of the same reads gives the
@@ -888,7 +888,7 @@ triageRefusal flow live log' findings concerns atHead =
                | (target, Discard (Duplicate original) _) <- discards findings concerns
                , not (kept original)
                ]
-            <> mapMaybe missing atHead
+            <> mapMaybe missingLine atHead
         )
   where
     kept fid = case lookup fid (reverse findings) of
@@ -900,18 +900,19 @@ triageRefusal flow live log' findings concerns atHead =
     keeps = \case
         Kept _ _ -> True
         Dropped _ -> False
-    missing checked = case checked.file of
-        Absent -> Just (NoFileAtHead checked.target checked.path)
-        Present ls -> case lineAt checked.line ls of
-            Just _ -> Nothing
-            Nothing ->
-                Just
-                    ( PastFileEnd
-                        checked.target
-                        checked.path
-                        checked.line
-                        (LineCount (fromIntegral (length ls)))
-                    )
+
+-- | The refusal a cited line meets at the PR head: its file is not there, or ends before it.
+missingLine :: LineAtHead -> Maybe TriageRefusal
+missingLine checked = case checked.file of
+    Absent -> Just (NoFileAtHead checked.target checked.path)
+    Present ls -> case lineAt checked.line ls of
+        Just _ -> Nothing
+        Nothing ->
+            Just
+                . PastFileEnd checked.target checked.path checked.line
+                . LineCount
+                . fromIntegral
+                $ length ls
 
 {- | Whether the run drops a finding raised now at this location, given the
 hunks its review gathered, if any: a pr-review does outside the diff

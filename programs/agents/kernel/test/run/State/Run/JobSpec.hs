@@ -1,7 +1,9 @@
 -- | Which open worker's job an agent at its start holds.
 module State.Run.JobSpec (spec) where
 
-import Data.List (nub)
+import Data.Containers.ListUtils (nubOrd)
+import Data.List (mapAccumL)
+import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
 import Hedgehog (Gen, assert, forAll)
 import Hedgehog.Gen qualified as Gen
@@ -48,12 +50,8 @@ spec = describe "State.Run.Job" $ do
         it "binds each span to at most one agent, however agents start" . hedgehog $ do
             jobs <- forAll genJobs
             arrivals <- forAll (Gen.list (Range.linear 0 8) genRole)
-            let taken = snd (foldl' start (mempty, []) arrivals)
-                start (held, took) role = case starting role held Unprompted jobs of
-                    OneJob job -> (Set.insert job.spanId held, job.spanId : took)
-                    NoJob -> (held, took)
-                    Jobs {} -> (held, took)
-            assert (nub taken == taken)
+            let found = jobsTaken jobs [(role, Unprompted) | role <- arrivals]
+            assert . unique . map (.spanId) . catMaybes $ found
 
         it "is the span its prompt briefed, of two of its role open" $
             starting implementer mempty (Briefed (Set.singleton (SpanId 5))) twoSlices
@@ -80,13 +78,11 @@ spec = describe "State.Run.Job" $ do
                 jobs <- forAll genJobs
                 arrivals <-
                     forAll (Gen.list (Range.linear 0 8) ((,) <$> genRole <*> genBriefs jobs))
-                let took = snd (foldl' start (mempty, []) arrivals)
-                    start (held, taken) (role, briefs) = case starting role held (Briefed briefs) jobs of
-                        OneJob job -> (Set.insert job.spanId held, (job, briefs) : taken)
-                        NoJob -> (held, taken)
-                        Jobs {} -> (held, taken)
-                assert (unique (map ((.spanId) . fst) took))
-                assert (all (\(job, briefs) -> Set.member job.spanId briefs) took)
+                let found = jobsTaken jobs [(role, Briefed briefs) | (role, briefs) <- arrivals]
+                assert . unique . map (.spanId) . catMaybes $ found
+                assert $
+                    and
+                        [Set.member job.spanId briefs | (Just job, (_, briefs)) <- zip found arrivals]
   where
     implementer = AgentRole "implementer"
     researcher = AgentRole "researcher"
@@ -96,7 +92,15 @@ spec = describe "State.Run.Job" $ do
         , Job (SpanId 5) implementer (Just (OfSlice (sliceId "s2")))
         , Job (SpanId 6) researcher (Just (Section (StateName "research")))
         ]
-    unique xs = nub xs == xs
+    unique xs = nubOrd xs == xs
+    -- The job each agent finds, if one, as they start in turn: a span found is held from then on.
+    jobsTaken :: [Job] -> [(AgentRole, Prompted)] -> [Maybe Job]
+    jobsTaken jobs = snd . mapAccumL start mempty
+      where
+        start held (role, prompted) = case starting role held prompted jobs of
+            OneJob job -> (Set.insert job.spanId held, Just job)
+            NoJob -> (held, Nothing)
+            Jobs {} -> (held, Nothing)
     -- Some of these jobs' spans, as one prompt briefs them.
     genBriefs :: [Job] -> Gen (Set.Set SpanId)
     genBriefs jobs = Set.fromList <$> Gen.subsequence (map (.spanId) jobs)
@@ -106,10 +110,6 @@ spec = describe "State.Run.Job" $ do
     genJobs :: Gen [Job]
     genJobs = do
         roles <- Gen.list (Range.linear 0 6) genRole
-        parts <-
-            traverse
-                ( const
-                    (Gen.maybe (Gen.element [OfSlice (sliceId "s1"), Section (StateName "research")]))
-                )
-                roles
+        parts <- traverse (const (Gen.maybe genPart)) roles
         pure (zipWith3 Job (map SpanId [2 ..]) roles parts)
+    genPart = Gen.element [OfSlice (sliceId "s1"), Section (StateName "research")]

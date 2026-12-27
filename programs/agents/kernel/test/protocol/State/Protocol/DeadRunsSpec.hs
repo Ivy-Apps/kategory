@@ -53,7 +53,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
     it "counts a day from the run's last act, to the second" $
         [ named (deadRuns (addUTCTime wait (at 2)) (resting []) [root])
         | let root = memberOf (runId "r0") quietDay {quiet = Hours 72}
-        , wait <- [24 * 60 * 60 - 1, 24 * 60 * 60]
+        , wait <- [day - 1, day]
         ]
             `shouldBe` [([], [runId "r0"]), ([runId "r0"], [])]
 
@@ -65,24 +65,21 @@ spec = describe "State.Protocol.DeadRuns" $ do
         closes [quietDay {ending = OnlyStopped}] `shouldBe` [(True, False)]
 
     it "takes a session's end from the log of any run it led" $
-        named
-            ( deadRuns
-                now
-                (resting [])
-                [ boundBy (SessionId "s") "r0" [stopped]
-                , later 60 (boundBy (SessionId "s") "r1" [stopped, sessionEnd])
-                ]
-            )
+        sweptWhile
+            []
+            [ boundBy (SessionId "s") "r0" [stopped]
+            , later 60 (boundBy (SessionId "s") "r1" [stopped, sessionEnd])
+            ]
             `shouldBe` ([], [])
 
     it "judges the session that leads the run now, not one that led it before" $
-        [ named (deadRuns now (resting [SessionId session]) [rebound])
+        [ sweptWhile [SessionId session] [rebound]
         | session <- ["first", "second"]
         ]
             `shouldBe` [([runId "r0"], []), ([], [])]
 
     it "leaves a run while the session its lead went on in after /clear runs" $
-        [ named (deadRuns now (resting [SessionId session]) [cleared])
+        [ sweptWhile [SessionId session] [cleared]
         | session <- ["before", "second", "after", "other"]
         ]
             `shouldBe` [([runId "r0"], []), ([], []), ([], []), ([runId "r0"], [])]
@@ -113,8 +110,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
             `shouldBe` [True, False]
 
     it "closes a quiet run whatever else its session leads" $
-        [ named
-            (deadRuns now (resting [SessionId "live"]) [ledBy "s" "r0" quietDay, other])
+        [ sweptWhile [SessionId "live"] [ledBy "s" "r0" quietDay, other]
         | other <-
             [ ledBy "s" "r1" quietDay
             , ledBy "s" "r1" quietDay {quiet = Hours 2}
@@ -131,7 +127,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
                        ]
 
     it "still counts a run over once chief closed another run of its session" $
-        [ named (deadRuns now (resting []) (closedIn [runId "r0"] [closed, over]))
+        [ sweptWhile [] (closedIn [runId "r0"] [closed, over])
         | closed <-
             [ledBy "s" "r0" quietDay, ledBy "s" "r0" quietDay {ending = OnlyStopped}]
         , over <-
@@ -142,8 +138,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
             `shouldBe` concat (replicate 2 [([], [runId "r1"]), ([runId "r1"], [])])
 
     it "never closes a run again, though its session led another since" $
-        let day = 24 * 60 * 60
-            since = later (2 * day) (ledBy "s" "r1" quietDay)
+        let since = later (2 * day) (ledBy "s" "r1" quietDay)
          in named
                 ( deadRuns
                     (addUTCTime day now)
@@ -167,13 +162,13 @@ spec = describe "State.Protocol.DeadRuns" $ do
             cover 10 "one too young" (not (null young'))
             closable' `intersect` young' === []
             traverse_
-                (\(of', shape) -> (of' `elem` closable', of' `elem` young') === expected shape)
+                (\(of', shape) -> verdictOn of' dead === expected shape)
                 (numbered shapes)
 
     it "judges each run by itself, whatever else its session leads" . hedgehog $ do
         shapes <- forAll (map unseen <$> genShared)
-        let members = sharedMembers shapes
-            (closable', young') = named (sweepShared shapes members)
+        let dead = sweepShared shapes (sharedMembers shapes)
+            (closable', young') = named dead
             runs session = or [shape.runs | (leader, _, shape) <- shapes, leader == session]
         cover 5 "one closed beside one of its session left open" $
             or
@@ -184,8 +179,7 @@ spec = describe "State.Protocol.DeadRuns" $ do
                 ]
         traverse_
             ( \(of', (leader, _, shape)) ->
-                (of' `elem` closable', of' `elem` young')
-                    === expected shape {runs = runs leader}
+                verdictOn of' dead === expected shape {runs = runs leader}
             )
             (numbered shapes)
 
@@ -203,10 +197,10 @@ spec = describe "State.Protocol.DeadRuns" $ do
             named (sweepShared shapes (closedIn toClose members)) === ([], tooYoung)
   where
     below = quietDay {child = Just (Hours 25)}
+    sweptWhile live' = named . deadRuns now (resting live')
     closes shapes =
-        [ (of' `elem` closable', of' `elem` young')
-        | let (closable', young') = named (sweep shapes (membersOf shapes))
-        , (of', _) <- numbered shapes
+        [ verdictOn of' (sweep shapes (membersOf shapes))
+        | (of', _) <- numbered shapes
         ]
     rebound =
         led
@@ -317,7 +311,10 @@ sweepShared shapes =
     deadRuns now (resting [leader | (leader, _, shape) <- shapes, shape.runs])
 
 now :: UTCTime
-now = addUTCTime (72 * 60 * 60) (at 0)
+now = addUTCTime (3 * day) (at 0)
+
+day :: NominalDiffTime
+day = 24 * 60 * 60
 
 numbered :: [a] -> [(RunId, a)]
 numbered = zip [runId ("r" <> tshow n) | n <- [0 :: Int ..]]
@@ -339,6 +336,12 @@ named :: DeadRuns -> ([RunId], [RunId])
 named dead = (map runOf dead.closable, map runOf dead.young)
   where
     runOf target = target.named.state.run
+
+-- | Whether the sweep closes this run, and whether it finds it dead but too young.
+verdictOn :: RunId -> DeadRuns -> (Bool, Bool)
+verdictOn of' dead = (of' `elem` closable', of' `elem` young')
+  where
+    (closable', young') = named dead
 
 sessionFor :: RunId -> SessionId
 sessionFor of' = SessionId ("s-" <> runIdText of')

@@ -73,7 +73,7 @@ Security-sensitive: <topics>
   another base writes `Part of #N`, because GitHub ignores closing keywords
   there.
 - **Approach** - a long part may sit in its own `<details>` under its bold
-  lead. The key idea and the end-to-end chain always stay open.
+  lead. The key piece and the end-to-end chain always stay open.
 - **Known gaps** - each with why it is accepted.
 - **Bottom lines** - `Fuel: <level>` on a draft only, then
   `Security-sensitive: <topics>` only when set.
