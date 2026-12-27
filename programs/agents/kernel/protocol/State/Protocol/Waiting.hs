@@ -480,6 +480,7 @@ lastTurnByWake time lineage = case break isWoke newestFirst of
         , line.ts > time
         , Observed seen <- [line.event]
         ]
+    -- Each asks for one kind of observation: any other, a new one too, is no.
     isWoke = \case
         WakeChecked (Woke _) _ -> True
         WakeChecked (Slept _) _ -> False
@@ -510,6 +511,7 @@ unaskedConfirm lineage =
         && null [() | Asked _ _ <- takeWhile (not . moved) newestFirst]
   where
     newestFirst = map (.event) (reverse (keptLines lineage))
+    -- Only these two events change the step: any other, a new one too, does not.
     moved = \case
         Took _ _ -> True
         Overridden _ _ -> True
