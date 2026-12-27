@@ -144,9 +144,10 @@ adrCheckSkips :: [FilePath]
 adrCheckSkips =
     [ -- The scanner's own specs, the detect specs and the frozen kategory
       -- tree at e9bf949, whose ADRs and references are of their day.
-      "programs/agents/kernel/test/upgrader/"
+      "kernel/features/flows/upgrader/tests/"
+    , "kernel/features/flows/upgrader/testlib/"
     , -- The upgrader's E2E specs: ADR paths of the temp repos they build.
-      "programs/agents/kernel/e2e/Upgrader/"
+      "kernel/e2e/App/E2E/Upgrader/"
     , -- The ADR format's own examples: ADRs of an imagined repository.
       "programs/agents/skills/custom/domain-modeling/ADR-FORMAT.md"
     , "programs/agents/skills/custom/domain-modeling/SKILL.md"

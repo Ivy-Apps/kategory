@@ -10,7 +10,7 @@ reached. Every other fix is parse-checked over a sample per code (CodeSpec).
 -}
 module App.Shell.FixSpec (spec) where
 
-import App.CodeSpec (continues)
+import App.Testlib.Continues (continues)
 import App.Record (Slot (..))
 import App.Testlib.SlotFill (filler)
 import App.Testlib.World

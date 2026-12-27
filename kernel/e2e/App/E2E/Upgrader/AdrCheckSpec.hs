@@ -33,7 +33,7 @@ spec = describe "adr-check" $ do
     it "skips the paths kategory excludes, such as the scanner's own specs" $ do
         result <-
             checkTree
-                (("programs/agents/kernel/test/upgrader/Spec.hs", "-- see ADR 0042\n") : clean)
+                (("kernel/features/flows/upgrader/tests/Spec.hs", "-- see ADR 0042\n") : clean)
                 pure
         result `shouldBe` (ExitSuccess, "", "")
     it "reads nothing in .git or behind a symlink" $

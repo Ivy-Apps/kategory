@@ -68,12 +68,12 @@ let
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
   # property replay the same on every machine.
   testFlags = [ "--seed=351" ];
-  # What `pattern` captures on each line of kategory.cabal that it matches: a
+  # What `pattern` captures first on each line of kategory.cabal that it matches: a
   # component added there joins the repl, ghcid and the runners at once. A
   # library left out is compiled, not loaded, and ghcid stops on it.
   cabalNames =
     pattern:
-    lib.concatMap (line: lib.defaultTo [ ] (builtins.match pattern line)) (
+    lib.concatMap (line: lib.take 1 (lib.defaultTo [ ] (builtins.match pattern line))) (
       lib.splitString "\n" (builtins.readFile ./kategory.cabal)
     );
   libraries = cabalNames "library ([a-z][a-z0-9-]*) *";
@@ -211,9 +211,9 @@ let
         temporary
         text
       ];
-      # git for the e2e specs' temp repos (State.E2E.Harness), ctx for the
-      # review's diff on them (Effects.CtxSpec), gitleaks for upgrader-scrub's
-      # (Upgrader.E2ESpec).
+      # git for the e2e specs' temp repos (App.E2E.Harness), ctx for the
+      # review's diff on them (App.E2E.Effects.CtxSpec), gitleaks for upgrader-scrub's
+      # (App.E2E.Upgrader.E2ESpec).
       testToolDepends = [
         hspec-discover
         pkgs.git
@@ -251,7 +251,7 @@ let
   ];
   # The upgrader's (library `upgrader`): they read a repo, not a run, so
   # they get none of the kernel's STATE_* environment. The pinned gitleaks
-  # comes first on their PATH: Upgrader.Scrub.Gitleaks reads its report's
+  # comes first on their PATH: Flows.Upgrader.Logic.Scrub.Gitleaks reads its report's
   # columns, which another version may count differently.
   upgraderBins = [
     "upgrader-detect"

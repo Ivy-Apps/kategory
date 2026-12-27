@@ -1,5 +1,5 @@
 # The state hooks, a hook module (hooks/default.nix) the base profile lists:
-# each runs `state-hook <name>` (State.Protocol.Hook), which keeps the run's record as the
+# each runs `state-hook <name>` (Processes.Hooks.Logic.Hook), which keeps the run's record as the
 # agents work. `state` is this package, handed in as a module argument.
 { state, ... }:
 let
@@ -28,7 +28,7 @@ in
       command = command "handback";
     };
     # Binds the agent to its run: after a shell that ran `state init`, and after
-    # a spawn, which binds the worker (State.Protocol.Binding).
+    # a spawn, which binds the worker (Processes.Hooks.Logic.Binding).
     state-bind = {
       on = "afterTool";
       tools = [
@@ -39,7 +39,7 @@ in
     };
     # Denies a `state` call aimed at another run than the agent is bound to,
     # and a lead's write (an edit, a commit, a push, a PR, a spawn) before its
-    # `state init` (State.Cli.Route.gate).
+    # `state init` (Processes.Hooks.Logic.Route.gate).
     state-route = {
       on = "beforeTool";
       tools = [
@@ -51,7 +51,7 @@ in
       command = command "route";
     };
     # How work begins: a spawned lead's run or a worker's brief, and a lead
-    # skill typed or called (State.Cli.View.beginText), which marks its agent
+    # skill typed or called (App.Show.beginText), which marks its agent
     # a lead.
     state-begin-agent = {
       on = "agentStart";
@@ -67,7 +67,7 @@ in
       command = command "begin";
     };
     # A child run whose agent stopped with no hand-back records it ended
-    # (State.Cli.Shell.agentsEnded): at an agent's stop, its children not
+    # (App.Shell.agentsEnded): at an agent's stop, its children not
     # running on too, and after a stop call, as a lead's stop of its child
     # fires no stop at the child.
     state-stop = {
@@ -80,7 +80,7 @@ in
       command = command "stop";
     };
     # A message chief sent another session, which no `state chief` command
-    # logged, is logged in chief's run (State.Cli.Shell.chiefSent).
+    # logged, is logged in chief's run (App.Shell.chiefSent).
     state-sent = {
       on = "afterTool";
       tools = [ "continueAgent" ];
@@ -88,7 +88,7 @@ in
     };
     # An agent whose request failed for good stops with no hand-back and no
     # agentStop: its span ends as a stop's, and the error is recorded in the
-    # runs its session is bound to (State.Cli.Shell.agentsEnded).
+    # runs its session is bound to (App.Shell.agentsEnded).
     state-stop-error = {
       on = "agentError";
       command = command "stop";
@@ -100,7 +100,7 @@ in
     };
     # Records a lead's context crossing the limits AGENT_CONTEXT_LIMITS names
     # (hooks/context.json): the warn limit, where its run drains for a
-    # self-resume (State.Protocol.Relay), then the hard stop, where it is told
+    # self-resume (Processes.Handover.Logic.Relay), then the hard stop, where it is told
     # again to hand over and relay. Every tool, as the
     # context guard: it reads the run's log only at a crossing.
     state-context = {
