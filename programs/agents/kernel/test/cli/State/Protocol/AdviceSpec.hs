@@ -167,22 +167,30 @@ spec = describe "State.Protocol.Advice" $ do
             decided (under one) === decided (under other)
 
     it
-        "ci_is_deferred_exactly_when_the_pr_is_open_and_goes_into_an_epic_whoever_started_the_run"
+        "ci_is_deferred_exactly_when_the_pr_github_shows_is_open_and_into_an_epic_else_when_the_logged_draft_is"
         . hedgehog
         $ do
             from <- forAll genStart
-            (into, base) <- forAll genBase
-            pr <- forAll (genPullRequestInto base)
+            logged <- forAll genBase
+            shown <- forAll . Gen.frequency $ [(1, pure Nothing), (2, Just <$> genShown)]
             let under = start {principal = from.principal, interface = from.interface}
-                deferred = into == AnEpic && pr.readiness `elem` [IsDraft, IsReady]
+                (into, base) = maybe logged fst shown
+                over = any ((`elem` [IsMerged, IsClosed]) . (.readiness) . snd) shown
+                deferred = into == AnEpic && not over
                 opens prefix (Branch name) = prefix `Text.isPrefixOf` name
             cover 10 "into epic/<name>" (into == AnEpic && opens "epic/" base)
             cover 10 "into epic-<name>" (into == AnEpic && opens "epic-" base)
             cover 10 "into a near miss of an epic" (into == NearMiss)
             cover 10 "into main" (into == Main)
             cover 10 "deferred" deferred
-            cover 10 "into an epic, but over" (into == AnEpic && not deferred)
-            due noFacts {pr = Just pr} (runUnder under (past 27))
+            cover 5 "into an epic, but over" (into == AnEpic && over)
+            cover 5 "no PR shown, an epic logged" (isNothing shown && fst logged == AnEpic)
+            cover 5 "no PR shown, no epic logged" (isNothing shown && fst logged /= AnEpic)
+            cover
+                5
+                "an epic logged, a PR into no epic shown"
+                (isJust shown && fst logged == AnEpic && into /= AnEpic)
+            due noFacts {pr = snd <$> shown} (runUnder under (atCiDraftedInto (snd logged)))
                 === if deferred then Just (stepTook AwaitCiDeferred) else Nothing
 
     it "advice_is_equal_with_or_without_stopgaps" . hedgehog $ do
@@ -738,8 +746,9 @@ spec = describe "State.Protocol.Advice" $ do
             $ map (.command) (advise steps g withPr (runAt (past 27))).leads
                 `shouldBe` ["state record await_ci.green", "state record await_ci.red <check>..."]
 
-        it "leaves the wait on CI to the agent when no PR was read" $
-            due noFacts (runAt (past 27)) `shouldBe` Nothing
+        it
+            "leaves the wait on CI to the agent when no PR was read and the logged draft goes into main"
+            $ due noFacts (runAt (past 27)) `shouldBe` Nothing
 
         it "defers the CI of a round's PR into an epic, then skips ready" $
             [ due
@@ -1834,6 +1843,13 @@ knobs fuel = [fuelSet fuel]
 past :: Int -> [Event]
 past n = knobs Balanced <> take n happyPath
 
+-- | 'past' up to the wait on CI, its draft PR logged with this base.
+atCiDraftedInto :: Branch -> [Event]
+atCiDraftedInto base =
+    past 15
+        <> [stepTook (DraftDone (DraftPr (Url "u") base (Branch "b")))]
+        <> drop 16 (take 27 happyPath)
+
 -- | A pick's or a skip's outcome taken: this way out of this step.
 took :: Text -> Text -> Event
 took step way = Took mempty (pickOf step way)
@@ -1926,6 +1942,12 @@ genPullRequestInto base =
         <$> genText
         <*> genSha
         <*> Gen.element [IsDraft, IsReady, IsMerged, IsClosed]
+
+-- | The PR GitHub shows, and what it goes into.
+genShown :: Gen ((Into, Branch), PullRequest)
+genShown = do
+    base <- genBase
+    (base,) <$> genPullRequestInto (snd base)
 
 -- | What a PR goes into.
 data Into = AnEpic | NearMiss | Main

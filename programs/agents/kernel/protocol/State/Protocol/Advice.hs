@@ -441,7 +441,7 @@ known facts state = \case
     DropReasonSlot -> Nothing
     LaneSlot -> Nothing
   where
-    draft = (.draft) <$> facts.pr <|> state.drafted
+    draft = draftPr facts state
 
 {- | Where in a run's notes dir its requirements file lies: the review_plan
 step's task has the lead write @state requirements@ there, and a requirement
@@ -675,8 +675,9 @@ data End
 Fuel already decide it: the draft PR or its readiness seen on GitHub, the
 CI of a PR into an epic left to the epic's own, a skip the Fuel makes, the
 present and confirm of a plan settled without the user, or an architect's
-adopt of its confirmed design, at the step's scope. The shell records it and
-asks again, until 'Nothing'.
+adopt of its confirmed design, at the step's scope. The CI is left by the PR
+GitHub shows, only while it is open; with none read, by the base the run's
+draft logged. The shell records the outcome and asks again, until 'Nothing'.
 -}
 due :: Facts -> RunState -> Maybe Event
 due facts state = case (state.stopped, state.at) of
@@ -687,6 +688,7 @@ due facts state = case (state.stopped, state.at) of
                     <> decided place.name
                     <> adopted place.name
                     <> fromGitHub place.name
+                    <> deferred place.name
                     <> skipped place
                 )
     (Nothing, Out) -> Nothing
@@ -702,12 +704,15 @@ due facts state = case (state.stopped, state.at) of
                | name == stepName Ready
                , pr.readiness == IsReady
                ]
-            -- The epic's own PR waits on CI before main, so a PR into the epic waits on none.
-            <> [ Catalog.outcome AwaitCiDeferred
-               | name == stepName AwaitCi
-               , open pr.readiness
-               , isJust (epicOnBranch pr.draft.base)
-               ]
+    -- The epic's own PR waits on CI before main, so a PR into the epic waits on none.
+    -- With no PR read, as outside the task's worktree, the base the draft logged decides.
+    deferred name =
+        [ Catalog.outcome AwaitCiDeferred
+        | name == stepName AwaitCi
+        , all (open . (.readiness)) facts.pr
+        , Just pr <- [draftPr facts state]
+        , isJust (epicOnBranch pr.base)
+        ]
     -- A round on an existing PR leaves it as it is, at every Fuel: the run's shape skips ready,
     -- before GitHub's ready PR, which a round's PR in review is, would record it done.
     kept name =
@@ -1985,6 +1990,10 @@ outputUrl out facts state = case out of
     Findings -> Nothing
     List _ -> Nothing
     Sum _ -> Nothing
+
+-- | The run's PR, its base and its branch, as GitHub shows it, else as the run's draft logged it.
+draftPr :: Facts -> RunState -> Maybe DraftPr
+draftPr facts state = (.draft) <$> facts.pr <|> state.drafted
 
 -- | The PR's url as GitHub reports it, else the PR the run recorded.
 prUrl :: Facts -> RunState -> Maybe Url

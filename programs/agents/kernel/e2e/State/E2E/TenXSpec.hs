@@ -571,6 +571,20 @@ spec = stateSpec $ \bin hookBin -> do
 
                 recorded deferring `shouldBe` ["await_ci.deferred -> ready"]
 
+        it "defers a child whose PR cannot be read once it logged a draft into an epic" $ \repo -> do
+            parent <- tenXAtFanOut bin repo
+            (w1, _) <- childOn bin repo parent 1 "t1"
+            for_
+                [ startAt "draft"
+                , ["record", "draft.done", prUrlString, "epic/limits", "t1"]
+                , startAt "await_ci"
+                ]
+                (called bin w1)
+
+            deferring <- called bin w1 ["next"]
+
+            recorded deferring `shouldBe` ["await_ci.deferred -> ready"]
+
         it
             "awaits a finished task's CI after a fixer's push, and leaves the fan-out only once it is in review"
             $ \repo -> do
