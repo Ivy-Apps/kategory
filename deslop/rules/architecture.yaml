@@ -17,14 +17,16 @@ rules:
     fix: Take what differs per host as an argument, and let the host or a module pass it in.
 
   - id: programs-are-isolated
-    description: A program uses another program only through its entry point (its default.nix).
+    description: A program uses another program, or the kernel, only through its entry point (its default.nix).
     target: "programs/{{program-name}}/**"
     forbids:
       - import: "programs/**"
+      - import: "kernel/**"
     allows:
       - import: "programs/{{program-name}}/**"
       - import: "programs/*/default.nix"
-    fix: Expose it from the other program's default.nix, or move the shared code.
+      - import: "kernel/default.nix"
+    fix: Expose it from the other program's or the kernel's default.nix, or move the shared code.
 
   - id: agents-name-no-vendor
     description: The agent frontend is vendor-agnostic, so it never reaches an agent backend, even through another program.

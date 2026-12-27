@@ -68,7 +68,7 @@ pythonpath = [
   # test_post.py imports post.py.
   "programs/pr-review",
 ]
-testpaths = ["programs"]
+testpaths = ["programs", "kernel"]
 
 [tool.basedpyright]
 typeCheckingMode = "recommended"

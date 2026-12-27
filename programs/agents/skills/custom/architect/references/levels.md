@@ -241,8 +241,9 @@ One case walked up the ladder: how the `state` kernel keeps an agent run.
 replay :: OpenGraph -> NonEmpty Envelope -> Either Refusal RunState
 ```
 
-**↑ realizes [Architecture]** The kernel's layers, each importing only
-itself or a layer below, held by `ArchitectureSpec`. `->` reads "imports":
+**↑ realizes [Architecture]** The kernel's design is ranks: each imports only
+itself or a rank below. Deslop's rules hold it, less a baseline of known
+breaks. `->` reads "imports":
 
 ```text
 app -> processes -> run -> flows

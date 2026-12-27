@@ -216,8 +216,8 @@ Test paths are under `kernel/` unless named in full.
 | Seams | two or more shards hold `seams`; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `app/tests/App/Shell/ReviewRunSpec.hs` |
 | Shard size | `state shard add` refuses a shard over 12 files of the diff, deferred ones aside, or porting from a path neither in the checkout nor deleted | `LogSpec.hs`, `ReviewRunSpec.hs` |
 | Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `features/facts/review/tests/Facts/Review/Logic/EvolveSpec.hs` |
-| In flight | never more workers in flight than the in-flight cap | `ReviewerSpec.hs` |
-| Locked | no sequence of operations drops a locked reviewer once planted | `ReviewerSpec.hs` |
+| In flight | never more workers in flight than the in-flight cap | `EvolveSpec.hs` |
+| Locked | no sequence of operations drops a locked reviewer once planted | `EvolveSpec.hs` |
 | Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier, facts and groups | `features/facts/review/tests/Facts/Review/Logic/SeedSpec.hs` |
 | Low unread | at Low a READY that left files unread settles its slot, with no successor; no level leaves unread what a lower one hands on | `app/tests/App/Shell/ReviewRunSpec.hs`, `shared/tests/Shared/Stored/FuelSpec.hs` `unread_files_is_monotone` |
 | Sources | no FAILED, AWAIT or blank hand-back is a source; every READY, NEEDS_DECISION or BLOCKED one with text is | `run/tests/Run/FoldSpec.hs` |

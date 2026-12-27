@@ -19,10 +19,11 @@ records --join-->    status s
 ## Decision
 
 - **One pure, generic module.** `Engine/Plan/Work.hs` is the work graph.
-  Each kind lives beside it: `Work/Task.hs` (the 10x task),
-  `Work/Slice.hs` (the engineer's slice), `Work/Reviewer.hs` (the review's
-  slot). It is not named Graph: `Engine/Graph/Graph.hs` is the flow's
-  graph.
+  Each kind lives in the feature that owns its state:
+  `Facts/Workgraph/Logic/Task.hs` (the 10x task),
+  `Facts/Workgraph/Logic/Slice.hs` (the engineer's slice) and
+  `Facts/Review/Logic/Evolve.hs` (the review's slot). It is not named
+  Graph: `Engine/Graph/Graph.hs` is the flow's graph.
 - **What varies by kind is a `Kind` record.**
 
   | Field | What it is |
