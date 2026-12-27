@@ -105,10 +105,10 @@ pkgs.treefmt.withConfig {
         excludes = [
           "LICENSE"
           "programs/agents/instructions/agent.md"
-          "programs/agents/kernel/review/State/Review/Handback.hs"
-          "programs/agents/kernel/test/run/State/Review/HandbackSpec.hs"
+          "kernel/features/facts/review/Facts/Review/Logic/Handback.hs"
+          "kernel/features/facts/review/tests/Facts/Review/Logic/HandbackSpec.hs"
           "programs/agents/vale/samples/**"
-          "programs/agents/kernel/test/golden/**"
+          "kernel/golden/**"
           "**/fixtures/**"
         ];
       };

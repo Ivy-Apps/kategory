@@ -1,0 +1,453 @@
+{- | The e2e scenarios of #360 on the built @state@ binary: a re-plan with
+children at work, a tree of runs, and a child run's own worktree.
+-}
+module App.E2E.ChildRunsSpec (spec) where
+
+import App.E2E.Drive
+import App.E2E.Harness
+import App.Testlib.World (nextIn, plantedReviewers)
+import Data.Foldable (for_)
+import Data.Maybe (mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Engine.Graph.Flow (roleText)
+import Engine.Graph.Graph (placeName)
+import Engine.Graph.Step (stateNameText)
+import Run.Role (graphOf)
+import Run.Testlib.RunGen (plainTask, resumeTail)
+import Shared.List (lastMaybe)
+import Shared.Stored.FlowName (
+    FlowName (ArchitectFlow, EngineerFlow, ReviewFlow, TenXFlow),
+    flowText,
+ )
+import Shared.Stored.StepArtifact (Task (worktree), shellPath)
+import System.Directory (canonicalizePath, doesDirectoryExist)
+import System.FilePath ((</>))
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+    shouldSatisfy,
+ )
+
+spec :: Spec
+spec = stateSpec $ \bin _hookBin -> do
+    {- The reviewer's probes p2, p3 and p10: a 10x re-plans with its
+    children at work, and starts a next round. -}
+    describe "a re-plan with children at work" $ do
+        it
+            "takes a live child's hand-back, a merge and a held wake off the fan-out, then keeps the old breakdown as history"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                let pr n = "https://github.com/o/r/pull/" <> show (n :: Int)
+                for_
+                    [["record", "task", "t1", "merged", pr 1], ["record", "spawning", "t2"]]
+                    (called bin repo)
+                (_, c2) <- childOn bin repo parent 2 "t2"
+                _ <- called bin repo ["override", "plan", "the", "user", "reshaped", "it"]
+                relay bin repo ["HANDBACK READY " <> Text.pack (pr 2), "Run: " <> c2]
+                for_
+                    [ ["record", "task", "t2", "merged", pr 2]
+                    , ["record", "held", "t2", pr 3]
+                    , ["override", "breakdown", "a", "next", "round"]
+                    , taskAdd (plainTask "t3" [])
+                    , ["record", "breakdown.done"]
+                    ]
+                    (called bin repo)
+                spawns <- called bin repo ["next"]
+                shown <- called bin repo ["show"]
+                resumed <- called bin repo ["resume"]
+                workers <- eventsOf ["worker_handed_back"] repo parent
+                -- The old breakdown's merged tasks are history: only the new one's task is sent.
+                ( take 1 spawns
+                    , filter (\line -> any (`Text.isInfixOf` line) ["task t", "replaced:"]) shown
+                    , [ Text.unwords . take 2 . Text.words $ line
+                      | line <- resumed
+                      , any (`Text.isPrefixOf` Text.strip line) ["tasks (", "t1 ", "t2 ", "t3 "]
+                      ]
+                    , length workers
+                    )
+                    `shouldBe` ( ["SPAWN engineer --task t3 background: yes"]
+                               ,
+                                   [ "task t3: not started, tries 0"
+                                   , "breakdown 4, replaced:"
+                                   , "  task t1: not started, PR merged " <> Text.pack (pr 1) <> ", tries 0"
+                                   , "  task t2: child "
+                                        <> c2
+                                        <> " finished: "
+                                        <> Text.pack (pr 2)
+                                        <> ", PR merged "
+                                        <> Text.pack (pr 2)
+                                        <> ", tries 1, held "
+                                        <> Text.pack (pr 3)
+                                   ]
+                               ,
+                                   [ "tasks (breakdown"
+                                   , "t1 merged"
+                                   , "t2 merged"
+                                   , "tasks (breakdown"
+                                   , "t3 planned"
+                                   ]
+                               , 0
+                               )
+
+        it
+            "takes a child's question and another's stop while the 10x re-plans, and a new spawn there"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                _ <- called bin repo ["record", "spawning", "t1"]
+                (w1, c1) <- childOn bin repo parent 1 "t1"
+                _ <- called bin repo ["record", "spawning", "t2"]
+                (w2, _) <- childOn bin repo parent 2 "t2"
+                _ <- called bin repo ["override", "plan", "reshaping"]
+                q1 <- askedQid bin w1 "Design" ["A", "or", "B?"]
+                _ <- called bin w2 ["stop", "failed", "broke"]
+                _ <-
+                    called
+                        bin
+                        repo
+                        (ruleOn q1 [] "A" "simpler" "none")
+                _ <- called bin repo ["retry", "t2", "--why", "a fresh agent"]
+                (_, c3) <- childOn bin repo parent 3 "t2"
+                child <- called bin w1 ["show"]
+                shown <- called bin repo ["show"]
+                ( mentions (q1 <> " Design: A or B? - A") child
+                    , filter ("task t" `Text.isInfixOf`) shown
+                    )
+                    `shouldBe` ( True
+                               ,
+                                   [ "task t1: child " <> c1 <> " waits to resume, tries 1"
+                                   , "task t2: child " <> c3 <> " running, tries 2"
+                                   ]
+                               )
+
+        it
+            "refuses a relayed hand-back at the breakdown as the child's, takes it back at the engineers, then breaks down anew"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                _ <- called bin repo ["record", "spawning", "t1"]
+                (_, c1) <- childOn bin repo parent 1 "t1"
+                _ <- called bin repo ["override", "breakdown", "re-plan"]
+                refused <- handback bin repo c1 "FAILED it died"
+                refused.err
+                    `shouldBe` [ "state handback: breakdown.handed_back - the run is at breakdown: a child's spawn and hand-back are taken at engineers or off the fan-out"
+                               , "fix: state override engineers \"<why>\"  # then run the child's command again"
+                               ]
+                followed
+                    bin
+                    (Text.unwords . drop 1 . foldMap Text.words . drop 1 $ refused.err)
+                    repo
+                    ["override", "engineers", "back", "to", "the", "fan-out"]
+                _ <- succeeded =<< handback bin repo c1 "FAILED it died"
+                for_
+                    [ ["override", "breakdown", "re-plan"]
+                    , taskAdd (plainTask "t3" [])
+                    , ["record", "breakdown.done"]
+                    ]
+                    (called bin repo)
+                workers <- eventsOf ["worker_handed_back"] repo parent
+                length workers `shouldBe` 0
+
+        it
+            "takes the READY of a child whose PR merged first, and refuses it under another PR"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                _ <- called bin repo ["record", "spawning", "t1"]
+                (_, c1) <- childOn bin repo parent 1 "t1"
+                _ <- called bin repo ["record", "task", "t1", "merged", Text.unpack prUrl]
+                other <- handback bin repo c1 ("READY " <> prUrl <> "0")
+                same <- handback bin repo c1 ("READY " <> prUrl)
+                shown <- called bin repo ["show"]
+
+                (other.code, same.code, filter ("task t1" `Text.isInfixOf`) shown)
+                    `shouldBe` ( 2
+                               , 0
+                               ,
+                                   [ "task t1: child "
+                                        <> c1
+                                        <> " finished: "
+                                        <> prUrl
+                                        <> ", PR merged "
+                                        <> prUrl
+                                        <> ", tries 1"
+                                   ]
+                               )
+
+        -- The reviewer's probe p6: a stack reordered in place.
+        it
+            "restacks a task onto a later one once its deps change, a cycle refused with no write"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                let onT2 = ["task", "change", "t1", "--base", "on_task:t2"]
+                -- t2 depends on t1: t1 on t2's branch would build on itself.
+                _ <- fixOf bin repo onT2
+                refusedOnce <- eventsOf ["task_changed"] repo parent
+                for_
+                    [ ["task", "change", "t2", "--base", "on_default", "--after", "none"]
+                    , onT2 <> ["--after", "t2,t2"]
+                    ]
+                    (called bin repo)
+                changed <- eventsOf ["task_changed"] repo parent
+                spawns <- called bin repo ["next"]
+                resumed <- called bin repo ["resume"]
+                ( length refusedOnce
+                    , length changed
+                    , take 1 spawns
+                    , [ Text.words line
+                      | line <- resumed
+                      , any (`Text.isPrefixOf` Text.strip line) ["t1 ", "t2 "]
+                      ]
+                    )
+                    `shouldBe` ( 0
+                               , 2
+                               , ["SPAWN engineer --task t2 background: yes"]
+                               ,
+                                   [ ["t1", "planned", "no", "on_task:t2", "-", "-", "-", "after", "t2"]
+                                   , ["t2", "planned", "no", "on_default", "-", "-", "-"]
+                                   ]
+                               )
+
+    describe "a tree of runs: a 10x under a 10x, an engineer under that" $ do
+        it "climbs a question to the top and writes its one answer down to every run" $ \repo -> do
+            Tree {mid, midRun, grand, grandRun} <- treeOfRuns bin repo
+            qid <- askedQid bin grand "Design" ["which", "store?"]
+            let q = Text.unpack qid
+            midAsked <- called bin mid ["next"]
+            _ <- called bin mid ["forward", q]
+            topAsked <- called bin repo ["next"]
+            _ <-
+                called
+                    bin
+                    repo
+                    (ruleOn qid [] "postgres" "already used" "none")
+            topResume <- called bin repo ["next"]
+            midResume <- called bin mid ["next"]
+            shown <- traverse (\run -> called bin run ["show"]) [repo, mid, grand]
+            -- The grandchild's own answer, the same, is taken and changes nothing.
+            _ <- called bin grand ["answer", q, "postgres", "--by", Text.unpack midRun]
+            again <- called bin grand ["show"]
+            qid `shouldSatisfy` ((grandRun <> ":") `Text.isPrefixOf`)
+            take 1 midAsked `shouldSatisfy` mentions ("state forward " <> qid)
+            take 1 topAsked `shouldSatisfy` mentions ("state rule " <> qid)
+            let resumes run =
+                    [ "RESUME "
+                        <> run
+                        <> " with the answer to "
+                        <> qid
+                        <> ": postgres"
+                        <> resumeTail run
+                    ]
+            map (take 1) [topResume, midResume] `shouldBe` map resumes [midRun, grandRun]
+            map (mentions (qid <> " Design")) shown `shouldBe` [True, True, True]
+            map (mentions "postgres") shown `shouldBe` [True, True, True]
+            Just again `shouldBe` lastMaybe shown
+
+        it
+            "starts the 10x child by a --flow 10x line, spawns in the foreground below the top, and climbs a grandchild's AWAIT ci to it"
+            $ \repo -> do
+                Tree {mid, midSpawn, grand, grandFirst} <- treeOfRuns bin repo
+                brief <- called bin repo ["brief", "10x", "--task", "t1"]
+                writeFile repo.prJson (pullRequest True "OPEN")
+                _ <-
+                    called bin grand (startAt "simplify_plan")
+                grandSpawn <- called bin grand ["next"]
+                _ <-
+                    called bin grand (startAt "await_ci")
+                grandAwait <- called bin grand ["next"]
+                midAwait <- called bin mid ["next"]
+                topAwait <- called bin repo ["next"]
+                lastMaybe brief `shouldSatisfy` any (" --flow 10x " `Text.isInfixOf`)
+                -- The task's Fuel is the grandchild's from init: it gathers at once, its researchers in the foreground.
+                take 1 grandFirst `shouldBe` ["RUN one option below"]
+                grandFirst
+                    `shouldSatisfy` mentions "which spawns a researcher in the foreground"
+                map (take 1) [midSpawn, grandSpawn]
+                    `shouldBe` [ ["SPAWN engineer --task g1 background: no"]
+                               , ["SPAWN simplify-plan background: no"]
+                               ]
+                map (take 1) [grandAwait, midAwait]
+                    `shouldBe` replicate 2 ["HANDBACK AWAIT ci " <> prUrl]
+                take 1 topAwait
+                    `shouldBe` [ciAwaited]
+
+    describe "a child run's own worktree" $ do
+        -- Pinned, so a fork the derivation stops finding fails here and is not silently untried.
+        it "is tried at every fork whose children start a run of their own" $ \_ ->
+            [ (flow, stateNameText (placeName place), roleText role, child)
+            | (flow, place, role, child) <- childRunForks
+            ]
+                `shouldBe` [ (EngineerFlow, "spawn_review", "review-lead", ReviewFlow)
+                           , (TenXFlow, "spawn_engineers", "engineer", EngineerFlow)
+                           , (ArchitectFlow, "review/review_code", "review-lead", ReviewFlow)
+                           , (ArchitectFlow, "spawn_delegates", "engineer", EngineerFlow)
+                           ]
+        for_ childRunForks $ \(flow, place, role, child) ->
+            it
+                ( "is made where a "
+                    <> Text.unpack (flowText flow)
+                    <> " run's "
+                    <> Text.unpack (stateNameText (placeName place))
+                    <> " brief starts a "
+                    <> Text.unpack (flowText child)
+                    <> " child, resumed there, and removed once it stops"
+                )
+                $ \repo -> do
+                    let (reach, task) = reachingFork (graphOf flow) place
+                    _ <-
+                        flowRun bin repo (Text.unpack (flowText flow))
+                    for_ reach (called bin repo . map Text.unpack)
+                    (run, own) <-
+                        briefedChild
+                            bin
+                            repo
+                            (map Text.unpack $ ["brief", roleText role] <> task)
+                            (initLineRunsIn child repo)
+                            (repo.root </> "child")
+                    home <- canonicalizePath (repo.root </> ".local" </> "state")
+                    own.work `shouldBe` home </> "state" </> "worktrees" </> Text.unpack run
+                    parentHead <- gitOut repo ["rev-parse", "HEAD"]
+                    gitOut own ["rev-parse", "HEAD"] `shouldReturn` parentHead
+                    resumed <- called bin repo ["init", "--resume", Text.unpack run]
+                    resumed `shouldContain` [nextIn own.work]
+                    _ <- called bin own ["stop", "failed", "the", "test", "ends", "it"]
+                    doesDirectoryExist own.work `shouldReturn` False
+
+        it
+            "starts an architect's review-lead's review run by its brief from any directory, judging the architect's requirements in a worktree of its own, gone at its end"
+            $ \repo -> do
+                _ <- flowRun bin repo "architect"
+                for_
+                    [ ["record", "fuel.set", "low"]
+                    , ["record", "architect.review"]
+                    , ["requirement", "add", "--source", "decision", "A concern of the talk"]
+                    ]
+                    (called bin repo)
+                (run, lead) <-
+                    briefedChild
+                        bin
+                        repo
+                        ["brief", "review-lead"]
+                        repo {work = repo.root}
+                        (repo.root </> "review-notes")
+                done <- reviewedIn bin lead ["R1"] 0 ["--verdict", "R1=met"]
+                take 2 done `shouldBe` ["HANDBACK READY R1=met findings: none", "Run: " <> run]
+                doesDirectoryExist lead.work `shouldReturn` False
+
+        it
+            "chains a 10x task's engineer and its review-lead's review run, each started by its brief from the 10x's directory"
+            $ \repo -> do
+                _ <- flowRun bin repo "10x"
+                w1 <- worktree repo "w1"
+                _ <- brokenDown bin repo [(plainTask "t1" []) {worktree = shellPath w1.work}]
+                let engineer = w1 {notes = repo.root </> "n1"}
+                engineerRun <-
+                    runStarted
+                        =<< briefedInit bin repo ["brief", "engineer", "--task", "t1"] repo engineer.notes
+                _ <- driveOn bin engineer [Override "spawn_review", Commit]
+                (run, lead) <-
+                    briefedChild
+                        bin
+                        engineer
+                        ["brief", "review-lead"]
+                        repo
+                        (repo.root </> "review-notes")
+                done <- reviewedIn bin lead [] 0 []
+                shown <- called bin engineer ["show"]
+                take 2 done `shouldBe` ["HANDBACK READY findings: none", "Run: " <> run]
+                doesDirectoryExist lead.work `shouldReturn` False
+                take 1 shown `shouldBe` ["run: " <> engineerRun <> " (engineer)"]
+                shown `shouldContain` ["step: pick"]
+
+        it
+            "briefs an engineer's review run's first group to check for unasked scope, its requirements headed by the engineer's plan"
+            $ \repo -> do
+                _ <- drive bin repo (Record ["fuel.set", "balanced"] : toImplement)
+                _ <-
+                    called bin repo ["requirement", "add", "--source", "plan", "The change holds"]
+                engineer <- runOf bin repo
+                -- Of the diff from main: a PR's gather asks GitHub for its threads, which the fake gh lacks.
+                let reviewNotes = repo.root </> "review-notes"
+                (_, lead) <-
+                    startedApart repo reviewNotes
+                        =<< called
+                            bin
+                            repo
+                            ( ["init", "--notes", reviewNotes, "--parent", Text.unpack engineer]
+                                <> ["--flow", "review", "--base", "main"]
+                            )
+                for_
+                    [ ["record", "fuel.set", "low"]
+                    , ["next"]
+                    , ["record", "review_plan.done", "code", "R1"]
+                    ]
+                    (called bin lead)
+                brief <- called bin lead ["brief", "reviewer", "--reviewer", "G1"]
+                listed <- called bin lead ["requirements"]
+
+                filter ("Unasked scope: " `Text.isPrefixOf`) brief
+                    `shouldSatisfy` ((== 1) . length)
+                take 1 listed `shouldBe` ["plan: " <> Text.pack (repo.notes </> "plan.md")]
+                listed `shouldContain` ["- R1 (v1): The change holds"]
+
+        it
+            "runs a user's review where it starts and keeps that worktree"
+            $ \repo -> do
+                _ <- reviewOfMain bin repo
+                done <- strictlyReviewed bin repo
+                take 1 done `shouldBe` ["DONE R1=met findings: none"]
+                doesDirectoryExist repo.work `shouldReturn` True
+
+        it
+            "plants only the house-rules and blockers lanes at Low, on a sensitive diff that changes the model"
+            $ \repo -> do
+                let run = called bin repo
+                _ <- reviewOfMain bin repo
+                _ <- strictlyAtPlan bin repo "READY\nThe facts.\n"
+                _ <- run ["requirement", "add", "--source", "plan", "The change holds"]
+                _ <- run ["record", "review_plan.done", "sensitive", "R1", "--changes-model"]
+                tasks <- run ["tasks"]
+                plantedReviewers tasks `shouldBe` ["house-rules", "blockers", "G1"]
+
+        it
+            "cuts a risk too long for review_plan's advice and names the state sql that prints it whole"
+            $ \repo -> do
+                let facts = Text.replicate 2000 "the facts "
+                _ <- reviewOfMain bin repo
+                advice <- strictlyAtPlan bin repo ("READY\n" <> facts <> "\n")
+                let cut = filter (Text.isInfixOf " cut to fit, whole in: ") advice
+                rows <-
+                    traverse
+                        (\sql -> drop 1 <$> called bin repo ["sql", Text.unpack sql])
+                        (mapMaybe sqlLoaded cut)
+                ( map (Text.takeWhile (/= ' ')) cut
+                    , [Text.takeWhile (/= '\t') row | row <- concat rows, facts `Text.isInfixOf` row]
+                    )
+                    `shouldBe` (["risk,"], ["risk"])
+
+        it "syncs the PR a review names on a detached HEAD" $ \repo -> do
+            git repo ["checkout", "-q", "--detach"]
+            _ <-
+                startedIn
+                    bin
+                    repo
+                    ["--notes", repo.notes, "--flow", "review", "--pr", roundUrlString]
+            advice <- called bin repo ["next"]
+            filter (Text.isPrefixOf "  PR") advice
+                `shouldBe` ["  PR: " <> Text.pack roundUrlString <> " (ready)"]
+
+-- | A user's review of the branch from main, started in this worktree; its run's id.
+reviewOfMain :: FilePath -> Repo -> IO Text
+reviewOfMain bin repo =
+    startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
+
+-- | The 10x pipes in what this engineer child reported.
+handback :: FilePath -> Repo -> Text -> Text -> IO Ran
+handback bin repo child report =
+    stateIn
+        bin
+        repo
+        (Text.unpack . Text.unlines $ [report, "Run: " <> child])
+        ["handback", "engineer"]

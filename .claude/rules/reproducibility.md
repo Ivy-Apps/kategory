@@ -1,6 +1,7 @@
 ---
 paths:
   - "programs/**"
+  - "kernel/**"
   - "modules/**"
 ---
 

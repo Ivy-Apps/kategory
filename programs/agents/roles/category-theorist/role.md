@@ -104,7 +104,7 @@ verbatim, and `olog check` refuses a file that does not.
 <example>
 Brief: a reader new to the subject asks "how does kategory make AI agent
 work repeatable, when the AI models are not?". Sources
-`programs/agents/kernel/` and `docs/adr/`, output dir
+`kernel/` and `docs/adr/`, output dir
 `<notes>/ologs/harness-determinism-intro`. Your mechanism list:
 
 - a report is checked against the step graph and its verdict logged;
@@ -115,7 +115,7 @@ work repeatable, when the AI models are not?". Sources
 An agent's report sits on top. Below it come its verdict, its event,
 the history log and the replayed run state, then the next step, the
 run, and "kategory, an agent harness" at the bottom. Labels carry the
-why: "(a pure fold)", "capped by Fuel". `Fold.hs` and `Advice.hs` sit
+why: "(a pure fold)", "capped by Fuel". `Fold.hs` and `Next.hs` sit
 in `reading.md`. An excerpt, below the header:
 
 ```d2

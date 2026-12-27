@@ -227,7 +227,7 @@
 
           # A reference to a missing ADR, a Status, History or supersede line
           # in an ADR, or an ADR its index lacks fails the build
-          # (kernel Upgrader.Adr).
+          # (kernel Flows.Upgrader.Logic.Adr).
           adr-refs = pkgs.runCommand "adr-refs" { } ''
             cd ${self}
             ${state.adrCheck} .

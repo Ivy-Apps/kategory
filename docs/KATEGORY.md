@@ -335,7 +335,7 @@ jobs:
 - `fuel` defaults to `balanced`. `max` runs more review lanes and allows more
   reviewer slots; `low` allows the fewest. No Fuel skips a stage. The lanes
   each Fuel locks are
-  [`lockedReviewers`](../programs/agents/kernel/flows/State/Review/Seed.hs);
+  [`lockedReviewers`](../kernel/features/facts/review/Facts/Review/Logic/Seed.hs);
   the caps are in
   [GUARDRAILS: Fuel and caps](harness/GUARDRAILS.md#fuel-and-caps).
 - The models are `provider/model`. One key serves both, so their providers
@@ -355,7 +355,7 @@ jobs:
   with a space or a leading `!` is refused. Files that run, such as
   `gradlew`, are never skipped by default. The defaults apply to files the
   pull request adds too. They live in
-  [`Noise.hs`](../programs/agents/kernel/review/State/Review/Noise.hs).
+  [`Noise.hs`](../kernel/features/facts/review/Facts/Review/Logic/Noise.hs).
 - The workflow checks out the pull request with its whole history and
   installs Nix itself. Your dev shell is not used.
 - Caches: `cachix-name` for a Cachix cache the review job pulls from, and

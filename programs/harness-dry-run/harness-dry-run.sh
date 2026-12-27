@@ -725,7 +725,7 @@ case $flow in
     in_world harness-dry-run-verify "${review_checks[@]}" "$run"
     ;;
   first)
-    first_flow "$toplevel/programs/agents/kernel/test/golden/advice/arms.txt" "$toplevel/programs/agents/roles"
+    first_flow "$toplevel/kernel/golden/advice/arms.txt" "$toplevel/programs/agents/roles"
     ;;
   *) usage ;;
 esac

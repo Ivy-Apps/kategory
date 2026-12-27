@@ -34,7 +34,7 @@ let
   ++ profile;
   offFlowFields = [ "role" ] ++ profile;
   # Each flow by its wire name, and the role that leads it, as the kernel's
-  # `State.Role` has them: a lead is named after its flow, but the review-lead.
+  # `Run.Role` has them: a lead is named after its flow, but the review-lead.
   leads = {
     engineer = "engineer";
     "10x" = "10x";

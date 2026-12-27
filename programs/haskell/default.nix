@@ -419,7 +419,7 @@ in
                 touch "$out"
               '';
           # hspec-discover's label of each spec file in `specDir`:
-          # State/E2E/ChiefSpec.hs is `State.E2E.Chief`. It carries no store
+          # App/E2E/ChiefSpec.hs is `App.E2E.Chief`. It carries no store
           # context, as it goes in a derivation's name.
           labelsIn =
             specDir:
@@ -429,7 +429,7 @@ in
               (map (file: lib.replaceStrings [ "/" ] [ "." ] (lib.removeSuffix "Spec.hs" file)))
             ];
           # hspec matches a substring of `/label/group/item/`: without the
-          # slashes `State.E2E.Hooks` also takes `State.E2E.HooksSpans`.
+          # slashes `App.E2E.Hooks` also takes `App.E2E.HooksSpans`.
           pattern = label: "/${label}/";
           split =
             call: suite:

@@ -6,12 +6,12 @@
 paths:
   - "programs/agents/skills/custom/chief/**"
   - "programs/claude-code/chief/**"
-  - "programs/agents/kernel/**/Chief*.hs"
-  - "programs/agents/kernel/**/Fleet.hs"
-  - "programs/agents/kernel/**/ProvenAnswer*.hs"
-  - "programs/agents/kernel/**/RelayedAnswer*.hs"
-  - "programs/agents/kernel/**/CloseIssue*.hs"
-  - "programs/agents/kernel/**/Snapshot.hs"
+  - "kernel/features/processes/chief/**"
+  - "kernel/features/flows/chief/**"
+  - "kernel/**/Chief*.hs"
+  - "kernel/**/ProvenAnswer*.hs"
+  - "kernel/**/RelayedAnswer*.hs"
+  - "kernel/**/CloseIssue*.hs"
 ---
 
 # Chief's vision

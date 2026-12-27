@@ -110,7 +110,7 @@ add_match() {
 }
 
 # Adds the describe path hspec-discover gives each spec file the token $1
-# names: `/State.Foo/` for test/<feature>/State/FooSpec.hs. A bare `FooSpec`
+# names: `/State.Foo/` for <feature>/tests/State/FooSpec.hs. A bare `FooSpec`
 # names every FooSpec.hs, a path the one whose path it ends with or that ends
 # with it: the script runs in the package dir, so a path from the repository
 # root is longer. A source module's path names its spec's:
@@ -124,7 +124,9 @@ spec_patterns() {
     paths=$(find "$dir" -type f -name "${token##*/}")
     while IFS= read -r path; do
       if [[ "/$path" == *"/$token" || "/$token" == *"/$path" ]]; then
-        module=${path#"$dir"/}
+        # From its first capitalized folder: those above it are the package's.
+        [[ "$path" =~ (^|/)([[:upper:]].*)$ ]] || continue
+        module=${BASH_REMATCH[2]}
         module=${module%.hs}
         module=${module//\//.}
         found+=("${module%Spec}")

@@ -78,8 +78,9 @@ write_sources() {
   run run_coverage unit-test
   [ "$status" -eq 0 ]
   local lib=dist-coverage/build/l/run/vanilla/mix testlib=dist-coverage/build/l/testlib/vanilla/mix
+  local tests=dist-coverage/build/l/store-tests/vanilla/mix
   local suite=dist-coverage/build/t/unit-test/vanilla/mix
-  local flags="--hpcdir=$lib --hpcdir=$testlib --hpcdir=$suite --include=State.Run"
+  local flags="--hpcdir=$lib --hpcdir=$tests --hpcdir=$testlib --hpcdir=$suite --include=State.Run"
   [[ "$output" == *"hpc report dist-coverage/unit.tix --per-module $flags"* ]]
   [ "${lines[-1]}" = "code no example ran: $PWD/dist-coverage/unrun.txt" ]
   [ "$(<dist-coverage/unrun.txt)" = "hpc draft dist-coverage/unit.tix --srcdir=. $flags" ]
@@ -338,6 +339,20 @@ write_sources() {
   [ "$output" = 'check this golden should exist, then git add it: test/golden/a.txt' ]
 }
 
+@test "accept finds the goldens of a package that keeps them in golden/, not test/" {
+  golden_pair golden/usage/state.txt '-1 minute' now
+  run_accept
+  grep -qx actual golden/usage/state.txt
+  [ ! -e golden/usage/state.txt.actual ]
+}
+
+@test "accept finds a feature's own goldens, in its testlib" {
+  golden_pair features/flows/upgrader/testlib/golden/a.txt '-1 minute' now
+  run_accept
+  grep -qx actual features/flows/upgrader/testlib/golden/a.txt
+  [ ! -e features/flows/upgrader/testlib/golden/a.txt.actual ]
+}
+
 @test "accept with no output to accept changes nothing and passes" {
   mkdir -p test/golden
   echo golden >test/golden/a.txt
@@ -346,14 +361,14 @@ write_sources() {
   grep -qx golden test/golden/a.txt
 }
 
-# A cabal whose coverage build leaves the mix files of a library, its testlib
-# and the suite, a suite that adds to its tix file, and an hpc that prints its
+# A cabal whose coverage build leaves the mix files of a library, its testlib,
+# its specs' library and the suite, a suite that adds to its tix file, and an hpc that prints its
 # arguments.
 coverage_world() {
   stub cabal 'echo "cabal $*" >>"$log"
     case "$1" in
       build)
-        for mix in l/run/vanilla/mix/run/State.Run l/testlib/vanilla/mix/testlib/RunSpecs t/unit-test/vanilla/mix/unit-test/Main; do
+        for mix in l/run/vanilla/mix/run/State.Run l/testlib/vanilla/mix/testlib/Doubles l/store-tests/vanilla/mix/store-tests/StoreSpecs t/unit-test/vanilla/mix/unit-test/Main; do
           mkdir -p "dist-coverage/build/${mix%/*}"
           touch "dist-coverage/build/$mix.mix"
         done ;;

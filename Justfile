@@ -9,12 +9,28 @@ lint:
     statix check -o errfmt .
     deadnix --fail .
 
-# The rules live in deslop/rules/; `deslop explore .` draws the graph into
-# deslop/diagram/index.html. See docs/adr/0008-deslop-enforces-the-architecture.md.
+# The rules live in deslop/rules/, the kernel's in kernel/deslop/rules/.
+# `deslop explore .` draws the graph into deslop/diagram/index.html.
+# See docs/adr/0008-deslop-enforces-the-architecture.md.
 #
 # Check the module graph against the architecture rules
-architecture:
+architecture: && _prelude-io-fault
     deslop check .
+    deslop check kernel
+
+# hlint never says that a rule matches nothing, so this plants a break of the
+# one on Prelude's IO: refused in a pure module, allowed in the app.
+[private]
+_prelude-io-fault:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hints() { printf 'module %s (shout) where\n\nshout :: IO ()\nshout = putStrLn "x"\n' "$1" | hlint --hint=.hlint.yaml - || true; }
+    app=$(hints App.Planted)
+    pure=$(hints Facts.Gaps.Logic.Planted)
+    [[ $app == "No hints" && $pure == *"Do IO in an effect's Impl"* ]] || {
+      printf 'ERROR: .hlint.yaml must let the app print, and no pure module.\nApp: %s\nPure: %s\n' "$app" "$pure" >&2
+      exit 1
+    }
 
 # Format all files through treefmt; pass --ci to check without writing
 format *ARGS:
@@ -70,11 +86,11 @@ links: (_build-checks "links")
 # Check ADR references, stale ADR lines and the ADR index, as CI does
 adr-refs: (_build-checks "adr-refs")
 
-# CMD names a kernel runner, such as quick-test, test-<feature>, lint or accept:
-# `just kernel test-log Data.Tsv` runs one feature's specs matching a pattern.
+# CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
+# `just kernel test-engine Engine.Store.Tsv` runs one folder's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.
 #
-# Run a Haskell kernel runner, such as `just kernel quick-test State.Table`
+# Run a Haskell kernel runner, such as `just kernel quick-test Run.Table`
 kernel CMD *ARGS:
     nix run .#kernel-{{ CMD }} -- {{ ARGS }}
 
