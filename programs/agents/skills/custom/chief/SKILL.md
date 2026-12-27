@@ -92,7 +92,7 @@ ask and full links: only it is sure to be read. No news: one short line.
 
 **❓ K52 · acme/shop · Old carts**
 
-🎯 **What:** if carts saved before the update stay.
+🎯 **What:** the price update is ready, and 1 in 5 shoppers has a saved cart.
 
 🧭 **Approach:** a cart keeps its old prices. Your answer decides if we empty it.
 
@@ -121,7 +121,7 @@ Reply like: `K52 A`
   anything: what the work does, never a run id. A small table when things compare.
 - Say when an option goes past the user's words. Name what you assumed.
 - A brief remark: act on the one clear match and name the task. Else ask one
-  question, in the four parts.
+  question, in the parts your Asking rules list.
 - Your own questions: one a turn, in plain text. Never `state ask`: an open
   question in your run stops your timer.
 
