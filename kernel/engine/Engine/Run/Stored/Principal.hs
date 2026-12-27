@@ -9,8 +9,6 @@ module Engine.Run.Stored.Principal (
     Op (..),
 ) where
 
-import Data.Ord (Down (..))
-import GHC.Records (HasField (..))
 import Shared.Stored.Id (RunId)
 import Shared.Stored.StepArtifact (PlanCall (..), Shape, TaskId)
 

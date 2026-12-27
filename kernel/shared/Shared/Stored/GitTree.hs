@@ -13,9 +13,7 @@ module Shared.Stored.GitTree (
 ) where
 
 import Data.Char (isDigit, isHexDigit)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
-import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Shared.Stored.FilePath (Path, parsePath, pathText)

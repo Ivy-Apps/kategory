@@ -9,8 +9,7 @@ module Engine.Run.Stored.Child (
 
 import Data.Text (Text)
 import Engine.Graph.Effect (Waiting (..))
-import Engine.Run.Stored.Principal (ChildTask (..), Op (..))
-import Engine.Run.Stored.Span (Told (..))
+import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Weight (Weight)
 import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.QId (QId)

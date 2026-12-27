@@ -5,7 +5,6 @@ module Shared.Github.PrView (
     prViewFields,
 ) where
 
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Shared.Stored.StepArtifact (Url (..))
 

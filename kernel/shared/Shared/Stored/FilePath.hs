@@ -9,7 +9,6 @@ module Shared.Stored.FilePath (
 import Data.Char (isSpace)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding qualified as Text
 import Shared.Show (breaksLine)
 
 {- | A file's path in the repository, as a reviewer writes it. No space, so a
