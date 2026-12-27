@@ -37,17 +37,19 @@ Install and quickstart: [docs/KATEGORY.md](../KATEGORY.md).
 ## Why it is different
 
 Other harnesses bet everything on prose: skills and instructions that a
-model may or may not follow. kategory moves every rule it can out of prose:
+model may or may not follow. kategory starts a rule as prose and moves it to
+code once it is understood:
 
 | | Prose-only harness | kategory |
 |---|---|---|
-| Where a rule lives | skills, instructions | the kernel (`state`) and hooks |
-| A rule holds when | the model reads and obeys it | the code runs; a test pins it |
-| A broken rule | goes unnoticed | is refused, with a `fix:` line |
-| What prose keeps | everything | judgment and taste only |
+| Where an understood rule lives | skills, instructions | the kernel (`state`) and hooks |
+| It holds when | the model reads and obeys it | the code runs; a test pins it |
+| Broken, it | goes unnoticed | is refused, with a `fix:` line |
+| What prose keeps | everything | judgment, taste and what still changes |
 
-Fewer rules in prose means fewer mistakes a model can make. The detail,
-row by row: [COMPARISON](COMPARISON.md).
+When a rule moves: the vision's principle
+[Text first, code once understood](../../programs/agents/VISION.md#principles).
+The detail, row by row: [COMPARISON](COMPARISON.md).
 
 ## How it works: a state machine
 
@@ -91,14 +93,16 @@ The loop in detail: [RUN-LOOP](RUN-LOOP.md).
      / best-effort  \       hooks: see the moment, gate the start
     /     hooks      \
    /------------------\
-  /       prose        \    skills, roles, instructions: judgment and taste
+  /       prose        \    skills, roles, instructions: judgment, taste, new rules
  /----------------------\
  top = most deterministic, bottom = most flexible
 ```
 
 CI is each project's own gate, outside the harness. The lower four levels
-are the logic ladder: each rule lives on the most deterministic of them that
-can hold it. What each level holds and how it is tested:
+are the logic ladder: a rule that belongs in code lives on the most
+deterministic of them that can hold it. The principle
+[Text first, code once understood](../../programs/agents/VISION.md#principles)
+says which rules do. What each level holds and how it is tested:
 [ARCHITECTURE](ARCHITECTURE.md#the-logic-ladder).
 
 ## Principles
@@ -106,11 +110,12 @@ can hold it. What each level holds and how it is tested:
 From the [vision](../../programs/agents/VISION.md#principles), which owns
 them:
 
-- **Lean subagents.** Each does one small, focused task with a small
-  context: fast and cheap.
+- **Small steps that compose.** One agent, one small job, a lean context.
+  The steps compose into the solution of a hard problem.
+- **Judgment in a box.** Code owns everything around a judgment; the agent
+  only judges.
 - **Separation of concerns.** The kernel decides, hooks see the moment,
   prose holds judgment.
-- **Single responsibility.** One role, one job.
 
 ## Where to start
 
@@ -140,7 +145,7 @@ steps, never these.
 
 | Property | In one line | Read |
 |---|---|---|
-| **Bounded** | Every loop has a cap set by the run's Fuel; every cap refuses the spend past it; the cap's mode only picks the exits offered (stop, or ask the user to extend). | [GUARDRAILS](GUARDRAILS.md#fuel-and-caps) |
+| **Bounded** | Every loop is bounded between overrides, by a cap set by the run's Fuel; every cap the kernel counts refuses the spend past it; the cap's mode only picks the exits offered (stop, or ask the user to extend). | [GUARDRAILS](GUARDRAILS.md#fuel-and-caps) |
 | **Resumable** | The run lives in its log, not in an agent's context, so a fresh agent goes on after a crash or a full context. | [RUN-LOOP](RUN-LOOP.md#resume-after-a-crash-or-a-lost-context) |
 | **Lawful composition** | Flows are typed terms built from small flows; a wrong wiring does not compile, and each rule of the algebra has a test. | [FLOWS](FLOWS.md), [CATEGORY-THEORY](CATEGORY-THEORY.md#laws-and-tests) |
 | **Authority as code** | Who may answer each kind of question is a table in the kernel, not a sentence in a prompt. | [GUARDRAILS](GUARDRAILS.md#who-answers-which-question) |

@@ -94,6 +94,6 @@ A fix is a clear win only if all of these hold:
 - `state` keeps the commands it needs and no more, and their output
   carries the context to act.
 - It saves tokens or round trips, or adds reliability.
-- It uses the strongest rung of the logic ladder: pure code over impure
-  code, over hooks, over prose.
+- It takes the form `.claude/rules/agents-logic-ladder.md` picks: text or
+  code first, then the rung.
 - The kernel stays vendor-free.
