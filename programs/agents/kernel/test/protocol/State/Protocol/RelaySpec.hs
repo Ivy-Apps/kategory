@@ -543,9 +543,7 @@ genOwes = Owes <$> Gen.nonEmpty (Range.linear 1 3) genTaskId
 genOtherRole :: Gen AgentRole
 genOtherRole = Gen.filter (/= researcher) genRole
 
-{- | These lines, all logged by this session.
-| A log of sessions, some naming where they were launched, among other events.
--}
+-- | A log of sessions, some naming where they were launched, among other events.
 genSessions :: Gen [Event]
 genSessions =
     Gen.list
