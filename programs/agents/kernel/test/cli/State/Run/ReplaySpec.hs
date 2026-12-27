@@ -71,7 +71,14 @@ import State.Run.Fold (
     replayLenient,
     standingOf,
  )
-import State.Run.RunGen (architectGraph, g, loadSteps, reviewGraph, tenXGraph)
+import State.Run.RunGen (
+    architectGraph,
+    g,
+    loadSteps,
+    replayedOn,
+    reviewGraph,
+    tenXGraph,
+ )
 import State.Run.Work qualified as Work
 import State.Run.Work.Reviewer qualified as Reviewer
 import State.Show (jsonText)
@@ -633,7 +640,7 @@ slotAttempts state =
 read, as 'plannedJson' states it.
 -}
 planOf :: NonEmpty Envelope -> Post.PostPlan
-planOf logged = case Report.reviewReport prUrl Map.empty logged (stateOf reviewGraph logged) of
+planOf logged = case Report.reviewReport prUrl Map.empty logged (replayedOn reviewGraph logged) of
     Left refusal -> error ("the review does not report: " <> show refusal)
     Right report -> case Report.reportHead report of
         Nothing -> error "the fixture's gather read no head"
@@ -660,15 +667,11 @@ rowsUpTo n = Text.unlines . take n . Text.lines
 replayed :: OpenGraph -> Text -> (NonEmpty Envelope, RunState)
 replayed graph rows =
     let logged = logOf rows
-     in (logged, stateOf graph logged)
+     in (logged, replayedOn graph logged)
 
 -- | Where the run the fixture replays to stands.
 stateAt :: OpenGraph -> Text -> StateName
-stateAt graph rows = nodeName (stateOf graph (logOf rows)).at
-
--- | The run the log replays to: a refused one fails the example.
-stateOf :: OpenGraph -> NonEmpty Envelope -> RunState
-stateOf graph = either (error . show) id . replay graph
+stateAt graph rows = nodeName (replayedOn graph (logOf rows)).at
 
 -- | The run's log, read from the rows as the store reads them.
 logOf :: Text -> NonEmpty Envelope

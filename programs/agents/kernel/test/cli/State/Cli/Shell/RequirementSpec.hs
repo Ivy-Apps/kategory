@@ -56,17 +56,17 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
     describe "writes nothing for an edit whose goal holds, and says so" $ do
         it "a change to the text it has" $ \world -> do
             _ <- startedRun world
-            planned world "One"
-            unwritten world ["change", "R1", "One"]
+            requirementAdded world "One"
+            loggingNothing world (requirement world ["change", "R1", "One"])
                 `shouldReturn` [ "requirement R1 at this text already: nothing written"
                                , "next: state next"
                                ]
 
         it "a drop of a dropped requirement" $ \world -> do
             _ <- startedRun world
-            planned world "One"
+            requirementAdded world "One"
             _ <- requirement world ["drop", "R1"]
-            unwritten world ["drop", "R1"]
+            loggingNothing world (requirement world ["drop", "R1"])
                 `shouldReturn` ["requirement R1 dropped already: nothing written", "next: state next"]
 
     describe "refuses, logging only the refusal" $ do
@@ -82,7 +82,7 @@ spec = describe "a run's requirements over the doubles" $ before newWorld $ do
 
         it "a change of a dropped requirement" $ \world -> do
             _ <- startedRun world
-            planned world "One"
+            requirementAdded world "One"
             _ <- requirement world ["drop", "R1"]
             refusedWith world ["change", "R1", "Two"]
                 `shouldReturn` ( 2
@@ -171,7 +171,7 @@ atPick world texts = do
                 <> fixed "f1"
                 <> [Commit, Handback "review-lead" reviewed]
             )
-    traverse_ (planned world) texts
+    traverse_ (requirementAdded world) texts
 
 {- | A refused @state record pick.final@: its exit code and stderr, once
 checked that the log took these events and nothing more: the refusal the
@@ -180,10 +180,6 @@ fold met, none for an id the shell could not key.
 refusedPick :: IORef World -> [Text] -> [Text] -> IO (Int, [Text])
 refusedPick world written argv = refusedLogging world written (["record", "pick.final"] <> argv)
 
--- | A requirement of this text added from the plan.
-planned :: IORef World -> Text -> IO ()
-planned world text = succeeds world ["requirement", "add", "--source", "plan", text]
-
 -- | One @state requirement@ call that must succeed: its output.
 requirement :: IORef World -> [Text] -> IO [Text]
 requirement world argv = called world ("requirement" : argv)
@@ -191,14 +187,6 @@ requirement world argv = called world ("requirement" : argv)
 -- | @state requirements@, which must succeed: the file's lines.
 requirementsFile :: IORef World -> IO [Text]
 requirementsFile world = called world ["requirements"]
-
--- | A @state requirement@ call that succeeds and logs nothing: its output.
-unwritten :: IORef World -> [Text] -> IO [Text]
-unwritten world argv = do
-    before' <- loggedEvents world
-    ran <- requirement world argv
-    loggedEvents world `shouldReturn` before'
-    pure ran
 
 {- | A refused @state requirement@ call: its exit code and stderr, once
 checked that the log took the refusal and nothing more.

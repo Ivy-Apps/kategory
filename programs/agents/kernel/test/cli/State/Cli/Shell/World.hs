@@ -43,6 +43,7 @@ module State.Cli.Shell.World (
     chiefElsewhere,
     besideChief,
     addRequirements,
+    requirementAdded,
     requirementsAdded,
     atPlanAt,
     atPlanOf,
@@ -56,6 +57,7 @@ module State.Cli.Shell.World (
     tenXAtFanOutOf,
     tenXAtFanOutBy,
     childRun,
+    spawnedChildOf,
     childReview,
     childReviewed,
     bothMet,
@@ -100,6 +102,7 @@ module State.Cli.Shell.World (
     storeDown,
     storeDownFor,
     loggedEvents,
+    loggingNothing,
     loggedEventsIn,
     reviewSources,
     headOf,
@@ -135,6 +138,7 @@ module State.Cli.Shell.World (
     asGitIsAsked,
     threeLevels,
     directLevels,
+    forwardedByMid,
     climbed,
     midNotes,
     grandNotes,
@@ -376,6 +380,7 @@ import Test.Hspec (
     HasCallStack,
     expectationFailure,
     shouldBe,
+    shouldReturn,
     shouldSatisfy,
  )
 
@@ -816,6 +821,7 @@ requirementsAdded :: IORef World -> Int -> IO ()
 requirementsAdded world n =
     traverse_ (requirementAdded world . ("Holds " <>) . tshow) [1 .. n]
 
+-- | A requirement of this text added from the plan.
 requirementAdded :: IORef World -> Text -> IO ()
 requirementAdded world text =
     succeeds world ["requirement", "add", "--source", "plan", text]
@@ -927,6 +933,14 @@ childRun :: IORef World -> Text -> FilePath -> Text -> IO Text
 childRun world parent dir task = do
     atWorktree world childWorktree
     startedIn world ["--notes", Text.pack dir, "--parent", parent, "--task", task]
+
+{- | The child of this 10x run's task t1, recorded spawning: its run's id.
+Later calls run in the child's worktree.
+-}
+spawnedChildOf :: IORef World -> Text -> IO Text
+spawnedChildOf world parent = do
+    succeeds world ["record", "spawning", "t1"]
+    childRun world parent "/child" "t1"
 
 {- | A child review run of this run, at its review fork, of the PR, with
 no hook, its blockers reviewer raising this many findings, the triage
@@ -1281,6 +1295,14 @@ parsedRunId text = maybe (fail ("no run id: " <> show text)) pure (parseRunId te
 loggedEvents :: IORef World -> IO [Text]
 loggedEvents world = loggedEventsIn world notes
 
+-- | What this gives, the run's log holding the same events after it as before.
+loggingNothing :: (HasCallStack) => IORef World -> IO a -> IO a
+loggingNothing world act = do
+    before' <- loggedEvents world
+    done <- act
+    loggedEvents world `shouldReturn` before'
+    pure done
+
 -- | The event types of the log of the run started in these notes.
 loggedEventsIn :: IORef World -> FilePath -> IO [Text]
 loggedEventsIn world dir = map (eventType . (.event)) <$> loggedIn world dir
@@ -1626,11 +1648,19 @@ Its qid.
 -}
 climbed :: IORef World -> IO Text
 climbed world = do
+    qid <- forwardedByMid world
+    succeeds world ["forward", qid]
+    pure qid
+
+{- | The grandchild asks a Design question and the middle
+run forwards it; later calls run in the top's worktree. Its qid.
+-}
+forwardedByMid :: IORef World -> IO Text
+forwardedByMid world = do
     qid <- askedQId world ["--kind", "Design", "which", "store?"]
     atWorktree world midWorktree
     succeeds world ["forward", qid]
     atWorktree world "/work"
-    succeeds world ["forward", qid]
     pure qid
 
 midNotes, grandNotes, midWorktree, grandWorktree :: FilePath

@@ -117,6 +117,7 @@ import State.Run.RunGen (
     loadSteps,
     mergeSha,
     plainTask,
+    replayedOn,
     reviewGraph,
     runAt,
     tenXAt,
@@ -286,7 +287,7 @@ spec = describe "the advice at every state" $ do
 -- | The user's run of this flow after these events, started in @/work@.
 ranIn :: OpenGraph -> RunFlow -> [Event] -> RunState
 ranIn graph flow events =
-    either (error . show) id . replay graph . logOf $ Started begun :| events
+    replayedOn graph . logOf $ Started begun :| events
   where
     begun =
         Start

@@ -684,7 +684,7 @@ goingOn =
     ,
         ( "asked_twice"
         , \code world -> do
-            child <- taskedChild world =<< tenXAtFanOut world
+            child <- spawnedChildOf world =<< tenXAtFanOut world
             qid <- askedQId world ["--kind", "Design", "--to", "user", "which?"]
             atWorktree world "/work"
             -- The child's question reached the parent as it was asked: its hand-back asks it again.
@@ -887,22 +887,14 @@ reviewerEnded world times report =
         succeeds world ["reviewer", "spawned", "G1"]
         succeedsIn world report ["handback", "requirement-reviewer", "--reviewer", "G1"]
 
-{- | The child of this 10x run's task t1, recorded spawning: its run's id.
-Later calls run in the child's worktree.
--}
-taskedChild :: IORef World -> Text -> IO Text
-taskedChild world parent = do
-    succeeds world ["record", "spawning", "t1"]
-    childRun world parent "/child" "t1"
-
--- | 'taskedChild', later calls running in the 10x run's worktree again.
+-- | 'spawnedChildOf', later calls running in the 10x run's worktree again.
 childAtWork :: IORef World -> Text -> IO Text
-childAtWork world parent = taskedChild world parent <* atWorktree world "/work"
+childAtWork world parent = spawnedChildOf world parent <* atWorktree world "/work"
 
 -- | 'childAtWork', but the child stopped as failed first.
 stoppedChild :: IORef World -> Text -> IO Text
 stoppedChild world parent =
-    taskedChild world parent
+    spawnedChildOf world parent
         <* succeeds world ["stop", "failed", "one"]
         <* atWorktree world "/work"
 

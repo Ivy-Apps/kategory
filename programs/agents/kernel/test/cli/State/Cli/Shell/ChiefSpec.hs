@@ -14,13 +14,11 @@ import State.Cli.Shell.World
 import State.Run.RunGen (loadSteps)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
-    HasCallStack,
     Spec,
     before,
     describe,
     it,
     shouldBe,
-    shouldReturn,
  )
 
 spec :: Spec
@@ -302,14 +300,6 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 -- | How @state chief check@ refuses this session.
 checkRefusal :: IORef World -> IO (Text, [Text])
 checkRefusal world = refusal world "" ["chief", "check"]
-
--- | What this gives, chief's log holding the same events after it as before.
-loggingNothing :: (HasCallStack) => IORef World -> IO a -> IO a
-loggingNothing world act = do
-    before' <- loggedEvents world
-    done <- act
-    loggedEvents world `shouldReturn` before'
-    pure done
 
 closeCall :: [Text]
 closeCall =

@@ -2473,17 +2473,6 @@ answeredChild world = do
     succeeds world ["record", "resumed", child]
     pure (child, qid)
 
-{- | The grandchild of 'directLevels' asks a Design question and the middle
-run forwards it; later calls run in the top's worktree. Its qid.
--}
-forwardedByMid :: IORef World -> IO Text
-forwardedByMid world = do
-    qid <- askedQId world ["--kind", "Design", "which", "store?"]
-    atWorktree world midWorktree
-    succeeds world ["forward", qid]
-    atWorktree world "/work"
-    pure qid
-
 -- | Task @t1@ with a branch, a repo and a worktree of its own.
 placedTask :: Task
 placedTask =

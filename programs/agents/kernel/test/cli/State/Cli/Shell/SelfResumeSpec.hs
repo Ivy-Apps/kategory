@@ -880,14 +880,9 @@ boundTenX world = do
         (breakdownArgs [plainTask "t1" [], plainTask "t2" []])
     runOf world
 
-{- | The engineer child of a 10x run's task t1, recorded spawning: its run's
-id. Later calls run in its worktree.
--}
+-- | 'spawnedChildOf' a 10x run at its fan-out.
 spawnedChild :: IORef World -> IO Text
-spawnedChild world = do
-    parent <- tenXAtFanOut world
-    succeeds world ["record", "spawning", "t1"]
-    childRun world parent "/child" "t1"
+spawnedChild world = spawnedChildOf world =<< tenXAtFanOut world
 
 -- | What @state next@ prints, which must succeed.
 adviceOf :: IORef World -> IO [Text]

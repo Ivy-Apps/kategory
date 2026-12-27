@@ -73,7 +73,7 @@ import State.Run.EventGen (
     started,
     titled,
  )
-import State.Run.Fold (RunState (..), Worker (..), replay)
+import State.Run.Fold (RunState (..), Worker (..))
 import State.Run.Id (Key (..), SpanId (..))
 import State.Run.Job (BriefPart (..), Job (..), Prompted (..))
 import State.Run.Observation (
@@ -87,6 +87,7 @@ import State.Run.RunGen (
     g,
     happyPath,
     loadSteps,
+    replayedOn,
     runAt,
     toSlice,
  )
@@ -468,7 +469,7 @@ spec = describe "the texts that need no run" $ do
     briefAt steps graph run = brief steps graph run run.start.worktree
     -- A run of this review flow of a diff from main, with this reviewer planted.
     reviewing graph flow placed =
-        either (error . show) id . replay graph . logOf $
+        replayedOn graph . logOf $
             Started start {flow = Reviews flow (ReviewsFrom (Branch "main"))}
                 :| [fuelSet Balanced, ReviewerPlanted placed]
     -- The plan done and refined to align_plan; the run past refactor, at review.
@@ -531,5 +532,5 @@ spec = describe "the texts that need no run" $ do
     -- The run just started, at the @kids@ fork of 'forkGraph'.
     forkedAt runner =
         ( forkGraph runner
-        , either (error . show) id (replay (forkGraph runner) (logOf (started :| [])))
+        , replayedOn (forkGraph runner) (logOf (started :| []))
         )
