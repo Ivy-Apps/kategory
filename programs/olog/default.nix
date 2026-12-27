@@ -124,6 +124,26 @@ let
     (pkgs.haskell.lib.compose.setBuildTargets [ "exe:olog" ])
     pkgs.haskell.lib.compose.justStaticExecutables
   ];
+  # Its own fonts, so the PNG is the same on every machine. Without a font
+  # rsvg-convert leaves the labels blank and still exits 0. It ignores the font
+  # d2 embeds in the SVG, Source Sans Pro, so that comes first: a wider font
+  # runs the title off the picture. DejaVu has the symbols it lacks, such as ∘.
+  # Not makeFontsConf: that one reads the machine's own fonts too.
+  fontsConf = pkgs.writeText "olog-fonts.conf" ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <dir>${pkgs.source-sans-pro}</dir>
+      <dir>${pkgs.dejavu_fonts}</dir>
+      <cachedir prefix="xdg">fontconfig</cachedir>
+      <match target="pattern">
+        <edit name="family" mode="append" binding="strong">
+          <string>Source Sans Pro</string>
+          <string>DejaVu Sans</string>
+        </edit>
+      </match>
+    </fontconfig>
+  '';
   installed =
     pkgs.runCommand "olog"
       {
@@ -137,7 +157,8 @@ let
       }
       ''
         makeWrapper ${lib.getExe built} "$out/bin/olog" \
-          --prefix PATH : ${lib.makeBinPath drawTools}
+          --prefix PATH : ${lib.makeBinPath drawTools} \
+          --set FONTCONFIG_FILE ${fontsConf}
       '';
   # Every olog in docs/ologs draws, and its saved `olog.svg` is that drawing, so
   # a change to the tool or a source cannot leave one stale. Compared on
@@ -154,16 +175,12 @@ let
     '') (lib.attrNames (builtins.readDir ../../docs/ologs))}
     touch "$out"
   '';
-  # A saved olog's two sources and what `olog render` draws from them. Without
-  # a font rsvg-convert leaves the PNG's labels blank and still exits 0. It
-  # ignores the font d2 embeds in the SVG, Source Sans Pro, so that is the one
-  # here: a wider font runs the title off the picture.
+  # A saved olog's two sources and what `olog render` draws from them.
   drawOlog =
     slug:
     pkgs.runCommand "olog-${slug}"
       {
         nativeBuildInputs = [ installed ];
-        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.source-sans-pro ]; };
         # Without the saved drawing: the example's path then changes only with
         # its sources or the tool.
         src = builtins.path {
