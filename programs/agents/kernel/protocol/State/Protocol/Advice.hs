@@ -875,7 +875,7 @@ stepLeads steps g state place = foldMap (leadsOf . (.runner)) (rowNamed steps pl
         [ lead runner event edge
         | (event, edge) <- shownEdges g place
         , along edge
-        , Catalog.leadRecords place event
+        , Catalog.leadRecords place.name event
         ]
             <> stuckLeads g state place
     lead runner event edge = case runner of

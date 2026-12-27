@@ -1695,7 +1695,7 @@ spec = describe "State.Cli.Command" $ do
             -- init records its spawn; a scoped event is recorded by its step's bare name.
             [ event
             | ((from, event), _) <- Map.toList g.edges
-            , leadRecords from event
+            , leadRecords from.name event
             , isNothing (unrecorded g from)
             , isNothing (childFlowAt g from)
             , not

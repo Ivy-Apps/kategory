@@ -248,9 +248,9 @@ unrecordedEvents =
         Step.Branches -> []
         Step.OpensChildren -> []
 
--- | Whether a lead may record the event at this place, in any scope: none of 'unrecordedEvents'.
-leadRecords :: Place -> EventName -> Bool
-leadRecords place event = EventName place.name event.outcome `notElem` unrecordedEvents
+-- | Whether a lead may record the event at this step, in any scope: none of 'unrecordedEvents'.
+leadRecords :: StateName -> EventName -> Bool
+leadRecords name event = EventName name event.outcome `notElem` unrecordedEvents
 
 -- | A step's events: its exit and continuing ones, or one per branch.
 stepEvents :: (StepSet k) => Sing (s :: k) -> [EventName]

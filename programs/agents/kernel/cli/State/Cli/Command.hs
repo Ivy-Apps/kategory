@@ -5418,7 +5418,7 @@ nor one the kernel alone records ('leadRecords').
 -}
 recordable :: OpenGraph -> Place -> EventName -> Edge Node -> Bool
 recordable g place event edge =
-    leadRecords place event && Just edge /= unrecorded g place
+    leadRecords place.name event && Just edge /= unrecorded g place
 
 -- | An event the grammar lacks, with no run to say where it is: every event, and the help.
 anyEvent :: Text -> Failure
