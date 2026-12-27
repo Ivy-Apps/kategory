@@ -10,8 +10,9 @@ paths:
 
 ## Tech checks
 
-The ladder's `x86_64-linux` is the box; CI covers both `x86_64-linux` and
-`aarch64-linux`.
+The ladder's `x86_64-linux` is the box and what a pull request builds. CI builds
+`aarch64-linux` on main, and on a pull request only when `flake.lock` or
+`check.yml` changed.
 
 `nix develop -c just tech <name>` takes under a minute and evaluates no host: `shell`
 for a `.sh`, a `.bats`, a recipe or a workflow, `python` for a script (ruff,
@@ -21,11 +22,14 @@ for this system. It prints `All good (N)` and exits 0, or
 the failures verbatim and exits nonzero, so never pipe it through `grep`, and
 never run its tools by hand before it. A name with no checks fails. It sees only
 files git tracks, so `git add -N` a new file first.
+`just tech rest` is slower: it builds every check no other technology in
+`check.yml`'s matrix takes, runs lint, architecture and format, and evaluates
+all systems.
 
 A lint, type or test check for a technology rather than a program is
 `<tech>-<kind>` in `programs/tech-checks/`, such as `shell-lint`; a new
-`<tech>` also joins the `tech` matrix in `check.yml`. See
-`docs/adr/0009-tech-checks.md`.
+`<tech>` also joins the `tech` matrix in `check.yml`, whose `rest` row must
+stay. See `docs/adr/0009-tech-checks.md`.
 
 `just tech haskell` and the faster Haskell runners: `.claude/rules/haskell.md`.
 Which language a new program uses: `.claude/rules/languages.md`.
