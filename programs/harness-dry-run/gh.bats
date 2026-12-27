@@ -28,6 +28,10 @@ red_once() {
   HARNESS_DRY_RUN_CI=red-once gh "$@"
 }
 
+epic_red() {
+  HARNESS_DRY_RUN_CI=epic-red gh "$@"
+}
+
 push_commit() {
   git commit -q --allow-empty -m c
   git push -q origin HEAD
@@ -476,6 +480,44 @@ origin() {
   [ "$(gh pr view 1 --json state --jq .state)" = MERGED ]
 }
 
+@test "pr merge --merge joins the base and the head in a merge commit as GitHub, and the PR is merged" {
+  pr_adding a epic
+  git push -q origin main:epic
+  old=$(origin rev-parse epic)
+  head=$(origin rev-parse a)
+
+  run --separate-stderr gh pr merge 1 --repo harness-dry-run/toy --merge --match-head-commit "$head"
+
+  [ "$status" -eq 0 ]
+  [ "$stderr" = '✓ Merged pull request harness-dry-run/toy#1 (add a)' ]
+  [ "$(origin show epic:a.txt)" = a ]
+  [ "$(origin log -1 --format=%P epic)" = "$old $head" ]
+  [ "$(origin log -1 --format='%B|%cn <%ce>' epic)" = $'Merge pull request #1 from harness-dry-run/a\n\nadd a\n|GitHub <noreply@github.com>' ]
+  [ "$(gh pr view 1 --json state --jq .state)" = MERGED ]
+}
+
+@test "a PR merged with --merge still lists its files and commits" {
+  pr_adding a
+
+  gh pr merge 1 --merge --match-head-commit "$(origin rev-parse a)" 2>/dev/null
+
+  [ "$(gh pr diff 1 --name-only)" = a.txt ]
+  [ "$(gh api repos/harness-dry-run/toy/pulls/1/commits --jq '.[].sha')" = "$(origin rev-parse a)" ]
+}
+
+@test "pr merge with no method or with two has no fake" {
+  pr_adding a
+  sha=$(origin rev-parse a)
+
+  run --separate-stderr gh pr merge 1 --match-head-commit "$sha"
+  [ "$status" -eq 1 ]
+  [[ $stderr == *'no fake for'* ]]
+  run --separate-stderr gh pr merge 1 --squash --merge --match-head-commit "$sha"
+  [ "$status" -eq 1 ]
+  [[ $stderr == *'no fake for'* ]]
+  [ "$(gh pr view 1 --json state --jq .state)" = OPEN ]
+}
+
 @test "pr merge of a stale head is refused and changes nothing" {
   pr_adding a
   stale=$(origin rev-parse a)
@@ -799,6 +841,68 @@ review_request() {
   [ "$status" -eq 0 ]
   run red_once pr checks 1
   [ "$status" -eq 1 ]
+}
+
+# PR #1, branch epic/toy into main, holding both toy files.
+epic_with_both_files() {
+  git push -q origin HEAD:main
+  git switch -q -c epic/toy
+  touch hello.txt bye.txt
+  git add hello.txt bye.txt
+  git commit -q -m "both files"
+  git push -q origin epic/toy
+  gh pr create --base main --head epic/toy --title "epic toy" --body b >/dev/null
+}
+
+@test "with epic-red, a head with one toy file is green" {
+  pr_adding hello
+  pr_adding bye
+
+  run epic_red pr checks 1
+  [ "$status" -eq 0 ]
+  run epic_red pr checks 2
+  [ "$status" -eq 0 ]
+}
+
+@test "with epic-red, a head with both toy files is red, and a rerun stays red" {
+  epic_with_both_files
+
+  run epic_red pr checks 1
+  [ "$status" -eq 1 ]
+  [[ $output == ci$'\t'fail$'\t'* ]]
+
+  epic_red run rerun 1 --failed
+  run epic_red pr checks 1
+  [ "$status" -eq 1 ]
+  [ "$(epic_red run list --json attempt,conclusion)" = '[{"attempt":2,"conclusion":"failure"}]' ]
+}
+
+@test "with epic-red, the failed log names the missing file, not a lost runner" {
+  epic_with_both_files
+
+  run epic_red run view 1 --log-failed
+
+  [ "$status" -eq 0 ]
+  [[ $output == *'##[error]toy.txt is missing'* ]]
+  [[ $output != *runner* ]]
+}
+
+@test "with epic-red, a merged fix that adds the third file turns the epic green, its old head staying red" {
+  epic_with_both_files
+  red=$(origin rev-parse epic/toy)
+  epic_red pr checks 1 || true
+  git switch -q -c fix epic/toy
+  echo toy >toy.txt
+  git add toy.txt
+  git commit -q -m fix
+  git push -q origin fix
+  gh pr create --base epic/toy --head fix --title fix --body b >/dev/null
+
+  gh pr merge 2 --merge --match-head-commit "$(origin rev-parse fix)" 2>/dev/null
+  run epic_red pr checks 1
+
+  [ "$status" -eq 0 ]
+  [ "$(epic_red run list --commit "$red" --json conclusion --jq '.[].conclusion')" = failure ]
 }
 
 @test "runs are numbered in the order their heads are first seen" {

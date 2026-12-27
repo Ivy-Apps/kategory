@@ -8,7 +8,8 @@
 # lead crosses mid-run, then run harness-dry-run-verify over the run dir.
 # 10x and 10x-unhappy drive a 10x run on a two-task epic the same way, its
 # one self-resume forced by drive.sh's limits watcher while a child works.
-# The unhappy flows' CI answers red once. architect drives an architect run
+# unhappy's CI answers red once. 10x-unhappy's keeps the epic red, once both
+# tasks are in it, until a fix lands. architect drives an architect run
 # on a toy design in the engineer's world, pre-authorized to end on a doc, and
 # verifies that doc. first gives Haiku one short turn per case of the kernel's
 # arms golden, an advice line or a start, and judges its first call against
@@ -705,7 +706,7 @@ case $flow in
     in_world harness-dry-run-verify --10x "$run"
     ;;
   10x-unhappy)
-    world+=(HARNESS_DRY_RUN_CI=red-once)
+    world+=(HARNESS_DRY_RUN_CI=epic-red)
     goal=$(tenx_goal "$fuel")
     drive "$run/home" "$goal" true
     in_world harness-dry-run-verify --10x --unhappy "$run"
