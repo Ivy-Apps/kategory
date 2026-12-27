@@ -80,18 +80,26 @@ let
   features = lib.filter (
     library: library != "testlib" && !lib.hasSuffix "-testlib" library
   ) libraries;
+  # The dirs of the installed code, no spec or testlib: what `built` compiles
+  # and, as `passthru.codeDirs`, what programs/agents/default.nix reads.
+  codeDirs = [ "app" ] ++ features;
   # Haskell source dirs, for the src fileset and mkPackage's linters and ghcid.
   # The others are kept in step by hand with kategory.cabal.
-  sourceDirs = [
-    "app"
-  ]
-  ++ features
-  ++ map (feature: "test/${feature}") features
-  ++ [
-    "test/main"
-    "testlib"
-    "e2e"
-  ];
+  sourceDirs =
+    codeDirs
+    ++ map (feature: "test/${feature}") features
+    ++ [
+      "test/main"
+      "testlib"
+      "e2e"
+    ];
+  # The cabal file, `dirs` and `files`: a build reruns only when one changes.
+  sourceOf =
+    dirs: files:
+    lib.fileset.toSource {
+      root = ./.;
+      fileset = lib.fileset.unions ([ ./kategory.cabal ] ++ files ++ map (dir: ./. + "/${dir}") dirs);
+    };
   # Through callPackage, not haskellPackages.mkDerivation directly:
   # justStaticExecutables overrides the `mkDerivation` argument.
   package =
@@ -132,20 +140,13 @@ let
       pname = "kategory";
       version = "0.8.0";
       # fourmolu's config too, so `haskell-lint` reads the source through `src`.
-      src = lib.fileset.toSource {
-        root = ./.;
-        fileset = lib.fileset.unions (
-          [
-            ./kategory.cabal
-            ./fourmolu.yaml
-            # The goldens the specs compare against, from the package root.
-            ./test/golden
-            # PostSpec holds this schema to the kernel's constants.
-            ./schema/review-report.v3.schema.json
-          ]
-          ++ map (dir: ./. + "/${dir}") sourceDirs
-        );
-      };
+      src = sourceOf sourceDirs [
+        ./fourmolu.yaml
+        # The goldens the specs compare against, from the package root.
+        ./test/golden
+        # PostSpec holds this schema to the kernel's constants.
+        ./schema/review-report.v3.schema.json
+      ];
       isLibrary = true;
       isExecutable = true;
       # The private testlibs' too (hedgehog, hspec, hspec-golden,
@@ -217,7 +218,9 @@ let
     };
   unwrapped = pkgs.haskellPackages.callPackage package { };
   # The executables the wrapper installs and the libraries they link, no testlib.
+  # Its source holds no spec either, so a test-only edit does not rebuild it.
   built = lib.pipe unwrapped [
+    (pkgs.haskell.lib.compose.overrideSrc { src = sourceOf codeDirs [ ]; })
     pkgs.haskell.lib.compose.dontCheck
     (pkgs.haskell.lib.compose.setBuildTargets (
       map (bin: "exe:${bin}") (stateBins ++ upgraderBins ++ checkBins)
@@ -257,14 +260,14 @@ pkgs.runCommand "state"
     passthru = {
       hooks = ./hooks.nix;
       stall = ./stall.json;
-      libraryDirs = features;
+      inherit codeDirs;
       adrCheck = lib.getExe' built "adr-check";
       # The dev shell, runners and checks (programs/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {
         name = "kernel";
         package = unwrapped;
-        dir = "programs/agents/kernel";
+        root = ./.;
         inherit sourceDirs;
         components = {
           inherit libraries;

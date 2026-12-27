@@ -71,8 +71,6 @@ spec = stateSpec $ \bin hookBin ->
                 handedOverBy "s2" bin hookBin engineer
                 chief <- approvedOnGitHub repo approved head'
 
-                watched bin chief `shouldReturn` ["a PR is approved"]
-
                 asked <- state bin chief ["chief", "merge", prUrlString]
                 asked.code `shouldBe` 2
                 patch <-

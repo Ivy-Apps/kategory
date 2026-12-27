@@ -28,18 +28,41 @@ format *ARGS:
 typos *ARGS:
     nix run --inputs-from . nixpkgs#typos -- {{ ARGS }}
 
-# `nix flake check` spends most of its time evaluating every host; this builds
-# only the `checks` derivations, `typos` among them, so it is the mid-work gate
-# and `check` stays the final one.
+# `check` also evaluates every output of every system, which takes about a
+# minute; this evaluates and builds only this system's `checks`, `typos` among
+# them, so it is the mid-work gate and `check` stays the final one.
 #
-# Run the fast checks (lint + format + every flake check, no host evaluation)
-quick-check: lint architecture (format "--ci") (_build-checks ".*")
+# Run the fast checks (lint + format + every flake check of this system)
+quick-check: _static (_build-checks ".*")
+
+# The checks that are no flake check and need no build.
+[private]
+_static: lint architecture (format "--ci")
 
 # Prints `All good (N)`, or every failure in full and exits nonzero, so never
 # pipe it through grep. See docs/adr/0009-tech-checks.md.
 #
-# Run one technology's checks, every `<NAME>-*` flake check, with no host evaluation
-tech NAME: (_build-checks (NAME + "-.*"))
+# Run one technology's checks, every `<NAME>-*` flake check; `rest` is what no technology takes
+tech NAME:
+    @just {{ if NAME == "rest" { "_rest" } else { "_build-checks " + quote(NAME + "-.*") } }}
+
+# Builds every check no technology in check.yml's matrix takes, so a technology
+# missing there lands here. `_beyond-checks` comes last: with `--no-build` Nix
+# writes no `builtins.toFile`, and the guards in programs/agents/lib/passes read
+# theirs back, so on an empty store the evaluation fails until a build wrote them.
+[private]
+_rest: && _beyond-checks
+    #!/usr/bin/env bash
+    set -euo pipefail
+    techs=$(yq '.jobs.tech.strategy.matrix.tech - ["rest"] | join("|")' .github/workflows/check.yml)
+    [ -n "$techs" ] || { echo "ERROR: no technologies in check.yml" >&2; exit 1; }
+    just _build-checks ".*" "($techs)-.*"
+
+# What CI must run that is no flake check. `--all-systems`: a pull request
+# builds x86_64-linux alone, so this is where the other systems' evaluation breaks.
+[private]
+_beyond-checks: _static
+    nix flake check --no-build --all-systems
 
 # Check Markdown links and anchors offline, as CI does
 links: (_build-checks "links")
@@ -55,19 +78,21 @@ adr-refs: (_build-checks "adr-refs")
 kernel CMD *ARGS:
     nix run .#kernel-{{ CMD }} -- {{ ARGS }}
 
-# Builds this system's checks whose name matches `pattern`. Matching nothing
-# fails: a typo in a group name must not pass with nothing built. A pass prints
-# no build log. A failure prints nix's errors with each tail swapped for the
-# whole `nix log`: `-L` would also print the passing logs, and `log-lines` is a
-# setting only trusted users may change. If a `nix log` fails, nix's raw errors
-# follow, tails included, so a failure never hides its error.
+# Builds this system's checks whose name matches `pattern` and not `leave_out`:
+# Nix's POSIX regex has no negation, hence two. The empty default leaves out
+# nothing, as a match covers the whole name. Matching nothing fails: a typo in
+# a group name must not pass with nothing built. A pass prints no build log. A
+# failure prints nix's errors with each tail swapped for the whole `nix log`:
+# `-L` would also print the passing logs, and `log-lines` is a setting only
+# trusted users may change. If a `nix log` fails, nix's raw errors follow, tails
+# included, so a failure never hides its error.
 [private]
-_build-checks pattern:
+_build-checks pattern leave_out="":
     #!/usr/bin/env bash
     set -euo pipefail
     system=$(nix eval --impure --raw --expr builtins.currentSystem)
     names=$(nix eval --raw ".#checks.$system" --apply \
-      'cs: toString (builtins.filter (n: builtins.match "{{ pattern }}" n != null) (builtins.attrNames cs))')
+      'cs: toString (builtins.filter (n: builtins.match "{{ pattern }}" n != null && builtins.match "{{ leave_out }}" n == null) (builtins.attrNames cs))')
     [ -n "$names" ] || { echo "no checks match {{ pattern }} on $system" >&2; exit 1; }
     read -ra checks <<<"$names"
     errors=$(mktemp)
@@ -143,10 +168,9 @@ bats-repeat file n="20":
 
 # `quick-check` builds every check through `_build-checks`, so a failing one
 # prints its whole `nix log`. `nix flake check --no-build` then evaluates every
-# output, hosts included, without building a check a second time.
+# output of every system without building a check a second time.
 #
 # Run all checks (quick-check + spell + skill budget + flake evaluation)
-check: quick-check
+check: quick-check _beyond-checks
     just typos
     just skill-budget
-    nix flake check --no-build

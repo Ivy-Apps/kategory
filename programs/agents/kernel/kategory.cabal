@@ -35,6 +35,11 @@ common shared-properties
 
   build-depends:      base >=4.18 && <5
 
+-- Every testlib and suite, no installed code. Unoptimized to save compile time
+-- in CI: specs run once per build, so optimizing them gains nothing.
+common test-code
+  ghc-options: -O0
+
 library category
   import:          shared-properties
   hs-source-dirs:  category
@@ -442,7 +447,7 @@ executable upgrader-scrub
   build-depends:  kategory:upgrader
 
 library testlib
-  import:          shared-properties
+  import:          shared-properties, test-code
   hs-source-dirs:  testlib
   exposed-modules:
     Concurrently
@@ -460,7 +465,7 @@ library testlib
     , text
 
 library category-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/category
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -485,7 +490,7 @@ library category-testlib
     , time
 
 library flows-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/flows
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -518,7 +523,7 @@ library flows-testlib
     , text
 
 library review-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/review
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -558,7 +563,7 @@ library review-testlib
     , time
 
 library run-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/run
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -618,7 +623,7 @@ library run-testlib
     , time
 
 library protocol-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/protocol
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -681,7 +686,7 @@ library protocol-testlib
     , time
 
 library effects-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/effects
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -717,7 +722,7 @@ library effects-testlib
     , unix
 
 library log-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/log
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -773,7 +778,7 @@ library log-testlib
     , time
 
 library cli-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/cli
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -889,7 +894,7 @@ library cli-testlib
     , zlib
 
 library upgrader-testlib
-  import:             shared-properties
+  import:             shared-properties, test-code
   hs-source-dirs:     test/upgrader
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:
@@ -925,6 +930,7 @@ library upgrader-testlib
 -- once, and one waiting on SQLite's lock must not stop the other.
 -- -N: the test binary uses every core, in CI too.
 common test-properties
+  import:        test-code
   ghc-options:   -threaded -with-rtsopts=-N
   build-depends:
     , hspec
