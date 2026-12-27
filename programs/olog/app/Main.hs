@@ -7,7 +7,7 @@ module Main (main) where
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Olog.Check (report)
-import Olog.D2 (Refusal (..), header)
+import Olog.D2 (Refusal (..), header, tshow)
 import Olog.Render (Failure (..), readOlog, render)
 import Options.Applicative hiding (Failure, header)
 import System.Exit (die, exitFailure)
@@ -65,7 +65,7 @@ failed = \case
             stderr
             ( Text.pack file
                 <> ":"
-                <> Text.pack (show refusal.line)
+                <> tshow refusal.line
                 <> ": "
                 <> refusal.message
             )

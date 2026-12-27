@@ -85,19 +85,23 @@ in
         ++ lib.filter (
           part: part ? haddockDir && lib.hasPrefix "${dep.pname}-" part.pname
         ) dep.getCabalDeps.libraryHaskellDepends;
-      database = pkgs.runCommand "hoogle-database" { nativeBuildInputs = [ hpkgs.hoogle ]; } ''
-        mkdir docs
-        # Without GHC's and Cabal's own internals, which drown the results.
-        for docs in ${hpkgs.ghc.doc}/share/doc/ghc/html/libraries/*-[0-9]*/; do
-          case "$(basename "$docs")" in
-            ghc* | Cabal*) ;;
-            *) ln -s "$docs" docs ;;
-          esac
-        done
-        ${lib.concatMapStrings (dep: ''
-          ln -s ${dep.haddockDir dep} docs/${dep.pname}
-        '') dependencies}
-        hoogle generate --database="$out" --local=docs
+      generate = shellCheck.writeShellApplication {
+        name = "hoogle-database";
+        runtimeInputs = [
+          hpkgs.hoogle
+          pkgs.coreutils
+        ];
+        text = shellCheck.fragment ./hoogle-database.sh;
+      };
+      database = pkgs.runCommand "hoogle-database" { } ''
+        ${lib.getExe generate} "$out" ${hpkgs.ghc.doc}/share/doc/ghc/html/libraries ${
+          lib.escapeShellArgs (
+            lib.concatMap (dep: [
+              dep.pname
+              "${dep.haddockDir dep}"
+            ]) dependencies
+          )
+        }
       '';
     in
     shellCheck.writeShellApplication {

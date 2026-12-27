@@ -26,9 +26,13 @@ module Effects.Store.Connection (
 ) where
 
 import Control.Exception (throwIO, try)
+import Control.Monad (unless)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
 import Data.Foldable (traverse_)
 import Data.Projection (Projections)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Database.SQLite.Simple (
     Connection,
@@ -45,7 +49,6 @@ import Effects.Store.Migration (Foreign (..), OpenRefusal (..), check, migrate)
 import Effects.Store.Projection (current, refresh)
 import GHC.Clock (getMonotonicTime)
 import Numeric.Natural (Natural)
-import State.Show (tshow)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
 import System.IO (hPutStrLn, stderr)
@@ -82,7 +85,7 @@ busyWait = 5
 -- | The pragma that sets 'busyWait' on a connection, in milliseconds.
 busyWaitPragma :: Text
 busyWaitPragma =
-    "PRAGMA busy_timeout = " <> tshow (floor (busyWait * 1000) :: Int)
+    "PRAGMA busy_timeout = " <> Text.pack (show (floor (busyWait * 1000) :: Int))
 
 {- | How long one store open may go on retrying a busy store, counted from
 its first attempt. The attempt running when it is spent still finishes, so
@@ -177,27 +180,25 @@ opened ::
     (Store -> IO a) ->
     IO (Either OpenRefusal a)
 opened onStale durability path projections act =
-    withConnection path $ \conn -> do
+    withConnection path $ \conn -> runExceptT $ do
         -- The wait first, and it writes nothing: switching to WAL takes a lock another writer may hold.
-        execute_ conn (Query busyWaitPragma)
-        check path conn >>= \case
-            Left refusal -> pure (Left refusal)
-            Right _ -> do
-                traverse_
-                    (execute_ conn)
-                    [ "PRAGMA journal_mode = WAL"
-                    , synchronous
-                    , "PRAGMA foreign_keys = ON"
-                    , "PRAGMA recursive_triggers = ON"
-                    ]
-                migrate path conn >>= \case
-                    Left refusal -> pure (Left refusal)
-                    Right () -> case onStale of
-                        Refresh -> Right <$> (refresh projections conn >> act (Store conn projections))
-                        RefuseStale ->
-                            current projections conn >>= \case
-                                True -> Right <$> act (Store conn projections)
-                                False -> pure (Left (StaleProjections path))
+        lift $ execute_ conn (Query busyWaitPragma)
+        _ <- ExceptT $ check path conn
+        lift $
+            traverse_
+                (execute_ conn)
+                [ "PRAGMA journal_mode = WAL"
+                , synchronous
+                , "PRAGMA foreign_keys = ON"
+                , "PRAGMA recursive_triggers = ON"
+                ]
+        ExceptT $ migrate path conn
+        case onStale of
+            Refresh -> lift $ refresh projections conn
+            RefuseStale -> do
+                upToDate <- lift $ current projections conn
+                unless upToDate . throwE $ StaleProjections path
+        lift . act $ Store conn projections
   where
     synchronous = case durability of
         Full -> "PRAGMA synchronous = FULL"

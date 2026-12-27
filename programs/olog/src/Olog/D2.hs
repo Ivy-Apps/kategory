@@ -37,6 +37,7 @@ module Olog.D2 (
     Refusal (..),
     parseOlog,
     oneLine,
+    tshow,
 ) where
 
 import Control.Monad (foldM, zipWithM)
@@ -109,6 +110,10 @@ data Refusal = Refusal
 -- | A label on one line, as a sentence reads it.
 oneLine :: Label -> Text
 oneLine (Label text) = Text.replace "\n" " " text
+
+-- | A value's 'show' as text.
+tshow :: (Show a) => a -> Text
+tshow = Text.pack . show
 
 parseOlog :: Text -> Either Refusal Olog
 parseOlog source = do

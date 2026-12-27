@@ -29,6 +29,7 @@ import Olog.D2 (
     ologArrows,
     ologBoxes,
     oneLine,
+    tshow,
  )
 
 {- | The longest path a pair compares. A longer one rarely shows a missed
@@ -144,6 +145,3 @@ parallelPairs depth arrows =
     , pathStart a == pathStart b
     , pathEnd a == pathEnd b
     ]
-
-tshow :: (Show a) => a -> Text
-tshow = Text.pack . show
