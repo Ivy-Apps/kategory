@@ -10,7 +10,7 @@ reached. Every other fix is parse-checked over a sample per code (CodeSpec).
 -}
 module State.Cli.Shell.FixSpec (spec) where
 
-import Control.Monad (replicateM_, void, (<=<))
+import Control.Monad (replicateM_, void)
 import Data.Aeson (Value (..), decodeStrictText)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
@@ -28,6 +28,7 @@ import State.Cli.Shell.World
 import State.Protocol.Record (Slot (..))
 import State.Protocol.SlotFill (filler)
 import State.Run.RunGen (plainTask, taskAddArgs)
+import State.Show (tshow)
 import Test.Hspec (
     Spec,
     before,
@@ -115,7 +116,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                 ]
                 (succeeds world)
             dropSeq <- maximum . map (.seq) <$> logRows world
-            succeeds world ["void", Text.pack (show dropSeq), "dropped", "in", "error"]
+            succeeds world ["void", tshow dropSeq, "dropped", "in", "error"]
             fixedAfter world "requirement_ungrouped" (judged <> ["--verdict", "R3=met"])
 
         it "grouped_not_live: a grouped requirement dropped" $ \world -> do
@@ -903,10 +904,6 @@ researcherAtWork :: IORef World -> IO ()
 researcherAtWork world = do
     hookSucceeds world "spawn" (spawned "researcher")
     void $ hook world "bind" (spawnResult "researcher")
-
--- | 'succeeds' of a call fed this on stdin.
-succeedsIn :: IORef World -> ByteString -> [Text] -> IO ()
-succeedsIn world input = void . succeeded <=< stateIn world input
 
 -- | A child's READY hand-back with its PR, as its parent's lead pipes it in.
 readyFrom :: Text -> ByteString

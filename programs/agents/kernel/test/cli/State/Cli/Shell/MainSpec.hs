@@ -592,12 +592,10 @@ spec = describe "state over the doubles" $ do
 
             it "advises a worker's BLOCKED for triage until the run asks it as its own" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            "BLOCKED no access\n"
-                            ["handback", "implementer", "--slice", "s1"]
+                succeedsIn
+                    world
+                    "BLOCKED no access\n"
+                    ["handback", "implementer", "--slice", "s1"]
 
                 blocked <- called world ["next"]
                 qid <-
@@ -1244,12 +1242,10 @@ spec = describe "state over the doubles" $ do
             it "numbers a worker's stuck hand-back by the seq of the line asking it" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
 
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            "NEEDS_DECISION stuck: the same test fails\n"
-                            ["handback", "implementer", "--slice", "s1"]
+                succeedsIn
+                    world
+                    "NEEDS_DECISION stuck: the same test fails\n"
+                    ["handback", "implementer", "--slice", "s1"]
 
                 map (uncurry (==)) . ownAsked <$> logged world `shouldReturn` [True]
 
@@ -1258,12 +1254,10 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     _ <- drive world (Record ["fuel.set", "balanced"] : take 2 toImplement)
 
-                    _ <-
-                        succeeded
-                            =<< stateIn
-                                world
-                                "NEEDS_DECISION stuck: two sources disagree\n"
-                                ["handback", "researcher"]
+                    succeedsIn
+                        world
+                        "NEEDS_DECISION stuck: two sources disagree\n"
+                        ["handback", "researcher"]
 
                     map (uncurry (==)) . ownAsked <$> logged world `shouldReturn` [True]
 
@@ -1297,12 +1291,10 @@ spec = describe "state over the doubles" $ do
             it "numbers a retry's question by the seq of the line that asks it" $ \world -> do
                 child <- fannedOutChild world
                 atWorktree world "/work"
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            ("BLOCKED no access\nRun: " <> encodeUtf8 child)
-                            ["handback", "engineer", "--child", child]
+                succeedsIn
+                    world
+                    ("BLOCKED no access\nRun: " <> encodeUtf8 child)
+                    ["handback", "engineer", "--child", child]
 
                 succeeds world ["retry", "t1", "--why", "the token is set now"]
 
@@ -2434,12 +2426,9 @@ spec = describe "state over the doubles" $ do
                                    ]
                                )
 
--- | A run driven to its end at Low; its id, as @state show@ names it.
+-- | A run driven to its end at Low; its id.
 finishedRun :: IORef World -> IO Text
-finishedRun world = do
-    _ <- drive world lowPath
-    shown : _ <- called world ["show"]
-    pure . Text.takeWhile (/= ' ') . Text.drop (Text.length "run: ") $ shown
+finishedRun world = drive world lowPath *> runOf world
 
 -- | A usage limit stops the lead, a minute after the log's last line.
 usageLimited :: [EventRow] -> [EventRow]
@@ -2464,9 +2453,7 @@ question's.
 -}
 answeredChild :: IORef World -> IO (Text, Text)
 answeredChild world = do
-    parent <- tenXAtFanOut world
-    succeeds world ["record", "spawning", "t1"]
-    child <- childRun world parent "/child" "t1"
+    child <- spawnedChildOf world =<< tenXAtFanOut world
     qid <- askedToUser world
     atWorktree world "/work"
     succeeds world ["answer", qid, "postgres"]
@@ -2525,7 +2512,7 @@ makeWrite world i = \case
     Spawn -> state world ["record", "gather/research.spawned"]
     Next -> state world ["next"]
   where
-    text = Text.pack (show i)
+    text = tshow i
 
 -- | How many answers each run's log holds, top first.
 answersIn :: IORef World -> IO [Int]

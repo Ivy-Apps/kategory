@@ -350,7 +350,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             registered
                 world
                 ["artifact", "ci-logs.txt", "--kind", "research", "--tier", "useful"]
-        succeeds world (digest "ci-digest.md" logs "useful")
+        succeeds world (digest "ci-digest.md" logs Useful)
         out <- called world ["resume"]
         let marked section' =
                 [ last (takeWhile (/= "BIG") ws)
@@ -1001,10 +1001,10 @@ digestRun world = do
             world
             ["artifact", "old.log", "--kind", "research", "--tier", "archive"]
     for_
-        [ digest "plan-summary.md" plan "useful"
-        , digest "plan-digest.md" plan "archive"
-        , digest "ci-digest.md" logs "useful"
-        , digest "old-digest.md" old "useful"
+        [ digest "plan-summary.md" plan Useful
+        , digest "plan-digest.md" plan Archive
+        , digest "ci-digest.md" logs Useful
+        , digest "old-digest.md" old Useful
         ]
         (succeeds world)
     putFile world "/work/ci-logs.txt" (Text.replicate 48000 "m")
@@ -1013,10 +1013,10 @@ digestRun world = do
     pure run
 
 -- | @state artifact@ of a digest: its path, the seq of its source, its tier.
-digest :: Text -> Int -> Text -> [Text]
+digest :: Text -> Int -> Tier -> [Text]
 digest path source tier =
     ["artifact", path, "--kind", "research", "--label", "digest"]
-        <> ["--from", tshow source, "--tier", tier]
+        <> ["--from", tshow source, "--tier", tierText tier]
 
 -- | @state artifact@ of an issue, by its URL, under this kind and tier.
 issue :: Text -> Tier -> [Text]

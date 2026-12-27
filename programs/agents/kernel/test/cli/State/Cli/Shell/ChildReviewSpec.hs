@@ -419,8 +419,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
         it "ends its lead's span with its hand-back, sent once its worktree is gone" $ \world -> do
             engineer <- engineerAtReview world
-            hookSucceeds world "spawn" (spawnedAs "review-lead" "r1")
-            hookSucceeds world "bind" (spawnResultOf "review-lead" "r1")
+            agentBound world "review-lead" "r1"
             child <- reviewOver world engineer
             leadBound world child
             cdInto world "/work"

@@ -37,7 +37,7 @@ import Control.Monad (when)
 import Data.Aeson (Value (Null))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_)
-import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.IORef (IORef, modifyIORef')
 import Data.List (unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
@@ -233,7 +233,7 @@ ranFor ::
     (forall es. (Shell.Shell es) => Eff es ExitCode) ->
     IO Ran
 ranFor wait world watch = do
-    ends <- addUTCTime wait . (.clock) <$> readIORef world
+    ends <- addUTCTime wait <$> clockOf world
     ranProgram world (failsFrom ends watch)
   where
     failsFrom :: (Clock :> es, Log :> es) => UTCTime -> Eff es a -> Eff es a

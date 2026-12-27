@@ -100,7 +100,7 @@ approved while they work on it.
 -}
 othersAtWork :: IORef World -> IO ()
 othersAtWork world = do
-    pushedAt <- (.clock) <$> readIORef world
+    pushedAt <- clockOf world
     let agents =
             [ (n, activity, stage)
             | (n, (activity, stage)) <- zip [1 .. 63] . cycle $ doings pushedAt
@@ -148,7 +148,7 @@ sessionOf n = "a" <> tshow n
 -- | What a watch prints when the run asks 5 minutes in, once it has read every PR twice.
 askedWhileItWatches :: IORef World -> RunId -> IO Ran
 askedWhileItWatches world asker = do
-    asksAt <- addUTCTime 300 . (.clock) <$> readIORef world
+    asksAt <- addUTCTime 300 <$> clockOf world
     ranFor 600 world $
         during asksAt (asksTextIn question asker) (Shell.main ["chief", "watch"])
 

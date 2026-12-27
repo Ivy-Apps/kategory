@@ -352,7 +352,16 @@ agentOf world session top flags lastly = do
 flowOf :: Cause -> [Text]
 flowOf = \case
     ArchitectQuiet -> ["--flow", "architect"]
-    _ -> []
+    AsksPick -> []
+    SharesCode -> []
+    Parks -> []
+    AsksConfirm -> []
+    ConfirmsPlan -> []
+    AsksInText -> []
+    AtADialog -> []
+    TurnedQuiet -> []
+    HoldsPr _ -> []
+    MainIsRed -> []
 
 -- | The agent's run comes to this cause. The questions it waits on the user for.
 comesTo :: IORef World -> Cause -> IO [Text]
@@ -375,7 +384,12 @@ comesTo world cause = case cause of
         asks world "Confirm"
     HoldsPr _ -> [] <$ readied world
     MainIsRed -> [] <$ readied world
-    _ -> [] <$ does world [["record", "fuel.set", "max"] | null (flowOf cause)]
+    AsksInText -> atMax
+    AtADialog -> atMax
+    TurnedQuiet -> atMax
+    ArchitectQuiet -> pure []
+  where
+    atMax = [] <$ does world [["record", "fuel.set", "max"]]
 
 asks :: IORef World -> Text -> IO [Text]
 asks world kind = pure <$> askedQId world ["--kind", kind, "--to", "user", "which", "store?"]
@@ -445,7 +459,16 @@ hubNow cause since hub = case cause of
         onOpen
             (\o -> (blocked [check "ci-ok" Unfinished] o) {pushes = [(agent, since)]})
             held
-    _ -> held
+    HoldsPr IsApproved -> held
+    AsksPick -> held
+    SharesCode -> held
+    Parks -> held
+    AsksConfirm -> held
+    ConfirmsPlan -> held
+    AsksInText -> held
+    AtADialog -> held
+    TurnedQuiet -> held
+    ArchitectQuiet -> held
   where
     held =
         onHead approvedSha hub {pulls = Map.singleton 1 (pull (UpForMerge approvable))}
@@ -470,7 +493,7 @@ prReply cause =
 -- | The list of the sessions, the twin's in it if there is one.
 listsSessions :: IORef World -> Bool -> Scene -> IO ()
 listsSessions world twinned scene = do
-    began <- (.clock) <$> readIORef world
+    began <- clockOf world
     besideChief world $
         [(live one activity) {LiveSessions.since = Just began} | Just one <- [listed]]
             <> [live "s3" Resting | twinned]
@@ -495,8 +518,18 @@ quietFor :: Cause -> NominalDiffTime
 quietFor = \case
     TurnedQuiet -> 7 * 3600
     ArchitectQuiet -> 7 * 3600
+    AsksPick -> toCount
+    SharesCode -> toCount
+    Parks -> toCount
+    AsksConfirm -> toCount
+    ConfirmsPlan -> toCount
+    AsksInText -> toCount
+    AtADialog -> toCount
+    HoldsPr _ -> toCount
+    MainIsRed -> toCount
+  where
     -- Past what a lost session and a slow check take to count.
-    _ -> 4000
+    toCount = 4000
 
 -- | Chief hears all else there is while the session is missing, and the scene's change comes late.
 lostForLong :: IORef World -> IO ()

@@ -1285,7 +1285,7 @@ spec = describe "state-hook over the doubles" $ do
             it "keeps the goal init was given, and removes the typed one" $ \world -> do
                 hookSucceeds world "begin" (typedSkill "engineer" (Just "typed goal"))
 
-                leadBound world ["--notes", "/notes", "--goal", "init's goal"]
+                leadStarted world ["--notes", "/notes", "--goal", "init's goal"]
 
                 goals <- goalsLogged world
                 left <- fileBytes world goalStash
@@ -1296,7 +1296,7 @@ spec = describe "state-hook over the doubles" $ do
                 hookSucceeds world "begin" (typedSkill "engineer" (Just "an older goal"))
 
                 hookSucceeds world "begin" (typedSkill "engineer" (Just ("resume " <> run)))
-                leadBound world ["--resume", run]
+                leadStarted world ["--resume", run]
 
                 goals <- goalsLogged world
                 left <- fileBytes world goalStash
@@ -1307,7 +1307,7 @@ spec = describe "state-hook over the doubles" $ do
                 $ \world -> do
                     hookSucceeds world "resume" (startedWith (Just leadModel))
 
-                    leadBound world ["--notes", "/notes"]
+                    leadStarted world ["--notes", "/notes"]
 
                     leadModels world `shouldReturn` [Just leadModel]
 
@@ -1315,7 +1315,7 @@ spec = describe "state-hook over the doubles" $ do
                 hookSucceeds world "resume" (startedWith (Just leadModel))
                 hookSucceeds world "resume" (startedWith Nothing)
 
-                leadBound world ["--notes", "/notes"]
+                leadStarted world ["--notes", "/notes"]
 
                 leadModels world `shouldReturn` [Nothing]
 
@@ -1719,7 +1719,7 @@ spec = describe "state-hook over the doubles" $ do
             it
                 "lets a bound session call state while another session only started in its worktree"
                 $ \world -> do
-                    leadBound world ["--notes", "/notes"]
+                    leadStarted world ["--notes", "/notes"]
                     hookSucceeds world "resume" (asSession "s2" sessionStart)
 
                     said <- succeeded =<< hook world "route" (stateCall "state next")
@@ -1963,37 +1963,43 @@ spec = describe "state-hook over the doubles" $ do
                 after <- logRows world
                 after `shouldBe` before'
 
--- | A Balanced engineer run at its implement step, slice s1 there to build.
-implementing :: IORef World -> IO ()
-implementing world = void $ drive world (Record ["fuel.set", "balanced"] : atImplement)
+-- | 'sliceSpawned', the implementer bound.
+sliceBound :: IORef World -> IO ()
+sliceBound world = do
+    sliceSpawned world
+    hookSucceeds world "bind" (spawnResult "implementer")
 
 -- | 'implementing', slice s1's implementer @a1@ spawned, its spawner's bind yet to come.
 sliceSpawned :: IORef World -> IO ()
 sliceSpawned world = do
     implementing world
-    void $ succeeded =<< hook world "spawn" (spawnedSlice "s1")
+    hookSucceeds world "spawn" (spawnedSlice "s1")
 
--- | 'sliceSpawned', the implementer bound.
-sliceBound :: IORef World -> IO ()
-sliceBound world = do
-    sliceSpawned world
-    void $ succeeded =<< hook world "bind" (spawnResult "implementer")
-
--- | The lead spawns an agent of this role and id, the spawn and bind hooks seeing it.
-agentBound :: IORef World -> Text -> Text -> IO ()
-agentBound world role agent = do
-    hookSucceeds world "spawn" (spawnedAs role agent)
-    void $ succeeded =<< hook world "bind" (spawnResultOf role agent)
-
--- | A run started with these init arguments, and bound by its lead's init.
-leadBound :: IORef World -> [Text] -> IO ()
-leadBound world argv = do
-    printed <- called world ("init" : argv)
-    void $ succeeded =<< hook world "bind" (leadInitRan (Text.unlines printed))
+-- | A Balanced engineer run at its implement step, slice s1 there to build.
+implementing :: IORef World -> IO ()
+implementing world = void $ drive world (Record ["fuel.set", "balanced"] : atImplement)
 
 -- | Binds session @s1@'s agent, @main@ for the session itself, to this run.
 boundTo :: IORef World -> FilePath -> Text -> IO ()
 boundTo world agent run = putFile world (bindings <> "/" <> agent) ("run " <> run <> "\n")
+
+-- | Slice s1's implementer @i1@ spawned, started and handed back @READY@.
+sliceHandedBack :: IORef World -> IO ()
+sliceHandedBack world = do
+    slicesSpawned world [("s1", "i1")]
+    _ <- implementerStarts world "i1"
+    hookSucceeds world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
+
+-- | 'twoSlices' with these slices, each to an implementer of this id, spawned in order.
+slicesSpawned :: IORef World -> [(Text, Text)] -> IO ()
+slicesSpawned world spawns = do
+    _ <- drive world twoSlices
+    for_ spawns $ \(slice, agent) ->
+        hookSucceeds world "spawn" (spawnedSliceBy slice agent)
+
+-- | An implementer of this id starts, its event naming no prompt.
+implementerStarts :: IORef World -> Text -> IO Ran
+implementerStarts world = hook world "begin" . agentStartedAs "implementer"
 
 -- | A Balanced run at its slice step, with slices s1 and s2.
 twoSlices :: [Act]
@@ -2004,26 +2010,6 @@ twoSlices =
                , Slicing ["add", "s2", "Build", "two"]
                , Record ["slice.done"]
                ]
-
--- | 'twoSlices' with these slices, each to an implementer of this id, spawned in order.
-slicesSpawned :: IORef World -> [(Text, Text)] -> IO ()
-slicesSpawned world spawns = do
-    _ <- drive world twoSlices
-    for_ spawns $ \(slice, agent) ->
-        succeeded =<< hook world "spawn" (spawnedSliceBy slice agent)
-
--- | An implementer of this id starts, its event naming no prompt.
-implementerStarts :: IORef World -> Text -> IO Ran
-implementerStarts world = hook world "begin" . agentStartedAs "implementer"
-
--- | Slice s1's implementer @i1@ spawned, started and handed back @READY@.
-sliceHandedBack :: IORef World -> IO ()
-sliceHandedBack world = do
-    slicesSpawned world [("s1", "i1")]
-    _ <- implementerStarts world "i1"
-    void $
-        succeeded
-            =<< hook world "handback" (handedBackBy "implementer" "i1" "READY\nDone.\n")
 
 {- | The reply to a researcher's spawn, the exit of the @gather.enough@
 recorded after it, and the reply to its hand-back: the gather waited, then moved on to its notes.

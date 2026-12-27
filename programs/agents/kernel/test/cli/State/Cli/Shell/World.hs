@@ -17,10 +17,12 @@ module State.Cli.Shell.World (
     succeeded,
     called,
     succeeds,
+    succeedsIn,
     hookSucceeds,
     shouldRefuseWith,
     shouldRefuseSaying,
     shouldSucceedCleanly,
+    complainsOf,
     gainedSince,
     saysAll,
     sectionOf,
@@ -66,6 +68,7 @@ module State.Cli.Shell.World (
     spawnReviewer,
     spawnReviewerAs,
     spawnedAndBound,
+    agentBound,
     reportedBy,
     reviewerHandsBack,
     researched,
@@ -79,6 +82,7 @@ module State.Cli.Shell.World (
     untaskedChild,
     atWorktree,
     later,
+    clockOf,
     cdInto,
     addWorktree,
     inOtherRun,
@@ -131,6 +135,7 @@ module State.Cli.Shell.World (
     prUrl,
     notes,
     boundRun,
+    leadStarted,
     takenOverBy,
     takenOver,
     resumedAt,
@@ -641,6 +646,10 @@ called world = succeeded <=< state world
 succeeds :: IORef World -> [Text] -> IO ()
 succeeds world = void . called world
 
+-- | 'succeeds' of a call fed this on stdin.
+succeedsIn :: IORef World -> ByteString -> [Text] -> IO ()
+succeedsIn world input = void . succeeded <=< stateIn world input
+
 -- | 'succeeds' of a @state-hook <name>@ call, fed the hook event on stdin.
 hookSucceeds :: IORef World -> Text -> LBS.ByteString -> IO ()
 hookSucceeds world name = void . succeeded <=< hook world name
@@ -656,6 +665,10 @@ shouldRefuseSaying ran said = (ran.code, take 1 ran.err) `shouldBe` (2, [said])
 -- | The call succeeds with nothing on stderr: its output is not looked at.
 shouldSucceedCleanly :: (HasCallStack) => Ran -> Expectation
 shouldSucceedCleanly ran = (ran.code, ran.err) `shouldBe` (0, [])
+
+-- | The call says this on stderr.
+complainsOf :: (HasCallStack) => Ran -> Text -> Expectation
+complainsOf ran said = Text.unlines ran.err `shouldSatisfy` Text.isInfixOf said
 
 -- | What a run's log, listed so, gained after this earlier listing of it: @loggedEvents world `gainedSince` before'@.
 gainedSince :: IO [a] -> [a] -> IO [a]
@@ -715,7 +728,7 @@ refusesAll world why argv = do
     ran <- state world ("answer" : argv)
     after' <- rowsOfBoth world
     (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
-    Text.unlines ran.err `shouldSatisfy` Text.isInfixOf why
+    ran `complainsOf` why
 
 rowsOfBoth :: IORef World -> IO ([EventRow], [EventRow])
 rowsOfBoth world = (,) <$> logRows world <*> logRowsIn world otherNotes
@@ -741,7 +754,7 @@ ranFilled world value fix = case segments filled of
         [] -> pure ()
         Segment _ ("echo" : said) : Segment _ ("state" : argv) : rest
             | " | state " `Text.isInfixOf` filled -> do
-                void (succeeded =<< stateIn world (encodeUtf8 (Text.unwords said <> "\n")) argv)
+                succeedsIn world (encodeUtf8 (Text.unwords said <> "\n")) argv
                 ran rest
         segment : rest -> do
             case segment.tokens of
@@ -1071,6 +1084,12 @@ spawnedAndBound world role agent prompt = do
     _ <- succeeded =<< harnessSpawn world (spawnedWith role agent prompt)
     hookSucceeds world "bind" (spawnResultOf role agent)
 
+-- | The lead spawns an agent of this role and id, the spawn and bind hooks seeing it.
+agentBound :: IORef World -> Text -> Text -> IO ()
+agentBound world role agent = do
+    hookSucceeds world "spawn" (spawnedAs role agent)
+    hookSucceeds world "bind" (spawnResultOf role agent)
+
 -- | 'spawnedAndBound', then the agent hands back this report, its hook recording it.
 reportedBy :: IORef World -> Text -> Text -> Text -> Text -> IO ()
 reportedBy world role agent prompt report = do
@@ -1151,6 +1170,10 @@ atWorktree world top = modifyIORef' world $ \w ->
 -- | The clock moved on these seconds: later calls stamp and read the time so.
 later :: IORef World -> NominalDiffTime -> IO ()
 later world seconds = modifyIORef' world (\w -> w {clock = addUTCTime seconds w.clock})
+
+-- | The time on the world's clock.
+clockOf :: IORef World -> IO UTCTime
+clockOf world = (.clock) <$> readIORef world
 
 -- | Another worktree at this top, its git dir its top's @.git@; calls run where they did.
 addWorktree :: IORef World -> FilePath -> IO ()
@@ -1599,10 +1622,15 @@ editedEvent edit event = case decode event of
 -- | A run started here and bound to session @s1@, whose shell names it as the SessionStart hook exports it; its id.
 boundRun :: IORef World -> IO Text
 boundRun world = do
-    started <- called world ["init", "--notes", "/notes"]
-    hookSucceeds world "bind" (leadInitRan (Text.unlines started))
+    leadStarted world ["--notes", "/notes"]
     sessionExported world
     runOf world
+
+-- | The lead's session bound to the run its @state init@ with these arguments starts.
+leadStarted :: IORef World -> [Text] -> IO ()
+leadStarted world arguments = do
+    started <- called world ("init" : arguments)
+    hookSucceeds world "bind" . leadInitRan . Text.unlines $ started
 
 -- | The run taken over by @state init --resume@ in this session, by its lead ('Null') or this subagent.
 takenOverBy :: IORef World -> Text -> Value -> Text -> IO ()

@@ -161,7 +161,7 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", run', "--item", "ab00", "go on"]
 
         (told.code, told.out) `shouldBe` (2, [])
-        Text.unlines told.err `contains` "chief tell z9 --item ab00000000000000"
+        told `complainsOf` "chief tell z9 --item ab00000000000000"
         acts world `shouldReturn` []
 
     it
@@ -287,7 +287,7 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", run', "--item", handle, "go on"]
 
         (told.code, told.out) `shouldBe` (1, [])
-        Text.unlines told.err `contains` "where it takes messages is not known"
+        told `complainsOf` "where it takes messages is not known"
         acts world `shouldReturn` []
 
     it "stores the answer of a session it cannot reach, its message not told" $ \world -> do
@@ -316,7 +316,7 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", child, "go on"]
 
         (told.code, told.out) `shouldBe` (2, [])
-        Text.unlines told.err `contains` "no session of the user's leads it"
+        told `complainsOf` "no session of the user's leads it"
         acts world `shouldReturn` []
 
     it "consumes the PR a revive was for, with the lost session" $ \world -> do
@@ -369,8 +369,7 @@ spec = before newWorld . describe "chief's acts" $ do
                     <> ["--title", "t", "--brief", "z9:1", "--goal", "go"]
 
         (refused'.code, refused'.out) `shouldBe` (2, [])
-        Text.unlines refused'.err
-            `contains` ("item ab00000000000000 - it is not about " <> prUrl)
+        refused' `complainsOf` ("item ab00000000000000 - it is not about " <> prUrl)
 
     it "merges though the act cannot be logged, and says why" $ \world -> do
         _ <- printed world
@@ -379,7 +378,7 @@ spec = before newWorld . describe "chief's acts" $ do
 
         merged.code `shouldBe` 0
         Text.unlines merged.out `contains` ("merged " <> prUrl)
-        Text.unlines merged.err `contains` "disk I/O error"
+        merged `complainsOf` "disk I/O error"
         acts world `shouldReturn` []
 
     it "consumes the approved PR it merged, as the watch showed it" $ \world -> do
