@@ -2452,6 +2452,7 @@ keeps = \case
     VisualDone _ -> Nothing
     SimplifyPrDone _ -> Nothing
     AwaitCiGreen _ -> Nothing
+    AwaitCiDeferred -> Nothing
     AwaitCiRed _ _ -> Nothing
     FixPrDone _ -> Nothing
     GapsDone -> Nothing
@@ -3981,6 +3982,7 @@ shipped = \case
     VisualDone _ -> (Set.empty, Nothing)
     SimplifyPrDone _ -> (Set.empty, Nothing)
     AwaitCiGreen _ -> (Set.empty, Nothing)
+    AwaitCiDeferred -> (Set.empty, Nothing)
     FixPrDone _ -> (Set.empty, Nothing)
     GapsDone -> (Set.empty, Nothing)
 

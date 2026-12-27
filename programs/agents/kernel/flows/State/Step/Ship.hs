@@ -40,7 +40,7 @@ instance StepSet ShipStep where
     type Sig Describe = '( 'Diff, 'Nothing, 'PR)
     type Sig Visual = '( 'PR, 'Nothing, 'PR)
     type Sig SimplifyPR = '( 'PR, 'Nothing, 'PR)
-    type Sig AwaitCi = '( 'PR, 'Just 'PR, 'PR)
+    type Sig AwaitCi = '( 'PR, 'Just ('Sum '[ '("green", 'PR), '("deferred", 'PR)]), 'PR)
     type Sig FixPR = '( 'PR, 'Nothing, 'PR)
     type Sig Ready = '( 'PR, 'Nothing, 'Sum '[ '("done", 'PR), '("skipped", 'PR)])
     type Sig Gaps = '( 'PR, 'Nothing, 'PR)
@@ -58,7 +58,11 @@ instance StepSet ShipStep where
         DescribeDone :: Sha -> Outcome Describe 'Continued
         VisualDone :: Sha -> Outcome Visual 'Continued
         SimplifyPrDone :: Sha -> Outcome SimplifyPR 'Continued
-        AwaitCiGreen :: Sha -> Outcome AwaitCi 'Exited
+        AwaitCiGreen :: Sha -> Outcome AwaitCi ('ExitedAs "green")
+        {- \| The PR goes into an epic, whose own CI decides. The kernel alone
+        records it ('State.Step.Catalog.unrecordedEvents').
+        -}
+        AwaitCiDeferred :: Outcome AwaitCi ('ExitedAs "deferred")
         -- \| Red has a failing check by definition.
         AwaitCiRed :: Sha -> NonEmpty Check -> Outcome AwaitCi 'Continued
         FixPrDone :: Sha -> Outcome FixPR 'Continued
@@ -101,7 +105,7 @@ instance StepSet ShipStep where
         Describe -> Continues (OutcomeName "done")
         Visual -> Continues (OutcomeName "done")
         SimplifyPR -> Continues (OutcomeName "done")
-        AwaitCi -> ExitsOr (OutcomeName "green") (OutcomeName "red")
+        AwaitCi -> ExitsOneOf (OutcomeName "red")
         FixPR -> Continues (OutcomeName "done")
         Ready -> Branches
         Gaps -> Continues (OutcomeName "done")
@@ -111,6 +115,7 @@ instance StepSet ShipStep where
         o@(VisualDone _) -> packed Visual o
         o@(SimplifyPrDone _) -> packed SimplifyPR o
         o@(AwaitCiGreen _) -> packed AwaitCi o
+        o@AwaitCiDeferred -> packed AwaitCi o
         o@(AwaitCiRed _ _) -> packed AwaitCi o
         o@(FixPrDone _) -> packed FixPR o
         o@(ReadyDone _) -> packed Ready o
@@ -122,6 +127,7 @@ instance StepSet ShipStep where
         VisualDone sha -> headData sha
         SimplifyPrDone sha -> headData sha
         AwaitCiGreen sha -> headData sha
+        AwaitCiDeferred -> mempty
         AwaitCiRed sha failing ->
             headData sha
                 <> "failing" .= map (\(Check check) -> check) (NonEmpty.toList failing)
@@ -135,6 +141,7 @@ instance StepSet ShipStep where
         , Decoder Visual (fmap VisualDone . headOf)
         , Decoder SimplifyPR (fmap SimplifyPrDone . headOf)
         , Decoder AwaitCi (fmap AwaitCiGreen . headOf)
+        , Decoder AwaitCi (const (pure AwaitCiDeferred))
         , Decoder
             AwaitCi
             (\obj -> AwaitCiRed <$> headOf obj <*> (fmap Check <$> obj .: "failing"))

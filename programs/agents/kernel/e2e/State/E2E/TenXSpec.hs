@@ -529,7 +529,7 @@ spec = stateSpec $ \bin hookBin -> do
                 left `shouldSatisfy` mentions "AWAIT merge tasks t1"
                 left
                     `shouldSatisfy` mentions
-                        "An epic child merges once reviewed and green, with no approval wait"
+                        "An epic child merges once reviewed, with no approval wait"
                 _ <- errorOf bin repo ["record", "merge.done", prUrlString]
                 _ <- called bin repo ["record", "task", "t1", "merged", prUrlString]
                 done <- called bin repo ["next"]

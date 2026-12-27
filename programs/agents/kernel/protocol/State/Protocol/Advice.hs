@@ -859,12 +859,16 @@ leadsBeside steps g state action = case (state.stopped, waitedOn state, state.at
         Stopped _ -> []
         Done _ -> []
 
--- | Each outcome that moves the run on from this step, then its stuck loop's exits.
+-- | Each outcome a lead records that moves the run on from this step, then its stuck loop's exits.
 stepLeads :: Steps -> OpenGraph -> RunState -> Place -> [Option]
 stepLeads steps g state place = foldMap (leadsOf . (.runner)) (rowNamed steps place.name)
   where
     leadsOf runner =
-        [lead runner event edge | (event, edge) <- shownEdges g place, along edge]
+        [ lead runner event edge
+        | (event, edge) <- shownEdges g place
+        , along edge
+        , Catalog.leadRecords place event
+        ]
             <> stuckLeads g state place
     lead runner event edge = case runner of
         -- A hook records these from the worker's spawn and hand-back: no command of the agent's.

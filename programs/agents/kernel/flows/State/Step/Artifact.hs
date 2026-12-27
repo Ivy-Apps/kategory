@@ -31,6 +31,7 @@ module State.Step.Artifact (
     baseTextForms,
     EpicName,
     parseEpicName,
+    epicOnBranch,
     epicNameText,
     NonBlank,
     parseNonBlank,
@@ -135,7 +136,7 @@ import Data.Aeson.Encoding (
  )
 import Data.Aeson.Types (Parser, Series)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isSpace)
-import Data.Foldable (find, toList, traverse_)
+import Data.Foldable (asum, find, toList, traverse_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -329,6 +330,13 @@ parseEpicName :: Text -> Maybe EpicName
 parseEpicName raw
     | not (Text.null raw), Text.all slugChar raw = Just (EpicName raw)
     | otherwise = Nothing
+
+{- | The epic whose branch this is, by its name: @epic/<name>@ or
+@epic-<name>@. Any other branch, @epic/a/b@ too, is no epic's.
+-}
+epicOnBranch :: Branch -> Maybe EpicName
+epicOnBranch (Branch branch) =
+    asum [parseEpicName =<< Text.stripPrefix prefix branch | prefix <- ["epic/", "epic-"]]
 
 epicNameText :: EpicName -> Text
 epicNameText (EpicName name) = name

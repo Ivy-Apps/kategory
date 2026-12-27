@@ -435,7 +435,7 @@ import State.Step.Artifact (
     topicText,
  )
 import State.Step.Artifact qualified as Artifact
-import State.Step.Catalog (shownEdges)
+import State.Step.Catalog (leadRecords, shownEdges)
 import State.Step.Catalog qualified as Catalog
 import State.Step.Fan qualified as Fan
 import State.Table (Steps, agentRoles, families, familyOf)
@@ -4719,7 +4719,7 @@ explain g strict fuel at = \case
         , fuelTakes fuel place.name event
         , event.outcome /= handedBackOutcome
         , byHand strict event.outcome
-        , recordable g place edge
+        , recordable g place event edge
         ]
     -- Past the flow, or where it records nothing, the run's next says what is left.
     atPlace fixesAt = fromMaybe (pure goOn) $ case at of
@@ -5399,7 +5399,7 @@ unknownEvent g state name = case Fold.forkingFlow g state.at of
             [ (eventText event, commandOf event)
             | (event, edge) <- shownEdges g place
             , fuelTakes (Fold.fuelOf state) place.name event
-            , recordable g place edge
+            , recordable g place event edge
             , byHand (strictness state.start) event.outcome
             ]
         Out -> []
@@ -5413,10 +5413,12 @@ unknownEvent g state name = case Fold.forkingFlow g state.at of
         names -> Text.intercalate ", " names
 
 {- | An edge a command records: not the one a state goes on by with no
-event ('unrecorded'), such as an await's done once every child handed back.
+event ('unrecorded'), such as an await's done once every child handed back,
+nor one the kernel alone records ('leadRecords').
 -}
-recordable :: OpenGraph -> Place -> Edge Node -> Bool
-recordable g place edge = Just edge /= unrecorded g place
+recordable :: OpenGraph -> Place -> EventName -> Edge Node -> Bool
+recordable g place event edge =
+    leadRecords place event && Just edge /= unrecorded g place
 
 -- | An event the grammar lacks, with no run to say where it is: every event, and the help.
 anyEvent :: Text -> Failure
