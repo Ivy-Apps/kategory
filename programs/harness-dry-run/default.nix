@@ -62,6 +62,7 @@ let
     name = "harness-dry-run-verify";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.gawk
       pkgs.gnugrep
       pkgs.git
       pkgs.jq

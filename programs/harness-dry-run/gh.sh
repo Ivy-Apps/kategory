@@ -38,7 +38,9 @@
 # `commits/<sha>/check-runs` shows that head's run; a commit with no PR run,
 # such as the base's head, has one green push check. CI answers at once, so
 # --watch changes nothing. Each `pr checks` answer is logged to checks.log as
-# `<pass|fail> <sha>`. HARNESS_DRY_RUN_CI picks the runs' verdict:
+# `<pass|fail> <sha>`, and each `pr ready` to ready.log as
+# `<pass|fail|none> <head branch> <sha>`, the head's verdict as the PR was
+# marked ready. HARNESS_DRY_RUN_CI picks the runs' verdict:
 # - green, the default: every run is green.
 # - red-once: PR #1's first run is red until rerun. It fails as a runner lost
 #   mid-job does: `run view 1` and its `--log-failed` show that, and
@@ -113,6 +115,7 @@ main() {
       parse_flags "$@"
       wrote "$@"
       resolve_pr
+      log_ready
       update '.isDraft = false'
       ;;
     "pr merge")
@@ -933,6 +936,17 @@ checks() {
   printf 'ci\t%s\t0s\t%s/%s\n' "$verdict" "$runs_url" "$id"
   # gh pr checks exits 1 on a failed check, with or without --watch.
   [[ $verdict == pass ]] || exit 1
+}
+
+# Logs the verdict PR $n's head has as it is marked ready, none before its push.
+log_ready() {
+  local branch sha id verdict=none
+  register_runs
+  branch=$(jq -r .headRefName "$pr")
+  sha=$(pr_head "$pr")
+  id=$(head_run "$n" "$sha")
+  [[ -z $id ]] || verdict=$(verdict "$id")
+  echo "$verdict $branch $sha" >>"$dir/ready.log"
 }
 
 # The runs as `gh run list` gives them, newest first, at most --limit, those

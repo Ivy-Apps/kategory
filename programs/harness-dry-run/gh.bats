@@ -180,6 +180,21 @@ push_commit() {
   [ "$(gh pr view --json isDraft --jq .isDraft)" = false ]
 }
 
+@test "pr ready logs the verdict of the head it marks ready, none before its push" {
+  epic_with_both_files
+  git switch -q -c unpushed
+  gh pr create --draft --base epic/toy --title t --body b
+
+  epic_red pr ready 1
+  gh pr ready 1
+  gh pr ready 2
+
+  red=$(origin rev-parse epic/toy)
+  [ "$(cat "$HARNESS_DRY_RUN_GH_STATE/ready.log")" = "fail epic/toy $red
+pass epic/toy $red
+none unpushed " ]
+}
+
 @test "pr checks is green by default, as gh prints and exits" {
   gh pr create --draft --title t --body b
 

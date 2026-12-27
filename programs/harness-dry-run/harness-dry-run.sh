@@ -262,8 +262,9 @@ A throwaway repo for a harness dry run.
 EOF
 }
 
-# The toy repo's CLAUDE.md for a 10x run: its tasks' PRs wait on CI, the
-# epic's too, so the merge loop's Green gate holds without a ruling.
+# The toy repo's CLAUDE.md for a 10x run: the epic's PR has CI, so the merge
+# loop's Green gate holds without a ruling. A task's PR into the epic has CI
+# too, but waits on none.
 tenx_toy_instructions() {
   cat <<'EOF'
 # Toy repo
