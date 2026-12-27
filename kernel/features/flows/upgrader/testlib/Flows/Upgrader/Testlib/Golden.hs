@@ -12,7 +12,7 @@ The twin of testlib/State/Golden.hs: the suites share no test module.
 golden :: FilePath -> Text -> Golden String
 golden file output =
     (defaultGolden file (Text.unpack output))
-        { goldenFile = "test/upgrader/golden/" <> file
+        { goldenFile = "features/flows/upgrader/testlib/golden/" <> file
         , actualFile = Nothing
         , failFirstTime = True
         }

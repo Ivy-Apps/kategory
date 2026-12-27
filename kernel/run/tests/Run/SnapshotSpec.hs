@@ -102,7 +102,7 @@ catalogue =
         <> map Retired (Set.toList shipped.retired)
 
 corpus :: FilePath
-corpus = "test/golden/events"
+corpus = "golden/events"
 
 fixtureOf :: Entry -> FilePath
 fixtureOf = \case
@@ -154,7 +154,7 @@ row kind version payload =
         }
 
 frozenFile :: FilePath
-frozenFile = "test/golden/event-cases.tsv"
+frozenFile = "golden/event-cases.tsv"
 
 frozenCases :: IO [EventRow]
 frozenCases = do

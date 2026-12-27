@@ -17,4 +17,4 @@ golden file output =
         , failFirstTime = True
         }
   where
-    path = "test/golden/" <> file
+    path = "golden/" <> file

@@ -59,7 +59,7 @@ spec = do
         $ it
             "prints the JSON gaps-report.v1.schema.json states: each status its cluster's, a root its own root"
         $ do
-            expected <- BS.readFile "test/golden/report/gaps-report.json"
+            expected <- BS.readFile "golden/report/gaps-report.json"
             encodeUtf8 (printed Json goldenRows) `shouldBe` expected
 
     describe "the schema's enums"

@@ -657,7 +657,7 @@ plannedJson logged = case Post.decodePostPlan (encodeUtf8 planned) of
 
 -- | The fixture's rows, as @state dump@ printed them.
 stored :: String -> IO Text
-stored name = Text.readFile ("test/golden/replay/" <> name <> ".jsonl")
+stored name = Text.readFile ("golden/replay/" <> name <> ".jsonl")
 
 -- | The fixture's first @n@ rows: the run as it stood at that seq.
 rowsUpTo :: Int -> Text -> Text

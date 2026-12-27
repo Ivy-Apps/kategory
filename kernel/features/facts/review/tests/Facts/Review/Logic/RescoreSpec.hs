@@ -33,7 +33,7 @@ spec = describe "clamp over 37 labelled historic findings" $ do
     rows <-
         runIO $
             either fail pure
-                =<< Aeson.eitherDecodeFileStrict "test/golden/rescore/findings.json"
+                =<< Aeson.eitherDecodeFileStrict "golden/rescore/findings.json"
     it "posts them at these severities before and after the clamp" $
         (counts (map (.posted) rows), counts (map clamped rows))
             `shouldBe` ( [(Nit, 3), (Minor, 15), (Major, 15), (Blocker, 4)]

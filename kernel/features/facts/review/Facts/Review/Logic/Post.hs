@@ -1,7 +1,7 @@
 {- | What the poster posts for one review round: the head it reviewed, how far
 the review got, and its parts, each one GitHub review within GitHub's limits.
 Its JSON is the report's wire format v3,
-@programs/agents/kernel/schema/review-report.v3.schema.json@. A part's
+@kernel/schema/review-report.v3.schema.json@. A part's
 marker is derived from its place in the plan, never stored.
 -}
 module Facts.Review.Logic.Post (

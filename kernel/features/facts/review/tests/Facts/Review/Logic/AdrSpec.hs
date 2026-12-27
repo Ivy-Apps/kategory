@@ -388,7 +388,7 @@ sample (name, at) = (path at,) <$> fixtureText name
 fixtureText :: FilePath -> IO Text
 fixtureText name =
     decodeUtf8Lenient
-        <$> ByteString.readFile ("test/golden/adr/in/" <> name <> ".txt")
+        <$> ByteString.readFile ("golden/adr/in/" <> name <> ".txt")
 
 -- | An entry as the parsed golden shows it, one line.
 describeEntry :: Entry -> Text

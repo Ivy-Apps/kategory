@@ -76,7 +76,7 @@ onBody change = \case
     other -> other
 
 planFile :: FilePath
-planFile = "test/golden/poster/review-report.v3.json"
+planFile = "golden/poster/review-report.v3.json"
 
 goldenFile :: FilePath
-goldenFile = "test/golden/poster/post-py-first-payload.json"
+goldenFile = "golden/poster/post-py-first-payload.json"

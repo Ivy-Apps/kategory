@@ -20,7 +20,7 @@ import Test.Hspec (Spec, around, describe, it, runIO, shouldBe)
 spec :: Spec
 spec = describe "poster" $ around (withSystemTempDirectory "poster") $ do
     bin <- runIO (getEnv "POSTER_BIN")
-    plan <- runIO (makeAbsolute "test/golden/report/review-report.v3.json")
+    plan <- runIO (makeAbsolute "golden/report/review-report.v3.json")
     it "posts each part through gh, lists first, exit 0" $ \dir -> do
         stub dir
         (exit, _, _) <-
