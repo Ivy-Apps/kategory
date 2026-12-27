@@ -74,7 +74,7 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- flowRun bin repo "engineer"
             fact <- askedQid bin repo "Fact" ["--from", "skeptic", "which", "port?"]
             ruling <- called bin repo ["next"]
-            _ <- called bin repo (rulingOn fact "80" "read" "none")
+            _ <- called bin repo (ruleOn fact [] "80" "read" "none")
             design <- askedQid bin repo "Design" ["--from", "skeptic", "which", "store?"]
             forwarding <- called bin repo ["next"]
             _ <- called bin repo ["forward", Text.unpack design]
@@ -99,8 +99,8 @@ spec = stateSpec $ \bin hookBin -> do
                 (w2, c2) <- childOn bin repo parent 2 "t2"
                 q1 <- askedQid bin w1 "Design" ["which", "store?"]
                 q2 <- askedQid bin w2 "Security" ["token", "in", "env?"]
-                _ <- called bin repo (rulingOn q1 "postgres" "already used" "none")
-                _ <- errorOf bin repo (rulingOn q2 "yes" "fine" "none")
+                _ <- called bin repo (ruleOn q1 [] "postgres" "already used" "none")
+                _ <- errorOf bin repo (ruleOn q2 [] "yes" "fine" "none")
                 _ <- called bin repo ["forward", Text.unpack q2]
                 first <- called bin repo ["next"]
                 take 1 first
@@ -160,7 +160,7 @@ spec = stateSpec $ \bin hookBin -> do
             q1 <- askedQid bin w1 "Design" ["which", "store?"]
             q2 <- askedQid bin w1 "Design" ["which", "queue?"]
             for_ [(q1, "postgres"), (q2, "kafka")] $ \(qid, answer) ->
-                called bin repo (rulingOn qid answer "fine" "none")
+                called bin repo (ruleOn qid [] answer "fine" "none")
             shown <- called bin w1 ["show"]
             resumed <- called bin repo ["next"]
             map
@@ -180,13 +180,13 @@ spec = stateSpec $ \bin hookBin -> do
                 called bin repo ["ask", "--kind", "Confirm", "start", "the", "breakdown?"]
             asked `shouldSatisfy` mentions "ASK user"
             let own = Text.drop (Text.length "asked ") . Text.concat . take 1 $ asked
-            void $ errorOf bin repo (rulingOn own "yes" "fits" "none")
+            void $ errorOf bin repo (ruleOn own [] "yes" "fits" "none")
 
         it "rules a child's task-plan Confirm" $ \repo -> do
             parent <- tenXAtFanOut bin repo
             (w1, c1) <- childOn bin repo parent 1 "t1"
             qid <- askedQid bin w1 "Confirm" ["the", "plan", "holds?"]
-            _ <- called bin repo (rulingOn qid "confirmed" "fits t1" "none")
+            _ <- called bin repo (ruleOn qid [] "confirmed" "fits t1" "none")
             resume <- called bin repo ["next"]
             take 1 resume
                 `shouldBe` [resumeWith c1 qid "confirmed"]
@@ -337,7 +337,7 @@ spec = stateSpec $ \bin hookBin -> do
                     repo
                     "Stuck"
                     ["--from", Text.unpack c1, "retry", "with", "a", "token?"]
-            _ <- called bin repo (rulingOn qid "retry" "first try" "one try")
+            _ <- called bin repo (ruleOn qid [] "retry" "first try" "one try")
             retry <- called bin repo ["next"]
             take 1 retry `shouldBe` ["SPAWN engineer --task t1 background: yes"]
 
@@ -564,7 +564,7 @@ spec = stateSpec $ \bin hookBin -> do
                 _ <- called bin repo (taskAdd (plainTask "fix" []))
                 (w1, c1) <- childOn bin repo parent 1 "t1"
                 qid <- askedQid bin w1 "Confirm" ["the", "plan", "holds?"]
-                _ <- called bin repo (rulingOn qid "confirmed" "fits t1" "none")
+                _ <- called bin repo (ruleOn qid [] "confirmed" "fits t1" "none")
                 advice <- called bin repo ["next"]
                 take 3 advice
                     `shouldBe` [ resumeWith c1 qid "confirmed"
@@ -798,10 +798,6 @@ triageOf child stopped =
         <> child
         <> " <question> - triage: "
         <> stopped
-
--- | The lead's ruling on this question: its answer, why, and what it costs to undo.
-rulingOn :: Text -> String -> String -> String -> [String]
-rulingOn qid answer why cost = ["rule", Text.unpack qid, "--answer", answer, "--why", why, "--cost", cost]
 
 -- | How many of the rows reopen the run.
 reopens :: [Text] -> Int

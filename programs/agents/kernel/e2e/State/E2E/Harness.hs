@@ -10,6 +10,7 @@ module State.E2E.Harness (
     stateIn,
     hook,
     called,
+    ruleOn,
     hooked,
     sessionStart,
     sessionFrom,
@@ -89,7 +90,6 @@ module State.E2E.Harness (
     exporting,
     writeExecutable,
     liveJson,
-    jsonText,
     commitLine,
     git,
     gitOut,
@@ -98,17 +98,15 @@ module State.E2E.Harness (
 ) where
 
 import Control.Monad (void, (<=<))
-import Data.Aeson (Value (..), encode, object, (.=))
+import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Pair)
-import Data.ByteString.Lazy.Char8 qualified as LBS8
 import Data.Foldable (for_)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
 import Database.SQLite.Simple qualified as SQLite
 import State.Artifact (absPathText)
 import State.Cli.Shell.World (ready)
@@ -118,6 +116,7 @@ import State.Protocol.LiveSessions (
     LiveSessions (..),
  )
 import State.Run.Event (SessionId (..))
+import State.Show (jsonText)
 import System.Directory (
     createDirectory,
     createDirectoryIfMissing,
@@ -645,9 +644,6 @@ hookEventIn session repo agent fields =
                 <> fields
             )
 
-jsonText :: Value -> Text
-jsonText = decodeUtf8 . LBS8.toStrict . encode
-
 mentions :: Text -> [Text] -> Bool
 mentions needle = any (needle `Text.isInfixOf`)
 
@@ -662,6 +658,13 @@ succeeded ran
         []
             <$ expectationFailure
                 ("exit " <> show ran.code <> ": " <> Text.unpack (Text.unlines ran.err))
+
+-- | @state rule@ on this question, with these flags, then its answer, why and cost.
+ruleOn :: Text -> [String] -> String -> String -> String -> [String]
+ruleOn qid flags answer why cost =
+    ["rule", Text.unpack qid]
+        <> flags
+        <> ["--answer", answer, "--why", why, "--cost", cost]
 
 -- | @init@ in the worktree's notes; the run's id.
 startedRun :: FilePath -> Repo -> IO Text

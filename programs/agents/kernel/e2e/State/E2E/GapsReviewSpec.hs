@@ -707,10 +707,3 @@ rowsOf :: Text -> FilePath -> Repo -> Text -> IO Int
 rowsOf kind bin repo run =
     length . filter (("\"type\":\"" <> kind <> "\"") `Text.isInfixOf`)
         <$> dumpOf bin repo run
-
--- | @state rule@ on this question, with these flags, then its answer, why and cost.
-ruleOn :: Text -> [String] -> String -> String -> String -> [String]
-ruleOn qid flags answer why cost =
-    ["rule", Text.unpack qid]
-        <> flags
-        <> ["--answer", answer, "--why", why, "--cost", cost]

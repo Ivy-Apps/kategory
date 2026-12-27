@@ -23,6 +23,7 @@ import Effects.Store.Connection (busyWait)
 import Effects.Store.Projected (projectionRows, projectionTables)
 import State.E2E.Drive
 import State.E2E.Harness
+import State.Show (jsonText)
 import System.Directory (
     createDirectoryIfMissing,
     doesFileExist,
