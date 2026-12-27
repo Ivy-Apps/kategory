@@ -19,7 +19,7 @@ module State.Cli.Shell (
     VerdictsUnread (..),
 ) where
 
-import Control.Applicative (liftA3, (<|>))
+import Control.Applicative ((<|>))
 import Control.Exception (Exception, IOException)
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad
@@ -249,7 +249,7 @@ import State.Cli.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import State.Cli.Resume (Missing (..), missingFix, missingOf)
+import State.Cli.Resume (Missing (..), keptOf, missingFix, missingOf)
 import State.Cli.Resume qualified as Resume
 import State.Cli.Route (
     Lead (..),
@@ -2386,7 +2386,7 @@ runAnswer steps call found want = case want of
     -- A hook reads no registered file, so a flow its advice ends re-snapshots none (a known gap).
     ResumeRun opened -> resumeAnswer steps call found opened
     SpawnRole role spawn origin earlier ->
-        spawnAnswer steps call found (HookSpawn role spawn origin earlier)
+        spawnAnswer steps call found (HookSpawn role origin earlier) spawn
     StartsSpan spawn -> subagentSpan steps call found spawn
     Hook.HandedBack message agent role usage ->
         handbackAnswer steps call found (HookHandback message agent role usage)
@@ -2405,12 +2405,11 @@ runAnswer steps call found want = case want of
 -- | A role the lead spawns, as its hook told it ('SpawnRole').
 data HookSpawn = HookSpawn
     { role :: Maybe AgentRole
-    , spawn :: Maybe Spawn
     , origin :: Hook.Origin
     , earlier :: Earlier
     }
 
--- | What is read for a lead's spawn before its run is locked.
+-- | A lead's spawn, if its hook read one, and what is read for it before its run is locked.
 data SpawnReads = SpawnReads
     { parent :: Maybe SpanLink
     , started :: Maybe (Spawn, Checkout)
@@ -2419,12 +2418,13 @@ data SpawnReads = SpawnReads
 
 -- | A role the lead spawns: its span and what its start moves logged, or its refusal told.
 spawnAnswer ::
-    (Shell es) => Steps -> Call -> RunId -> HookSpawn -> Eff es Answer
-spawnAnswer steps call found hooked = do
+    (Shell es) =>
+    Steps -> Call -> RunId -> HookSpawn -> Maybe Spawn -> Eff es Answer
+spawnAnswer steps call found hooked spawned = do
     parent <- callerSpan call
     advice <- readForAdvice
     started <-
-        traverse (\spawn -> (spawn,) <$> spawnCheckout steps found spawn) hooked.spawn
+        traverse (\spawn -> (spawn,) <$> spawnCheckout steps found spawn) spawned
     onHookRun found call.session advice.facts.pr $
         spawnSettled steps call.harness hooked (SpawnReads parent started advice)
 
@@ -2438,7 +2438,7 @@ spawnSettled ::
     ([Envelope], Answer)
 spawnSettled steps harness hooked reads' locked@(LockedRun stamp run) =
     case spawnRefusalIn stamp.session run hooked.role toolCall
-        <|> notReady steps reads'.advice.facts hooked locked of
+        <|> notReady steps reads'.advice.facts hooked.origin spawned locked of
         {- The route hook denies a relay's refusal, the spawn hook the ready list's
         ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
         Just why -> Says <$> spawnRefused hooked.role toolCall why locked
@@ -2448,21 +2448,23 @@ spawnSettled steps harness hooked reads' locked@(LockedRun stamp run) =
             EarlierAllowed -> spawnLogged steps harness hooked reads' locked
             EarlierDenied -> ([], Says "")
   where
-    toolCall = (.toolCall) <$> hooked.spawn
+    spawned = fst <$> reads'.started
+    toolCall = (.toolCall) <$> spawned
 
 {- | Why the ready list before this spawn does not admit it, read under the
 lock its span is logged under, so two starts of one slot never both pass. A
 hook fired again for a spawn it admitted finds that spawn's own span: admitted.
 -}
-notReady :: Steps -> Facts -> HookSpawn -> LockedRun -> Maybe SpawnRefusal
-notReady steps facts hooked (LockedRun stamp run)
-    | any admittedBefore hooked.spawn = Nothing
+notReady ::
+    Steps -> Facts -> Hook.Origin -> Maybe Spawn -> LockedRun -> Maybe SpawnRefusal
+notReady steps facts origin spawned (LockedRun stamp run)
+    | any admittedBefore spawned = Nothing
     | otherwise =
         Ready.admit
             (spawning run.state.start)
             (Ready.listed settled.g (keptLines settled) settled.state advice)
-            hooked.origin
-            (asked <$> hooked.spawn)
+            origin
+            (asked <$> spawned)
   where
     admittedBefore spawn =
         isJust (spanOfCall run.state.run spawn.toolCall run.logged)
@@ -2495,17 +2497,17 @@ spawnLogged ::
     LockedRun ->
     ([Envelope], Answer)
 spawnLogged steps harness hooked reads' (LockedRun stamp run) =
-    case verifierUnbriefed steps =<< hooked.spawn of
+    case verifierUnbriefed steps =<< spawned of
         {- Denied, so the lead spawns it again on its brief: a verifier
         run on the lead's own prompt lacks the sources it checks against. -}
         Just refusal -> let denied = refusedHere refusal in ([], Denies denied denied)
         Nothing ->
             Says <$> case ( reviewerSpent run.state =<< slot
-                          , reviewerUnplanned run.state =<< slot
+                          , reviewerUnplanned run.state.reviewers =<< slot
                           , commit
                                 stamp
                                 run
-                                (opening <> span' <> foldMap (sliceSent steps run.state) hooked.spawn)
+                                (opening <> span' <> foldMap (sliceSent steps run.state) spawned)
                           ) of
                 (Just refusal, _, _) -> ([], refusedHere refusal)
                 {- A refused opening (a budget used up), slice's worker or
@@ -2519,7 +2521,8 @@ spawnLogged steps harness hooked reads' (LockedRun stamp run) =
                         )
   where
     refusedHere = refusedText "spawn" run
-    slot = reviewerSlot steps =<< hooked.spawn
+    spawned = fst <$> reads'.started
+    slot = reviewerSlot steps =<< spawned
     -- At a fork, or a choice with one pick into it, the spawn of its worker opens a child; elsewhere it records nothing.
     opening = (Cli,) <$> foldMap (spawnedAt steps run.g run.state.at) hooked.role
     span' = spanStarted steps harness run.state reads'.parent <$> toList reads'.started
@@ -2578,9 +2581,9 @@ reviewerSlot steps spawn = Reviewer.briefSlot (familyOf steps spawn.role) spawn.
 recorded: the fold skips such a span, so the lead would never learn its
 brief names no slot.
 -}
-reviewerUnplanned :: RunState -> Review.Slot -> Maybe Fold.Refusal
-reviewerUnplanned state slot =
-    Fold.ReviewerRefused <$> Reviewer.unplanned slot state.reviewers
+reviewerUnplanned :: Reviewer.ReviewerWork -> Review.Slot -> Maybe Fold.Refusal
+reviewerUnplanned reviewers slot =
+    Fold.ReviewerRefused <$> Reviewer.unplanned slot reviewers
 
 {- | A reviewer's worker its slot takes no more, as one past its cap of
 workers, refused as it starts and never logged: the fold skips such a
@@ -2803,7 +2806,7 @@ data HookHandback = HookHandback
 
 -- | What is read of a hand-back's span before its run is locked.
 data HandbackSpan = HandbackSpan
-    { link :: Maybe SpanLink
+    { link :: SpanLink
     , head :: Maybe Sha
     , ahead :: ReadAhead
     }
@@ -2813,16 +2816,16 @@ handbackAnswer ::
     (Shell es) => Steps -> Call -> RunId -> HookHandback -> Eff es Answer
 handbackAnswer steps call found handback = do
     link <- callerSpan call
-    head' <- maybe (pure Nothing) spanHead link
-    ahead <- maybe (pure (Right NoneAhead)) spanAhead link
-    case ahead of
+    runExceptT (traverse spanRead link) >>= \case
         -- A run that does not replay is told, logging nothing: never read as no verifier's, its verdicts dropped.
         Left failure -> pure (Says (aboutKnown (Just found) (failureText "hook" failure)))
-        Right read' -> do
+        Right spanned -> do
             pr <- runPr
             onHookRun found call.session pr $
-                handbackSettled steps handback (HandbackSpan link head' read')
+                handbackSettled steps handback spanned
   where
+    spanRead link =
+        HandbackSpan link <$> lift (spanHead link) <*> ExceptT (spanAhead link)
     spanAhead link =
         readAhead link.run (\state -> Fold.spanNode state link.spanId) handback.message
     -- GitHub unread is no PR: the hook speaks.
@@ -2830,8 +2833,12 @@ handbackAnswer steps call found handback = do
 
 -- | The lines a step runner's hand-back logs, and what its hook answers.
 handbackSettled ::
-    Steps -> HookHandback -> HandbackSpan -> LockedRun -> ([Envelope], Answer)
-handbackSettled steps handback read' locked@(LockedRun _ run) =
+    Steps ->
+    HookHandback ->
+    Maybe HandbackSpan ->
+    LockedRun ->
+    ([Envelope], Answer)
+handbackSettled steps handback spanned locked@(LockedRun stamp run) =
     case ( loggedAlready run.logged sources || pipedFirst
          , Fold.childRunsAwaited run.g run.state (familyOf steps role)
          , followedAt steps run.g run.state role
@@ -2850,7 +2857,7 @@ handbackSettled steps handback read' locked@(LockedRun _ run) =
     role = handback.role
     agentId = handback.agent.agentId
     sources = hookSources run.state.run handback.agent role message
-    own = spanIn run.state.run read'.link
+    own = spanIn run.state.run ((.link) <$> spanned)
     node = Fold.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
     pipedFirst = any (endedWithHandback (keptLines run)) own
@@ -2861,15 +2868,27 @@ handbackSettled steps handback read' locked@(LockedRun _ run) =
         either
             (handbackRefused locked handback own child)
             settled
-            (handbackPlan steps locked role agentId child (Fold.nodeSlice =<< node) message)
+            ( handbackPlan
+                steps
+                stamp.head
+                run.g
+                run.state
+                (nextAsk run)
+                role
+                agentId
+                child
+                (Fold.nodeSlice =<< node)
+                message
+            )
     settled plan =
         Says . either (failureText "handback") (.text)
             <$> recordEnding locked sources added ended plan
-    (added, spanEnding) = spanSettled locked handback own node read'.ahead
+    (added, spanEnding) =
+        spanSettled locked handback own node (maybe NoneAhead (.ahead) spanned)
     -- Its span ends with its hand-back, in one write: a refused hand-back ends none.
     ended = maybeToList $ do
         spanId <- own
-        spanEnd run.state spanId spanEnding handback.usage read'.head
+        spanEnd run.state spanId spanEnding handback.usage ((.head) =<< spanned)
 
 {- | What a hand-back's block adds, and how it ends its span: a reviewer's is
 settled first ('reviewerTold'), then a verifier's verdicts ('verifierTold'), and
@@ -3224,7 +3243,10 @@ pipedWorkerPlan steps piped slice (LockedRun stamp run)
             (handbackFailure run.state piped.role piped.child)
             ( handbackPlan
                 steps
-                (LockedRun stamp run)
+                stamp.head
+                run.g
+                run.state
+                (nextAsk run)
                 piped.role
                 Nothing
                 piped.child
@@ -3260,33 +3282,29 @@ onRunCommand steps command = runExceptT $ do
 commandReads ::
     (Shell es) => RunCommand -> Eff es (Either Failure CommandReads)
 commandReads command = runExceptT $ do
-    -- One 'ExceptT' over the three: each is read even when one before it fails.
-    (reviewing, judged, atHead) <-
-        ExceptT $
-            liftA3 (,,)
-                <$> reviewingHere
-                <*> childJudgedHere before
-                <*> linesAtHeadHere before
+    (reviewing, wordsRead) <- case readBefore command of
+        ReadsFile path -> (,) <$> ExceptT reviewingHere <*> lift (FileRead <$> readAt path)
+        ReadsJudgement -> besideReviewing (fmap JudgementRead <$> childJudgedHere)
+        ReadsLines pointed -> besideReviewing (fmap LinesRead <$> linesAtHeadHere pointed)
+        ReadsNothing -> (,NothingRead) <$> ExceptT reviewingHere
     lift $ do
         answerer <- answererHere command
-        file <- traverse readAt (fileOf before)
         unknown <- Monad.filterM unstored (evidenceOf command)
         -- The gaps a filed gap may repeat: read before it is logged, never itself.
         roots <- concat <$> sequenceA [Log.openGaps | Record (Filing _) <- [command]]
         absent <- portsAbsent command
         pure
             CommandReads
-                { file
-                , atHead
+                { wordsRead
                 , unstored = unknown
                 , roots
                 , absent
                 , reviewing
-                , judged
                 , answerer
                 }
   where
-    before = readBefore command
+    -- One 'ExceptT' over the two: the second is read even when the first fails.
+    besideReviewing second = ExceptT $ liftA2 (,) <$> reviewingHere <*> second
 
 {- | What a command appends and prints, its run locked: a held one only its
 refusal, any other its plan, after the events due before it.
@@ -3305,7 +3323,7 @@ commandEnding steps again reads' command (LockedRun stamp run) =
             let (owed, asked) = dueBefore command stamp run
              in ending
                     again
-                    (readBytes (toList reads'.file))
+                    (readBytes (toList (namedFile reads'.wordsRead)))
                     stamp
                     run
                     (settledFirst owed <$> planOf steps reads' (LockedRun stamp asked) command)
@@ -3364,13 +3382,36 @@ readBefore = \case
     NoteOn {} -> ReadsNothing
     MoveEpic _ _ -> ReadsNothing
 
--- | The file a command names.
-fileOf :: ReadBefore -> Maybe FilePath
-fileOf = \case
-    ReadsFile path -> Just path
-    ReadsJudgement -> Nothing
-    ReadsLines _ -> Nothing
-    ReadsNothing -> Nothing
+-- | What was read before the lock for a command's own words, a case for each of 'ReadBefore'.
+data WasRead
+    = -- | The file a recording names, which it registers as an artifact of its kind.
+      FileRead (AbsPath, Contents)
+    | -- | For a pick, the latest child review run's judgement, if there is one.
+      JudgementRead (Maybe Picks)
+    | -- | A triage's false positives, each beside its file at the reviewed head.
+      LinesRead [ReviewLog.LineAtHead]
+    | NothingRead
+
+namedFile :: WasRead -> Maybe (AbsPath, Contents)
+namedFile = \case
+    FileRead file -> Just file
+    JudgementRead _ -> Nothing
+    LinesRead _ -> Nothing
+    NothingRead -> Nothing
+
+judgedPicks :: WasRead -> Maybe Picks
+judgedPicks = \case
+    JudgementRead judged -> judged
+    FileRead _ -> Nothing
+    LinesRead _ -> Nothing
+    NothingRead -> Nothing
+
+linesAtHead :: WasRead -> [ReviewLog.LineAtHead]
+linesAtHead = \case
+    LinesRead atHead -> atHead
+    FileRead _ -> []
+    JudgementRead _ -> []
+    NothingRead -> []
 
 -- | Stdin as text, or the refusal naming what it was to hold.
 stdinText :: (Console :> es) => Text -> Eff es (Either Failure Text)
@@ -3411,16 +3452,11 @@ which heads its requirements file.
 data ParentReview = ParentReview {requirements :: Requirements, scope :: [Text]}
 
 {- | For a pick, the judgement of the latest child review run of the run
-here ('childJudgement'), read without the lock as 'reviewingHere' reads; for
-any other command, none is read.
+here ('childJudgement'), read without the lock as 'reviewingHere' reads.
 -}
 childJudgedHere ::
-    (Git :> es, Log :> es) => ReadBefore -> Eff es (Either Failure (Maybe Picks))
-childJudgedHere = \case
-    ReadsJudgement -> runHere >>= maybe (pure (Right Nothing)) childJudgement
-    ReadsFile _ -> pure (Right Nothing)
-    ReadsLines _ -> pure (Right Nothing)
-    ReadsNothing -> pure (Right Nothing)
+    (Git :> es, Log :> es) => Eff es (Either Failure (Maybe Picks))
+childJudgedHere = runHere >>= maybe (pure (Right Nothing)) childJudgement
 
 -- | Whether the session that answers or parks a question is proven to be chief.
 data Answerer = ByChief | NotKnownChief
@@ -3456,19 +3492,16 @@ answererHere = \case
 
 {- | For a triage, each false positive's line beside its file at the
 reviewed head, read with git before the lock, the run read without it as
-'reviewingHere' reads; any other command reads none. A git failure but a
-missing file throws ('Git.fileAt').
+'reviewingHere' reads. A git failure but a missing file throws
+('Git.fileAt').
 -}
 linesAtHeadHere ::
     (Git :> es, Log :> es) =>
-    ReadBefore -> Eff es (Either Failure [ReviewLog.LineAtHead])
-linesAtHeadHere = \case
-    ReadsLines pointed -> runHere >>= maybe (pure (Right [])) (linesAt pointed)
-    ReadsFile _ -> pure (Right [])
-    ReadsJudgement -> pure (Right [])
-    ReadsNothing -> pure (Right [])
+    NonEmpty (Finding.Undecided, Path, Finding.Line) ->
+    Eff es (Either Failure [ReviewLog.LineAtHead])
+linesAtHeadHere pointed = runHere >>= maybe (pure (Right [])) linesAt
   where
-    linesAt pointed run = runExceptT $ do
+    linesAt run = runExceptT $ do
         state <- ExceptT (replayedRun run)
         sha <-
             except . maybe (Left (noReviewedHead state.at)) Right $
@@ -5455,7 +5488,7 @@ reviveFixOf root item = do
     case ChiefStart.revivable own root.state root.logged of
         Left refusal ->
             NonEmpty.head . (.fixes)
-                <$> reviveRefused "chief start revive --help" root.state.run refusal
+                <$> reviveRefused reviveHelp root.state.run refusal
         Right _ -> do
             agents <- fleetLaunches
             first' <-
@@ -7998,10 +8031,8 @@ sliceMoveText = \case
 
 -- | What a command needs, read before the lock.
 data CommandReads = CommandReads
-    { file :: Maybe (AbsPath, Contents)
-    -- ^ The file a recording names, which it registers as an artifact of its kind.
-    , atHead :: [ReviewLog.LineAtHead]
-    -- ^ A triage's false positives, each beside its file at the reviewed head.
+    { wordsRead :: WasRead
+    -- ^ What the command's own words ask for ('ReadBefore').
     , unstored :: [EventRef]
     -- ^ The lines a gap's evidence names that no run holds.
     , roots :: [OpenRoot]
@@ -8010,8 +8041,6 @@ data CommandReads = CommandReads
     -- ^ The paths a shard the command plans ports from that the checkout lacks ('portsAbsent').
     , reviewing :: RequirementsAt ParentReview
     -- ^ Where the run keeps the requirements its review is checked against.
-    , judged :: Maybe Picks
-    -- ^ For a pick, the latest child review run's judgement.
     , answerer :: Answerer
     -- ^ Who answers or parks a question.
     }
@@ -8026,7 +8055,8 @@ planOf steps reads' locked@(LockedRun _ run) = \case
             Left (Refusing (StrictHatch hatch))
     -- In this order: the first that refuses is told, and a refusal comes before a goal that holds.
     Record recording
-        | Just refusal <- triageRefused reviewed reads'.atHead state recording ->
+        | Just refusal <-
+            triageRefused reviewed (linesAtHead reads'.wordsRead) state recording ->
             Left (Refusing refusal)
         | Just failure <- parentsEdit reads'.reviewing recording -> Left (Told failure)
         | Just refusal <- outsidePlanStep reads'.absent state recording ->
@@ -8076,7 +8106,7 @@ recordPlan reads' locked@(LockedRun stamp run) recording = do
                 g
                 state
                 (reviewRequirements reads'.reviewing state)
-                reads'.judged
+                (judgedPicks reads'.wordsRead)
                 (Fold.touchedSince (Fold.roundOpened g state) kept)
                 stamp.head
                 n
@@ -8115,7 +8145,7 @@ recordPlan reads' locked@(LockedRun stamp run) recording = do
     g = run.g
     state = run.state
     kept = keptLines run
-    (registered, unread) = fileRead recording reads'.file
+    (registered, unread) = fileRead recording (namedFile reads'.wordsRead)
     -- The event's seq: the next, after the file's registration.
     n = nextSeq run + genericLength registered
     alike :: GapDraft -> [Scored]
@@ -8362,12 +8392,31 @@ triageRefused reviewed atHead state recording = do
 
 -- | A review run under a parent reviews the parent's requirements: it edits none of its own.
 parentsEdit :: RequirementsAt a -> Recording -> Maybe Failure
-parentsEdit reviewing recording = case (reviewing, recording) of
-    (OwnLog, _) -> Nothing
-    (ParentLog _, AddsRequirement _) -> Just refused
-    (ParentLog _, Plain (RequirementChanged _ _)) -> Just refused
-    (ParentLog _, Plain (RequirementDropped _)) -> Just refused
-    (ParentLog _, _) -> Nothing
+parentsEdit reviewing recording = case reviewing of
+    OwnLog -> Nothing
+    ParentLog _ -> case recording of
+        AddsRequirement _ -> Just refused
+        Plain (RequirementChanged _ _) -> Just refused
+        Plain (RequirementDropped _) -> Just refused
+        Plain _ -> Nothing
+        AtHead _ -> Nothing
+        NamesFile {} -> Nothing
+        Filing _ -> Nothing
+        OnTask _ _ -> Nothing
+        OnChild _ _ -> Nothing
+        AddsTask _ -> Nothing
+        ChangesTask _ _ -> Nothing
+        HeadOf _ _ -> Nothing
+        OnTasks _ _ -> Nothing
+        NeedDone _ _ -> Nothing
+        MovesTask _ _ -> Nothing
+        AddsSlice {} -> Nothing
+        ChangesSlice {} -> Nothing
+        MovesSlice _ _ -> Nothing
+        Judging _ _ -> Nothing
+        JoinsFix _ -> Nothing
+        Triaging {} -> Nothing
+        Picking {} -> Nothing
   where
     refused =
         Failure
@@ -8393,7 +8442,26 @@ outsidePlanStep absent state = \case
     Plain (ShardDropped _) -> outside
     Plain (FileDeferred path _) ->
         outside <|> refusedBy (ReviewLog.deferrable path state.review)
-    _ -> Nothing
+    Plain _ -> Nothing
+    AtHead _ -> Nothing
+    NamesFile {} -> Nothing
+    Filing _ -> Nothing
+    OnTask _ _ -> Nothing
+    OnChild _ _ -> Nothing
+    AddsTask _ -> Nothing
+    ChangesTask _ _ -> Nothing
+    HeadOf _ _ -> Nothing
+    OnTasks _ _ -> Nothing
+    NeedDone _ _ -> Nothing
+    MovesTask _ _ -> Nothing
+    AddsSlice {} -> Nothing
+    ChangesSlice {} -> Nothing
+    MovesSlice _ _ -> Nothing
+    AddsRequirement _ -> Nothing
+    Judging _ _ -> Nothing
+    JoinsFix _ -> Nothing
+    Triaging {} -> Nothing
+    Picking {} -> Nothing
   where
     atPlan = atStepOf reviewPlanDone state.at
     outside = if atPlan then Nothing else Just ShardOutsidePlan
@@ -8429,7 +8497,27 @@ recordedAlready state = \case
         | Requirement.dropped rid state.requirements == Right state.requirements ->
             Just
                 (heldAlready ("requirement " <> Requirement.requirementIdText rid <> " dropped"))
-    _ -> Nothing
+    -- Any other event, or a goal above that does not hold yet, is logged.
+    Plain _ -> Nothing
+    MovesTask _ _ -> Nothing
+    MovesSlice _ _ -> Nothing
+    AtHead _ -> Nothing
+    NamesFile {} -> Nothing
+    Filing _ -> Nothing
+    OnTask _ _ -> Nothing
+    OnChild _ _ -> Nothing
+    AddsTask _ -> Nothing
+    ChangesTask _ _ -> Nothing
+    HeadOf _ _ -> Nothing
+    OnTasks _ _ -> Nothing
+    NeedDone _ _ -> Nothing
+    AddsSlice {} -> Nothing
+    ChangesSlice {} -> Nothing
+    AddsRequirement _ -> Nothing
+    Judging _ _ -> Nothing
+    JoinsFix _ -> Nothing
+    Triaging {} -> Nothing
+    Picking {} -> Nothing
 
 {- | A retry triages the task's stopped child as Stuck and rules it, then
 sends a new child (its brief's init line), or reopens that child under its
@@ -8787,30 +8875,35 @@ worker's BLOCKED or FAILED, is the run's to triage.
 -}
 handbackPlan ::
     Steps ->
-    LockedRun ->
+    -- | The commit the hand-back is recorded at.
+    Maybe Sha ->
+    OpenGraph ->
+    RunState ->
+    -- | The id of the question it may ask.
+    QId ->
     AgentRole ->
     Maybe AgentId ->
     Maybe RunId ->
     Maybe SliceId ->
     Text ->
     Either Handback.Refusal Plan
-handbackPlan steps (LockedRun stamp run) role agent child slice message = do
+handbackPlan steps head' g state next role agent child slice message = do
     parsed <- parseHandback message
     let from = parsed.run <|> child
         -- A tasked child's AWAIT of its own handover, which already told this run its agent is gone.
         goneAlready = do
             Handback.AwaitHandover _ <- parsed.token
-            find (Handback.childGone run.state) from
+            find (Handback.childGone state) from
     case goneAlready of
         Just gone -> Right (heldAlready ("child " <> runIdText gone <> "'s agent gone"))
         Nothing -> do
             typed <-
                 typeHandback
                     steps
-                    run.g
-                    run.state
-                    stamp.head
-                    (nextAsk run)
+                    g
+                    state
+                    head'
+                    next
                     role
                     agent
                     slice
@@ -8819,7 +8912,7 @@ handbackPlan steps (LockedRun stamp run) role agent child slice message = do
             Right
                 ( fromMaybe
                     (typedPlan (maybe (roleText role) runIdText from) parsed.gaps typed)
-                    (typedAlready run.state from typed)
+                    (typedAlready state from typed)
                 )
 
 {- | The plan of a typed hand-back: its events, then each line of it left to
@@ -9265,9 +9358,6 @@ keptEvents = map (.event) . keptLines
 keptLines :: Loaded -> [Envelope]
 keptLines = keptOf . (.logged)
 
-keptOf :: NonEmpty Envelope -> [Envelope]
-keptOf = fst . Fold.unvoided . toList
-
 {- | The lines for these events, each written by its source, in order, and the
 run they reach, or the first refusal. An id already logged appends nothing.
 A pr-review verifier group an event would leave spent with a blocking
@@ -9603,7 +9693,10 @@ handedUp steps up =
                 (handbackFailure run.state up.role (Just up.child))
                 ( handbackPlan
                     steps
-                    (LockedRun stamp run)
+                    stamp.head
+                    run.g
+                    run.state
+                    (nextAsk run)
                     up.role
                     Nothing
                     (Just up.child)
@@ -10937,7 +11030,7 @@ gatheringPr url = do
     fetched reply.headOid (Git.PullHead pr.number)
     let base = Event.Branch (Codec.shaText reply.baseOid)
     diff <- Ctx.branchDiff base reply.headOid
-    commits <- similarCommits diff
+    commits <- similarCommits diff.similar
     similar <- case nonEmpty commits of
         Nothing -> pure ""
         Just found ->
@@ -10945,12 +11038,7 @@ gatheringPr url = do
                 . Gather.parseSimilarPrs found
                 <$> Gh.graphql (Gather.similarPrsQuery pr.repo (fmap (.sha) found))
     gatheringDiff
-        Compared
-            { base
-            , since = Git.BaseCommit reply.baseOid
-            , headSha = reply.headOid
-            , diff
-            }
+        Compared {base, headSha = reply.headOid, diff}
         similar
         (Gather.fromPr reply)
   where
@@ -10964,9 +11052,9 @@ gatheringFrom base = do
     headSha <-
         maybe (throwIO (GatherFailed "HEAD has no commit")) pure =<< Git.headSha
     diff <- Ctx.branchDiff base headSha
-    commits <- similarCommits diff
+    commits <- similarCommits diff.similar
     gatheringDiff
-        Compared {base, since = Git.NamedRef base, headSha, diff}
+        Compared {base, headSha, diff}
         (Gather.similarCommitsBody commits)
         Gather.FromPr
             { sources = [ReviewLog.Body kind "" | kind <- Gather.prKinds]
@@ -10977,8 +11065,6 @@ gatheringFrom base = do
 -- | The diff a review reads, and the two ends it is taken between.
 data Compared = Compared
     { base :: Branch
-    , since :: Git.Since
-    -- ^ The same base, as git counts the diff's lines from it.
     , headSha :: Sha
     , diff :: Ctx.CtxDiff
     }
@@ -10991,7 +11077,7 @@ gatheringDiff ::
 gatheringDiff compared similar fromPr = do
     files <- readOr "ctx's diff folder" (Gather.diffIndex compared.diff.folder)
     adr <- adrIndex compared.headSha (Set.fromList (map (.path) files))
-    counts <- Git.diffCounts compared.since compared.headSha
+    counts <- Git.diffCounts (Git.NamedRef compared.base) compared.headSha
     let sources =
             ReviewLog.DiffIndex
                 ReviewLog.Diff
@@ -11015,8 +11101,8 @@ gatheringDiff compared similar fromPr = do
         )
 
 -- | The earlier commits on the changed paths, as ctx lists them.
-similarCommits :: Ctx.CtxDiff -> Eff es [Gather.SimilarCommit]
-similarCommits diff = readOr "ctx's similar file" (Gather.parseSimilarCommits diff.similar)
+similarCommits :: Text -> Eff es [Gather.SimilarCommit]
+similarCommits = readOr "ctx's similar file" . Gather.parseSimilarCommits
 
 -- | What was read, or the gather's failure naming what does not read.
 readOr :: Text -> Either String a -> Eff es a

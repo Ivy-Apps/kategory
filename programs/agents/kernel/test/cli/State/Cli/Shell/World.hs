@@ -598,7 +598,7 @@ worktreeOf w =
         , head = Just (headOf w.commits)
         , branch = w.branch
         , numstats =
-            ((BaseCommit prBase, prHead), prNumstat)
+            ((NamedRef (Branch hexBase), prHead), prNumstat)
                 : [ ( (since, headOf w.commits)
                     , if w.commits == 0 then "" else Text.pack (show w.commits) <> "\t0\tchange.txt\n"
                     )

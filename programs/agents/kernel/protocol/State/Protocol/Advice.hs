@@ -793,9 +793,9 @@ advise steps g facts state =
 rowNamed :: Steps -> StateName -> Maybe Row
 rowNamed steps name = (\(AnyStep _ (SomeStep s)) -> row steps s) <$> stepNamed name
 
--- | The kinds of question the run has asked at this state.
-askedKinds :: RunState -> [Kind]
-askedKinds state = map (.kind) state.askedHere
+-- | The kinds of the questions the run has asked at a state ('askedHere').
+askedKinds :: [Question] -> [Kind]
+askedKinds = map (.kind)
 
 -- | The fan-out whose children this state awaits.
 awaitedFan :: Node -> Maybe ScopedFan
@@ -814,7 +814,7 @@ besides ended state action = case (state.stopped, awaitedFan state.at, state.at)
             others
                 ( slicesAtOnce
                     (fuelOf state)
-                    (askedKinds state)
+                    (askedKinds state.askedHere)
                     state.endedUnreported
                     state.slices
                 )
@@ -971,7 +971,7 @@ atPlaceNext steps g facts state place
         Nothing -> plain (Run (atNoStep g state.start.flow place))
   where
     plain next = (next, "")
-    asked = askedKinds state
+    asked = askedKinds state.askedHere
     recordsWhere takes =
         someOptions
             [recordOption g event edge | (event, edge) <- shownEdges g place, takes event]
@@ -1009,7 +1009,7 @@ A used-up budget that stops the run offers the stop too.
 -}
 atChoice :: Steps -> OpenGraph -> RunState -> Place -> Action
 atChoice steps g state place = case filter ((== Extend) . (.cap.atCap)) spent of
-    used : _ | Ask.Stuck `notElem` askedKinds state -> askGoOn used
+    used : _ | Ask.Stuck `notElem` askedKinds state.askedHere -> askGoOn used
     used ->
         Run . someOptions $
             [ pickOption steps g event edge
@@ -1107,7 +1107,7 @@ atStep steps g facts state place s = fromMaybe works . listToMaybe . mapMaybe on
         -- A pick is answered at its choice ('atChoice').
         Op.Picks -> Nothing
         Op.Confirms what
-            | Ask.Confirm `elem` askedKinds state -> Just (Run records)
+            | Ask.Confirm `elem` askedKinds state.askedHere -> Just (Run records)
             | otherwise -> Just (Ask Ask.Confirm (confirmText s what))
         -- A used-up budget asks no more: only its records are left.
         Op.Discusses -> Just . Run $ maybe (discussAsk NonEmpty.<| records) (const records) spent
@@ -2862,18 +2862,18 @@ atLine steps g state action more = case state.at of
     Exit -> ended
   where
     ended = ("at the end: the flow is done" :| [], Nothing)
-    spawned = case [(role, assignmentId a) | Spawn role (Just a) <- action : more] of
-        [roleAndId] -> Just roleAndId
+    spawned = case [(role, assigned) | Spawn role (Just assigned) <- action : more] of
+        [roleAndWork] -> Just roleAndWork
         _ -> Nothing
 
--- | The role and id the one advised SPAWN names; with several, or none, the agent's to fill.
-type Spawned = Maybe (AgentRole, Text)
+-- | The role and the work the one advised SPAWN names; with several, or none, the agent's to fill.
+type Spawned = Maybe (AgentRole, Assignment)
 
 spawnedRole :: Spawned -> Text
 spawnedRole = maybe "<role>" (roleText . fst)
 
 spawnedId :: Spawned -> Text
-spawnedId = maybe (slotName IdSlot) snd
+spawnedId = maybe (slotName IdSlot) (assignmentId . snd)
 
 atPlace :: Place -> Text -> Text
 atPlace place what = "at " <> stateNameText (placeName place) <> ": " <> what
