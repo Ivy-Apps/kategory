@@ -9,12 +9,28 @@ lint:
     statix check -o errfmt .
     deadnix --fail .
 
-# The rules live in deslop/rules/; `deslop explore .` draws the graph into
-# deslop/diagram/index.html. See docs/adr/0008-deslop-enforces-the-architecture.md.
+# The rules live in deslop/rules/, the kernel's in kernel/deslop/rules/.
+# `deslop explore .` draws the graph into deslop/diagram/index.html.
+# See docs/adr/0008-deslop-enforces-the-architecture.md.
 #
 # Check the module graph against the architecture rules
-architecture:
+architecture: && _prelude-io-fault
     deslop check .
+    deslop check kernel
+
+# hlint never says that a rule matches nothing, so this plants a break of the
+# one on Prelude's IO: refused in a pure module, allowed in the app.
+[private]
+_prelude-io-fault:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hints() { printf 'module %s (shout) where\n\nshout :: IO ()\nshout = putStrLn "x"\n' "$1" | hlint --hint=.hlint.yaml - || true; }
+    app=$(hints App.Planted)
+    pure=$(hints Facts.Gaps.Logic.Planted)
+    [[ $app == "No hints" && $pure == *"Do IO in an effect's Impl"* ]] || {
+      printf 'ERROR: .hlint.yaml must let the app print, and no pure module.\nApp: %s\nPure: %s\n' "$app" "$pure" >&2
+      exit 1
+    }
 
 # Format all files through treefmt; pass --ci to check without writing
 format *ARGS:

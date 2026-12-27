@@ -61,6 +61,13 @@ rules:
       default.nix. Move the logic into that program or module, and expose
       what an adapter needs from its entry point.
 
+  - id: the-kernel-stands-alone
+    description: The kernel is a package of its own, so it reaches no folder but its own.
+    target: "kernel/**"
+    allows-only:
+      - import: "kernel/**"
+    fix: Take it as an argument of kernel/default.nix.
+
   - id: modules-use-only-programs
     description: A module wires programs into a host's activation, so it uses only its own folder and programs' entry points.
     target: "modules/{{module-name}}/**"

@@ -18,7 +18,7 @@ programs/olog/  - `olog`, its own Haskell package: checks and draws ologs
 programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
 programs/shell-check/ - `writeShellApplication` and its rules
 shells/         - dev shells (default for repo recipes)
-deslop/         - the architecture rules `deslop check .` enforces, and their baseline
+deslop/         - the architecture rules `deslop check .` enforces, and their baseline; the kernel's: `kernel/deslop/`
 docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
 .claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
 ```
@@ -43,7 +43,8 @@ Effect scripts never branch on prior state or on run order. Details:
 Imports flow one way: `flake.nix` -> `lib/`, `shells/` and `adapters/` ->
 `modules/` and `programs/`, with `modules/` -> `programs/` and
 `programs/agents/` -> `kernel/`. `just check` enforces it with
-[Deslop](https://github.com/Ivy-Apps/deslop) against `deslop/rules/architecture.yaml`;
+[Deslop](https://github.com/Ivy-Apps/deslop) against `deslop/rules/architecture.yaml`,
+and the kernel's own layers against `kernel/deslop/rules/`;
 see `docs/adr/0008-deslop-enforces-the-architecture.md`.
 
 - `programs/`: plain Nix functions returning an attrset of derivations. They
