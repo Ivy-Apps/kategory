@@ -56,25 +56,27 @@ flowchart BT
 ```
 
 The kernel is `state` and its hook entry point `state-hook`
-(`kernel/`). The arrows show the design: a module imports only its own layer
-or a lower one. A test holds the import order between modules
-([layers test][archlayers], [`layers`][layers]). A module's name gives its
-folder:
+(`kernel/`). Each box is a rank. The arrows show the design: a module imports
+only its own rank or a lower one, and a test holds the import order between
+modules ([layers test][archlayers], [`layers`][layers]). Inside a feature, the
+code is split again into layers, such as `Data/Stored/`, `Logic/` and
+`Workflows/`. A module's name gives its folder:
 
 - `App/`, `Run/`, `Engine/` and `Shared/` are under the folder of that name,
   such as `kernel/run/Run/Fold.hs`.
 - `Facts/`, `Flows/` and `Processes/` are under `kernel/features/`, one folder
-  per feature, such as `kernel/features/facts/review/Facts/Review/`. A
-  process's saved types are in its `stored/` folder.
+  per feature, such as `kernel/features/facts/review/Facts/Review/`. The saved
+  types of hand-backs and handover are in their `stored/` folder.
 
-The kernel is one cabal package, `kategory`, of internal libraries (why:
-[`.claude/rules/haskell.md`](../../.claude/rules/haskell.md)). The folders that
-still import each other in a circle share one library, `joined-run` or
-`joined-engine`.
+The kernel is one cabal package, `kategory`, of internal libraries. The folders
+that still import each other in a circle share one library, `joined-run` or
+`joined-engine`. The rules for ranks, layers and libraries, and what the code
+does not follow yet:
+[`.claude/rules/kernel-architecture.md`](../../.claude/rules/kernel-architecture.md).
 
-| Layer | Holds | Start reading |
+| Rank | Holds | Start reading |
 |---|---|---|
-| `Shared/` | what every layer uses: Fuel, ids, JSON, the base effects | [`Fuel.hs`][fuelhs] |
+| `Shared/` | what every rank uses: Fuel, ids, JSON, the base effects | [`Fuel.hs`][fuelhs] |
 | `Engine/` | the model: artifact types, typed steps, the `Flow` term, its graph, meters and combinators (`Graph/`); the generic work graph (`Plan/`); the store (`Store/`) | [`Flow.hs`][flowhs], [`Combinator.hs`][combinator], [CATEGORY-THEORY](CATEGORY-THEORY.md) |
 | `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices) | [`Question.hs`][question], [`Evolve.hs`][evolve] |
 | `Flows/` | the blocks every flow shares and the named flows, each in `Logic/Flow.hs` (engineer, 10x, architect, upgrader, and chief for the fleet) | [`Block.hs`][block], [`flows/`][flows], [FLOWS](FLOWS.md) |

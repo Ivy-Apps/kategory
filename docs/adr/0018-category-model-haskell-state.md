@@ -83,7 +83,7 @@ time, not in a user's run. Every rule should be a law with a test. ADR
 - The skills' states and Fuel tables render from the kernel, and
   `checks.agents` keeps the pasted copies equal (`kernel/rendered.nix`).
 - A new step, layer, branch or role follows the recipe in
-  `.claude/rules/agents-frontend.md`; the compiler and `parseSteps` name
+  `.claude/rules/kernel-architecture.md`; the compiler and `parseSteps` name
   what is missing.
 
 ## Considered options

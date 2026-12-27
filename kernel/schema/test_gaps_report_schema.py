@@ -11,9 +11,7 @@ from jsonschema import Draft202012Validator
 type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
 
 SCHEMA = Path(__file__).with_name("gaps-report.v1.schema.json")
-GOLDEN = (
-    Path(__file__).parent.parent / "golden" / "report" / "gaps-report.json"
-)
+GOLDEN = Path(__file__).parent.parent / "golden" / "report" / "gaps-report.json"
 ENUMS = GOLDEN.with_name("gap-enums.json")
 
 

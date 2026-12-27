@@ -249,7 +249,7 @@ app -> processes -> run -> flows
     -> facts -> engine -> shared
 ```
 
-`replay` sits in Run. IO lives only in Cli's effect shell. Technical
+`replay` sits in run. IO lives only in app's effect shell. Technical
 detail: the log is one append-only SQLite file, fitted to "durable, local,
 no server" (ADR 0023).
 
@@ -263,7 +263,7 @@ an event log    ──is folded into──► a run state or a refusal
 a run state     ──gives───────────► a next action
 ```
 
-Cli parses and appends, Run folds, Protocol advises.
+app parses, appends and advises; run folds.
 
 **↑ obeys [Principles]**
 
