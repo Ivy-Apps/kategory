@@ -230,6 +230,8 @@ data Answerer
       ChiefOnPlan AbsPath
     | -- | The user's, or chief's on a permission alone.
       ChiefOnPermission
+    | -- | The user's alone: it waits for no answer now, as when parked, so the kernel refuses chief's.
+      UserAlone
     deriving stock (Eq, Show)
 
 -- | On whose word chief may start a new session for a run, once its own is gone.
@@ -312,8 +314,9 @@ itemsOf now facts = exact <> concatMap quiet leads
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
     answererOf root qid = case openQuestion root.state qid of
-        Right asking | Just path <- planToConfirm root asking -> ChiefOnPlan path
-        _
+        Left _ -> UserAlone
+        Right asking
+            | Just path <- planToConfirm root asking -> ChiefOnPlan path
             | startedHere root, Right _ <- answerable root qid -> ChiefOnProof
             | otherwise -> ChiefOnPermission
     startedHere root = root.state.run `Set.member` facts.launchedHere

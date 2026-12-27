@@ -121,16 +121,17 @@ spec = describe "State.Cli.Render.Inbox" $ do
             `shouldBe` ["  dialog: Ok? a PR is approved: [2K chief merge https://x"]
 
     it
-        "offers chief's own answer to each open question, and none to a last text"
+        "offers chief's own answer only where it may give one, and none to a last text"
         $ map
             offers
             ( map
                 (QuestionItem (openQuestion (QId run 3) Nothing))
-                [ChiefOnProof, ChiefOnPermission]
+                [ChiefOnProof, ChiefOnPermission, UserAlone]
                 <> map (AgentItem r1 (agent (Asking "Ok?") (Just (at 3)))) [True, False]
             )
             `shouldBe` [ ["chief seen", "chief answer"]
                        , ["chief seen", "chief answer"]
+                       , ["chief seen"]
                        , ["chief tell"]
                        , ["chief seen"]
                        ]

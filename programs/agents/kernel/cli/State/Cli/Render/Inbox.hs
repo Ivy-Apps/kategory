@@ -152,6 +152,7 @@ offerOf plans key item = case item of
             | path `readIn` plans -> onPermission open.question.qid
             | otherwise -> plain
         ChiefOnPermission -> onPermission open.question.qid
+        UserAlone -> plain
     AgentItem {} -> plain
     LostLead _ _ may -> case may of
         OnChiefsWord -> plain {revive = Just revive}
@@ -236,6 +237,7 @@ factsOf plans = \case
                 ChiefOnProof -> []
                 ChiefOnPlan path -> [planAt path]
                 ChiefOnPermission -> []
+                UserAlone -> []
     AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
             Asking text -> ["asks: " <> text]

@@ -57,7 +57,7 @@ import State.Run.Ask (
     qidText,
  )
 import State.Run.Ask qualified as Ask (
-    Kind (Confirm, Design, Fact, Pick, Scope),
+    Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
 import State.Run.ChiefEvent (
     ActCase (..),
@@ -419,6 +419,18 @@ spec = describe "State.Protocol.Inbox" $ do
                                , [(ChiefOnPermission, True)]
                                , [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
                                ]
+
+        it "takes chief's word on a question that waits, and not on a parked one" $
+            [ answerer
+            | kind <- [Ask.Pick, Ask.Security]
+            , parked <- [[], [QuestionParked question (oneLine "later")]]
+            , let events = [asksWhich question kind Itself, Forwarded question TheUser] <> parked
+            , QuestionItem _ answerer <-
+                itemsOf
+                    (at 9)
+                    (facts [] [owner events] []) {launchedHere = Set.singleton (runId "r1")}
+            ]
+                `shouldBe` [ChiefOnProof, UserAlone, ChiefOnPermission, UserAlone]
 
         it
             "has an agent log what its last text asks only if it launched it and its run goes on"
