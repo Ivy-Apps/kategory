@@ -12,14 +12,17 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "State.Step.Artifact" $ do
     describe "epicOnBranch" $ do
-        it "reads any epic's name back off its branch, after a slash or a hyphen" . hedgehog $ do
-            name <- forAll genEpicName
-            prefix <- forAll genEpicPrefix
-            cover 20 "slash" (prefix == "epic/")
-            cover 20 "hyphen" (prefix == "epic-")
-            epicOnBranch (Branch (prefix <> epicNameText name)) === Just name
+        it "reads any epic's name back off its branch, after a slash or a hyphen"
+            . hedgehog
+            $ do
+                name <- forAll genEpicName
+                prefix <- forAll genEpicPrefix
+                cover 20 "slash" (prefix == "epic/")
+                cover 20 "hyphen" (prefix == "epic-")
+                epicOnBranch (Branch (prefix <> epicNameText name)) === Just name
 
-        it "reads no epic off a branch with no name, another prefix or a name that is no slug"
+        it
+            "reads no epic off a branch with no name, another prefix or a name that is no slug"
             . hedgehog
             $ do
                 (miss, branch) <- forAll genNearMiss
@@ -37,7 +40,8 @@ genNearMiss =
     Gen.choice
         [ (NoName,) <$> Gen.choice [genEpicPrefix, pure "epic"]
         , (OtherPrefix,) <$> ((<>) <$> genOtherPrefix <*> genSlug)
-        , (NoSlug,) <$> (Text.concat <$> sequence [genEpicPrefix, genSlug, genNoSlug, genSlug])
+        , (NoSlug,) . Text.concat
+            <$> sequenceA [genEpicPrefix, genSlug, genNoSlug, genSlug]
         ]
   where
     genOtherPrefix = Gen.element ["epics/", "epic_", "ci-epic-", "Epic/", "x/epic/", "epic:"]

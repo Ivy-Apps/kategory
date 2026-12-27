@@ -40,7 +40,9 @@ instance StepSet ShipStep where
     type Sig Describe = '( 'Diff, 'Nothing, 'PR)
     type Sig Visual = '( 'PR, 'Nothing, 'PR)
     type Sig SimplifyPR = '( 'PR, 'Nothing, 'PR)
-    type Sig AwaitCi = '( 'PR, 'Just ('Sum '[ '("green", 'PR), '("deferred", 'PR)]), 'PR)
+    type
+        Sig AwaitCi =
+            '( 'PR, 'Just ('Sum '[ '("green", 'PR), '("deferred", 'PR)]), 'PR)
     type Sig FixPR = '( 'PR, 'Nothing, 'PR)
     type Sig Ready = '( 'PR, 'Nothing, 'Sum '[ '("done", 'PR), '("skipped", 'PR)])
     type Sig Gaps = '( 'PR, 'Nothing, 'PR)

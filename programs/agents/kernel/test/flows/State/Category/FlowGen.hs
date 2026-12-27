@@ -150,7 +150,11 @@ prKit =
 that signature: @await_ci@ has two exits, which a 'Case' must take apart.
 -}
 ciChecks ::
-    Flow (ChoiceS 'PR '[ '("green", 'PR), '("red", 'PR)] '[ExitS, IdS]) 'PR ('Just 'PR) 'PR
+    Flow
+        (ChoiceS 'PR '[ '("green", 'PR), '("red", 'PR)] '[ExitS, IdS])
+        'PR
+        ('Just 'PR)
+        'PR
 ciChecks = choice "checks" (#green :-> Flow.Exit :& #red :-> Id :& End)
 
 -- | A term from @Ctx@ to @PR@ through every type, any combinator on each.

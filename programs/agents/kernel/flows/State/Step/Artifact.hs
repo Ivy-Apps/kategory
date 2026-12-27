@@ -336,7 +336,10 @@ parseEpicName raw
 -}
 epicOnBranch :: Branch -> Maybe EpicName
 epicOnBranch (Branch branch) =
-    asum [parseEpicName =<< Text.stripPrefix prefix branch | prefix <- ["epic/", "epic-"]]
+    asum
+        [ parseEpicName =<< Text.stripPrefix prefix branch
+        | prefix <- ["epic/", "epic-"]
+        ]
 
 epicNameText :: EpicName -> Text
 epicNameText (EpicName name) = name
