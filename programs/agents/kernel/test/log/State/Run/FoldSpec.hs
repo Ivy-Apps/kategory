@@ -1,6 +1,7 @@
 module State.Run.FoldSpec (spec) where
 
 import Control.Monad (foldM, void)
+import Data.Bifunctor (bimap)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_, toList)
 import Data.Functor ((<&>))
@@ -2052,7 +2053,7 @@ spec = describe "State.Run.Fold" $ do
             cover 5 "the log without it does not" (not (isRight without))
             cover 5 "it voids a retiered item" (target `elem` retiered)
             (unseenIn <$> voided)
-                === either (Left . VoidBreaks target) (Right . Appended . unseen) without
+                === bimap (VoidBreaks target) (Appended . unseen) without
         it "refuses a seq no line the run replays has: none, a voided one, a void" $ do
             let logged = line 0 started :| [line 1 (fuelSet Max), line 2 (Voided 1 "set by mistake")]
             state <- either (fail . show) pure (replay g logged)

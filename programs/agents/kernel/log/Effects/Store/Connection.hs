@@ -29,7 +29,6 @@ import Control.Exception (throwIO, try)
 import Data.Foldable (traverse_)
 import Data.Projection (Projections)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Database.SQLite.Simple (
     Connection,
@@ -46,6 +45,7 @@ import Effects.Store.Migration (Foreign (..), OpenRefusal (..), check, migrate)
 import Effects.Store.Projection (current, refresh)
 import GHC.Clock (getMonotonicTime)
 import Numeric.Natural (Natural)
+import State.Show (tshow)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
 import System.IO (hPutStrLn, stderr)
@@ -82,7 +82,7 @@ busyWait = 5
 -- | The pragma that sets 'busyWait' on a connection, in milliseconds.
 busyWaitPragma :: Text
 busyWaitPragma =
-    "PRAGMA busy_timeout = " <> Text.pack (show (floor (busyWait * 1000) :: Int))
+    "PRAGMA busy_timeout = " <> tshow (floor (busyWait * 1000) :: Int)
 
 {- | How long one store open may go on retrying a busy store, counted from
 its first attempt. The attempt running when it is spent still finishes, so

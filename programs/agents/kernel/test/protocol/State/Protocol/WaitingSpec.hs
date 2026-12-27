@@ -124,11 +124,11 @@ spec = describe "State.Protocol.Waiting" $ do
                 `shouldBe` [DueLater]
 
         it "shows a child's forwarded question under the root's run" $ do
-            let childs = QId (runId "c1") 9
+            let childQuestion = QId (runId "c1") 9
                 root =
                     rootOf . led "r1" start $
-                        [ asksAt (StateName "context") "Which?" childs Pick (ChildRun (runId "c1"))
-                        , Forwarded childs TheUser
+                        [ asksAt (StateName "context") "Which?" childQuestion Pick (ChildRun (runId "c1"))
+                        , Forwarded childQuestion TheUser
                         ]
             [(open.root.run, open.question.qid) | open <- openQuestions root]
                 `shouldBe` [(runId "r1", QId (runId "c1") 9)]

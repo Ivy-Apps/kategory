@@ -16,7 +16,9 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 ### Before you write a function
 
 1. Name its shape: map, fold, choice, first failure, merge.
-2. Look for that shape in the table below, then in this repo with `rg`.
+2. Look for that shape in the table below, then in this repo with `rg`. Does a
+   neighbour already do the step in its `where`? Lift it to the top level and
+   call it from both. Never write it a second time.
 3. Not there: search base and our dependencies by type, with
    `nix run .#hoogle -- "(a -> Maybe b) -> [a] -> [b]"`. It finds one function,
    not a composition, so search one step at a time. Use only this command,
@@ -27,6 +29,8 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 
 - Chain functions with dots, the value at the end: `f . g . h $ x`, not
   `f (g (h x))`. One pair of brackets, `f (g x)`, is fine.
+- As an operand, as in `a <> b`, a chain of three or more gets a name in a
+  `where`.
 - When the value is the function's own last argument, drop it on both sides:
   `run = f . g . h`. hlint asks for this.
 - Chain functions that return an effect with `>=>`, `=<<` or `traverse`.
@@ -44,7 +48,7 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
   The reader then knows what cannot happen.
 - Two values of your type merge into one: write `Semigroup`, and `Monoid` when
   there is an empty one. `foldMap` then works for free.
-- All fields already have the instance: derive it `via Generically` (pair 4).
+- All fields already have the instance: derive it `via Generically` (pair 3).
 - Test the laws of a hand-written instance as properties: `(a <> b) <> c` is
   `a <> (b <> c)`, and `mempty` changes nothing.
 - `<>` on a `Map` keeps the left value of a shared key. To merge the values
@@ -75,6 +79,7 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 | `Map.fromList [(k, f k) \| k <- Set.toList ks]` | `Map.fromSet f ks` | Data.Map.Strict |
 | `Map.filterWithKey (\k _ -> Set.member k ks) m` | `Map.restrictKeys m ks` | Data.Map.Strict |
 | `Map.lookup`, then insert or delete that key | `Map.alter change k m` | Data.Map.Strict |
+| `Text.pack (show x)` | `tshow x` | State.Show, in a library that depends on `kategory:category` |
 | `if c then f x else x` | `applyWhen c f x` | Data.Function |
 | `(f x, g x)` for a sort key or a map | `f &&& g`, as in `sortOn (f &&& g)` | Control.Arrow |
 | `\a b -> f a == f b` | ``(==) `on` f`` | Data.Function |
@@ -90,7 +95,7 @@ it. Then pick the form that composes best:
 | Where you are | Write |
 |---|---|
 | pure steps, each can fail | `do` in `Either`, or `traverse` and `foldM` |
-| effects that return `Either`, two or more in a row | `runExceptT $ do` inside the function; the signature keeps `Either` (pair 3) |
+| effects that return `Either`, two or more in a row | `runExceptT $ do` inside the function; the signature keeps `Either` (pair 2) |
 | the failure ends a big part of the program, or `Either` needs a check on every line | the `Error` effect, `throwError` |
 
 - `Error` jumps far up, like an exception: the reader must look for where it
@@ -119,20 +124,7 @@ endedSessions = Map.keysSet . Map.filter snd . Map.unionsWith max . map newest
 tierChoices = Text.intercalate "|" . map tierText . tiers $ SweepClean
 ```
 
-2. A fold whose state is an effect is `foldM`:
-
-```haskell
--- before
-objectAt keys start = foldl step (pure start) keys
-  where
-    step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
--- after
-objectAt keys start = foldM step start keys
-  where
-    step parent key = parent .: Key.fromText key >>= withObject (Text.unpack key) pure
-```
-
-3. `ExceptT` over a `Left` passed on by hand:
+2. `ExceptT` over a `Left` passed on by hand:
 
 ```haskell
 -- before
@@ -154,7 +146,7 @@ heldOnlyHere options listed safe unreached = runExceptT $ do
     run = ExceptT . git . (options <>)
 ```
 
-4. A derived instance over a field-by-field one:
+3. A derived instance over a field-by-field one:
 
 ```haskell
 -- before
@@ -168,7 +160,7 @@ data VerifierNotes = VerifierNotes {pastCap :: Set FindingId, rejected :: Map Ve
     deriving (Semigroup, Monoid) via Generically VerifierNotes
 ```
 
-5. Too far. Keep the names here:
+4. Too far. Keep the names here:
 
 ```haskell
 -- good
@@ -188,3 +180,12 @@ errorType = liftA2 (liftA2 ((fmap ErrorType .) . (<|>))) (.:? "type") (optionalI
 - An arm handles, logs or rewords the error instead of passing it on.
 - `if c then Just x else Nothing` is clear as it is.
 - The operation needs a second look to understand and the `case` does not.
+
+### Before you finish
+
+Read your diff again. Fix each yes, even when the code works:
+
+- Does a neighbour do the same step, also inside its `where`? Lift it and call
+  it from both. Editing the neighbour for that is part of your task.
+- Did you add a small helper, such as one that gives a type's text? `rg` the
+  module that defines the type: it often exports one.

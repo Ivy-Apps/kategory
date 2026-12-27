@@ -33,6 +33,9 @@
       - warn: {lhs: either (const True) (const False), rhs: isLeft}
       - warn: {lhs: either (const False) (const True), rhs: isRight}
       - warn: {lhs: either (Left . f) Right, rhs: first f}
+      - warn: {lhs: either (Left . f) (Right . g), rhs: bimap f g}
+      # `Left` makes it an Either, so this `pure` is `Right`.
+      - warn: {lhs: either (Left . f) (pure . g), rhs: bimap f g}
       - warn: {lhs: concatMap, rhs: foldMap}
       - warn: {lhs: mapM, rhs: traverse}
       - warn: {lhs: mapM_, rhs: traverse_}

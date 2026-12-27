@@ -8986,9 +8986,9 @@ readyOf steps facts stamp run =
         let (role, part) = case listed of
                 Ready.OnAssignment r assignment -> (r, assignmentPart assignment)
                 Ready.OfStep r _ -> (r, Whole Nothing)
-         in either
-                (Left . unbriefed role)
-                (Right . (listed,))
+         in bimap
+                (unbriefed role)
+                (listed,)
                 (briefPart steps settled.g settled.state (worktreeOf start kept) role part)
     assignmentPart = \case
         Advice.ForTask task -> Whole (Just task)
@@ -10637,7 +10637,7 @@ task's names what it reviews.
 -}
 childFlow :: Maybe RunFlow -> Task -> Either Failure RunFlow
 childFlow named task = case named of
-    Nothing -> either (Left . untargetedReview) (Right . Leads) (flowKind task.flow)
+    Nothing -> bimap untargetedReview Leads (flowKind task.flow)
     Just asked
         | runFlowName asked == task.flow -> Right asked
         | otherwise ->

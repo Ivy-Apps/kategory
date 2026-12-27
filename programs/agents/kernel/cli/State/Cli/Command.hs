@@ -842,7 +842,7 @@ argvText = traverse decoded . zip [1 :: Natural ..]
             ( const
                 ( Failure
                     BadInput
-                    ("argument " <> Text.pack (show n))
+                    ("argument " <> tshow n)
                     "not UTF-8"
                     (pure "pass each argument as UTF-8")
                 )
