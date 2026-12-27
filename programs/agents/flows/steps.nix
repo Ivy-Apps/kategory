@@ -177,7 +177,7 @@ let
     };
     merge = {
       runner = "inline";
-      task = "Merge: the review queue, the merge loop and the final audit, or a next round, as the 10x skill's Merge says. An epic child merges once reviewed, with no approval wait; a PR to main waits for the user's approval. An epic's PR red or conflicting: the skill's Red epic. Red takes one `gh run rerun <id> --failed` first, whatever the log says, then a fix task. Never ask the user what the fix should be.";
+      task = "Merge: the review queue, the merge loop and the final audit, or a next round, as the 10x skill's Merge says. An epic child merges once reviewed, with no approval wait; a PR to main waits for the user's approval. An epic's PR red or conflicting: the skill's Red epic. Never ask the user what the fix should be.";
       tools = [ "shell" ];
       skills = [ "10x-engineer" ];
       prose = [ ];
