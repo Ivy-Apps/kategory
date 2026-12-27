@@ -3,6 +3,7 @@ module State.Run.StopgapSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, PropertyT, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -113,7 +114,7 @@ spec = describe "State.Run.Stopgap" $ do
     place = StopgapAt Nothing (stopgapKey "deploy.window")
     note = Note (RefusalCode "no_edge") "no edge" "state next"
     halt = Stop (Gave Blocked) "why"
-    breaks :: [Text.Text -> Gen Text.Text]
+    breaks :: [Text -> Gen Text]
     breaks =
         [ pure . Text.toUpper
         , \raw -> (<> raw) <$> Gen.element ["1", "_", "."]

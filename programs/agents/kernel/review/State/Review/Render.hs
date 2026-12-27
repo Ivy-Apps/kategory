@@ -1,3 +1,5 @@
+{-# LANGUAGE DerivingVia #-}
+
 {- | The review as posted on the PR: a summary, verdict first, and an inline
 comment for each finding a diff hunk can anchor. Every finding it shows ends
 with its location and its marker, so a later round reads its own threads
@@ -45,11 +47,13 @@ module State.Review.Render (
     partsText,
 ) where
 
+import Control.Arrow ((&&&))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.Char (isSpace, toLower)
 import Data.Either (isRight, partitionEithers)
 import Data.Foldable (toList)
+import Data.Function (applyWhen)
 import Data.List (mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -63,6 +67,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (NominalDiffTime)
+import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
 import State.Artifact (sha256Of, sha256Text)
@@ -250,10 +255,8 @@ escaped); and its tokens, from the store's totals of its spans with both
 counts known: none when no span has them.
 -}
 data Spent = Spent {models :: NonEmpty (Maybe NonBlank), tokens :: Maybe Tokens}
-    deriving stock (Eq, Show)
-
-instance Semigroup Spent where
-    a <> b = Spent {models = a.models <> b.models, tokens = a.tokens <> b.tokens}
+    deriving stock (Eq, Generic, Show)
+    deriving (Semigroup) via Generically Spent
 
 {- | Tokens summed over spans: @input@ includes the cached ones, as
 OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of
@@ -311,19 +314,19 @@ data ReviewPart = ReviewPart
 opens with the verdict, and no bullet nor comment is lost.
 -}
 reviewParts :: Hunks -> ReviewView -> NonEmpty ReviewPart
-reviewParts hunks view =
-    ( \part ->
-        ReviewPart
-            { body = Markdown (partsText part)
-            , inline = partInline part
-            , fileLevel = [comment | OnFile comment <- partComments part]
-            }
-    )
-        <$> spilled hunks view
+reviewParts hunks = fmap reviewPart . spilled hunks
+
+reviewPart :: [Part] -> ReviewPart
+reviewPart parts =
+    ReviewPart
+        { body = Markdown (partsText parts)
+        , inline = partInline parts
+        , fileLevel = [comment | OnFile comment <- partComments parts]
+        }
 
 -- | The summary's parts fitted, each bullet carrying its comment.
 spilled :: Hunks -> ReviewView -> NonEmpty [Part]
-spilled hunks view = fitParts bodyLimit (summaryParts (keptComments hunks shown) shown)
+spilled hunks view = fitParts bodyLimit $ summaryParts (keptComments hunks shown) shown
   where
     shown = postable view
 
@@ -391,16 +394,11 @@ whatever the input order: its head, the most severe, is the anchor its
 comment posts at.
 -}
 repeats :: Hunks -> Round -> [Kept] -> [NonEmpty Kept]
-repeats hunks current keptAll =
-    NonEmpty.sortOn placeOrder
-        <$> Map.elems
-            ( Map.fromListWith
-                (<>)
-                [ ((categoryCase kept.category, titleKey kept.finding.title), kept :| [])
-                | kept <- keptAll
-                , posts (placement hunks current kept)
-                ]
-            )
+repeats hunks current =
+    map (NonEmpty.sortOn placeOrder)
+        . NonEmpty.groupAllWith
+            (categoryCase . (.category) &&& titleKey . (.finding.title))
+        . filter (posts . placement hunks current)
   where
     posts = \case
         Posts (Inline _ _) -> True
@@ -415,11 +413,15 @@ placeOrder :: Kept -> (Down Severity, Path, Maybe (Line, Line), FindingId)
 placeOrder kept =
     ( Down (shownSeverity kept.treatment)
     , locationPath kept.finding.location
-    , case kept.finding.location of
-        InFile _ -> Nothing
-        AtLines _ lines' -> Just (linesStart lines', linesEnd lines')
+    , (linesStart &&& linesEnd) <$> linesAt kept.finding.location
     , kept.finding.id
     )
+
+-- | The lines a location names: none for a whole file.
+linesAt :: Location -> Maybe Lines
+linesAt = \case
+    InFile _ -> Nothing
+    AtLines _ lines' -> Just lines'
 
 {- | A group's places, one line each, in its order, its severity shown where
 it differs from the anchor's: none for a group of one, whose comment stays a
@@ -432,18 +434,14 @@ placesBlock :: (Location -> Text) -> NonEmpty Kept -> Maybe Text
 placesBlock link (anchor :| members) = case members of
     [] -> Nothing
     _ : _ ->
-        Just
-            ( Text.intercalate
-                "\n"
-                ( ("**Found in " <> tshow (length group) <> " places:**")
-                    : listed
-                        <> [ "- and "
-                                <> counted (length group - length listed) "more place" "more places"
-                                <> ", listed in the summary"
-                           | length listed < length group
-                           ]
-                )
-            )
+        Just . Text.intercalate "\n" $
+            ("**Found in " <> tshow (length group) <> " places:**")
+                : listed
+                    <> [ "- and "
+                            <> counted (length group - length listed) "more place" "more places"
+                            <> ", listed in the summary"
+                       | length listed < length group
+                       ]
   where
     group = anchor : members
     listed = withinBytes placesCap (map placeLine (take placesShown group))
@@ -669,15 +667,7 @@ Each bullet carries its finding's comments.
 -}
 summaryParts :: (Kept -> [Comment]) -> ReviewView -> [Part]
 summaryParts commentsOf view =
-    [ Stays (verdictHeading verdict)
-    , Stays
-        ( impactOf
-            verdict
-            counts
-            (countedJudgements view)
-        )
-    ]
-        <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
+    verdictParts verdict counts (countedJudgements view)
         <> [Stays line | Just line <- [commitLine view.pr view.headSha]]
         <> [ Stays
                 ( countsLine
@@ -687,48 +677,34 @@ summaryParts commentsOf view =
                 )
            , Section (Open (titled "Blocking" blockers)) blockers
            , Section (Open (titled "Unverified, not blocking" flagged)) flagged
-           , section (Collapsed (titled "Files not read" unread)) unread
-           , section (Collapsed (titled "Skipped noise files" noise)) noise
-           , section (Collapsed (titled "Dropped by the verifier" dropped)) dropped
-           , section (Collapsed (titled "Not verified, not counted" unverified)) unverified
-           , section (Collapsed (titled "Deferred files" deferred)) deferred
-           , Section (Open (titled "Not blocking" others)) shown
-           , Section (Collapsed (counted (length more) "more finding" "more findings")) more
-           , section
+           , countedSection "Files not read" $
+                unreadFiles view.toCover view.checked view.uncovered view.skipped
+           , countedSection "Skipped noise files" (noiseLines view.skipped)
+           , countedSection "Dropped by the verifier" dropped
+           , countedSection "Not verified, not counted" unverified
+           , countedSection "Deferred files" (deferredLines view.skipped)
+           ]
+        <> notBlockingParts others
+        <> [ section
                 (Collapsed "What this PR does")
                 (map reviewerText (toList view.assessment))
-           , section (Collapsed (titled "Requirements" requirements)) requirements
-           , section
-                (Collapsed "Why this verdict")
-                (whyThisVerdict view.flow verdict counts)
-           , section (Collapsed (titled discardsTitle discards)) discards
+           , countedSection "Requirements" (requirementLines view.requirements)
+           , section (Collapsed "Why this verdict") (whyThisVerdict view.flow verdict counts)
+           , countedSection (discardsTitle view.flow) $
+                discarded view.round view.findings view.discardedConcerns
            , Section (Collapsed (titled "Nits" nits)) nits
            , section
                 (Collapsed "Since last review")
                 (sinceLastReview view.round view.findings)
-           , section
-                (Collapsed "How this review ran")
-                ( howItRan
-                    view.round
-                    view.fuel
-                    view.ran
-                    view.filesRead
-                    -- Before triage the view holds no decided finding, so no funnel.
-                    ( funnelLine
-                        view.round
-                        view.findings
-                        (length view.discardedConcerns)
-                        view.verifications
-                        <$ guard (NotTerminal Untriaged `notElem` view.shortfalls)
-                    )
-                )
+           , section (Collapsed "How this review ran") $
+                howItRan view.round view.fuel view.ran view.filesRead funnel
            ]
   where
     verdict = verdictOf view
     keptAll = keptFindings view
     counts = countedSeverities keptAll
     onShelf shelf =
-        [ detailed kept
+        [ bulletItem commentsOf view.pr view.round kept
         | kept <- sortOn keptOrder keptAll
         , shelfOf kept.treatment == Just shelf
         ]
@@ -736,34 +712,78 @@ summaryParts commentsOf view =
     flagged = onShelf Flags
     others = onShelf Lists
     nits = onShelf Nits
-    (unverified, dropped) =
-        partitionEithers
-            [ case why of
-                DroppedUnsettled _ _ -> Left line
-                DroppedUnproven _ -> Right line
-                DroppedDisproven _ -> Right line
-            | kept <- keptAll
-            , Treatment.Collapsed why <- [kept.treatment]
-            , let line = droppedLine kept why
-            ]
-    detailed kept =
-        Item
-            { text = bullet view.pr view.round kept
-            , comments = commentsOf kept
-            , priority = priorityOf kept.treatment
-            }
+    (unverified, dropped) = partitionEithers (mapMaybe collapsedLine keptAll)
+    -- Before triage the view holds no decided finding, so no funnel.
+    funnel =
+        funnelLine
+            view.round
+            view.findings
+            (length view.discardedConcerns)
+            view.verifications
+            <$ guard (NotTerminal Untriaged `notElem` view.shortfalls)
+
+-- | The verdict, its impact, and each way an incomplete review fell short.
+verdictParts :: Verdict -> [Severity] -> [Judgement] -> [Part]
+verdictParts verdict severities judgements =
+    [Stays (verdictHeading verdict), Stays (impactOf verdict severities judgements)]
+        <> [Stays (shortfallList missed) | Incomplete missed <- [verdict]]
+
+-- | The findings not blocking: the first 'visibleBullets' open, the rest collapsed.
+notBlockingParts :: [Item] -> [Part]
+notBlockingParts others =
+    [ Section (Open (titled "Not blocking" others)) shown
+    , Section (Collapsed (counted (length more) "more finding" "more findings")) more
+    ]
+  where
     (shown, more) = splitAt visibleBullets others
-    unread = unreadFiles view.toCover view.checked view.uncovered view.skipped
-    noise = [fileLine file (filterName kind) | (file, Filtered kind) <- view.skipped]
-    deferred = [fileLine file (reviewerText why) | (file, Deferred why) <- view.skipped]
-    fileLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
-    discards = discarded view.round view.findings view.discardedConcerns
-    -- 'postable' leaves a pr-review no discard outside the diff.
-    discardsTitle = case view.flow of
-        Review -> "Outside the diff · Discarded"
-        PrReview -> "Discarded"
-    requirements = requirementLines view.requirements
-    titled title items = title <> " (" <> tshow (length items) <> ")"
+
+-- | A kept finding's bullet and the comments posted with it.
+bulletItem :: (Kept -> [Comment]) -> Url -> Round -> Kept -> Item
+bulletItem commentsOf pr current kept =
+    Item
+        { text = bullet pr current kept
+        , comments = commentsOf kept
+        , priority = priorityOf kept.treatment
+        }
+
+{- | The line of a finding its verifier collapsed: 'Left' for one never
+settled, 'Right' for one dropped, and none for any other finding.
+-}
+collapsedLine :: Kept -> Maybe (Either Text Text)
+collapsedLine kept = case kept.treatment of
+    Treatment.Collapsed why -> Just $ case why of
+        DroppedUnsettled _ _ -> Left (droppedLine kept why)
+        DroppedUnproven _ -> Right (droppedLine kept why)
+        DroppedDisproven _ -> Right (droppedLine kept why)
+    Treatment.Counts {} -> Nothing
+    Treatment.CountsPending _ -> Nothing
+    Treatment.CountsUnchecked _ _ -> Nothing
+    Treatment.Flagged _ -> Nothing
+
+-- | The files a filter left out as noise, each with the filter's name.
+noiseLines :: [(Path, Skip)] -> [Text]
+noiseLines skipped = [skippedLine file (filterName kind) | (file, Filtered kind) <- skipped]
+
+-- | The files the lead deferred, each with why.
+deferredLines :: [(Path, Skip)] -> [Text]
+deferredLines skipped = [skippedLine file (reviewerText why) | (file, Deferred why) <- skipped]
+
+skippedLine :: Path -> Text -> Text
+skippedLine file why = "- " <> codeSpan (pathText file) <> " (" <> why <> ")"
+
+-- | 'postable' leaves a pr-review no discard outside the diff.
+discardsTitle :: ReviewedFlow -> Text
+discardsTitle = \case
+    Review -> "Outside the diff · Discarded"
+    PrReview -> "Discarded"
+
+-- | A collapsed section of text items, how many in its title.
+countedSection :: Text -> [Text] -> Part
+countedSection title texts = section (Collapsed (titled title texts)) texts
+
+-- | @Nits (3)@: a section's title with how many items it holds.
+titled :: Text -> [item] -> Text
+titled title items = title <> " (" <> tshow (length items) <> ")"
 
 -- | Which list of the summary a kept finding goes in, if it posts.
 data Shelf
@@ -809,10 +829,9 @@ settled ('UnsettledFindings'), which only a pr-review's treatment leaves.
 shortfallsOf :: ReviewView -> [Shortfall]
 shortfallsOf view =
     view.shortfalls
-        <> maybe
-            []
+        <> foldMap
             (pure . UnsettledFindings)
-            (NonEmpty.nonEmpty (unsettledBlocking (keptFindings view)))
+            (NonEmpty.nonEmpty . unsettledBlocking . keptFindings $ view)
 
 -- | The kept findings no verifier settled whose severity, under its caps, would block.
 unsettledBlocking :: [Kept] -> [FindingId]
@@ -977,12 +996,10 @@ shortfallText kind n = case kind of
 -- | @**3 findings** · 1 nit · read 47 of 50 files@: deferred files count in the total.
 countsLine :: Int -> Int -> Coverage -> Text
 countsLine findings' nits coverage =
-    Text.intercalate
-        " · "
-        ( ["**" <> counted findings' "finding" "findings" <> "**"]
+    dotted $
+        ["**" <> counted findings' "finding" "findings" <> "**"]
             <> [counted nits "nit" "nits" | nits > 0]
             <> ["read " <> readOf coverage]
-        )
 
 -- | @47 of 50 files@.
 readOf :: Coverage -> Text
@@ -1025,10 +1042,8 @@ diffAnchor :: Url -> Location -> Text
 diffAnchor pr location =
     urlText pr
         <> "/files#diff-"
-        <> sha256Text (sha256Of (encodeUtf8 (pathText (locationPath location))))
-        <> case location of
-            InFile _ -> ""
-            AtLines _ lines' -> lineAnchor R lines'
+        <> (sha256Text . sha256Of . encodeUtf8 . pathText . locationPath $ location)
+        <> foldMap (lineAnchor R) (linesAt location)
 
 {- | The finding's place in its file at a commit, as GitHub's permanent link
 to a file: @https://github.com/O/R/blob/<sha>/<path>?plain=1#L3-L5@. The
@@ -1045,9 +1060,7 @@ permalink repo sha location =
         <> "/"
         <> escapedPath (locationPath location)
         <> "?plain=1"
-        <> case location of
-            InFile _ -> ""
-            AtLines _ lines' -> "#" <> lineAnchor L lines'
+        <> foldMap (("#" <>) . lineAnchor L) (linesAt location)
 
 {- | Which lines a GitHub line fragment names: @R@ the diff's new side in a
 PR's Files tab, @L@ a file's own lines in a blob view.
@@ -1262,8 +1275,13 @@ discarded current findings concerns =
                 <> "**: a reviewer's note the review could not read"
                 <> discardDetail discard
                 <> "\n\n"
-                <> indented
-                    (collapsed "The note" (map (fenced . pingless) (toList (concernItems concern))))
+                <> ( indented
+                        . collapsed "The note"
+                        . map (fenced . pingless)
+                        . toList
+                        . concernItems
+                        $ concern
+                   )
            | (concern, discard) <- concerns
            ]
 
@@ -1285,7 +1303,7 @@ droppedLine kept why =
         DroppedUnsettled _ _ -> "Not verified"
 
 discardLabel :: Discard -> Text
-discardLabel discard = dropReasonCaseLabel (dropReasonCase (Discarded discard))
+discardLabel = dropReasonCaseLabel . dropReasonCase . Discarded
 
 discardDetail :: Discard -> Text
 discardDetail discard =
@@ -1306,13 +1324,13 @@ fenced :: Text -> Text
 fenced body =
     Text.intercalate "\n" ([fence] <> lines' <> [fence])
   where
-    lines' = Text.lines (Text.replace "\r" "\n" (Text.replace "\r\n" "\n" body))
+    lines' = Text.lines . Text.replace "\r" "\n" . Text.replace "\r\n" "\n" $ body
     fence = Text.replicate (max 3 (longestBacktickRun body + 1)) "`"
 
 -- | The length of the longest run of backticks in the text, 0 for none.
 longestBacktickRun :: Text -> Int
-longestBacktickRun text =
-    maximum (0 : map Text.length (filter ("`" `Text.isPrefixOf`) (Text.group text)))
+longestBacktickRun =
+    maximum . (0 :) . map Text.length . filter ("`" `Text.isPrefixOf`) . Text.group
 
 -- | The fate of each finding since the last round: new, still open, fixed or refuted.
 sinceLastReview :: Round -> [(Finding FindingId, Decision)] -> [Text]
@@ -1357,8 +1375,7 @@ and each spender's tokens when known.
 -}
 howItRan :: Round -> Fuel -> RunFacts -> Coverage -> Maybe Text -> [Text]
 howItRan round' fuel ran coverage funnel =
-    [ Text.intercalate
-        " · "
+    [ dotted
         [ "Round " <> roundText round'
         , "Fuel " <> fuelLabel fuel
         , durationText ran.wallTime
@@ -1368,13 +1385,11 @@ howItRan round' fuel ran coverage funnel =
             [] -> ""
             _ ->
                 ": "
-                    <> Text.intercalate
-                        " · "
+                    <> dotted
                         [spenderCount spender (length spent.models) | (spender, spent) <- bySpender]
     ]
         <> [ "Models: "
-                <> Text.intercalate
-                    " · "
+                <> dotted
                     [tshow n <> " on " <> reviewerText model | (model, n) <- onModels]
            | let onModels = tally (map modelOf spawns)
            , not (null onModels)
@@ -1386,7 +1401,7 @@ howItRan round' fuel ran coverage funnel =
            ]
   where
     bySpender = Map.toAscList ran.spent
-    spawns = concatMap (toList . (.models) . snd) bySpender
+    spawns = foldMap (toList . (.models) . snd) bySpender
     tokenLines =
         [ "- " <> spenderCount spender (length spent.models) <> ": " <> tokensText tokens
         | (spender, spent) <- bySpender
@@ -1441,8 +1456,7 @@ funnelLine current findings discardedConcerns verifications =
             [] -> ""
             counts ->
                 " → "
-                    <> Text.intercalate
-                        " · "
+                    <> dotted
                         [tshow n <> " " <> bucketText bucket | (bucket, n) <- counts]
   where
     thisRound =
@@ -1479,6 +1493,10 @@ durationText span' =
     (minutesTotal, seconds) = (floor span' :: Integer) `divMod` 60
     (hours, minutes) = minutesTotal `divMod` 60
 
+-- | Short facts on one line, a middle dot between each.
+dotted :: [Text] -> Text
+dotted = Text.intercalate " · "
+
 -- | Each value that occurs, in its order, with how often it occurs.
 tally :: (Ord a) => [a] -> [(a, Int)]
 tally = Map.toList . Map.fromListWith (+) . map (,1)
@@ -1509,7 +1527,7 @@ partItems parts = concat [items | Section {items} <- parts]
 
 -- | A part's comments, a 'ProvenFinding' item's first, else in summary order.
 partComments :: [Part] -> [Comment]
-partComments = concatMap (.comments) . sortOn (.priority) . partItems
+partComments = foldMap (.comments) . sortOn (.priority) . partItems
 
 -- | The comments on lines alone: 'commentsPerReview' bounds them, as 'postPart' does.
 partInline :: [Part] -> [InlineComment]
@@ -1529,7 +1547,7 @@ section fold texts =
 
 -- | The parts as Markdown, a blank line between each: a section with no item is left out.
 partsText :: [Part] -> Text
-partsText parts = Text.intercalate "\n\n" (concatMap partText parts)
+partsText parts = Text.intercalate "\n\n" (foldMap partText parts)
   where
     partText = \case
         Stays text -> [text]
@@ -1648,26 +1666,22 @@ confidence of a category that has one. 'parseHeader' reads it back.
 -}
 header :: Severity -> Category -> Text
 header severity category =
-    Text.intercalate
-        " · "
-        ( [severityLabel severity, categoryShown (categoryCase category)]
+    dotted $
+        [severityLabel severity, categoryShown (categoryCase category)]
             <> map confidenceLabel (toList (categoryConfidence category))
-        )
 
 -- | 'header' undone, each field by its label exactly.
 parseHeader :: Text -> Maybe (Severity, CategoryCase, Maybe Confidence)
 parseHeader line = case Text.splitOn " · " line of
-    [severity, kind] ->
-        (,,)
-            <$> parseByName severityLabel severity
-            <*> parseByName categoryShown kind
-            <*> pure Nothing
-    [severity, kind, confidence] ->
-        (,,)
-            <$> parseByName severityLabel severity
-            <*> parseByName categoryShown kind
-            <*> (Just <$> parseByName confidenceLabel confidence)
+    [severity, kind] -> fields severity kind Nothing
+    [severity, kind, confidence] -> fields severity kind (Just confidence)
     _ -> Nothing
+  where
+    fields severity kind confidence =
+        (,,)
+            <$> parseByName severityLabel severity
+            <*> parseByName categoryShown kind
+            <*> traverse (parseByName confidenceLabel) confidence
 
 severityLabel :: Severity -> Text
 severityLabel severity = emoji <> " " <> severityText severity
@@ -1895,7 +1909,7 @@ parseInline body = case withoutPlaces (Text.splitOn "\n\n" (Text.strip body)) of
             _ -> Nothing
         rest <- traverse unescapeReviewerText more
         why <-
-            (if reached then readWhy else id)
+            applyWhen reached readWhy
                 <$> parseNonBlank (nonBlankText opening <> foldMap ((" " <>) . nonBlankText) rest)
         fix <- unescapeReviewerText =<< Text.stripPrefix "**Fix:** " fix'
         pure
@@ -1926,9 +1940,7 @@ locationMarker :: Location -> Text
 locationMarker location =
     "<!-- review-location: "
         <> escapedPath (locationPath location)
-        <> case location of
-            InFile _ -> ""
-            AtLines _ lines' -> ":" <> linesText lines'
+        <> foldMap ((":" <>) . linesText) (linesAt location)
         <> " -->"
 
 {- | A path percent-encoded (RFC 3986 §2.1) past its unreserved characters
@@ -1938,7 +1950,7 @@ for the location marker, where a colon must not end the path, and for a
 permalink, which GitHub decodes either way.
 -}
 escapedPath :: Path -> Text
-escapedPath path = Text.pack (escapeURIString unescaped (Text.unpack (pathText path)))
+escapedPath = Text.pack . escapeURIString unescaped . Text.unpack . pathText
   where
     unescaped c = isUnreserved c || c == '/'
 
@@ -1947,7 +1959,7 @@ parseLocationMarker line = do
     inner <-
         Text.stripPrefix "<!-- review-location: " line >>= Text.stripSuffix " -->"
     let (encoded, colonLines) = Text.breakOn ":" inner
-    path <- parsePath (Text.pack (unEscapeString (Text.unpack encoded)))
+    path <- parsePath . Text.pack . unEscapeString . Text.unpack $ encoded
     case Text.stripPrefix ":" colonLines of
         Nothing -> Just (InFile path)
         Just lines' -> AtLines path <$> readLines lines'

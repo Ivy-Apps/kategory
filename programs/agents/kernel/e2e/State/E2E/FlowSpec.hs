@@ -3,8 +3,10 @@ from init to its end, its questions, and the events it refuses.
 -}
 module State.E2E.FlowSpec (spec) where
 
+import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
+import Data.Text (Text)
 import Data.Text qualified as Text
 import State.E2E.Drive
 import State.E2E.Harness
@@ -16,7 +18,7 @@ spec = stateSpec $ \bin hookBin -> do
     it "runs the engineer flow at Balanced from init to its end" $ \repo -> do
         transcript <- drive bin repo balancedPath
         transcript `shouldBe` balancedTranscript
-        done <- succeeded =<< state bin repo ["next"]
+        done <- called bin repo ["next"]
         take 5 done
             `shouldBe` [ "DONE " <> prUrl
                        , "  at the end: the flow is done"
@@ -41,7 +43,7 @@ spec = stateSpec $ \bin hookBin -> do
                                , Record ["adjust.done", "one module, not two"]
                                ]
                     )
-            atGather <- succeeded =<< state bin repo ["next"]
+            atGather <- called bin repo ["next"]
             confirmed <- driveOn bin repo (proposed <> [Record ["confirm.confirmed"]])
             (adjusted, filter (Text.isInfixOf "Re-plan for") atGather, confirmed)
                 `shouldBe` ( [ "fuel.set -> gather"
@@ -81,7 +83,7 @@ spec = stateSpec $ \bin hookBin -> do
                             <> refinePasses
                             <> concat (replicate 20 [Record ["confirm.questions"], Record ["present.done"]])
                     )
-            atCap <- succeeded =<< state bin repo ["next"]
+            atCap <- called bin repo ["next"]
             (take 1 atCap, filter (Text.isInfixOf "Questions: ") atCap)
                 `shouldBe` ( ["ASK Confirm the presented plan: confirmed, or adjusted, or questions?"]
                            , ["  Questions: 20 of 20 used, none left"]
@@ -94,7 +96,7 @@ spec = stateSpec $ \bin hookBin -> do
                     [ AskUser "Confirm" ["the", "plan", "holds?"]
                     , Record ["extend", "the", "user", "asks", "questions", "first"]
                     ]
-            extended <- succeeded =<< state bin repo ["next"]
+            extended <- called bin repo ["next"]
             path <- driveOn bin repo [Record ["confirm.questions"]]
             (filter (Text.isPrefixOf "ASK") extended, path)
                 `shouldBe` ([], ["confirm.questions -> present"])
@@ -107,30 +109,29 @@ spec = stateSpec $ \bin hookBin -> do
             transcript
                 `shouldBe` take (length lowTranscript - 2) lowTranscript
                     <> ["ready.skipped -> gaps", "gaps.done -> out"]
-            done <- succeeded =<< state bin repo ["next"]
+            done <- called bin repo ["next"]
             take 1 done `shouldBe` ["DONE " <> Text.pack roundUrlString]
 
     it
         "walks an architect's talk: a labelled explain, a researcher, a child engineer spawned on its prompt, a 10x's prompt given, enough waiting for the child, and an end naming the notes and its PR"
         $ \repo -> do
-            architect <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+            architect <- flowRun bin repo "architect"
             explained <-
                 driveOn bin repo [Record ["fuel.set", "low"], Record ["architect.explain"]]
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "note"
-                        , "--topic"
-                        , "design"
-                        , "--tier"
-                        , "core"
-                        , "--label"
-                        , "Idea"
-                        , "one"
-                        , "store"
-                        ]
+                called
+                    bin
+                    repo
+                    [ "note"
+                    , "--topic"
+                    , "design"
+                    , "--tier"
+                    , "core"
+                    , "--label"
+                    , "Idea"
+                    , "one"
+                    , "store"
+                    ]
             talked <-
                 driveOn
                     bin
@@ -159,7 +160,7 @@ spec = stateSpec $ \bin hookBin -> do
                     , HandsBack "researcher" researched
                     , Record ["architect/notes.done"]
                     ]
-            waiting <- succeeded =<< state bin repo ["next"]
+            waiting <- called bin repo ["next"]
             _ <-
                 succeeded
                     =<< stateIn
@@ -167,15 +168,14 @@ spec = stateSpec $ \bin hookBin -> do
                         repo
                         ("READY https://github.com/o/r/pull/7\nRun: " <> Text.unpack child)
                         ["handback", "engineer", "--child", Text.unpack child]
-            done <- succeeded =<< state bin repo ["next"]
+            done <- called bin repo ["next"]
             labelled <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "sql"
-                        , "select n.text from notes n join labels l on l.run_id = n.run_id and l.event_seq = n.id where l.label = 'Idea'"
-                        ]
+                called
+                    bin
+                    repo
+                    [ "sql"
+                    , "select n.text from notes n join labels l on l.run_id = n.run_id and l.event_seq = n.id where l.label = 'Idea'"
+                    ]
             ( explained <> talked <> prompted <> ended
                 , (capped.code, take 1 capped.err)
                 , take 1 waiting
@@ -222,13 +222,13 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "ends an upgrader run at mode stop: detect names the detector and its report, and the end names the notes"
         $ \repo -> do
-            _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "upgrader"]
+            _ <- flowRun bin repo "upgrader"
             atDetect <- driveOn bin repo [Record ["fuel.set", "low"]]
-            detectText <- succeeded =<< state bin repo ["next"]
+            detectText <- called bin repo ["next"]
             atMode <- driveOn bin repo [Record ["detect.done"]]
-            modeText <- succeeded =<< state bin repo ["next"]
+            modeText <- called bin repo ["next"]
             stopped <- driveOn bin repo [Record ["mode.stop"]]
-            done <- succeeded =<< state bin repo ["next"]
+            done <- called bin repo ["next"]
             ( atDetect <> atMode <> stopped
                 , [ named
                   | named <- ["upgrader-detect", "detect.json", "notes.md"]
@@ -249,7 +249,7 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "bootstraps an upgrader run: gathers, plans, files the issue, writes the 10x's prompt, and the end names the notes and the issue"
         $ \repo -> do
-            _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "upgrader"]
+            _ <- flowRun bin repo "upgrader"
             walked <-
                 driveOn
                     bin
@@ -266,7 +266,7 @@ spec = stateSpec $ \bin hookBin -> do
                            , Record ["10x/brief.written", repo.notes </> "prompt-10x.md"]
                            ]
                     )
-            done <- succeeded =<< state bin repo ["next"]
+            done <- called bin repo ["next"]
             (walked, take 1 done)
                 `shouldBe` ( [ "fuel.set -> detect"
                              , "detect.done -> mode"
@@ -300,13 +300,13 @@ spec = stateSpec $ \bin hookBin -> do
                 burst agent = do
                     _ <- driveOn bin repo [Record ["fleet.research"]]
                     _ <- workerAt hookBin repo Null agent
-                    onHub <$> (succeeded =<< state bin repo ["next"])
+                    onHub <$> called bin repo ["next"]
             bursts <- traverse burst ["a1", "a2"]
             handBacks <- length <$> eventsOf ["fleet/research.handed_back"] repo run
             relayedTo "s2" bin hookBin repo run
-            resumed <- succeeded =<< state bin repo ["next"]
+            resumed <- called bin repo ["next"]
             ended <- driveOn bin repo [Record ["fleet.enough"], Record ["fleet/notes.done"]]
-            done <- succeeded =<< state bin repo ["next"]
+            done <- called bin repo ["next"]
             -- Another fleet run of the store, ended too: seqs count per run.
             other <- worktree repo "w2"
             _ <- startedIn bin other ["--notes", repo.root </> "n2", "--flow", "fleet"]
@@ -320,22 +320,20 @@ spec = stateSpec $ \bin hookBin -> do
                     ]
             -- The undo query of the chief skill, then its voids.
             undo <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "sql"
-                        , "SELECT seq, type FROM events WHERE run_id = '"
-                            <> Text.unpack run
-                            <> "' AND type IN ('fleet.enough', 'fleet/notes.done') ORDER BY seq DESC"
-                        ]
+                called
+                    bin
+                    repo
+                    [ "sql"
+                    , "SELECT seq, type FROM events WHERE run_id = '"
+                        <> Text.unpack run
+                        <> "' AND type IN ('fleet.enough', 'fleet/notes.done') ORDER BY seq DESC"
+                    ]
             for_ (drop 1 undo) $ \row ->
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        ["void", Text.unpack (Text.takeWhile (/= '\t') row), "ended in error"]
-            reopened <- succeeded =<< state bin repo ["next"]
+                called
+                    bin
+                    repo
+                    ["void", Text.unpack (Text.takeWhile (/= '\t') row), "ended in error"]
+            reopened <- called bin repo ["next"]
             let hubAt used = ["  at fleet: a branch you pick", "  Researchers: " <> used]
             ( bursts
                 , handBacks
@@ -355,27 +353,17 @@ spec = stateSpec $ \bin hookBin -> do
     it "gives the session that resumes a fleet run its rule, answer and research" $
         \repo -> do
             run <- fleetAtHub bin hookBin repo
-            _ <-
-                succeeded
-                    =<< state bin repo ["record", "instructed", "rule", "category means kategory"]
+            _ <- called bin repo ["record", "instructed", "rule", "category means kategory"]
             qid <- askedQid bin repo "Design" ["which", "template?"]
-            _ <-
-                succeeded =<< state bin repo ["answer", Text.unpack qid, "the", "small", "one"]
+            _ <- called bin repo ["answer", Text.unpack qid, "the", "small", "one"]
             writeFile (repo.notes </> "setups.md") "the setups compared"
             _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "artifact"
-                        , repo.notes </> "setups.md"
-                        , "--kind"
-                        , "research"
-                        , "--tier"
-                        , "core"
-                        ]
+                called
+                    bin
+                    repo
+                    ["artifact", repo.notes </> "setups.md", "--kind", "research", "--tier", "core"]
             relayedTo "s2" bin hookBin repo run
-            packet <- succeeded =<< state bin repo ["resume"]
+            packet <- called bin repo ["resume"]
             filter
                 ( \line ->
                     any (`Text.isInfixOf` line) ["category means", "which template?", "setups.md"]
@@ -393,28 +381,15 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "rules on its child's Design question once it spawned the child on its prompt, and still asks the user its own"
         $ \repo -> do
-            architect <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+            architect <- flowRun bin repo "architect"
             _ <- driveOn bin repo (Record ["fuel.set", "low"] : spawnsOnPrompt repo)
             w1 <- worktree repo "w1"
             child <- directChild bin w1 architect "n1"
             qid <-
                 askedQid bin repo "Design" ["--from", Text.unpack child, "which", "store?"]
-            triage <- succeeded =<< state bin repo ["next"]
-            ruled <-
-                state
-                    bin
-                    repo
-                    [ "rule"
-                    , Text.unpack qid
-                    , "--answer"
-                    , "sqlite"
-                    , "--why"
-                    , "one file"
-                    , "--cost"
-                    , "none"
-                    ]
-            _ : own <-
-                succeeded =<< state bin repo ["ask", "--kind", "Design", "which", "queue?"]
+            triage <- called bin repo ["next"]
+            ruled <- state bin repo (sqliteRuled qid)
+            _ : own <- called bin repo ["ask", "--kind", "Design", "which", "queue?"]
             ( take 1 triage
                 , ruled.code
                 , map ("ASK user" `Text.isPrefixOf`) own
@@ -456,13 +431,12 @@ spec = stateSpec $ \bin hookBin -> do
                 harnessed
                 ["--notes", repo.notes, "--flow", "review", "--base", "main"]
         started <-
-            succeeded
-                =<< state
-                    bin
-                    repo
-                    [ "sql"
-                    , "SELECT data ->> '$.deadline', data ->> '$.interface' FROM events WHERE type = 'started'"
-                    ]
+            called
+                bin
+                repo
+                [ "sql"
+                , "SELECT data ->> '$.deadline', data ->> '$.interface' FROM events WHERE type = 'started'"
+                ]
         drop 1 started
             `shouldBe` [ "2026-12-10T12:00:00.000Z\t[\"ask_user\",\"await\",\"notify\",\"hooks\",\"background\",\"spawner\"]"
                        ]
@@ -474,11 +448,10 @@ spec = stateSpec $ \bin hookBin -> do
                 (exporting "STATE_CONTINUER" "SendMessage" repo)
                 ["--notes", repo.notes, "--flow", "review", "--base", "main"]
         started <-
-            succeeded
-                =<< state
-                    bin
-                    repo
-                    ["sql", "SELECT data ->> '$.interface' FROM events WHERE type = 'started'"]
+            called
+                bin
+                repo
+                ["sql", "SELECT data ->> '$.interface' FROM events WHERE type = 'started'"]
         drop 1 started
             `shouldBe` ["[\"ask_user\",\"await\",\"notify\",\"hooks\",\"background\",\"continuer\"]"]
 
@@ -486,13 +459,12 @@ spec = stateSpec $ \bin hookBin -> do
         _ <-
             startedIn bin repo ["--notes", repo.notes, "--flow", "review", "--base", "main"]
         started <-
-            succeeded
-                =<< state
-                    bin
-                    repo
-                    [ "sql"
-                    , "SELECT data ->> '$.deadline', data ->> '$.interface' FROM events WHERE type = 'started'"
-                    ]
+            called
+                bin
+                repo
+                [ "sql"
+                , "SELECT data ->> '$.deadline', data ->> '$.interface' FROM events WHERE type = 'started'"
+                ]
         drop 1 started
             `shouldBe` ["\\N\t[\"ask_user\",\"await\",\"notify\",\"hooks\",\"background\"]"]
 
@@ -515,7 +487,7 @@ spec = stateSpec $ \bin hookBin -> do
     it "exits a clean review on to describe, and runs on to its end" $ \repo -> do
         transcript <- drive bin repo cleanPath
         transcript `shouldBe` cleanTranscript
-        done <- succeeded =<< state bin repo ["next"]
+        done <- called bin repo ["next"]
         take 1 done `shouldBe` ["DONE " <> prUrl]
 
     it
@@ -523,7 +495,7 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             transcript <- drive bin repo lowPath
             transcript `shouldBe` lowTranscript
-            done <- succeeded =<< state bin repo ["next"]
+            done <- called bin repo ["next"]
             take 1 done `shouldBe` ["DONE " <> prUrl]
 
     it "refuses an event with no arrow: exit 2, a fix line, and next warns" $ \repo -> do
@@ -545,7 +517,7 @@ spec = stateSpec $ \bin hookBin -> do
           ]
             `shouldBe` [ "\"data\":{\"code\":\"no_edge\",\"message\":\"ready.done - no such arrow out of gather\",\"fix\":\"state record gather.enough\\nfix: state record gather.interview\\nfix: state record gather.research\"}}"
                        ]
-        warned <- succeeded =<< state bin repo ["next"]
+        warned <- called bin repo ["next"]
         take 5 warned
             `shouldBe` [ "RUN one option below"
                        , "refused: ready.done - no such arrow out of gather"
@@ -553,8 +525,8 @@ spec = stateSpec $ \bin hookBin -> do
                        , "fix: state record gather.interview"
                        , "fix: state record gather.research"
                        ]
-        _ <- succeeded =<< state bin repo ["record", "gather.enough"]
-        moved <- succeeded =<< state bin repo ["next"]
+        _ <- called bin repo ["record", "gather.enough"]
+        moved <- called bin repo ["next"]
         moved `shouldSatisfy` (not . mentions "refused:")
 
     it
@@ -624,20 +596,11 @@ spec = stateSpec $ \bin hookBin -> do
     it "takes a ruling's quoted words as one answer, why and cost" $ \repo -> do
         (w1, qid) <- childQuestion bin repo
         _ <-
-            succeeded
-                =<< state
-                    bin
-                    w1
-                    [ "rule"
-                    , Text.unpack qid
-                    , "--answer"
-                    , "use Y"
-                    , "--why"
-                    , "it is simpler"
-                    , "--cost"
-                    , "none"
-                    ]
-        shown <- succeeded =<< state bin w1 ["show"]
+            called
+                bin
+                w1
+                (ruleOn qid [] "use Y" "it is simpler" "none")
+        shown <- called bin w1 ["show"]
         shown
             `shouldContain` ["  Ruling " <> qid <> " Pick: use Y - it is simpler - none"]
 
@@ -645,28 +608,15 @@ spec = stateSpec $ \bin hookBin -> do
         "asks the user a Design question before the plan is confirmed, and rules on one after"
         $ \repo -> do
             let proposed = throughDerisk <> [Planned] <> refinePasses
-                askDesign what = succeeded =<< state bin repo ["ask", "--kind", "Design", "which", what]
+                askDesign what = called bin repo ["ask", "--kind", "Design", "which", what]
             _ <- drive bin repo (Record ["fuel.set", "balanced"] : proposed)
             _ : planning <- askDesign "store?"
             _ <- driveOn bin repo [Record ["confirm.confirmed"]]
             asked : confirmed <- askDesign "queue?"
             let qid = Text.drop (Text.length "asked ") asked
             forward <- state bin repo ["forward", Text.unpack qid]
-            _ <-
-                succeeded
-                    =<< state
-                        bin
-                        repo
-                        [ "rule"
-                        , Text.unpack qid
-                        , "--answer"
-                        , "sqlite"
-                        , "--why"
-                        , "one file"
-                        , "--cost"
-                        , "none"
-                        ]
-            shown <- succeeded =<< state bin repo ["show"]
+            _ <- called bin repo (sqliteRuled qid)
+            shown <- called bin repo ["show"]
             ( map ("ASK user" `Text.isPrefixOf`) planning
                 , confirmed
                 , (forward.code, forward.err)
@@ -701,20 +651,21 @@ spec = stateSpec $ \bin hookBin -> do
           ]
             `shouldBe` replicate 2 (2, ["it is not open; open: " <> qid], ["fix: state pending"])
 
+-- | The @state rule@ call that answers this question: sqlite, one file, at no cost.
+sqliteRuled :: Text -> [String]
+sqliteRuled qid = ruleOn qid [] "sqlite" "one file" "none"
+
 -- | A fleet run at Low with the user's goal, at its hub; its id.
-fleetAtHub :: FilePath -> FilePath -> Repo -> IO Text.Text
+fleetAtHub :: FilePath -> FilePath -> Repo -> IO Text
 fleetAtHub bin hookBin repo = do
-    run <-
-        initBound bin hookBin repo Null repo ["--notes", repo.notes, "--flow", "fleet"]
-    _ <-
-        succeeded =<< state bin repo ["record", "instructed", "goal", "run my agents"]
+    run <- leadRun bin hookBin repo ["--flow", "fleet"]
+    _ <- called bin repo ["record", "instructed", "goal", "run my agents"]
     _ <- driveOn bin repo [Record ["fuel.set", "low"]]
     pure run
 
 -- | Hands the run over at its context limit, and this session resumes it.
-relayedTo :: Text.Text -> FilePath -> FilePath -> Repo -> Text.Text -> IO ()
+relayedTo :: Text -> FilePath -> FilePath -> Repo -> Text -> IO ()
 relayedTo session bin hookBin repo run = do
-    _ <- succeeded =<< state bin repo contextHandover
-    _ <- succeeded =<< state bin repo relaySuccessor
-    _ <- resumedBy session bin hookBin repo run
-    pure ()
+    _ <- called bin repo contextHandover
+    _ <- called bin repo relaySuccessor
+    void $ resumedBy session bin hookBin repo run

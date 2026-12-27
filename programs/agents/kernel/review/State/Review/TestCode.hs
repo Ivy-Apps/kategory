@@ -63,7 +63,7 @@ readMarks attr path hunks =
         { testAttr = attr
         , testSpans =
             if ".rs" `Text.isSuffixOf` pathText path
-                then concatMap rustTestSpans hunks
+                then foldMap rustTestSpans hunks
                 else []
         }
 
@@ -104,7 +104,7 @@ testPath (Segments dirs name) =
 testSourceSet :: (Text, Text) -> Bool
 testSourceSet = \case
     ("src", "testFixtures") -> True
-    ("src", dir) -> maybe False (not . Text.null) (Text.stripSuffix "Test" dir)
+    ("src", dir) -> any (not . Text.null) (Text.stripSuffix "Test" dir)
     _ -> False
 
 testName :: Text -> Bool

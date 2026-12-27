@@ -43,6 +43,7 @@ import State.Protocol.Handback (tokenWords)
 import State.Protocol.Hook
 import State.Protocol.Usage (Reported (..))
 import State.Protocol.Usage qualified as Usage
+import State.Run.Ask (QId (..))
 import State.Run.ChiefEvent (Recipient (..))
 import State.Run.Event (
     AgentRole (..),
@@ -67,6 +68,7 @@ import State.Run.Event (
     Response (..),
     Session (..),
     SessionId (..),
+    Source (..),
     SpanEnding (..),
     SpanOrigin (..),
     SpanStart (..),
@@ -86,6 +88,7 @@ import State.Run.EventGen (
     inSession,
     line,
     logOf,
+    oneLine,
     run,
     runId,
     sessionBegun,
@@ -93,7 +96,7 @@ import State.Run.EventGen (
  )
 import State.Run.Fold (RunState (..))
 import State.Run.HandbackRefusal (Refusal (NoToken), RefusalCase (..))
-import State.Run.Id (SpanId (..))
+import State.Run.Id (Digest (..), SpanId (..))
 import State.Run.Observation (
     ErrorKind (..),
     Observation (HandbackRefused),
@@ -114,6 +117,7 @@ import State.Run.RunGen (
     spawnedIn,
     tenXAt,
  )
+import State.Run.SelfResume (SelfResume (DrainFinished), Tokens (..))
 import State.Run.Trigger (Trigger (..))
 import State.Step.Build (Outcome (..), Sing (Refactor))
 import State.Step.Review (Outcome (..))
@@ -147,7 +151,7 @@ spec = describe "the hooks" $ do
                 (beforeTool "handback" fixer (object ["message" .= ("READY" :: Text)]))
                 `shouldBe` Right
                     ( BeforeTool
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
+                        (called (Just fixerAgent))
                         HandbackTool
                         Nothing
                         (message "READY")
@@ -159,11 +163,10 @@ spec = describe "the hooks" $ do
 
         it "reads a spawn's model, its input.model with the provider of it" $
             parseHookEvent
-                ( withField "provider_name" "deepseek" $
-                    beforeTool
-                        "delegate"
-                        Null
-                        (Object (KeyMap.insert "model" "deepseek-v4" spawnInput))
+                ( withField "provider_name" "deepseek"
+                    . beforeTool "delegate" Null
+                    . Object
+                    $ KeyMap.insert "model" "deepseek-v4" spawnInput
                 )
                 `shouldBe` Right
                     ( BeforeTool
@@ -180,64 +183,54 @@ spec = describe "the hooks" $ do
         it "reads a beforeTool's provider left out or null as none" $
             map
                 (fmap providerOf . parseHookEvent)
-                [ without "provider_name" (beforeTool "delegate" Null (Object spawnInput))
-                , withNull "provider_name" (beforeTool "delegate" Null (Object spawnInput))
+                [ without "provider_name" leadSpawns
+                , withNull "provider_name" leadSpawns
                 ]
                 `shouldBe` replicate 2 (Right Nothing)
 
         it "refuses a beforeTool's provider that names no input.model" $
-            parseHookEvent
-                ( withField
-                    "provider_name"
-                    "deepseek"
-                    (beforeTool "delegate" Null (Object spawnInput))
-                )
+            parseHookEvent (withField "provider_name" "deepseek" leadSpawns)
                 `shouldSatisfy` isLeft
 
         it "reads who made a call: the spawner by the wire's origin, else the agent" $
             map
                 (fmap originOf . parseHookEvent)
-                [ withField "origin" "spawner" (beforeTool "delegate" Null (Object spawnInput))
-                , withField "origin" "agent" (beforeTool "delegate" Null (Object spawnInput))
-                , without "origin" (beforeTool "delegate" Null (Object spawnInput))
-                , withNull "origin" (beforeTool "delegate" Null (Object spawnInput))
+                [ withField "origin" "spawner" leadSpawns
+                , withField "origin" "agent" leadSpawns
+                , without "origin" leadSpawns
+                , withNull "origin" leadSpawns
                 ]
                 `shouldBe` map (Right . Just) [BySpawnerTool, ByAgentCall, ByAgentCall, ByAgentCall]
 
         it "never reads the spawner's origin off the call's own input" $
-            originOf
-                <$> parseHookEvent
-                    ( without
-                        "origin"
-                        ( beforeTool
-                            "delegate"
-                            Null
-                            (Object (KeyMap.insert "origin" "spawner" spawnInput))
-                        )
-                    )
+            ( fmap originOf
+                . parseHookEvent
+                . without "origin"
+                . beforeTool "delegate" Null
+                . Object
+                $ KeyMap.insert "origin" "spawner" spawnInput
+            )
                 `shouldBe` Right (Just ByAgentCall)
 
         it "refuses an origin it does not know" $
-            parseHookEvent
-                (withField "origin" "plugin" (beforeTool "delegate" Null (Object spawnInput)))
+            parseHookEvent (withField "origin" "plugin" leadSpawns)
                 `shouldSatisfy` isLeft
 
         it
             "reads a call an earlier hook denied, one an older adapter sends as allowed so far"
             $ map
                 (fmap earlierOf . parseHookEvent)
-                [ withBool "denied" True (beforeTool "delegate" Null (Object spawnInput))
-                , withBool "denied" False (beforeTool "delegate" Null (Object spawnInput))
-                , without "denied" (beforeTool "delegate" Null (Object spawnInput))
-                , withNull "denied" (beforeTool "delegate" Null (Object spawnInput))
+                [ withBool "denied" True leadSpawns
+                , withBool "denied" False leadSpawns
+                , without "denied" leadSpawns
+                , withNull "denied" leadSpawns
                 ]
                 `shouldBe` map
                     (Right . Just)
                     [EarlierDenied, EarlierAllowed, EarlierAllowed, EarlierAllowed]
 
         it "refuses a denied that is no boolean" $
-            parseHookEvent
-                (withField "denied" "yes" (beforeTool "delegate" Null (Object spawnInput)))
+            parseHookEvent (withField "denied" "yes" leadSpawns)
                 `shouldSatisfy` isLeft
 
         it "reads the lead, whose agent is null" $
@@ -413,7 +406,7 @@ spec = describe "the hooks" $ do
             map parseHookEvent [agentStop fixer ["a1", "b2"], agentStop Null []]
                 `shouldBe` [ Right
                                 ( AgentStop
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
+                                    (called (Just fixerAgent))
                                     [AgentId "a1", AgentId "b2"]
                                     unreported
                                     Nothing
@@ -427,7 +420,7 @@ spec = describe "the hooks" $ do
             parseHookEvent (agentStopSaying fixer "Done: the build passes")
                 `shouldBe` Right
                     ( AgentStop
-                        (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
+                        (called (Just fixerAgent))
                         []
                         unreported
                         (Just "Done: the build passes")
@@ -527,7 +520,7 @@ spec = describe "the hooks" $ do
                 ]
                 `shouldBe` [ Right
                                 ( AgentError
-                                    (called (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)))
+                                    (called (Just fixerAgent))
                                     InvalidRequest
                                     "no such model"
                                 )
@@ -563,13 +556,11 @@ spec = describe "the hooks" $ do
                 `shouldSatisfy` all isLeft
 
         it "refuses an agent's stop that lists no agents running" $
-            parseHookEvent
-                (encodeObject (common Null <> KeyMap.fromList [("event", "agentStop")]))
+            parseHookEvent (wire Null [("event", "agentStop")])
                 `shouldSatisfy` isLeft
 
         it "refuses a prompt expansion that names no skill" $
-            parseHookEvent
-                (encodeObject (common Null <> KeyMap.fromList [("event", "promptExpansion")]))
+            parseHookEvent (wire Null [("event", "promptExpansion")])
                 `shouldSatisfy` isLeft
 
         it "refuses an unknown event, tool or source" $
@@ -599,7 +590,7 @@ spec = describe "the hooks" $ do
 
         it "names the events, tools and sources of vocabulary.json, in its order" $ do
             map
-                (\name -> eventOf <$> parseHookEvent (event name))
+                (fmap eventOf . parseHookEvent . event)
                 (vocabulary Map.! "events")
                 `shouldBe` map
                     Right
@@ -617,7 +608,7 @@ spec = describe "the hooks" $ do
                 (vocabulary Map.! "tools")
                 `shouldBe` map (Right . Just) [minBound .. maxBound]
             map
-                (\name -> sourceOf <$> parseHookEvent (sessionStart name))
+                (fmap sourceOf . parseHookEvent . sessionStart)
                 (vocabulary Map.! "sources")
                 `shouldBe` map (Right . Just) [minBound .. maxBound]
             map
@@ -625,7 +616,7 @@ spec = describe "the hooks" $ do
                 (vocabulary Map.! "errors")
                 `shouldBe` map (Right . Just) [minBound .. maxBound]
             map
-                (\name -> reasonOf <$> parseHookEvent (sessionEnded name))
+                (fmap reasonOf . parseHookEvent . sessionEnded)
                 (vocabulary Map.! "endReasons")
                 `shouldBe` map (Right . Just) [minBound .. EndedOtherwise]
 
@@ -648,16 +639,7 @@ spec = describe "the hooks" $ do
             $ [ wants
                     steps
                     SpawnHook
-                    ( BeforeTool
-                        (called (Just reviewLead))
-                        Delegate
-                        toolCall
-                        input
-                        Nothing
-                        unreported
-                        ByAgentCall
-                        EarlierAllowed
-                    )
+                    (spawns (Just reviewLead) toolCall input ByAgentCall EarlierAllowed)
               | (toolCall, input) <-
                     [ (Just spawnCall, spawnInput)
                     , (Nothing, spawnInput)
@@ -673,16 +655,7 @@ spec = describe "the hooks" $ do
             wants
                 steps
                 SpawnHook
-                ( BeforeTool
-                    (called (Just reviewLead))
-                    Delegate
-                    (Just spawnCall)
-                    spawnInput
-                    Nothing
-                    unreported
-                    ByAgentCall
-                    EarlierDenied
-                )
+                (spawns (Just reviewLead) (Just spawnCall) spawnInput ByAgentCall EarlierDenied)
                 `shouldBe` Right Nothing
 
         it "reads the role the lead spawns, and the span its call starts" $
@@ -700,7 +673,7 @@ spec = describe "the hooks" $ do
                     EarlierAllowed
                 )
             | (toolCall, input, model) <-
-                [ (Nothing, KeyMap.fromList [("subagent_type", String "implementer")], Nothing)
+                [ (Nothing, implementerInput, Nothing)
                 ,
                     ( Just spawnCall
                     , KeyMap.insert "model" "opus" spawnInput
@@ -708,100 +681,56 @@ spec = describe "the hooks" $ do
                     )
                 ]
             ]
-                `shouldBe` [ Right
-                                ( Just
-                                    ( Asks
-                                        (SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall EarlierAllowed)
-                                    )
-                                )
-                           , Right
-                                ( Just
-                                    ( Asks
-                                        ( SpawnRole
-                                            (Just (AgentRole "Explore"))
-                                            ( Just
-                                                ( Spawn
-                                                    spawnCall
-                                                    (AgentRole "Explore")
-                                                    "find the hooks"
-                                                    (Just (Model "opus" (Just (Provider "anthropic"))))
-                                                )
-                                            )
-                                            ByAgentCall
-                                            EarlierAllowed
-                                        )
-                                    )
-                                )
-                           ]
+                `shouldBe` map
+                    (Right . Just . Asks)
+                    [ SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall EarlierAllowed
+                    , SpawnRole
+                        (Just (AgentRole "Explore"))
+                        ( Just
+                            ( Spawn
+                                spawnCall
+                                (AgentRole "Explore")
+                                "find the hooks"
+                                (Just (Model "opus" (Just (Provider "anthropic"))))
+                            )
+                        )
+                        ByAgentCall
+                        EarlierAllowed
+                    ]
 
         it "tells the run who made the lead's spawn call" $
             wants
                 steps
                 SpawnHook
-                ( BeforeTool
-                    (called Nothing)
-                    Delegate
-                    Nothing
-                    (KeyMap.fromList [("subagent_type", String "implementer")])
-                    Nothing
-                    unreported
-                    BySpawnerTool
-                    EarlierAllowed
-                )
-                `shouldBe` Right
-                    ( Just
-                        ( Asks
-                            (SpawnRole (Just (AgentRole "implementer")) Nothing BySpawnerTool EarlierAllowed)
-                        )
-                    )
+                (spawns Nothing Nothing implementerInput BySpawnerTool EarlierAllowed)
+                `shouldBe` ( Right . Just . Asks $
+                                SpawnRole (Just (AgentRole "implementer")) Nothing BySpawnerTool EarlierAllowed
+                           )
 
         it
             "tells the run an earlier hook denied the lead's spawn, as it may still refuse it"
             $ wants
                 steps
                 SpawnHook
-                ( BeforeTool
-                    (called Nothing)
-                    Delegate
-                    Nothing
-                    (KeyMap.fromList [("subagent_type", String "implementer")])
-                    Nothing
-                    unreported
-                    ByAgentCall
-                    EarlierDenied
-                )
-                `shouldBe` Right
-                    ( Just
-                        ( Asks
-                            (SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall EarlierDenied)
-                        )
-                    )
+                (spawns Nothing Nothing implementerInput ByAgentCall EarlierDenied)
+                `shouldBe` ( Right . Just . Asks $
+                                SpawnRole (Just (AgentRole "implementer")) Nothing ByAgentCall EarlierDenied
+                           )
 
         it "records a step runner's hand-back in its run, any other's in its span alone" $
-            [ wants
-                steps
-                HandbackHook
-                ( BeforeTool
-                    (called (Just agent))
-                    HandbackTool
-                    Nothing
-                    (message "READY")
-                    Nothing
-                    tokens
-                    ByAgentCall
-                    EarlierAllowed
-                )
+            [ wants steps HandbackHook (handsBack (Just agent) (message "READY"))
             | agent <-
                 [ reviewLead
                 , Agent (Just (AgentId "a2")) (Just (AgentRole "checker")) Nothing
-                , Agent (Just (AgentId "a3")) (Just (AgentRole "engineer")) Nothing
+                , agentOf "engineer"
                 ]
             ]
-                `shouldBe` [ Right
-                                (Just (Asks (HandedBack "READY" reviewLead (AgentRole "review-lead") tokens)))
-                           , Right (Just (Asks (SpanHandback "READY" tokens)))
-                           , Right (Just (Asks (SpanHandback "READY" tokens)))
-                           ]
+                `shouldBe` map
+                    (Right . Just . Asks)
+                    [ HandedBack "READY" reviewLead (AgentRole "review-lead") tokens
+                    , SpanHandback "READY" tokens
+                    , SpanHandback "READY" tokens
+                    ]
 
         it
             "ends the stopping agent with the agents still running, the lead by its own key"
@@ -821,14 +750,11 @@ spec = describe "the hooks" $ do
                     StopHook
                     (AgentStop (called Nothing) [] unreported Nothing [rateLimited] noRequests)
               ]
-                `shouldBe` [ Right
-                                ( Just
-                                    ( Ends
-                                        (Stops (AgentKey (AgentId "a2")) [AgentId "a2"] tokens (Just "done") [] madeOne)
-                                    )
-                                )
-                           , Right (Just (Ends (Stops Main [] unreported Nothing [rateLimited] noRequests)))
-                           ]
+                `shouldBe` map
+                    (Right . Just . Ends)
+                    [ Stops (AgentKey (AgentId "a2")) [AgentId "a2"] tokens (Just "done") [] madeOne
+                    , Stops Main [] unreported Nothing [rateLimited] noRequests
+                    ]
 
         it "ends the agent a stop call names, and nothing at another tool" $
             [ wants
@@ -892,21 +818,53 @@ spec = describe "the hooks" $ do
                 (SessionStart (called Nothing) (claudeOpened Startup))
                 `shouldBe` Left "state-hook spawn does not run at sessionStart"
 
+        it "refuses every hook at each event it is not declared on, naming both" $
+            [ refusal
+            | hook <- [minBound .. maxBound]
+            , given <- oneOfEach
+            , Left refusal <- [wants steps hook given]
+            ]
+                `shouldBe` [ "state-hook " <> hook <> " does not run at " <> name
+                           | (hook, names) <- undeclaredAt
+                           , name <- names
+                           ]
+
+        it "records no hand-back of the lead's, nor one with no message" $
+            [ wants steps HandbackHook (handsBack agent input)
+            | (agent, input) <-
+                [(Nothing, message "READY"), (Just reviewLead, KeyMap.empty)]
+            ]
+                `shouldBe` replicate 2 (Right Nothing)
+
+        describe "of a context after a tool" $ do
+            let grew agent tool input =
+                    wants
+                        steps
+                        ContextHook
+                        . AfterTool (called agent) tool (Just spawnCall) (KeyMap.fromList input) Null
+                noted = Right . Just . Asks . flip (ContextGrew (Just spawnCall)) (Tokens 7)
+            it "notes the lead's, with the command, the file or the tool its call ran" $
+                [ grew Nothing Shell [("command", "state next")] (Just (Tokens 7))
+                , grew Nothing Read [("file_path", "a.md")] (Just (Tokens 7))
+                , grew Nothing Web [] (Just (Tokens 7))
+                ]
+                    `shouldBe` [ noted (CalledShell "state next")
+                               , noted (maybe (CalledTool Read) CalledRead (absPath "/w/a.md"))
+                               , noted (CalledTool Web)
+                               ]
+
+            it "notes no subagent's, nor one of no known size" $
+                [ grew (Just reviewLead) Web [] (Just (Tokens 7))
+                , grew Nothing Web [] Nothing
+                ]
+                    `shouldBe` replicate 2 (Right Nothing)
+
     describe "what a call routes" $ do
         let shell agent tool command =
                 wants
                     steps
                     RouteHook
-                    ( BeforeTool
-                        (called agent)
-                        tool
-                        Nothing
-                        (KeyMap.fromList [("command", String command)])
-                        Nothing
-                        unreported
-                        ByAgentCall
-                        EarlierAllowed
-                    )
+                    (callsTool agent tool (KeyMap.fromList [("command", String command)]))
         it "routes any agent's shell command" $
             map (\agent -> shell agent Shell "state next") [Nothing, Just reviewLead]
                 `shouldBe` replicate 2 (Right (Just (Routes (RunsShell "state next"))))
@@ -922,16 +880,7 @@ spec = describe "the hooks" $ do
             $ [ wants
                     steps
                     RouteHook
-                    ( BeforeTool
-                        (called Nothing)
-                        tool
-                        Nothing
-                        (KeyMap.fromList [("file_path", String file)])
-                        Nothing
-                        unreported
-                        ByAgentCall
-                        EarlierAllowed
-                    )
+                    (callsTool Nothing tool (KeyMap.fromList [("file_path", String file)]))
               | (tool, file) <- [(Edit, "a/notes.md"), (Write, "/n/notes.md")]
               ]
                 `shouldBe` map
@@ -941,6 +890,12 @@ spec = describe "the hooks" $ do
         it "routes no read, research or other call" $
             map (\tool -> shell Nothing tool "state next") [Read, Web, Skill, Other]
                 `shouldBe` replicate 4 (Right Nothing)
+
+        it "routes no hand-back, stop or message to an agent" $
+            map
+                (\tool -> shell Nothing tool "state next")
+                [HandbackTool, StopAgent, ContinueAgent]
+                `shouldBe` replicate 3 (Right Nothing)
 
     describe "how work begins" $ do
         let startOf role =
@@ -954,16 +909,7 @@ spec = describe "the hooks" $ do
                 wants
                     steps
                     BeginHook
-                    ( BeforeTool
-                        (called Nothing)
-                        tool
-                        Nothing
-                        (KeyMap.fromList [("skill", String skill)])
-                        Nothing
-                        unreported
-                        ByAgentCall
-                        EarlierAllowed
-                    )
+                    (callsTool Nothing tool (KeyMap.fromList [("skill", String skill)]))
         it "begins a spawned lead's run, and a step runner's brief" $
             map (startOf . Just) ["engineer", "10x", "implementer", "review-lead"]
                 `shouldBe` map
@@ -1087,23 +1033,15 @@ spec = describe "the hooks" $ do
 
         it "links every subagent spawned, binding only a flow's worker" $
             map spawnedOf ["implementer", "engineer", "Explore"]
-                `shouldBe` [ Right
-                                ( Just
-                                    ( Binds
-                                        (BindSpawned (AgentId "c1") (Just spawnCall) (Just (AgentRole "implementer")))
-                                    )
-                                )
-                           , Right (Just (Binds (BindSpawned (AgentId "c1") (Just spawnCall) Nothing)))
-                           , Right (Just (Binds (BindSpawned (AgentId "c1") (Just spawnCall) Nothing)))
-                           ]
+                `shouldBe` map
+                    (Right . Just . Binds . BindSpawned (AgentId "c1") (Just spawnCall))
+                    [Just (AgentRole "implementer"), Nothing, Nothing]
 
     describe "where a want goes" $ do
         let worker = AgentKey (AgentId "a2")
             slot = slotOf "/bindings" (SessionId "s") worker
             binding = runId "0a1b2c3d"
-            handedBack = HandedBack "READY" reviewLead (AgentRole "review-lead") unreported
             spanHandback = SpanHandback "READY" unreported
-            link = SpanLink (runId "0a1b2c3d") (SpanId 3)
         it "stashes an unbound worker's hand-back in its slot" $
             case slot of
                 Just at -> delivery handedBack worker slot Nothing Nothing `shouldBe` Stash at
@@ -1120,7 +1058,7 @@ spec = describe "the hooks" $ do
             $ case slot of
                 Just at ->
                     [ delivery spanHandback worker slot (Just binding) Nothing
-                    , delivery spanHandback worker slot Nothing (Just link)
+                    , delivery spanHandback worker slot Nothing (Just spanLink)
                     ]
                         `shouldBe` [Stash at, ToRun]
                 Nothing -> expectationFailure "no slot for the worker"
@@ -1141,20 +1079,18 @@ spec = describe "the hooks" $ do
 
     describe "which run a want answers to" $ do
         let child = runId "1a2b3c4d"
-            link = SpanLink (runId "0a1b2c3d") (SpanId 3)
-            handedBack = HandedBack "READY" reviewLead (AgentRole "review-lead") unreported
             spawn = SpawnRole Nothing Nothing ByAgentCall EarlierAllowed
         it "sends a lead's hand-back to its span's run, not the run it leads" $
-            wantRun handedBack (Just child) (Just child) (Just link)
-                `shouldBe` Just link.run
+            wantRun handedBack (Just child) (Just child) (Just spanLink)
+                `shouldBe` Just spanLink.run
 
         it "holds a lead's hand-back with no span linked yet in no run" $
             wantRun handedBack (Just child) (Just child) Nothing `shouldBe` Nothing
 
         it "sends a worker's hand-back, and a lead's other wants, to the bound run" $
-            [ wantRun handedBack Nothing (Just child) (Just link)
-            , wantRun handedBack (Just (runId "2a3b4c5d")) (Just child) (Just link)
-            , wantRun spawn (Just child) (Just child) (Just link)
+            [ wantRun handedBack Nothing (Just child) (Just spanLink)
+            , wantRun handedBack (Just (runId "2a3b4c5d")) (Just child) (Just spanLink)
+            , wantRun spawn (Just child) (Just child) (Just spanLink)
             ]
                 `shouldBe` [Just child, Just child, Just child]
 
@@ -1263,24 +1199,25 @@ spec = describe "the hooks" $ do
 
     describe "hook record ids" $ do
         let ids =
-                take 2
-                    . hookSources
-                        run
-                        (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
-                        (AgentRole "fixer")
+                take 2 . hookSources run fixerAgent (AgentRole "fixer")
         it "differ between hand-backs" $
             ids "READY" `shouldNotBe` ids "READY abc"
 
         it "differ between one call's records" $
             nub (ids "READY") `shouldBe` ids "READY"
 
+        describe "never change, for a stored one would no longer match" $
+            for_ hookIds $ \(record, sources, digests) ->
+                it record $ sources `shouldBe` map (Hook . Digest) digests
+
+        it "keys an archived session's end on the session and the time to its fraction" $
+            archivedInput
+                (SessionId "s1")
+                (UTCTime (fromGregorian 2026 1 2) 11045.5)
+                `shouldBe` "chief archive s1 2026-01-02 03:04:05.5 UTC"
+
     describe "a hand-back logged already" $ do
-        let sources =
-                hookSources
-                    run
-                    (Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing)
-                    (AgentRole "fixer")
-                    "READY"
+        let sources = hookSources run fixerAgent (AgentRole "fixer") "READY"
             -- The fixer's done, as the hook records it under its record's id.
             hooked n = case line 1 (stepTook (FixDone commit)) of
                 Envelope _ seq' ts ofRun at session done -> Envelope (sources !! n) seq' ts ofRun at session done
@@ -1322,29 +1259,22 @@ spec = describe "the hooks" $ do
 
         it
             "records a restart when the lead lost a span of a step runner, and none for another role's"
-            $ map
-                ( \role ->
-                    restartOf
-                        steps
-                        Startup
-                        ( runAt
-                            [ SpanStarted
-                                ( SpanStart
-                                    (AgentRole role)
-                                    (AgentRole role)
-                                    (Harness "claude-code")
-                                    "b"
-                                    Nothing
-                                    Nothing
-                                    Nothing
-                                    NoRepo
-                                    Fresh
-                                )
-                            ]
-                        )
-                )
-                ["fixer", "Explore"]
-                `shouldBe` [Just Restarted, Nothing]
+            $ do
+                let spanOf role =
+                        SpanStart
+                            role
+                            role
+                            (Harness "claude-code")
+                            "b"
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            Fresh
+                map
+                    (restartOf steps Startup . runAt . pure . SpanStarted . spanOf . AgentRole)
+                    ["fixer", "Explore"]
+                    `shouldBe` [Just Restarted, Nothing]
 
         it "records nothing on a run with no agent at work" $
             map (\source -> restartOf steps source (runAt [])) [Startup, Resumed]
@@ -1369,10 +1299,7 @@ spec = describe "the hooks" $ do
 
         it "tells what a hand-back recorded as context, never rewriting the call" $
             decoded
-                ( replyOf
-                    (Asks (HandedBack "READY" reviewLead (AgentRole "review-lead") unreported))
-                    "state: recorded 9 review.rows -> pick\n"
-                )
+                (replyOf (Asks handedBack) "state: recorded 9 review.rows -> pick\n")
                 `shouldBe` Right
                     ( object
                         [ "decision" .= ("allow" :: Text)
@@ -1440,6 +1367,10 @@ reviewLeadJson = object ["id" .= ("a2" :: Text), "role" .= ("review-lead" :: Tex
 reviewLead :: Agent
 reviewLead = Agent (Just (AgentId "a2")) (Just (AgentRole "review-lead")) Nothing
 
+-- | The agent 'fixer' reads as.
+fixerAgent :: Agent
+fixerAgent = Agent (Just (AgentId "a1")) (Just (AgentRole "fixer")) Nothing
+
 -- | A subagent of this role.
 agentOf :: Text -> Agent
 agentOf name = Agent (Just (AgentId "a3")) (Just (AgentRole name)) Nothing
@@ -1466,8 +1397,8 @@ fanOf steps role =
   where
     graphs = [g, reviewGraph, architectGraph]
     placesOf graph' =
-        Set.toList
-            (Set.fromList (map fst (Map.keys graph'.edges)) <> Map.keysSet graph'.groupStates)
+        Set.toList $
+            Set.map fst (Map.keysSet graph'.edges) <> Map.keysSet graph'.groupStates
     -- Seq 0 starts the run, 1 sets its Fuel, 2 and 3 pick research and spawn: 4 starts the span.
     spawn =
         spanStartOf
@@ -1498,12 +1429,93 @@ called agent =
         , launchDir = absPath "/w"
         }
 
+-- | This agent about to call this tool: with no id, model or usage, by itself, denied by no hook.
+callsTool :: Maybe Agent -> Tool -> Object -> HookEvent
+callsTool agent tool input =
+    BeforeTool
+        (called agent)
+        tool
+        Nothing
+        input
+        Nothing
+        unreported
+        ByAgentCall
+        EarlierAllowed
+
+-- | This agent about to spawn, naming no model.
+spawns ::
+    Maybe Agent -> Maybe ToolCallId -> Object -> Origin -> Earlier -> HookEvent
+spawns agent toolCall input = BeforeTool (called agent) Delegate toolCall input Nothing unreported
+
+-- | This agent about to hand back, after these 'tokens'.
+handsBack :: Maybe Agent -> Object -> HookEvent
+handsBack agent input =
+    BeforeTool
+        (called agent)
+        HandbackTool
+        Nothing
+        input
+        Nothing
+        tokens
+        ByAgentCall
+        EarlierAllowed
+
+-- | The review lead's hand-back, its usage unreported.
+handedBack :: Want
+handedBack = HandedBack "READY" reviewLead (AgentRole "review-lead") unreported
+
+-- | The span a hand-back closes, in the run that spawned its agent.
+spanLink :: SpanLink
+spanLink = SpanLink (runId "0a1b2c3d") (SpanId 3)
+
+-- | One event of each kind, the lead's, in 'HookEvent''s order.
+oneOfEach :: [HookEvent]
+oneOfEach =
+    [ SessionStart lead (claudeOpened Startup)
+    , callsTool Nothing Other KeyMap.empty
+    , AfterTool lead Other Nothing KeyMap.empty Null Nothing
+    , AgentStart lead
+    , PromptExpansion lead "qa" Nothing
+    , AgentStop lead [] unreported Nothing [] noRequests
+    , AgentError lead UnknownError ""
+    , SessionEnded lead EndedByExit Nothing
+    ]
+  where
+    lead = called Nothing
+
+-- | Each hook, by name, and the events it refuses, both in their types' order.
+undeclaredAt :: [(Text, [Text])]
+undeclaredAt =
+    [ ("resume", ["beforeTool", "afterTool"] <> agentEvents)
+    , ("spawn", ["sessionStart", "afterTool"] <> agentEvents)
+    , ("handback", ["sessionStart", "afterTool"] <> agentEvents)
+    , ("bind", ["sessionStart", "beforeTool"] <> agentEvents)
+    , ("route", ["sessionStart", "afterTool"] <> agentEvents)
+    ,
+        ( "begin"
+        , ["sessionStart", "afterTool", "agentStop", "agentError", "sessionEnded"]
+        )
+    , ("stop", ["sessionStart", "beforeTool", "agentStart", "promptExpansion"])
+    , ("sent", ["sessionStart", "beforeTool"] <> agentEvents)
+    , ("context", ["sessionStart", "beforeTool"] <> agentEvents)
+    ]
+  where
+    agentEvents = ["agentStart", "promptExpansion", "agentStop", "agentError", "sessionEnded"]
+
 spawnCall :: ToolCallId
 spawnCall = ToolCallId "toolu_1"
 
 -- | A spawn's input naming its role and brief.
 spawnInput :: Object
 spawnInput = KeyMap.fromList [("subagent_type", "Explore"), ("prompt", "find the hooks")]
+
+-- | A spawn's input naming its role alone: too little for a span.
+implementerInput :: Object
+implementerInput = KeyMap.fromList [("subagent_type", "implementer")]
+
+-- | The lead's spawn with 'spawnInput', on the wire.
+leadSpawns :: LBS.ByteString
+leadSpawns = beforeTool "delegate" Null (Object spawnInput)
 
 -- | The span 'spawnInput' starts by 'spawnCall'.
 explored :: Spawn
@@ -1522,15 +1534,13 @@ message text = KeyMap.fromList [("message", String text)]
 -- | The lead's Claude Code session starting for this reason.
 sessionStart :: Text -> LBS.ByteString
 sessionStart source =
-    encodeObject
-        ( common Null
-            <> KeyMap.fromList
-                [ ("event", "sessionStart")
-                , ("source", String source)
-                , ("request_model", "claude-opus-5-5")
-                , ("provider_name", "anthropic")
-                ]
-        )
+    wire
+        Null
+        [ ("event", "sessionStart")
+        , ("source", String source)
+        , ("request_model", "claude-opus-5-5")
+        , ("provider_name", "anthropic")
+        ]
 
 -- | What 'sessionStart' tells, for this reason.
 claudeOpened :: StartSource -> Opened
@@ -1544,16 +1554,14 @@ transcriptFile = "/home/u/.claude/projects/p/s.jsonl"
 
 beforeTool :: Text -> Value -> Value -> LBS.ByteString
 beforeTool tool agent input =
-    encodeObject
-        ( common agent
-            <> KeyMap.fromList
-                [ ("event", "beforeTool")
-                , ("tool", String tool)
-                , ("call", Null)
-                , ("input", input)
-                , ("history", Array mempty)
-                ]
-        )
+    wire
+        agent
+        [ ("event", "beforeTool")
+        , ("tool", String tool)
+        , ("call", Null)
+        , ("input", input)
+        , ("history", Array mempty)
+        ]
 
 afterToolFields :: Text -> Object
 afterToolFields tool =
@@ -1582,26 +1590,22 @@ event = \case
 -- | This agent's request failing for good, of this kind, with this text.
 agentError :: Value -> Text -> Text -> LBS.ByteString
 agentError agent kind detail =
-    encodeObject
-        ( common agent
-            <> KeyMap.fromList
-                [ ("event", "agentError")
-                , ("error_type", String kind)
-                , ("detail", String detail)
-                ]
-        )
+    wire
+        agent
+        [ ("event", "agentError")
+        , ("error_type", String kind)
+        , ("detail", String detail)
+        ]
 
 -- | The session ending for this reason.
 sessionEnded :: Text -> LBS.ByteString
 sessionEnded reason =
-    encodeObject
-        ( common Null
-            <> KeyMap.fromList
-                [ ("event", "sessionEnded")
-                , ("reason", String reason)
-                , ("context_peak_tokens", Null)
-                ]
-        )
+    wire
+        Null
+        [ ("event", "sessionEnded")
+        , ("reason", String reason)
+        , ("context_peak_tokens", Null)
+        ]
 
 -- | This agent stopping, these agents running.
 agentStop :: Value -> [Text] -> LBS.ByteString
@@ -1613,15 +1617,13 @@ agentStopSaying agent said = agentStopWith agent [] (String said)
 
 agentStopWith :: Value -> [Text] -> Value -> LBS.ByteString
 agentStopWith agent running said =
-    encodeObject
-        ( common agent
-            <> KeyMap.fromList
-                [ ("event", "agentStop")
-                , ("running", toJSON running)
-                , ("final_message", said)
-                , ("waits", toJSON ([] :: [Value]))
-                ]
-        )
+    wire
+        agent
+        [ ("event", "agentStop")
+        , ("running", toJSON running)
+        , ("final_message", said)
+        , ("waits", Array mempty)
+        ]
 
 -- | The lead's stop, none running, reporting these requests.
 agentStopRequesting :: Value -> LBS.ByteString
@@ -1744,28 +1746,25 @@ on = UTCTime (fromGregorian 2026 12 4)
 -- | A subagent of this role starting.
 agentStart :: Text -> LBS.ByteString
 agentStart role =
-    encodeObject
-        ( common (object ["id" .= ("a1" :: Text), "role" .= role])
-            <> KeyMap.fromList [("event", "agentStart")]
-        )
+    wire (object ["id" .= ("a1" :: Text), "role" .= role]) [("event", "agentStart")]
 
 -- | An engineer starting, its agent object carrying these extra keys.
 agentStartWith :: [(Key.Key, Value)] -> LBS.ByteString
 agentStartWith extra =
-    encodeObject
-        ( common
-            (Object (KeyMap.fromList ([("id", "a1"), ("role", "engineer")] <> extra)))
-            <> KeyMap.fromList [("event", "agentStart")]
-        )
+    wire
+        (Object (KeyMap.fromList ([("id", "a1"), ("role", "engineer")] <> extra)))
+        [("event", "agentStart")]
 
 -- | The lead's typed @/<skill>@ expanding, with these words typed after it.
 promptExpansion :: Text -> Value -> LBS.ByteString
 promptExpansion skill args =
-    encodeObject
-        ( common Null
-            <> KeyMap.fromList
-                [("event", "promptExpansion"), ("skill", String skill), ("args", args)]
-        )
+    wire
+        Null
+        [("event", "promptExpansion"), ("skill", String skill), ("args", args)]
+
+-- | An event of this agent's with these fields beside the 'common' ones.
+wire :: Value -> [(Key.Key, Value)] -> LBS.ByteString
+wire agent fields = encodeObject (common agent <> KeyMap.fromList fields)
 
 common :: Value -> Object
 common agent =
@@ -1808,9 +1807,7 @@ without :: Text -> LBS.ByteString -> LBS.ByteString
 without key = edited (KeyMap.delete (Key.fromText key))
 
 edited :: (Object -> Object) -> LBS.ByteString -> LBS.ByteString
-edited change raw = case eitherDecode raw of
-    Right (Object o) -> encodeObject (change o)
-    _ -> raw
+edited change = either error (encodeObject . change) . eitherDecode
 
 encodeObject :: Object -> LBS.ByteString
 encodeObject = encode . Object
@@ -1905,3 +1902,106 @@ reasonOf = \case
 
 -- | @vocabulary.json@: each list of names.
 type Vocabulary = Map Text [Text]
+
+{- | Each hook record's ids for fixed inputs, taken from main at 92817757. The
+logs hold ids made this way, so a red row is a bug in the code, never a digest
+to update.
+-}
+hookIds :: [(String, [Source], [Text])]
+hookIds =
+    [
+        ( "hand-back"
+        , take
+            2
+            ( hookSources
+                lead
+                (Agent (Just worker) (Just fixerRole) Nothing)
+                fixerRole
+                "READY"
+            )
+        , ["cc586486ce70b46f", "cc586386ce70b2bc"]
+        )
+    ,
+        ( "hand-back of no named agent"
+        , take
+            1
+            (hookSources lead (Agent Nothing (Just fixerRole) Nothing) fixerRole "READY")
+        , ["c245d3e39b80ebdd"]
+        )
+    ,
+        ( "hand-back refused"
+        , [handbackRefusedSource lead (Just worker) fixerRole "done"]
+        , ["0db0488c847945d9"]
+        )
+    ,
+        ( "hand-back refused of no named agent"
+        , [handbackRefusedSource lead Nothing fixerRole "done"]
+        , ["7358504b29649693"]
+        )
+    , ("span started", [spanStartedSource lead call], ["f2fb7f7ccd54d1cc"])
+    , ("span ended", [spanEndedSource lead spanned], ["ab924edaa9439cc1"])
+    , ("span replaced", [spanReplacedSource lead spanned], ["0be829876e9092eb"])
+    ,
+        ( "span continued"
+        , [spanContinuedSource lead worker spanned]
+        , ["a110519741b0042c"]
+        )
+    ,
+        ( "self-resume step"
+        , [selfResumeSource lead (Just call) DrainFinished]
+        , ["e116319326e314f3"]
+        )
+    ,
+        ( "observation of a call"
+        ,
+            [ observedSource
+                lead
+                (Just call)
+                (HandbackRefused Main fixerRole Nothing NoToken "done")
+            ]
+        , ["5d5150896922ef8c"]
+        )
+    , ("chief's message sent", [chiefSentSource lead call], ["f189d01659506059"])
+    , ("slice sent", [sliceSentSource lead call], ["5862fe5cc7e4fc01"])
+    , ("slice stopped", [sliceStoppedSource lead spanned], ["81bd13a2bac792a2"])
+    ,
+        ( "observations of a hook's input"
+        , take 2 (observedInputSources "{}")
+        , ["b7c8825f9eb36b9f", "bddf51f760778c12"]
+        )
+    , ("agent ended", [agentEndedSource lead worker], ["db8ffa997585e2ae"])
+    , ("agent returned", [agentReturnedSource lead worker], ["aef9f92eb2c08d1d"])
+    ,
+        ( "span bound"
+        , [spanBoundSource (SpanLink lead spanned) worker]
+        , ["dd2b2747980a6bd7"]
+        )
+    , ("agent gone", [goneSource child 9], ["b809d05a199cd81d"])
+    ,
+        ( "hand-back up"
+        , take 2 (handedUpSources child "7")
+        , ["5c0e8dbced9b99d4", "5c0e8ebced9b9b87"]
+        )
+    , ("answer down", [answeredDownSource link qid], ["b1a9d6b0856aaf5f"])
+    ,
+        ( "park down"
+        , [parkedDownSource link qid (oneLine "later")]
+        , ["f4cbab249e579702"]
+        )
+    , ("child spawned", [childSpawnedSource link], ["e9c6ef2a1d105b66"])
+    , ("child reopened", [childReopenedSource link (Just 12)], ["405b9c083db1036b"])
+    ,
+        ( "child reopened with no stop"
+        , [childReopenedSource link Nothing]
+        , ["06d57950440f5af6"]
+        )
+    ]
+  where
+    lead = runId "r7f2"
+    worker = AgentId "a1"
+    fixerRole = AgentRole "fixer"
+    call = ToolCallId "call_1"
+    spanned = SpanId 4
+    child = runId "c1"
+    link = ParentChild {parent = lead, child}
+    qid = QId child 3

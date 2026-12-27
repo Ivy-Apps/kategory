@@ -4,7 +4,7 @@ the log it writes. The e2e specs prove the same over a real repo and binary.
 module State.Cli.Shell.MainSpec (spec) where
 
 import Data.Entity.Event (EventRow (..))
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List (isSuffixOf)
 import Data.Map.Strict qualified as Map
@@ -13,6 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
+import Effects.Store.Connection (Foreign (..), OpenRefusal (..))
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -86,8 +87,8 @@ spec = describe "state over the doubles" $ do
             it "resumes the run whichever way its notes dir is spelled" $ \world -> do
                 run <- startedRun world
 
-                again <- succeeded =<< state world ["init", "--notes", "/notes/"]
-                dotted <- succeeded =<< state world ["init", "--notes", "/./notes"]
+                again <- called world ["init", "--notes", "/notes/"]
+                dotted <- called world ["init", "--notes", "/./notes"]
 
                 (again, dotted)
                     `shouldBe` ( ["resumed " <> run, "run " <> run, "next: state next"]
@@ -98,7 +99,7 @@ spec = describe "state over the doubles" $ do
                 run <- startedRun world
 
                 refused <- state world ["init", "--notes", "/other"]
-                shown <- succeeded =<< state world ["show"]
+                shown <- called world ["show"]
 
                 (refused.code, refused.out, refused.err)
                     `shouldBe` ( 2
@@ -156,7 +157,7 @@ spec = describe "state over the doubles" $ do
 
             it "starts a run in another notes dir once the worktree's run stopped" $ \world -> do
                 _ <- startedRun world
-                _ <- succeeded =<< state world ["stop", "replan", "the", "plan", "is", "wrong"]
+                succeeds world ["stop", "replan", "the", "plan", "is", "wrong"]
 
                 ran <- state world ["init", "--notes", "/other"]
 
@@ -167,43 +168,35 @@ spec = describe "state over the doubles" $ do
                 "starts a run once per notes dir, and refuses one there after it stopped, telling how to reopen it"
                 $ \world -> do
                     run <- startedRun world
-                    again <- succeeded =<< state world ["init", "--notes", Text.pack notes]
-                    _ <- succeeded =<< state world ["stop", "replan", "the", "plan", "is", "wrong"]
+                    again <- called world ["init", "--notes", Text.pack notes]
+                    succeeds world ["stop", "replan", "the", "plan", "is", "wrong"]
 
                     refused <- state world ["init", "--notes", "/notes"]
 
                     again
                         `shouldBe` ["resumed " <> run, "run " <> run, "next: state next"]
-                    (refused.code, refused.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state init: --notes /notes, run "
-                                            <> run
-                                            <> " - it stopped: replan the plan is wrong, so it works in no worktree"
-                                       , "fix: state init --resume "
-                                            <> run
-                                            <> " --reopen \"<why>\" takes it over where it stopped"
-                                       ]
-                                   )
+                    refused
+                        `shouldRefuseWith` [ "state init: --notes /notes, run "
+                                                <> run
+                                                <> " - it stopped: replan the plan is wrong, so it works in no worktree"
+                                           , "fix: state init --resume "
+                                                <> run
+                                                <> " --reopen \"<why>\" takes it over where it stopped"
+                                           ]
 
             it "refuses a run in a notes dir whose run finished" $ \world -> do
-                _ <- drive world lowPath
-                shown : _ <- succeeded =<< state world ["show"]
-                let run = Text.takeWhile (/= ' ') (Text.drop (Text.length "run: ") shown)
+                run <- finishedRun world
 
                 refused <- state world ["init", "--notes", Text.pack notes]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: --notes "
-                                        <> Text.pack notes
-                                        <> ", run "
-                                        <> run
-                                        <> " - it finished, so it works in no worktree"
-                                   , "fix: state init --notes <a new dir> starts a new run"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: --notes "
+                                            <> Text.pack notes
+                                            <> ", run "
+                                            <> run
+                                            <> " - it finished, so it works in no worktree"
+                                       , "fix: state init --notes <a new dir> starts a new run"
+                                       ]
 
             it "stamps each line with the clock, HEAD and the session STATE_SESSION names" $ \world -> do
                 modifyIORef'
@@ -237,19 +230,16 @@ spec = describe "state over the doubles" $ do
 
                 ran <- state world ["init", "--notes", "/notes"]
 
-                (ran.code, ran.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: not inside a git work tree - git rev-parse --absolute-git-dir: fatal: not a git repository"
-                                   , "fix: cd <worktree>; state keeps one run per worktree"
-                                   ]
-                               )
+                ran
+                    `shouldRefuseWith` [ "state init: not inside a git work tree - git rev-parse --absolute-git-dir: fatal: not a git repository"
+                                       , "fix: cd <worktree>; state keeps one run per worktree"
+                                       ]
 
         describe "next" $ do
             it "runs the engineer flow at Balanced from init to its end" $ \world -> do
                 transcript <- drive world balancedPath
 
-                done <- succeeded =<< state world ["next"]
+                done <- called world ["next"]
 
                 transcript `shouldBe` balancedTranscript
                 take 5 done
@@ -265,7 +255,7 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     transcript <- drive world lowPath
 
-                    done <- succeeded =<< state world ["next"]
+                    done <- called world ["next"]
 
                     transcript `shouldBe` lowTranscript
                     take 1 done `shouldBe` ["DONE " <> prUrl]
@@ -289,7 +279,7 @@ spec = describe "state over the doubles" $ do
                     it ("leaves no skip to the agent, and asks Confirm, at " <> Text.unpack fuel) $ \world -> do
                         outs <- driveOut world (Record ["fuel.set", fuel] : toBuilt)
                         _ : confirm <-
-                            succeeded =<< state world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
+                            called world ["ask", "--kind", "Confirm", "the", "plan", "holds?"]
 
                         let said = concat outs
                         ( filter ("skip it" `Text.isInfixOf`) said
@@ -304,7 +294,7 @@ spec = describe "state over the doubles" $ do
             it "prints each record it advises with its arguments" $ \world -> do
                 _ <- drive world (Record ["fuel.set", "balanced"] : throughDerisk)
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 take 1 advice `shouldBe` ["RUN state record plan.done <path>"]
 
@@ -314,7 +304,7 @@ spec = describe "state over the doubles" $ do
                     [unset, set, taken] <-
                         driveOut world [Record ["fuel.set", "balanced"], Record ["gather.enough"]]
 
-                    let rows = Text.lines (Render.fuelAt Balanced (Render.Lead (leadOf EngineerFlow)))
+                    let rows = Text.lines . Render.fuelAt Balanced . Render.Lead . leadOf $ EngineerFlow
                         caption = filter ("Your Fuel rows" `Text.isPrefixOf`)
                     (caption unset, caption set, caption taken)
                         `shouldBe` ([], ["Your Fuel rows at Balanced:"], [])
@@ -323,44 +313,42 @@ spec = describe "state over the doubles" $ do
             it "prints a 10x lead's Fuel rows at Max, the level its init sets" $ \world -> do
                 _ <- startedIn world ["--flow", "10x"]
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 advice
                     `shouldContain` ( "Your Fuel rows at Max:"
                                         : ""
-                                        : Text.lines (Render.fuelAt Max (Render.Lead (leadOf TenXFlow)))
+                                        : (Text.lines . Render.fuelAt Max . Render.Lead . leadOf $ TenXFlow)
                                     )
 
             it "goes on without GitHub when gh cannot be read, saying why" $ \world -> do
                 _ <- startedRun world
                 modifyIORef' world (\w -> w {pr = PrViewTimedOut 10})
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 advice `shouldContain` ["  PR sync skipped - gh pr view timed out after 10s"]
 
             it
                 "names no stall while the run, its open span and its child logged within 30 minutes"
                 $ \world -> do
-                    parent <- tenXAtFanOut world
-                    _ <- childRun world parent "/child" "t1"
+                    _ <- fannedOutChild world
                     atWorktree world "/work"
                     editLog world (appendSpan "researcher")
                     later world (30 * 60)
 
-                    advice <- succeeded =<< state world ["next"]
+                    advice <- called world ["next"]
 
                     filter ("no events" `Text.isInfixOf`) advice `shouldBe` []
 
             it "names the run, its open span and its running child quiet past 30 minutes" $ \world -> do
-                parent <- tenXAtFanOut world
-                child <- childRun world parent "/child" "t1"
+                child <- fannedOutChild world
                 atWorktree world "/work"
                 editLog world (appendSpan "researcher")
                 [opened] <- map (.seq) . take 1 . reverse <$> logged world
                 later world (31 * 60)
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 filter ("no events" `Text.isInfixOf`) advice
                     `shouldBe` [ "  the run: no events for 31m - check its workers; if stuck, state handover"
@@ -373,19 +361,17 @@ spec = describe "state over the doubles" $ do
                 later world (31 * 60)
                 _ <- state world ["wake", "check"]
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 filter ("no events" `Text.isInfixOf`) advice
                     `shouldBe` ["  the run: no events for 31m - check its workers; if stuck, state handover"]
 
             it "says a usage limit stopped the lead when the run logged nothing since" $ \world -> do
                 _ <- startedRun world
-                editLog
-                    world
-                    (appendEventAfter 60 (Observed (AgentErrored Main RateLimited "limit")))
+                editLog world usageLimited
                 [stoppedAt] <- map (.ts) . take 1 . reverse <$> logged world
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 filter ("usage limit" `Text.isInfixOf`) advice
                     `shouldBe` [ "  a usage limit stopped the lead at "
@@ -395,13 +381,11 @@ spec = describe "state over the doubles" $ do
 
             it "says no usage limit stopped the lead once the run logged after it" $ \world -> do
                 _ <- startedRun world
-                editLog
-                    world
-                    (appendEventAfter 60 (Observed (AgentErrored Main RateLimited "limit")))
+                editLog world usageLimited
                 later world 120
-                _ <- succeeded =<< state world ["record", "fuel.set", "balanced"]
+                succeeds world ["record", "fuel.set", "balanced"]
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 filter ("usage limit" `Text.isInfixOf`) advice `shouldBe` []
 
@@ -410,7 +394,7 @@ spec = describe "state over the doubles" $ do
                 modifyIORef' world (\w -> w {pr = prOn "gone" IsDraft})
                 Sha head' <- headOf . (.commits) <$> readIORef world
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 advice
                     `shouldSatisfy` any
@@ -424,13 +408,10 @@ spec = describe "state over the doubles" $ do
             it "refuses with no run in the worktree, with exit 2" $ \world -> do
                 ran <- state world ["next"]
 
-                (ran.code, ran.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state next: no run in this worktree - no state init ran here"
-                                   , "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\""
-                                   ]
-                               )
+                ran
+                    `shouldRefuseWith` [ "state next: no run in this worktree - no state init ran here"
+                                       , "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\""
+                                       ]
 
             it "names the command run in the worktree of the run its session is bound to" $ \world -> do
                 _ <- boundRun world
@@ -439,13 +420,10 @@ spec = describe "state over the doubles" $ do
 
                 ran <- state world ["record", "fuel.set", "max"]
 
-                (ran.code, ran.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: no run in this worktree - no state init ran here"
-                                   , "fix: cd /work && state record fuel.set max"
-                                   ]
-                               )
+                ran
+                    `shouldRefuseWith` [ "state record: no run in this worktree - no state init ran here"
+                                       , "fix: cd /work && state record fuel.set max"
+                                       ]
 
             it "names the init that takes over the session's run once its worktree is gone" $ \world -> do
                 addWorktree world "/wt"
@@ -473,7 +451,7 @@ spec = describe "state over the doubles" $ do
                     it
                         ("names the init of the lead skill " <> Text.unpack skill <> " its session began")
                         $ \world -> do
-                            _ <- succeeded =<< hook world "begin" (typedSkill skill Nothing)
+                            hookSucceeds world "begin" (typedSkill skill Nothing)
                             sessionExported world
 
                             ran <- state world ["next"]
@@ -507,15 +485,12 @@ spec = describe "state over the doubles" $ do
 
                 old <- state world ["next"]
 
-                (old.code, old.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state next: run "
-                                        <> run
-                                        <> " has an event this state cannot read - seq 1, type started (schema_version 2)"
-                                   , "fix: upgrade state"
-                                   ]
-                               )
+                old
+                    `shouldRefuseWith` [ "state next: run "
+                                            <> run
+                                            <> " has an event this state cannot read - seq 1, type started (schema_version 2)"
+                                       , "fix: upgrade state"
+                                       ]
 
         describe "record" $ do
             it
@@ -537,7 +512,7 @@ spec = describe "state over the doubles" $ do
                                    )
                     events <- loggedEvents world
                     last events `shouldBe` "refused"
-                    warned <- succeeded =<< state world ["next"]
+                    warned <- called world ["next"]
                     take 5 warned
                         `shouldBe` [ "RUN one option below"
                                    , "refused: ready.done - no such arrow out of gather"
@@ -545,7 +520,7 @@ spec = describe "state over the doubles" $ do
                                    , "fix: state record gather.interview"
                                    , "fix: state record gather.research"
                                    ]
-                    shown <- succeeded =<< state world ["show"]
+                    shown <- called world ["show"]
                     -- Each fix its own line of show's, behind one fix:.
                     filter (\line -> any (`Text.isPrefixOf` line) ["refused: ", "fix: "]) shown
                         `shouldBe` drop 1 (take 5 warned)
@@ -557,13 +532,10 @@ spec = describe "state over the doubles" $ do
 
                     refused <- state world ["record", "await_ci.green"]
 
-                    (refused.code, refused.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state record: await_ci.green - no such arrow out of simplify_pr"
-                                       , "fix: state record simplify_pr.done"
-                                       ]
-                                   )
+                    refused
+                        `shouldRefuseWith` [ "state record: await_ci.green - no such arrow out of simplify_pr"
+                                           , "fix: state record simplify_pr.done"
+                                           ]
 
             it "appends the event and prints it with where the run is now" $ \world -> do
                 _ <- startedRun world
@@ -589,25 +561,25 @@ spec = describe "state over the doubles" $ do
 
                 ran <- state world ["record"]
 
-                (ran.code, take 1 ran.err) `shouldBe` (2, ["Missing: EVENT"])
+                ran `shouldRefuseSaying` "Missing: EVENT"
                 ran.err `shouldSatisfy` any (Text.isPrefixOf "  fuel.set ")
                 loggedEvents world `shouldReturn` ["started"]
 
         describe "handback" $ do
             it "records a role's hand-back from stdin" $ \world -> do
                 _ <-
-                    drive world ([Record ["fuel.set", "balanced"]] <> throughDerisk <> [Planned])
+                    drive world (Record ["fuel.set", "balanced"] : throughDerisk <> [Planned])
 
                 ran <- stateIn world "READY\nDone.\n" ["handback", "simplify-plan"]
 
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
                 recorded ran.out `shouldBe` ["simplify_plan.done -> generalize_plan"]
 
             it
                 "records a simplify-plan's report from stdin, which opens with no token"
                 $ \world -> do
                     _ <-
-                        drive world ([Record ["fuel.set", "balanced"]] <> throughDerisk <> [Planned])
+                        drive world (Record ["fuel.set", "balanced"] : throughDerisk <> [Planned])
 
                     ran <-
                         stateIn
@@ -615,47 +587,25 @@ spec = describe "state over the doubles" $ do
                             "# Plan (simplify proposal)\n## Goals\n"
                             ["handback", "simplify-plan"]
 
-                    (ran.code, ran.err) `shouldBe` (0, [])
+                    shouldSucceedCleanly ran
                     recorded ran.out `shouldBe` ["simplify_plan.done -> generalize_plan"]
 
             it "advises a worker's BLOCKED for triage until the run asks it as its own" $ \world -> do
-                _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            "BLOCKED no access\n"
-                            ["handback", "implementer", "--slice", "s1"]
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
+                succeedsIn
+                    world
+                    "BLOCKED no access\n"
+                    ["handback", "implementer", "--slice", "s1"]
 
-                blocked <- succeeded =<< state world ["next"]
-                asked : _ <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "ask"
-                            , "--kind"
-                            , "Pick"
-                            , "--from"
-                            , "implementer"
-                            , "retry"
-                            , "with"
-                            , "a"
-                            , "token?"
-                            ]
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "rule"
-                            , Text.drop (Text.length "asked ") asked
-                            , "--answer"
-                            , "retry"
-                            , "--why"
-                            , "token granted"
-                            , "--cost"
-                            , "none"
-                            ]
-                ruled <- succeeded =<< state world ["next"]
+                blocked <- called world ["next"]
+                qid <-
+                    askedQId
+                        world
+                        ["--kind", "Pick", "--from", "implementer", "retry", "with", "a", "token?"]
+                succeeds
+                    world
+                    ["rule", qid, "--answer", "retry", "--why", "token granted", "--cost", "none"]
+                ruled <- called world ["next"]
 
                 take 1 blocked
                     `shouldBe` [ "RUN state ask --kind <kind> --from implementer <question> - triage: BLOCKED no access"
@@ -665,7 +615,7 @@ spec = describe "state over the doubles" $ do
             it
                 "refuses a hand-back with no token on line 1, its fix piping it again with one"
                 $ \world -> do
-                    _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
+                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
 
                     ran <- stateIn world "Done, all green.\n" ["handback", "implementer"]
 
@@ -676,7 +626,7 @@ spec = describe "state over the doubles" $ do
             it
                 "refuses a Touches line with words after its areas, its fix piping it again with bare names"
                 $ \world -> do
-                    _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
+                    _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
                     untouched <- loggedEvents world
 
                     ran <-
@@ -708,12 +658,12 @@ spec = describe "state over the doubles" $ do
 
                     -- The shape comes from the simplify_pr task (flows/steps.nix), so the
                     -- refusal and the task cannot drift apart.
-                    let asked = snd (Text.breakOnEnd "Hand back " (Table.row table SimplifyPR).task)
+                    let asked = snd . Text.breakOnEnd "Hand back " $ (Table.row table SimplifyPR).task
                         shape =
-                            Text.replace
-                                "<head sha>"
-                                sha
-                                (Text.dropWhileEnd (== '.') (Text.filter (/= '`') asked))
+                            Text.replace "<head sha>" sha
+                                . Text.dropWhileEnd (== '.')
+                                . Text.filter (/= '`')
+                                $ asked
                     (ran.code, drop 1 ran.err)
                         `shouldBe` (2, ["fix: state handback pr-simplifier < <the hand-back, " <> shape <> ">"])
                     loggedEvents world `shouldReturn` untouched
@@ -723,8 +673,8 @@ spec = describe "state over the doubles" $ do
 
                 ran <- stateIn world "READY\n\xff\n" ["handback", "researcher"]
 
-                (ran.code, ran.err)
-                    `shouldBe` (2, ["state handback: the hand-back - stdin is not UTF-8", "fix: state help"])
+                ran
+                    `shouldRefuseWith` ["state handback: the hand-back - stdin is not UTF-8", "fix: state help"]
                 loggedEvents world `shouldReturn` ["started"]
 
             it "refuses a role the flows do not know, with exit 2" $ \world -> do
@@ -746,7 +696,7 @@ spec = describe "state over the doubles" $ do
                         , Record ["gaps.done"]
                         ]
 
-                done <- succeeded =<< state world ["next"]
+                done <- called world ["next"]
 
                 take 1 done `shouldBe` ["DONE " <> prUrl]
 
@@ -754,11 +704,10 @@ spec = describe "state over the doubles" $ do
                 _ <- drive world []
 
                 moved <-
-                    succeeded
-                        =<< state world ["override", "spawn_review", "resume", "after", "a", "crash"]
+                    called world ["override", "spawn_review", "resume", "after", "a", "crash"]
 
                 moved `shouldBe` ["recorded 2 overridden -> spawn_review", "next: state next"]
-                shown <- succeeded =<< state world ["show"]
+                shown <- called world ["show"]
                 shown `shouldContain` ["step: spawn_review"]
 
             it "refuses an override to an unknown state, listing the states" $ \world -> do
@@ -766,28 +715,23 @@ spec = describe "state over the doubles" $ do
 
                 refused <- state world ["override", "nowhere", "why"]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state override: override to nowhere - the flow has no single state of that name"
-                                   , "fix: state override \"<state>\" \"<why>\"  # one of: fuel gather gather/researchers gather/notes gather/research interview skip_derisk derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe skip_polish visual simplify_pr await_ci fix_pr ready gaps"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state override: override to nowhere - the flow has no single state of that name"
+                                       , "fix: state override \"<state>\" \"<why>\"  # one of: fuel gather gather/researchers gather/notes gather/research interview skip_derisk derisk derisk/researchers derisk/notes derisk/derisk_research derisk_interview plan skip_refine simplify_plan generalize_plan standards_plan align_plan present confirm adjust draft slice implement_slice implementers implement skip_refactor refactor spawn_review review judged pick fix_slice fixers fix re_review describe skip_polish visual simplify_pr await_ci fix_pr ready gaps"
+                                       ]
 
             it "needs a state and why" $ \world -> do
                 ran <- state world ["override", "review"]
 
-                (ran.code, take 1 ran.err) `shouldBe` (2, ["Missing: <why>"])
+                ran `shouldRefuseSaying` "Missing: <why>"
 
         describe "void" $ do
             it "voids a line, the run replaying as if it was never logged" $ \world -> do
                 _ <- drive world []
-                _ <-
-                    succeeded
-                        =<< state world ["override", "review", "resume", "after", "a", "crash"]
+                succeeds world ["override", "review", "resume", "after", "a", "crash"]
 
-                voided <- succeeded =<< state world ["void", "2", "overridden", "in", "error"]
-                shown <- succeeded =<< state world ["show"]
+                voided <- called world ["void", "2", "overridden", "in", "error"]
+                shown <- called world ["show"]
 
                 (voided, "step: review" `elem` shown)
                     `shouldBe` (["recorded 3 voided -> fuel", "next: state next"], False)
@@ -801,19 +745,17 @@ spec = describe "state over the doubles" $ do
                     -- The quoted text after the seq, kind and severity.
                     textOf = Text.takeWhile (/= '"') . Text.drop 1 . Text.dropWhile (/= '"')
                 _ <- drive world []
-                _ <- succeeded =<< state world ["record", "gap", "--source", "harness", "one"]
-                _ <- succeeded =<< state world ["record", "gap", "--source", "harness", "two"]
-                listed <- gapsOf <$> (succeeded =<< state world ["show"])
+                succeeds world ["record", "gap", "--source", "harness", "one"]
+                succeeds world ["record", "gap", "--source", "harness", "two"]
+                listed <- gapsOf <$> called world ["show"]
 
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            ( ["void"]
-                                <> take 1 (map (Text.takeWhile (/= ' ')) listed)
-                                <> ["recorded", "in", "error"]
-                            )
-                shown <- gapsOf <$> (succeeded =<< state world ["show"])
+                succeeds
+                    world
+                    ( ["void"]
+                        <> take 1 (map (Text.takeWhile (/= ' ')) listed)
+                        <> ["recorded", "in", "error"]
+                    )
+                shown <- gapsOf <$> called world ["show"]
 
                 (map textOf listed, map textOf shown) `shouldBe` (["one", "two"], ["two"])
 
@@ -852,10 +794,10 @@ spec = describe "state over the doubles" $ do
                     putFile world (sessionBindings </> "a1") "run ffff0000\n"
                     addWorktree world "/target"
 
-                    moved <- succeeded =<< state world ["move", "/target"]
+                    moved <- called world ["move", "/target"]
                     old <- state world ["show"]
                     atWorktree world "/target"
-                    shown <- succeeded =<< state world ["show"]
+                    shown <- called world ["show"]
                     kept <- traverse (fileBytes world . (sessionBindings </>)) ["main", "a1"]
 
                     (moved, old.code, take 1 shown)
@@ -873,10 +815,10 @@ spec = describe "state over the doubles" $ do
                 modifyIORef' world (\w -> w {origin = Just "git@github.com:o/r.git"})
                 addWorktree world "/target"
 
-                _ <- succeeded =<< state world ["move", "/target"]
+                succeeds world ["move", "/target"]
 
                 events <- logged world
-                map (.event) (take 1 (reverse events))
+                (map (.event) . take 1 . reverse $ events)
                     `shouldBe` [WorktreeMoved (absolutePath "/target") (Just (Repo "o" "r"))]
 
             it
@@ -885,21 +827,18 @@ spec = describe "state over the doubles" $ do
                     run <- startedRun world
                     putFile world (sessionBindings </> "main") ("run " <> run <> "\n")
                     addWorktree world "/target"
-                    _ <- succeeded =<< state world ["move", "/target"]
+                    succeeds world ["move", "/target"]
 
                     again <- state world ["init", "--notes", "/notes"]
                     atWorktree world "/target"
-                    resumed <- succeeded =<< state world ["init", "--notes", "/notes"]
+                    resumed <- called world ["init", "--notes", "/notes"]
 
-                    (again.code, again.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state init: --notes /notes - unfinished run "
-                                            <> run
-                                            <> " keeps them in /target"
-                                       , "fix: state init --resume " <> run
-                                       ]
-                                   )
+                    again
+                        `shouldRefuseWith` [ "state init: --notes /notes - unfinished run "
+                                                <> run
+                                                <> " keeps them in /target"
+                                           , "fix: state init --resume " <> run
+                                           ]
                     take 1 resumed `shouldBe` ["resumed " <> run]
 
             it
@@ -911,19 +850,16 @@ spec = describe "state over the doubles" $ do
 
                     held <- state world ["init", "--notes", "/notes"]
                     atWorktree world "/work"
-                    _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+                    succeeds world ["stop", "failed", "no", "access"]
                     atWorktree world "/target"
-                    started <- succeeded =<< state world ["init", "--notes", "/notes"]
+                    started <- called world ["init", "--notes", "/notes"]
 
-                    (held.code, held.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state init: --notes /notes - unfinished run "
-                                            <> run
-                                            <> " keeps them in /work"
-                                       , "fix: state init --resume " <> run
-                                       ]
-                                   )
+                    held
+                        `shouldRefuseWith` [ "state init: --notes /notes - unfinished run "
+                                                <> run
+                                                <> " keeps them in /work"
+                                           , "fix: state init --resume " <> run
+                                           ]
                     take 1 started `shouldSatisfy` all ("started " `Text.isPrefixOf`)
 
             it
@@ -939,7 +875,7 @@ spec = describe "state over the doubles" $ do
                         traverse
                             (\target -> state world ["move", target])
                             ["/nowhere", "/work", "/target"]
-                    shown <- succeeded =<< state world ["show"]
+                    shown <- called world ["show"]
 
                     map (\ran -> (ran.code, take 1 ran.err)) refused
                         `shouldBe` [ (2, ["state move: /nowhere is in no git worktree - git finds none there"])
@@ -961,14 +897,12 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     run <- startedRun world
                     putFile world "/notes/plan.md" "the plan\n"
-                    _ <-
-                        succeeded
-                            =<< state
-                                world
-                                ["artifact", "/notes/plan.md", "--kind", "notes", "--tier", "useful"]
+                    succeeds
+                        world
+                        ["artifact", "/notes/plan.md", "--kind", "notes", "--tier", "useful"]
                     putFile world "/notes/plan.md" "a newer plan\n"
 
-                    resumed <- succeeded =<< state world ["init", "--resume", run]
+                    resumed <- called world ["init", "--resume", run]
 
                     filter ("restored " `Text.isPrefixOf`) resumed `shouldBe` []
                     fileBytes world "/notes/plan.md" `shouldReturn` Just "a newer plan\n"
@@ -976,49 +910,45 @@ spec = describe "state over the doubles" $ do
             it "restores no file the run registered outside its notes dir" $ \world -> do
                 run <- startedRun world
                 putFile world "/work/plan.md" "the plan\n"
-                _ <-
-                    succeeded
-                        =<< state world ["artifact", "/work/plan.md", "--kind", "notes", "--tier", "useful"]
+                succeeds
+                    world
+                    ["artifact", "/work/plan.md", "--kind", "notes", "--tier", "useful"]
                 removeFile world "/work/plan.md"
 
-                resumed <- succeeded =<< state world ["init", "--resume", run]
+                resumed <- called world ["init", "--resume", run]
 
                 filter ("restored " `Text.isPrefixOf`) resumed `shouldBe` []
                 fileBytes world "/work/plan.md" `shouldReturn` Nothing
 
             it "refuses a stopped run without --reopen, telling how to reopen it" $ \world -> do
                 run <- startedRun world
-                _ <- succeeded =<< state world ["stop", "replan", "the", "plan", "is", "wrong"]
+                succeeds world ["stop", "replan", "the", "plan", "is", "wrong"]
 
                 refused <- state world ["init", "--resume", run]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: run "
-                                        <> run
-                                        <> " - it stopped: replan the plan is wrong, so it works in no worktree"
-                                   , "fix: state init --resume "
-                                        <> run
-                                        <> " --reopen \"<why>\" takes it over where it stopped"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: run "
+                                            <> run
+                                            <> " - it stopped: replan the plan is wrong, so it works in no worktree"
+                                       , "fix: state init --resume "
+                                            <> run
+                                            <> " --reopen \"<why>\" takes it over where it stopped"
+                                       ]
 
             it
                 "reopens a stopped run in place, and state next goes on where it stopped"
                 $ \world -> do
                     run <- startedRun world
-                    going <- succeeded =<< state world ["next"]
-                    _ <- succeeded =<< state world ["stop", "replan", "the", "plan", "is", "wrong"]
+                    going <- called world ["next"]
+                    succeeds world ["stop", "replan", "the", "plan", "is", "wrong"]
                     stopped <- loggedEvents world
 
                     resumed <-
-                        succeeded
-                            =<< state world ["init", "--resume", run, "--reopen", "the plan holds"]
-                    after <- succeeded =<< state world ["next"]
+                        called world ["init", "--resume", run, "--reopen", "the plan holds"]
+                    after <- called world ["next"]
 
                     take 1 resumed `shouldBe` ["resumed " <> run]
-                    drop (length stopped) <$> loggedEvents world
+                    loggedEvents world `gainedSince` stopped
                         `shouldReturn` ["reopened"]
                     take 1 after `shouldBe` take 1 going
 
@@ -1026,26 +956,13 @@ spec = describe "state over the doubles" $ do
                 run <- startedRun world
                 _ <- state world ["ask", "--kind", "Fact", "which", "store", "is", "used?"]
                 _ <- state world ["ask", "--kind", "Design", "which", "store?"]
-                [asked, _] <-
-                    succeeded =<< state world ["ask", "--kind", "Pick", "which", "rows?"]
-                _ <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "answer"
-                            , Text.drop (Text.length "asked ") asked
-                            , "--park"
-                            , "after"
-                            , "the"
-                            , "release"
-                            ]
-                held <- succeeded =<< state world ["show"]
-                _ <- succeeded =<< state world ["stop", "blocked", "no", "access"]
+                (qid, [_]) <- askedWithAdvice world ["--kind", "Pick", "which", "rows?"]
+                succeeds world ["answer", qid, "--park", "after", "the", "release"]
+                held <- called world ["show"]
+                succeeds world ["stop", "blocked", "no", "access"]
 
-                _ <-
-                    succeeded
-                        =<< state world ["init", "--resume", run, "--reopen", "access granted"]
-                after <- succeeded =<< state world ["show"]
+                succeeds world ["init", "--resume", run, "--reopen", "access granted"]
+                after <- called world ["show"]
 
                 after `shouldBe` held
                 after
@@ -1062,29 +979,21 @@ spec = describe "state over the doubles" $ do
 
                 refused <- state world ["init", "--resume", run, "--reopen", "why not"]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: the reopen - the run did not stop: it goes on as it is"
-                                   , "fix: state init --resume " <> run
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: the reopen - the run did not stop: it goes on as it is"
+                                       , "fix: state init --resume " <> run
+                                       ]
                 drop 1 <$> loggedEvents world `shouldReturn` ["refused"]
 
             it "refuses --reopen of a finished run" $ \world -> do
-                _ <- drive world lowPath
-                shown : _ <- succeeded =<< state world ["show"]
-                let run = Text.takeWhile (/= ' ') (Text.drop (Text.length "run: ") shown)
+                run <- finishedRun world
 
                 refused <- state world ["init", "--resume", run, "--reopen", "one more go"]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: the event - the run finished: it takes no more work"
-                                   , "fix: state init --notes \"<notes>\"  # a new run, in a new notes dir"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: the event - the run finished: it takes no more work"
+                                       , "fix: state init --notes \"<notes>\"  # a new run, in a new notes dir"
+                                       ]
 
         describe "the review loop" $ do
             it "asks Stuck when rounds 1 and 2 pick the same row" $ \world -> do
@@ -1097,7 +1006,7 @@ spec = describe "state over the doubles" $ do
                             <> reviewRound "f2" "1.blockers.1"
                         )
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
 
                 take 1 advice
                     `shouldBe` [ "ASK Stuck the fix loop repeats row 1.blockers.1: go on, change course, or stop?"
@@ -1115,9 +1024,9 @@ spec = describe "state over the doubles" $ do
                             ]
                 _ <- drive world (atReview <> rounds <> [Handback "review-lead" reviewed])
 
-                advice <- succeeded =<< state world ["next"]
+                advice <- called world ["next"]
                 refused <- state world ["record", "pick.loop", "--row", "R7"]
-                exited <- succeeded =<< state world ["record", "pick.final"]
+                exited <- called world ["record", "pick.final"]
 
                 (take 1 advice, filter ("  Re-reviews: " `Text.isPrefixOf`) advice)
                     `shouldBe` (
@@ -1125,32 +1034,24 @@ spec = describe "state over the doubles" $ do
                                    ]
                                , ["  Re-reviews: 6 of 6 used, none left"]
                                )
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: the spend at pick - Re-reviews allows 6 at this Fuel, all spent"
-                                   , "fix: state record pick.final  # with --row, --verdict as it needs"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state record: the spend at pick - Re-reviews allows 6 at this Fuel, all spent"
+                                       , "fix: state record pick.final  # with --row, --verdict as it needs"
+                                       ]
                 recorded exited `shouldBe` ["pick.final -> describe"]
 
         it "puts every ruling of a child run in show and in its hand-back" $ \world -> do
-            parent <- tenXAtFanOut world
-            child <- childRun world parent "/child" "t1"
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Pick", "which", "lib?"]
-            let qid = Text.drop (Text.length "asked ") asked
-                ruling = "Ruling " <> qid <> " Pick: zod - already used - none"
-            _ <-
-                succeeded
-                    =<< state
-                        world
-                        ["rule", qid, "--answer", "zod", "--why", "already used", "--cost", "none"]
+            child <- fannedOutChild world
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Pick", "which", "lib?"]
+            let ruling = "Ruling " <> qid <> " Pick: zod - already used - none"
+            succeeds
+                world
+                ["rule", qid, "--answer", "zod", "--why", "already used", "--cost", "none"]
 
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
             forwarded <-
-                succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-            stopped <- succeeded =<< state world ["stop", "failed", "no", "access"]
+                called world ["ask", "--kind", "Design", "which", "store?"]
+            stopped <- called world ["stop", "failed", "no", "access"]
 
             shown `shouldContain` ["rulings:", "  " <> ruling]
             forwarded `shouldContain` [ruling]
@@ -1163,8 +1064,8 @@ spec = describe "state over the doubles" $ do
                 _ <- startedIn world ["--child"]
 
                 asked <-
-                    succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-                again <- succeeded =<< state world ["next"]
+                    called world ["ask", "--kind", "Design", "which", "store?"]
+                again <- called world ["next"]
 
                 map (take 1) [drop 1 asked, again]
                     `shouldSatisfy` all (all ("HANDBACK NEEDS_DECISION Design " `Text.isPrefixOf`))
@@ -1174,13 +1075,11 @@ spec = describe "state over the doubles" $ do
             "tells a --child run resumed with its caller's answer how to record it, as no parent log does"
             $ \world -> do
                 _ <- startedIn world ["--child"]
-                asked : _ <-
-                    succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                qid <- askedQId world ["--kind", "Design", "which", "store?"]
 
-                waiting <- succeeded =<< state world ["next"]
-                _ <- succeeded =<< state world ["answer", qid, "postgres"]
-                answered <- succeeded =<< state world ["next"]
+                waiting <- called world ["next"]
+                succeeds world ["answer", qid, "postgres"]
+                answered <- called world ["next"]
 
                 waiting
                     `shouldContain` ["  resumed with the answer: state answer " <> qid <> " <answer>"]
@@ -1202,14 +1101,11 @@ spec = describe "state over the doubles" $ do
                             <> refinePasses
                         )
                 -- No next after the confirm: the ask is the first command to meet it.
-                _ <- succeeded =<< state world ["record", "confirm.confirmed"]
+                succeeds world ["record", "confirm.confirmed"]
                 adopted : asked <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Design", "--to", "user", "which", "store?"]
-                _ <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Design", "--to", "user", "which", "queue?"]
-                _ <- succeeded =<< state world ["next"]
+                    called world ["ask", "--kind", "Design", "--to", "user", "which", "store?"]
+                succeeds world ["ask", "--kind", "Design", "--to", "user", "which", "queue?"]
+                succeeds world ["next"]
 
                 map (Text.isPrefixOf "ASK user") (drop 1 asked) `shouldBe` [True]
                 adopted `shouldSatisfy` ("adopt.done -> deliver" `Text.isSuffixOf`)
@@ -1220,10 +1116,8 @@ spec = describe "state over the doubles" $ do
             $ \world -> do
                 _ <- startedRun world
 
-                askedLine : asked <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Pick", "--to", "user", "which", "rows?"]
-                let qid = Text.drop (Text.length "asked ") askedLine
+                (qid, asked) <-
+                    askedWithAdvice world ["--kind", "Pick", "--to", "user", "which", "rows?"]
 
                 asked
                     `shouldBe` [ "ASK user: notify the user, then write the question as your final text, with no tool call after it; then state answer "
@@ -1237,14 +1131,11 @@ spec = describe "state over the doubles" $ do
             "records a reply none of a Pick's options covers, saying it may be a new request"
             $ \world -> do
                 _ <- startedRun world
-                asked : _ <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Pick", "--to", "user", "which", "store?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                qid <- askedQId world ["--kind", "Pick", "--to", "user", "which", "store?"]
 
                 answered <-
-                    succeeded =<< state world ["answer", qid, "--other", "add", "a", "CLI", "first"]
-                shown <- succeeded =<< state world ["show"]
+                    called world ["answer", qid, "--other", "add", "a", "CLI", "first"]
+                shown <- called world ["show"]
 
                 answered `shouldBe` ["answered " <> qid, Ask.replyNote]
                 shown
@@ -1260,14 +1151,12 @@ spec = describe "state over the doubles" $ do
                 )
                 $ \world -> do
                     _ <- startedRun world
-                    [asked, _] <-
-                        succeeded =<< state world ["ask", "--kind", kind, "which", "store?"]
-                    let qid = Text.drop (Text.length "asked ") asked
+                    (qid, [_]) <- askedWithAdvice world ["--kind", kind, "which", "store?"]
 
                     answered <-
-                        succeeded =<< state world ["answer", qid, "--other", "add", "a", "CLI", "first"]
-                    shown <- succeeded =<< state world ["show"]
-                    advised <- succeeded =<< state world ["next"]
+                        called world ["answer", qid, "--other", "add", "a", "CLI", "first"]
+                    shown <- called world ["show"]
+                    advised <- called world ["next"]
 
                     (answered, filter (Text.isInfixOf Ask.replyNote) (shown <> advised))
                         `shouldBe` (["answered " <> qid], [])
@@ -1278,88 +1167,72 @@ spec = describe "state over the doubles" $ do
             "refuses to park a question in triage its row must answer itself, as it refuses its answer"
             $ \world -> do
                 _ <- startedRun world
-                [asked, _] <-
-                    succeeded
-                        =<< state world ["ask", "--kind", "Fact", "which", "store", "is", "used?"]
-                let qid = Text.drop (Text.length "asked ") asked
+                (qid, [_]) <-
+                    askedWithAdvice world ["--kind", "Fact", "which", "store", "is", "used?"]
                 triaged <- loggedEvents world
 
                 parked <- state world ["answer", qid, "--park", "after", "the", "release"]
 
                 parked.code `shouldBe` 2
-                drop (length triaged) <$> loggedEvents world `shouldReturn` ["refused"]
+                loggedEvents world `gainedSince` triaged `shouldReturn` ["refused"]
 
         it "forwards a question in triage before it parks it" $ \world -> do
             _ <- startedRun world
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Pick", "which", "rows?"]
-            let qid = Text.drop (Text.length "asked ") asked
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Pick", "which", "rows?"]
             triaged <- loggedEvents world
 
-            _ <-
-                succeeded =<< state world ["answer", qid, "--park", "after", "the", "release"]
+            succeeds world ["answer", qid, "--park", "after", "the", "release"]
 
-            drop (length triaged) <$> loggedEvents world
+            loggedEvents world `gainedSince` triaged
                 `shouldReturn` ["forwarded", "parked"]
 
         it "shows a forwarded question with the answer that came down for it" $ \world -> do
             _ <- startedRun world
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-            let qid = Text.drop (Text.length "asked ") asked
-            _ <- succeeded =<< state world ["answer", qid, "postgres"]
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Design", "which", "store?"]
+            succeeds world ["answer", qid, "postgres"]
 
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
 
             shown
                 `shouldContain` ["answered:", "  " <> qid <> " Design: which store? - postgres"]
 
         it "refuses the same open question from the same asker, naming the open one" $ \world -> do
             _ <- startedRun world
-            [asked, _] <-
-                succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-            let qid = Text.drop (Text.length "asked ") asked
+            (qid, [_]) <- askedWithAdvice world ["--kind", "Design", "which", "store?"]
 
             again <- state world ["ask", "--kind", "Design", "which", "store?"]
-            pending <- succeeded =<< state world ["pending"]
+            pending <- called world ["pending"]
 
-            (again.code, again.err)
-                `shouldBe` ( 2
-                           , ["state ask: the question - it is open already as " <> qid, "fix: state next"]
-                           )
+            again
+                `shouldRefuseWith` ["state ask: the question - it is open already as " <> qid, "fix: state next"]
             pending `shouldBe` [qid <> " Design forwarded from this run: which store?"]
 
         it
             "refuses a question answered already, printing its answer and logging nothing"
             $ \world -> do
                 _ <- startedRun world
-                [asked, _] <-
-                    succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
-                let qid = Text.drop (Text.length "asked ") asked
-                _ <- succeeded =<< state world ["answer", qid, "postgres"]
+                (qid, [_]) <- askedWithAdvice world ["--kind", "Design", "which", "store?"]
+                succeeds world ["answer", qid, "postgres"]
                 before' <- loggedEvents world
 
                 again <- state world ["ask", "--kind", "Design", "which", "store?"]
 
-                (again.code, again.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state ask: the question - it is answered already as " <> qid <> ": postgres"
-                                   , "fix: state next"
-                                   ]
-                               )
+                again
+                    `shouldRefuseWith` [ "state ask: the question - it is answered already as " <> qid <> ": postgres"
+                                       , "fix: state next"
+                                       ]
                 loggedEvents world `shouldReturn` before'
 
         describe "a question's qid" $ do
             it "numbers the run's own question by the seq of the line that asks it" $ \world -> do
-                _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
 
                 qid <- askedQId world ["--kind", "Pick", "which", "rows?"]
 
                 ownAsked <$> logged world `shouldReturn` [(qid, qid)]
 
             it "numbers a worker's question the run asks by the seq of its line" $ \world -> do
-                _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
 
                 qid <-
                     askedQId world ["--kind", "Pick", "--from", "implementer", "which", "rows?"]
@@ -1367,33 +1240,29 @@ spec = describe "state over the doubles" $ do
                 ownAsked <$> logged world `shouldReturn` [(qid, qid)]
 
             it "numbers a worker's stuck hand-back by the seq of the line asking it" $ \world -> do
-                _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
 
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            "NEEDS_DECISION stuck: the same test fails\n"
-                            ["handback", "implementer", "--slice", "s1"]
+                succeedsIn
+                    world
+                    "NEEDS_DECISION stuck: the same test fails\n"
+                    ["handback", "implementer", "--slice", "s1"]
 
                 map (uncurry (==)) . ownAsked <$> logged world `shouldReturn` [True]
 
             it
                 "numbers a forked worker's stuck hand-back by the seq of its line, after the line closing its child"
                 $ \world -> do
-                    _ <- drive world ([Record ["fuel.set", "balanced"]] <> take 2 toImplement)
+                    _ <- drive world (Record ["fuel.set", "balanced"] : take 2 toImplement)
 
-                    _ <-
-                        succeeded
-                            =<< stateIn
-                                world
-                                "NEEDS_DECISION stuck: two sources disagree\n"
-                                ["handback", "researcher"]
+                    succeedsIn
+                        world
+                        "NEEDS_DECISION stuck: two sources disagree\n"
+                        ["handback", "researcher"]
 
                     map (uncurry (==)) . ownAsked <$> logged world `shouldReturn` [True]
 
             it "refuses a ruling whose basis names no line, logging no ruling" $ \world -> do
-                _ <- drive world ([Record ["fuel.set", "balanced"]] <> atImplement)
+                _ <- drive world (Record ["fuel.set", "balanced"] : atImplement)
                 qid <- askedQId world ["--kind", "Pick", "which", "rows?"]
 
                 ran <-
@@ -1411,36 +1280,29 @@ spec = describe "state over the doubles" $ do
                         , "h:00000000deadbeef"
                         ]
 
-                (ran.code, ran.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state rule: unknown_basis - the basis h:00000000deadbeef names no line this run logged"
-                                   , "fix: state rule "
-                                        <> qid
-                                        <> " --answer \"<answer>\" --why \"<why>\" --cost \"<cost>\" --basis \"obvious:<why>\"  # or --basis with the id of the line that answered it"
-                                   ]
-                               )
+                ran
+                    `shouldRefuseWith` [ "state rule: unknown_basis - the basis h:00000000deadbeef names no line this run logged"
+                                       , "fix: state rule "
+                                            <> qid
+                                            <> " --answer \"<answer>\" --why \"<why>\" --cost \"<cost>\" --basis \"obvious:<why>\"  # or --basis with the id of the line that answered it"
+                                       ]
                 filter (== "ruled") <$> loggedEvents world `shouldReturn` []
 
             it "numbers a retry's question by the seq of the line that asks it" $ \world -> do
-                parent <- tenXAtFanOut world
-                child <- childRun world parent "/child" "t1"
+                child <- fannedOutChild world
                 atWorktree world "/work"
-                _ <-
-                    succeeded
-                        =<< stateIn
-                            world
-                            ("BLOCKED no access\nRun: " <> encodeUtf8 child)
-                            ["handback", "engineer", "--child", child]
+                succeedsIn
+                    world
+                    ("BLOCKED no access\nRun: " <> encodeUtf8 child)
+                    ["handback", "engineer", "--child", child]
 
-                _ <- succeeded =<< state world ["retry", "t1", "--why", "the token is set now"]
+                succeeds world ["retry", "t1", "--why", "the token is set now"]
 
                 map (uncurry (==)) . ownAsked <$> logged world `shouldReturn` [True]
 
             it "finishes a reopen a crash cut after the child's reopened, writing that once" $ \world -> do
-                parent <- tenXAtFanOut world
-                child <- childRun world parent "/child" "t1"
-                _ <- succeeded =<< state world ["stop", "replan", "the", "lead", "died"]
+                child <- fannedOutChild world
+                succeeds world ["stop", "replan", "the", "lead", "died"]
                 atWorktree world "/work"
                 stopped <- length <$> loggedEvents world
                 let reopen = state world ["retry", "t1", "--reopen", "--why", "the plan holds"]
@@ -1460,23 +1322,8 @@ spec = describe "state over the doubles" $ do
                     forAll (Gen.list (Range.linear 1 10) (Gen.element [minBound .. maxBound]))
                 asked <- evalIO $ do
                     world <- newWorld
-                    _ <- drive world ([Record ["fuel.set", "balanced"]] <> take 2 toImplement)
-                    for_ (zip [1 :: Int ..] writes) $ \(i, write) ->
-                        let text = Text.pack (show i)
-                         in case write of
-                                Note -> state world ["note", "--topic", "t", "--tier", "useful", text]
-                                OwnAsk -> state world ["ask", "--kind", "Pick", "q" <> text <> "?"]
-                                AskFrom ->
-                                    state
-                                        world
-                                        ["ask", "--kind", "Pick", "--from", "researcher", "q" <> text <> "?"]
-                                Stuck ->
-                                    stateIn
-                                        world
-                                        (encodeUtf8 ("NEEDS_DECISION stuck: s" <> text <> "\n"))
-                                        ["handback", "researcher"]
-                                Spawn -> state world ["record", "gather/research.spawned"]
-                                Next -> state world ["next"]
+                    _ <- drive world (Record ["fuel.set", "balanced"] : take 2 toImplement)
+                    traverse_ (uncurry (makeWrite world)) (zip [1 ..] writes)
                     ownAsked <$> logged world
                 cover 30 "a question" (not (null asked))
                 map fst asked === map snd asked
@@ -1485,7 +1332,7 @@ spec = describe "state over the doubles" $ do
             it "spawns the first task, the second waiting on it" $ \world -> do
                 _ <- tenXAtFanOut world
 
-                advised <- succeeded =<< state world ["next"]
+                advised <- called world ["next"]
 
                 take 1 advised `shouldBe` ["SPAWN engineer --task t1 background: yes"]
 
@@ -1494,14 +1341,14 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     _ <- tenXAtFanOutBy world ["--child"] [plainTask "t1" []]
 
-                    advised <- succeeded =<< state world ["next"]
+                    advised <- called world ["next"]
 
                     take 1 advised `shouldBe` ["SPAWN engineer --task t1 background: no"]
 
             it "spawns a task's child as the role leading its task's flow" $ \world -> do
                 _ <- tenXAtFanOutOf world [(plainTask "t1" []) {flow = TenXFlow}]
 
-                advised <- succeeded =<< state world ["next"]
+                advised <- called world ["next"]
 
                 take 1 advised `shouldBe` ["SPAWN 10x --task t1 background: yes"]
 
@@ -1511,9 +1358,7 @@ spec = describe "state over the doubles" $ do
                     parent <- tenXAtFanOut world
 
                     child <- childRun world parent "/child" "t1"
-                    again <-
-                        succeeded
-                            =<< state world ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
+                    again <- called world (childInit [] parent)
 
                     again
                         `shouldBe` [ "resumed " <> child
@@ -1530,21 +1375,16 @@ spec = describe "state over the doubles" $ do
                     -- As when the child's run started but the write to its parent's log failed.
                     editLog world (filter (\row -> row.eventType /= ("spawned" :: Text)))
 
-                    again <-
-                        succeeded
-                            =<< state world ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
-                    _ <-
-                        succeeded
-                            =<< state world ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
+                    again <- called world (childInit [] parent)
+                    succeeds world (childInit [] parent)
 
                     take 1 again `shouldBe` ["resumed " <> child]
                     filter (== "spawned") <$> loggedEvents world `shouldReturn` ["spawned"]
 
             it "starts a child on the flow its parent's fan-out runs" $ \world -> do
-                parent <- tenXAtFanOut world
+                child <- fannedOutChild world
 
-                child <- childRun world parent "/child" "t1"
-                shown <- succeeded =<< state world ["show"]
+                shown <- called world ["show"]
 
                 take 1 shown `shouldBe` ["run: " <> child <> " (engineer)"]
 
@@ -1553,26 +1393,12 @@ spec = describe "state over the doubles" $ do
                 atWorktree world childWorktree
 
                 refused <-
-                    state
-                        world
-                        [ "init"
-                        , "--notes"
-                        , "/child"
-                        , "--flow"
-                        , "10x"
-                        , "--parent"
-                        , parent
-                        , "--task"
-                        , "t1"
-                        ]
+                    state world (childInit ["--flow", "10x"] parent)
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: --flow 10x - task t1 runs the engineer flow"
-                                   , "fix: state brief engineer --task t1, in the parent's worktree, prints the init line"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: --flow 10x - task t1 runs the engineer flow"
+                                       , "fix: state brief engineer --task t1, in the parent's worktree, prints the init line"
+                                       ]
                 filter (== "spawned") <$> loggedEvents world `shouldReturn` []
 
             it "starts a 10x child for a task whose flow is 10x, --flow named or not" $ \world -> do
@@ -1581,26 +1407,11 @@ spec = describe "state over the doubles" $ do
                         world
                         [(plainTask "t1" []) {flow = TenXFlow}, (plainTask "t2" []) {flow = TenXFlow}]
                 atWorktree world childWorktree
-                named <-
-                    succeeded
-                        =<< state
-                            world
-                            [ "init"
-                            , "--notes"
-                            , "/child"
-                            , "--flow"
-                            , "10x"
-                            , "--parent"
-                            , parent
-                            , "--task"
-                            , "t1"
-                            ]
-                namedShown <- succeeded =<< state world ["show"]
+                named <- called world (childInit ["--flow", "10x"] parent)
+                namedShown <- called world ["show"]
                 atWorktree world "/other-work"
-                _ <-
-                    succeeded
-                        =<< state world ["init", "--notes", "/other", "--parent", parent, "--task", "t2"]
-                unnamedShown <- succeeded =<< state world ["show"]
+                succeeds world ["init", "--notes", "/other", "--parent", parent, "--task", "t2"]
+                unnamedShown <- called world ["show"]
 
                 map (Text.takeWhile (/= ' ')) named `shouldBe` ["started", "run", "next:"]
                 map (take 1) [namedShown, unnamedShown]
@@ -1611,26 +1422,12 @@ spec = describe "state over the doubles" $ do
                 atWorktree world childWorktree
 
                 refused <-
-                    state
-                        world
-                        [ "init"
-                        , "--notes"
-                        , "/child"
-                        , "--flow"
-                        , "engineer"
-                        , "--parent"
-                        , parent
-                        , "--task"
-                        , "t1"
-                        ]
+                    state world (childInit ["--flow", "engineer"] parent)
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: --flow engineer - task t1 runs the 10x flow"
-                                   , "fix: state brief 10x --task t1, in the parent's worktree, prints the init line"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: --flow engineer - task t1 runs the 10x flow"
+                                       , "fix: state brief 10x --task t1, in the parent's worktree, prints the init line"
+                                       ]
 
             it
                 "starts a child at its task's Fuel, so its first next is the step, in the foreground"
@@ -1638,7 +1435,7 @@ spec = describe "state over the doubles" $ do
                     parent <- tenXAtFanOutOf world [(plainTask "t1" []) {fuel = Max}]
                     _ <- childRun world parent "/child" "t1"
 
-                    advised <- succeeded =<< state world ["next"]
+                    advised <- called world ["next"]
 
                     take 1 advised `shouldBe` ["RUN one option below"]
                     advised
@@ -1652,18 +1449,7 @@ spec = describe "state over the doubles" $ do
                 atWorktree world childWorktree
 
                 accepted <-
-                    state
-                        world
-                        [ "init"
-                        , "--notes"
-                        , "/child"
-                        , "--flow"
-                        , "engineer"
-                        , "--parent"
-                        , parent
-                        , "--task"
-                        , "t1"
-                        ]
+                    state world (childInit ["--flow", "engineer"] parent)
 
                 (accepted.code, map (Text.takeWhile (/= ' ')) accepted.out)
                     `shouldBe` (0, ["started", "run", "next:"])
@@ -1675,13 +1461,10 @@ spec = describe "state over the doubles" $ do
                 refused <-
                     state world ["init", "--notes", "/child", "--parent", parent, "--task", "t9"]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state init: --task t9 - task t9 is not in the breakdown"
-                                   , "fix: state brief engineer, in the parent's worktree, prints the init line"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state init: --task t9 - task t9 is not in the breakdown"
+                                       , "fix: state brief engineer, in the parent's worktree, prints the init line"
+                                       ]
                 filter (== "spawned") <$> loggedEvents world `shouldReturn` []
 
             it "refuses a child its parent cannot take, leaving its worktree no run" $ \world -> do
@@ -1689,7 +1472,7 @@ spec = describe "state over the doubles" $ do
                 atWorktree world childWorktree
 
                 ran <-
-                    state world ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
+                    state world (childInit [] parent)
                 shown <- state world ["show"]
 
                 (ran.code, shown.code) `shouldBe` (2, 2)
@@ -1699,8 +1482,7 @@ spec = describe "state over the doubles" $ do
             it
                 "records a child's hand-back that names its run, and refuses one that does not"
                 $ \world -> do
-                    parent <- tenXAtFanOut world
-                    child <- childRun world parent "/child" "t1"
+                    child <- fannedOutChild world
                     atWorktree world "/work"
 
                     unnamed <- stateIn world "READY https://pr/1\n" ["handback", "engineer"]
@@ -1717,13 +1499,12 @@ spec = describe "state over the doubles" $ do
             it
                 "hands a child's question up once, however its log grew before next delivered it again"
                 $ \world -> do
-                    parent <- tenXAtFanOut world
-                    _ <- childRun world parent "/child" "t1"
-                    _ <- succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
+                    _ <- fannedOutChild world
+                    succeeds world ["ask", "--kind", "Design", "which", "store?"]
                     once <- loggedEvents world
-                    _ <- succeeded =<< state world ["record", "gather.research"]
+                    succeeds world ["record", "gather.research"]
 
-                    again <- succeeded =<< state world ["next"]
+                    again <- called world ["next"]
 
                     take 1 again
                         `shouldSatisfy` all ("HANDBACK NEEDS_DECISION Design " `Text.isPrefixOf`)
@@ -1740,17 +1521,14 @@ spec = describe "state over the doubles" $ do
 
                     own <- state world ["answer", qid, "yes"]
 
-                    (own.code, own.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state answer: the answer to "
-                                            <> qid
-                                            <> " - the parent run "
-                                            <> parent
-                                            <> " answers it"
-                                       , "fix: hand it back as state next prints; the parent's answer comes down to this run"
-                                       ]
-                                   )
+                    own
+                        `shouldRefuseWith` [ "state answer: the answer to "
+                                                <> qid
+                                                <> " - the parent run "
+                                                <> parent
+                                                <> " answers it"
+                                           , "fix: hand it back as state next prints; the parent's answer comes down to this run"
+                                           ]
                     loggedEvents world `shouldReturn` before'
 
             -- Both refine the plan; a decided one is then neither presented nor confirmed.
@@ -1766,15 +1544,15 @@ spec = describe "state over the doubles" $ do
                         $ \world -> do
                             parent <- tenXAtFanOutOf world [(plainTask "t1" []) {plan}]
                             _ <- childRun world parent "/child" "t1"
-                            _ <- succeeded =<< state world ["record", "gather.enough"]
-                            _ <- succeeded =<< state world ["record", "gather/notes.done"]
+                            succeeds world ["record", "gather.enough"]
+                            succeeds world ["record", "gather/notes.done"]
                             -- At the child's Fuel the kernel runs derisk: its next records the skip's run.
-                            _ <- succeeded =<< state world ["next"]
-                            _ <- succeeded =<< state world ["record", "derisk.enough"]
-                            _ <- succeeded =<< state world ["record", "derisk/notes.done"]
+                            succeeds world ["next"]
+                            succeeds world ["record", "derisk.enough"]
+                            succeeds world ["record", "derisk/notes.done"]
                             putFile world "/child/plan.md" "the plan"
-                            planned <- succeeded =<< state world ["record", "plan.done", "/child/plan.md"]
-                            advised <- succeeded =<< state world ["next"]
+                            planned <- called world ["record", "plan.done", "/child/plan.md"]
+                            advised <- called world ["next"]
                             passed <- driveOn world (take 4 refinePasses)
 
                             recorded (planned <> advised <> concat passed) `shouldBe` transcript
@@ -1783,17 +1561,10 @@ spec = describe "state over the doubles" $ do
             it
                 "resumes a child that asked, was resumed, then lost its agent as a fresh agent, with the answer"
                 $ \world -> do
-                    parent <- tenXAtFanOut world
-                    _ <- succeeded =<< state world ["record", "spawning", "t1"]
-                    child <- childRun world parent "/child" "t1"
-                    qid <- askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
-                    atWorktree world "/work"
-                    _ <- succeeded =<< state world ["answer", qid, "postgres"]
-                    _ <- succeeded =<< state world ["record", "resumed", child]
-                    _ <-
-                        succeeded =<< state world ["record", "gone", child, "its", "session", "closed"]
+                    (child, qid) <- answeredChild world
+                    succeeds world ["record", "gone", child, "its", "session", "closed"]
 
-                    advised <- succeeded =<< state world ["next"]
+                    advised <- called world ["next"]
 
                     take 1 advised
                         `shouldBe` [ "RESUME "
@@ -1807,22 +1578,14 @@ spec = describe "state over the doubles" $ do
             it
                 "resumes a child that asked, was resumed, then handed its run over as a fresh agent, with the answer"
                 $ \world -> do
-                    parent <- tenXAtFanOut world
-                    _ <- succeeded =<< state world ["record", "spawning", "t1"]
-                    child <- childRun world parent "/child" "t1"
-                    qid <- askedQId world ["--kind", "Design", "--to", "user", "which", "store?"]
-                    atWorktree world "/work"
-                    _ <- succeeded =<< state world ["answer", qid, "postgres"]
-                    _ <- succeeded =<< state world ["record", "resumed", child]
+                    (child, qid) <- answeredChild world
                     atWorktree world childWorktree
-                    _ <-
-                        succeeded
-                            =<< state
-                                world
-                                ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
+                    succeeds
+                        world
+                        ["handover", "--reason", "user", "--summary", "s", "--next", "go on"]
                     atWorktree world "/work"
 
-                    advised <- succeeded =<< state world ["next"]
+                    advised <- called world ["next"]
 
                     take 1 advised
                         `shouldBe` [ "RESUME "
@@ -1834,17 +1597,14 @@ spec = describe "state over the doubles" $ do
                                    ]
 
             it "drops a parked task's forwarded question from pending and next" $ \world -> do
-                parent <- tenXAtFanOut world
-                _ <- childRun world parent "/child" "t1"
-                _ <- succeeded =<< state world ["ask", "--kind", "Design", "which", "store?"]
+                _ <- fannedOutChild world
+                succeeds world ["ask", "--kind", "Design", "which", "store?"]
                 atWorktree world "/work"
-                asked <- succeeded =<< state world ["pending"]
+                asked <- called world ["pending"]
 
-                _ <-
-                    succeeded
-                        =<< state world ["record", "task", "t1", "parked", "out", "of", "scope"]
-                pending <- succeeded =<< state world ["pending"]
-                advised <- succeeded =<< state world ["next"]
+                succeeds world ["record", "task", "t1", "parked", "out", "of", "scope"]
+                pending <- called world ["pending"]
+                advised <- called world ["next"]
 
                 asked `shouldSatisfy` any ("which store?" `Text.isSuffixOf`)
                 pending `shouldBe` []
@@ -1856,12 +1616,12 @@ spec = describe "state over the doubles" $ do
                     (_, mid, grand) <- threeLevels world
                     qid <- climbed world
 
-                    answered <- succeeded =<< state world ["answer", qid, "postgres"]
-                    topNext <- succeeded =<< state world ["next"]
+                    answered <- called world ["answer", qid, "postgres"]
+                    topNext <- called world ["next"]
                     atWorktree world midWorktree
-                    midNext <- succeeded =<< state world ["next"]
+                    midNext <- called world ["next"]
                     atWorktree world grandWorktree
-                    grandShown <- succeeded =<< state world ["show"]
+                    grandShown <- called world ["show"]
 
                     answered `shouldBe` ["answered " <> qid]
                     take 1 topNext
@@ -1891,9 +1651,9 @@ spec = describe "state over the doubles" $ do
                     qid <- climbed world
                     editLogIn world grandNotes appendUnread
 
-                    failed <- succeeded =<< state world ["answer", qid, "it's postgres"]
+                    failed <- called world ["answer", qid, "it's postgres"]
                     editLogIn world grandNotes lessUnread
-                    retried <- succeeded =<< state world ["answer", qid, "it's postgres"]
+                    retried <- called world ["answer", qid, "it's postgres"]
 
                     drop 1 failed `shouldSatisfy` \case
                         [why, fix] ->
@@ -1916,11 +1676,11 @@ spec = describe "state over the doubles" $ do
                     qid <- climbed world
                     atWorktree world grandWorktree
                     addWorktree world "/grand work"
-                    _ <- succeeded =<< state world ["move", "/grand work"]
+                    succeeds world ["move", "/grand work"]
                     atWorktree world "/work"
                     editLogIn world grandNotes appendUnread
 
-                    failed <- succeeded =<< state world ["answer", qid, "postgres"]
+                    failed <- called world ["answer", qid, "postgres"]
 
                     drop 2 failed
                         `shouldBe` ["fix: cd '/grand work' && state answer " <> qid <> " postgres --by " <> mid]
@@ -1928,9 +1688,9 @@ spec = describe "state over the doubles" $ do
             it "takes the same answer again, appending nothing to any run" $ \world -> do
                 _ <- threeLevels world
                 qid <- climbed world
-                _ <- succeeded =<< state world ["answer", qid, "postgres"]
+                succeeds world ["answer", qid, "postgres"]
 
-                same <- succeeded =<< state world ["answer", qid, "postgres"]
+                same <- called world ["answer", qid, "postgres"]
 
                 same `shouldBe` ["answered " <> qid]
                 answersIn world `shouldReturn` [1, 1, 1]
@@ -1938,19 +1698,16 @@ spec = describe "state over the doubles" $ do
             it "refuses another answer to a question it holds an answer to" $ \world -> do
                 _ <- threeLevels world
                 qid <- climbed world
-                _ <- succeeded =<< state world ["answer", qid, "postgres"]
+                succeeds world ["answer", qid, "postgres"]
 
                 other <- state world ["answer", qid, "sqlite"]
 
-                (other.code, other.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state answer: another answer to "
-                                        <> qid
-                                        <> " - it was answered already: postgres"
-                                   , "fix: state next  # the first answer stands"
-                                   ]
-                               )
+                other
+                    `shouldRefuseWith` [ "state answer: another answer to "
+                                            <> qid
+                                            <> " - it was answered already: postgres"
+                                       , "fix: state next  # the first answer stands"
+                                       ]
 
             describe "a direct child, of a parent at no fan-out" $ do
                 it "is refused by a parent at a fan-out: it takes one of its tasks" $ \world -> do
@@ -1959,34 +1716,27 @@ spec = describe "state over the doubles" $ do
 
                     refused <- state world ["init", "--notes", "/child", "--parent", parent]
 
-                    (refused.code, refused.err)
-                        `shouldBe` ( 2
-                                   ,
-                                       [ "state init: --parent "
-                                            <> parent
-                                            <> " - its run is at a fan-out: a child takes one of its tasks"
-                                       , "fix: state brief engineer, in the parent's worktree, prints the init line"
-                                       ]
-                                   )
+                    refused
+                        `shouldRefuseWith` [ "state init: --parent "
+                                                <> parent
+                                                <> " - its run is at a fan-out: a child takes one of its tasks"
+                                           , "fix: state brief engineer, in the parent's worktree, prints the init line"
+                                           ]
                     filter (== "spawned") <$> loggedEvents world `shouldReturn` []
 
                 it
                     "writes a grandchild's question, forwarded by the middle run and ruled at the top, down to the grandchild"
                     $ \world -> do
                         _ <- directLevels world
-                        qid <- askedQId world ["--kind", "Design", "which", "store?"]
-                        atWorktree world midWorktree
-                        _ <- succeeded =<< state world ["forward", qid]
-                        atWorktree world "/work"
-                        pending <- succeeded =<< state world ["pending"]
+                        qid <- forwardedByMid world
+                        pending <- called world ["pending"]
 
                         ruled <-
-                            succeeded
-                                =<< state
-                                    world
-                                    ["rule", qid, "--answer", "postgres", "--why", "already used", "--cost", "none"]
+                            called
+                                world
+                                ["rule", qid, "--answer", "postgres", "--why", "already used", "--cost", "none"]
                         atWorktree world grandWorktree
-                        grandShown <- succeeded =<< state world ["show"]
+                        grandShown <- called world ["show"]
 
                         pending `shouldSatisfy` any ("which store?" `Text.isSuffixOf`)
                         ruled `shouldBe` ["ruled " <> qid]
@@ -1998,37 +1748,31 @@ spec = describe "state over the doubles" $ do
                     "answers a child's question in triage with state answer, forwarding and answering in one, down to the grandchild"
                     $ \world -> do
                         _ <- directLevels world
-                        qid <- askedQId world ["--kind", "Design", "which", "store?"]
-                        atWorktree world midWorktree
-                        _ <- succeeded =<< state world ["forward", qid]
-                        atWorktree world "/work"
+                        qid <- forwardedByMid world
                         triaging <- loggedEvents world
 
-                        answered <- succeeded =<< state world ["answer", qid, "postgres"]
-                        closed <- loggedEvents world
+                        answered <- called world ["answer", qid, "postgres"]
+                        gained <- loggedEvents world `gainedSince` triaging
 
                         answered `shouldBe` ["answered " <> qid]
-                        drop (length triaging) closed `shouldBe` ["forwarded", "answered"]
+                        gained `shouldBe` ["forwarded", "answered"]
                         answersIn world `shouldReturn` [1, 1, 1]
 
                 it
                     "parks a child's question from the parent: the grandchild's next says so, the parent goes on, a later answer closes it"
                     $ \world -> do
                         _ <- directLevels world
-                        qid <- askedQId world ["--kind", "Design", "which", "store?"]
-                        atWorktree world midWorktree
-                        _ <- succeeded =<< state world ["forward", qid]
-                        atWorktree world "/work"
+                        qid <- forwardedByMid world
 
                         parked <-
-                            succeeded =<< state world ["answer", qid, "--park", "after", "the", "release"]
-                        topNext <- succeeded =<< state world ["next"]
+                            called world ["answer", qid, "--park", "after", "the", "release"]
+                        topNext <- called world ["next"]
                         atWorktree world grandWorktree
-                        grandNext <- succeeded =<< state world ["next"]
+                        grandNext <- called world ["next"]
                         atWorktree world "/work"
-                        _ <- succeeded =<< state world ["answer", qid, "postgres"]
+                        succeeds world ["answer", qid, "postgres"]
                         atWorktree world grandWorktree
-                        grandAnswered <- succeeded =<< state world ["next"]
+                        grandAnswered <- called world ["next"]
 
                         parked `shouldBe` ["parked " <> qid]
                         take 1 topNext `shouldSatisfy` (not . any ("PARKED" `Text.isPrefixOf`))
@@ -2041,15 +1785,11 @@ spec = describe "state over the doubles" $ do
                     "tells a child its parked question stays open until the parent's answer comes down"
                     $ \world -> do
                         (_, mid, _) <- directLevels world
-                        qid <- askedQId world ["--kind", "Design", "which", "store?"]
-                        atWorktree world midWorktree
-                        _ <- succeeded =<< state world ["forward", qid]
-                        atWorktree world "/work"
-                        _ <-
-                            succeeded =<< state world ["answer", qid, "--park", "after", "the", "release"]
+                        qid <- forwardedByMid world
+                        succeeds world ["answer", qid, "--park", "after", "the", "release"]
                         atWorktree world grandWorktree
 
-                        grandNext <- succeeded =<< state world ["next"]
+                        grandNext <- called world ["next"]
 
                         grandNext
                             `shouldContain` ["  it stays open until the parent run " <> mid <> " answers it"]
@@ -2080,7 +1820,7 @@ spec = describe "state over the doubles" $ do
                         asked <- traverse (loggedIn world . directNotes) [1 .. children]
                         atWorktree world "/work"
                         for_ [qid | (i, qid) <- zip [1 ..] qids, i == asker] $ \qid ->
-                            succeeded =<< state world ([command, qid] <> rest)
+                            called world ([command, qid] <> rest)
                         ruled <- traverse (loggedIn world . directNotes) [1 .. children]
                         pure (asked, ruled)
                     let others = filter ((/= asker) . fst) . zip [1 ..]
@@ -2098,9 +1838,9 @@ spec = describe "state over the doubles" $ do
                     [ ["task", "t1", "review", prUrl]
                     , ["held", "t2", "https://github.com/o/r/issues/9"]
                     ]
-                    $ \argv -> succeeded =<< state world ("record" : argv)
+                    $ \argv -> called world ("record" : argv)
 
-                shown <- succeeded =<< state world ["show"]
+                shown <- called world ["show"]
 
                 shown
                     `shouldContain` [ "task t1: not started, PR review " <> prUrl <> ", tries 0"
@@ -2114,9 +1854,9 @@ spec = describe "state over the doubles" $ do
                     , ["held", "t2", "https://pr/2#b"]
                     , ["acted", "t2", "https://pr/2#a"]
                     ]
-                    $ \argv -> succeeded =<< state world ("record" : argv)
+                    $ \argv -> called world ("record" : argv)
 
-                shown <- succeeded =<< state world ["show"]
+                shown <- called world ["show"]
 
                 shown `shouldContain` ["task t2: not started, tries 0, held https://pr/2#b"]
 
@@ -2124,7 +1864,7 @@ spec = describe "state over the doubles" $ do
                 "names the breakdown's seq on the spawn, the child's spawned and its hand-back"
                 $ \world -> do
                     parent <- tenXAtFanOut world
-                    _ <- succeeded =<< state world ["record", "spawning", "t1"]
+                    succeeds world ["record", "spawning", "t1"]
                     _ <- childRun world parent "/child" "t1"
                     _ <- state world ["stop", "failed", "no", "access"]
 
@@ -2214,16 +1954,12 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     _ <- startedIn world ["--flow", "10x"]
                     let added = taskAddArgs ((plainTask "t1" []) {base = OnEpic (epicNamed "limits")})
-                    _ <-
-                        succeeded
-                            =<< state world ["override", "breakdown", "the", "plan", "is", "agreed"]
+                    succeeds world ["override", "breakdown", "the", "plan", "is", "agreed"]
 
                     refused <- state world added
-                    _ <-
-                        succeeded
-                            =<< state
-                                world
-                                ["epic", "open", "limits", "--repo", "o/r", "--branch", "epic/limits"]
+                    succeeds
+                        world
+                        ["epic", "open", "limits", "--repo", "o/r", "--branch", "epic/limits"]
                     taken <- traverse (state world) [added, ["record", "breakdown.done"]]
 
                     (refused.code, take 1 refused.err, map (.code) taken)
@@ -2233,17 +1969,13 @@ spec = describe "state over the doubles" $ do
                 _ <- tenXAtFanOut world
                 let sha = Text.replicate 4 "0123456789"
 
-                ran <- succeeded =<< state world ["record", "task", "head", "t1", sha]
+                ran <- called world ["record", "task", "head", "t1", sha]
                 short <- state world ["record", "task", "head", "t1", "0123456"]
                 envelopes <- logged world
 
                 ran `shouldBe` ["task t1 head " <> sha, "next: state next"]
-                (short.code, take 1 short.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state record: record task - 0123456 is not a full commit sha, 40 or 64 lowercase hex characters"
-                                   ]
-                               )
+                short
+                    `shouldRefuseSaying` "state record: record task - 0123456 is not a full commit sha, 40 or 64 lowercase hex characters"
                 [ref.task | TaskHead ref _ <- map (.event) envelopes] `shouldBe` [TaskId "t1"]
 
             it
@@ -2253,7 +1985,7 @@ spec = describe "state over the doubles" $ do
                     let rebase task base = state world ["task", "change", task, "--base", base]
 
                     changed <- succeeded =<< rebase "t2" "on_task:t1"
-                    brief <- succeeded =<< state world ["brief", "engineer", "--task", "t2"]
+                    brief <- called world ["brief", "engineer", "--task", "t2"]
                     refusals <-
                         traverse
                             (fmap (\ran -> (ran.code, take 1 ran.err)) . uncurry rebase)
@@ -2275,20 +2007,18 @@ spec = describe "state over the doubles" $ do
 
             it "briefs a task built on an epic with the epic's branch as its base" $ \world -> do
                 _ <- tenXAtFanOut world
-                _ <-
-                    succeeded
-                        =<< state world ["epic", "open", "toy", "--repo", "o/r", "--branch", "epic/toy"]
-                _ <- succeeded =<< state world ["task", "change", "t1", "--base", "on_epic:toy"]
+                succeeds world ["epic", "open", "toy", "--repo", "o/r", "--branch", "epic/toy"]
+                succeeds world ["task", "change", "t1", "--base", "on_epic:toy"]
 
-                brief <- succeeded =<< state world ["brief", "engineer", "--task", "t1"]
+                brief <- called world ["brief", "engineer", "--task", "t1"]
 
                 filter ("Base: " `Text.isPrefixOf`) brief `shouldBe` ["Base: epic/toy"]
 
             it "records a task delivered, its PR left open, as its status" $ \world -> do
                 _ <- tenXAtFanOut world
 
-                _ <- succeeded =<< state world ["record", "task", "t1", "delivered", prUrl]
-                shown <- succeeded =<< state world ["show"]
+                succeeds world ["record", "task", "t1", "delivered", prUrl]
+                shown <- called world ["show"]
 
                 shown
                     `shouldSatisfy` any
@@ -2299,7 +2029,7 @@ spec = describe "state over the doubles" $ do
             it "briefs an engineer with its task's fields, then its init line" $ \world -> do
                 run <- tenXAtFanOut world
 
-                brief <- succeeded =<< state world ["brief", "engineer", "--task", "t2"]
+                brief <- called world ["brief", "engineer", "--task", "t2"]
 
                 brief
                     `shouldBe` [ "Task: t2"
@@ -2320,7 +2050,7 @@ spec = describe "state over the doubles" $ do
 
                 briefs <-
                     traverse
-                        (\role -> succeeded =<< state world ["brief", role, "--task", "t1"])
+                        (\role -> called world ["brief", role, "--task", "t1"])
                         ["engineer", "10x"]
 
                 map (drop 10) briefs
@@ -2331,35 +2061,19 @@ spec = describe "state over the doubles" $ do
             it
                 "briefs an engineer to rejoin the child run its task waits on, never a new one"
                 $ \world -> do
-                    parent <-
-                        tenXAtFanOutOf
-                            world
-                            [ (plainTask "t1" [])
-                                { branch = Branch "feat/x"
-                                , repo = Just (Repo "o" "r")
-                                , worktree = shellPath "/wt/t1"
-                                }
-                            ]
+                    parent <- tenXAtFanOutOf world [placedTask]
                     child <- childRun world parent "/child" "t1"
                     _ <- askedQId world ["--kind", "Design", "which", "store?"]
                     atWorktree world "/work"
 
-                    brief <- succeeded =<< state world ["brief", "engineer", "--task", "t1"]
+                    brief <- called world ["brief", "engineer", "--task", "t1"]
 
                     drop 10 brief `shouldBe` ["cd /wt/t1 && state init --resume " <> child]
 
             it "briefs an engineer to init in its task's worktree and its repo's notes dir" $ \world -> do
-                run <-
-                    tenXAtFanOutOf
-                        world
-                        [ (plainTask "t1" [])
-                            { branch = Branch "feat/x"
-                            , repo = Just (Repo "o" "r")
-                            , worktree = shellPath "/wt/t1"
-                            }
-                        ]
+                run <- tenXAtFanOutOf world [placedTask]
 
-                brief <- succeeded =<< state world ["brief", "engineer", "--task", "t1"]
+                brief <- called world ["brief", "engineer", "--task", "t1"]
 
                 drop 10 brief
                     `shouldBe` [ "cd /wt/t1 && state init --notes /tmp/engineer-o-r-feat-x/ --parent "
@@ -2379,7 +2093,7 @@ spec = describe "state over the doubles" $ do
                                 }
                             ]
 
-                    brief <- succeeded =<< state world ["brief", "engineer", "--task", "t1"]
+                    brief <- called world ["brief", "engineer", "--task", "t1"]
 
                     drop 10 brief
                         `shouldBe` [ "state init --notes /tmp/engineer-o-r-feat-x-rm--rf---y--z--w/ --parent "
@@ -2390,7 +2104,7 @@ spec = describe "state over the doubles" $ do
             it "briefs a round task with the PR it stays on" $ \world -> do
                 _ <- tenXAtFanOutOf world [roundTask "t1" prUrl]
 
-                brief <- succeeded =<< state world ["brief", "engineer", "--task", "t1"]
+                brief <- called world ["brief", "engineer", "--task", "t1"]
 
                 filter ("Round on PR: " `Text.isPrefixOf`) brief
                     `shouldBe` ["Round on PR: " <> prUrl]
@@ -2406,9 +2120,8 @@ spec = describe "state over the doubles" $ do
             it "gives a refactorer its step's task and the stop rule" $ \world -> do
                 _ <- drive world []
 
-                stopRule <- succeeded =<< state world ["render", "stop-rule"]
-                brief <-
-                    succeeded =<< state world ["brief", "refactorer", "--section", "refactor"]
+                stopRule <- called world ["render", "stop-rule"]
+                brief <- sectionBrief world "refactorer" "refactor"
 
                 take 1 brief `shouldBe` ["## refactor"]
                 brief `shouldSatisfy` (stopRule `isSuffixOf`)
@@ -2416,10 +2129,10 @@ spec = describe "state over the doubles" $ do
             it "gives each PR-body writer and the ci-fixer the stop rule" $ \world -> do
                 _ <- drive world []
 
-                stopRule <- succeeded =<< state world ["render", "stop-rule"]
+                stopRule <- called world ["render", "stop-rule"]
                 briefs <-
                     traverse
-                        (\(role, step) -> succeeded =<< state world ["brief", role, "--section", step])
+                        (uncurry (sectionBrief world))
                         [ ("pr-describer", "describe")
                         , ("pr-visualizer", "visual")
                         , ("pr-simplifier", "simplify_pr")
@@ -2433,10 +2146,10 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     _ <- drive world (atReview <> childRound)
 
-                    fixer <- succeeded =<< state world ["brief", "fixer"]
+                    fixer <- called world ["brief", "fixer"]
                     workers <-
                         traverse
-                            (\(role, step) -> succeeded =<< state world ["brief", role, "--section", step])
+                            (uncurry (sectionBrief world))
                             [ ("researcher", "research")
                             , ("implementer", "implement_slice")
                             , ("refactorer", "refactor")
@@ -2450,7 +2163,7 @@ spec = describe "state over the doubles" $ do
             it "names a fix slice's problems in its fixer's brief" $ \world -> do
                 _ <- drive world (atReview <> childRound)
 
-                brief <- succeeded =<< state world ["brief", "fixer", "--slice", "f1"]
+                brief <- called world ["brief", "fixer", "--slice", "f1"]
 
                 take 3 brief `shouldBe` ["Slice: f1", "Brief: v1", "Fixes: row 1.blockers.1"]
 
@@ -2459,7 +2172,7 @@ spec = describe "state over the doubles" $ do
                 $ \world -> do
                     _ <- startedIn world ["--flow", "architect"]
 
-                    engineer <- succeeded =<< state world ["brief", "engineer"]
+                    engineer <- called world ["brief", "engineer"]
 
                     afterInit engineer
                         `shouldBe` ( False
@@ -2471,7 +2184,7 @@ spec = describe "state over the doubles" $ do
             it "briefs an architect's 10x child that it runs at Max, after its init line" $ \world -> do
                 _ <- startedIn world ["--flow", "architect"]
 
-                tenX <- succeeded =<< state world ["brief", "10x"]
+                tenX <- called world ["brief", "10x"]
 
                 afterInit tenX
                     `shouldBe` (False, ["Your run starts past fuel, at Max: record no fuel.set."])
@@ -2479,10 +2192,9 @@ spec = describe "state over the doubles" $ do
             it "gives a review-lead the plan-wrong line, not the stop rule" $ \world -> do
                 _ <- drive world []
 
-                planWrong <- succeeded =<< state world ["render", "plan-wrong"]
-                stopRule <- succeeded =<< state world ["render", "stop-rule"]
-                brief <-
-                    succeeded =<< state world ["brief", "review-lead", "--section", "review_code"]
+                planWrong <- called world ["render", "plan-wrong"]
+                stopRule <- called world ["render", "stop-rule"]
+                brief <- sectionBrief world "review-lead" "review_code"
 
                 brief `shouldSatisfy` (planWrong `isSuffixOf`)
                 brief `shouldSatisfy` (not . any (`elem` stopRule))
@@ -2492,27 +2204,120 @@ spec = describe "state over the doubles" $ do
 
                 refused <- state world ["brief", "review-lead"]
 
-                (refused.code, refused.err)
-                    `shouldBe` ( 2
-                               ,
-                                   [ "state brief: brief review-lead - the run is at no step the role runs: name the step its prompt works"
-                                   , "fix: state brief review-lead --section re_review"
-                                   , "fix: state brief review-lead --section review_code"
-                                   ]
-                               )
+                refused
+                    `shouldRefuseWith` [ "state brief: brief review-lead - the run is at no step the role runs: name the step its prompt works"
+                                       , "fix: state brief review-lead --section re_review"
+                                       , "fix: state brief review-lead --section review_code"
+                                       ]
 
             it "refuses a section the role does not run, naming its sections" $ \world -> do
                 _ <- drive world []
 
                 refused <- state world ["brief", "reviewer", "--section", "implement"]
 
-                (refused.code, refused.err)
+                refused
+                    `shouldRefuseWith` [ "state brief: section implement - the role's sections are review_group"
+                                       , "fix: state brief reviewer --section <step>"
+                                       ]
+
+            it "refuses a section of a role that runs no step" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "upgrader", "--section", "implement"]
+
+                refused
+                    `shouldRefuseWith` [ "state brief: section implement - the role runs no step"
+                                       , "fix: state brief upgrader --section <step>"
+                                       ]
+
+            it "refuses the brief of a verifier group the run planted none of" $ \world -> do
+                _ <- drive world []
+
+                refused <- state world ["brief", "verifier", "--verifier", "9"]
+
+                refused
+                    `shouldRefuseWith` [ "state brief: verifier 9 - the run planted no such verifier group"
+                                       , "fix: state show"
+                                       ]
+
+        describe "ask" $ do
+            it "refuses --to user on a kind the run answers itself, logging no question" $ \world -> do
+                _ <- startedRun world
+
+                refused <-
+                    state world ["ask", "--kind", "Fact", "--to", "user", "which", "driver?"]
+
+                events <- loggedEvents world
+                (refused.code, refused.err, events)
                     `shouldBe` ( 2
                                ,
-                                   [ "state brief: section implement - the role's sections are review_group"
-                                   , "fix: state brief reviewer --section <step>"
+                                   [ "state ask: --to user on a Fact question - this run answers a Fact question itself"
+                                   , "fix: state ask --kind Fact <question>, without --to: the run answers it"
                                    ]
+                               , ["started"]
                                )
+
+        describe "record gap" $ do
+            it "refuses evidence naming no stored line, logging no gap" $ \world -> do
+                _ <- startedRun world
+
+                refused <-
+                    state
+                        world
+                        ["record", "gap", "--source", "harness", "--evidence", "nope:9", "a", "gap"]
+
+                events <- loggedEvents world
+                (refused.code, refused.err, events)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state record: event nope:9 - no run in the store has such a line"
+                                   , "fix: state dump nope  # name a line it prints"
+                                   ]
+                               , ["started", "refused"]
+                               )
+
+        describe "a run store it cannot open" $ do
+            for_
+                [
+                    ( NotAStateStore "/s.db" (ApplicationId 42)
+                    , "/s.db - not a state store (application_id 42, expected application_id 1263685196)"
+                    , "move the file aside: state makes a fresh store in its place"
+                    )
+                ,
+                    ( NotAStateStore "/s.db" NotSQLite
+                    , "/s.db - not a state store (not an SQLite database, expected application_id 1263685196)"
+                    , "move the file aside: state makes a fresh store in its place"
+                    )
+                ,
+                    ( NewerSchema "/s.db" 9 2
+                    , "/s.db - schema version 9, newer than this state (2)"
+                    , "upgrade state"
+                    )
+                ,
+                    ( StaleProjections "/s.db"
+                    , "/s.db - projections differ from this state's, and this open rebuilds none"
+                    , "restart the process with the state now installed: its open rebuilds them"
+                    )
+                ]
+                $ \(why, said, fix) -> do
+                    it ("is refused by a command, exit 2 with its fix: " <> show why) $ \world -> do
+                        modifyIORef' world (\w -> w {storeRefuses = Just why})
+
+                        refused <- state world ["show"]
+
+                        (refused.code, refused.out, refused.err)
+                            `shouldBe` (2, [], ["state show: " <> said, "fix: " <> fix])
+
+                    it ("is told by a hook as context, exit 0: " <> show why) $ \world -> do
+                        modifyIORef' world (\w -> w {storeRefuses = Just why})
+
+                        told <- hook world "resume" sessionStart
+
+                        (told.code, contextOf told)
+                            `shouldBe` ( 0
+                                       , Just
+                                            ("state hook resume: " <> said <> "\nfix: " <> fix <> "\n")
+                                       )
 
         describe "render" $ do
             it "prints a block of the flow without a run" $ \world -> do
@@ -2576,7 +2381,7 @@ spec = describe "state over the doubles" $ do
             it "exits 0 when it idles out, so its service restarts it clean" $ \world -> do
                 ran <- state world ["listener", "--port", "4319"]
 
-                (ran.code, ran.err) `shouldBe` (0, [])
+                shouldSucceedCleanly ran
 
             it "refuses a port out of range, naming the range, with exit 2" $ \world -> do
                 ran <- state world ["listener", "--port", "65536"]
@@ -2621,6 +2426,54 @@ spec = describe "state over the doubles" $ do
                                    ]
                                )
 
+-- | A run driven to its end at Low; its id.
+finishedRun :: IORef World -> IO Text
+finishedRun world = drive world lowPath *> runOf world
+
+-- | A usage limit stops the lead, a minute after the log's last line.
+usageLimited :: [EventRow] -> [EventRow]
+usageLimited = appendEventAfter 60 . Observed $ AgentErrored Main RateLimited "limit"
+
+-- | The init of task @t1@'s child run in @/child@, with these flags, under this parent.
+childInit :: [Text] -> Text -> [Text]
+childInit flags parent =
+    ["init", "--notes", "/child"] <> flags <> ["--parent", parent, "--task", "t1"]
+
+{- | The child run of task @t1@ in @/child@, its parent a 10x at its fan-out;
+later calls run in the child's worktree. The child's id.
+-}
+fannedOutChild :: IORef World -> IO Text
+fannedOutChild world = do
+    parent <- tenXAtFanOut world
+    childRun world parent "/child" "t1"
+
+{- | Task @t1@'s child asked the user, was answered @postgres@ and was
+resumed; later calls run in the parent's worktree. The child's id and the
+question's.
+-}
+answeredChild :: IORef World -> IO (Text, Text)
+answeredChild world = do
+    child <- spawnedChildOf world =<< tenXAtFanOut world
+    qid <- askedToUser world
+    atWorktree world "/work"
+    succeeds world ["answer", qid, "postgres"]
+    succeeds world ["record", "resumed", child]
+    pure (child, qid)
+
+-- | Task @t1@ with a branch, a repo and a worktree of its own.
+placedTask :: Task
+placedTask =
+    (plainTask "t1" [])
+        { branch = Branch "feat/x"
+        , repo = Just (Repo "o" "r")
+        , worktree = shellPath "/wt/t1"
+        }
+
+-- | The brief of this role for this step alone.
+sectionBrief :: IORef World -> Text -> Text -> IO [Text]
+sectionBrief world role step =
+    called world ["brief", role, "--section", step]
+
 -- | The notes and worktree of the i-th direct child.
 directNotes, directWorktree :: Int -> FilePath
 directNotes i = "/direct-" <> show i
@@ -2641,6 +2494,25 @@ ownAsked envelopes =
 -- | A write of the run's, as an agent makes it: one that asks a question, or one between.
 data Write = Note | OwnAsk | AskFrom | Stuck | Spawn | Next
     deriving stock (Bounded, Enum, Show)
+
+-- | The call of the i-th write.
+makeWrite :: IORef World -> Int -> Write -> IO Ran
+makeWrite world i = \case
+    Note -> state world ["note", "--topic", "t", "--tier", "useful", text]
+    OwnAsk -> state world ["ask", "--kind", "Pick", "q" <> text <> "?"]
+    AskFrom ->
+        state
+            world
+            ["ask", "--kind", "Pick", "--from", "researcher", "q" <> text <> "?"]
+    Stuck ->
+        stateIn
+            world
+            (encodeUtf8 ("NEEDS_DECISION stuck: s" <> text <> "\n"))
+            ["handback", "researcher"]
+    Spawn -> state world ["record", "gather/research.spawned"]
+    Next -> state world ["next"]
+  where
+    text = tshow i
 
 -- | How many answers each run's log holds, top first.
 answersIn :: IORef World -> IO [Int]

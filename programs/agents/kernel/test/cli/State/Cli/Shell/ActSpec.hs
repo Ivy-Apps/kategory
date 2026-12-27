@@ -1,7 +1,6 @@
 -- | Chief's acts on what a watch printed: each consumes its own item, and nothing when it is refused.
 module State.Cli.Shell.ActSpec (spec) where
 
-import Control.Monad ((<=<))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, toList)
 import Data.IORef (IORef, modifyIORef')
@@ -52,6 +51,7 @@ import Test.Hspec (
     shouldBe,
     shouldContain,
     shouldNotSatisfy,
+    shouldReturn,
     shouldSatisfy,
  )
 
@@ -73,7 +73,7 @@ spec = before newWorld . describe "chief's acts" $ do
         taken <- state world ["chief", "take", Text.take 6 handle]
 
         taken.out `shouldBe` ["taken " <> handle]
-        acts world >>= (`shouldBe` [TakenCase])
+        acts world `shouldReturn` [TakenCase]
 
     it "refuses an item no watch printed, naming those it did, and consumes none" $ \world -> do
         handle <- printed world
@@ -82,7 +82,7 @@ spec = before newWorld . describe "chief's acts" $ do
 
         refused'.code `shouldBe` 2
         refused'.err `shouldContain` ["fix: one of " <> handle]
-        acts world >>= (`shouldBe` [])
+        acts world `shouldReturn` []
 
     it
         "refuses a blank handle by the argument alone, for every command that takes one"
@@ -124,7 +124,7 @@ spec = before newWorld . describe "chief's acts" $ do
 
         (refused'.code, refused'.out) `shouldBe` (2, [])
         refused'.err `shouldContain` ["fix: one of ab00000000000000, ab10000000000000"]
-        acts world >>= (`shouldBe` [])
+        acts world `shouldReturn` []
 
     it "tells a run: its address, the text, and the item as told" $ \world -> do
         handle <- printed world
@@ -133,7 +133,7 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", run', "--item", handle, "go\non"]
 
         (told.code, told.out) `shouldBe` (0, ["address: uds:/s2", "text:", "go", "on"])
-        consumed world >>= (`shouldBe` [(ToldCase, [handle])])
+        consumed world `shouldReturn` [(ToldCase, [handle])]
 
     it "logs what each printed item was, and the run it is about" $ \world -> do
         handle <- printed world
@@ -161,8 +161,8 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", run', "--item", "ab00", "go on"]
 
         (told.code, told.out) `shouldBe` (2, [])
-        Text.unlines told.err `contains` "chief tell z9 --item ab00000000000000"
-        acts world >>= (`shouldBe` [])
+        told `complainsOf` "chief tell z9 --item ab00000000000000"
+        acts world `shouldReturn` []
 
     it
         "tells nobody when the session is gone, and names a round for a run that is done"
@@ -177,7 +177,7 @@ spec = before newWorld . describe "chief's acts" $ do
             fixOf told.err
                 `shouldBe` [ "fix: chief start round --help  # a round if its PR is open, else chief start new"
                            ]
-            acts world >>= (`shouldBe` [])
+            acts world `shouldReturn` []
 
     it "names the revive alone for an agent chief launched" $ \world -> do
         run' <- launchedAgent world []
@@ -189,17 +189,16 @@ spec = before newWorld . describe "chief's acts" $ do
 
     it "names no revive for an agent it launched whose run is done or stopped" $ \_ -> do
         fixes <-
-            traverse
-                ( \ending -> do
+            for
+                [ [["override", "gaps", "it", "ends", "here"], ["record", "gaps.done"]]
+                , [["stop", "failed", "no", "access"]]
+                ]
+                $ \ending -> do
                     world <- newWorld
                     run' <- launchedAgent world ending
                     gone world
                     Text.replace run' "<run>" . Text.unlines . fixOf . (.err)
                         <$> state world ["chief", "tell", run', "go on"]
-                )
-                [ [["override", "gaps", "it", "ends", "here"], ["record", "gaps.done"]]
-                , [["stop", "failed", "no", "access"]]
-                ]
 
         fixes
             `shouldBe` [ "fix: chief start round --help  # a round if its PR is open, else chief start new\n"
@@ -213,7 +212,7 @@ spec = before newWorld . describe "chief's acts" $ do
         seen <- state world ["chief", "seen", handle]
 
         seen.code `shouldBe` 2
-        acts world >>= (`shouldBe` [])
+        acts world `shouldReturn` []
 
     it "consumes the question it answered, and no other of the same run" $ \world -> do
         _ <- handedOverThen world []
@@ -223,48 +222,34 @@ spec = before newWorld . describe "chief's acts" $ do
         [(code, handle), _] <-
             pure (zip (allAfter "  question " woken) (allAfter "item " woken))
 
-        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+        answered <- state world (answerA code)
 
         answered.code `shouldBe` 0
-        consumed world >>= (`shouldBe` [(AnsweredCase, [handle])]) . take 1
+        (take 1 <$> consumed world) `shouldReturn` [(AnsweredCase, [handle])]
 
     it "calls a run's session gone after a /clear only once the new one is gone too" $ \_ -> do
-        told <- for [Idle, CannotTell "why", Dead] $ \newest -> do
-            world <- newWorld
-            run' <- launchedAgent world []
-            clearedTo world "s3"
-            modifyIORef' world $ \w ->
-                w {sessions = [(SessionId "s2", Dead), (SessionId "s3", newest)]}
-            ran <- state world ["chief", "tell", run', "go on"]
-            pure (ran.code, take 1 ran.out)
+        told <- for [Idle, CannotTell "why", Dead] (toldAfterClear Dead)
 
         told `shouldBe` [(0, ["address: uds:/s3"]), (1, []), (2, [])]
 
     it "tells the session that bound the run, not one opened beside it since" $ \_ -> do
-        told <- for [Idle, CannotTell "why"] $ \bound -> do
-            world <- newWorld
-            run' <- launchedAgent world []
-            -- Any start in its worktree that binds nothing, as a /clear does.
-            clearedTo world "s3"
-            modifyIORef' world $ \w ->
-                w {sessions = [(SessionId "s2", bound), (SessionId "s3", Idle)]}
-            ran <- state world ["chief", "tell", run', "go on"]
-            pure (ran.code, take 1 ran.out)
+        -- Any start in its worktree that binds nothing, as a /clear does.
+        told <- for [Idle, CannotTell "why"] $ \bound -> toldAfterClear bound Idle
 
         told `shouldBe` [(0, ["address: uds:/s2"]), (1, [])]
 
     it "stores an answer, consumes its question and prints what to send" $ \world -> do
         code <- asking' world
 
-        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+        answered <- state world (answerA code)
 
         (answered.code, filter ("address: " `Text.isPrefixOf`) answered.out)
             `shouldBe` (0, ["address: uds:/s2"])
-        acts world >>= (`shouldBe` [AnsweredCase, ToldCase])
+        acts world `shouldReturn` [AnsweredCase, ToldCase]
 
     it "prints a command for an unused answer that sends what the answer sent" $ \world -> do
         code <- asking' world
-        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+        answered <- state world (answerA code)
         besideChief world [live "s2" Resting]
         modifyIORef' world $ \w -> w {clock = addUTCTime 1200 w.clock}
 
@@ -283,7 +268,7 @@ spec = before newWorld . describe "chief's acts" $ do
         code <- asking' world
         gone world
 
-        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+        answered <- state world (answerA code)
 
         answered.code `shouldBe` 0
         run' <- runIdText <$> otherRun world
@@ -292,7 +277,7 @@ spec = before newWorld . describe "chief's acts" $ do
                             <> run'
                             <> "  # chief did not start it: show the user first, and run this on their word"
                        ]
-        acts world >>= (`shouldBe` [AnsweredCase])
+        acts world `shouldReturn` [AnsweredCase]
 
     it "tells a session it cannot reach nothing, and consumes no item" $ \world -> do
         handle <- printed world
@@ -302,19 +287,19 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", run', "--item", handle, "go on"]
 
         (told.code, told.out) `shouldBe` (1, [])
-        Text.unlines told.err `contains` "where it takes messages is not known"
-        acts world >>= (`shouldBe` [])
+        told `complainsOf` "where it takes messages is not known"
+        acts world `shouldReturn` []
 
     it "stores the answer of a session it cannot reach, its message not told" $ \world -> do
         code <- asking' world
         unreachable world
 
-        answered <- state world ["chief", "answer", code <> " A", "--said", "A"]
+        answered <- state world (answerA code)
 
         answered.code `shouldBe` 0
         Text.unlines answered.out `contains` "the answer is stored, but where run"
         Text.unlines answered.out `shouldNotSatisfy` Text.isInfixOf "<text>"
-        acts world >>= (`shouldBe` [AnsweredCase])
+        acts world `shouldReturn` [AnsweredCase]
 
     it "refuses to tell a run that another run's lead leads" $ \world -> do
         _ <- handedOver world
@@ -322,7 +307,7 @@ spec = before newWorld . describe "chief's acts" $ do
         addWorktree world "/ten-x"
         atWorktree world "/ten-x"
         tenX <- startedIn world ["--flow", "10x", "--notes", "/ten-x-notes"]
-        for_ (breakdownArgs [plainTask "t1" []]) (succeeded <=< state world)
+        for_ (breakdownArgs [plainTask "t1" []]) (called world)
         addWorktree world childWorktree
         child <- childRun world tenX "/child" "t1"
         atWorktree world "/work"
@@ -331,8 +316,8 @@ spec = before newWorld . describe "chief's acts" $ do
         told <- state world ["chief", "tell", child, "go on"]
 
         (told.code, told.out) `shouldBe` (2, [])
-        Text.unlines told.err `contains` "no session of the user's leads it"
-        acts world >>= (`shouldBe` [])
+        told `complainsOf` "no session of the user's leads it"
+        acts world `shouldReturn` []
 
     it "consumes the PR a revive was for, with the lost session" $ \world -> do
         (run', handle) <- redWithNoSession world
@@ -341,9 +326,9 @@ spec = before newWorld . describe "chief's acts" $ do
             state world ["chief", "revived", run', "--session", "s7", "--item", handle]
         again <- watchedAWhile world
 
-        (revived.code, revived.err) `shouldBe` (0, [])
-        consumed world
-            >>= (`shouldBe` [(RevivedCase, [handle])]) . map (fmap (filter (== handle)))
+        shouldSucceedCleanly revived
+        (map (fmap (filter (== handle))) <$> consumed world)
+            `shouldReturn` [(RevivedCase, [handle])]
         again.out `shouldBe` []
 
     it "refuses a revive for another run's item, naming that run's" $ \world -> do
@@ -371,7 +356,7 @@ spec = before newWorld . describe "chief's acts" $ do
         again <- watchedAWhile world
 
         (started.code, started.out) `shouldBe` (0, ["round_started " <> handle])
-        consumed world >>= (`shouldBe` [(RoundStartedCase, [handle])])
+        consumed world `shouldReturn` [(RoundStartedCase, [handle])]
         again.out `shouldBe` []
 
     it "refuses a round for an item that is not about its PR" $ \world -> do
@@ -384,8 +369,7 @@ spec = before newWorld . describe "chief's acts" $ do
                     <> ["--title", "t", "--brief", "z9:1", "--goal", "go"]
 
         (refused'.code, refused'.out) `shouldBe` (2, [])
-        Text.unlines refused'.err
-            `contains` ("item ab00000000000000 - it is not about " <> prUrl)
+        refused' `complainsOf` ("item ab00000000000000 - it is not about " <> prUrl)
 
     it "merges though the act cannot be logged, and says why" $ \world -> do
         _ <- printed world
@@ -394,16 +378,16 @@ spec = before newWorld . describe "chief's acts" $ do
 
         merged.code `shouldBe` 0
         Text.unlines merged.out `contains` ("merged " <> prUrl)
-        Text.unlines merged.err `contains` "disk I/O error"
-        acts world >>= (`shouldBe` [])
+        merged `complainsOf` "disk I/O error"
+        acts world `shouldReturn` []
 
     it "consumes the approved PR it merged, as the watch showed it" $ \world -> do
         handle <- printed world
 
         merged <- state world ["chief", "merge", prUrl]
 
-        (merged.code, merged.err) `shouldBe` (0, [])
-        consumed world >>= (`shouldBe` [(MergedCase, [handle])])
+        shouldSucceedCleanly merged
+        consumed world `shouldReturn` [(MergedCase, [handle])]
 
     it "consumes nothing when the merge is refused" $ \world -> do
         _ <- printed world
@@ -412,7 +396,7 @@ spec = before newWorld . describe "chief's acts" $ do
         refused' <- state world ["chief", "merge", prUrl]
 
         refused'.code `shouldBe` 2
-        acts world >>= (`shouldBe` [])
+        acts world `shouldReturn` []
 
     it "consumes the lost session of a revive, though the new one took the run over" $ \world -> do
         handle <- lostAfter 360 world
@@ -422,15 +406,15 @@ spec = before newWorld . describe "chief's acts" $ do
         revived <- state world ["chief", "revived", run', "--session", "s7"]
 
         revived.code `shouldBe` 0
-        consumed world >>= (`shouldBe` [(RevivedCase, [handle])])
+        consumed world `shouldReturn` [(RevivedCase, [handle])]
 
     it "consumes each dead run it closed" $ \world -> do
         handle <- lostAfter 90000 world
 
         swept <- state world ["chief", "archive", "--dead"]
 
-        (swept.code, swept.err) `shouldBe` (0, [])
-        consumed world >>= (`shouldBe` [(ArchivedCase, [handle])])
+        shouldSucceedCleanly swept
+        consumed world `shouldReturn` [(ArchivedCase, [handle])]
 
     describe "logs the deed's own data" $ do
         for_
@@ -474,16 +458,16 @@ spec = before newWorld . describe "chief's acts" $ do
             $ \(command, given) -> it command $ \world -> do
                 (args, deed) <- given world
 
-                _ <- succeeded =<< state world ("chief" : args)
+                succeeds world ("chief" : args)
 
-                deeds world >>= (`shouldBe` [deed])
+                deeds world `shouldReturn` [deed]
 
         it "answer: its line in the run that asked, then the message it printed" $ \world -> do
             code <- asking' world
             asker <- otherRun world
 
             sent <-
-                succeeded =<< state world ["chief", "answer", code <> " A", "--said", "A"]
+                called world (answerA code)
 
             stored <- loggedIn world otherNotes
             did <- deeds world
@@ -506,26 +490,26 @@ spec = before newWorld . describe "chief's acts" $ do
         run' <- otherRun world
         let telling = ["chief", "tell", runIdText run', "go on"]
 
-        once <- succeeded =<< state world telling
-        again <- succeeded =<< state world telling
+        once <- called world telling
+        again <- called world telling
 
         again `shouldBe` once
-        deeds world >>= (`shouldBe` [toldS2 run' "go on"])
+        deeds world `shouldReturn` [toldS2 run' "go on"]
 
     it "logs a message told again once the line that held it was voided" $ \world -> do
         _ <- printed world
         run' <- otherRun world
         let telling = ["chief", "tell", runIdText run', "go on"]
-        _ <- succeeded =<< state world telling
+        succeeds world telling
         lastVoided world
 
-        _ <- succeeded =<< state world telling
+        succeeds world telling
 
-        deeds world >>= (`shouldBe` replicate 2 (toldS2 run' "go on"))
+        deeds world `shouldReturn` replicate 2 (toldS2 run' "go on")
 
     it "wakes chief again for an item once the act that hid it was voided" $ \world -> do
         handle <- printed world
-        _ <- succeeded =<< state world ["chief", "seen", handle]
+        succeeds world ["chief", "seen", handle]
         lastVoided world
 
         again <- watchedAWhile world
@@ -545,11 +529,21 @@ spec = before newWorld . describe "chief's acts" $ do
         inLaunchedRun world $ do
             own <- runIdText <$> otherRun world
             takenOverBy world "s2" Null own
-            for_ (["record", "fuel.set", "max"] : calls) (succeeded <=< state world)
+            for_ (["record", "fuel.set", "max"] : calls) (called world)
             pure own
+    -- What telling a launched agent's run printed, its session s2 so and the s3 of a later /clear so.
+    toldAfterClear bound newest = do
+        world <- newWorld
+        run' <- launchedAgent world []
+        clearedTo world "s3"
+        sessionsBecome world [(SessionId "s2", bound), (SessionId "s3", newest)]
+        ran <- state world ["chief", "tell", run', "go on"]
+        pure (ran.code, take 1 ran.out)
     contains text part = text `shouldSatisfy` Text.isInfixOf part
+    -- The user's A to the question with this code.
+    answerA code = ["chief", "answer", code <> " A", "--said", "A"]
     unreachable world =
-        modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", CannotTell "no answer")]}
+        sessionsBecome world [(SessionId "s2", CannotTell "no answer")]
     -- A watch printed an item about run z9.
     othersItem world = do
         chief <- runId <$> runOf world
@@ -577,8 +571,12 @@ spec = before newWorld . describe "chief's acts" $ do
         inWorld world (asksIn asker)
         firstAfter "  question " =<< state world ["chief", "watch"]
 
+-- | These sessions are all that run beside chief's own, each in this state.
+sessionsBecome :: IORef World -> [(SessionId, SessionState)] -> IO ()
+sessionsBecome world sessions = modifyIORef' world $ \w -> w {sessions}
+
 gone :: IORef World -> IO ()
-gone world = modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
+gone world = sessionsBecome world [(SessionId "s2", Dead)]
 
 -- | The disk fails each write to a log.
 unwritten :: (Log :> es) => Eff es a -> Eff es a

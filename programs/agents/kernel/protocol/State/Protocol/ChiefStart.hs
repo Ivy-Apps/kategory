@@ -58,10 +58,10 @@ module State.Protocol.ChiefStart (
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe, maybeToList)
+import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -233,14 +233,14 @@ data Lead = Lead Role (Maybe Fuel)
 
 -- | The role at this Fuel; or the Fuel its flow is fixed at, which takes no other.
 leadOf :: Role -> Maybe Fuel -> Either Fuel Lead
-leadOf role fuel = case (fuel, fixedFuel (ledFlow (roleFlow role))) of
+leadOf role fuel = case (fuel, fixedFuel . ledFlow . roleFlow $ role) of
     (Just _, Just fixed) -> Left fixed
     _ -> Right (Lead role fuel)
 
 -- | Where a branch's worktree goes, under the repository's main checkout.
 chiefWorktree :: FilePath -> Branch -> FilePath
 chiefWorktree mainCheckout branch =
-    claudeWorktreeIn mainCheckout (Text.unpack ("chief-" <> branchSlug branch))
+    claudeWorktreeIn mainCheckout . Text.unpack $ "chief-" <> branchSlug branch
 
 -- | Where git finds a branch.
 data BranchFound
@@ -441,8 +441,7 @@ are roots of their own.
 An open epic's draft PR is in no log ('State.Protocol.Lineage.heldPrs'), so its branch tells.
 -}
 notHeld :: PrAddress -> Branch -> [Lineage] -> Either RoundRefusal ()
-notHeld pr head' roots =
-    maybe (Right ()) Left (listToMaybe (holding <> building <> mayHold))
+notHeld pr head' roots = traverse_ Left (holding <> building <> mayHold)
   where
     holding =
         [ HeldByRun root.state.run
@@ -462,7 +461,7 @@ notHeld pr head' roots =
     mayHold =
         [ MaybeHeldBy root.state.run child
         | root <- atWork
-        , maybe True (sameRepo pr.repo) (repoOf root)
+        , all (sameRepo pr.repo) (repoOf root)
         , child <- Lineage.unread root
         ]
     atWork =
@@ -578,12 +577,12 @@ revivable own state logged = case (state.start.principal, standingOf state, stat
         flow <- revivedFlow ran
         leader <- maybe (Left LedByNone) Right (leaderOf logged)
         Right Revival {flow, leader, successors, from, place}
-    place = placeOf state.start (fst (Fold.unvoided (toList logged)))
+    place = placeOf state.start . fst . Fold.unvoided . toList $ logged
     claim = latestClaim logged
     successors =
         [ launch.successor.tmux
         | line <- toList logged
-        , maybe True ((line.seq >) . (.seq)) claim
+        , all ((line.seq >) . (.seq)) claim
         , SelfResumed (SelfResume.SuccessorLaunched launch) <- [line.event]
         ]
 

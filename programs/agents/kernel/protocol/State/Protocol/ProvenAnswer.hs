@@ -335,7 +335,7 @@ opinionsOn question logged =
 named :: Text -> Text -> Bool
 named qid text =
     any
-        ( maybe True ((`notElem` ['0' .. '9']) . fst)
+        ( all ((`notElem` ['0' .. '9']) . fst)
             . Text.uncons
             . Text.drop (Text.length qid)
             . snd

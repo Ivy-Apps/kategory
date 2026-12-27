@@ -14,7 +14,7 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 spec :: Spec
 spec = describe "State.Cli.Render.Waiting" $ do
     it "gives a question its cells, its kind first" $
-        map questionRow [led, led {due = DueLater}]
+        map questionRow dueNowAndLater
             `shouldBe` map
                 (map Just . Text.words)
                 [ "question K5 c1:5 Pick c1 engineer acme/kategory a Which?"
@@ -37,13 +37,14 @@ spec = describe "State.Cli.Render.Waiting" $ do
     it "names in its help a column for each cell of a question, due now or later" $
         linesUnlikeHelp
             [questionHelp]
-            (terminalLines (map questionRow [led, led {due = DueLater}]))
+            (terminalLines . map questionRow $ dueNowAndLater)
             `shouldBe` []
 
     it "names in its help both kinds, and the columns in order" $
         Text.takeWhile (/= '.') questionHelp
             `shouldBe` "question, parked: code, question id, question kind, run, flow, repo, session, text"
   where
+    dueNowAndLater = [led, led {due = DueLater}]
     qid = QId (runId "c1") 5
     led =
         (openQuestion qid (Just (Repo "acme" "kategory")))

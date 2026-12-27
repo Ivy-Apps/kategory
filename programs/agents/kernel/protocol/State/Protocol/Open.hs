@@ -135,12 +135,12 @@ openRows ::
     [Row]
 openRows now chief named members unreadRoots listing pulls =
     map QuestionRow questions
-        <> map UnmovedRow (sortOn (.decidedAt) (concatMap unmoved roots))
+        <> map UnmovedRow (sortOn (.decidedAt) (foldMap unmoved roots))
         <> sessionRows
         <> pullRows named members pulls
   where
     roots = usersRoots members
-    questions = sortOn (.askedAt) (concatMap openQuestions roots)
+    questions = sortOn (.askedAt) (foldMap openQuestions roots)
     sessionRows = case listing of
         Whole live -> agentRows live.sessions <> deadRow (deadRuns now live members)
         Partial why told -> agentRows told <> [ErrorRow (SessionsFault why)]
@@ -161,7 +161,7 @@ agentsNow chief members unreadRoots =
     asking =
         [ lead.session
         | OpenQuestion {due = DueNow, lead = Just lead} <-
-            concatMap openQuestions roots
+            foldMap openQuestions roots
         ]
 
 deadRow :: DeadRuns -> [Row]
@@ -245,7 +245,7 @@ pullRows :: [Repo] -> [Member] -> Pulls -> [Row]
 pullRows named members = \case
     NoRepo -> [NoRepoRow]
     NoAnswer why -> [ErrorRow (GitHubFault why)]
-    Answered answers -> concatMap (uncurry ofRepo) answers
+    Answered answers -> foldMap (uncurry ofRepo) answers
   where
     ofRepo repo = \case
         Right open -> openIn repo open

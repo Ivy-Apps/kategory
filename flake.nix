@@ -462,6 +462,7 @@
             state
             ;
           ologDev = (ologOf pkgs).tooling;
+          inherit (ours) hoogle;
         }
       );
 
@@ -487,6 +488,7 @@
               inherit inputs pkgs;
               root = self;
             })
+            kernelDev
             state
             ;
         in
@@ -499,6 +501,12 @@
           inherit state;
           # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
           olog = ologOf pkgs;
+          # Searches the libraries our Haskell uses, by name or type:
+          # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.
+          hoogle = (import ./programs/haskell { inherit pkgs; }).hoogle [
+            kernelDev
+            (ologOf pkgs).tooling
+          ];
           # pr-review.yml's bounded resume loop over `review` sessions: see
           # programs/pr-review/review-loop.sh.
           review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;

@@ -13,6 +13,7 @@ import State.Golden (golden)
 import State.Run.Event (Event (Observed))
 import State.Run.Id (Key (..))
 import State.Run.Observation (ErrorKind (..), Observation (..))
+import State.Show (tshow)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -34,7 +35,7 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
 
         it "arms none for a stopped run, logging nothing" $ \world -> do
             run <- startedRun world
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
             before' <- loggedEvents world
 
             armed <- state world ["wake", "arm"]
@@ -60,8 +61,8 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
             $ \world -> do
                 _ <- drive world atResearch
                 child <- spawnedResearcher world
-                _ <- succeeded =<< state world ["wake", "arm"]
-                _ <- succeeded =<< hook world "handback" (handedBack "researcher")
+                succeeds world ["wake", "arm"]
+                hookSucceeds world "handback" (handedBack "researcher")
                 before' <- loggedEvents world
 
                 ended <- state world ["wake", "ended"]
@@ -73,8 +74,8 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
         it "names none, exit 1, when its child handed back before the arm" $ \world -> do
             _ <- drive world atResearch
             _ <- spawnedResearcher world
-            _ <- succeeded =<< hook world "handback" (handedBack "researcher")
-            _ <- succeeded =<< state world ["wake", "arm"]
+            hookSucceeds world "handback" (handedBack "researcher")
+            succeeds world ["wake", "arm"]
             run <- runOf world
 
             ended <- state world ["wake", "ended"]
@@ -114,8 +115,7 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
 
             again <- state world ["wake", "check"]
 
-            (again.code, again.err)
-                `shouldBe` (2, ["No run event for 31m. Run state next."])
+            again `shouldRefuseWith` ["No run event for 31m. Run state next."]
 
         it "wakes a lead a usage limit stopped, saying the next wake retries" $ \world -> do
             _ <- startedRun world
@@ -129,16 +129,13 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
 
             woke <- state world ["wake", "check"]
 
-            (woke.code, woke.err)
-                `shouldBe` ( 2
-                           ,
-                               [ "No run event for 31m. Run state next. A usage limit stopped the last turn; if it stops again, the next wake retries."
-                               ]
-                           )
+            woke
+                `shouldRefuseWith` [ "No run event for 31m. Run state next. A usage limit stopped the last turn; if it stops again, the next wake retries."
+                                   ]
 
         it "lets the lead of a stopped run sleep, logged" $ \world -> do
             _ <- startedRun world
-            _ <- succeeded =<< state world ["stop", "failed", "no", "access"]
+            succeeds world ["stop", "failed", "no", "access"]
             later world (90 * 60)
 
             checked <- state world ["wake", "check"]
@@ -148,11 +145,11 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
 
         it "lists its arming and checks in state show" $ \world -> do
             _ <- startedRun world
-            _ <- succeeded =<< state world ["wake", "arm"]
+            succeeds world ["wake", "arm"]
             later world (31 * 60)
             _ <- state world ["wake", "check"]
 
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
 
             filter (`elem` wakeLines) (map (Text.dropWhile (/= 'w')) shown)
                 `shouldBe` wakeLines
@@ -170,7 +167,7 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
             armedTwice world
             _ <- state world ["wake", "check"]
 
-            shown <- succeeded =<< state world ["show"]
+            shown <- called world ["show"]
 
             filter ("wake " `Text.isInfixOf`) (takeWhile (/= "hooks:") shown)
                 `shouldBe` [ "  3 wake armed: wakes the lead past 30m quiet"
@@ -178,14 +175,13 @@ spec = describe "a lead's wake over the doubles" $ before newWorld $ do
                            ]
   where
     armedTwice world = replicateM_ 2 $ do
-        _ <- succeeded =<< state world ["wake", "arm"]
+        succeeds world ["wake", "arm"]
         later world (31 * 60)
     -- The lead spawns a researcher, as its hooks record it; its span's seq, counted from 1.
     spawnedResearcher world = do
-        _ <- succeeded =<< hook world "spawn" (spawned "researcher")
+        hookSucceeds world "spawn" (spawned "researcher")
         _ <- hook world "bind" (spawnResult "researcher")
-        Text.pack . show . (+ 1) . length . takeWhile (/= "span_started")
-            <$> loggedEvents world
+        tshow . (+ 1) . length . takeWhile (/= "span_started") <$> loggedEvents world
     wakeLines =
         [ "wake armed: wakes the lead past 30m quiet"
         , "wake checked: woke (silent), quiet 31m"

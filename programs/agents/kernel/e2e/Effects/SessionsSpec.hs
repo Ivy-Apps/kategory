@@ -1,6 +1,7 @@
 -- | The session port on a stub program, which answers as the contract says.
 module Effects.SessionsSpec (spec) where
 
+import Control.Monad ((<=<))
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
@@ -66,17 +67,12 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
         ]
         $ \(name, body, expected) ->
             it ("reads a session as " <> name) $ \dir -> do
-                program <- stub dir body
-                ask [("CHIEF_SESSIONS", program)] `shouldReturn` expected
+                (ask =<< stub dir body) `shouldReturn` expected
 
     -- The program's own suite holds what it prints to the same file.
     it "reads each answer the harness's program gives" $ \dir -> do
-        answers <-
-            either fail pure
-                =<< Aeson.eitherDecodeFileStrict "test/golden/sessions-alive.json"
-        states <- for answers $ \answer -> do
-            program <- stub dir (answering answer)
-            ask [("CHIEF_SESSIONS", program)]
+        answers <- answersIn "test/golden/sessions-alive.json"
+        states <- for answers (ask <=< stub dir . answering)
         states
             `shouldBe` Map.fromList
                 [ ("idle" :: Text, Idle)
@@ -91,12 +87,8 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
     it
         "reads where a session takes messages in each answer the harness's program gives"
         $ \dir -> do
-            answers <-
-                either fail pure
-                    =<< Aeson.eitherDecodeFileStrict "test/golden/sessions-alive.json"
-            reaches <- for answers $ \answer -> do
-                program <- stub dir (answering answer)
-                askReach [("CHIEF_SESSIONS", program)]
+            answers <- answersIn "test/golden/sessions-alive.json"
+            reaches <- for answers (askReach <=< stub dir . answering)
             reaches
                 `shouldBe` Map.fromList
                     [ ("idle" :: Text, noAddress)
@@ -109,21 +101,16 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
                     ]
 
     it "reaches a session by the first of its processes that has an address" $ \dir -> do
-        program <- stub dir (process "idle" <> addressed "a" <> addressed "b")
-        askReach [("CHIEF_SESSIONS", program)] `shouldReturn` ReachedAt (Address "a")
+        (askReach =<< stub dir (process "idle" <> addressed "a" <> addressed "b"))
+            `shouldReturn` ReachedAt (Address "a")
 
     it "tells no address for want of a process when none is named" $ \dir -> do
-        program <- stub dir "exit 0\n"
-        askReach [("CHIEF_SESSIONS", program)]
+        (askReach =<< stub dir "exit 0\n")
             `shouldReturn` Unreached "the session program named no process"
 
     it "reads every live session the harness's program gives" $ \dir -> do
-        answers <-
-            either fail pure
-                =<< Aeson.eitherDecodeFileStrict "test/golden/sessions-live.json"
-        told <- for answers $ \answer -> do
-            program <- stub dir (answering answer)
-            askLive [("CHIEF_SESSIONS", program)]
+        answers <- answersIn "test/golden/sessions-live.json"
+        told <- for answers (askLive <=< stub dir . answering)
         told
             `shouldBe` Map.fromList
                 [ ("none runs" :: Text, Whole (running "/config" []))
@@ -160,22 +147,19 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
 
         told <- evalIO $ do
             Aeson.encodeFile file (liveJson sessions)
-            program <- stub dir ("cat '" <> file <> "'\n")
-            askLive [("CHIEF_SESSIONS", program)]
+            askLive =<< stub dir ("cat '" <> file <> "'\n")
 
         told === Whole sessions
 
     it "reads a live session whose working directory is no absolute path" $ \dir -> do
-        program <-
-            stub dir . answering $
+        told <-
+            (askLive <=< stub dir . answering) $
                 Answer
                     0
                     [ "{\"root\":\"/c\",\"sessions\":["
                         <> "{\"sessionId\":\"s1\",\"cwd\":\"\",\"activity\":{\"kind\":\"idle\"}}]}"
                     ]
                     False
-
-        told <- askLive [("CHIEF_SESSIONS", program)]
 
         told `shouldBe` Whole (running "/c" [live "s1" Resting])
 
@@ -192,45 +176,41 @@ spec = describe "Effects.Sessions" $ around (withSystemTempDirectory "state-sess
         ]
         $ \(name, out) ->
             it ("knows of no live session from " <> name) $ \dir -> do
-                program <- stub dir (answering (Answer 0 [out] False))
-                told <- askLive [("CHIEF_SESSIONS", program)]
+                told <- askLive =<< stub dir (answering (Answer 0 [out] False))
                 told
                     `shouldSatisfy` \case
                         Partial why [] -> not (Text.null why)
                         _ -> False
 
     it "knows of no live session, and why, when the program fails outright" $ \dir -> do
-        program <- stub dir (answering (Answer 2 [] True))
-        askLive [("CHIEF_SESSIONS", program)] `shouldReturn` Partial "exit 2: why" []
+        (askLive =<< stub dir (answering (Answer 2 [] True)))
+            `shouldReturn` Partial "exit 2: why" []
 
     it "asks for all live sessions with no more words" $ \dir -> do
-        program <-
-            stub dir ("printf '%s ' \"$@\" > '" <> dir </> "argv" <> "'\nexit 1\n")
-        _ <- askLive [("CHIEF_SESSIONS", program)]
-        argv <- readFile (dir </> "argv")
-        argv `shouldBe` "live "
+        argvOf askLive dir `shouldReturn` "live "
 
     it "asks for the session by its id" $ \dir -> do
-        program <-
-            stub dir ("printf '%s ' \"$@\" > '" <> dir </> "argv" <> "'\nexit 1\n")
-        _ <- ask [("CHIEF_SESSIONS", program)]
-        argv <- readFile (dir </> "argv")
-        argv `shouldBe` "alive s1 "
+        argvOf ask dir `shouldReturn` "alive s1 "
 
     it
         "cannot tell from a line it cannot read, a program that is not there, or none named"
         $ \dir -> do
             program <- stub dir "echo '{\"pid\":7}'\n"
-            states <-
-                traverse
-                    ask
-                    [[("CHIEF_SESSIONS", program)], [("CHIEF_SESSIONS", dir </> "gone")], []]
-            states
+            named <- traverse ask [program, dir </> "gone"]
+            unnamed <- asking [] (sessionState (SessionId "s1"))
+            (unnamed : named)
                 `shouldSatisfy` all (\case CannotTell why -> not (Text.null why); _ -> False)
   where
-    ask env = asking env (sessionState (SessionId "s1"))
-    askReach env = asking env (sessionReach (SessionId "s1"))
-    askLive env = asking env liveSessions
+    ask = asked $ sessionState (SessionId "s1")
+    askReach = asked $ sessionReach (SessionId "s1")
+    askLive = asked liveSessions
+    asked act program = asking [("CHIEF_SESSIONS", program)] act
+    -- The words the program is called with.
+    argvOf askWith dir = do
+        program <-
+            stub dir ("printf '%s ' \"$@\" > '" <> dir </> "argv" <> "'\nexit 1\n")
+        _ <- askWith program
+        readFile (dir </> "argv")
     asking env =
         runEff
             . runFileSystemIO
@@ -272,6 +252,10 @@ data Answer = Answer {exit :: Int, out :: [String], doubt :: Bool}
 instance FromJSON Answer where
     parseJSON = withObject "answer" $ \o ->
         Answer <$> o .: "exit" <*> o .: "out" <*> o .: "doubt"
+
+-- | The answers a golden file holds, each by its name.
+answersIn :: FilePath -> IO (Map.Map Text Answer)
+answersIn = either fail pure <=< Aeson.eitherDecodeFileStrict
 
 -- | The body of a program that gives this answer, the reason for a doubt on stderr.
 answering :: Answer -> String

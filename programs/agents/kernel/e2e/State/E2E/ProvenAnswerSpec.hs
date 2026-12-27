@@ -3,8 +3,7 @@ folder is one repo and the asked run's worktree is another.
 -}
 module State.E2E.ProvenAnswerSpec (spec) where
 
-import Control.Monad ((<=<))
-import Data.Aeson (Value (Null), object, (.=))
+import Data.Aeson (object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -128,7 +127,7 @@ onPermission = stateSpec $ \bin hookBin -> describe "chief's confirm of a 10x's 
                                 ]
                             )
                 other -> expectationFailure ("not one answer: " <> show other)
-            shown <- succeeded =<< state bin asked.at ["show"]
+            shown <- called bin asked.at ["show"]
             shown `shouldSatisfy` mentions "(chief, on its own: \"confirm plans tonight\""
 
             -- The 10x asks again, and the user takes the permission back.
@@ -179,11 +178,11 @@ launchedAtConfirm bin = launchedAfter planned "10x" "Confirm" bin
     planned at = do
         plan <- writtenPlan at
         for_
-            [ ["override", "plan", "the", "test", "starts", "here"]
+            [ startAt "plan"
             , ["record", "plan.done", plan]
             , ["override", "confirm", "the", "test", "asks", "here"]
             ]
-            $ succeeded <=< state bin at
+            $ called bin at
 
 {- | The launched agent did this in its run of this flow, then asked which store,
 as this kind. Each repo's main holds a rules file with no word of sqlite.
@@ -215,29 +214,26 @@ launchedAfter prepare flow kind bin hookBin repo = do
     prepare at
     qid <- askedQid bin at kind ["--to", "user", "which", "store?"]
     _ <-
-        succeeded
-            =<< state
-                bin
-                chief
-                ( ["chief", "launched", "--repo", "acme/widget", "--worktree", at.work]
-                    <> ["--branch", "main", "--title", "the store", "--session", "s2"]
-                )
+        called
+            bin
+            chief
+            ( ["chief", "launched", "--repo", "acme/widget", "--worktree", at.work]
+                <> ["--branch", "main", "--title", "the store", "--session", "s2"]
+            )
     pure Asked {chief, chiefRun, at, run, qid, origin, upstream}
 
 -- | This second-opinion agent of chief's agrees on A, the answer to this question.
 agreed :: FilePath -> Repo -> Text -> Text -> Text -> IO ()
 agreed hookBin chief agent qid question =
-    for_
-        [
-            ( "spawn"
-            , spawnedWith chief role agent ("Question " <> qid <> ": " <> question <> "\n")
-            )
-        , ("bind", spawnResult chief Null role agent)
-        , ("handback", reportedBy chief (worker agent role) ("READY " <> qid <> " A\n"))
-        ]
-        $ \(name, event) -> succeeded =<< hook hookBin chief name event
-  where
-    role = "second-opinion"
+    workedThrough
+        hookBin
+        chief
+        Subagent
+            { role = "second-opinion"
+            , agent
+            , prompt = "Question " <> qid <> ": " <> question <> "\n"
+            , report = "READY " <> qid <> " A\n"
+            }
 
 {- | The repo, its calls reaching GitHub's repos under 'githubOf' in place of
 the network: an @ssh@ that runs git's command there. The origin URL stays
@@ -265,7 +261,7 @@ rulesCommitted repo text = do
     Text.writeFile (repo.work </> "docs" </> "rules.md") text
     git repo ["add", "docs/rules.md"]
     git repo ["commit", "-q", "-m", "rules"]
-    Text.strip . Text.pack <$> gitOut repo ["rev-parse", "HEAD"]
+    revision repo "HEAD"
 
 -- | Origin's main moves on to a rules file with this text, no clone told: its new tip.
 originHolds :: Asked -> Text -> IO Text
@@ -294,9 +290,7 @@ onTonight bin asked qid =
 -- | Chief logs a permission of the user's, by these arguments: its seq.
 instructed :: FilePath -> Asked -> [String] -> IO Int
 instructed bin asked argv = do
-    _ <-
-        succeeded
-            =<< state bin asked.chief (["record", "instructed", "permission"] <> argv)
+    _ <- called bin asked.chief (["record", "instructed", "permission"] <> argv)
     newestOfChief asked "instructed"
 
 -- | The seq of the newest event of this type in chief's run, which has one.

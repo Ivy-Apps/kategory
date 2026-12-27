@@ -120,6 +120,7 @@ let
       temporary,
       text,
       time,
+      transformers,
       unix,
       wai,
       warp,
@@ -128,14 +129,13 @@ let
     mkDerivation {
       pname = "kategory";
       version = "0.8.0";
-      # The lint configs too, so `haskell-lint` reads the source through `src`.
+      # fourmolu's config too, so `haskell-lint` reads the source through `src`.
       src = lib.fileset.toSource {
         root = ./.;
         fileset = lib.fileset.unions (
           [
             ./kategory.cabal
             ./fourmolu.yaml
-            ./.hlint.yaml
             # The goldens the specs compare against, from the package root.
             ./test/golden
             # PostSpec holds this schema to the kernel's constants.
@@ -175,6 +175,7 @@ let
         temporary
         text
         time
+        transformers
         unix
         wai
         warp

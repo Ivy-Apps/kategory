@@ -1,7 +1,7 @@
 module State.Review.AdrSpec (spec) where
 
 import Data.ByteString qualified as ByteString
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -39,6 +39,7 @@ import State.Review.Finding (Path, pathText)
 import State.Review.FindingGen (genPath)
 import State.Review.Fixtures (path)
 import State.Review.Log (shardPath)
+import State.Show (tshow)
 import Test.Hspec (describe, it, runIO, shouldBe)
 import Test.Hspec qualified as Hspec
 import Test.Hspec.Hedgehog (hedgehog)
@@ -83,7 +84,7 @@ spec = do
         it "is total on junk, every blob it keeps sized" $
             hedgehog $ do
                 junk <- forAll genJunk
-                assert (all ((>= 0) . (.size)) (parseListing junk))
+                assert . all ((>= 0) . (.size)) $ parseListing junk
 
     describe "pathspec" $
         it "asks for a directory's entries with a trailing slash and a file by its name" $
@@ -130,15 +131,11 @@ spec = do
                 `shouldBe` Configured (path "docs/adr")
 
         it "ignores a config naming a path outside the repository" $
-            mapM_
-                ( \bad ->
-                    discover (Configs (Just bad) Nothing) adrListing `shouldBe` Fallback adrListing
-                )
-                ["../x", "/abs", "", ".", "a//b", "./../x"]
+            for_ ["../x", "/abs", "", ".", "a//b", "./../x"] $ \bad ->
+                discover (Configs (Just bad) Nothing) adrListing `shouldBe` Fallback adrListing
 
         it "takes the first fallback directory holding an ADR" $
-            discover
-                (Configs Nothing Nothing)
+            unconfigured
                 ( [ blobAt "doc/adr/README.md" Regular 10
                   , blobAt "docs/architecture/decisions/0001-x.md" Regular 10
                   ]
@@ -147,15 +144,14 @@ spec = do
                 `shouldBe` Fallback adrListing
 
         it "takes only adr-N names in doc/arch, where other docs sit" $
-            discover
-                (Configs Nothing Nothing)
+            unconfigured
                 [ blobAt "doc/arch/0001-overview.md" Regular 10
                 , blobAt "doc/arch/adr-001.md" Regular 10
                 ]
                 `shouldBe` Fallback [blobAt "doc/arch/adr-001.md" Regular 10]
 
         it "finds none in a repository without ADRs" $
-            discover (Configs Nothing Nothing) [blobAt "README.md" Regular 10]
+            unconfigured [blobAt "README.md" Regular 10]
                 `shouldBe` Fallback []
 
         it "is total on junk, and a configured directory is one a shard could name" $
@@ -165,35 +161,27 @@ spec = do
                 -- Junk among records a fallback directory could hold, so a
                 -- symlink sits where discovery looks.
                 listing <-
-                    forAll
-                        ( Text.intercalate "\NUL"
-                            <$> Gen.list
-                                (Range.linear 0 10)
-                                (Gen.choice [genJunk, record <$> genFallbackFile])
-                        )
-                cover
-                    10
-                    "a symlink in a fallback directory"
-                    ( any
-                        (\l -> l.mode == Symlink && l.path `elem` fallbackFiles)
-                        (parseListing listing)
-                    )
-                case discover (Configs adrDir log4brains) (parseListing listing) of
+                    forAll . fmap (Text.intercalate "\NUL") $
+                        Gen.list
+                            (Range.linear 0 10)
+                            (Gen.choice [genJunk, record <$> genFallbackFile])
+                let listed = parseListing listing
+                    inFallback l = l.mode == Symlink && l.path `elem` fallbackFiles
+                cover 10 "a symlink in a fallback directory" (any inFallback listed)
+                case discover (Configs adrDir log4brains) listed of
                     Configured dir -> shardPath (pathText dir) === Just dir
                     Fallback files -> assert (all ((/= Symlink) . (.mode)) files)
 
     describe "adrFiles" $ do
         it "keeps numbered Markdown files, MADR's 0000 one too" $
-            map
-                (pathText . (.path))
-                (adrFiles (path "d") (map (\n -> blobAt ("d/" <> n) Regular 10) kept))
+            map (pathText . (.path)) (adrFiles (path "d") (map inD kept))
                 `shouldBe` map ("d/" <>) kept
 
         it
             "drops the index, templates, other files, symlinks, large files and nested ones"
             $ adrFiles
                 (path "d")
-                ( [blobAt ("d/" <> n) Regular 10 | n <- skipped]
+                ( map inD skipped
                     <> [ blobAt "d/0002-link.md" Symlink 10
                        , blobAt "d/0003-huge.md" Regular 65537
                        , blobAt "d/sub/0004-nested.md" Regular 10
@@ -259,11 +247,8 @@ spec = do
                 let entry = parse at junk
                 entry.path === at
                 assert (not (Text.null entry.title) && Text.length entry.title <= 120)
-                assert
-                    ( Text.all
-                        (\c -> c >= ' ' && c `notElem` ['\x2028', '\x2029', '\x85', '\x202E'])
-                        entry.title
-                    )
+                let safe c = c >= ' ' && c `notElem` ['\x2028', '\x2029', '\x85', '\x202E']
+                assert (Text.all safe entry.title)
                 assert (entry.status /= Current (Just ""))
 
         it "drops or keeps an ADR whatever its status lines' order" $
@@ -287,7 +272,7 @@ spec = do
         $ it
             "reads the newest ADRs, at most 'maxRead', and names the rest unread, newest first"
         $ let at :: Int -> Path
-              at n = path ("d/" <> Text.pack (show n) <> "-x.md")
+              at n = path ("d/" <> tshow n <> "-x.md")
               picked = pick [blobAt (pathText (at n)) Regular 10 | n <- [1 .. maxRead + 2]]
            in ((.path) <$> picked)
                 `shouldBe` Picked (map at [maxRead + 2, maxRead + 1 .. 3]) [at 2, at 1]
@@ -308,45 +293,25 @@ spec = do
                     )
 
         it "ends a cut index with how many ADRs it left out, and where" $
-            fmap
-                (last . Text.lines)
-                ( indexBody
-                    Set.empty
-                    ( Picked
-                        [ Entry
-                            (path ("docs/adrs/" <> Text.pack (show n) <> "-x.md"))
-                            (Text.replicate 100 "t")
-                            (Current Nothing)
-                        | n <- [1 .. 60 :: Int]
-                        ]
-                        []
-                    )
+            last . Text.lines
+                <$> indexOf
+                    [numbered n (Text.replicate 100 "t") (Current Nothing) | n <- [1 .. 60]]
                     []
-                )
                 `shouldBe` Just "29 ADRs in docs/adrs left out."
 
         it "counts the ADRs left unread among those left out" $
-            fmap
-                (drop 1 . Text.lines)
-                ( indexBody
-                    Set.empty
-                    ( Picked
-                        [Entry (path "docs/adrs/0003-c.md") "C" (Current Nothing)]
-                        [path "docs/adrs/0002-b.md", path "docs/adrs/0001-a.md"]
-                    )
-                    []
-                )
+            drop 1 . Text.lines
+                <$> indexOf
+                    [Entry (path "docs/adrs/0003-c.md") "C" (Current Nothing)]
+                    [path "docs/adrs/0002-b.md", path "docs/adrs/0001-a.md"]
                 `shouldBe` Just ["- docs/adrs/0003-c.md - C", "2 ADRs in docs/adrs left out."]
 
         it "says how many ADRs it left unread when it read no current one" $
-            indexBody
-                Set.empty
-                (Picked [Entry (path "d/0002-b.md") "B" Dropped] [path "d/0001-a.md"])
-                []
+            indexOf [Entry (path "d/0002-b.md") "B" Dropped] [path "d/0001-a.md"]
                 `shouldBe` Just (indexHeading <> "\n1 ADR in d left out.")
 
         it "gives none with no current ADR and no glossary" $
-            indexBody Set.empty (Picked [Entry (path "d/0001-a.md") "A" Dropped] []) []
+            indexOf [Entry (path "d/0001-a.md") "A" Dropped] []
                 `shouldBe` Nothing
 
         it "names a glossary alone" $
@@ -356,34 +321,33 @@ spec = do
         it "stays within the body cap, listing the newest and counting the rest" $
             hedgehog $ do
                 numbers <-
-                    forAll
-                        (Set.toList <$> Gen.set (Range.linear 0 400) (Gen.int (Range.linear 0 99999)))
+                    forAll . fmap Set.toList . Gen.set (Range.linear 0 400) . Gen.int $
+                        Range.linear 0 99999
                 titles <-
-                    forAll
-                        ( Gen.list
-                            (Range.singleton (length numbers))
-                            (Gen.text (Range.linear 1 120) Gen.alphaNum)
-                        )
+                    forAll . Gen.list (Range.singleton (length numbers)) $
+                        Gen.text (Range.linear 1 120) Gen.alphaNum
                 isDropped <- forAll (Gen.list (Range.singleton (length numbers)) Gen.bool)
                 let entries =
-                        [ Entry
-                            (path ("docs/adrs/" <> Text.pack (show n) <> "-x.md"))
-                            t
-                            (if d then Dropped else Current Nothing)
+                        [ numbered n t (if d then Dropped else Current Nothing)
                         | (n, t, d) <- zip3 numbers titles isDropped
                         ]
                     current = [n | (n, d) <- zip numbers isDropped, not d]
-                case indexBody Set.empty (Picked entries []) [] of
+                case indexOf entries [] of
                     Nothing -> current === []
                     Just body -> do
-                        let listedNumbers = mapMaybe numberOf (Text.lines body)
+                        let rows = Text.lines body
+                            listedNumbers = mapMaybe numberOf rows
                             leftOut = filter (`notElem` listedNumbers) current
                         assert (Text.length body <= bodyCap)
-                        listedNumbers
-                            === reverse (drop (length leftOut) (Set.toList (Set.fromList current)))
-                        length (filter ("left out." `Text.isSuffixOf`) (Text.lines body))
+                        listedNumbers === reverse (drop (length leftOut) current)
+                        length (filter ("left out." `Text.isSuffixOf`) rows)
                             === (if null leftOut then 0 else 1)
   where
+    unconfigured = discover (Configs Nothing Nothing)
+    inD name = blobAt ("d/" <> name) Regular 10
+    indexOf entries unread = indexBody Set.empty (Picked entries unread) []
+    numbered :: Int -> Text -> Status -> Entry
+    numbered n = Entry (path ("docs/adrs/" <> tshow n <> "-x.md"))
     dropped = (== Dropped) . (.status) . parse (path "a.md")
     statusSection lines' = Text.unlines ("# T" : "" : "## Status" : "" : lines')
     numberOf line =
@@ -450,7 +414,7 @@ extraRecords =
 
 -- | Records as @git ls-tree -z@ ends each one.
 records :: [Text] -> Text
-records = Text.concat . map (<> "\NUL")
+records = foldMap (<> "\NUL")
 
 -- | A listed blob as @git ls-tree -l@ prints it, its size padded to seven.
 record :: Listed -> Text
@@ -459,7 +423,7 @@ record l =
         [ modeText l.mode
         , "blob"
         , blobText l.blob
-        , Text.justifyRight 7 ' ' (Text.pack (show l.size))
+        , Text.justifyRight 7 ' ' (tshow l.size)
         ]
         <> "\t"
         <> pathText l.path

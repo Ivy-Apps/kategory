@@ -113,7 +113,7 @@ dueUnderLock :: Connection -> IO (Maybe (IO a)) -> IO (Maybe a)
 dueUnderLock conn due =
     due >>= \case
         Nothing -> pure Nothing
-        Just _ -> withImmediateTransaction conn (due >>= sequence)
+        Just _ -> withImmediateTransaction conn (due >>= sequenceA)
 
 {- | The tables the migrations make, by name: the store's facts. Every other
 table and view is a projection, made and dropped by

@@ -203,7 +203,7 @@ stepVisitRows trace =
         Nothing -> True
         Just state ->
             state.at /= after.at
-                || any (any ((== e.seq) . (.opened))) (Map.elems after.rounds)
+                || any (any ((== e.seq) . (.opened))) after.rounds
 
 {- | Every round any line's run holds, and its problems as the last run
 holding it saw them: a round left is gone from the runs after it. The rounds

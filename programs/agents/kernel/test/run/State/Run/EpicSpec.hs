@@ -38,19 +38,15 @@ spec = describe "State.Run.Epic" $ do
                     (Range.linear 0 20)
                     ((,) <$> Gen.element [limits, epicNamed "auth"] <*> genEpicMove)
                 )
-        final <-
-            foldM
-                ( \epics (name, move) -> case moved name move epics of
-                    Right after -> do
-                        -- One epic moved, along its listed edge.
-                        Map.delete name after === Map.delete name epics
-                        (stageName <$> Map.lookup name after)
-                            === Just (listed (stageName <$> Map.lookup name epics) move)
-                        pure after
-                    Left _ -> pure epics
-                )
-                Map.empty
-                moves
+        let step epics (name, move) = case moved name move epics of
+                Right after -> do
+                    -- One epic moved, along its listed edge.
+                    Map.delete name after === Map.delete name epics
+                    (stageName <$> Map.lookup name after)
+                        === Just (listed (stageName <$> Map.lookup name epics) move)
+                    pure after
+                Left _ -> pure epics
+        final <- foldM step Map.empty moves
         -- The last edge was taken, so the property is not passed by refusals alone.
         cover 5 "an epic merged" ("merged" `elem` map stageName (Map.elems final))
 

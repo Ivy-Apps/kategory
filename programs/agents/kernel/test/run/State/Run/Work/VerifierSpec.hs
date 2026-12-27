@@ -2,7 +2,7 @@ module State.Run.Work.VerifierSpec (spec) where
 
 import Data.Either (fromRight)
 import Data.Foldable (for_, toList)
-import Data.List (sort)
+import Data.List (mapAccumL, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -49,8 +49,8 @@ spec = describe "State.Run.Work.Verifier" $ do
             . hedgehog
             $ do
                 decisions <- forAll genDecisions
-                let grouped = concatMap toList (Verifier.verifyGroups decisions)
-                    severityOf finding = Map.lookup finding (Map.fromList (keptOf decisions))
+                let grouped = foldMap toList (Verifier.verifyGroups decisions)
+                    severityOf = severityIn decisions
                     inOrder earlier later = case compare (severityOf earlier) (severityOf later) of
                         GT -> True
                         EQ -> earlier < later
@@ -67,8 +67,7 @@ spec = describe "State.Run.Work.Verifier" $ do
             . hedgehog
             $ do
                 decisions <- forAll genDecisions
-                let severityOf finding = Map.lookup finding (Map.fromList (keptOf decisions))
-                    blocking = (`elem` [Just Blocker, Just Major]) . severityOf
+                let blocking = (`elem` [Just Blocker, Just Major]) . severityIn decisions
                 for_ (Verifier.verifyGroups decisions) $ \findings -> case filter blocking (toList findings) of
                     [] -> assert (length findings <= Verifier.minorBatch)
                     _ -> length findings === 1
@@ -91,7 +90,7 @@ spec = describe "State.Run.Work.Verifier" $ do
                     past = concat [toList findings | VerifiersPastCap findings <- events]
                 assert
                     (length planted <= fromIntegral (atFuel fuel Verifier.kind.runsAs.perPlan))
-                sort (concatMap toList planted <> past) === sort (map fst (keptOf decisions))
+                sort (foldMap toList planted <> past) === sort (map fst (keptOf decisions))
                 [n | VerifierPlanted (VerifierGroup n) _ <- events]
                     === [1 .. fromIntegral (length planted)]
 
@@ -114,16 +113,15 @@ spec = describe "State.Run.Work.Verifier" $ do
 
     describe "standings" $ do
         it "stands each finding by its group, or by the cap" $
-            let work = folded planting9
-             in ( Map.lookup (fid 1) (standings work)
-                , Map.lookup (fid 1) (standings (moved [Start 1, End 1 Completed] work))
-                , Map.lookup (fid 1) (standings (moved [Start 1, End 1 Failed] work))
-                , Map.lookup
-                    (fid 1)
-                    (standings (moved [Start 1, End 1 Failed, Start 1, End 1 Failed] work))
-                , Map.lookup (fid 1) (standings (moved [Start 1, Start 1] work))
-                , Map.lookup (fid 9) (standings work)
-                , Map.lookup (fid 10) (standings work)
+            let standsAfter ops finding =
+                    Map.lookup finding . standings . moved ops $ folded planting9
+             in ( standsAfter [] (fid 1)
+                , standsAfter [Start 1, End 1 Completed] (fid 1)
+                , standsAfter [Start 1, End 1 Failed] (fid 1)
+                , standsAfter [Start 1, End 1 Failed, Start 1, End 1 Failed] (fid 1)
+                , standsAfter [Start 1, Start 1] (fid 1)
+                , standsAfter [] (fid 9)
+                , standsAfter [] (fid 10)
                 )
                     `shouldBe` ( Just Open
                                , Just Settled
@@ -176,8 +174,7 @@ spec = describe "State.Run.Work.Verifier" $ do
              in replantingThree Set.empty (spent, moved [Start 2] spent) `shouldBe` []
 
         it "plants a finding again only once" $
-            let spend = spendsLast 1 atThree
-                again = folded' (snd spend) (replantingThree Set.empty spend)
+            let again = replanted (spendsLast 1 atThree)
              in replantingThree Set.empty (spendsLast 4 again) `shouldBe` []
 
         it "plants nothing past the cap" $
@@ -196,19 +193,13 @@ spec = describe "State.Run.Work.Verifier" $ do
                 ops <- forAll (Gen.list (Range.linear 0 60) genSpanOp)
                 let decisions = keeping (zip severities [1 ..])
                     replants = Verifier.replanting fuel decisions verified
-                    severityOf finding = Map.lookup finding (Map.fromList (keptOf decisions))
                     -- Each op as the fold takes it, then the plants it brings, as the shell writes them.
                     run before op =
                         let after = step op before
-                         in (before, after, folded' after (replants before after))
-                    trace =
-                        drop
-                            1
-                            ( scanl
-                                (\(_, _, work) -> run work)
-                                (Work.empty, Work.empty, folded (Verifier.planting fuel decisions Work.empty))
-                                ops
-                            )
+                            planted = folded' after (replants before after)
+                         in (planted, (before, after, planted))
+                    start' = folded (Verifier.planting fuel decisions Work.empty)
+                    trace = snd (mapAccumL run start' ops)
                 cover
                     5
                     "plants a finding again"
@@ -218,7 +209,7 @@ spec = describe "State.Run.Work.Verifier" $ do
                       | VerifierPlanted _ findings <- replants before after
                       , finding <- toList findings
                       , Set.member finding verified
-                            || severityOf finding < Just Minor
+                            || severityIn decisions finding < Just Minor
                       ]
                         === []
                     replants before planted === []
@@ -229,8 +220,7 @@ spec = describe "State.Run.Work.Verifier" $ do
                     assert (all (<= 2) (groupsPerFinding planted))
 
     describe "a group whose findings all have a verdict" $ do
-        let spend = spendsLast 1 atThree
-            again = folded' (snd spend) (replantingThree Set.empty spend)
+        let again = replanted (spendsLast 1 atThree)
             groupsOf = map (\(VerifierGroup n) -> n)
         it "is sent no worker" $
             ( groupsOf (map (.group) (Verifier.sendable Max Set.empty again))
@@ -246,13 +236,11 @@ spec = describe "State.Run.Work.Verifier" $ do
 
     describe "lastRejection" $ do
         it "gives a group planted again the rejection its finding's earlier group left" $
-            let again = folded' (snd rejectedSpend) (replantingThree Set.empty rejectedSpend)
-             in Verifier.lastRejection (VerifierGroup 4) again
-                    `shouldBe` Just (knownNonBlank noVerdict)
+            Verifier.lastRejection (VerifierGroup 4) (replanted rejectedSpend)
+                `shouldBe` Just (knownNonBlank noVerdict)
 
         it "gives a group its own rejection over its finding's earlier group's" $
-            let again = folded' (snd rejectedSpend) (replantingThree Set.empty rejectedSpend)
-                own = rejectedBy 4 "a misquote" (moved [Start 4] again)
+            let own = rejectedBy 4 "a misquote" . moved [Start 4] $ replanted rejectedSpend
              in Verifier.lastRejection (VerifierGroup 4) own
                     `shouldBe` Just (knownNonBlank "a misquote")
 
@@ -289,6 +277,10 @@ replantingThree :: Set FindingId -> (VerifierWork, VerifierWork) -> [Event]
 replantingThree verified (before, after) =
     Verifier.replanting Max threeKept verified before after
 
+-- | The work after the move, with the plants it brings, no finding having a verdict.
+replanted :: (VerifierWork, VerifierWork) -> VerifierWork
+replanted spend@(_, after) = folded' after (replantingThree Set.empty spend)
+
 -- | The work before and after the event that ends the group's second failed worker.
 spendsLast :: Integer -> VerifierWork -> (VerifierWork, VerifierWork)
 spendsLast n work =
@@ -298,7 +290,7 @@ spendsLast n work =
 -- | 'spendsLast' of the Blocker's group in 'atThree', each worker's hand-back rejected.
 rejectedSpend :: (VerifierWork, VerifierWork)
 rejectedSpend =
-    let before = moved [Start 1] (rejectedBy 1 noVerdict (moved [Start 1] atThree))
+    let before = moved [Start 1] . rejectedBy 1 noVerdict . moved [Start 1] $ atThree
      in (before, rejectedBy 1 noVerdict before)
 
 noVerdict :: Text
@@ -383,9 +375,8 @@ step op work = case op of
     Cap [] -> work
     Start n -> Verifier.spanned Max (group n) (SpanId (fromInteger n)) work
     End n ending ->
-        fromRight
-            work
-            (Work.ended Verifier.kind (group n) (Work.versionOf work (group n)) ending work)
+        fromRight work $
+            Work.ended Verifier.kind (group n) (Work.versionOf work (group n)) ending work
     Restart -> Work.restarted work
   where
     group = VerifierGroup . fromInteger
@@ -408,18 +399,20 @@ folded' = foldl take'
 genDecisions :: Gen (Map FindingId Decision)
 genDecisions =
     Map.fromList
-        <$> Gen.list
-            (Range.linear 0 70)
-            ( (,)
-                <$> genFindingId
-                <*> Gen.frequency
-                    [ (6, Kept <$> genSeverity <*> genCategory)
-                    , (1, pure (Dropped Refuted))
-                    ]
-            )
+        <$> Gen.list (Range.linear 0 70) ((,) <$> genFindingId <*> genDecision)
+  where
+    genDecision =
+        Gen.frequency
+            [ (6, Kept <$> genSeverity <*> genCategory)
+            , (1, pure (Dropped Refuted))
+            ]
 
 keptOf :: Map FindingId Decision -> [(FindingId, Severity)]
 keptOf decisions = [(finding, severity) | (finding, Kept severity _) <- Map.toList decisions]
+
+-- | The severity the finding was kept at, if it was kept.
+severityIn :: Map FindingId Decision -> FindingId -> Maybe Severity
+severityIn decisions finding = lookup finding (keptOf decisions)
 
 -- | Kept findings of these severities, by number.
 keeping :: [(Severity, Integer)] -> Map FindingId Decision

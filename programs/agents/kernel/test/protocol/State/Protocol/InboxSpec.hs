@@ -266,11 +266,11 @@ spec = describe "State.Protocol.Inbox" $ do
                     itemsOf now' (facts [] [owner (asked <> finished)] []) {listing}
                 ]
               | (now', listing) <-
-                    [ (hours 1, AllTold (running "/t" (alive Resting)))
-                    , (hours 1, AllTold (running "/t" (alive (Working "busy"))))
-                    , (hours 1, AllTold (running "/t" []))
-                    , (days 3, AllTold (running "/t" []))
-                    , (hours 1, NotAllTold (at 0) "why" [])
+                    [ (hours 1, allTold (alive Resting))
+                    , (hours 1, allTold (alive (Working "busy")))
+                    , (hours 1, allTold [])
+                    , (days 3, allTold [])
+                    , (hours 1, notAllTold [])
                     ]
               ]
                 `shouldBe` [[([QId (runId "r1") 2], False)], [], [([QId (runId "r1") 2], False)], [], []]
@@ -287,7 +287,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 (itemsOf (hours 7) (facts [(live "a" activity) {since = Just (at 0)}] [run'] []))
             | (flow, events) <-
                 [(Engineer, finished), (Architect, [note, armed]), (Engineer, [stopped])]
-            , let run' = led (runId "r1") start {Event.flow = Leads flow} ((leadSession,) <$> events)
+            , let run' = ofFlow flow events
             , activity <- [Resting, Working "busy"]
             ]
                 `shouldBe` [[True], [], [True], [False], [True], []]
@@ -295,11 +295,11 @@ spec = describe "State.Protocol.Inbox" $ do
         it "tells of a stopped run only once nobody is at work in its session" $
             [ kinds'
             | listing <-
-                [ AllTold (running "/t" (alive (Working "busy")))
-                , AllTold (running "/t" (alive (AtDialog "permission")))
-                , NotAllTold (at 0) "why" []
-                , AllTold (running "/t" (alive Resting))
-                , AllTold (running "/t" [])
+                [ allTold (alive (Working "busy"))
+                , allTold (alive (AtDialog "permission"))
+                , notAllTold []
+                , allTold (alive Resting)
+                , allTold []
                 ]
             , let kinds' =
                     filter
@@ -315,8 +315,8 @@ spec = describe "State.Protocol.Inbox" $ do
               ]
             | events <- [finished, asked <> finished, [stopped]]
             , listing <-
-                [ NotAllTold (at 0) "why" (alive Resting)
-                , AllTold (running "/t" (alive Resting))
+                [ notAllTold (alive Resting)
+                , allTold (alive Resting)
                 ]
             ]
                 `shouldBe` [[], [True], [], [False], [], [True]]
@@ -347,7 +347,7 @@ spec = describe "State.Protocol.Inbox" $ do
             [ archivables (itemsOf (hours 7) (facts (alive Resting) [run'] []))
             | flow <- [Engineer, Architect]
             , events <- [[note, armed], [stopped]]
-            , let run' = led (runId "r1") start {Event.flow = Leads flow} (map (leadSession,) events)
+            , let run' = ofFlow flow events
             ]
                 `shouldBe` [[False], [True], [True], [True]]
 
@@ -373,7 +373,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 `shouldBe` [[True], [], [], [True], [False], [False]]
 
         it "offers no archive of a live session whose agent died with no end logged" $
-            [ archivables (items (hours 7) sessions [architects events] [])
+            [ archivables (items (hours 7) sessions [ofFlow Architect events] [])
             | events <- [[stopped], [leadSpawn (AgentRole "researcher"), armed, stopped]]
             , sessions <- [alive Resting, []]
             ]
@@ -386,12 +386,12 @@ spec = describe "State.Protocol.Inbox" $ do
               , -- A run hears no Fact it is to answer itself.
               kind <- filter (/= Ask.Fact) [minBound .. maxBound]
               , let question' = [asksWhich question kind Itself, Forwarded question TheUser]
-                    launchedHere = if here then Set.singleton (runId "r1") else mempty
+                    launchedHere = if here then theRun else mempty
               , QuestionItem _ ChiefOnProof <-
                     itemsOf
                         (at 9)
                         (facts [] [owner question'] [])
-                            { launched = Set.singleton (runId "r1")
+                            { launched = theRun
                             , launchedHere
                             }
               ]
@@ -412,9 +412,8 @@ spec = describe "State.Protocol.Inbox" $ do
                                 (at 9)
                                 (facts [] [owner (before' <> asksConfirm)] []) {launchedHere}
                         ]
-                    here = Set.singleton (runId "r1")
                     planned = [logsFile Plan "/w/plan.md"]
-                [onConfirm here planned, onConfirm here [], onConfirm mempty planned]
+                [onConfirm theRun planned, onConfirm theRun [], onConfirm mempty planned]
                     `shouldBe` [ [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
                                , [(ChiefOnPermission, True)]
                                , [(ChiefOnPlan (absolutePath "/w/plan.md"), True)]
@@ -436,7 +435,7 @@ spec = describe "State.Protocol.Inbox" $ do
             "has an agent log what its last text asks only if it launched it and its run goes on"
             $ [ map kindOf . filter ((/= RunDone) . kindOf) $
                     itemsOf (at 9) (facts (alive (Asking "Ok?")) [owner events] []) {launchedHere}
-              | launchedHere <- [mempty, Set.singleton (runId "r1")]
+              | launchedHere <- [mempty, theRun]
               , events <- [[], finished]
               ]
                 `shouldBe` [[AskedInText], [AskedInText], [AskedUnlogged], [AskedInText]]
@@ -448,8 +447,8 @@ spec = describe "State.Protocol.Inbox" $ do
                     itemsOf
                         (hours 1)
                         (facts [] [owner []] [pullOf (owner (ready one)) Conflicting])
-                            { launched = Set.singleton (runId "r1")
-                            , listing = NotAllTold (at 0) "why" []
+                            { launched = theRun
+                            , listing = notAllTold []
                             }
               ]
                 `shouldBe` [(Unsure, OnChiefsWord)]
@@ -457,7 +456,7 @@ spec = describe "State.Protocol.Inbox" $ do
         it
             "revives a PR's agent on chief's word only if a chief launched it, and no run done"
             $ [ may
-              | launched <- [mempty, Set.singleton (runId "r1")]
+              | launched <- [mempty, theRun]
               , events <- [[], finished, [stopped]]
               , PullItem _ _ may <-
                     itemsOf
@@ -514,7 +513,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     ( items
                         (days 2)
                         []
-                        [ led (runId name) start (map (leadSession,) events)
+                        [ ledRun name events
                         | (name, events) <- [("r1", answered), ("r2", [])]
                         ]
                         []
@@ -533,7 +532,7 @@ spec = describe "State.Protocol.Inbox" $ do
             let handed = owner [handover]
                 died = owner [handover, sessionBy (ByInit Nothing)]
             map (length . lostKeys) [handed, died] `shouldBe` [1, 1]
-            Set.size (Set.fromList (concatMap lostKeys [owner [], handed, died]))
+            distinct (foldMap lostKeys [owner [], handed, died])
                 `shouldBe` 3
 
         it
@@ -551,7 +550,7 @@ spec = describe "State.Protocol.Inbox" $ do
                         )
                 again = [voiding [4], voiding [4, 3, 2]]
             map (length . lostKeys) again `shouldBe` [1, 1]
-            Set.size (Set.fromList (concatMap lostKeys again)) `shouldBe` 2
+            distinct (foldMap lostKeys again) `shouldBe` 2
 
         it "leaves a handover 5 minutes for its successor, and is over once one binds" $
             [ shown (addUTCTime wait (at 2)) sessions [root]
@@ -568,21 +567,21 @@ spec = describe "State.Protocol.Inbox" $ do
                 (actOf . kindOf)
                 ( itemsOf
                     (hours 1)
-                    (facts [] [owner []] []) {launched = Set.singleton (runId "r1")}
+                    (facts [] [owner []] []) {launched = theRun}
                 )
                 `shouldBe` [Revive]
 
         it "calls no lead lost while it runs, or while the sessions are not all told" $
             [ map kindOf (itemsOf (hours 1) (facts [] [owner []] []) {listing})
             | listing <-
-                [AllTold (running "/t" (alive Resting)), NotAllTold (at 0) "why" []]
+                [allTold (alive Resting), notAllTold []]
             ]
                 `shouldBe` [[AgentAtWork], [SessionsBlind]]
 
         it "says the sessions cannot all be read once that lasts 5 minutes" $
             [ map
                 kindOf
-                (itemsOf now' (facts [] [] []) {listing = NotAllTold (at 0) "why" []})
+                (itemsOf now' (facts [] [] []) {listing = notAllTold []})
             | now' <- [at 299, at 300]
             ]
                 `shouldBe` [[], [SessionsBlind]]
@@ -661,7 +660,7 @@ spec = describe "State.Protocol.Inbox" $ do
         it "tells one at its plan's confirm to ask, unless it asked there" $
             [ quiets
                 (hours 1)
-                [(live "a" Resting) {since = Just (at 9)}]
+                [restingLong "a"]
                 [owner (atConfirm <> events)]
             | events <- [[], [asksWhich (QId (runId "r1") 3) Ask.Pick Itself]]
             ]
@@ -790,7 +789,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 , (alive Resting, owner [stopped])
                 ,
                     ( alive Resting
-                    , led (runId "r1") start {Event.flow = Leads Fleet} [(leadSession, note)]
+                    , ofFlow Fleet [note]
                     )
                 ]
             ]
@@ -824,7 +823,7 @@ spec = describe "State.Protocol.Inbox" $ do
                 itemsOf
                     (hours 7)
                     (facts [] [owner [note]] [])
-                        { listing = NotAllTold (at 0) "why" (alive Resting)
+                        { listing = notAllTold (alive Resting)
                         }
             ]
                 `shouldBe` [AgentAtWork, SessionsBlind]
@@ -840,18 +839,12 @@ spec = describe "State.Protocol.Inbox" $ do
             quiets (hours 7) (alive Resting) [root] === []
 
         it "wakes chief once more past 6 hours for the same quiet" $
-            Set.size
-                ( Set.fromList
-                    [ keyOf item
-                    | hour <- [1, 2, 5, 6, 7]
-                    , item@QuietItem {} <-
-                        items
-                            (addUTCTime 60 (hours hour))
-                            [(live "a" Resting) {since = Just (at 9)}]
-                            [owner [note]]
-                            []
-                    ]
-                )
+            distinct
+                [ keyOf item
+                | hour <- [1, 2, 5, 6, 7]
+                , item@QuietItem {} <-
+                    items (addUTCTime 60 (hours hour)) [restingLong "a"] [owner [note]] []
+                ]
                 `shouldBe` 2
 
         it
@@ -942,7 +935,7 @@ spec = describe "State.Protocol.Inbox" $ do
 
         it "keeps a lost lead chief acted on away once it is quiet for a day" $
             [ map kindShown (openAt (days 2) chief' logged (itemsOf (days 2) lost))
-            | launched <- [mempty, Set.singleton (runId "r1")]
+            | launched <- [mempty, theRun]
             , let lost = (facts [] [owner []] []) {launched}
             , logged <-
                 [ []
@@ -966,12 +959,10 @@ spec = describe "State.Protocol.Inbox" $ do
                 "shows an item again, whatever act hid it, once its cause ended and began again, and only then"
             . hedgehog
             $ do
-                act <-
-                    forAll
-                        Gen.enumBounded
+                act <- forAll Gen.enumBounded
                 moments <- momentsOf <$> forAllWith stepsText genLife
                 let there = map (\moment -> map (what moment) (itemsIn moment)) moments
-                    actedOn earlier = [acted act (keyOf item) | item <- concatMap itemsIn earlier]
+                    actedOn earlier = [acted act (keyOf item) | item <- foldMap itemsIn earlier]
                     open earlier moment =
                         [ what moment item
                         | showing <-
@@ -1102,12 +1093,13 @@ spec = describe "State.Protocol.Inbox" $ do
         it "keeps the key of every other spelling of a kind" $
             map
                 keyOf
-                ( map
-                    (\state -> PullItem (row state) NotSeen NoRevive)
-                    [ ChangesRequested (at 3)
-                    , Blocked BehindMain
-                    , Approved (Approval headSha (at 3)) [Said Nothing (at 4) Nothing ["wait"]]
-                    ]
+                ( [ PullItem (row state) NotSeen NoRevive
+                  | state <-
+                        [ ChangesRequested (at 3)
+                        , Blocked BehindMain
+                        , Approved (Approval headSha (at 3)) [Said Nothing (at 4) Nothing ["wait"]]
+                        ]
+                  ]
                     <> map ApproverMissing [NotOneLogin, IsTheAgent]
                 )
                 `shouldBe` map
@@ -1137,7 +1129,7 @@ spec = describe "State.Protocol.Inbox" $ do
                     | item@QuestionItem {} <-
                         items (at 9) [] [owner (both <> [stopped, Reopened "go on"])] []
                     ]
-            (length keys, Set.size (Set.fromList keys)) `shouldBe` (2, 2)
+            (length keys, distinct keys) `shouldBe` (2, 2)
 
         it
             "keeps the key of an unused answer when older words on its question are retired"
@@ -1228,7 +1220,6 @@ spec = describe "State.Protocol.Inbox" $ do
     genItem = Gen.element samples
     lostKinds = [LostLaunched, LostOther, LostQuiet]
     textKinds = [AskedInText, AskedUnlogged]
-    architects = led (runId "r1") start {Event.flow = Leads Architect} . map (leadSession,)
     waits said since = AgentItem r1 (agent (Asking said) since) False
     quiets now' sessions members =
         [ kind
@@ -1243,7 +1234,6 @@ spec = describe "State.Protocol.Inbox" $ do
     atConfirm = [Overridden (StateName "confirm") "a test's plan"]
     quietRuns sessions members =
         [root.run | QuietItem root _ _ _ _ _ <- items (hours 7) sessions members []]
-    ledRun name = led (runId name) start . map (leadSession,)
     -- The lead's session after a /clear: it leads the run, and binds nothing.
     cleared' = (SessionId "b", sessionBy (ByHarness Clear))
     cleared name = led (runId name) start [cleared']
@@ -1276,6 +1266,8 @@ spec = describe "State.Protocol.Inbox" $ do
         asked
             <> [Event.Answered question (Chose "A") TheUser (UserSaid (verbatim "K2 A"))]
     question = QId (runId "r1") 2
+    theRun = Set.singleton (runId "r1")
+    distinct xs = length (Set.fromList xs)
     relayedTo successor =
         led
             (runId "r1")
@@ -1418,10 +1410,7 @@ after step moment = case step of
     IsClosed -> outside (Stopped (Stop ClosedByChief "gone"))
     IsReopened -> outside (Reopened "go on")
     Finishes ->
-        foldM
-            (flip inTurn)
-            moment
-            finished
+        foldM (flip inTurn) moment finished
     Dies -> if moment.runs then Just moment {runs = False} else Nothing
     Resumes -> starts moment.session (ByHarness Resumed)
     IsTakenOver -> starts new (ByInit Nothing)
@@ -1461,11 +1450,8 @@ after step moment = case step of
 -- | Whether the run takes this line, a void too.
 takes :: Event -> Member -> Bool
 takes event member' =
-    isRight
-        ( replay
-            (flowGraph EngineerFlow)
-            (logged <> pure (lineOf (runId "r1") next event))
-        )
+    isRight . replay (flowGraph EngineerFlow) $
+        logged <> pure (lineOf (runId "r1") next event)
   where
     logged = (rootOf member').logged
     next = (NonEmpty.last logged).seq + 1
@@ -1566,7 +1552,7 @@ pullOf :: Member -> PullState -> PullNow
 pullOf root state = PullNow (PullRead (rootOf root) one (Found headSha state)) Nothing
 
 owner :: [Event] -> Member
-owner = led (runId "r1") start . map (leadSession,)
+owner = ledRun "r1"
 
 -- | A stopped run whose session runs under this harness, with this transcript.
 startedAs :: Text -> Maybe FilePath -> Member
@@ -1590,7 +1576,11 @@ unreadBy session =
         ["{\"type\":\"session_started\",\"session_id\":\"" <> session <> "\"}"]
 
 by10x :: [Event] -> Member
-by10x = led (runId "r1") start {Event.flow = Leads TenX} . map (leadSession,)
+by10x = ofFlow TenX
+
+-- | The run @r1@ of this flow, every line of it by the session that leads it.
+ofFlow :: LedFlow -> [Event] -> Member
+ofFlow flow = led (runId "r1") start {Event.flow = Leads flow} . map (leadSession,)
 
 handover :: Event
 handover = HandedOver (Handover Context (verbatim "half") (pure (verbatim "rest")))
@@ -1610,9 +1600,17 @@ facts sessions members pulls =
         , launchedHere = mempty
         , members
         , unreadRoots = []
-        , listing = AllTold (running "/t" sessions)
+        , listing = allTold sessions
         , github = GitHub (Approver (Login "maria")) [] pulls Nothing
         }
+
+-- | Every session that runs, all of them told.
+allTold :: [LiveSession] -> Sessions
+allTold = AllTold . running "/t"
+
+-- | Only these sessions told, since the start.
+notAllTold :: [LiveSession] -> Sessions
+notAllTold = NotAllTold (at 0) "why"
 
 items :: UTCTime -> [LiveSession] -> [Member] -> [PullNow] -> [Item]
 items now sessions members = itemsOf now . facts sessions members

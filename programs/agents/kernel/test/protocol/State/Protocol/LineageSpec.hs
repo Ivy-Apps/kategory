@@ -73,6 +73,7 @@ import State.Run.RunGen (
  )
 import State.Run.Tier (Tier (Useful))
 import State.Run.Trigger (StartSource (Resumed), Trigger (..))
+import State.Show (tshow)
 import State.Step.Artifact (urlText)
 import State.Step.Build (Outcome (DraftDone))
 import State.Step.Fan (Outcome (BreakdownDone), engineers)
@@ -91,8 +92,8 @@ spec = describe "State.Protocol.Lineage" $ do
                 `shouldBe` [[(one, PrWorking)], [(one, PrReady)]]
 
         it "claims a task's PR by where the task stands" $
-            [ claims (tenX [TaskMoved (refTo "t1") status] [])
-            | status <-
+            map
+                (\status -> claims (tenX [t1Moved status] []))
                 [ InCi one
                 , InReview one
                 , Delivered one
@@ -100,7 +101,6 @@ spec = describe "State.Protocol.Lineage" $ do
                 , Parked "later" (Just one)
                 , Parked "later" Nothing
                 ]
-            ]
                 `shouldBe` [ [(one, PrWorking)]
                            , [(one, PrReady)]
                            , [(one, PrReady)]
@@ -110,9 +110,9 @@ spec = describe "State.Protocol.Lineage" $ do
                            ]
 
         it "claims an epic's final PR once it is ready, then merged" $
-            [ claims (tenX (map (EpicMoved (epicNamed "chief")) moves) [])
-            | moves <- [[opens], [opens, Readies one], [opens, Readies one, Merges]]
-            ]
+            map
+                (\moves -> claims (tenX (map (EpicMoved (epicNamed "chief")) moves) []))
+                [[opens], [opens, Readies one], [opens, Readies one, Merges]]
                 `shouldBe` [[], [(one, PrReady)], [(one, PrMerged)]]
 
         it
@@ -139,7 +139,7 @@ spec = describe "State.Protocol.Lineage" $ do
 
         it
             "takes the run's own claim over its child's, and the newest child's over an older's"
-            $ ( claims (tenX [TaskMoved (refTo "t1") (InReview one)] [onRound "c1" one []])
+            $ ( claims (tenX [t1Moved (InReview one)] [onRound "c1" one []])
               , claims (tenX [] [engineer "c1" (ready one), onRound "c2" one []])
               )
                 `shouldBe` ([(one, PrReady)], [(one, PrWorking)])
@@ -147,7 +147,7 @@ spec = describe "State.Protocol.Lineage" $ do
         it "keeps a merged PR merged under a later plan's round and its child" $
             claims
                 ( tenX
-                    [ TaskMoved (refTo "t1") (Event.Merged one)
+                    [ t1Moved (Event.Merged one)
                     , Overridden (StateName "breakdown") "a new plan"
                     , stepTook
                         (BreakdownDone engineers (listedOf (roundTask "t9" (urlText one) :| [])))
@@ -160,7 +160,7 @@ spec = describe "State.Protocol.Lineage" $ do
         it "claims the PR of a task whose plan a later one replaced" $
             claims
                 ( tenX
-                    [ TaskMoved (refTo "t1") (InReview one)
+                    [ t1Moved (InReview one)
                     , Overridden (StateName "breakdown") "a new plan"
                     , stepTook (BreakdownDone engineers (listedOf (plainTask "t9" [] :| [])))
                     ]
@@ -172,7 +172,7 @@ spec = describe "State.Protocol.Lineage" $ do
             "sets aside the PR of a parked task's child, read or not, whatever the task names"
             $ [ claims
                     ( tenX
-                        [spawned, saidReady one, TaskMoved (refTo "t1") (Parked "later" names)]
+                        [spawned, saidReady one, t1Moved (Parked "later" names)]
                         [child]
                     )
               | names <- [Nothing, Just (Event.Url "12")]
@@ -185,8 +185,8 @@ spec = describe "State.Protocol.Lineage" $ do
             | (events, children) <-
                 [ ([spawned, saidReady one], [engineer "c1" (ready one)])
                 , ([spawned, saidReady one], [Unread (runId "c1")])
-                , ([TaskMoved (refTo "t1") (InReview one)], [])
-                , ([TaskMoved (refTo "t1") (Event.Merged one)], [])
+                , ([t1Moved (InReview one)], [])
+                , ([t1Moved (Event.Merged one)], [])
                 ]
             ]
                 `shouldBe` [ [(one, PrSetAside)]
@@ -198,7 +198,7 @@ spec = describe "State.Protocol.Lineage" $ do
         it "claims a dropped task's PR as working under another child's round" $
             claims
                 ( tenX
-                    [TaskMoved (refTo "t1") (InReview one), TaskDropped (refTo "t1")]
+                    [t1Moved (InReview one), TaskDropped (refTo "t1")]
                     [onRound "c2" one []]
                 )
                 `shouldBe` [(one, PrWorking)]
@@ -207,11 +207,9 @@ spec = describe "State.Protocol.Lineage" $ do
             claims (review "c1" one [artifact]) `shouldBe` []
 
         it "names the child that holds the PR, else the run that tracks it" $
-            [ map
-                (.holder)
-                (heldPrs (rootOf (tenX [TaskMoved (refTo "t1") (InReview one)] children)))
-            | children <- [[engineer "c1" (ready one)], [Unread (runId "c1")]]
-            ]
+            map
+                (map (.holder) . heldPrs . rootOf . tenX [t1Moved (InReview one)])
+                [[engineer "c1" (ready one)], [Unread (runId "c1")]]
                 `shouldBe` [[runId "c1"], [run]]
 
         it "holds each PR once, whatever the case of its URL" . hedgehog $ do
@@ -220,16 +218,10 @@ spec = describe "State.Protocol.Lineage" $ do
                 forAll (Gen.element [InCi tracked, InReview tracked, Event.Merged tracked])
             named <- forAll (Gen.list (Range.constant 0 4) genPr)
             let prs =
-                    map
-                        (lowerUrl . fst)
-                        ( claims
-                            ( tenX
-                                [TaskMoved (refTo "t1") status]
-                                [ engineer ("c" <> Text.pack (show n)) (ready url)
-                                | (n, url) <- zip [1 :: Int ..] named
-                                ]
-                            )
-                        )
+                    map (lowerUrl . fst) . claims . tenX [t1Moved status] $
+                        [ engineer ("c" <> tshow n) (ready url)
+                        | (n, url) <- zip [1 :: Int ..] named
+                        ]
             cover 20 "one PR in two spellings" (length (nub (tracked : named)) > length prs)
 
             prs === nub prs
@@ -247,7 +239,7 @@ spec = describe "State.Protocol.Lineage" $ do
 
         it "claims a PR as working under a live root's round, whichever root moved last" $
             [ across
-                [onRound "r1" one events, later 10 (tenX [TaskMoved (refTo "t1") status] [])]
+                [onRound "r1" one events, later 10 (tenX [t1Moved status] [])]
             | (events, status) <-
                 [ ([], InReview one)
                 , ([stopped], InReview one)
@@ -282,7 +274,7 @@ spec = describe "State.Protocol.Lineage" $ do
 
         it "keeps a PR merged that any root logged so" $
             across
-                [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
+                [ tenX [t1Moved (Event.Merged one)] []
                 , later 10 (onRound "r2" one [])
                 ]
                 `shouldBe` [(runId "r2", PrMerged)]
@@ -300,7 +292,7 @@ spec = describe "State.Protocol.Lineage" $ do
             . hedgehog
             $ do
                 roots <- forAll (Gen.list (Range.constant 0 6) genHolding)
-                let prs = map snd (heldAcross (map rootOf (zipWith holderOf [1 :: Int ..] roots)))
+                let prs = map snd . heldAcross . map rootOf $ zipWith holderOf [1 :: Int ..] roots
                     claimed claim = Set.fromList [lowerUrl pr.url | pr <- prs, pr.claim == claim]
                     heldBy which = Set.fromList [lowerUrl url | (holds, url, _) <- roots, which holds]
                     worked = heldBy worksOn
@@ -381,7 +373,7 @@ spec = describe "State.Protocol.Lineage" $ do
 
         it "sees a child engineer's ci-fixer in the child's run" $
             working (tenX [spawned] [engineer "c1" [leadSpawn (AgentRole "ci-fixer")]])
-                `shouldBe` [ OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))
+                `shouldBe` [ engineerC1
                            , span' (runId "c1") 1 "ci-fixer"
                            ]
 
@@ -398,7 +390,7 @@ spec = describe "State.Protocol.Lineage" $ do
                     (fuelSet Balanced : spawnPrompt <> [childSpawned])
                     []
                 )
-                `shouldBe` [OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
+                `shouldBe` [engineerC1]
 
         it "sees a span started in a run over already, and no turn there" $
             workingBy [a stopped, a fixer]
@@ -413,7 +405,7 @@ spec = describe "State.Protocol.Lineage" $ do
                     [holder [leadSpawn (AgentRole "ci-fixer")], engineer "c2" []]
                 )
                 `shouldBe` [
-                               [ OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))
+                               [ engineerC1
                                , span' (runId "c1") 4 "ci-fixer"
                                ]
                            ]
@@ -522,15 +514,19 @@ spec = describe "State.Protocol.Lineage" $ do
                         , member (runId "c2") start [] [Unread (runId "c3")]
                         ]
             unread (rootOf root) `shouldBe` [runId "c1", runId "c3"]
-            working root
-                `shouldBe` [OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))]
+            working root `shouldBe` [engineerC1]
   where
-    goingOn roots = map nameOf (runsGoingOn (map rootOf roots))
+    goingOn = map nameOf . runsGoingOn . map rootOf
     claims root = [(pr.url, pr.claim) | pr <- heldPrs (rootOf root)]
     across roots = [(root.state.run, pr.claim) | (root, pr) <- heldAcross (map rootOf roots)]
     working = atWork . rootOf
-    workingOn root = map (atWorkOn . (rootOf root,)) (heldPrs (rootOf root))
-    onEach root = map (unreadOn . (rootOf root,)) (heldPrs (rootOf root))
+    workingOn = onEachPr atWorkOn
+    onEach = onEachPr unreadOn
+    onEachPr :: ((Lineage, HeldPr) -> a) -> Member -> [a]
+    onEachPr look member' = let root = rootOf member' in map (look . (root,)) (heldPrs root)
+    t1Moved = TaskMoved (refTo "t1")
+    -- The child run c1 of 'spawned', at work.
+    engineerC1 = OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))
     holder = engineer "c1" . (ready one <>)
     sibling = Spawned (childOf "c2" "t2")
     workingBy = working . led run start
@@ -576,9 +572,9 @@ genTree = go (2 :: Int) "r"
         children <-
             if depth == 0
                 then pure []
-                else
-                    Gen.int (Range.constant 0 2)
-                        >>= \n -> traverse (go (depth - 1) . (name <>)) (take n ["1", "2"])
+                else do
+                    n <- Gen.int (Range.constant 0 2)
+                    traverse (go (depth - 1) . (name <>)) (take n ["1", "2"])
         ran name
             <$> Gen.element [leadSession, otherSession]
             <*> Gen.enumBounded
@@ -630,7 +626,7 @@ finishedNaming url = [artifactOf url, fuelSet Balanced] <> finished
 artifactOf :: Event.Url -> Event
 artifactOf url =
     ArtifactLogged
-        (Url Pr (fromMaybe (error "a uri") (parseUri (urlText url))))
+        (Url Pr . fromMaybe (error "a uri") . parseUri . urlText $ url)
         Nothing
         Nothing
         Set.empty

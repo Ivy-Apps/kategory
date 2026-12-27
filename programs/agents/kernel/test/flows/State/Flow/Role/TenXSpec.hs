@@ -1,5 +1,6 @@
 module State.Flow.Role.TenXSpec (spec) where
 
+import Data.Bifunctor (first)
 import Data.Either (isRight)
 import Data.Map.Strict qualified as Map
 import State.Category.Flow (Flow (..), Group (..), Name, branchesWith, scoped)
@@ -61,5 +62,5 @@ parBodies = \case
     Fork (Group group _) body -> (group, show body) : parBodies body
     Await _ -> []
     Catch body -> parBodies body
-    Scope scope body -> [(scoped scope fan, shown) | (fan, shown) <- parBodies body]
+    Scope scope body -> first (scoped scope) <$> parBodies body
     Handle _ body -> parBodies body
