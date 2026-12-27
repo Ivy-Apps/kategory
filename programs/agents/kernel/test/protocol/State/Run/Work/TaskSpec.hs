@@ -58,6 +58,7 @@ import State.Run.Work.Task hiding (
     spawning,
  )
 import State.Run.Work.Task qualified as Task
+import State.Show (tshow)
 import State.Step.Artifact qualified as Artifact (Task (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -763,9 +764,6 @@ awaitsCi fan task = case ( Work.statusOf fan task
     (Just (InCi _), Just (Finished _ _)) -> True
     _ -> False
 
-tshow :: Natural -> Text.Text
-tshow = Text.pack . show
-
 {- | A breakdown's tasks as 'genTasks' makes them, or up to four tasks of
 ids @t1@ to @t5@ in any order, each depending on and based on any of them:
 the breakdown decides which may stand.
@@ -780,7 +778,7 @@ genLoose =
         base <- Gen.choice [pure OnDefault, OnTask <$> Gen.element ids, pure task.base]
         name <- Gen.element ids
         pure task {Artifact.id = name, Artifact.deps = deps, Artifact.base = base}
-    ids = map (TaskId . ("t" <>) . Text.pack . show) [1 :: Int .. 5]
+    ids = map (TaskId . ("t" <>) . tshow) [1 :: Int .. 5]
 
 {- | An edit of the breakdown in place: a task added, a base changed, a
 task parked to drop it.
