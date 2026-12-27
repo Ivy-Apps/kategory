@@ -48,7 +48,7 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
   The reader then knows what cannot happen.
 - Two values of your type merge into one: write `Semigroup`, and `Monoid` when
   there is an empty one. `foldMap` then works for free.
-- All fields already have the instance: derive it `via Generically` (pair 4).
+- All fields already have the instance: derive it `via Generically` (pair 3).
 - Test the laws of a hand-written instance as properties: `(a <> b) <> c` is
   `a <> (b <> c)`, and `mempty` changes nothing.
 - `<>` on a `Map` keeps the left value of a shared key. To merge the values
@@ -95,7 +95,7 @@ it. Then pick the form that composes best:
 | Where you are | Write |
 |---|---|
 | pure steps, each can fail | `do` in `Either`, or `traverse` and `foldM` |
-| effects that return `Either`, two or more in a row | `runExceptT $ do` inside the function; the signature keeps `Either` (pair 3) |
+| effects that return `Either`, two or more in a row | `runExceptT $ do` inside the function; the signature keeps `Either` (pair 2) |
 | the failure ends a big part of the program, or `Either` needs a check on every line | the `Error` effect, `throwError` |
 
 - `Error` jumps far up, like an exception: the reader must look for where it
@@ -124,20 +124,7 @@ endedSessions = Map.keysSet . Map.filter snd . Map.unionsWith max . map newest
 tierChoices = Text.intercalate "|" . map tierText . tiers $ SweepClean
 ```
 
-2. A fold whose state is an effect is `foldM`:
-
-```haskell
--- before
-objectAt keys start = foldl step (pure start) keys
-  where
-    step parent key = parent >>= \o -> o .: Key.fromText key >>= withObject (Text.unpack key) pure
--- after
-objectAt keys start = foldM step start keys
-  where
-    step parent key = parent .: Key.fromText key >>= withObject (Text.unpack key) pure
-```
-
-3. `ExceptT` over a `Left` passed on by hand:
+2. `ExceptT` over a `Left` passed on by hand:
 
 ```haskell
 -- before
@@ -159,7 +146,7 @@ heldOnlyHere options listed safe unreached = runExceptT $ do
     run = ExceptT . git . (options <>)
 ```
 
-4. A derived instance over a field-by-field one:
+3. A derived instance over a field-by-field one:
 
 ```haskell
 -- before
@@ -173,7 +160,7 @@ data VerifierNotes = VerifierNotes {pastCap :: Set FindingId, rejected :: Map Ve
     deriving (Semigroup, Monoid) via Generically VerifierNotes
 ```
 
-5. Too far. Keep the names here:
+4. Too far. Keep the names here:
 
 ```haskell
 -- good
@@ -193,3 +180,15 @@ errorType = liftA2 (liftA2 ((fmap ErrorType .) . (<|>))) (.:? "type") (optionalI
 - An arm handles, logs or rewords the error instead of passing it on.
 - `if c then Just x else Nothing` is clear as it is.
 - The operation needs a second look to understand and the `case` does not.
+
+### Before you finish
+
+Read your diff again. Fix each yes, even when the code works:
+
+- Does a neighbour do the same step, also inside its `where`? Lift it and call
+  it from both. Editing the neighbour for that is part of your task.
+- Did you add a small helper, such as one that gives a type's text? `rg` the
+  module that defines the type: it often exports one.
+- Did you do arithmetic or a loop by hand on a library's type? Run
+  `nix run .#hoogle` with the type of that step, and use what it finds.
+- Are there three calls in nested brackets? Use dots, or a name in a `where`.
