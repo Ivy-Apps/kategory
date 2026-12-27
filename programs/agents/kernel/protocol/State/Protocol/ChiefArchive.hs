@@ -438,11 +438,13 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
                , goesOn root
                ]
             <> asked
-            <> mapMaybe unsettled (filter ((`notElem` handedOver) . (.url)) (heldBy scope))
+            <> unsettledPrs
             <> [ UnsafePlace place.path why
                | place <- placesToCheck scope
                , Just why <- [unsafe scope work place.path]
                ]
+    unsettledPrs =
+        mapMaybe unsettled . filter ((`notElem` handedOver) . (.url)) . heldBy $ scope
     -- Chief sees these without the session. One nobody asked GitHub about still refuses.
     handedOver =
         [ pr.url

@@ -98,7 +98,7 @@ spec = stateSpec $ \bin hookBin ->
             run <- runOf bin engineer
             -- The archive asks origin itself which commits it holds.
             _ <- gitOut repo ["config", "remote.origin.url", repo.root </> "origin.git"]
-            head' <- Text.strip . Text.pack <$> gitOut engineer ["rev-parse", "HEAD"]
+            head' <- revision engineer "HEAD"
             chief <- approvedOnGitHub repo head' head'
 
             passed <- succeeded =<< state bin chief ["chief", "archive", Text.unpack run]

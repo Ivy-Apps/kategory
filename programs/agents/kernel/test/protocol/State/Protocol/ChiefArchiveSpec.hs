@@ -171,7 +171,7 @@ spec = describe "State.Protocol.ChiefArchive" $ do
 
         it
             "refuses the open PR of a child run on its own, and of an architect that goes on"
-            $ [ either toList (const []) (gateOf (alone root) {prs = const PrOpen})
+            $ [ refusals (gateOf (alone root) {prs = const PrOpen})
               | let child = inLead (engineerFrom childLead "c1" (bind : ready one <> finished))
               , root <- [child, holding [child] (architect [])]
               ]
