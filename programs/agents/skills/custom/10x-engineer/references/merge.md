@@ -42,12 +42,17 @@ PR to `main` never skips the Approved gate.
 
 ## Merge
 
+Run the one command that fits the PR:
+
 ```sh
+# the PR of an epic-fix-<name>-<n> task
+gh pr merge <n> --repo <owner>/<repo> --merge --match-head-commit <sha>
+# any other PR
 gh pr merge <n> --repo <owner>/<repo> --squash --match-head-commit <sha>
 ```
 
-An `epic-fix` PR merges with `--merge` in place of `--squash`: a squash drops
-the default branch as a parent, and the conflict comes back.
+A squashed `epic-fix` drops the default branch as a parent, and the conflict
+comes back.
 
 `mergeable` may read `UNKNOWN`: read it once more before acting. Still
 `UNKNOWN`: merge anyway, GitHub refuses a conflict. A refused merge: read again

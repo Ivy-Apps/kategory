@@ -448,7 +448,7 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   approves. Red or conflicting: Red epic (Failures). It is never `delivered`:
   it waits in review until it merges.
   Its queue entry adds a line per child: PR link, what, rulings.
-  Once its body is done and its CI is green, `gh pr ready <n>`, and only then
+  Only once its CI is green and its body is done: `gh pr ready <n>`, then
   `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
   partial final PR, or drop the child. A partial final PR leaves the parked
@@ -521,16 +521,26 @@ repos go on. The base fix takes CI, the queue and
 the merge loop like any PR; parked, it asks: retry it, or park the PRs it
 holds.
 
-**Red epic.** An epic's PR, draft or ready, is red or conflicting. An epic a
-child 10x opened: resume that child with the result, and stop here. Red on the
-default branch too: Base. Red on an older head: wait again. Red otherwise:
-rerun the failed jobs once, `gh run rerun <workflow run id> --failed`, and wait
-again. Still red, or conflicting: add a task `epic-fix-<name>-<n>` with
-`--base on_epic:<name> --fuel low` and no confirmation. One open per epic, and
-other tasks go on. Its brief: merge the default branch in, then fix
-<the failure>, or revert the PR that broke it. The review covers only the fix
-and the conflict resolution. The same failure after that fix:
-`state ask --kind Stuck`.
+**Red epic.** An epic's PR, draft or ready, is red or conflicting. Take the
+first step that matches, from the top at each wake:
+
+1. A child 10x opened the epic: resume that child with the result.
+2. An `epic-fix` task of this epic is open: wait until it merges.
+3. Conflicting: skip to step 7.
+4. Red on the default branch too: Base.
+5. Red on an older head: wait again.
+6. Red, and this head had no rerun yet:
+   `gh run rerun <workflow run id> --failed`, then wait again. Do it whatever
+   the log says, before any fix.
+7. The same failure after an `epic-fix` merged: `state ask --kind Stuck`.
+8. Else add a task `epic-fix-<name>-<n>` with
+   `--base on_epic:<name> --fuel low` and no confirmation. Its brief: merge the
+   default branch in, then fix <the failure>, or revert the PR that broke it.
+   The review covers only the fix and the conflict resolution.
+
+Other tasks go on. Only step 7 asks. Never ask what the fix should be: the fix
+task decides. A choice the user did not ask for is a ruling, flagged IMPORTANT
+in its PR body.
 
 Check a worker's claim about broken infrastructure yourself before acting on
 it. Parked work is never discarded: keep its branch and PR.
