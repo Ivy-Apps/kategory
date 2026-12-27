@@ -147,6 +147,10 @@ in
       libraries = components.libraries or [ ];
       executables = components.executables or [ ];
       target = kind: component: "${package.pname}:${kind}:${component}";
+      # What evaluation reads comes from here, not `package.src`: an evaluation
+      # that builds nothing, as `nix flake check --no-build`, copies no source
+      # to the store.
+      packageDir = ../.. + "/${dir}";
       # quick-test's hspec failure report, for `--rerun`, from the package dir.
       failureReport = "dist-newstyle/hspec-failures";
 
@@ -180,7 +184,7 @@ in
         hlint_flags = [
           "--hint=${../../.hlint.yaml}"
         ]
-        ++ languageFlags (builtins.readFile "${package.src}/${package.pname}.cabal");
+        ++ languageFlags (builtins.readFile (packageDir + "/${package.pname}.cabal"));
         test_flags = testFlags;
         failure_report = failureReport;
         bins = testEnv.bins or { };
@@ -411,13 +415,15 @@ in
                 }
                 touch "$out"
               '';
-          # hspec-discover's label of each spec file in `dir`:
+          # hspec-discover's label of each spec file in `specDir`:
           # State/E2E/ChiefSpec.hs is `State.E2E.Chief`. It carries no store
           # context, as it goes in a derivation's name.
           labelsIn =
-            dir:
-            lib.pipe (lib.filesystem.listFilesRecursive dir) [
-              (map (file: builtins.unsafeDiscardStringContext (lib.removePrefix "${dir}/" (toString file))))
+            specDir:
+            lib.pipe (lib.filesystem.listFilesRecursive specDir) [
+              (map (
+                file: builtins.unsafeDiscardStringContext (lib.removePrefix "${toString specDir}/" (toString file))
+              ))
               (lib.filter (lib.hasSuffix "Spec.hs"))
               (map (file: lib.replaceStrings [ "/" ] [ "." ] (lib.removeSuffix "Spec.hs" file)))
             ];
@@ -427,7 +433,7 @@ in
           split =
             call: suite:
             let
-              labels = labelsIn "${package.src}/${call}";
+              labels = labelsIn (packageDir + "/${call}");
               part =
                 label:
                 run "${name}-${call}-${label}" suite [
