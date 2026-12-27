@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
 
 SCHEMA = Path(__file__).with_name("review-report.v3.schema.json")
-GOLDENS = Path(__file__).parent.parent / "test" / "golden" / "report"
+GOLDENS = Path(__file__).parent.parent / "golden" / "report"
 
 
 def valid(report: dict[str, Json]) -> bool:

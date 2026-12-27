@@ -886,7 +886,7 @@ function wantedOf(input) {
   });
 }
 
-// The ready list (the kernel's State.Protocol.Ready, version 1), parsed once:
+// The ready list (the kernel's App.Ready, version 1), parsed once:
 // anything else fails the call.
 function readyOf(json) {
   if (json.version !== 1) {

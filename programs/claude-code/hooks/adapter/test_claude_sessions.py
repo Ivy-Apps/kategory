@@ -49,7 +49,7 @@ EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 MACOS_START = "Fri Dec  4 12:00:00 2026"
 # The answers the kernel's SessionsSpec reads: sessions-alive.json, their pid 7,
 # and sessions-live.json, their root /config.
-KERNEL_READS = Path(__file__).parents[3] / "agents" / "kernel" / "test" / "golden"
+KERNEL_READS = Path(__file__).parents[4] / "kernel" / "golden"
 
 
 def record(session: str = SESSION, start: str = "100", **more: str) -> JsonObject:

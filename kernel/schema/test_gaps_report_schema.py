@@ -12,7 +12,7 @@ type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
 
 SCHEMA = Path(__file__).with_name("gaps-report.v1.schema.json")
 GOLDEN = (
-    Path(__file__).parent.parent / "test" / "golden" / "report" / "gaps-report.json"
+    Path(__file__).parent.parent / "golden" / "report" / "gaps-report.json"
 )
 ENUMS = GOLDEN.with_name("gap-enums.json")
 
@@ -66,7 +66,7 @@ def test_a_gap_without_its_repo_is_invalid() -> None:
 
 
 def test_the_enums_are_the_kernels() -> None:
-    """The kernel's own names, which Data.Report.GapsSpec pins in the golden."""
+    """The kernel's own names, which Facts.Gaps.View.ReportSpec pins in the golden."""
     schema = cast("dict[str, dict[str, Json]]", json.loads(SCHEMA.read_text()))
     gap = cast("dict[str, Json]", schema["$defs"]["gap"])
     fields = cast("dict[str, dict[str, Json]]", gap["properties"])

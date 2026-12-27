@@ -4,7 +4,7 @@
 # as stubs that record their calls, over a fake clock `date` reads. `state wake ended` answers 0, a child
 # ended, from the poll $ENDED_AT on (none when 0), each poll taking
 # $ENDED_COST seconds of the fake clock. The kernel's side of `state wake` is
-# tested in its own suite (State.Cli.Shell.WakeSpec).
+# tested in its own suite (App.Shell.WakeSpec).
 
 load ../../shell-check/test_helper
 

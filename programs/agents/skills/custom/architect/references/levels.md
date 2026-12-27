@@ -3,8 +3,8 @@
 The ladder the architect explains and designs on. The moves between its
 levels. What an answer at each level shows. The levels are general:
 they fit any task, not only code. One code case, from this repo's harness,
-walks them at the end. A `State/...` path is under a feature dir of
-`programs/agents/kernel/`, such as `run/` for `State/Run/Fold.hs`.
+walks them at the end. A `.hs` path is a kernel module's, such as
+`kernel/run/Run/Fold.hs` for `Run/Fold.hs`.
 
 ## The ladder
 
@@ -234,10 +234,10 @@ its output beats a description of it.
 One case walked up the ladder: how the `state` kernel keeps an agent run.
 
 **[Implementation]** A run's events are one sum type, `data Event`
-(`State/Run/Event.hs:262`). Its replay is a function:
+(`Run/Event.hs:301`). Its replay is a function:
 
 ```haskell
--- State/Run/Fold.hs:725
+-- Run/Fold.hs:768
 replay :: OpenGraph -> NonEmpty Envelope -> Either Refusal RunState
 ```
 
@@ -245,7 +245,8 @@ replay :: OpenGraph -> NonEmpty Envelope -> Either Refusal RunState
 itself or a layer below, held by `ArchitectureSpec`. `->` reads "imports":
 
 ```text
-Cli -> Protocol -> Run -> Flow -> Category
+app -> processes -> run -> flows
+    -> facts -> engine -> shared
 ```
 
 `replay` sits in Run. IO lives only in Cli's effect shell. Technical
@@ -268,7 +269,7 @@ Cli parses and appends, Run folds, Protocol advises.
 
 - **A run is its log** *(law)*: what a run knows is a pure fold over its
   events, so the same log gives the same state:
-  `fold (a <> b) = fold a >=> fold b`. (`State/Run/Fold.hs:824`)
+  `fold (a <> b) = fold a >=> fold b`. (`Run/Fold.hs:872`)
 - **Pure core, effects at the edge** *(guide)*: the functions that decide
   are pure; reading and writing happen in the shell.
 

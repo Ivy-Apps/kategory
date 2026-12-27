@@ -25,8 +25,8 @@ flowchart LR
 ```
 
 Solid arrows are maps between categories. The dotted one is a runtime
-use, not a map. Code paths below are under `programs/agents/kernel` unless
-they say otherwise. The same system as engineering: [README](README.md),
+use, not a map. A `.hs` path below is a module's; its
+folder in `kernel/` is in [ARCHITECTURE](ARCHITECTURE.md#kernel-layers). The same system as engineering: [README](README.md),
 [ARCHITECTURE](ARCHITECTURE.md), [FLOWS](FLOWS.md),
 [GUARDRAILS](GUARDRAILS.md).
 
@@ -95,7 +95,7 @@ flowchart LR
   `s`. A step is `Do`. An arrow `a -> b` is a term with any shape, taken up
   to "draws the same": two terms are equal when their graphs are
   isomorphic up to place renumbering, or bisimilar where a law copies a
-  subterm ([LawsSpec.hs][laws], its header). This is a quotient (CWM
+  subterm ([CategoryLawsSpec.hs][laws], its header). This is a quotient (CWM
   II.8). It needs "draws the same" to be a congruence under `:>`, which is
   assumed, not tested.
 - **Identity.** `Id :: Flow IdS a 'Nothing a`.
@@ -171,7 +171,7 @@ flowchart LR
 ```
 
 - **Objects.** One object: a question, of kind `Fact`, `Pick`, `Design`,
-  `Scope`, `Confirm`, `Security` or `Stuck` ([Ask.hs][ask]). The kind
+  `Scope`, `Confirm`, `Security` or `Stuck` ([Question.hs][ask]). The kind
   `Scope` is unrelated to the flow constructor `Scope`.
 - **Arrows.** Handlers, [`Question -> Either Refusal Verdict`][handler],
   where `Verdict = Ruled Ruling | Forward Question`. A rung rules, forwards
@@ -369,43 +369,43 @@ below).
   `AtCap = Refuse | Stop | Extend`, a branch is a label of a `Sum`. No
   boolean that encodes a state.
 - **Pure core, effect shell.** `fold` decides over plain values.
-  `Effects.Store.*` and the CLI do the reads and writes.
+  `Engine.Store.Effects.Impl.*` and `App.*` do the reads and writes.
 - **Every law has a test.** Or this file says it is assumed.
 
 ## Laws and tests
 
-Test paths are under `programs/agents/kernel/test/<feature>/State/`, the
-feature whose testlib holds the spec, unless they say otherwise. Names are
-the current test names.
+A test path is its module's. It is in `tests/` of the folder its name starts
+with, such as `kernel/engine/tests/` for `Engine/Graph/FlowSpec.hs`. Names
+are the current test names.
 
 ### Flow
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Typed gluing | a wrong wiring, an uncaught exit, an `Exit` of a sum or an unhandled effect does not compile | `Category/FlowSpec.hs`: should-not-typecheck cases, such as "a block whose out is not the next block's in", "a whole flow with an uncaught exit", "an exit of a sum", "a pick no handler takes" |
-| Identity | `Id :> f = f = f :> Id` | `Category/LawsSpec.hs` `identity_is_a_unit_of_series` |
-| Associativity | `(f :> g) :> h = f :> (g :> h)` | `LawsSpec` `series_is_associative` |
-| Case beta | a step's edge `l` into a sum walks as branch `l` | `LawsSpec` `case_beta_each_summand_walks_as_its_branch` |
-| Case fusion | `Case bs :> h = Case (each b :> h)` | `LawsSpec` `case_fusion_series_distributes_into_each_branch` |
-| Sum exit beta | a loop's exit edge `l`, of a sum exit, walks as branch `l` of the `Case` after it | `LawsSpec` `a_sum_exit_s_each_label_walks_as_its_case_branch` |
-| Case order | the order of a choice's branches changes no walk | `LawsSpec` `the_order_of_a_choice_s_branches_changes_nothing_a_run_walks` |
-| Catch | `Catch Exit = Id`; `Catch (f :> g) = f :> Catch g` for `f` with no exit; `Catch` goes into a case | `LawsSpec` `catching_exit_is_identity`, `catch_moves_past_a_side_with_no_exit`, `catch_distributes_over_a_case` |
-| Elgot fixpoint | a loop walks as its body unrolled once, up to bisimulation, a sum exit too | `LawsSpec` `a_loop_walks_as_its_body_unrolled_once`, `a_sum_exiting_loop_walks_as_its_body_unrolled_once`, `a_choice_loop_walks_as_its_choice_unrolled_once` |
-| choiceLoop order | the order of the actions changes no walk | `LawsSpec` `the_order_of_the_actions_changes_nothing_a_run_walks` |
-| Parallel | `parallel g Id`, `parallel g f` and `parallel g (f :> h)` draw one parent graph; the merge gets results in fork order | `LawsSpec` `par_identity_and_composition_draw_one_parent_graph`; `Protocol/AdviceSpec.hs` `parallel_identity_gives_the_merge_the_prs_in_fork_order_whatever_order_the_engineers_hand_back_in` |
-| Handle | `Handle h f` draws as `f` | `LawsSpec` `a_handler_draws_as_the_flow_it_handles` |
-| Scope | keeps the graph but its names; `Scope s (f :> g) = Scope s f :> Scope s g`; `Scope s (Scope t f) = Scope (s/t) f` | `LawsSpec` `scope_preserves_the_graph_but_its_names`, `scope_distributes_over_series`, `nested_scopes_are_one_scope_of_both_names` |
-| Scope action | `qualify` is an action of the scope monoid; `unqualify` inverts it | `LawsSpec` `qualify_is_an_action_of_the_scope_monoid`, `unqualify_inverts_qualify_on_a_slash_free_name` |
-| Effects of each flow | each registered flow raises exactly its listed effects | `RoleSpec.hs` "Effects" (type equalities, checked as the module compiles) |
+| Typed gluing | a wrong wiring, an uncaught exit, an `Exit` of a sum or an unhandled effect does not compile | `Engine/Graph/FlowSpec.hs`: should-not-typecheck cases, such as "a block whose out is not the next block's in", "a whole flow with an uncaught exit", "an exit of a sum", "a pick no handler takes" |
+| Identity | `Id :> f = f = f :> Id` | `App/CategoryLawsSpec.hs` `identity_is_a_unit_of_series` |
+| Associativity | `(f :> g) :> h = f :> (g :> h)` | `CategoryLawsSpec` `series_is_associative` |
+| Case beta | a step's edge `l` into a sum walks as branch `l` | `CategoryLawsSpec` `case_beta_each_summand_walks_as_its_branch` |
+| Case fusion | `Case bs :> h = Case (each b :> h)` | `CategoryLawsSpec` `case_fusion_series_distributes_into_each_branch` |
+| Sum exit beta | a loop's exit edge `l`, of a sum exit, walks as branch `l` of the `Case` after it | `CategoryLawsSpec` `a_sum_exit_s_each_label_walks_as_its_case_branch` |
+| Case order | the order of a choice's branches changes no walk | `CategoryLawsSpec` `the_order_of_a_choice_s_branches_changes_nothing_a_run_walks` |
+| Catch | `Catch Exit = Id`; `Catch (f :> g) = f :> Catch g` for `f` with no exit; `Catch` goes into a case | `CategoryLawsSpec` `catching_exit_is_identity`, `catch_moves_past_a_side_with_no_exit`, `catch_distributes_over_a_case` |
+| Elgot fixpoint | a loop walks as its body unrolled once, up to bisimulation, a sum exit too | `CategoryLawsSpec` `a_loop_walks_as_its_body_unrolled_once`, `a_sum_exiting_loop_walks_as_its_body_unrolled_once`, `a_choice_loop_walks_as_its_choice_unrolled_once` |
+| choiceLoop order | the order of the actions changes no walk | `CategoryLawsSpec` `the_order_of_the_actions_changes_nothing_a_run_walks` |
+| Parallel | `parallel g Id`, `parallel g f` and `parallel g (f :> h)` draw one parent graph; the merge gets results in fork order | `CategoryLawsSpec` `par_identity_and_composition_draw_one_parent_graph`; `App/NextSpec.hs` `parallel_identity_gives_the_merge_the_prs_in_fork_order_whatever_order_the_engineers_hand_back_in` |
+| Handle | `Handle h f` draws as `f` | `CategoryLawsSpec` `a_handler_draws_as_the_flow_it_handles` |
+| Scope | keeps the graph but its names; `Scope s (f :> g) = Scope s f :> Scope s g`; `Scope s (Scope t f) = Scope (s/t) f` | `CategoryLawsSpec` `scope_preserves_the_graph_but_its_names`, `scope_distributes_over_series`, `nested_scopes_are_one_scope_of_both_names` |
+| Scope action | `qualify` is an action of the scope monoid; `unqualify` inverts it | `CategoryLawsSpec` `qualify_is_an_action_of_the_scope_monoid`, `unqualify_inverts_qualify_on_a_slash_free_name` |
+| Effects of each flow | each registered flow raises exactly its listed effects | `Run/RoleSpec.hs` "Effects" (type equalities, checked as the module compiles) |
 
 ### part, graph and Run(F)
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Series is glue | the graph of `f :> g` holds both sides' edges and loops; a walk goes through `f`, then `g`; either exit is the whole's | `Category/GraphSpec.hs` "graph_of_seq_is_glue_of_graphs" (4 cases) |
+| Series is glue | the graph of `f :> g` holds both sides' edges and loops; a walk goes through `f`, then `g`; either exit is the whole's | `Engine/Graph/GraphSpec.hs` "graph_of_seq_is_glue_of_graphs" (4 cases) |
 | Deterministic | from a state, an event names at most one edge | `GraphSpec` `graph_has_one_target_per_state_event` |
 | Reachable | every state is reached from the start and reaches the end | `GraphSpec` `every_state_is_reached_from_the_start_and_reaches_the_end` |
-| Bounded | every loop is bounded between overrides: a loop whose body caps no step a round reaches is refused, and no run spends past a cap the kernel counts | `GraphSpec` "refuses a loop whose body caps no step: nothing bounds it", "refuses a loop whose only cap is past its exit: no round reaches it"; `LawsSpec` `a_loop_that_graphs_caps_a_step_of_its_own_outside_nested_loops`; `Run/FoldSpec.hs` `never_spends_past_a_cap` |
+| Bounded | every loop is bounded between overrides: a loop whose body caps no step a round reaches is refused, and no run spends past a cap the kernel counts | `GraphSpec` "refuses a loop whose body caps no step: nothing bounds it", "refuses a loop whose only cap is past its exit: no round reaches it"; `CategoryLawsSpec` `a_loop_that_graphs_caps_a_step_of_its_own_outside_nested_loops`; `Run/FoldSpec.hs` `never_spends_past_a_cap` |
 | Structured concurrency | a fork with a way out that passes no await is refused | `GraphSpec` "refuses a fork no await follows: its children would outlive the flow" |
 | Fixed targets | an event's target is a function of the graph, except an override and the off-edge move of a round's `reopened`, back to its fan-out's spawn state | by construction in the fold |
 | Prose guard | the blocks the skills paste equal `state render` | `checks.agents` (`kernel/rendered.nix`) |
@@ -414,7 +414,7 @@ the current test names.
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Skip is endo | a skip is a real edge `A -> A`, never the identity; it goes where running the step goes | `Category/PathSpec.hs` `skipped_maps_to_identity` (despite its name, it fails unless the skip is a real edge), "takes a skip to where running the skipped step goes" |
+| Skip is endo | a skip is a real edge `A -> A`, never the identity; it goes where running the step goes | `Engine/Graph/PathSpec.hs` `skipped_maps_to_identity` (despite its name, it fails unless the skip is a real edge), "takes a skip to where running the skipped step goes" |
 | ty unit | the empty walk gives the empty path | `PathSpec` `ty_maps_the_empty_walk_to_the_empty_path` |
 | ty prefixes | a prefix of a walk gives a prefix of its path | `PathSpec` `ty_maps_a_prefix_of_a_walk_to_a_prefix_of_its_path` |
 | Trace soundness | every log the fold accepts is a composable path of `Cap` | `FoldSpec` `every_accepted_log_is_a_path` (engineer), `every_accepted_log_of_a_scoped_flow_is_a_path` (generated flows) |
@@ -423,23 +423,23 @@ the current test names.
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Identity | `forwardAll` changes no handler | `Run/AskSpec.hs` `forward_all_handler_changes_nothing` |
-| Associativity | `(a andThen b) andThen c = a andThen (b andThen c)` | `AskSpec` `andThen_is_associative` |
-| Chain | the parent rules on what the child forwards | `AskSpec` `handlers_compose`, "lets the parent rule on what the child forwards" |
-| Ceiling | no event lowers a `Security` question; a `Security` ruling names its basis | `AskSpec` `no_event_retags_security`, `security_ruling_needs_basis`; `FoldSpec` `no_event_retags_security` |
-| Total authority | every rung and kind has a rule | `AskSpec` `authority_table_is_total`; `-Wall -Werror` refuses a missed case |
+| Identity | `forwardAll` changes no handler | `Facts/Questions/Data/Stored/QuestionSpec.hs` `forward_all_handler_changes_nothing` |
+| Associativity | `(a andThen b) andThen c = a andThen (b andThen c)` | `QuestionSpec` `andThen_is_associative` |
+| Chain | the parent rules on what the child forwards | `QuestionSpec` `handlers_compose`, "lets the parent rule on what the child forwards" |
+| Ceiling | no event lowers a `Security` question; a `Security` ruling names its basis | `QuestionSpec` `no_event_retags_security`, `security_ruling_needs_basis`; `FoldSpec` `no_event_retags_security` |
+| Total authority | every rung and kind has a rule | `QuestionSpec` `authority_table_is_total`; `-Wall -Werror` refuses a missed case |
 | Total asks | every question ends answered, or a stop freezes it open for a reopen | `FoldSpec` `every_ask_ends_answered_or_frozen_by_a_stop` |
-| Principal-blind | the advice is the same whoever started the run, up to delivery | `ArchitectureSpec.hs` keeps the principal out of every flow module; `AdviceSpec` `advice_is_equal_under_any_principal_of_one_task_shape_up_to_delivery` |
-| Stopgap-blind | the advice is the same with or without stopgap events: the kernel never reads one | `AdviceSpec` `advice_is_equal_with_or_without_stopgaps` |
+| Principal-blind | the advice is the same whoever started the run, up to delivery | `App/ArchitectureSpec.hs` keeps the principal out of every flow module; `NextSpec` `advice_is_equal_under_any_principal_of_one_task_shape_up_to_delivery` |
+| Stopgap-blind | the advice is the same with or without stopgap events: the kernel never reads one | `NextSpec` `advice_is_equal_with_or_without_stopgaps` |
 
 ### Fuel
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Monotone budgets | each level allows at least the spends and runs of the level below, in every role's flow | `LawsSpec` "allows each level at least the spends and runs of the level below, in every role's flow" |
-| Monotone full review | each level reviews in full at least the areas of the level below | `Category/FuelSpec.hs` "full_review_is_monotone: ..." |
-| Keep | in every role's flow, no Fuel skip names `review`, `re_review`, `research` or `describe`; the engineer keeps `review`, `describe` and `gaps`, the 10x `engineers` and `merge`. `visual` and `simplify_pr` are not kept: Low skips them as the `polish` block | `LawsSpec` "never lets a Fuel level skip a kept step, in every role's flow"; `Flow/Role/EngineerSpec.hs`, `Flow/Role/TenXSpec.hs` `no_mode_skips_kept_steps` |
-| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself once it reads the changed lines: no agent picks | `Protocol/AdviceSpec.hs` `fuel_is_the_only_dial`; `Cli/Shell/MainSpec.hs` "leaves no skip to the agent, and asks Confirm, at <fuel>" |
+| Monotone budgets | each level allows at least the spends and runs of the level below, in every role's flow | `CategoryLawsSpec` "allows each level at least the spends and runs of the level below, in every role's flow" |
+| Monotone full review | each level reviews in full at least the areas of the level below | `Shared/Stored/FuelSpec.hs` "full_review_is_monotone: ..." |
+| Keep | in every role's flow, no Fuel skip names `review`, `re_review`, `research` or `describe`; the engineer keeps `review`, `describe` and `gaps`, the 10x `engineers` and `merge`. `visual` and `simplify_pr` are not kept: Low skips them as the `polish` block | `CategoryLawsSpec` "never lets a Fuel level skip a kept step, in every role's flow"; `Flows/Engineer/Logic/FlowSpec.hs`, `Flows/Tenx/Logic/FlowSpec.hs` `no_mode_skips_kept_steps` |
+| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself once it reads the changed lines: no agent picks | `App/NextSpec.hs` `fuel_is_the_only_dial`; `App/Shell/MainSpec.hs` "leaves no skip to the agent, and asks Confirm, at <fuel>" |
 | Stuck | the same problems in two rounds in a row mark a loop stuck; alternating rounds do not | `FoldSpec` `stuck_after_two_same_rounds`, "is not stuck on rows alternating A, B, A, B: only rounds in a row count" |
 
 ### Log
@@ -453,16 +453,16 @@ the current test names.
 | Total lifecycle | each effect has one row in each standing | `Run/LifecycleSpec.hs` "has one row for each effect in each standing"; `-Wall -Werror` refuses a missed event |
 | Freeze | a stop then a reopen leaves the run as it was; while stopped, nothing the run takes moves it | `FoldSpec` `a_stop_then_reopen_leaves_the_run_as_it_was`, `a_log_with_a_stop_and_reopen_is_a_fold`, `while_stopped_no_event_the_run_takes_moves_it` |
 | Reopen | a reopen takes any stopped run back to live; nothing leaves a finished run | `LifecycleSpec` "takes a stopped run back to live on a reopen, whatever stopped it", "never leaves a finished run" |
-| Child view | a lead sees a child live exactly while the child's own log stands active, whatever order the spawn, stops, triages and reopens come in | `Run/Work/TaskSpec.hs` "agrees: the lead sees each child live exactly while the child's own log stands active" |
+| Child view | a lead sees a child live exactly while the child's own log stands active, whatever order the spawn, stops, triages and reopens come in | `Facts/Workgraph/Logic/TaskSpec.hs` "agrees: the lead sees each child live exactly while the child's own log stands active" |
 | Total fold | an event with no edge where the run is gets a `Refusal`, never a throw | `FoldSpec` "refuses an event with no edge where the run is"; `-Wall -Werror` refuses a missed case |
 | Dense seq | a run's seqs run densely from 1 | the store throws on a gap or duplicate ([Events.hs][store]) |
-| Round trip | an event's row decodes to what was encoded, for every event type | `Data/Payload/EventSpec.hs` `envelope_row_round_trips`, `dump_line_round_trips` (through `state dump`'s line), each labelled by event type |
-| No duplicate key | no object of a payload repeats a key, at any depth (RFC 7493 s2.3) | `EventSpec` `writes_no_duplicate_key`, over aeson's token stream, since a decoded value hides a repeat |
-| Total decode | any row decodes to `Known`, `Retired` or `Unknown`, never a throw; any object under a known type reads as that type's event or `Unknown`; a key more, at any depth, is ignored (RFC 7493 s4.2); an `Unknown` refuses the append, naming its seq and type | `EventSpec` "decode_is_total: any row decodes, its type and data kept when not known", `decodes_any_object_under_its_type`, `ignores_an_extra_key`; `Effects/LogSpec.hs` "refuses an append to a run holding a row it cannot read, naming its seq and type" |
-| Append-only | no stored row is changed or deleted | `Effects/Store/MigrationSpec.hs` "aborts every change to a row with its table's trigger" (UPDATE, DELETE, `INSERT OR REPLACE` and an upsert on each table) |
+| Round trip | an event's row decodes to what was encoded, for every event type | `Run/EventCodecSpec.hs` `envelope_row_round_trips`, `dump_line_round_trips` (through `state dump`'s line), each labelled by event type |
+| No duplicate key | no object of a payload repeats a key, at any depth (RFC 7493 s2.3) | `EventCodecSpec` `writes_no_duplicate_key`, over aeson's token stream, since a decoded value hides a repeat |
+| Total decode | any row decodes to `Known`, `Retired` or `Unknown`, never a throw; any object under a known type reads as that type's event or `Unknown`; a key more, at any depth, is ignored (RFC 7493 s4.2); an `Unknown` refuses the append, naming its seq and type | `EventCodecSpec` "decode_is_total: any row decodes, its type and data kept when not known", `decodes_any_object_under_its_type`, `ignores_an_extra_key`; `App/Store/LogSpec.hs` "refuses an append to a run holding a row it cannot read, naming its seq and type" |
+| Append-only | no stored row is changed or deleted | `Engine/Store/Effects/Impl/MigrationSpec.hs` "aborts every change to a row with its table's trigger" (UPDATE, DELETE, `INSERT OR REPLACE` and an upsert on each table) |
 | The log only grows | each read of a run's log holds the one before it as a prefix | `LogSpec` "only grows: each decision's log holds the one before it, its seqs dense from 1", over the store and the double |
-| One writer | only the kernel appends to a run's log | Assumed: only `Effects.Store.*` inserts events ([Events.hs][store]) |
-| Blob key | a blob's key is the SHA-256 of its content, so one content is one blob | `State/ArtifactSpec.hs` "keys a blob by the digest of its content"; `LogSpec` "keeps one blob per content, however often a decision carries it", over the store and the double, and "throws on a stored blob whose content does not hash to its key" |
+| One writer | only the kernel appends to a run's log | Assumed: only `Engine.Store.Effects.Impl.*` inserts events ([Events.hs][store]) |
+| Blob key | a blob's key is the SHA-256 of its content, so one content is one blob | `Shared/Stored/ArtifactSpec.hs` "keys a blob by the digest of its content"; `LogSpec` "keeps one blob per content, however often a decision carries it", over the store and the double, and "throws on a stored blob whose content does not hash to its key" |
 | Snapshot | every snapshotted file artifact has its blob, and no other does | `ArtifactSpec` "keeps the blob of every file it calls snapshotted, and of no other"; `LogSpec` "stores a decision's blobs with its events, read back by their keys" |
 | Re-snapshot idempotent | re-snapshotting over the newest artifacts, the disk unchanged, adds nothing | `ArtifactSpec` "adds nothing when run again over the newest artifacts, the disk unchanged" |
 
@@ -530,31 +530,31 @@ work graph a fork schedules).
 - Event sourcing: Martin Fowler, "Event Sourcing",
   <https://martinfowler.com/eaaDev/EventSourcing.html>.
 
-[ty]: ../../programs/agents/kernel/category/State/Category/Ty.hs
-[step]: ../../programs/agents/kernel/category/State/Category/Step.hs
-[flowgen]: ../../programs/agents/kernel/test/flows/State/Category/FlowGen.hs
-[pathspec]: ../../programs/agents/kernel/test/flows/State/Category/PathSpec.hs
-[flow]: ../../programs/agents/kernel/category/State/Category/Flow.hs
+[ty]: ../../kernel/engine/Engine/Graph/Ty.hs
+[step]: ../../kernel/engine/Engine/Graph/Step.hs
+[flowgen]: ../../kernel/run/testlib/Run/Testlib/FlowGen.hs
+[pathspec]: ../../kernel/engine/tests/Engine/Graph/PathSpec.hs
+[flow]: ../../kernel/engine/Engine/Graph/Flow.hs
 [join]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L72
-[laws]: ../../programs/agents/kernel/test/cli/State/Category/LawsSpec.hs
-[combinator]: ../../programs/agents/kernel/flows/State/Flow/Combinator.hs
-[meter]: ../../programs/agents/kernel/category/State/Category/Meter.hs
-[effect]: ../../programs/agents/kernel/category/State/Category/Effect.hs
-[flowspec]: ../../programs/agents/kernel/test/flows/State/Category/FlowSpec.hs
-[golden-engineer]: ../../programs/agents/kernel/test/golden/engineer.mmd
-[graph]: ../../programs/agents/kernel/category/State/Category/Graph.hs
-[path]: ../../programs/agents/kernel/category/State/Category/Path.hs
-[ask]: ../../programs/agents/kernel/run/State/Run/Ask.hs
+[laws]: ../../kernel/app/tests/App/CategoryLawsSpec.hs
+[combinator]: ../../kernel/engine/Engine/Graph/Combinator.hs
+[meter]: ../../kernel/engine/Engine/Graph/Meter.hs
+[effect]: ../../kernel/engine/Engine/Graph/Effect.hs
+[flowspec]: ../../kernel/engine/tests/Engine/Graph/FlowSpec.hs
+[golden-engineer]: ../../kernel/golden/engineer.mmd
+[graph]: ../../kernel/engine/Engine/Graph/Graph.hs
+[path]: ../../kernel/engine/Engine/Graph/Path.hs
+[ask]: ../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs
 [handler]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L319
-[fuel]: ../../programs/agents/kernel/category/State/Category/Fuel.hs
-[event]: ../../programs/agents/kernel/run/State/Run/Event.hs
-[fold-file]: ../../programs/agents/kernel/run/State/Run/Fold.hs
-[lifecycle]: ../../programs/agents/kernel/run/State/Run/Lifecycle.hs
+[fuel]: ../../kernel/shared/Shared/Stored/Fuel.hs
+[event]: ../../kernel/run/Run/Event.hs
+[fold-file]: ../../kernel/run/Run/Fold.hs
+[lifecycle]: ../../kernel/run/Run/Lifecycle.hs
 [fold]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L486
 [derive]: ../../programs/agents/lib/derive.nix
 [part]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L311
 [glue]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L337
 [whole]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L193
-[graphspec]: ../../programs/agents/kernel/test/flows/State/Category/GraphSpec.hs
-[store]: ../../programs/agents/kernel/log/Effects/Store/Events.hs
+[graphspec]: ../../kernel/engine/tests/Engine/Graph/GraphSpec.hs
+[store]: ../../kernel/engine/Engine/Store/Effects/Impl/Events.hs
 [configcheck]: ../../programs/claude-code/config-check.nix

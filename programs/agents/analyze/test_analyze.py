@@ -2423,7 +2423,7 @@ class TestRealGh:
 
 
 # The head of what `state` prints when optparse rejects argv: the error, then
-# the help of the command it reached (test/golden/usage in the kernel).
+# the help of the command it reached (kernel/golden/usage).
 RECORD_NOPE = """Invalid argument `nope'
 
 Usage: state record EVENT

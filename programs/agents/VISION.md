@@ -5,6 +5,7 @@
 # guards that.
 paths:
   - "programs/agents/**"
+  - "kernel/**"
   - "adapters/agents.nix"
   - "programs/claude-code/**"
   - "programs/opencode/**"
@@ -21,7 +22,7 @@ It owns exactly one thing: running agent work as deterministic, resumable, obser
 
 Read before any agent design.
 A fresh agent should predict the author's answer to a harness question from this page alone.
-Paths are under `programs/agents/`, a `State/...` path under a feature dir of `kernel/` (`kernel/run/` for `State/Run/Fold.hs`), ADRs under `docs/adr/`.
+Paths are under `programs/agents/`, a `.hs` path is a kernel module's (`Run/Fold.hs` is in `kernel/run/`, `Facts/Review/...` in `kernel/features/facts/review/`), any other `kernel/...` path is from the repo root, ADRs under `docs/adr/`.
 How it all works today: [`docs/harness/`](../../docs/harness/README.md).
 How the chief role should work: [chief's vision](skills/custom/chief/VISION.md).
 
@@ -60,7 +61,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   A command is made for the agent that uses it: forgiving input, output that fits, the next command ready to run.
   Every rule costs attention: add none we can skip.
   The kernel does a nice-to-have, or we leave it out.
-  Example: `state next` tells an agent its next action, so it never works it out. (`State/Protocol/Advice.hs`)
+  Example: `state next` tells an agent its next action, so it never works it out. (`App/Next.hs`)
 - **The kernel does the heavy lifting** *(guide)*: the kernel counts, measures, splits and formats, so agents do not.
   The goal: it accepts whatever an agent can reasonably produce and never makes it hit an exact format or size.
   The detail: `.claude/rules/agents-kernel.md`, Total parsing of model output.
@@ -73,7 +74,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **Small, deep API surface** *(guide)*: a tool has few commands, and each fits many tasks.
   We generalize until one command covers a family of uses, after the Unix file API, Haskell and category theory.
   A new command that repeats an old one is a duplicate.
-  Example: `state record` takes every step's outcome through one command. (`State/Cli/Command.hs`)
+  Example: `state record` takes every step's outcome through one command. (`App/Command.hs`)
 - **Correct flows, nothing more** *(guide)*: the kernel guarantees deterministic execution and correct flows.
   The kernel blocks only what it is certain must be blocked, so legitimate work always runs: a force push of a rebased branch, an `rm -rf` the task needs.
   Example: past agent-added hooks that restricted `git push` and merges hurt and protected nothing.
@@ -139,7 +140,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   This is by design, and is no vendor compaction.
   A successor starts small and focused and loads big files on demand; a handover never fills most of its context.
   The goal: the kernel serves the packet in parts that each fit one output, so nothing is cut, and a chain of handovers does not grow the start context.
-  Example: a handover that lacks the run's goal or plan is refused. (`State/Cli/Resume.hs`)
+  Example: a handover that lacks the run's goal or plan is refused. (`Processes/Handover/View/Resume.hs`)
 - **A limit never kills a run** *(law)*: a vendor limit pauses a run, never ends it: every pause ends in a resume or a handover.
   A vendor limit is the context window, which our context guard watches, or a 5-hour or weekly usage limit.
   The goal: at the guard the lead starts nothing new, lets in-flight work finish and records a handover; a successor then resumes from it in fresh context.
@@ -163,7 +164,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   We remove the rest by documented settings, never by hacks.
   The goal: Claude Code's artifacts are off, by `enableArtifact: false`.
 - **Clear output first** *(guide)*: `state` prints the most informative, easiest-to-understand text, clear even to smaller, cheaper agents; within that, the context stays small.
-  Example: an advice's first line is the action, and each indented line is one fact in words, never a bare code. (`State/Protocol/Advice.hs`)
+  Example: an advice's first line is the action, and each indented line is one fact in words, never a bare code. (`App/Next.hs`)
 - **Three resources** *(guide)*: a flow spends tokens and time to buy quality, and the goal is to measure all three.
   Today we measure the time per step and the tokens per subagent span, cache reads and cache writes among them (OpenTelemetry GenAI's `cache_read` and `cache_write`); a cache miss is expensive.
   The goal: tokens are measured per request and tied to run, role, step, model and effort.
@@ -215,29 +216,29 @@ Unranked, save the first: easy work through tools is the core principle, and the
   Tokens are the record: no price is stored, as anyone can derive one from them.
   The goal: a finished run answers a fixed list of questions from its log alone, better than the harnesses we wrap, and we publish the result with the questions we lose.
   For timelines, dashboards and alerts we rely on standard tools.
-  Example: `state report` reads the run's events. (`State/Cli/Query.hs`)
+  Example: `state report` reads the run's events. (`Engine/Store/Query.hs`)
 - **The harness improves from its own log** *(guide)*: agents report gaps: what blocked them, slowed them down or was too strict.
   The goal: the kernel ranks them in a short report, chief turns the top ones into issues, and a rule that keeps blocking good work is loosened.
   The goal: the log also shows whether the code base gets better or worse.
 - **A run is its log** *(law)*: what a run knows is a pure fold over its events, so the same log gives the same state.
   So the next action is a function of the log and the facts read at that moment.
   Replay rebuilds and inspects a run with maximum reproducibility and shows its bottlenecks.
-  Example: a fresh agent of any role resumes a run from the store alone. (`State/Run/Fold.hs`, ADR 0014)
+  Example: a fresh agent of any role resumes a run from the store alone. (`Run/Fold.hs`, ADR 0014)
 - **A run is observable** *(law)*: every run logs enough events to tell roughly what happened and where the bottlenecks were.
   An observation-only event is part of the log and folds to a no-op: it never changes what the run knows.
-  Example: an agent's error, a session's end, a watchdog wait and a wake decision are observations. (`State/Run/Observation.hs`)
+  Example: an agent's error, a session's end, a watchdog wait and a wake decision are observations. (`Processes/Hooks/Data/Stored/Observation.hs`)
 - **Every loop is bounded** *(law)*: every loop is bounded between overrides: it has a budget or a cap, and past it the run ends or asks the user.
   An override out of a loop, or the user's yes to more, grants a fresh budget.
-  Example: "Researchers: 5 of 30 used". (`State/Category/Meter.hs`)
+  Example: "Researchers: 5 of 30 used". (`Engine/Graph/Meter.hs`)
 - **Fuel is the only dial** *(law)*: each Fuel level's steps and caps are kernel data, and a Fuel level is an intentional choice, respected as is.
   The goal: no prose rule or exception changes how long a flow runs, so no step is skipped because a task looks trivial, and Low runs the same short line on any task, sensitive or not.
-  Example: when each Fuel level may skip a step is a `SkipWhen` value in the kernel, and the kernel records every skip itself. (`State/Category/Fuel.hs`, `State/Protocol/Advice.hs`)
+  Example: when each Fuel level may skip a step is a `SkipWhen` value in the kernel, and the kernel records every skip itself. (`Shared/Stored/Fuel.hs`, `App/Next.hs`)
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
-  Example: the engineer flow is six blocks in series. (ADR 0020, `State/Flow/Role/Engineer.hs`)
+  Example: the engineer flow is six blocks in series. (ADR 0020, `Flows/Engineer/Logic/Flow.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
-  Example: a worker's Design question climbs to its lead. (`State/Run/Ask.hs`)
+  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Data/Stored/Question.hs`)
 - **Nothing waits silently** *(law)*: every wait is named, and a loop that repeats itself becomes a question.
-  Example: `state next` prints `AWAIT ci <PR>`. (`State/Protocol/Advice.hs`)
+  Example: `state next` prints `AWAIT ci <PR>`. (`App/Next.hs`)
 - **No agent stays stuck** *(law)*: a lead that falls silent is woken within 30 minutes and runs `state next`.
   The goal: it then continues or hands over to a successor, and the same timer keeps the 1-hour prompt cache warm.
   A wake with nothing to do is a no-op, so a healthy run never notices it.
@@ -246,7 +247,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 ## Design
 
 Category first: name the objects, the arrows and the laws (ADR 0018, ADR 0020).
-The concepts live in `State/Category/`; agents use them through `state`.
+The concepts live in `Engine/Graph/`; agents use them through `state`.
 
 ```text
 agent, hooks ──append──► Log ──fold──► RunState ──advise──► next action
@@ -258,14 +259,14 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 
 | Property | Law | Gives | Where |
 |---|---|---|---|
-| Replayable | `fold s (a ++ b) = fold (fold s a) b` | a run is its log | `State/Run/Fold.hs` |
-| Resumable | the next action is a function of the log and the facts read at that moment | a run is its log | `State/Cli/Resume.hs`, `state handover` |
-| Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `State/Run/Fold.hs`, `kernel/test/log/State/Run/FoldSpec.hs` |
-| Bounded | every loop is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `State/Category/Meter.hs`, `kernel/test/category/State/Category/FuelSpec.hs` |
-| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/test/cli/State/Protocol/AdviceSpec.hs` `fuel_is_the_only_dial`, `kernel/test/cli/State/Cli/Shell/MainSpec.hs` "leaves no skip to the agent" |
-| Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/test/cli/State/Category/LawsSpec.hs` |
-| Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `State/Run/Ask.hs` |
-| Nothing waits silently | every state has an edge out; the same problems two rounds running become a question | nothing waits silently | `State/Category/Graph.hs`, `State/Run/Fold.hs`, `hooks/guards/wait-guard/` |
+| Replayable | `fold s (a ++ b) = fold (fold s a) b` | a run is its log | `Run/Fold.hs` |
+| Resumable | the next action is a function of the log and the facts read at that moment | a run is its log | `Processes/Handover/View/Resume.hs`, `state handover` |
+| Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `Run/Fold.hs`, `kernel/run/tests/Run/FoldSpec.hs` |
+| Bounded | every loop is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `Engine/Graph/Meter.hs`, `kernel/shared/tests/Shared/Stored/FuelSpec.hs` |
+| Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/app/tests/App/NextSpec.hs` `fuel_is_the_only_dial`, `kernel/app/tests/App/Shell/MainSpec.hs` "leaves no skip to the agent" |
+| Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/app/tests/App/CategoryLawsSpec.hs` |
+| Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `Facts/Questions/Data/Stored/Question.hs` |
+| Nothing waits silently | every state has an edge out; the same problems two rounds running become a question | nothing waits silently | `Engine/Graph/Graph.hs`, `Run/Fold.hs`, `hooks/guards/wait-guard/` |
 
 ## Architecture
 
@@ -273,7 +274,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
   Each rung up is more deterministic and more testable.
   The kernel is the source of truth, hooks are thin adapters, prose only encourages.
 - Above the ladder sits each project's own CI (`just check`, tests, lint): the last gate, outside the harness.
-- The hooks gate a lead's work until it runs `state init`, so every lead knows `state` and is pushed to use it (`State/Cli/Route.hs`).
+- The hooks gate a lead's work until it runs `state init`, so every lead knows `state` and is pushed to use it (`Processes/Hooks/Logic/Route.hs`).
 - The kernel's layers, data flow, tech stack and decisions: [`docs/harness/ARCHITECTURE.md`](../../docs/harness/ARCHITECTURE.md).
 
 ## Direction
@@ -281,7 +282,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 Rule of thumb: the more agents run on `state` and the kernel, the more deterministic the flows.
 
 - Today: fixed flows, and that is good.
-  `/engineer`, `/10x-engineer` and `/architect` do their jobs well (`State/Flow/Role/Engineer.hs`, `State/Flow/Role/TenX.hs`, `State/Flow/Role/Architect.hs`) and stay fixed.
+  `/engineer`, `/10x-engineer` and `/architect` do their jobs well (`Flows/Engineer/Logic/Flow.hs`, `Flows/Tenx/Logic/Flow.hs`, `Flows/Architect/Logic/Flow.hs`) and stay fixed.
 - `/engineer` is the recommended entry for one task.
 - Goal: the PR review pipeline (`pr-review` in CI) reviews PRs for human engineers and earns their trust.
   Reliable first, then fast and cheap, then trusted.

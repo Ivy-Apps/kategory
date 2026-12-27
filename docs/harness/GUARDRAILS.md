@@ -66,10 +66,10 @@ The fourteen meter rows, and one cap of the whole run:
 | Regroups | `triage.regroup` | review | 1 | 2 | 3 | Stop: at the cap a stale plan's `triage.done` is refused too, so refusing the regroup would leave no way out |
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 
-The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs),
-[`TenX.hs`](../../programs/agents/kernel/flows/State/Flow/Role/TenX.hs),
-[`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs) and
-[`Fleet.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Fleet.hs).
+The limits sit in the flow terms: [`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs),
+[`Tenx/Logic/Flow.hs`](../../kernel/features/flows/tenx/Flows/Tenx/Logic/Flow.hs),
+[`Architect/Logic/Flow.hs`](../../kernel/features/flows/architect/Flows/Architect/Logic/Flow.hs) and
+[`Chief/Logic/Flow.hs`](../../kernel/features/flows/chief/Flows/Chief/Logic/Flow.hs).
 
 The work graph has caps of its own, per plan and per slice or reviewer, not
 per step. A role's Fuel rows hold them too: the engineer's per slice,
@@ -89,9 +89,12 @@ The caps by Fuel:
 | Requirement groups | 1 | 1 per 5 requirements, at most 4 | 1 per 5 requirements | a `review_plan.done` with more groups is refused, naming the live count; `state next` at `review_plan` prints the cap |
 | Gather respawns per review | 3 | 3 | 3 | a researcher or skeptic spawned after another of its loop handed back no READY with facts after line 1 is a respawn, one count over the risk loop; a loop's first researchers are none. Past 3 a respawn's `research` pick is refused, and once a loop's researchers all ended with no facts `state next` offers only `state stop rounds <why>`. A loop with a researcher that has facts never stops. Counted from the log |
 
-They sit in each kind of work, under
-[`Run/Work/`](../../programs/agents/kernel/run/State/Run/Work), and the
-groups cap in [`Requirement.hs`](../../programs/agents/kernel/flows/State/Requirement.hs).
+They sit in each kind of work:
+[`Task.hs`](../../kernel/features/facts/workgraph/Facts/Workgraph/Logic/Task.hs),
+[`Slice.hs`](../../kernel/features/facts/workgraph/Facts/Workgraph/Logic/Slice.hs),
+[`Evolve.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs) for reviewers and
+[`Verifiers.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Verifiers.hs). The
+groups cap is in [`Requirement.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Data/Stored/Requirement.hs).
 
 Every cap the kernel counts, but the in-flight one, refuses the spend past
 it, whatever its mode
@@ -120,7 +123,7 @@ A higher Fuel never allows less than a lower one
 
 - The kernel is the one source: each cap and skip is a `PerFuel` value in
   the flow term
-  ([`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
+  ([`Fuel.hs`](../../kernel/shared/Shared/Stored/Fuel.hs)).
 - A role's Fuel rows are its steps that vary by Fuel. A cap equal at every
   Fuel, such as CI fixes, is not in them.
 - Each role reads only its own rows. A lead its own run starts (engineer,
@@ -129,7 +132,7 @@ A higher Fuel never allows less than a lower one
   `state render fuel --role <role>`, a column per level: it may run with no
   run of its own. A Nix check fails when a pasted block differs from the
   render, or a lead's file holds a table
-  ([`rendered.nix`](../../programs/agents/kernel/rendered.nix)).
+  ([`rendered.nix`](../../kernel/rendered.nix)).
 - No skill, role or instruction may repeat a Fuel row: the
   [`modes`](../../programs/agents/lib/passes/modes.nix) pass fails the build.
 
@@ -210,7 +213,7 @@ sequenceDiagram
 ```
 
 The model judges the conditions ("is this obvious?"); no code can. The
-kernel checks the structure ([`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)):
+kernel checks the structure ([`Question.hs`](../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs)):
 
 - A ruling where the row says forward, or never asked, is refused.
 - A forward is refused only for a `Fact` below the user, or for any
@@ -229,8 +232,8 @@ run, or the agent that spawned this one
 ## Hooks
 
 Nine state hooks, each `state-hook <name>`
-([`kernel/hooks.nix`](../../programs/agents/kernel/hooks.nix),
-[`Hook.hs`](../../programs/agents/kernel/protocol/State/Protocol/Hook.hs)):
+([`kernel/hooks.nix`](../../kernel/hooks.nix),
+[`Hook.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Hook.hs)):
 
 | Hook | Event | Does | Kernel function | Kind |
 |---|---|---|---|---|
@@ -245,7 +248,7 @@ Nine state hooks, each `state-hook <name>`
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`, [the limits](#guards); chief has its own): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 
 `state-route` is the only state hook that denies a call outright
-([`Route.hs`](../../programs/agents/kernel/cli/State/Cli/Route.hs));
+([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs));
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;
@@ -261,7 +264,7 @@ Nine state hooks, each `state-hook <name>`
   `gh pr merge` before its `state init`.
 - a lead's spawn but a researcher's in handover mode, from its context
   warn limit until its session ends, and a spawn of a child lead (an
-  engineer) while 10 are at work (`State.Protocol.Relay`). Chief's
+  engineer) while 10 are at work (`Processes.Handover.Logic.Relay`). Chief's
   handover mode denies a spawn only after its handover.
 
 Hooks keep the run's record in step with what the agents do, so the model

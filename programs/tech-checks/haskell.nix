@@ -1,4 +1,4 @@
-# The repo's Haskell packages: the kernel in programs/agents/kernel and olog in
+# The repo's Haskell packages: the kernel in kernel/ and olog in
 # programs/olog. Their checks and runners come from programs/haskell.
 {
   pkgs,

@@ -19,7 +19,7 @@ A typed `/close-gaps` starts no run, so loading `engineer` does.
 - **Scope:** the gaps this repo owns. Leave every other gap open. The
   report lists every source, so filter on `source` yourself.
   - `harness` gaps, only in the harness repo (it holds
-    `programs/agents/kernel/`): `state report gaps --json | jq '.gaps[] |
+    `kernel/`): `state report gaps --json | jq '.gaps[] |
     select(.source == "harness")'`.
   - `code` and `setup` gaps of runs in this repo: `state report gaps --json
     --repo <owner/name> | jq '.gaps[] | select(.source != "harness")'`.
