@@ -1,7 +1,7 @@
 ---
 paths:
   - "programs/agents/skills/**"
-  - "programs/agents/kernel/**"
+  - "kernel/**"
 ---
 
 ## Agent gaps

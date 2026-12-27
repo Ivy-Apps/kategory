@@ -1,10 +1,9 @@
 ---
 paths:
   - "programs/pr-review/**"
-  - "programs/agents/kernel/**/Review/**"
-  - "programs/agents/kernel/**/review/**"
-  - "programs/agents/kernel/run/State/Run/Work/Reviewer.hs"
-  - "programs/agents/kernel/run/State/Run/Work/Verifier.hs"
+  - "kernel/**/review/**"
+  - "kernel/app/**/ReviewReport*"
+  - "kernel/app/**/ReviewReport/**"
   - "programs/agents/roles/review-lead/**"
   - "programs/agents/roles/verifier/**"
   - "programs/agents/roles/reviewer/**"
