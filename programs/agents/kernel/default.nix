@@ -268,6 +268,7 @@ pkgs.runCommand "state"
         name = "kernel";
         package = unwrapped;
         dir = "programs/agents/kernel";
+        root = ./.;
         inherit sourceDirs;
         components = {
           inherit libraries;

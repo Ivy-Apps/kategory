@@ -122,6 +122,10 @@ in
       package,
       # Its directory from the repository root.
       dir,
+      # The same directory as a path, `./.`. What evaluation reads comes from
+      # here, not `package.src`: an evaluation that builds nothing, as `nix flake
+      # check --no-build`, copies no source to the store.
+      root,
       # Its Haskell source dirs from `dir`: the linters and ghcid's staleness
       # check read them.
       sourceDirs,
@@ -147,10 +151,6 @@ in
       libraries = components.libraries or [ ];
       executables = components.executables or [ ];
       target = kind: component: "${package.pname}:${kind}:${component}";
-      # What evaluation reads comes from here, not `package.src`: an evaluation
-      # that builds nothing, as `nix flake check --no-build`, copies no source
-      # to the store.
-      packageDir = ../.. + "/${dir}";
       # quick-test's hspec failure report, for `--rerun`, from the package dir.
       failureReport = "dist-newstyle/hspec-failures";
 
@@ -184,7 +184,7 @@ in
         hlint_flags = [
           "--hint=${../../.hlint.yaml}"
         ]
-        ++ languageFlags (builtins.readFile (packageDir + "/${package.pname}.cabal"));
+        ++ languageFlags (builtins.readFile "${toString root}/${package.pname}.cabal");
         test_flags = testFlags;
         failure_report = failureReport;
         bins = testEnv.bins or { };
@@ -421,9 +421,7 @@ in
           labelsIn =
             specDir:
             lib.pipe (lib.filesystem.listFilesRecursive specDir) [
-              (map (
-                file: builtins.unsafeDiscardStringContext (lib.removePrefix "${toString specDir}/" (toString file))
-              ))
+              (map (file: builtins.unsafeDiscardStringContext (lib.removePrefix "${specDir}/" file)))
               (lib.filter (lib.hasSuffix "Spec.hs"))
               (map (file: lib.replaceStrings [ "/" ] [ "." ] (lib.removeSuffix "Spec.hs" file)))
             ];
@@ -433,7 +431,7 @@ in
           split =
             call: suite:
             let
-              labels = labelsIn (packageDir + "/${call}");
+              labels = labelsIn "${toString root}/${call}";
               part =
                 label:
                 run "${name}-${call}-${label}" suite [

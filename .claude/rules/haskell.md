@@ -151,6 +151,7 @@ tooling = haskell.mkPackage {
   name = "foo";            # runners are foo-quick-typecheck, foo-test, ...
   package = unwrapped;     # the haskellPackages derivation
   dir = "programs/foo";    # from the repo root
+  root = ./.;              # the same dir, as a path
   sourceDirs = [ "app" "src" "test" ]; # lint and ghcid staleness
   components = {
     libraries = [ "foo" ];   # optional
