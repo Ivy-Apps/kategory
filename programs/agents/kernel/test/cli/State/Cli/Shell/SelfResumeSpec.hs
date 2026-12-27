@@ -20,7 +20,15 @@ import Effects.Git (LockReason (..))
 import Numeric.Natural (Natural)
 import State.Cli.Shell.World
 import State.Run.RunGen (breakdownArgs, plainTask, resumeTail)
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    expectationFailure,
+    it,
+    shouldBe,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = describe "self-resume over the doubles" $ before newWorld $ do
@@ -174,6 +182,105 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 
             map (\said -> (said.code, contextOf said)) [unlimited, sizeless, worker]
                 `shouldBe` replicate 3 (0, Nothing)
+
+    it "drains a fleet run's lead at its flow's own limit" $ \world -> do
+        _ <- chiefOf world
+        fleetLimitedLower world
+
+        said <- hook world "context" (contextAt 90000 150000)
+
+        events <- loggedEvents world
+        (Text.takeWhile (/= '\n') <$> contextOf said, filter selfResume events)
+            `shouldBe` (Just "context 150k · draining · hard stop 300k", ["drain_started"])
+
+    it "leaves a fleet run's subagent of no role at the main limit" $ \world -> do
+        let subagent = object ["id" .= String "a1", "role" .= Null]
+        takenOverBy world "s1" subagent =<< chiefOf world
+        fleetLimitedLower world
+
+        said <-
+            hook world "context" $
+                calledAt
+                    subagent
+                    "read"
+                    (object ["file_path" .= String "/work/a.hs"])
+                    90000
+                    150000
+
+        events <- loggedEvents world
+        (said.code, contextOf said, filter selfResume events)
+            `shouldBe` (0, Nothing, [])
+
+    it "leaves an engineer run's lead at the main limit" $ \world -> do
+        _ <- boundLead world
+        fleetLimitedLower world
+
+        said <- hook world "context" (contextAt 90000 150000)
+
+        events <- loggedEvents world
+        (said.code, contextOf said, filter selfResume events)
+            `shouldBe` (0, Nothing, [])
+
+    it
+        "lets a draining fleet lead spawn, telling it to start none but a second-opinion, and holds it after its handover"
+        $ \world -> do
+            _ <- fleetAtHub world
+            limited world
+            warned <- hook world "context" (contextAt 90 150)
+
+            whileDraining <-
+                traverse (hook world "route" . spawned) ("second-opinion" : bigWork)
+            succeeds world handover
+            afterwards <- hook world "route" (spawned "implementer")
+
+            contextOf warned `shouldSatisfy` any (startsNoHelper `Text.isInfixOf`)
+            (map denialOf whileDraining, isJust (denialOf afterwards))
+                `shouldBe` (Nothing : map (const Nothing) bigWork, True)
+
+    it "keeps a draining fleet lead's advice whole, adding how it hands over" $ \world -> do
+        _ <- fleetAtHub world
+        leading <- adviceOf world
+        drained world
+
+        advised <- adviceOf world
+
+        filter (`notElem` advised) leading `shouldBe` []
+        advised `shouldSatisfy` any ("fleet.research" `Text.isInfixOf`)
+        case filter (`notElem` leading) advised of
+            [told] ->
+                told
+                    `shouldSatisfy` \said ->
+                        all
+                            (`Text.isInfixOf` said)
+                            [startsNoHelper, "let those at work hand back", handoverLine]
+            added -> expectationFailure ("not one line added: " <> show added)
+
+    it
+        "refuses a fleet handover while a researcher works, in the same words below and past the limit, until it hands back"
+        $ \world -> do
+            _ <- fleetAtHub world
+            hookSucceeds world "spawn" (spawned "researcher")
+            _ <- hook world "bind" (spawnResult "researcher")
+
+            below <- state world handover
+            drained world
+            past <- state world handover
+            hookSucceeds world "handback" (handedBack "researcher")
+            passed <- state world handover
+
+            (below.code, past.code, passed.code) `shouldBe` (2, 2, 0)
+            below.err `shouldBe` past.err
+            Text.unlines past.err
+                `shouldSatisfy` \said ->
+                    all
+                        (`Text.isInfixOf` said)
+                        [ "agents are at work"
+                        , startsNoHelper
+                        , "rerun state handover once these agents hand back"
+                        , "only for one that ended with no hand-back"
+                        , "state handback researcher"
+                        ]
+                        && not ("keep leading" `Text.isInfixOf` said)
 
     it "allows a researcher and refuses new work in handover mode" $ \world -> do
         _ <- boundLead world
@@ -794,6 +901,10 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
 owedSpawn :: Text
 owedSpawn = "spawn what is already recorded as owed"
 
+-- | What every drain text tells a fleet lead of new helpers: it is told, never refused.
+startsNoHelper :: Text
+startsNoHelper = "start no new subagent but a second-opinion"
+
 -- | The roles that do new work: handover mode refuses each.
 bigWork :: [Text]
 bigWork =
@@ -819,6 +930,13 @@ boundLead world = do
     leadStarted world ["--notes", "/notes"]
     _ <- driveOn world atResearch
     runOf world
+
+-- | A fleet lead's session bound to its Balanced run at the hub, a goal recorded; the run's id.
+fleetAtHub :: IORef World -> IO Text
+fleetAtHub world = do
+    run <- chiefOf world
+    succeeds world ["record", "fuel.set", "balanced"]
+    run <$ succeeds world goal
 
 -- | The lead's context past its handover limit, and its run handed over for it.
 drainedToHandover :: IORef World -> IO ()
@@ -901,6 +1019,10 @@ opensWith :: Text -> Text -> Text -> Bool
 opensWith line phrase said = first == line && phrase `Text.isInfixOf` rest
   where
     (first, rest) = Text.breakOn "\n" said
+
+-- | A fleet run's lead hands over from 100k tokens, every other caller from 200k.
+fleetLimitedLower :: IORef World -> IO ()
+fleetLimitedLower world = limitedByFlow world 200000 300000 [("fleet", (100000, 300000))]
 
 -- | The lead's shell call of this command done, its context grown from these tokens to these.
 stateCalledAt :: Text -> Natural -> Natural -> LBS.ByteString

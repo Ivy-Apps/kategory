@@ -40,7 +40,7 @@ Answer alone only when all of this holds. Else the user answers.
   `instructed` log, or a line of a file on the repo's `origin/main`. A
   principle that only leans is not enough. The brief you wrote is no source.
 - No "stop acting alone" rule is in force.
-- You are not at the spawn cap or near a handover.
+- You are not at the spawn cap.
 
 Then:
 
