@@ -41,17 +41,32 @@ long-term design.**
 
 ## Total parsing of model output
 
-**Free text a model hands back parses to a value, always.** Weak models
-mis-escape quotes and drop fields, and one bad escape must not lose a real
-finding.
+**The kernel repairs what a model hands it, and logs each repair.** Weak
+models mis-escape quotes and drop fields, and one bad escape must not lose a
+real finding.
 
-- Scope: the free text of a hand-back, such as review findings, verifier
-  verdicts and Exposure words. Protocol input keeps its refusals: commands,
-  outcome names, line 1 and a strict run's hatches (ADR 0026).
-- Repair escapes, default a missing field and never reject on format alone
-  ([RFC 9413 §4.1](https://www.rfc-editor.org/rfc/rfc9413#section-4.1)
-  says why).
 - Log each real repair as an observation, so the cause gets fixed
   ([RFC 9413 §5](https://www.rfc-editor.org/rfc/rfc9413#section-5)).
+  Leniency nobody corrects makes errors permanent
+  ([§4.1](https://www.rfc-editor.org/rfc/rfc9413#section-4.1)).
+
+**Free text parses to a value, always. It is never refused.** It is the free
+text of a hand-back, such as review findings, verifier verdicts and Exposure
+words.
+
+- Repair escapes, default a missing field and never reject on format alone.
 - A missing or unparsed value falls to the quiet side: it never blocks.
 - Property-test each parser on junk input: any text yields a value.
+
+**Protocol input is repaired and accepted when its meaning is clear, and
+refused only when it is not.** It is commands, outcome names and line 1.
+
+- Clear means one legal reading. A repair never changes which command,
+  outcome or verdict was meant.
+- A refusal prints the line that fixes it.
+- A repair prints the form the kernel read.
+- The accepted forms are listed and tested
+  ([RFC 9413 §2.3](https://www.rfc-editor.org/rfc/rfc9413#section-2.3)).
+- This binds new and changed parsers. The existing ones still refuse until
+  they are changed.
+- A strict review run's closed hatches (ADR 0026) are no parsing, and stay.

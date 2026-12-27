@@ -39,9 +39,9 @@ read git and GitHub, append, print     effect shell
   refused: `state` exits 2 and prints `fix: <command>`. The refusal is
   logged as a `Refused` event, so the next `state next`, `state show` and
   hook warn of it. It never moves the run.
-- **Loops are bounded.** Every loop holds a capped step
-  ([ADR 0020](0020-flow-core-from-sums-and-elgot.md)), and the stuck rule
-  stops a loop that meets the same problem two rounds in a row.
+- **Loops are bounded.** Every loop is bounded between overrides: it holds a
+  capped step ([ADR 0020](0020-flow-core-from-sums-and-elgot.md)), and the
+  stuck rule stops a loop that meets the same problem two rounds in a row.
 - **Override is the escape.** `state override <state> <why>` moves the run
   by hand. It is the one event whose target is not a function of the graph,
   and it is logged like any other. A refusal is never a dead end: the agent

@@ -37,6 +37,8 @@ The pitch, owned there: [`docs/harness/README.md`](../../docs/harness/README.md#
 
 North star: agentic engineering.
 The user owns the idea, the principles and a high-level design, and gives a direction, often imprecise.
+The harness splits a hard problem into small steps, enforces the process and composes the results.
+The goal: swarms and loops run for days, and the project gets better step by step, never worse.
 The 10x engineer interviews the user and researches until the direction is precise.
 Once the plan is confirmed, the user lets go, and the harness moves the work from point A to point B through PRs, on its own.
 The ideal path is the diagonal from A to B.
@@ -49,12 +51,25 @@ Yardstick: one very large task reaches B unattended, as an epic of N merged PRs,
 What we care about.
 *(law)*: it becomes an equation of the Design below.
 *(guide)*: it steers choices only.
+"The goal:" marks what the code does not hold yet.
 Unranked, save the first: easy work through tools is the core principle, and the rest serve it.
 
 - **Easy work through tools** *(guide)*: agents do their work well when we hand them the right tools and processes.
   We cannot control an agent; we control that it uses the right flows.
   The `state` kernel is the core tool; a new tool comes when it pays off.
+  A command is made for the agent that uses it: forgiving input, output that fits, the next command ready to run.
+  Every rule costs attention: add none we can skip.
+  The kernel does a nice-to-have, or we leave it out.
   Example: `state next` tells an agent its next action, so it never works it out. (`State/Protocol/Advice.hs`)
+- **The kernel does the heavy lifting** *(guide)*: the kernel counts, measures, splits and formats, so agents do not.
+  The goal: it accepts whatever an agent can reasonably produce and never makes it hit an exact format or size.
+  The detail: `.claude/rules/agents-kernel.md`, Total parsing of model output.
+  Example: in a review finding, `path (line 12)` parses as well as `path:12`.
+- **Stored means easy to get back** *(guide)*: an agent asks the kernel for what a run stored.
+  The goal: it gets the core first, in a good format, and more in pages or by reference, on demand.
+  The goal: "see how I did X" is one search and one short read.
+  A query that is a clear win as code becomes a command.
+  SQL stays open for every other question: agents are good at it, and it is flexible.
 - **Small, deep API surface** *(guide)*: a tool has few commands, and each fits many tasks.
   We generalize until one command covers a family of uses, after the Unix file API, Haskell and category theory.
   A new command that repeats an old one is a duplicate.
@@ -62,16 +77,40 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **Correct flows, nothing more** *(guide)*: the kernel guarantees deterministic execution and correct flows.
   The kernel blocks only what it is certain must be blocked, so legitimate work always runs: a force push of a rebased branch, an `rm -rf` the task needs.
   Example: past agent-added hooks that restricted `git push` and merges hurt and protected nothing.
-- **Lean subagents** *(guide)*: each subagent does one small, focused task with a small context, which is fast and cheap and leaves less room for mistakes.
-  The goal: a worker carries only the blocks its role class uses; no Glossary in workers, builder rules only in builders.
-  Example: a researcher only finds facts. (`flows/steps.nix`)
-- **Single responsibility** *(guide)*: one role, one job; a lead plans and orchestrates, and its workers do the focused work.
+- **Promise only what we enforce** *(guide)*: our laws bind the run's log, not what an agent does between two `state` calls.
+  The user trusts code nobody reads through the project's setup: its architecture rules, tests and CI.
+  How to trust it fully is unsolved.
+- **Small steps that compose** *(guide)*: one agent, one role, one small job.
+  A small context is fast and cheap and leaves less room for mistakes.
+  Like small functions, the steps compose into the solution of a hard problem.
+  A lead plans and orchestrates, and its workers do the focused work.
   More single-responsibility steps give better quality, even on weaker models.
-  Example: an implementer builds one slice. (`flows/steps.nix`)
+  The goal: a cheaper model can do each step well.
+  The goal: a worker carries only the blocks its role class uses.
+  No Glossary in workers.
+  Example: a researcher only finds facts, and an implementer builds one slice. (`flows/steps.nix`)
 - **Separation of concerns** *(guide)*: the kernel decides, hooks see the moment, prose holds judgment, and each rule lives in one place.
   Example: the next action is kernel code, never a sentence in a skill. (`.claude/rules/agents-logic-ladder.md`)
+- **Judgment in a box** *(guide)*: code owns everything around a judgment: order, input, tools and budget, and it turns the answer into its stored shape.
+  The judgment stays with the agent: taste and judgment live in prose, where the model weighs each case.
+  We never claim a judgment is proven.
+  Example: code checks that a verifier's quote is on the line it cites and that a finding ends with a decision; an agent says if it is a bug.
+  PR reviews do this today.
+  The goal: the engineer's re-review does too.
+  Example: how to plan well is the engineer skill's prose; `state override` is the escape hatch, except in a strict review run. (`skills/custom/engineer/SKILL.md`)
+- **Text first, code once understood** *(guide)*: a new idea starts as text, the fastest way to test it, and moves to code as soon as we understand it.
+  The gaps and the log show what to refuse next, so the harness grows stricter over time, as the PR review pipeline did.
+  Before the first release, speed is worth some blockers: we block only what we know is wrong, and gaps and escape hatches correct our mistakes.
+  Which form a rule takes, first match wins:
+  1. Still changing, or two rules disagree: text.
+  2. Needs taste: text. Code checks only its shape.
+  3. A command does it, or a printed fact is enough: do that, and stop.
+  4. A valid case could fail it: warn, and log what it would have refused.
+     No valid case hit it: refuse.
+     Valid cases keep hitting it: make it text again.
+  5. Else refuse, and name the legal way on.
+     The kernel's own record can be stale, so check the source before you refuse.
 - **Programs over prose** *(guide)*: a mechanical step becomes a program the agent calls.
-  Everything that can be a deterministic check is one, in CI where it can be, never an agent's judgment.
   A repo's setup is part of quality: CI, tooling, tests and agent rules.
   Templates give popular stacks such a setup, and the harness's own repo has an excellent one.
   Example: `ctx diff` replaced hand-typed diff reads, and a CI link check replaced reviewers reading links. (ADR 0013)
@@ -88,18 +127,34 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The hook's record and the lead's are the same event, so recording twice equals recording once.
   One carve-out: a review run a user starts is strict and closes override, void, hand spawns and piped hand-backs; there a missed hook costs a respawn, never a pipe. Child reviews keep every fallback (ADR 0026).
   Example: when `state next` does not count a spawned worker as running, the lead runs `state record <step>.spawned`. (`.claude/rules/agents-logic-ladder.md`)
-- **Handover by design** *(guide)*: a long run moves to a fresh agent through a kernel handover, the only way it outlives a context window.
+- **The user's attention goes to direction** *(guide)*: context size, saving notes, handovers and telling agents what merged are the harness's job.
+  An agent the user has to remind is a gap.
+  The user explains a thing once: this page and the repo's rules hold it, and the user changes them only when a decision or the focus changes.
+  An agent that needs it explained again found a gap in the page.
+  What the user fears most is a code base that slowly degrades; speed never buys that.
+- **A handover carries the core** *(guide)*: a long run moves to a fresh agent through a kernel handover, the only way it outlives a context window.
   Agents record important facts while they work, by design and by process.
   Asked to hand over, an agent fills the last gaps, and the kernel refuses an incomplete handover.
+  The leaving agent marks the core, which is printed; useful items are listed with the command that loads each, and the archive is a count.
+  This is by design, and is no vendor compaction.
   A successor starts small and focused and loads big files on demand; a handover never fills most of its context.
+  The goal: the kernel serves the packet in parts that each fit one output, so nothing is cut, and a chain of handovers does not grow the start context.
   Example: a handover that lacks the run's goal or plan is refused. (`State/Cli/Resume.hs`)
 - **A limit never kills a run** *(law)*: a vendor limit pauses a run, never ends it: every pause ends in a resume or a handover.
   A vendor limit is the context window, which our context guard watches, or a 5-hour or weekly usage limit.
   The goal: at the guard the lead starts nothing new, lets in-flight work finish and records a handover; a successor then resumes from it in fresh context.
   The goal: a usage limit waits for its reset, then the run resumes the same way.
   A Fuel cap is not a vendor limit: it still ends the run or asks the user (Every loop is bounded).
-- **Necessary and sufficient context** *(guide)*: an agent gets all the high-value context that applies to its task, and nothing of zero value.
+- **Sufficient, then necessary, context** *(guide)*: an agent gets all the high-value context that applies to its task, and nothing of zero value.
+  In doubt, give a role more.
+  Only a rarely needed piece is a reference to load on demand, because a weak model may never load it.
   Context is chosen by ROI: a built-in for a tool or a platform the task never touches costs tokens and gives nothing.
+  Instructions are small fragments that compose, so a role is built from the pieces its job needs.
+  Split a fragment when two roles need different parts of it, never ahead of that.
+  The goal: every role that writes or reviews code gets the code rules, and the researcher, which only finds facts, does not.
+  The goal: the kernel adds a reference itself when it can tell it is needed, logs what agents load, and we trim by that.
+  The goal: a committed snapshot pins the exact context the build gives each role and lead.
+  A change to it is then a visible diff, never an accident, and one command prints the full text for a person to read.
   The goal: loading is lazy but deterministic, so the same task loads the same context.
   The goal: we own the mechanism, agent- and vendor-agnostic and reliable, and it reads the setups repos already have (Claude rules, Cursor rules, `AGENTS.md`).
   Its exact design is open; today the mechanism is Claude Code's native rules.
@@ -120,16 +175,23 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The verdicts feed the harness's future self-improvement.
   Review-finding counts are not quality: agents should find and fix findings, and the count depends on the work.
   A flow change aims for the same quality or better at a lower cost.
-  A change whose effect is uncertain is an experiment: a dry run, the harness run unmerged, or merge, test and revert; it stays only when the user's verdicts show it better.
+  A change whose effect is uncertain is an experiment: a dry run, the harness run unmerged, or merge, test and revert.
+  A change meant to raise quality stays unless evals or the user's verdict show it worse without a good reason.
+- **Measure a change to prose** *(guide)*: the goal: evals compare a change with a baseline on main and measure task success, not only that the process ended.
+  The goal: an agent runs them on demand, when it is not certain that a change helps, only for the parts it touches and on a cheap model.
+  Evals are a tool for confidence, never a gate.
+  A clear win should show, a neutral result is fine, and a drop larger than the noise needs a good reason.
 - **A cut never lowers quality** *(guide)*: a cut to tokens or time ships only when it is certain not to lower quality; an uncertain one is measured first.
 - **Speed over quota** *(guide)*: a confirmed run takes the fastest efficient path from A to B and ignores quota.
   Running out of quota is the user's call.
   The goal: it runs independent tasks in parallel from the dependency graph, at most 10 engineers at once.
 - **Ask, never guess** *(guide)*: before the plan is confirmed, an open decision goes to the user, never to a guess.
   Planning is always driven: an interview and a plan the user confirms.
+  Before the plan is confirmed, an agent takes over a decision only on a clear win, since a repeated question beats a wrong decision.
   An exception: a small question of an agent chief started may take chief's proven answer, a real quote and an agreeing second opinion.
   Another: chief decides what a permission of the user in force covers, a plan confirm included. A second opinion there is advice, never a gate. (ADR 0031)
-- **Never block after confirm** *(guide)*: after the plan is confirmed, the run decides alone and logs each decision.
+- **Never block after confirm** *(guide)*: after the plan is confirmed, the run decides alone.
+  The goal: it logs each decision.
   It is one simple rule, easy for a weak model to follow.
   The goal: work outside the scope becomes a follow-up issue.
   A dangerous decision is still made: an irreversible data or stored-format change, auth, secrets or a deploy.
@@ -144,15 +206,28 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The one statement of the rule: `instructions/agent.md`, Repo rules.
   Our PR format maps onto the repo's PR template.
   Success in a foreign repo: its reviewers like the PR, without it mimicking past PRs.
-- **Focused logs** *(guide)*: we store our own focused log of questions, answers and events.
+- **Observable by design** *(guide)*: we store our own focused log of questions, answers and events, and it serves the law "A run is observable".
+  The goal: everything that matters in a run is a record: each question, answer, decision, fact, refusal, gap, step, spawn and token.
+  That is why agents work through the kernel.
+  The user can let go because they can look at any time.
+  The goal: they see every decision made without them, by whom and why, and the PR's list is printed from those records.
+  The goal: what a guard or a permission check blocked is recorded too.
+  Tokens are the record: no price is stored, as anyone can derive one from them.
+  The goal: a finished run answers a fixed list of questions from its log alone, better than the harnesses we wrap, and we publish the result with the questions we lose.
+  For timelines, dashboards and alerts we rely on standard tools.
   Example: `state report` reads the run's events. (`State/Cli/Query.hs`)
+- **The harness improves from its own log** *(guide)*: agents report gaps: what blocked them, slowed them down or was too strict.
+  The goal: the kernel ranks them in a short report, chief turns the top ones into issues, and a rule that keeps blocking good work is loosened.
+  The goal: the log also shows whether the code base gets better or worse.
 - **A run is its log** *(law)*: what a run knows is a pure fold over its events, so the same log gives the same state.
+  So the next action is a function of the log and the facts read at that moment.
   Replay rebuilds and inspects a run with maximum reproducibility and shows its bottlenecks.
   Example: a fresh agent of any role resumes a run from the store alone. (`State/Run/Fold.hs`, ADR 0014)
 - **A run is observable** *(law)*: every run logs enough events to tell roughly what happened and where the bottlenecks were.
   An observation-only event is part of the log and folds to a no-op: it never changes what the run knows.
   Example: an agent's error, a session's end, a watchdog wait and a wake decision are observations. (`State/Run/Observation.hs`)
-- **Every loop is bounded** *(law)*: every loop has a budget or a cap, and past it the run ends or asks the user.
+- **Every loop is bounded** *(law)*: every loop is bounded between overrides: it has a budget or a cap, and past it the run ends or asks the user.
+  An override out of a loop, or the user's yes to more, grants a fresh budget.
   Example: "Researchers: 5 of 30 used". (`State/Category/Meter.hs`)
 - **Fuel is the only dial** *(law)*: each Fuel level's steps and caps are kernel data, and a Fuel level is an intentional choice, respected as is.
   The goal: no prose rule or exception changes how long a flow runs, so no step is skipped because a task looks trivial, and Low runs the same short line on any task, sensitive or not.
@@ -167,8 +242,6 @@ Unranked, save the first: easy work through tools is the core principle, and the
   The goal: it then continues or hands over to a successor, and the same timer keeps the 1-hour prompt cache warm.
   A wake with nothing to do is a no-op, so a healthy run never notices it.
   It covers a stalled worker and a CI event that never arrives.
-- **Judgment stays in prose** *(guide)*: taste and judgment live in prose, where the model weighs each case.
-  Example: how to plan well is the engineer skill's prose; `state override` is the escape hatch, except in a strict review run. (`skills/custom/engineer/SKILL.md`)
 
 ## Design
 
@@ -186,9 +259,9 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 | Property | Law | Gives | Where |
 |---|---|---|---|
 | Replayable | `fold s (a ++ b) = fold (fold s a) b` | a run is its log | `State/Run/Fold.hs` |
-| Resumable | the next action is a function of the log alone | a run is its log | `State/Cli/Resume.hs`, `state handover` |
+| Resumable | the next action is a function of the log and the facts read at that moment | a run is its log | `State/Cli/Resume.hs`, `state handover` |
 | Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `State/Run/Fold.hs`, `kernel/test/log/State/Run/FoldSpec.hs` |
-| Bounded | every cap refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `State/Category/Meter.hs`, `kernel/test/category/State/Category/FuelSpec.hs` |
+| Bounded | every loop is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `State/Category/Meter.hs`, `kernel/test/category/State/Category/FuelSpec.hs` |
 | Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/test/cli/State/Protocol/AdviceSpec.hs` `fuel_is_the_only_dial`, `kernel/test/cli/State/Cli/Shell/MainSpec.hs` "leaves no skip to the agent" |
 | Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/test/cli/State/Category/LawsSpec.hs` |
 | Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `State/Run/Ask.hs` |
@@ -206,7 +279,6 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 ## Direction
 
 Rule of thumb: the more agents run on `state` and the kernel, the more deterministic the flows.
-First we make the harness really good and robust: context, replay, handover and the rest, so a big task can be handed over with confidence.
 
 - Today: fixed flows, and that is good.
   `/engineer`, `/10x-engineer` and `/architect` do their jobs well (`State/Flow/Role/Engineer.hs`, `State/Flow/Role/TenX.hs`, `State/Flow/Role/Architect.hs`) and stay fixed.
@@ -224,14 +296,27 @@ First we make the harness really good and robust: context, replay, handover and 
   The pipeline runs on Fuel Balanced with DeepSeek flash models, and a normal PR takes under 20 minutes, the Nix build aside.
   It costs about $0.30-0.50 at DeepSeek off-peak prices, a bigger PR up to $1 and a very large one at most $2.
   Agents only judge; programs filter noise and place, split, pace and fit the comments, within GitHub's rate limits.
-- Models today: frontier only, while the harness is made robust.
-  Long flows make a frontier model slow and expensive; that is the cost of robustness now.
-- Next: one very large task runs unattended from A to B: graceful self-resume, no agent stuck over 30 min, its progress and decisions visible in `state`.
-- Then: cheap, fast models on the steps that are safe for them.
-  An experiment runs cheap models everywhere, judged by the user's verdicts.
-- Then: a library of flows, one per use case that proved itself.
-  Agents choose between flows and compose them to do arbitrary tasks.
-- End goal: a cheap, fast model drives the flows and reaches the quality of a top model, because each flow hands it very small jobs in the right order and the right tools.
+- Roadmap: the goal is these six steps.
+  The order decides which goes first when two compete; steps may overlap and run in parallel.
+  Kernel work here builds on the new architecture of issue 249.
+  1. **Small wins**: a snapshot of every role's context, then the right context per role (issue 256).
+     The handover packet in parts, an easy way to find and read past runs, and cheap checks before CI.
+  2. **Measure**: evals with a baseline on main.
+     A complete log: decisions, blocked actions, the step each token was spent in.
+  3. **Formalize**: re-review as a flow, references the kernel hands over, coverage per reviewer and a model per role.
+     Until then frontier models only: long flows make them slow and expensive, and that is the cost of robustness now.
+     Then cheap, fast models on the steps that are safe for them.
+     An experiment runs cheap models everywhere, judged by the user's verdicts.
+     Then a library of flows, one per use case that proved itself.
+     Agents choose between flows and compose them to do arbitrary tasks.
+  4. **Get stricter**: an end for an agent that keeps failing, budgets that never reset, turn caps with a graceful drain, and hooks that hold when they crash.
+     That last one changes the law "A missed hook never blocks" and ADR 0016, so it starts in strict runs only.
+  5. **Run for days**: one very large task runs unattended from A to B, handed over with confidence.
+     Graceful self-resume, no agent stuck over 30 min, its progress and decisions visible in `state`.
+     Work that starts itself, within a permission the user gave, and a chief that is restarted.
+     The user still approves every PR.
+     End goal: a cheap, fast model drives the flows and reaches the quality of a top model, because each flow hands it very small jobs in the right order and the right tools.
+  6. **Prove**: a small readable spec, and formal proofs for the category theory community.
 - Audience, in order.
   Next: the harness moves to its own public repo, for free CI and an easy beta; a private repo only once there are real customers.
   Then: it proves its need, with ten engineers who depend on it.
@@ -245,6 +330,7 @@ First we make the harness really good and robust: context, replay, handover and 
 - Claude Code is tier 0: the main harness and the first to get each feature.
 - Goal: any provider can drive a flow.
   The kernel and hooks are vendor-free; each agent tool is a thin backend (ADR 0011).
+- Any model for any role. The goal: a role's model is a setting, from any provider.
 - Today's backends: Claude Code (`../claude-code`) and OpenCode (`../opencode`).
   Others follow when they pay off.
 - A vendor-specific feature is fine when it pays off.
@@ -272,5 +358,5 @@ Kategory is built for this repository and its author first, and usable by anyone
 - Not removing judgment.
 - No 100-command `state` and no duplicate commands.
 
-A change aligns when it makes a flow more deterministic, resumable or observable, moves a rule down the logic ladder, spends fewer tokens or less time at the same or better quality by the user's verdict, or keeps the user in control of every decision.
-A change should be resisted when it blocks legitimate work, compacts or drops context the run needs, stores transcripts, adds a command a general one already covers, loads zero-value context, builds our own agent loop, or guesses where it should ask.
+A change aligns when it makes a flow more deterministic, resumable or observable, gives a rule the form the five-step test picks, raises quality or spends fewer tokens or less time at the same quality, by evals or the user's verdict, or keeps the user in control of every decision.
+A change should be resisted when it blocks legitimate work, hardens a rule nobody understands yet, compacts or drops context the run needs, stores transcripts, adds a command a general one already covers, loads context that is surely of zero value, builds our own agent loop, or guesses where it should ask.

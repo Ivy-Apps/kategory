@@ -28,9 +28,9 @@ sequenceDiagram
 ```
 
 Every run moves the same way: the lead asks `state` what to do, does it,
-records what happened, and asks again. `state` keeps one event log per run
-and decides the next step from that log alone. Five things make the loop
-safe:
+records what happened, and asks again. `state` keeps one event log per run:
+the next action is a function of the log and the facts read at that moment.
+Five things make the loop safe:
 
 - **One step at a time.** `state next` prints one action. The lead never
   decides the order of steps; the flow's graph does.

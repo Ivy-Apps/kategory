@@ -2,7 +2,7 @@
 
 | Part | In one line |
 |---|---|
-| [The logic ladder](#the-logic-ladder) | each rule lives on the most testable rung that can hold it |
+| [The logic ladder](#the-logic-ladder) | a rule that belongs in code lives on the most testable rung that can hold it |
 | [Kernel layers](#kernel-layers) | `state` in layers; only the shell does IO |
 | [The agent compiler](#the-agent-compiler) | one vendor-free config compiles to Claude Code's and OpenCode's files |
 | [Roles derived from the step table](#roles-derived-from-the-step-table) | no role's tools are written by hand |
@@ -14,8 +14,10 @@ The ladder is the lower four levels of the reliability pyramid, drawn in
 the [README](README.md#the-reliability-pyramid). Above it sits each
 project's own CI, outside the harness.
 
-Each behaviour lives on the first rung that can hold it. Each rung down is
-less deterministic and harder to test.
+The vision's principle
+[Text first, code once understood](../../programs/agents/VISION.md#principles)
+says when a rule belongs in code. It then lives on the first rung that can
+hold it. Each rung down is less deterministic and harder to test.
 
 | Rung | Where | How it is tested | Example |
 |---|---|---|---|
@@ -28,7 +30,6 @@ What follows from the ladder:
 
 - The kernel is the source of truth. Prose may repeat a kernel rule as
   context, never contradict it.
-- A rule never lives only in prose when it could be code.
 - Hooks are thin adapters that call the kernel, and best effort: no skill
   assumes a hook fired ([GUARDRAILS](GUARDRAILS.md#hooks-fail-open-they-are-not-a-security-boundary)).
 
