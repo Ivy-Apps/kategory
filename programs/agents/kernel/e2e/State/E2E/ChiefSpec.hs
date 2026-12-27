@@ -19,6 +19,7 @@ import Doubles.GitHubPulls (GitHub (..), answer, noPulls, openAnswer)
 import Effects.Gh (RateLimit (..))
 import State.Cli.Shell.ChiefWorld (headings)
 import State.Cli.Shell.World (sentFields)
+import State.E2E.Drive (flowRun)
 import State.E2E.Harness
 import State.Protocol.LineageGen (live, running)
 import State.Protocol.LiveSessions (Activity (Resting))
@@ -146,7 +147,7 @@ spec = stateSpec $ \bin hookBin ->
 fleetAndEngineer :: FilePath -> FilePath -> Repo -> IO (Text, Repo)
 fleetAndEngineer bin hookBin repo = do
     originNamed repo "r"
-    run <- startedIn bin repo ["--notes", repo.notes, "--flow", "fleet"]
+    run <- flowRun bin repo "fleet"
     _ <- resumedBy "s1" bin hookBin repo run
     engineer <- worktree repo "w1"
     pure (run, engineer)

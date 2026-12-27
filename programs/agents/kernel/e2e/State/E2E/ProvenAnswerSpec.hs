@@ -175,7 +175,7 @@ launchedAtConfirm bin = launchedAfter planned "Confirm" bin
     planned at = do
         plan <- writtenPlan at
         for_
-            [ ["override", "plan", "the", "test", "starts", "here"]
+            [ startAt "plan"
             , ["record", "plan.done", plan]
             , ["override", "confirm", "the", "test", "asks", "here"]
             ]

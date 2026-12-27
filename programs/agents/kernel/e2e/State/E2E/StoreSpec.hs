@@ -436,7 +436,7 @@ spec = stateSpec $ \bin hookBin -> do
         it
             "reports a run's tree by --run: its gaps and its child's, each with the source the newest event names"
             $ \repo -> do
-                parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+                parent <- flowRun bin repo "architect"
                 w1 <- worktree repo "w1"
                 child <- directChild bin w1 parent "n1"
                 _ <-

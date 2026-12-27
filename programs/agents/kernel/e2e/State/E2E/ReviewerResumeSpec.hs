@@ -6,12 +6,11 @@ the binary does not take: the World specs of @state await@
 -}
 module State.E2E.ReviewerResumeSpec (spec) where
 
-import Control.Monad (void)
-import Data.Aeson (Value (Null))
 import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import State.Cli.Shell.World (plantedReviewers, readyReview, reviewerRole)
+import State.E2E.Drive
 import State.E2E.Harness
 import System.Directory (createDirectory)
 import System.FilePath ((</>))
@@ -119,12 +118,15 @@ plannedShard bin hookBin repo = do
     traverse_
         lead
         [["record", "fuel.set", "balanced"], ["next"], ["record", "risk.research"]]
-    _ <- fired "spawn" (spawnedWith repo "skeptic" "a-skeptic" "Research it.\n")
-    _ <- fired "bind" (spawnResult repo Null "skeptic" "a-skeptic")
-    _ <-
-        fired
-            "handback"
-            (reportedBy repo (worker "a-skeptic" "skeptic") "READY\nThe facts.\n")
+    workedThrough
+        hookBin
+        repo
+        Subagent
+            { role = "skeptic"
+            , agent = "a-skeptic"
+            , prompt = "Research it.\n"
+            , report = "READY\nThe facts.\n"
+            }
     traverse_
         lead
         [ ["record", "risk.enough"]
@@ -136,30 +138,22 @@ plannedShard bin hookBin repo = do
         ]
   where
     lead = called bin repo
-    fired = hooked hookBin repo
 
 {- | This planted reviewer spawned, bound and handed back READY by its hooks:
 the blockers one having read the first 'assigned' file, any other all.
 -}
 reviewedBy :: FilePath -> Repo -> Text -> IO ()
-reviewedBy hookBin repo reviewer = do
-    _ <-
-        fired
-            "spawn"
-            (spawnedWith repo role agent ("Reviewer: " <> reviewer <> "\nReview it.\n"))
-    _ <- fired "bind" (spawnResult repo Null role agent)
-    void $
-        fired
-            "handback"
-            ( reportedBy
-                repo
-                (worker agent role)
-                (readyReview read' ["none"] <> Text.unlines judged)
-            )
+reviewedBy hookBin repo reviewer =
+    workedThrough
+        hookBin
+        repo
+        Subagent
+            { role = reviewerRole reviewer
+            , agent = "a-" <> reviewer
+            , prompt = "Reviewer: " <> reviewer <> "\nReview it.\n"
+            , report = readyReview read' ["none"] <> Text.unlines judged
+            }
   where
-    fired = hooked hookBin repo
-    role = reviewerRole reviewer
-    agent = "a-" <> reviewer
     read'
         | "blockers" `Text.isPrefixOf` reviewer = take 1 assigned
         | otherwise = assigned

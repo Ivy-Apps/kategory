@@ -717,10 +717,6 @@ spec = stateSpec $ \bin hookBin -> do
                                , "  t2  planned    no       on_task:t1      -                              -        -          after t1"
                                ]
 
--- | A run of this flow in the repo's own notes; its id.
-flowRun :: FilePath -> Repo -> String -> IO Text
-flowRun bin repo flow = startedIn bin repo ["--notes", repo.notes, "--flow", flow]
-
 -- | The children the store lists of this run.
 childrenOf :: Repo -> Text -> IO (Either OpenRefusal [Text])
 childrenOf repo parent =
@@ -746,10 +742,6 @@ skipsReady bin child = do
     skipped <- called bin child ["next"]
     recorded skipped `shouldBe` ["ready.skipped -> gaps"]
     for_ [["record", "gaps.done"], ["next"]] (called bin child)
-
--- | The override that sets a run at this step.
-startAt :: String -> [String]
-startAt step = ["override", step, "the", "test", "starts", "here"]
 
 -- | A child's calls from its PR's green CI to its end.
 greenToGaps :: [[String]]
