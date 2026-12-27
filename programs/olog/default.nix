@@ -1,5 +1,7 @@
-# `olog`: checks and draws ologs in the house style. Its own cabal package,
-# not a kernel feature, so the kernel stays untouched by it.
+# `olog`: checks and draws ologs in the house style, which it owns: a folder's
+# `olog.d2` and `equations.tex` become `olog.svg`, `olog.png` and `olog.html`.
+# Its own cabal package, not a kernel feature, so the kernel stays untouched
+# by it.
 #
 # The result is the installed `olog`, wrapped with the d2 and rsvg-convert it
 # draws with; `passthru.tooling` its dev shell,

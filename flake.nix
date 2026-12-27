@@ -500,7 +500,8 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
-          # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
+          # Checks and draws ologs: `nix run .#olog -- render <dir>`, a dir
+          # with olog.d2 and equations.tex.
           olog = ologOf pkgs;
           # Searches the libraries our Haskell uses, by name or type:
           # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.
