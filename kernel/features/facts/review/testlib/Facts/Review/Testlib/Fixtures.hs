@@ -98,7 +98,7 @@ text :: Text -> NonBlank
 text = knownNonBlank
 
 {- | A finding with the id, at the location, of the severity. Its texts match
-the golden payload's, @test/golden/payload/finding.json@.
+the golden payload's, @golden/payload/finding.json@.
 -}
 findingAt :: Text -> Location -> Severity -> Finding FindingId
 findingAt fid location severity =

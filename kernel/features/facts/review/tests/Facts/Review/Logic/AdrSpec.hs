@@ -361,7 +361,7 @@ indexHeading :: Text
 indexHeading =
     "ADRs at the PR head: read one at the head before raising a finding on it; raise a deviation as `Rule <path>`."
 
--- | Each fixture under @test/golden/adr/in@, and the path it sits at in the golden's repository.
+-- | Each fixture under @golden/adr/in@, and the path it sits at in the golden's repository.
 fixtures :: [(FilePath, Text)]
 fixtures =
     [ ("adr-tools", "docs/adrs/0001-record-architecture-decisions.md")

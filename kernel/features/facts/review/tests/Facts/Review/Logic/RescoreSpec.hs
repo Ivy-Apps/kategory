@@ -1,6 +1,6 @@
 {- | The clamp re-run over 37 findings the reviewer posted on this repo's own
 PRs before the clamp existed. Each row's Exposure and Category were labelled
-blind, from its title and location only (test/golden/rescore/findings.json).
+blind, from its title and location only (golden/rescore/findings.json).
 The posted severity stands in for the verifier's: the caps are measured alone.
 -}
 module Facts.Review.Logic.RescoreSpec (spec) where

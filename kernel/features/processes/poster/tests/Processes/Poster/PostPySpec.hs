@@ -1,9 +1,9 @@
 {- | The poster against @programs/pr-review/post.py@, which it replaces: the
 first create-review payload each makes for the same review.
 
-@test/golden/poster/post-py-first-payload.json@ is post.py's
+@golden/poster/post-py-first-payload.json@ is post.py's
 @review_payload(read_report(...))@ of the v2 golden report, frozen once with
-@python3 -I -B@; post.py's post path and that report are gone since. @test/golden/poster/review-report.v3.json@
+@python3 -I -B@; post.py's post path and that report are gone since. @golden/poster/review-report.v3.json@
 is that report as a v3 plan: its summary without post.py's summary marker,
 its one line comment as is.
 

@@ -1,5 +1,5 @@
 {- | What the steps' outcomes report - a commit, a PR, the picks, the tasks -
-and how the log spells each. The layers of "State.Step" share them; the
+and how the log spells each. The steps of every feature share them; the
 run's other events name some too ("Run.Event").
 -}
 module Shared.Stored.StepArtifact (
