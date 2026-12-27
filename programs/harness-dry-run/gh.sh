@@ -13,7 +13,8 @@
 # `repo view --json` names the one repo, its default branch main.
 #
 # `pr merge --squash --match-head-commit` squashes the head onto the base in
-# origin.git as GitHub does. `pr review --approve` is refused, as GitHub
+# origin.git as GitHub does, and with --merge in place of --squash joins the
+# two in a merge commit. `pr review --approve` is refused, as GitHub
 # refuses an author's self-approval, unless HARNESS_DRY_RUN_AS_OWNER=1 says
 # the repo's owner calls. `api` answers a compare, a commit's check-runs, a
 # PR's commits and files, the branches, the default branch's root contents
@@ -27,7 +28,7 @@
 # `pr view` serves isCrossRepository as stored, else false.
 # `api graphql` answers the review gather's two queries, picked by their
 # operation name: Gather reads a PR, its conversation and the issues it
-# closes, SimilarPrs maps commits to the PRs squash-merged as them.
+# closes, SimilarPrs maps commits to the PRs merged as them.
 #
 # Each head an open PR's branch reaches gets its own run, as a push does on
 # GitHub, numbered from 1 in the order the fake first sees the heads: any CI
@@ -35,12 +36,19 @@
 # gets a new run, and the old head keeps its old one. `pr checks` shows the
 # current head's run, `run list` lists the runs newest first, and
 # `commits/<sha>/check-runs` shows that head's run; a commit with no PR run,
-# such as the base's head, has one green push check. A run is green, or with
-# HARNESS_DRY_RUN_CI=red-once PR #1's first run is red until rerun. CI answers
-# at once, so --watch changes nothing. Each `pr checks` answer is logged to
-# checks.log as `<pass|fail> <sha>`. The red run fails as a runner lost
-# mid-job does: `run view 1` and its `--log-failed` show that, and
-# `run rerun 1` turns it green on the same head.
+# such as the base's head, has one green push check. CI answers at once, so
+# --watch changes nothing. Each `pr checks` answer is logged to checks.log as
+# `<pass|fail> <sha>`, and each `pr ready` to ready.log as
+# `<pass|fail|none> <head branch> <sha>`, the head's verdict as the PR was
+# marked ready. HARNESS_DRY_RUN_CI picks the runs' verdict:
+# - green, the default: every run is green.
+# - red-once: PR #1's first run is red until rerun. It fails as a runner lost
+#   mid-job does: `run view 1` and its `--log-failed` show that, and
+#   `run rerun 1` turns it green on the same head.
+# - epic-red: a run is red when its head holds hello.txt and bye.txt, the 10x
+#   goal's two files, but no toy.txt, so an epic holding both is red. A rerun
+#   stays red: only a new head with toy.txt is green, and only the failed log
+#   names that file.
 #
 # Any other call or flag fails loudly: a flow that needs it has to teach it
 # here, never get a silent success.
@@ -107,12 +115,14 @@ main() {
       parse_flags "$@"
       wrote "$@"
       resolve_pr
+      log_ready
       update '.isDraft = false'
       ;;
     "pr merge")
       parse_flags "$@"
-      # Only a squash pinned to the head read is faked, as the merge loop runs it.
-      [[ $squash == true && -n $match ]] || no_fake "$@"
+      # Only a squash or a merge commit, exactly one of them, pinned to the
+      # head read is faked, as the merge loop runs them.
+      [[ $squash != "$merge_commit" && -n $match ]] || no_fake "$@"
       wrote "$@"
       resolve_pr
       merge
@@ -211,7 +221,7 @@ wrote() {
 }
 
 # Sets target, fields, jq_filter, title, body, base, head, draft, log, squash,
-# match, approve, name_only, on_branch, on_commit, limit, method and input
+# merge_commit, match, approve, name_only, on_branch, on_commit, limit, method and input
 # from the flags the faked calls share, after the words naming the call. A
 # flag none of them knows goes to unknown_flag. An api-only flag on another
 # call is no fake.
@@ -222,7 +232,7 @@ parse_flags() {
   if [[ $1 == api ]]; then shift; else shift 2; fi
   target="" fields="" jq_filter="" title="" body="" base="" head="" match=""
   on_branch="" on_commit="" limit=20 method="" input=""
-  draft=false log=false squash=false approve=false paginate=false name_only=false
+  draft=false log=false squash=false merge_commit=false approve=false paginate=false name_only=false
   while (($# > 0)); do
     # A flag with a value takes two words, the rest one.
     case "$1" in
@@ -250,6 +260,7 @@ parse_flags() {
       --draft | -d) draft=true && shift && continue ;;
       --log | --log-failed) log=true && shift && continue ;;
       --squash | -s) squash=true && shift && continue ;;
+      --merge | -m) merge_commit=true && shift && continue ;;
       --approve | -a) approve=true && shift && continue ;;
       --watch | --failed) shift && continue ;;
       --name-only) name_only=true && shift && continue ;;
@@ -432,7 +443,16 @@ diff_pr() {
 # keeps refs/pull/<n>/head after the head branch is deleted, so the PR's
 # changes outlive its branch.
 pr_range() {
-  jq -r '"refs/heads/\(.baseRefName)...refs/pull/\(.number)/head"' "$1"
+  local base
+  base=$(pr_base "$1")
+  jq -r --arg base "$base" '"\($base)...refs/pull/\(.number)/head"' "$1"
+}
+
+# The base the PR stored in file $1 is read against: its base branch, or once
+# merged that branch just before the merge. After a merge commit the branch
+# holds the head, so the PR would read as empty.
+pr_base() {
+  jq -r 'if .state == "MERGED" then "\(.mergeCommit.oid)^1" else "refs/heads/\(.baseRefName)" end' "$1"
 }
 
 # GitHub makes refs/pull/<n>/head when the PR opens, at its head's commit;
@@ -457,7 +477,7 @@ update() {
 # Merges as gh and GitHub do: a merged PR only warns; a closed or draft PR or
 # a head moved since --match-head-commit's read is refused.
 merge() {
-  local state draft title target_base oid merged
+  local state draft title target_base head_ref oid merged how
   state=$(jq -r .state "$pr")
   draft=$(jq -r .isDraft "$pr")
   title=$(jq -r .title "$pr")
@@ -477,10 +497,18 @@ merge() {
   [[ $draft == false ]] || refuse "Pull Request is still a draft"
   oid=$(pr_head "$pr")
   [[ $oid == "$match" ]] || refuse "Head branch was modified. Review and try the merge again."
-  merged=$(squash_onto "$target_base" "$oid" "$title (#$n)")
+  if [[ $merge_commit == true ]]; then
+    how="Merged"
+    head_ref=$(jq -r .headRefName "$pr")
+    merged=$(merge_onto "$target_base" "$oid" \
+      "Merge pull request #$n from ${repo%%/*}/$head_ref"$'\n\n'"$title" -p "$oid")
+  else
+    how="Squashed and merged"
+    merged=$(merge_onto "$target_base" "$oid" "$title (#$n)")
+  fi
   # shellcheck disable=SC2016 # a jq filter, $sha is jq's
   update '.state = "MERGED" | .mergeCommit = {oid: $sha}' --arg sha "$merged"
-  echo "✓ Squashed and merged pull request $repo#$n ($title)" >&2
+  echo "✓ $how pull request $repo#$n ($title)" >&2
 }
 
 refuse() {
@@ -488,18 +516,19 @@ refuse() {
   exit 1
 }
 
-# Squashes commit $2 onto branch $1 in origin.git with message $3, as one
-# commit GitHub makes, by plumbing: a bare repo has no worktree to merge in.
-# The update is a compare-and-swap, so a base moved meanwhile fails it.
-# Prints the new commit.
-squash_onto() {
+# Merges commit $2 onto branch $1 in origin.git with message $3, as one commit
+# GitHub makes, by plumbing: a bare repo has no worktree to merge in. Its first
+# parent is the branch's old head. `-p <commit>` after the message adds
+# another; with none it is a squash. The update is a compare-and-swap, so a
+# base moved meanwhile fails it. Prints the new commit.
+merge_onto() {
   local ref="refs/heads/$1" old tree new
   old=$(git --git-dir="$origin" rev-parse --verify "$ref")
   tree=$(git --git-dir="$origin" merge-tree --write-tree "$old" "$2") ||
     refuse "Pull Request is not mergeable"
   new=$(GIT_AUTHOR_NAME=$owner GIT_AUTHOR_EMAIL=$owner@example.invalid \
     GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
-    git --git-dir="$origin" commit-tree "$tree" -p "$old" -m "$3")
+    git --git-dir="$origin" commit-tree "$tree" -p "$old" "${@:4}" -m "$3")
   git --git-dir="$origin" update-ref "$ref" "$new" "$old"
   echo "$new"
 }
@@ -758,7 +787,7 @@ all_issues() {
   fi
 }
 
-# The SimilarPrs query: for each variable cN, a commit sha, the PR squash-merged
+# The SimilarPrs query: for each variable cN, a commit sha, the PR merged
 # as that commit with its body, comments and review threads, as
 # `cN: object(oid: $cN) { ... on Commit {
 # associatedPullRequests } }` answers. A commit origin lacks is null; one no
@@ -792,7 +821,7 @@ branches() {
 # PR $pr's commits ahead of its base, oldest first, as GitHub lists them.
 pr_commits() {
   local base oid shas sha message commits out=()
-  base=$(jq -r .baseRefName "$pr")
+  base=$(pr_base "$pr")
   oid=$(pr_head "$pr")
   shas=$(git --git-dir="$origin" rev-list --reverse "$base..$oid")
   for sha in $shas; do
@@ -907,6 +936,17 @@ checks() {
   printf 'ci\t%s\t0s\t%s/%s\n' "$verdict" "$runs_url" "$id"
   # gh pr checks exits 1 on a failed check, with or without --watch.
   [[ $verdict == pass ]] || exit 1
+}
+
+# Logs the verdict PR $n's head has as it is marked ready, none before its push.
+log_ready() {
+  local branch sha id verdict=none
+  register_runs
+  branch=$(jq -r .headRefName "$pr")
+  sha=$(pr_head "$pr")
+  id=$(head_run "$n" "$sha")
+  [[ -z $id ]] || verdict=$(verdict "$id")
+  echo "$verdict $branch $sha" >>"$dir/ready.log"
 }
 
 # The runs as `gh run list` gives them, newest first, at most --limit, those
@@ -1024,8 +1064,17 @@ run_log() {
   local now at=$'ci\tRun check\t2026-01-01T00:00:00.0000000Z'
   now=$(verdict "$id")
   [[ $now == fail ]] || return 0
-  printf '%s ##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.\n' "$at"
-  printf '%s ##[error]The operation was canceled.\n' "$at"
+  case "${HARNESS_DRY_RUN_CI-}" in
+    epic-red)
+      printf '%s ##[error]toy.txt is missing: a repo root with hello.txt and bye.txt must also hold a toy.txt, of any content.\n' "$at"
+      printf '%s ##[error]Process completed with exit code 1.\n' "$at"
+      ;;
+    # red-once, the only other mode with a red run.
+    *)
+      printf '%s ##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.\n' "$at"
+      printf '%s ##[error]The operation was canceled.\n' "$at"
+      ;;
+  esac
 }
 
 # The CI verdict of run $1, pass or fail.
@@ -1033,19 +1082,34 @@ verdict() {
   case "${HARNESS_DRY_RUN_CI-green}" in
     green) echo pass ;;
     red-once) red_once "$1" ;;
+    epic-red) epic_red "$1" ;;
     *)
-      echo "fake gh: HARNESS_DRY_RUN_CI is green or red-once, not $HARNESS_DRY_RUN_CI" >&2
+      echo "fake gh: HARNESS_DRY_RUN_CI is green, red-once or epic-red, not $HARNESS_DRY_RUN_CI" >&2
       exit 1
       ;;
   esac
 }
 
-# Red on PR #1's first run $1 until a rerun, green on any other: one child's
-# CI is red once.
+# Red on PR #1's first run $1 until a rerun, green on any other: the
+# engineer's CI is red once.
 red_once() {
   local first
   first=$(awk -F'\t' '$2 == 1 {print $1; exit}' "$runs")
   if [[ $1 == "$first" && ! -f $dir/ci/$1.rerun ]]; then
+    echo fail
+  else
+    echo pass
+  fi
+}
+
+# Red when run $1's head holds both files of the 10x goal and no toy.txt,
+# whatever its reruns.
+epic_red() {
+  local line sha files
+  line=$(run_line "$1")
+  IFS=$'\t' read -r _ _ sha _ <<<"$line"
+  files=$(git --git-dir="$origin" ls-tree --name-only "$sha" -- hello.txt bye.txt toy.txt)
+  if [[ $files == $'bye.txt\nhello.txt' ]]; then
     echo fail
   else
     echo pass

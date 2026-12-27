@@ -140,7 +140,7 @@ let
   '';
 
   # Validates every installed skill at build time, wired into `nix flake check`
-  # (and therefore `just check` in CI). Duplicate names are caught earlier during
+  # as part of `checks.agents`. Duplicate names are caught earlier during
   # evaluation, so this only covers what requires reading the file.
   mkCheck =
     skills:

@@ -57,7 +57,7 @@ spec = describe "Flow" $ do
 
         it "an optional step with an exit" $
             rejected
-                "Couldn't match type: Just PR with: Nothing"
+                "Couldn't match type: Just (Sum ['(\"green\", PR), '(\"deferred\", PR)]) with: Nothing"
                 (skippable AwaitCi (always Never))
 
         it "a loop whose body never exits" $
@@ -82,7 +82,7 @@ spec = describe "Flow" $ do
         -- The exit is pinned: left free, nothing asks GHC to reduce the clashing 'Join'.
         it "a series whose two sides exit with different types" $
             rejected
-                "Both sides of :> exit, with different types: Diff and PR"
+                "Both sides of :> exit, with different types: Diff and Sum ['(\"green\", PR), '(\"deferred\", PR)]"
                 ( Do Review :> Do FixSlice :> Do Describe :> Do AwaitCi ::
                     Flow
                         _

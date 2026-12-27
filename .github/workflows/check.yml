@@ -15,12 +15,15 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  check:
+  # The factory runs x86_64-linux, so a pull request builds aarch64-linux only
+  # when it changes the pins or this workflow; main and a manual run always
+  # build it. The steps skip, not the job: ci-ok needs its result.
+  arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     # Only main gets environment cachix and its write token, so only main
     # pushes; other refs get an empty token and only read. The same
-    # environment and Cachix step sit in checks-x86_64 and tech.
+    # environment and Cachix step sit in tech.
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
       deployment: false
@@ -28,8 +31,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its parents, for the compare below.
+          fetch-depth: 2
+
+      # HEAD is the merge commit and HEAD^1 the base it merged into. ls: git
+      # diff is silent on a path that is gone, so a rename must fail here. A
+      # plain assignment: `export` in front would hide a failed diff.
+      - name: Compare the pins with the base
+        id: pins
+        if: github.event_name == 'pull_request'
+        run: |
+          pins=(flake.lock .github/workflows/check.yml)
+          ls "${pins[@]}"
+          changed=$(git diff --name-only HEAD^1 HEAD -- "${pins[@]}")
+          if [ -z "$changed" ]; then
+            echo "::notice title=arm::${pins[*]} are unchanged, so this job built nothing. Main builds aarch64-linux."
+            echo build=false >>"$GITHUB_OUTPUT"
+          fi
 
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: steps.pins.outputs.build != 'false'
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -39,54 +60,28 @@ jobs:
       # kategory is public: every ref reads it with no token, forks and
       # Dependabot too. fallback builds a path whose substitution fails.
       - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
-        with:
-          name: kategory
-          authToken: ${{ secrets.CACHIX_WRITE }}
-          skipPush: ${{ github.ref != 'refs/heads/main' }}
-
-      - name: Run checks
-        run: nix develop .#default --command just check
-
-  # The checks of the system the factory runs on: `check` covers aarch64-linux
-  # alone.
-  # See docs/adr/0009-tech-checks.md.
-  checks-x86_64:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment:
-      name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
-      deployment: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            allow-import-from-derivation = false
-            fallback = true
-
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        if: steps.pins.outputs.build != 'false'
         with:
           name: kategory
           authToken: ${{ secrets.CACHIX_WRITE }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build this system's checks
+        if: steps.pins.outputs.build != 'false'
         run: nix develop .#default --command just quick-check
 
-  # One parallel job per technology, each a group of flake checks, so no host is
-  # evaluated and `check` still builds them too.
+  # Every check has exactly one job here: a technology's `<tech>-*` flake checks,
+  # or `rest`. `rest` must stay: it takes every check no other row does, plus
+  # lint, architecture, format and the evaluation of all systems.
+  # See docs/adr/0009-tech-checks.md.
   tech:
     name: ${{ matrix.tech }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        tech: [shell, ts, python, haskell]
+        tech: [shell, ts, python, haskell, rest]
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'cachix' || '' }}
       deployment: false
@@ -118,7 +113,7 @@ jobs:
   # cancelled need must fail this, not skip it.
   ci-ok:
     if: always()
-    needs: [check, checks-x86_64, tech]
+    needs: [tech, arm]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

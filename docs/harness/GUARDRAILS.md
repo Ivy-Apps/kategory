@@ -2,7 +2,7 @@
 
 | Layer, strongest first | What | Can it be skipped? |
 |---|---|---|
-| CI (per project) | the project's own checks on every PR | no: the engineer flow marks a PR ready only after green CI |
+| CI (per project) | the project's own checks on every PR | no: the engineer flow marks a PR ready only after green CI. A PR into an epic's branch does not wait: the CI of the epic's own PR decides |
 | Kernel code | Fuel and caps, the stuck rule, who answers which question | no: `state` refuses the event; `state override` is the one recorded way round |
 | Hooks | the run's records, the route gate | best effort: they fail open |
 | Guards | secret, read, wait and context guards | best effort: they fail open |
@@ -377,8 +377,10 @@ matter what the model or a hook did. The one exception is `state override
 
 CI is the top of [the reliability pyramid](README.md#the-reliability-pyramid):
 each project's own gate, outside the harness. In this repo,
-[`check.yml`](../../.github/workflows/check.yml) runs `just check` on every
-PR: lint, `deslop` architecture rules, format, typos and `nix flake check`.
-The flake check holds `agents-check`, which runs the passes above (Fuel
+[`check.yml`](../../.github/workflows/check.yml) runs on every PR: lint,
+`deslop` architecture rules, format and each flake check once, on
+x86_64-linux. Main builds them on aarch64-linux too.
+The flake checks hold `agents-check`, which runs the passes above (Fuel
 rows, rendered blocks, hooks, roles, flows). An engineer run waits for CI
-in its `ship` block and fixes red CI up to 5 times.
+in its `ship` block and fixes red CI up to 5 times, unless its PR goes into
+an epic's branch: then the CI of the epic's own PR decides.

@@ -47,7 +47,10 @@ The recommended flow for one task. From a task to a ready pull request:
    `pick.final` is refused while a requirement is not met and a re-review
    is left.
 5. **Describe** the PR: describe, add visuals, simplify the text.
-6. **Ship**: wait for CI, fix it, mark the PR ready.
+6. **Ship**: wait for CI, fix it, mark the PR ready. A PR into an epic's
+   branch does not wait: `state next` records `await_ci.deferred` by
+   itself, and the CI of the epic's own PR decides. The base is the one
+   GitHub shows, else the one `draft.done` logged.
 7. **Gaps**: the lead logs the gaps the run hit but never logged, and
    fixes each gap's source (`harness`, `code` or `setup`). It fixes and
    closes none.
@@ -125,6 +128,7 @@ stateDiagram-v2
   skip_polish --> await_ci: skip
   visual --> simplify_pr: done
   simplify_pr --> await_ci: done
+  await_ci --> ready: deferred
   await_ci --> ready: green
   await_ci --> fix_pr: red
   fix_pr --> await_ci: done
