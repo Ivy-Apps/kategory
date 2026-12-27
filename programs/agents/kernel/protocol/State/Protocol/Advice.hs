@@ -349,6 +349,7 @@ import State.Step.Artifact (
     Picks (..),
     Sha,
     VerdictKey (..),
+    epicOnBranch,
     judgementText,
     named,
     nonBlankText,
@@ -371,7 +372,7 @@ import State.Step.Review (Sing (ReReview))
 import State.Step.ReviewRun (
     Sing (ReviewGroup, ReviewPlanS, TriageS, Verify),
  )
-import State.Step.Ship (Outcome (..), Sing (Ready))
+import State.Step.Ship (Outcome (..), Sing (AwaitCi, Ready))
 import State.Table (
     Row (notifies, runner, task),
     Runner (..),
@@ -671,11 +672,11 @@ data End
     deriving stock (Eq, Show)
 
 {- | The one outcome the shell records before advising, when the facts or the
-Fuel already decide it: the draft PR or its readiness seen on GitHub, a
-skip the Fuel makes, the present and confirm of a plan settled without
-the user, or an architect's adopt of its confirmed design, at the step's
-scope. The shell records it and asks
-again, until 'Nothing'.
+Fuel already decide it: the draft PR or its readiness seen on GitHub, the
+CI of a PR into an epic left to the epic's own, a skip the Fuel makes, the
+present and confirm of a plan settled without the user, or an architect's
+adopt of its confirmed design, at the step's scope. The shell records it and
+asks again, until 'Nothing'.
 -}
 due :: Facts -> RunState -> Maybe Event
 due facts state = case (state.stopped, state.at) of
@@ -701,6 +702,12 @@ due facts state = case (state.stopped, state.at) of
                | name == stepName Ready
                , pr.readiness == IsReady
                ]
+            -- The epic's own PR waits on CI before main, so a PR into the epic waits on none.
+            <> [ Catalog.outcome AwaitCiDeferred
+               | name == stepName AwaitCi
+               , open pr.readiness
+               , isJust (epicOnBranch pr.draft.base)
+               ]
     -- A round on an existing PR leaves it as it is, at every Fuel: the run's shape skips ready,
     -- before GitHub's ready PR, which a round's PR in review is, would record it done.
     kept name =
@@ -716,6 +723,7 @@ due facts state = case (state.stopped, state.at) of
                 <> [Catalog.outcome ConfirmConfirmed | name == stepName Confirm]
         | otherwise = []
     -- Before the run drafts, a merged or closed PR is an old one on a reused branch name: no PR.
+    -- At the wait on CI, such a PR has nothing left to defer.
     open = \case
         IsDraft -> True
         IsReady -> True

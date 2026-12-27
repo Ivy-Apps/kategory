@@ -541,6 +541,37 @@ spec = stateSpec $ \bin hookBin -> do
                                     ]
 
         it
+            "passes a child whose PR goes into an epic from its CI to ready, with no wait"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                writeFile repo.prJson (pullRequestInto "epic/limits" True "OPEN")
+                (w1, _) <- childOn bin repo parent 1 "t1"
+                _ <- called bin w1 (startAt "await_ci")
+
+                deferring <- called bin w1 ["next"]
+
+                recorded deferring `shouldBe` ["await_ci.deferred -> ready"]
+                deferring `shouldSatisfy` (not . mentions "HANDBACK")
+                leading <- called bin repo ["next"]
+                leading `shouldSatisfy` (not . mentions "AWAIT ci")
+
+        it
+            "defers a child already waiting on its CI once GitHub says its PR goes into an epic"
+            $ \repo -> do
+                parent <- tenXAtFanOut bin repo
+                -- No PR's JSON, so the child cannot read its PR's base.
+                writeFile repo.prJson "GitHub is down"
+                (w1, _) <- childOn bin repo parent 1 "t1"
+                _ <- called bin w1 (startAt "await_ci")
+                waiting <- called bin w1 ["next"]
+                take 1 waiting `shouldBe` ["HANDBACK AWAIT ci the PR"]
+                writeFile repo.prJson (pullRequestInto "epic/limits" True "OPEN")
+
+                deferring <- called bin w1 ["next"]
+
+                recorded deferring `shouldBe` ["await_ci.deferred -> ready"]
+
+        it
             "awaits a finished task's CI after a fixer's push, and leaves the fan-out only once it is in review"
             $ \repo -> do
                 parent <- tenXAtFanOut bin repo

@@ -1,11 +1,13 @@
 module State.Step.ArtifactSpec (spec) where
 
-import Data.Text (Text)
-import Data.Text qualified as Text
-import Hedgehog (Gen, cover, forAll, (===))
-import Hedgehog.Gen qualified as Gen
+import Hedgehog (cover, forAll, (===))
 import State.Step.Artifact (Branch (..), epicNameText, epicOnBranch)
-import State.Step.ArtifactGen (genEpicName, genSlug)
+import State.Step.ArtifactGen (
+    Miss (..),
+    genEpicName,
+    genEpicPrefix,
+    genNearMiss,
+ )
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -30,23 +32,3 @@ spec = describe "State.Step.Artifact" $ do
                 cover 10 "another prefix" (miss == OtherPrefix)
                 cover 10 "no slug" (miss == NoSlug)
                 epicOnBranch (Branch branch) === Nothing
-
--- | Why a branch that looks like an epic's is none.
-data Miss = NoName | OtherPrefix | NoSlug
-    deriving stock (Eq, Show)
-
-genNearMiss :: Gen (Miss, Text)
-genNearMiss =
-    Gen.choice
-        [ (NoName,) <$> Gen.choice [genEpicPrefix, pure "epic"]
-        , (OtherPrefix,) <$> ((<>) <$> genOtherPrefix <*> genSlug)
-        , (NoSlug,) . Text.concat
-            <$> sequenceA [genEpicPrefix, genSlug, genNoSlug, genSlug]
-        ]
-  where
-    genOtherPrefix = Gen.element ["epics/", "epic_", "ci-epic-", "Epic/", "x/epic/", "epic:"]
-    -- With the slash, a nested branch such as @epic/a/b@.
-    genNoSlug = Gen.element ["/", " ", "@", "\233"]
-
-genEpicPrefix :: Gen Text
-genEpicPrefix = Gen.element ["epic/", "epic-"]
