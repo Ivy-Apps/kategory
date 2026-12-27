@@ -794,7 +794,7 @@ spec = stateSpec $ \bin hookBin -> do
                 "hold a child engineer's hand-back while its worker is at work, and hand it back once the worker returned"
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
-                    _ <- called bin w1 ["override", "await_ci", "the", "test", "starts", "here"]
+                    _ <- called bin w1 (startAt "await_ci")
                     spawnBound hookBin repo engineer "researcher" "r1"
                     before <- logLines bin repo
 
@@ -863,7 +863,7 @@ spec = stateSpec $ \bin hookBin -> do
                 "deny a child engineer's state call from its parent's checkout, naming the cd to its own worktree"
                 $ \repo -> do
                     (engineer, w1) <- childEngineer bin hookBin repo
-                    top <- Text.strip . Text.pack <$> gitOut w1 ["rev-parse", "--show-toplevel"]
+                    top <- topLevel w1
 
                     said <- hooked hookBin repo "route" (ranIn repo engineer "state next")
 

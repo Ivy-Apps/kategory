@@ -670,7 +670,7 @@ spec = stateSpec $ \bin hookBin -> do
         it
             "gives a run at no fan-out a brief to fill in, ending in the line that starts a child with no task, then its Fuel line"
             $ \repo -> do
-                parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+                parent <- flowRun bin repo "architect"
                 brief <- called bin repo ["brief", "engineer"]
                 ( take 3 brief
                     , filter ("## " `Text.isPrefixOf`) brief

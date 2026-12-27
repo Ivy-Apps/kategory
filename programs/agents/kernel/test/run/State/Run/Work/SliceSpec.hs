@@ -3,7 +3,6 @@ module State.Run.Work.SliceSpec (spec) where
 import Control.Arrow ((&&&))
 import Control.Monad (foldM, void, zipWithM)
 import Data.Bifunctor (first)
-import Data.Either (fromRight)
 import Data.Function ((&))
 import Data.List (genericLength, partition)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -45,6 +44,7 @@ import State.Run.EventGen (
     genSha,
     genSlice,
     genSliceId,
+    lenient,
     line,
     logOf,
     sliceId,
@@ -377,11 +377,6 @@ ids = ["s1", "s2", "s3"]
 
 sha :: Sha
 sha = Sha (Text.replicate 4 "0123456789")
-
--- | The steps taken in order, each one refused skipped.
-lenient ::
-    (step -> SliceWork -> Either e SliceWork) -> SliceWork -> [step] -> SliceWork
-lenient take' = foldl (\now step -> fromRight now (take' step now))
 
 -- | A plan and a run of moves at some Fuel, mostly unfinished endings of @s1@, so a version's caps come into reach.
 spentVersions :: PropertyT IO (Fuel, SliceWork)

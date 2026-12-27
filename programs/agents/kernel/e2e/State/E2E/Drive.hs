@@ -17,6 +17,7 @@ module State.E2E.Drive (
     reopenOf,
     fleetRun,
     openRows,
+    flowRun,
     childRun,
     childOn,
     startedApart,
@@ -42,6 +43,7 @@ module State.E2E.Drive (
     spawnsOnPrompt,
     drive,
     driveOn,
+    startAt,
     pipedBack,
     reviewedIn,
     strictlyReviewed,
@@ -252,7 +254,7 @@ lawRuns =
 -}
 tenXAtFanOut :: FilePath -> Repo -> IO Text
 tenXAtFanOut bin repo = do
-    run <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+    run <- flowRun bin repo "10x"
     for_
         (brokenDownTo [plainTask "t1" [], plainTask "t2" ["t1"]])
         (called bin repo)
@@ -269,7 +271,7 @@ reopened. The lead's id and its stopped children.
 stoppedChildren ::
     FilePath -> FilePath -> Repo -> [Text] -> IO (Text, [Stopped])
 stoppedChildren bin hookBin repo tasks = do
-    parent <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+    parent <- flowRun bin repo "10x"
     for_
         (brokenDownTo [plainTask task [] | task <- tasks])
         (called bin repo)
@@ -306,6 +308,10 @@ openRows :: FilePath -> Repo -> Text -> IO [[Text]]
 openRows bin repo kind =
     filter ((== [kind]) . take 1) . map (Text.splitOn "\t") . (.out)
         <$> state bin (exporting "STATE_SESSION" "s1" repo) ["chief", "open"]
+
+-- | A run of this flow in the repo's own notes; its id.
+flowRun :: FilePath -> Repo -> String -> IO Text
+flowRun bin repo flow = startedIn bin repo ["--notes", repo.notes, "--flow", flow]
 
 -- | The child run a parent's brief starts for this task, its notes in @dir@ under the repo's root; its id.
 childRun :: FilePath -> Repo -> Text -> FilePath -> Text -> IO Text
@@ -367,7 +373,7 @@ data Tree = Tree
 
 treeOfRuns :: FilePath -> Repo -> IO Tree
 treeOfRuns bin repo = do
-    top <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+    top <- flowRun bin repo "10x"
     _ <- brokenDown bin repo [(plainTask "t1" []) {flow = TenXFlow}]
     w1 <- worktree repo "w1"
     let mid = w1 {notes = repo.root </> "n1"}
@@ -593,7 +599,7 @@ driveOn bin repo acts = do
         Commit -> [] <$ commitLine repo
         OpenPr -> [] <$ writeFile repo.prJson (pullRequest True "OPEN")
         Override to ->
-            called bin repo ["override", to, "the", "test", "starts", "here"]
+            called bin repo (startAt to)
         -- The spawn's PreToolUse, then its PostToolUse, which binds the worker.
         Spawn role ->
             (<>)
@@ -712,6 +718,10 @@ strictlyReviewed bin repo = do
         run
         [["record", "triage.done", "--verdict", "R1=met"], ["record", "handback.done"]]
     run ["next"]
+
+-- | The override that sets a run at this step.
+startAt :: String -> [String]
+startAt step = ["override", step, "the", "test", "starts", "here"]
 
 {- | A review run the user started here, past its start, at Low, moved by
 legal moves alone to @review_plan@: its risk loop's skeptic hands back

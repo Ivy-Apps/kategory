@@ -3,7 +3,7 @@ module State.Run.WorkSpec (spec) where
 import Control.Monad (foldM)
 import Data.Bifunctor (first)
 import Data.Char (isAlphaNum, isSpace)
-import Data.Either (fromRight, isLeft, isRight)
+import Data.Either (isLeft, isRight)
 import Data.Foldable (toList, traverse_)
 import Data.Function ((&))
 import Data.List (mapAccumL, partition, sort)
@@ -37,6 +37,7 @@ import State.Run.EventGen (
     genNonBlank,
     genSha,
     genText,
+    lenient,
     oneLine,
     runId,
  )
@@ -44,6 +45,7 @@ import State.Run.Id (TaskId (..), TaskRef (..))
 import State.Run.Work hiding (Standing (..))
 import State.Run.Work.Task qualified as Task
 import State.Run.Work.Verifier qualified as Verifier
+import State.Show (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -131,7 +133,7 @@ spec = describe "State.Run.Work" $ do
             fuel <- forAll Gen.enumBounded
             steps <-
                 forAll ((map Grow spanIds <>) <$> Gen.list (Range.linear 10 80) genSpanStep)
-            let graph = lenient (stepped fuel) steps
+            let graph = lenient (stepped fuel) planned steps
                 perVersion =
                     Map.fromListWith
                         (+)
@@ -504,7 +506,7 @@ genTaskNotes =
         <*> Gen.map (Range.linear 0 4) ((,) <$> genTask <*> genSha)
         <*> Gen.element [Task.Drafting, Task.Closed]
   where
-    genTask = TaskId . Text.pack . show <$> genId
+    genTask = TaskId . tshow <$> genId
 
 -- | Notes over the few 'ids', so two of them often share a group.
 genVerifierNotes :: Gen Verifier.VerifierNotes
@@ -561,11 +563,7 @@ operated = \case
 
 -- | The graph the edits make: a refused one changes nothing.
 built :: [Op] -> Items
-built = lenient operated
-
--- | The graph the steps make from an empty plan, a refused step changing nothing.
-lenient :: (step -> Items -> Either e Items) -> [step] -> Items
-lenient take' = foldl (\now step -> fromRight now (take' step now)) planned
+built = lenient operated planned
 
 {- | Each edit's verdict and the live nodes after it, the edits folded by
 this step from this start.

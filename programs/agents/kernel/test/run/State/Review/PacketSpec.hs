@@ -81,7 +81,7 @@ import State.Review.Reviewer (Lane (..), ReviewerId (..))
 import State.Review.Skip (Filter (..))
 import State.Review.Slot (Slot (..))
 import State.Run.Event (Event (..))
-import State.Run.EventGen (logOf, shardId, started, titled)
+import State.Run.EventGen (fromRight', logOf, shardId, started, titled)
 import State.Run.Fold (RunState (..), replay)
 import State.Run.Id (RunId, ShardId)
 import State.Run.RunGen (g)
@@ -95,7 +95,7 @@ spec = describe "State.Review.Packet" $ do
         "gives a seams slot the same packet from the same log: its shard and the map"
         $ golden
             "packet/seams.md"
-            (either (error . show) id (packetOf sharded (blockersOn (Planned seams))))
+            (fromRight' (packetOf sharded (blockersOn (Planned seams))))
 
     it "gives a slot none of the findings raised on other shards" $
         Text.isInfixOf "1.blockers.1"

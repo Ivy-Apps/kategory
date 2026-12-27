@@ -77,6 +77,7 @@ import State.Run.Id (Digest (..), EventRef (..))
 import State.Run.SelfResume (SelfResume (SuccessorLaunched), Successor (..))
 import State.Run.SelfResume qualified as SelfResume
 import State.Run.Trigger (Trigger (..))
+import State.Show (tshow)
 import State.Step.Artifact (
     Branch (..),
     NonBlank,
@@ -496,7 +497,7 @@ successor n =
         SelfResume.Launch (Successor (titled "fix it") (tmuxOf n) (titled "linux")) n
 
 tmuxOf :: Natural -> NonBlank
-tmuxOf = fromJust . parseNonBlank . ("relay-" <>) . Text.pack . show
+tmuxOf = fromJust . parseNonBlank . ("relay-" <>) . tshow
 
 byParent :: Principal
 byParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms

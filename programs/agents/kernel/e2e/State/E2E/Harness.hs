@@ -94,6 +94,7 @@ module State.E2E.Harness (
     git,
     gitOut,
     revision,
+    topLevel,
     keysUrl,
 ) where
 
@@ -900,7 +901,15 @@ gitOut repo argv =
 
 -- | The sha this revision names in the repo's worktree.
 revision :: Repo -> String -> IO Text
-revision repo name = Text.strip . Text.pack <$> gitOut repo ["rev-parse", name]
+revision = revParsed
+
+-- | The worktree's path as git names it.
+topLevel :: Repo -> IO Text
+topLevel repo = revParsed repo "--show-toplevel"
+
+-- | What @git rev-parse@ prints for this argument in the repo's worktree.
+revParsed :: Repo -> String -> IO Text
+revParsed repo argument = Text.strip . Text.pack <$> gitOut repo ["rev-parse", argument]
 
 -- | Where the user adds a deploy key by hand.
 keysUrl :: String

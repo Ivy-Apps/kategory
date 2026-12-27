@@ -108,7 +108,7 @@ spec = stateSpec $ \bin _hookBin -> do
                     called
                         bin
                         repo
-                        ["rule", Text.unpack q1, "--answer", "A", "--why", "simpler", "--cost", "none"]
+                        (ruleOn q1 [] "A" "simpler" "none")
                 _ <- called bin repo ["retry", "t2", "--why", "a fresh agent"]
                 (_, c3) <- childOn bin repo parent 3 "t2"
                 child <- called bin w1 ["show"]
@@ -221,7 +221,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 called
                     bin
                     repo
-                    ["rule", q, "--answer", "postgres", "--why", "already used", "--cost", "none"]
+                    (ruleOn qid [] "postgres" "already used" "none")
             topResume <- called bin repo ["next"]
             midResume <- called bin mid ["next"]
             shown <- traverse (\run -> called bin run ["show"]) [repo, mid, grand]
@@ -251,10 +251,10 @@ spec = stateSpec $ \bin _hookBin -> do
                 brief <- called bin repo ["brief", "10x", "--task", "t1"]
                 writeFile repo.prJson (pullRequest True "OPEN")
                 _ <-
-                    called bin grand ["override", "simplify_plan", "the", "test", "starts", "here"]
+                    called bin grand (startAt "simplify_plan")
                 grandSpawn <- called bin grand ["next"]
                 _ <-
-                    called bin grand ["override", "await_ci", "the", "test", "starts", "here"]
+                    called bin grand (startAt "await_ci")
                 grandAwait <- called bin grand ["next"]
                 midAwait <- called bin mid ["next"]
                 topAwait <- called bin repo ["next"]
@@ -296,10 +296,7 @@ spec = stateSpec $ \bin _hookBin -> do
                 $ \repo -> do
                     let (reach, task) = reachingFork (graphOf flow) place
                     _ <-
-                        startedIn
-                            bin
-                            repo
-                            ["--notes", repo.notes, "--flow", Text.unpack (flowText flow)]
+                        flowRun bin repo (Text.unpack (flowText flow))
                     for_ reach (called bin repo . map Text.unpack)
                     (run, own) <-
                         briefedChild
@@ -320,7 +317,7 @@ spec = stateSpec $ \bin _hookBin -> do
         it
             "starts an architect's review-lead's review run by its brief from any directory, judging the architect's requirements in a worktree of its own, gone at its end"
             $ \repo -> do
-                _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+                _ <- flowRun bin repo "architect"
                 for_
                     [ ["record", "fuel.set", "low"]
                     , ["record", "architect.review"]
@@ -341,7 +338,7 @@ spec = stateSpec $ \bin _hookBin -> do
         it
             "chains a 10x task's engineer and its review-lead's review run, each started by its brief from the 10x's directory"
             $ \repo -> do
-                _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "10x"]
+                _ <- flowRun bin repo "10x"
                 w1 <- worktree repo "w1"
                 _ <- brokenDown bin repo [(plainTask "t1" []) {worktree = shellPath w1.work}]
                 let engineer = w1 {notes = repo.root </> "n1"}

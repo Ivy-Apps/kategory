@@ -117,6 +117,7 @@ import State.Run.Codec (flowText)
 import State.Run.Event
 import State.Run.Event qualified as Event (Start (..))
 import State.Run.EventGen (
+    fromRight',
     fuelSet,
     genOutcomeNamed,
     line,
@@ -166,7 +167,7 @@ g = graphed engineer
 
 -- | The flow's graph, which a test's flow always has.
 graphed :: (NotSum i, NotSum o) => Flow s i e o -> OpenGraph
-graphed = either (error . show) id . graph
+graphed = fromRight' . graph
 
 -- | A review, then the same review again inside the @security@ scope.
 securityGraph :: OpenGraph
@@ -650,7 +651,7 @@ runUnder from events = replayedOn g . logOf $ Started from :| events
 
 -- | The run after this log on this graph; it must be one the fold accepts.
 replayedOn :: OpenGraph -> NonEmpty Envelope -> RunState
-replayedOn on = either (error . show) id . replay on
+replayedOn on = fromRight' . replay on
 
 -- | The flows' step table and the roles' families the build exports as STATE_STEPS and STATE_ROLES (kernel/default.nix).
 loadSteps :: IO Steps

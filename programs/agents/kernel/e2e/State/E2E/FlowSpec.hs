@@ -115,7 +115,7 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "walks an architect's talk: a labelled explain, a researcher, a child engineer spawned on its prompt, a 10x's prompt given, enough waiting for the child, and an end naming the notes and its PR"
         $ \repo -> do
-            architect <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+            architect <- flowRun bin repo "architect"
             explained <-
                 driveOn bin repo [Record ["fuel.set", "low"], Record ["architect.explain"]]
             _ <-
@@ -222,7 +222,7 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "ends an upgrader run at mode stop: detect names the detector and its report, and the end names the notes"
         $ \repo -> do
-            _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "upgrader"]
+            _ <- flowRun bin repo "upgrader"
             atDetect <- driveOn bin repo [Record ["fuel.set", "low"]]
             detectText <- called bin repo ["next"]
             atMode <- driveOn bin repo [Record ["detect.done"]]
@@ -249,7 +249,7 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "bootstraps an upgrader run: gathers, plans, files the issue, writes the 10x's prompt, and the end names the notes and the issue"
         $ \repo -> do
-            _ <- startedIn bin repo ["--notes", repo.notes, "--flow", "upgrader"]
+            _ <- flowRun bin repo "upgrader"
             walked <-
                 driveOn
                     bin
@@ -381,7 +381,7 @@ spec = stateSpec $ \bin hookBin -> do
     it
         "rules on its child's Design question once it spawned the child on its prompt, and still asks the user its own"
         $ \repo -> do
-            architect <- startedIn bin repo ["--notes", repo.notes, "--flow", "architect"]
+            architect <- flowRun bin repo "architect"
             _ <- driveOn bin repo (Record ["fuel.set", "low"] : spawnsOnPrompt repo)
             w1 <- worktree repo "w1"
             child <- directChild bin w1 architect "n1"
@@ -599,15 +599,7 @@ spec = stateSpec $ \bin hookBin -> do
             called
                 bin
                 w1
-                [ "rule"
-                , Text.unpack qid
-                , "--answer"
-                , "use Y"
-                , "--why"
-                , "it is simpler"
-                , "--cost"
-                , "none"
-                ]
+                (ruleOn qid [] "use Y" "it is simpler" "none")
         shown <- called bin w1 ["show"]
         shown
             `shouldContain` ["  Ruling " <> qid <> " Pick: use Y - it is simpler - none"]
@@ -661,16 +653,7 @@ spec = stateSpec $ \bin hookBin -> do
 
 -- | The @state rule@ call that answers this question: sqlite, one file, at no cost.
 sqliteRuled :: Text -> [String]
-sqliteRuled qid =
-    [ "rule"
-    , Text.unpack qid
-    , "--answer"
-    , "sqlite"
-    , "--why"
-    , "one file"
-    , "--cost"
-    , "none"
-    ]
+sqliteRuled qid = ruleOn qid [] "sqlite" "one file" "none"
 
 -- | A fleet run at Low with the user's goal, at its hub; its id.
 fleetAtHub :: FilePath -> FilePath -> Repo -> IO Text

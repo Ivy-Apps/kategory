@@ -483,10 +483,6 @@ notesArtifact file = ["artifact", file, "--kind", "notes", "--tier", "useful"]
 stoppedWrong :: [String]
 stoppedWrong = ["stop", "replan", "the", "plan", "is", "wrong"]
 
--- | The worktree's path as git names it.
-topLevel :: Repo -> IO Text
-topLevel repo = Text.strip . Text.pack <$> gitOut repo ["rev-parse", "--show-toplevel"]
-
 -- | The rows of the run's moves to another worktree.
 movesOf :: FilePath -> Repo -> Text -> IO [Text]
 movesOf bin repo run = filter ("\"worktree_moved\"" `Text.isInfixOf`) <$> dumpOf bin repo run

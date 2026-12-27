@@ -42,6 +42,7 @@ import State.Run.EventGen (
     genText,
     genVerbatim,
     genWorker,
+    inSession,
     line,
     runId,
     titled,
@@ -269,7 +270,7 @@ spec = describe "State.Protocol.Relay" $ do
                 events <- forAll genLog
                 handover <- forAll genHandover
                 let drained = events <> [drainStarted]
-                    handedOver = inSession predecessor . numbered $ drained <> [handover]
+                    handedOver = map (inSession predecessor) . numbered $ drained <> [handover]
                 modeOf Nothing (numbered drained) === HandsOver Drains
                 modeOf (Just predecessor) handedOver === HandsOver HandedOn
                 modeOf (Just successorSession) handedOver === Leads
@@ -279,7 +280,7 @@ spec = describe "State.Protocol.Relay" $ do
             . hedgehog
             $ do
                 events <- forAll genLog
-                let drained = inSession predecessor . numbered $ events <> [drainStarted]
+                let drained = map (inSession predecessor) . numbered $ events <> [drainStarted]
                 modeOf (Just predecessor) drained === HandsOver Drains
                 modeOf (Just successorSession) drained === Leads
 
@@ -375,7 +376,7 @@ spec = describe "State.Protocol.Relay" $ do
                 let crossed = crossings limits (Tokens now) (Just session) logged
                     steps = map (SelfResumed . crossedStep (Tokens now)) crossed
                     lines' = zipWith line [fromIntegral (length logged) + 1 ..] steps
-                 in (said <> [crossed], logged <> inSession session lines')
+                 in (said <> [crossed], logged <> map (inSession session) lines')
         it "crosses each limit once, at the first call at or past it" $
             fst (calls predecessor [90, 150, 180, 210, 260])
                 `shouldBe` [[], [WarnCrossed], [], [StopCrossed], []]
@@ -542,11 +543,9 @@ genOwes = Owes <$> Gen.nonEmpty (Range.linear 1 3) genTaskId
 genOtherRole :: Gen AgentRole
 genOtherRole = Gen.filter (/= researcher) genRole
 
--- | These lines, all logged by this session.
-inSession :: SessionId -> [Envelope] -> [Envelope]
-inSession session = map (\envelope -> envelope {session = Just session})
-
--- | A log of sessions, some naming where they were launched, among other events.
+{- | These lines, all logged by this session.
+| A log of sessions, some naming where they were launched, among other events.
+-}
 genSessions :: Gen [Event]
 genSessions =
     Gen.list
