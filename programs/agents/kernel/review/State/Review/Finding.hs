@@ -154,6 +154,7 @@ import Data.Text.Encoding qualified as Text
 import Numeric.Natural (Natural)
 import State.Artifact (Sha256, sha256Of, sha256Text)
 import State.Category.Fuel (parseByName, parseByNameAnyCase)
+import State.List (lastMaybe)
 import State.Requirement.Id (RequirementId)
 import State.Review.Reviewer (
     ReviewerId,
@@ -1262,8 +1263,7 @@ else on it. A marker inside the reviewer's text above it is never read.
 -}
 parseMarker :: Text -> Maybe Marker
 parseMarker body = do
-    final <-
-        listToMaybe . reverse . filter (not . Text.all isSpace) . Text.lines $ body
+    final <- lastMaybe . filter (not . Text.all isSpace) . Text.lines $ body
     inner <- Text.stripPrefix "<!-- review:" final >>= Text.stripSuffix " -->"
     case Text.splitOn " round:" inner of
         [subject, after] -> case Text.stripPrefix "F" subject of

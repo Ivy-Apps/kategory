@@ -43,7 +43,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
 import Data.Either (fromRight)
 import Data.Foldable (fold, traverse_)
-import Data.List (genericLength, unsnoc)
+import Data.List (genericLength)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (
     catMaybes,
@@ -77,6 +77,7 @@ import State.Category.Step (
     stateNameText,
     stepName,
  )
+import State.List (lastMaybe)
 import State.Role (leads)
 import State.Run.Ask (
     Kind (Stuck),
@@ -272,7 +273,7 @@ parseHandback message = do
     -}
     values prefix = mapMaybe (Text.stripPrefix prefix) (pastToken message)
     -- The last such line wins, as a re-review's report repeats its head.
-    trailer = fmap snd . unsnoc . values . trailerLabel
+    trailer = lastMaybe . values . trailerLabel
     runNamed raw = maybe (Left . Why $ "Run: " <> raw <> " is no run id") Right (parseRunId raw)
     sha label raw = case Text.strip raw of
         "" -> Left (Why (label <> " names no sha"))
