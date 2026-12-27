@@ -40,6 +40,7 @@ import State.Run.Event (
  )
 import State.Run.EventGen (
     absolutePath,
+    fromRight',
     fuelSet,
     genSha,
     genSlice,
@@ -376,9 +377,6 @@ ids = ["s1", "s2", "s3"]
 
 sha :: Sha
 sha = Sha (Text.replicate 4 "0123456789")
-
-fromRight' :: (Show e) => Either e a -> a
-fromRight' = either (error . show) id
 
 -- | The steps taken in order, each one refused skipped.
 lenient ::

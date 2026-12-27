@@ -175,6 +175,7 @@ import State.Run.Fold qualified as Fold
 import State.Run.Gap (Tracked (..))
 import State.Run.Gap qualified as Gap
 import State.Run.RunGen (
+    agentBegan,
     architectGraph,
     childOf,
     childSpawned,
@@ -2343,22 +2344,6 @@ askedBy asker state question = Asked (Asking question (StateName state) asker) m
 -- | Claude Code spawned an agent of this role with this brief.
 agentSpawned :: AgentRole -> Text -> Event
 agentSpawned = agentBegan Event.Fresh
-
--- | 'agentSpawned', or resumed to continue an ended span.
-agentBegan :: Event.SpanOrigin -> AgentRole -> Text -> Event
-agentBegan origin role brief =
-    SpanStarted
-        SpanStart
-            { role
-            , family = role
-            , harness = Harness "claude-code"
-            , brief
-            , parent = Nothing
-            , model = Nothing
-            , step = Nothing
-            , checkout = NoRepo
-            , origin
-            }
 
 -- | This span ended so, its tokens and head unreported.
 spanEnded :: Natural -> SpanEnding -> Event

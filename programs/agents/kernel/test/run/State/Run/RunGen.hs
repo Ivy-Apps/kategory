@@ -15,6 +15,7 @@ module State.Run.RunGen (
     childSpawned,
     leadSpawn,
     leadSpan,
+    agentBegan,
     securityGraph,
     securityScope,
     scopedIn,
@@ -244,18 +245,22 @@ leadSpawn = leadSpan Fresh
 
 -- | A span of the lead's own, begun this way.
 leadSpan :: SpanOrigin -> AgentRole -> Event
-leadSpan begun role =
+leadSpan origin role = agentBegan origin role "Work."
+
+-- | A span of this role, begun this way with this brief, its parent and model unreported.
+agentBegan :: SpanOrigin -> AgentRole -> Text -> Event
+agentBegan origin role brief =
     SpanStarted
         SpanStart
             { role
             , family = role
             , harness = Harness "claude-code"
-            , brief = "Work."
+            , brief
             , parent = Nothing
             , model = Nothing
             , step = Nothing
             , checkout = NoRepo
-            , origin = begun
+            , origin
             }
 
 -- | The talk's picks of an engineer's prompt, to give or spawn on.

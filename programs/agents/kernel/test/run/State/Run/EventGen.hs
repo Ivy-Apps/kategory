@@ -104,6 +104,7 @@ module State.Run.EventGen (
     absolutePath,
     uri,
     replacing,
+    fromRight',
     run,
     start,
     started,
@@ -1055,7 +1056,11 @@ plannedShard shard =
         Log.Whole
 
 shardId :: Text -> ShardId
-shardId = either (error . show) id . newShardId
+shardId = fromRight' . newShardId
+
+-- | The fixture's value: a refusal is a broken fixture.
+fromRight' :: (Show e) => Either e a -> a
+fromRight' = either (error . show) id
 
 genShardRef :: Gen Log.ShardRef
 genShardRef = Gen.choice [pure Log.WholeDiff, Log.Planned <$> genShardId]

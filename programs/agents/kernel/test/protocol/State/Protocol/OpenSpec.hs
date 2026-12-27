@@ -12,7 +12,7 @@ import State.Protocol.LineageGen (
     at,
     engineer,
     finished,
-    led,
+    ledRun,
     live,
     note,
     one,
@@ -60,7 +60,6 @@ import State.Run.EventGen (
     oneLine,
     run,
     runId,
-    start,
     verbatim,
  )
 import State.Show (tshow)
@@ -302,10 +301,6 @@ kinds = map $ \case
     MoreRow _ _ -> "more"
     NoRepoRow -> "no_repo"
     ErrorRow _ -> "error"
-
--- | A run that session @a@ leads.
-ledRun :: Text -> [Event] -> Member
-ledRun name events = led (runId name) start [(SessionId "a", event) | event <- events]
 
 -- | The log of run @u1@, which does not read: these sessions took it over in turn.
 unreadBy :: [Text] -> UnreadRoot

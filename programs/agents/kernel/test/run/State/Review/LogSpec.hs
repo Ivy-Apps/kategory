@@ -143,6 +143,7 @@ import State.Run.Event (Event (ReviewerPlanted))
 import State.Run.EventGen (
     Split (..),
     causeId,
+    fromRight',
     genDiffFile,
     genNonBlank,
     genOwner,
@@ -1297,10 +1298,6 @@ diffOf files =
 
 changed :: Text -> DiffFile
 changed file = diffFile (path file) Modified Nothing []
-
--- | The fixture's value: a refusal is a broken fixture.
-fromRight' :: (Show e) => Either e a -> a
-fromRight' = either (error . show) id
 
 {- | A directory of the diff and what the plan assigns of it: the directory,
 some of its files, or nothing.

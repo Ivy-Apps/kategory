@@ -1542,10 +1542,6 @@ pullOf root state = PullNow (PullRead (rootOf root) one (Found headSha state)) N
 owner :: [Event] -> Member
 owner = ledRun "r1"
 
--- | The user's engineer run of this name, every line of it by the session that leads it.
-ledRun :: Text -> [Event] -> Member
-ledRun name = led (runId name) start . map (leadSession,)
-
 -- | A stopped run whose session runs under this harness, with this transcript.
 startedAs :: Text -> Maybe FilePath -> Member
 startedAs harness transcript = Read lineage {logged = rebound <$> lineage.logged}

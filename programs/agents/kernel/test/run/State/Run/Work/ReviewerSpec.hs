@@ -60,6 +60,7 @@ import State.Run.Event (
     Told (..),
  )
 import State.Run.EventGen (
+    fromRight',
     genFacts,
     genReviewer,
     genShardRef,
@@ -1031,6 +1032,3 @@ testsSlot = Slot tests WholeDiff
 
 r :: Natural -> RequirementId
 r = requirementId
-
-fromRight' :: (Show e) => Either e a -> a
-fromRight' = either (error . show) id

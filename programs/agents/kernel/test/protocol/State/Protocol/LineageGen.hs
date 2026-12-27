@@ -9,6 +9,7 @@ module State.Protocol.LineageGen (
     onRound,
     tenX,
     led,
+    ledRun,
     leadSession,
     leadTranscript,
     sessionBy,
@@ -132,6 +133,10 @@ led of' from events =
         (leadSession, Started from) :| (leadSession, sessionBy (ByInit Nothing))
             : events
     by n (session, event) = inSession session (lineOf of' n event)
+
+-- | The user's engineer run of this name, every line of it by the session that leads it.
+ledRun :: Text -> [Event] -> Member
+ledRun name = led (runId name) start . map (leadSession,)
 
 -- | The session that leads a run of 'led'.
 leadSession :: SessionId
