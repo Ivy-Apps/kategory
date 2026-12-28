@@ -203,6 +203,7 @@ import Run.Testlib.Store.Fixtures (
     appendedAll,
     asking,
     contextRun,
+    deniedRun,
     fileRef,
     opened,
     raw,
@@ -905,6 +906,21 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                                        )
                                    , (4, "spawn_refused", Just "draining", Just "draining")
                                    , (5, "agent_error", Just "rate_limited", Just "You've hit\nyour limit")
+                                   ]
+
+            it
+                "v_signals: a blocked call, its code who blocked it, never its command or reason"
+                $ viewedOf
+                    (deniedRun run)
+                    "SELECT signal, code, detail FROM v_signals ORDER BY seq"
+                    `shouldReturn` [ ("tool_denied" :: Text, Just code, Nothing :: Maybe Text)
+                                   | code <-
+                                        [ "wait-guard" :: Text
+                                        , "rule: Push To Main"
+                                        , "reviewer_denied"
+                                        , "reviewer_no_verdict"
+                                        , "reviewer_unavailable"
+                                        ]
                                    ]
 
             it
