@@ -140,7 +140,7 @@ module Processes.Hooks.Logic.Hook (
     encodeReply,
 ) where
 
-import App.Next (Readiness (..), pickInto)
+import App.Next (Readiness (..), ToolName (..), pickInto)
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Aeson (
@@ -421,10 +421,6 @@ newtype ToolCallId = ToolCallId Text
 other tool's name alone, as its input may hold a secret.
 -}
 data DeniedCall = ShellCall Text | OtherCall ToolName
-    deriving stock (Eq, Show)
-
--- | The harness's own name of a tool (@WebFetch@), unlike the vendor-free 'Tool'.
-newtype ToolName = ToolName Text
     deriving stock (Eq, Show)
 
 -- | Who blocked a call: a hook before the tool, or the harness's own reviewer of its agents' calls.
