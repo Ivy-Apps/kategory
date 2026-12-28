@@ -31,7 +31,7 @@ import Facts.Roadmap.Api (
     Obstacle (..),
     RoadmapEvent (DeployRequested, ItemPrSet, PrSeen),
     Seen (SeenUnmerged),
-    UnmergedPr (..),
+    UnmergedPr (CanMerge, Cannot, Closed),
     Why (HasObstacle),
  )
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
