@@ -5,6 +5,7 @@ it, from this one table.
 module App.Record (
     Recording (..),
     Recordable (..),
+    Misuse (..),
     Flag (..),
     Arity (..),
     recordables,
@@ -857,11 +858,48 @@ caseNamed name raw =
 noData :: Text -> Maybe ()
 noData = Monad.guard . Text.null
 
+{- | An instruction of the user, word for word. The autonomous mode is one too,
+but only chief's own command switches it.
+-}
+instructed :: Recordable
+instructed =
+    atRoot
+        $ Recordable
+            "instructed"
+            ("<" <> recordedKindChoices <> "> <verbatim>")
+            []
+            [Flag "replaces" (slotName SeqSlot) Optional]
+        $ \a -> case a.positional of
+            raw : words'@(_ : _) -> do
+                kind <- recordedKind raw
+                Bifunctor.first Misshaped $ do
+                    text <-
+                        maybe
+                            (Left "the user's words")
+                            Right
+                            (parseVerbatim (Text.unwords words'))
+                    replaces <- traverse seqOf (option "replaces" a)
+                    Right (Plain (Instructed (Instruction kind text Nothing) replaces))
+            _ -> Left (Misshaped "the instruction's kind, then the user's words")
+  where
+    recordedKind raw = case lookup raw recordedKinds of
+        Just kind -> Right kind
+        Nothing
+            | raw == Codec.instructionKindText AutonomousInstruction ->
+                Left
+                    ( LoggedBy
+                        "only chief's own command switches the autonomous mode"
+                        "chief autonomous on '<the user's words>'"
+                    )
+            | otherwise ->
+                Left
+                    (Misshaped ("no instruction kind " <> raw <> ": one of " <> recordedKindChoices))
+
 -- | The user's yes to one more interview round, and why.
 extend :: Recordable
 extend =
     atRoot
-        ( Recordable
+        ( recordable
             "extend"
             "<why>"
             [WhySlot]
@@ -878,7 +916,7 @@ atRoot r =
         { parse = \a ->
             if a.scope == mempty
                 then r.parse a
-                else Left "only a step's outcome is named inside a scope"
+                else Left (Misshaped "only a step's outcome is named inside a scope")
         }
 
 {- | An event @state record@ takes: its name, its positionals' usage, the
@@ -891,8 +929,32 @@ data Recordable = Recordable
     , positional :: Text
     , fills :: [Slot]
     , flags :: [Flag]
-    , parse :: Args -> Either Text Recording
+    , parse :: Args -> Either Misuse Recording
     }
+
+-- | Why an event refuses its arguments, and so what to type instead.
+data Misuse
+    = -- | They do not fit the event's usage, which is the fix.
+      Misshaped Text
+    | -- | Another command logs this: why, and that command.
+      LoggedBy Text Text
+
+-- | An event whose every refusal is fixed by its own usage.
+recordable ::
+    Text ->
+    Text ->
+    [Slot] ->
+    [Flag] ->
+    (Args -> Either Text Recording) ->
+    Recordable
+recordable name positional fills flags parse =
+    Recordable
+        { name
+        , positional
+        , fills
+        , flags
+        , parse = Bifunctor.first Misshaped . parse
+        }
 
 -- | A flag an event takes, its value's usage, and how often it is given.
 data Flag = Flag {name :: Text, value :: Text, arity :: Arity}
@@ -921,7 +983,7 @@ step's outcome but 'Run.Catalog.unrecordedEvents'.
 recordables :: [Recordable]
 recordables =
     [ atRoot
-        $ Recordable
+        $ recordable
             "gap"
             "<text>"
             []
@@ -934,35 +996,9 @@ recordables =
         $ \a -> case a.positional of
             [] -> Left "the gap"
             gap -> Filing <$> draftOf (Text.unwords gap) a
+    , instructed
     , atRoot
-        $ Recordable
-            "instructed"
-            ("<" <> recordedKindChoices <> "> <verbatim>")
-            []
-            [Flag "replaces" (slotName SeqSlot) Optional]
-        $ \a -> case a.positional of
-            raw : words'@(_ : _) -> do
-                kind <-
-                    maybe
-                        ( Left
-                            ( "no instruction kind "
-                                <> raw
-                                <> ": one of "
-                                <> recordedKindChoices
-                            )
-                        )
-                        Right
-                        (lookup raw recordedKinds)
-                text <-
-                    maybe
-                        (Left "the user's words")
-                        Right
-                        (parseVerbatim (Text.unwords words'))
-                replaces <- traverse seqOf (option "replaces" a)
-                Right (Plain (Instructed (Instruction kind text Nothing) replaces))
-            _ -> Left "the instruction's kind, then the user's words"
-    , atRoot
-        $ Recordable
+        $ recordable
             "user_needed"
             "<text> | <run:seq>"
             []
@@ -1079,7 +1115,7 @@ recordables =
            ]
         <> [breakdown fan | fan <- fanOuts]
         <> [ atRoot
-                $ Recordable
+                $ recordable
                     "task"
                     ( "<id> <"
                         <> prStateNames
@@ -1145,10 +1181,10 @@ recordables =
     breakdown fan = outcome (builtEvent (Breakdown fan) (BreakdownDone fan)) "" [] [] $ \a -> case a.positional of
         [] -> Right (Plain (tookIn a.scope (BreakdownDone fan TasksAdded)))
         _ -> Left "no arguments: state task add records each task first"
-    named name usageText build = atRoot (Recordable name usageText [] [] (build . (.positional)))
+    named name usageText build = atRoot (recordable name usageText [] [] (build . (.positional)))
     moving task = MovesTask (TaskId task)
     prStateNames = Text.intercalate "|" (map fst Codec.prStates)
-    outcome event = Recordable (eventText event)
+    outcome event = recordable (eventText event)
     nothing done = outcome (Catalog.outcomeEvent (Catalog.outcome done)) "" [] [] $ \a -> case a.positional of
         [] -> Right (Plain (tookIn a.scope done))
         _ -> Left "no arguments"
@@ -1432,7 +1468,7 @@ The key and the value are parsed before anything is written.
 stopgap :: Recordable
 stopgap =
     atRoot
-        $ Recordable
+        $ recordable
             "stopgap"
             "<key> <json> | <key>"
             []
