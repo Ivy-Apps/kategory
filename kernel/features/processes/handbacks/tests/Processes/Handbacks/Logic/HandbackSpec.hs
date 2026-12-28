@@ -33,11 +33,11 @@ import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Gaps.Api (GapEvent (Gapped))
+import Facts.Gaps.Data.Derived.Draft (GapLine (..))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
     GapArea (..),
     GapKind (Process, Tool),
-    GapLine (..),
     GapSource (Code),
     Severity (Blocker, Papercut),
  )

@@ -33,8 +33,8 @@ import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Gaps.Logic.Cluster qualified as GapCluster
+import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Api qualified as GapCluster
 import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask

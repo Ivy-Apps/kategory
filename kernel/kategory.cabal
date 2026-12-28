@@ -388,12 +388,20 @@ library facts-gaps
   hs-source-dirs:  features/facts/gaps
   exposed-modules:
     Facts.Gaps.Api
+    Facts.Gaps.Data.Derived.Cluster
+    Facts.Gaps.Data.Derived.Draft
+    Facts.Gaps.Data.Derived.Report
+    Facts.Gaps.Data.Derived.State
     Facts.Gaps.Data.Stored.Codec
     Facts.Gaps.Data.Stored.Event
     Facts.Gaps.Data.Stored.Gap
     Facts.Gaps.Logic.Cluster
+    Facts.Gaps.Logic.Decide
+    Facts.Gaps.Logic.Evolve
+    Facts.Gaps.Logic.Line
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
+    Facts.Gaps.Logic.Status
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -930,11 +938,15 @@ library app-testlib
 library facts-gaps-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/gaps/testlib
-  exposed-modules: Facts.Gaps.Testlib.GapGen
+  exposed-modules:
+    Facts.Gaps.Testlib.GapGen
+    Facts.Gaps.Testlib.GapsGen
+
   build-depends:
     , hedgehog
     , kategory:engine
     , kategory:facts-gaps
+    , kategory:shared
     , kategory:shared-testlib
     , text
 
@@ -1402,8 +1414,12 @@ library facts-gaps-tests
   other-modules:
     Facts.Gaps.Data.Stored.GapSpec
     Facts.Gaps.Logic.ClusterSpec
+    Facts.Gaps.Logic.DecideSpec
+    Facts.Gaps.Logic.EvolveSpec
+    Facts.Gaps.Logic.LineSpec
     Facts.Gaps.Logic.ReportSpec
     Facts.Gaps.Logic.SimilarSpec
+    Facts.Gaps.Logic.StatusSpec
     Facts.Gaps.View.ReportSpec
     Facts.Gaps.View.TableSpec
 

@@ -193,7 +193,7 @@ import Engine.Run.Stored.Span qualified as Event (Told (..))
 import Engine.Run.Stored.Weight qualified as Ask (Weight)
 import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
 import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Gaps.Api (GapEvent (..), GapSource, Tracked (..))
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Api qualified as Note
@@ -533,19 +533,17 @@ append g state envelope
     , Just answer == heldAnswer state qid =
         AlreadyLogged <$ fromAbove state.start.principal qid by
     -- The PR proposed already, proposed again, or the link made already made again: a retry, logged once.
-    | OfGap (GapMoved n move) <- envelope.event
-    , again n (Gap.Moving move) =
+    | OfGap event@(GapMoved _ _) <- envelope.event
+    , holds event =
         Right AlreadyLogged
-    | OfGap (GapSame n root) <- envelope.event
-    , again n (Gap.Linking root) =
+    | OfGap event@(GapSame _ _) <- envelope.event
+    , holds event =
         Right AlreadyLogged
     | otherwise = do
         next <- applyEvent g state envelope.seq envelope.event
         Right (Appended next {seen = Set.insert (eventId envelope) state.seen})
   where
-    again n change =
-        Just Gap.Again
-            == ((`Gap.transition` change) . (.status) <$> lookup n state.gaps)
+    holds event = Gap.decide state.gaps event == Right Gap.Holds
 
 begin :: OpenGraph -> Envelope -> Either Refusal RunState
 begin g envelope = case runStart envelope.event of
@@ -863,7 +861,7 @@ applyArm g state n = \case
     Chief _ -> Right state
     OfEngine (Started _) -> going (Left StartedTwice)
     OfEngine (Extended _) -> going (extended g state)
-    OfGap (Gapped gap) -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
+    OfGap event@(Gapped _) -> going (inGaps n event state)
     -- A step moved: an agent works the run again.
     Took scope (AnyOutcome PickLayer some) -> going (working <$> handle PickHandler g state (Picked n scope some))
     Took scope outcome@(AnyOutcome ReviewLayer (SomeOutcome Review _ inline)) ->
@@ -925,9 +923,9 @@ applyArm g state n = \case
     OfEngine (Launched _) -> going (Right state)
     OfEngine (SpanBound span' agent) -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
-    OfGap (GapMoved target move) -> unrefused <$> gapChanged state target (Gap.Moving move)
-    OfGap (GapSourced target source) -> unrefused <$> gapSourced state target source
-    OfGap (GapSame target root) -> unrefused <$> gapChanged state target (Gap.Linking root)
+    OfGap event@(GapMoved _ _) -> unrefused <$> inGaps n event state
+    OfGap event@(GapSourced _ _) -> unrefused <$> inGaps n event state
+    OfGap event@(GapSame _ _) -> unrefused <$> inGaps n event state
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
     OfEngine (SpanStarted start) -> going (Right (spanStarted n start state))
     OfEngine (SpanEnded ended ending _ _) -> going (spanEnded ended ending state)
@@ -1267,38 +1265,20 @@ concernOf = \case
     Event.Trimmed _ _ -> Nothing
     Event.Rejected _ -> Nothing
 
-{- | The gap of this seq moved on or linked, as 'Gap.transition' allows. A
-repeat is no line at all ('append'), so it never reaches here; met, it
-changes nothing.
+{- | The run with its gaps after the event of this seq, or why it is refused.
+A repeat ('Gap.Holds') is no line at all ('append'), so it never reaches here;
+met, it changes nothing.
 -}
-gapChanged :: RunState -> Natural -> Gap.StatusChange -> Either Refusal RunState
-gapChanged state target change = case lookup target state.gaps of
-    Nothing -> Left (UnknownGap target (Gap.statusGapChange change) (openGaps state))
-    Just tracked -> case Gap.transition tracked.status change of
-        Gap.To status -> Right (trackedAs state target (Tracked tracked.gap status))
-        Gap.Again -> Right state
-        Gap.Shut closure -> Left (GapClosed ref tracked.gap.source closure)
-        Gap.Pending pr -> Left (GapPending ref pr)
+inGaps :: Natural -> GapEvent -> RunState -> Either Refusal RunState
+inGaps n event state =
+    state {gaps = Gap.evolve state.gaps n event}
+        <$ Bifunctor.first refusal (Gap.decide state.gaps event)
   where
-    ref = EventRef state.run target
-
--- | Who owns the fix of the gap of this seq, from here on: the newest wins, whatever its status.
-gapSourced :: RunState -> Natural -> GapSource -> Either Refusal RunState
-gapSourced state target source = case lookup target state.gaps of
-    Nothing -> Left (UnknownGap target (Gap.Sources source) (openGaps state))
-    Just tracked ->
-        Right (trackedAs state target (Tracked (sourced tracked.gap) tracked.status))
-  where
-    -- Built whole: an update of @source@ is ambiguous with GapDraft's.
-    sourced gap =
-        Gap.Gap source gap.kind gap.severity gap.area gap.text gap.reporter gap.evidence
-
--- | The run with the gap of this seq tracked so.
-trackedAs :: RunState -> Natural -> Tracked -> RunState
-trackedAs state target tracked =
-    state
-        { gaps = [(n, if n == target then tracked else other) | (n, other) <- state.gaps]
-        }
+    refusal = \case
+        Gap.UnknownGap target change -> UnknownGap target change (openGaps state)
+        Gap.GapClosed target source closure -> GapClosed (ref target) source closure
+        Gap.GapPending target pr -> GapPending (ref target) pr
+    ref = EventRef state.run
 
 {- | What the parent records when the agent leading its child run ended with
 no hand-back: an untasked child's stop, which closes it in the 'ledger'.
