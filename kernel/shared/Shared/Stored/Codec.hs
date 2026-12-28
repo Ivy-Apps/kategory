@@ -32,6 +32,7 @@ module Shared.Stored.Codec (
     tierNamed,
     qidData,
     qidOf,
+    itemIdNamed,
     verbatimAt,
     replyData,
     replyOf,
@@ -60,6 +61,7 @@ import Shared.Stored.Id (
     TaskRef (..),
     parseRunId,
  )
+import Shared.Stored.ItemId (ItemId, parseItemId)
 import Shared.Stored.LineCounts (Lines (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, parseQId, qidText)
@@ -90,7 +92,7 @@ import Shared.Stored.Tier (Tier (..), tierText)
 
 {- | An I-JSON integer (RFC 7493 s2.2): under 2^53, so every JSON reader
 reads it exactly. One at or above does not fit, so its row reads as
-'Unknown'. The bound is sound for a voided seq: @appendTo@
+'Run.Codec.Unknown'. The bound is sound for a voided seq: @appendTo@
 ("Run.Fold") logs a void only of a seq the run already logged, and no
 run logs 2^53 events.
 -}
@@ -250,6 +252,9 @@ qidData qid = "qid" .= qidText qid
 
 qidOf :: Object -> Parser QId
 qidOf obj = obj .: "qid" >>= named "question id" parseQId
+
+itemIdNamed :: Text -> Parser ItemId
+itemIdNamed = either (fail . Text.unpack) pure . parseItemId
 
 verbatimAt :: Key -> Object -> Parser Verbatim
 verbatimAt key obj = obj .: key >>= named "verbatim words" parseVerbatim

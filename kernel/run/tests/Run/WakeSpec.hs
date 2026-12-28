@@ -20,8 +20,7 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Engine.Testlib.ChildGen (genStop)
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Api (Asker (..), Asking (..), Pending (..), Waits (..))
 import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
     needsUser,
