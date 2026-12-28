@@ -1,7 +1,7 @@
-# The role records as they were written by hand before stage A (#360 call
-# 17), plus their `operations` and the roles added since: lib/derive.nix's
-# derivation must equal them. A change here is a reviewed change to what a
-# role may do.
+# What each role may do: its capabilities, skills and operations.
+# lib/derive.nix's derivation must equal these records, so a change here is a
+# reviewed change to what a role may do. The texts a role gets are pinned in
+# apps/agent-context/contexts.lock, by the check `agent-context`.
 {
   align-plan = {
     capabilities = [
@@ -10,9 +10,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "topics/engineering.md"
-    ];
   };
   category-theorist = {
     capabilities = [
@@ -23,10 +20,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   checker = {
     capabilities = [
@@ -35,7 +28,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [ "topics/checks.md" ];
   };
   ci-fixer = {
     capabilities = [
@@ -45,11 +37,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   engineer = {
     capabilities = [
@@ -78,14 +65,6 @@
       "spawn:simplify-plan"
       "spawn:standards-plan"
     ];
-    prose = [
-      "topics/engineering.md"
-      "topics/glossary.md"
-      "topics/checks.md"
-      "topics/fuel.md"
-      "topics/fuel-lead.md"
-      "topics/state-lead.md"
-    ];
   };
   fixer = {
     capabilities = [
@@ -95,11 +74,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   implementer = {
     capabilities = [
@@ -109,11 +83,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   pr-describer = {
     capabilities = [
@@ -126,11 +95,6 @@
       "pr-description"
     ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   pr-simplifier = {
     capabilities = [
@@ -143,11 +107,6 @@
       "pr-description"
     ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   pr-visualizer = {
     capabilities = [
@@ -160,11 +119,6 @@
       "pr-description"
     ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   qa-planner = {
     capabilities = [
@@ -174,10 +128,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-    ];
   };
   qa-runner = {
     capabilities = [
@@ -188,10 +138,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   refactorer = {
     capabilities = [
@@ -201,12 +147,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/building.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-      "topics/fuel.md"
-    ];
   };
   researcher = {
     capabilities = [
@@ -216,11 +156,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-      "topics/fuel.md"
-    ];
   };
   reviewer = {
     capabilities = [
@@ -229,10 +164,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "topics/engineering.md"
-    ];
   };
   verifier = {
     capabilities = [
@@ -241,10 +172,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "topics/engineering.md"
-    ];
   };
   requirement-reviewer = {
     capabilities = [
@@ -253,11 +180,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "shared/regressions.md"
-      "topics/engineering.md"
-    ];
   };
   skill-dry-run = {
     capabilities = [
@@ -266,9 +188,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "topics/engineering.md"
-    ];
   };
   tenx-audit = {
     capabilities = [
@@ -277,9 +196,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "topics/engineering.md"
-    ];
   };
   qa-evidence = {
     capabilities = [
@@ -288,9 +204,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "topics/engineering.md"
-    ];
   };
   blockers-reviewer = {
     capabilities = [
@@ -299,12 +212,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "shared/blockers.md"
-      "blockers-reviewer/deep-security.md"
-      "topics/engineering.md"
-    ];
   };
   regressions-reviewer = {
     capabilities = [
@@ -313,11 +220,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "shared/regressions.md"
-      "topics/engineering.md"
-    ];
   };
   house-rules-reviewer = {
     capabilities = [
@@ -326,10 +228,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "topics/engineering.md"
-    ];
   };
   data-model-reviewer = {
     capabilities = [
@@ -338,11 +236,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "shared/data-model.md"
-      "topics/engineering.md"
-    ];
   };
   tests-reviewer = {
     capabilities = [
@@ -351,10 +244,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/bar.md"
-      "topics/engineering.md"
-    ];
   };
   review-lead = {
     capabilities = [
@@ -369,21 +258,11 @@
       "spawn:reviewer"
       "spawn:verifier"
     ];
-    prose = [
-      "shared/bar.md"
-      "shared/blockers.md"
-      "shared/data-model.md"
-      "topics/engineering.md"
-      "topics/glossary.md"
-      "topics/checks.md"
-      "topics/fuel.md"
-    ];
   };
   second-opinion = {
     capabilities = [ "read" ];
     skills = [ ];
     operations = [ ];
-    prose = [ ];
   };
   simplify-plan = {
     capabilities = [
@@ -393,10 +272,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-    ];
   };
   skeptic = {
     capabilities = [
@@ -406,10 +281,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-    ];
   };
   spike = {
     capabilities = [
@@ -420,11 +291,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-      "topics/checks.md"
-    ];
   };
   standards-plan = {
     capabilities = [
@@ -434,10 +300,6 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-    ];
   };
   generalizer = {
     capabilities = [
@@ -447,9 +309,5 @@
     ];
     skills = [ ];
     operations = [ ];
-    prose = [
-      "shared/researching.md"
-      "topics/engineering.md"
-    ];
   };
 }

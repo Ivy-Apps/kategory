@@ -622,7 +622,6 @@ rec {
         flavorSettings = lib.listToAttrs (
           map (flavor: lib.nameValuePair flavor.name flavor.settingsFile) checked
         );
-        flavorInstructions = leads;
         roleSkills = lib.concatMap (role: role.skills) (lib.attrValues agents.roles);
         sizes = [
           # A role counts at its largest, the factory's render.

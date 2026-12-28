@@ -47,6 +47,9 @@ and `mkInstructions`, which build a host's own profile from a `profile.nix`.
 rejection, and holds the blocks the skills paste, each role's Fuel rows included, equal
 to `state render` (`kernel/rendered.nix`). Such a block is kernel output:
 change its kernel source behind `state render <name>`, never the pasted text.
+`checks.agent-context` pins every text an agent is given, in
+`apps/agent-context/contexts.lock`; `just agent-context --update` shows a
+change and writes the lock.
 
 `homePathPattern` is the one grep pattern a path into the user's `~/.claude`
 hits. Each backend's `relocate.sh` takes it to prove its relocated files name
