@@ -22,6 +22,7 @@ import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -44,11 +45,11 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Gaps.Data.Stored.Gap (GapArea (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Usage.Data.Stored.Usage (Reported (..))
 import Facts.Usage.Data.Stored.Usage qualified as Usage
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (Refactor))
-import Facts.Gaps.Data.Stored.Gap (GapArea (..))
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -57,7 +58,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (NoToken),
     RefusalCase (..),
  )
-import Processes.Handbacks.Logic.Handback (lineEvent, loggedLines, tokenWords)
+import Processes.Handbacks.Logic.Handback (LoggedLine, lineEvent, loggedLines, tokenWords)
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (DrainFinished),
     Tokens (..),
@@ -1297,10 +1298,11 @@ spec = describe "the hooks" $ do
             genLines = Gen.subsequence texts
             genAgent = Gen.maybe (AgentId <$> Gen.element ["a1", "a2"])
             -- The envelopes the log gains, as an id it holds already appends nothing.
+            loggedOn :: NonEmpty Envelope -> Maybe AgentId -> [LoggedLine] -> [Envelope]
             loggedOn held agent new =
                 [ envelope
                 | (seq', line') <- zip [1 ..] (unheldLines run agent held new)
-                , let envelope = (line seq' (lineEvent line')) {source = lineSource run agent line'}
+                , let envelope = sourcedBy (lineSource run agent line') (line seq' (lineEvent line'))
                 , envelope.source `notElem` fmap (.source) held
                 ]
             logsAfter (firstRole, firstAgent, first') (secondRole, secondAgent, second') =
@@ -1314,29 +1316,28 @@ spec = describe "the hooks" $ do
                             (said (flattened "ship") secondRole second')
                         )
             eventsOf role = map lineEvent . said (flattened "ship") role
-            fixer = AgentRole "fixer"
+            fixerRole = AgentRole "fixer"
         it "are new alone in a role's second hand-back, unless both name different agents"
             . hedgehog
             $ do
                 (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
                 (before', after') <- forAll ((,) <$> genLines <*> genLines)
                 let apart = isJust one && isJust other && one /= other
-                logsAfter (fixer, one, before') (fixer, other, after')
+                logsAfter (fixerRole, one, before') (fixerRole, other, after')
                     === eventsOf
-                        fixer
+                        fixerRole
                         (if apart then after' else filter (`notElem` before') after')
 
         it "are each role's own, whatever agent hands them back" . hedgehog $ do
             (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
             (before', after') <- forAll ((,) <$> genLines <*> genLines)
             let ciFixer = AgentRole "ci-fixer"
-            logsAfter (fixer, one, before') (ciFixer, other, after') === eventsOf ciFixer after'
+            logsAfter (fixerRole, one, before') (ciFixer, other, after') === eventsOf ciFixer after'
 
     describe "a hand-back logged already" $ do
         let sources = hookSources run fixerAgent (AgentRole "fixer") "READY"
             -- The fixer's done, as the hook records it under its record's id.
-            hooked n = case line 1 (stepTook (FixDone commit)) of
-                Envelope _ seq' ts ofRun at session done -> Envelope (sources !! n) seq' ts ofRun at session done
+            hooked n = sourcedBy (sources !! n) (line 1 (stepTook (FixDone commit)))
             logWith = loggedAlready . (line 0 started :|)
         it "is the one whose first record the log holds" $
             logWith [hooked 0] sources `shouldBe` True
@@ -2173,3 +2174,7 @@ hookIds =
     child = runId "c1"
     link = ParentChild {parent = lead, child}
     qid = QId child 3
+
+-- | The envelope, logged by this source.
+sourcedBy :: Source -> Envelope -> Envelope
+sourcedBy source (Envelope _ seq' ts ofRun at session done) = Envelope source seq' ts ofRun at session done

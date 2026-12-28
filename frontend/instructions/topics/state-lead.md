@@ -22,10 +22,10 @@ lead's part of that log.
   `similar: <run:seq> <score> <text>` with its
   `fix: state gap same <new> <root>`. Run it for a clear duplicate: the
   root's fix is then its fix.
-- A worker's `Gap:` lines are logged when its hand-back is recorded. A line
-  without a valid source is not logged: recording prints it with a fix
-  line: fill its slots and run it. Log one yourself only when that hand-back was not
-  recorded.
+- A worker's well-formed `Gap:` and `Decided:` lines are logged even when its
+  hand-back is refused. A malformed or blank one is not: the kernel prints it
+  with a fix line: fill its slots and run it. Log one yourself only when a
+  strict run refused the piped hand-back.
 - Refusals, overrides, voids and stuck questions are logged as events, not as
   gaps.
 - The idle wake `No run event for <n>m. Run state next.` is a feature, not a

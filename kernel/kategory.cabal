@@ -1659,6 +1659,7 @@ library processes-hooks-tests
     , http-types
     , kategory:engine
     , kategory:engine-testlib
+    , kategory:facts-gaps
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph

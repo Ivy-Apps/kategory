@@ -181,7 +181,8 @@ import Engine.Graph.Step (
     stepName,
  )
 import Engine.Plan.Work (Kind (..))
-import Engine.Run.Stored.Decision (DecidedBy (Worker), Decision (Decision))
+import Engine.Run.Stored.Decision (Decision (Decision))
+import Engine.Run.Stored.Decision qualified as Decision
 import Engine.Run.Stored.Span (
     Checkout,
     Harness,
@@ -230,7 +231,7 @@ import Processes.Hooks.Data.Stored.Denial (
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
-    Observation (HandbackRefused),
+    Observation (DecisionMade, HandbackRefused),
     SessionEndReason (..),
     WatchdogWait,
     errorKindText,
@@ -243,7 +244,7 @@ import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
 import Run.Codec (eventType, ijsonNatural, modelOf, responseModelOf, watchdogWaitOf)
 import Run.Event (
     Envelope (..),
-    Event (HandedOver, Observed, Restarted, SessionStarted, Took),
+    Event (Gapped, HandedOver, Observed, Restarted, SessionStarted, Took),
     Session (..),
     Source (..),
     tookEvent,
@@ -1613,7 +1614,7 @@ lineOf event = gap <|> decision
         Gapped found <- Just event
         Just (LoggedGap found)
     decision = do
-        Observed (DecisionMade (Decision (Worker role) weight said)) <- Just event
+        Observed (DecisionMade (Decision (Decision.Worker role) weight said)) <- Just event
         Just (LoggedDecision role weight said)
 
 -- | What a worker's refused hand-back meets at its hook: let through, or denied with what the worker fixes.

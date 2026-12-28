@@ -46,6 +46,8 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Gaps.Data.Stored.Gap (Gap (..), gapTextText)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
+import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Questions.Data.Stored.Question (Question (..))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -56,6 +58,7 @@ import Processes.Hooks.Data.Stored.Observation (Observation (DecisionMade, Handb
 import Run.Event (
     Envelope (..),
     Event (
+        Asked,
         Gapped,
         Instructed,
         Observed,
@@ -82,6 +85,7 @@ import Shared.Stored.Id (
     SpanId (..),
     runIdText,
  )
+import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (Branch (..), Sha)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))

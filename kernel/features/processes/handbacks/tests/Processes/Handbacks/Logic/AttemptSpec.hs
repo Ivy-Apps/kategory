@@ -118,7 +118,6 @@ import Shared.Stored.StepArtifact (
     ReviewTarget (..),
     RunFlow (..),
  )
-import Shared.Stored.Text (flattened)
 import Shared.Testlib.Spelled (shardId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

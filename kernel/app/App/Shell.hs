@@ -188,7 +188,7 @@ import Effectful.Error.Static (
  )
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
 import Engine.Graph.Flow (AgentRole (..), ScopePath, roleText)
-import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..), atStepOf)
+import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..), atStepOf, placeName)
 import Engine.Graph.Step (
     EventName,
     SomeOutcome (..),
