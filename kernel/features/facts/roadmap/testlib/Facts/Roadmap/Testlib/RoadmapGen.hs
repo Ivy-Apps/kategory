@@ -1,5 +1,5 @@
 -- | Generators of roadmap items and events, one event apart from the next.
-module Facts.Roadmap.Testlib.RoadmapGen (genItemId, genItem, genRoadmapEvent) where
+module Facts.Roadmap.Testlib.RoadmapGen (genItemId, genItem, genRoadmapEvent, genSeen) where
 
 import Data.Set (Set)
 import Data.Text (Text)

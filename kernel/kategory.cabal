@@ -378,13 +378,16 @@ library facts-roadmap
   hs-source-dirs:  features/facts/roadmap
   exposed-modules:
     Facts.Roadmap.Api
+    Facts.Roadmap.Data.Derived.Roadmap
     Facts.Roadmap.Data.Stored.Codec
     Facts.Roadmap.Data.Stored.Event
     Facts.Roadmap.Data.Stored.Item
+    Facts.Roadmap.Logic.Evolve
 
   build-depends:
     , aeson
     , containers
+    , kategory:joined-engine
     , kategory:shared
     , text
 
@@ -992,6 +995,7 @@ library facts-roadmap-tests
   other-modules:
     Facts.Roadmap.Data.Stored.CodecSpec
     Facts.Roadmap.Data.Stored.ItemSpec
+    Facts.Roadmap.Logic.EvolveSpec
 
   build-depends:
     , aeson
@@ -1001,6 +1005,9 @@ library facts-roadmap-tests
     , hspec-hedgehog
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
+    , kategory:joined-engine
+    , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-usage-tests
