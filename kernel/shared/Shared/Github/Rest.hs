@@ -1,6 +1,6 @@
 {- | A GitHub REST call and what it got, as plain values: "Shared.Effects.Github" runs
-the call, and pure code such as "Processes.Poster.Logic.Wait" names its path and
-reads its result without naming an effect.
+the call, and pure code names its path and reads its result, as
+"Shared.Github.Answer" does, without naming an effect.
 -}
 module Shared.Github.Rest (
     ApiPath (..),
