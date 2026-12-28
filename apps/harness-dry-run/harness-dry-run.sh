@@ -41,8 +41,9 @@ usage: harness-dry-run <flow> <fuel>            run a flow on the current checko
        harness-dry-run [--detach] eval <suite> [--save]
                                                 run the suite, a folder of evals/, on the committed
                                                 HEAD and compare it with main's baseline; a significant
-                                                change runs the branch's start too. --save makes the run
-                                                the baseline instead: only on main
+                                                change runs the branch's start too, unless HEAD is the
+                                                start itself. --save makes the run the baseline instead:
+                                                only on main
 flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | review | review-large
        | pr-review | pr-review-adversarial
        (probe: every flow but smoke)

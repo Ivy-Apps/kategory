@@ -107,7 +107,9 @@ stop_trials() {
   groups=$(jobs -pr)
   # One that just ended has no group left.
   for group in $groups; do kill -- "-$group" 2>/dev/null || true; done
-  wait
+  # A second signal that came before the trap above can end wait early with its
+  # own code, and errexit would then skip the removal.
+  wait || true
   rm -rf "$1"
 }
 
