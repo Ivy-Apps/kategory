@@ -60,6 +60,8 @@ commit_record() {
   [[ $output == *"claude-delivery: the record of local changed"* ]]
   [[ $output == *"the client changed"* ]]
   [[ $output == *"a role, a skill or a tool grant"* ]]
+  [[ $output == *"the denied tools or auto mode rules"* ]]
+  [[ $output == *"\`spawn_agents\` tool"* ]]
   [[ $output == *"just probe-agents-hooks --update"* ]]
   [ ! -e out ]
 }

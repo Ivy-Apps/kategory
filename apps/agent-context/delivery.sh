@@ -63,11 +63,15 @@ case "$1" in
       1)
         cat >&2 <<'EOF'
 Our text arrived as built. A record moves when the client changed, or when this
-branch changed a role, a skill or a tool grant. The rows do not say which.
+branch changed one of these. The rows do not say which:
+- a role, a skill or a tool grant
+- the denied tools or auto mode rules in Claude Code's settings
+- the description or schema of OpenCode's `spawn_agents` tool
 Equal requests are recorded once, under the first name that has them: a row
 "moved to" that name is no change of text.
+So before you update:
 - A branch with neither a client bump nor such a change should not see this.
-  Find out why before you update.
+  Find out why.
 - Else read the rows. Do our instructions still fit what the client sends?
   Then `just probe-agents-hooks --update` writes the records.
 EOF
