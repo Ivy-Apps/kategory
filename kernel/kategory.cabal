@@ -300,6 +300,7 @@ library joined-run
     , kategory:flows-engineer
     , kategory:flows-tenx
     , kategory:flows-upgrader
+    , kategory:processes-autonomous
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
@@ -1210,6 +1211,7 @@ library app-tests
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
+    App.Shell.AutonomousSpec
     App.Shell.ChiefAdminSpec
     App.Shell.ChiefMergeSpec
     App.Shell.ChiefSpec
@@ -1279,6 +1281,8 @@ library app-tests
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:joined-run
+    , kategory:processes-autonomous
+    , kategory:processes-autonomous-testlib
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handbacks-stored

@@ -92,11 +92,11 @@ spec = do
             words' <- forAll genVerbatim
             switched on.inForce (ending words' mode) === Right (LogsMode (Just mode))
 
-        it "replaces a rule by a rule when on names it" . hedgehog $ do
+        it "puts a new line of the mode in place of the rule on names" . hedgehog $ do
             (on, _) <- forAll genOn
             words' <- forAll genVerbatim
             for_ (Map.keys (rulesOf on.inForce)) $ \rule ->
-                switched on.inForce (ending words' rule) === Right (LogsRule rule)
+                switched on.inForce (ending words' rule) === Right (LogsMode (Just rule))
 
         it "puts a rule in place of the mode's line on off" . hedgehog $ do
             (on, mode) <- forAll genOn

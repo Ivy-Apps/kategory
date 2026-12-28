@@ -26,7 +26,7 @@ covers the act.**
 |---|---|---|
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone, without a permission | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
-| Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force | that the permission covers it, and what the right answer is |
+| Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force. On the autonomous mode's line: the question waits, open, parked or not yet handed up | that the permission covers it, and what the right answer is |
 | Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
 | End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one that its run, now over, marked ready and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |

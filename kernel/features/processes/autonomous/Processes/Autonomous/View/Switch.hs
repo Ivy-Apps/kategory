@@ -72,15 +72,18 @@ fixTexts inForce command = fmap fixText . fixesOf inForce command
     ruleEnded fix = (`Map.lookup` rulesOf inForce) =<< fix.replaces
     endsRule words' = "  # ends the rule " <> shown words'
 
--- | A command as one shell line that runs as it reads.
+{- | A command as one shell line that runs as it reads. The words come last:
+those that start with @-@ need the @--@ before them, which ends the options.
+-}
 commandText :: Command -> Text
 commandText command =
-    Text.unwords
-        [ "chief autonomous"
-        , turnText command.turn
-        , shellWord (verbatimText command.words)
-        ]
-        <> foldMap ((" --replaces " <>) . tshow) command.replaces
+    Text.unwords $
+        ["chief autonomous", turnText command.turn]
+            <> foldMap (\line -> ["--replaces", tshow line]) command.replaces
+            <> ["--" | "-" `Text.isPrefixOf` words']
+            <> [shellWord words']
+  where
+    words' = verbatimText command.words
 
 turnText :: Turn -> Text
 turnText = \case

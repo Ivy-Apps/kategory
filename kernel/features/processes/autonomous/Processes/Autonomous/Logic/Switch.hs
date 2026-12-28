@@ -1,5 +1,6 @@
 {- | What @chief autonomous on|off@ logs, from the user's instructions in force.
-The mode is on while its line is in force. A logged line retires at most one.
+The mode is on while its line is in force. A logged line retires the one it
+names, and a new line of the mode retires the mode's older one too.
 -}
 module Processes.Autonomous.Logic.Switch (
     InForce,
@@ -16,9 +17,11 @@ module Processes.Autonomous.Logic.Switch (
     fixesOf,
 ) where
 
+import Data.Functor ((<&>))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Numeric.Natural (Natural)
 import Shared.Stored.Text (Verbatim)
 
@@ -44,9 +47,9 @@ data Turn = On | Off
 
 -- | What an accepted command does. A line it logs holds the command's words.
 data Outcome
-    = -- | Logs the mode's line, in place of this one if any.
+    = -- | Logs the mode's line, in place of this one if any and of its own older one.
       LogsMode (Maybe Natural)
-    | -- | Logs a rule in place of this line.
+    | -- | Logs a rule in place of the mode's line, this one.
       LogsRule Natural
     | -- | Logs nothing: the mode is on.
       AlreadyOn
@@ -65,33 +68,24 @@ data Refusal
 
 switched :: InForce -> Command -> Either Refusal Outcome
 switched inForce command = case (command.turn, modeOf inForce) of
-    (On, Nothing) -> maybe (Right (LogsMode Nothing)) (turnedOn inForce) command.replaces
-    (On, Just _) -> maybe (Right AlreadyOn) (reworded inForce) command.replaces
+    (On, Nothing) -> maybe (Right (LogsMode Nothing)) turnedOn command.replaces
+    (On, Just _) -> maybe (Right AlreadyOn) reworded command.replaces
     (Off, Nothing) -> Right AlreadyOff
     (Off, Just (mode, _)) -> case command.replaces of
         Just named | named /= mode -> Left (NotTheMode named mode)
         _ -> Right (LogsRule mode)
+  where
+    turnedOn named = fromMaybe (Left (NotInForce named)) (inPlaceOf inForce named)
+    -- A line no longer in force is the same command run twice.
+    reworded named = fromMaybe (Right AlreadyOn) (inPlaceOf inForce named)
 
--- | The mode goes on in place of the named line.
-turnedOn :: InForce -> Natural -> Either Refusal Outcome
-turnedOn inForce named = case kindOf inForce named of
-    Nothing -> Left (NotInForce named)
-    Just Rule -> Right (LogsMode (Just named))
-    Just TheMode -> Right (LogsMode (Just named))
-    Just AnotherKind -> Left (NotARule named)
-
-{- | The mode stays on, and the words replace the named line in its own kind. A
-line no longer in force is the same command run twice.
--}
-reworded :: InForce -> Natural -> Either Refusal Outcome
-reworded inForce named = case kindOf inForce named of
-    Nothing -> Right AlreadyOn
-    Just Rule -> Right (LogsRule named)
-    Just TheMode -> Right (LogsMode (Just named))
-    Just AnotherKind -> Left (NotARule named)
-
-kindOf :: InForce -> Natural -> Maybe Kind
-kindOf inForce named = (.kind) <$> Map.lookup named inForce
+-- | The mode's line in place of the named one: none for a line not in force.
+inPlaceOf :: InForce -> Natural -> Maybe (Either Refusal Outcome)
+inPlaceOf inForce named =
+    Map.lookup named inForce <&> \line -> case line.kind of
+        Rule -> Right (LogsMode (Just named))
+        TheMode -> Right (LogsMode (Just named))
+        AnotherKind -> Left (NotARule named)
 
 -- | The mode's line in force: none while the mode is off.
 modeOf :: InForce -> Maybe (Natural, Verbatim)

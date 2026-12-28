@@ -48,7 +48,11 @@ stepped model = \case
 -- | The model after an accepted command.
 ran :: Model -> Command -> Outcome -> Model
 ran model command = \case
-    LogsMode replaces -> logged model (Line TheMode command.words) replaces
+    LogsMode replaces ->
+        logged
+            model {inForce = Map.filter ((/= TheMode) . (.kind)) model.inForce}
+            (Line TheMode command.words)
+            replaces
     LogsRule line -> logged model (Line Rule command.words) (Just line)
     AlreadyOn -> model
     AlreadyOff -> model

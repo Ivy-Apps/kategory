@@ -11,6 +11,8 @@ module App.Shell (
     runArgvIO,
     storeDurability,
     recordedEvent,
+    modeSwitch,
+    linesInForce,
     AtGather (..),
     gatherAt,
     gatherSources,
@@ -269,6 +271,7 @@ import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     Address (..),
@@ -513,7 +516,7 @@ import Run.Event (
     Event (..),
     Handover,
     Instruction (..),
-    InstructionKind (GoalInstruction),
+    InstructionKind (..),
     RefusalCode (..),
     RunLabel,
     Session (..),
@@ -3175,6 +3178,7 @@ executeChief = \case
     CloseIssue closing -> saying $ chiefCloseIssue closing
     ArchiveRun run ended -> saying $ chiefArchive run ended
     ArchiveDead -> chiefArchiveDead
+    SwitchMode command -> saying $ chiefSwitchesMode command
 
 -- | A worker's hand-back piped in by hand: what its command line names, and its message.
 data PipedIn = PipedIn
@@ -5577,6 +5581,56 @@ markedAs mark handles = onChiefLog $ \stamp run _ ->
     case traverse (itemNamed (toList run.logged)) handles of
         Left failure -> ([], Left failure)
         Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted (Marked mark keys)))
+
+-- | @state chief autonomous@: the user's words logged as what they switch the mode to.
+chiefSwitchesMode ::
+    (Shell es) => Autonomous.Command -> Eff es (Either Failure Text)
+chiefSwitchesMode command = onChiefLog $ \stamp run _ ->
+    let before = linesInForce run.state
+     in case modeSwitch before command of
+            Left refusal -> ([], Left (switchRefused before command refusal))
+            Right (done, event) ->
+                fmap (switchedText done . snd)
+                    <$> loggedAll stamp run (map (Cli,) (toList event))
+  where
+    switchedText done after =
+        Autonomous.outcomeText (linesInForce after.state) command done
+
+-- | What the command does to the mode, and the line it logs, if any.
+modeSwitch ::
+    Autonomous.InForce ->
+    Autonomous.Command ->
+    Either Autonomous.Refusal (Autonomous.Outcome, Maybe Event)
+modeSwitch inForce command =
+    Autonomous.switched inForce command <&> \done -> (done, lineFor done)
+  where
+    lineFor = \case
+        Autonomous.LogsMode replaces -> Just (said AutonomousInstruction replaces)
+        Autonomous.LogsRule mode -> Just (said RuleInstruction (Just mode))
+        Autonomous.AlreadyOn -> Nothing
+        Autonomous.AlreadyOff -> Nothing
+    said kind = Instructed (Instruction kind command.words Nothing)
+
+-- | The user's instructions in force, as the switch of the mode reads them.
+linesInForce :: RunState -> Autonomous.InForce
+linesInForce state = switchLine <$> state.instructions
+  where
+    switchLine (Instruction kind text _) = Autonomous.Line (switchKind kind) text
+    switchKind = \case
+        AutonomousInstruction -> Autonomous.TheMode
+        RuleInstruction -> Autonomous.Rule
+        GoalInstruction -> Autonomous.AnotherKind
+        ScopeInstruction -> Autonomous.AnotherKind
+        PermissionInstruction -> Autonomous.AnotherKind
+
+switchRefused ::
+    Autonomous.InForce -> Autonomous.Command -> Autonomous.Refusal -> Failure
+switchRefused inForce command refusal =
+    Failure
+        BadInput
+        "autonomous mode"
+        (Autonomous.refusalWhy refusal)
+        (Autonomous.fixTexts inForce command refusal)
 
 {- | The item a command to this run is for, read only: refused for an item about
 another run, which the act would hide, naming the same command to that one.

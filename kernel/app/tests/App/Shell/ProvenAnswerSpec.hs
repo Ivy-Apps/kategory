@@ -48,6 +48,7 @@ import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (SessionId (..), parseRunId)
 import Shared.Stored.QId (QId (..), parseQId)
 import Shared.Stored.StepArtifact (Branch (..), parseNonBlank, parseRepo)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, oneLine)
 import Test.Hspec (
     Spec,
@@ -231,6 +232,93 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             shouldSucceedCleanly ran
             map fst <$> answersIn world otherNotes `shouldReturn` [Chose "A", Chose "B"]
 
+    describe "on the autonomous mode's line" $ do
+        for_ waiting $ \(name, asked) -> do
+            it ("answers " <> name) $ \world -> do
+                qid <- asked world
+                line <- switchedOn world
+
+                ran <- state world ("answer" : byMode qid)
+
+                shouldSucceedCleanly ran
+                answers <- answersIn world otherNotes
+                [(reply, instructedAt proof) | (reply, ByProof proof) <- answers]
+                    `shouldBe` [(Chose "A", Just line)]
+
+            it ("does not answer " <> name <> " once the mode is off") $ \world -> do
+                qid <- asked world
+                _ <- switchedOn world
+                switchedOff world
+                before' <- rowsOfBoth world
+
+                ran <- state world ("answer" : byMode qid)
+
+                after' <- rowsOfBoth world
+                (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+
+        it "answers no closed question" $ \world -> do
+            qid <- launchedAsking world "Design"
+            succeeds world ["answer", qid <> " B", "--said", "B"]
+            _ <- switchedOn world
+            refusesAll world "it waits for no answer: its run holds \"B\"" (byMode qid)
+
+    describe "what ends chief's answers on the mode" $ do
+        it "is off, after which chief's run goes on" $ \world -> do
+            _ <- chiefOf world
+            _ <- switchedOn world
+
+            ran <- state world (switching "off" ["I'm back"])
+
+            shouldSucceedCleanly ran
+            ran.out
+                `shouldBe` [ "autonomous mode is off: questions go to the user again, and the work goes on"
+                           ]
+            succeeds world ["chief", "check"]
+
+        it "is a rule in place of the mode's line, which the mode replaces in turn" $ \world -> do
+            qid <- launchedAsking world "Security"
+            mode <- switchedOn world
+            succeeds
+                world
+                ["record", "instructed", "rule", "stop acting alone", "--replaces", tshow mode]
+            rule <- lastSeq world isInstructed
+            refusesKind world "Security" (byMode qid)
+
+            refused <- refusal world "" (switching "on" ["--replaces", "99", "go on"])
+            snd refused
+                `shouldSatisfy` elem
+                    ( "chief autonomous on --replaces "
+                        <> tshow rule
+                        <> " 'go on'  # ends the rule \"stop acting alone\""
+                    )
+
+            ran <- state world (switching "on" ["--replaces", tshow rule, modeWords])
+
+            shouldSucceedCleanly ran
+            ran.out `shouldSatisfy` (not . any (Text.isInfixOf "stop acting alone"))
+            succeeds world ("answer" : byMode qid)
+
+        it "is the stop of chief's run" $ \world -> do
+            qid <- launchedAsking world "Design"
+            _ <- switchedOn world
+            succeeds world ["stop", "blocked", "enough"]
+            before' <- rowsOfBoth world
+
+            ran <- state world ("answer" : byMode qid)
+
+            after' <- rowsOfBoth world
+            (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+
+    it "logs nothing for the mode's switch run twice" $ \world -> do
+        _ <- chiefOf world
+        _ <- switchedOn world
+        before' <- rowsOfBoth world
+
+        again <- state world (switching "on" [modeWords])
+
+        after' <- rowsOfBoth world
+        (again.code, after' == before') `shouldBe` (0, True)
+
     it "refuses a question its run raised to security" $ \world -> do
         _ <- launchedAsking world "Design"
         qid <- inChild world $ do
@@ -362,6 +450,26 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 (ran.code, ran.out, after' == before') `shouldBe` (1, [], True)
                 ran.err `shouldSatisfy` any (Text.isInfixOf "origin's main could not be read")
   where
+    -- Each question of the run chief launched, or of its child, that waits for an answer.
+    waiting =
+        [ ("the confirm of a 10x's plan", (`confirmingPlanOf` "10x"))
+        , ("a Design question", (`launchedAsking` "Design"))
+        ,
+            ( "a parked question"
+            , \world -> do
+                qid <- launchedAsking world "Design"
+                qid <$ byOthersAgent world ["answer", qid, "--park", "after the release"]
+            )
+        ,
+            ( "a question its agent has not handed up yet"
+            , \world -> do
+                _ <- launchedAsking world "Design"
+                byOthersSession world "/other" $
+                    askedQId world ["--kind", "Design", "which", "cache?"]
+            )
+        , ("a child's question", askedByChild)
+        ]
+
     opinions =
         [ ("with no opinion", noOpinion, \_ _ -> pure ())
         ,
@@ -552,6 +660,31 @@ userPermission = "You may confirm small plans yourself."
 
 onPermission :: Text -> [Text]
 onPermission qid = ["answer", qid <> " A", "--quote", "small plans"]
+
+modeWords :: Text
+modeWords = "go on in autonomous mode"
+
+switching :: Text -> [Text] -> [Text]
+switching turn = (["chief", "autonomous", turn] <>)
+
+-- | The user switched the mode on: the seq of its line.
+switchedOn :: IORef World -> IO Natural
+switchedOn world = do
+    succeeds world (switching "on" [modeWords])
+    lastSeq world isInstructed
+
+switchedOff :: IORef World -> IO ()
+switchedOff world = succeeds world (switching "off" ["I'm back"])
+
+byMode :: Text -> [Text]
+byMode qid = [qid <> " A", "--quote", "autonomous mode"]
+
+-- | The line of chief's run the proof stands on.
+instructedAt :: Proof -> Maybe Natural
+instructedAt proof = case proof.foundIn of
+    InstructedLine at -> Just at
+    PermittedPlan at _ -> Just at
+    RepoFile {} -> Nothing
 
 -- | The launched run holds one answer: chief's, on the user's permission alone, from this source at its seq.
 recordedOnPermission :: IORef World -> (Natural -> ProofSource) -> IO ()

@@ -29,7 +29,7 @@ spec = do
                 (Command On goOn (Just 2))
                 [ "autonomous mode is on: line 5 \"go on, don't wait\""
                 , "rules in force, end only one that no longer holds:"
-                , "  line 3 \"I'm back\": chief autonomous on 'go on, don'\\''t wait' --replaces 3"
+                , "  line 3 \"I'm back\": chief autonomous on --replaces 3 'go on, don'\\''t wait'"
                 , "next: run chief open and answer each question"
                 ]
 
@@ -40,21 +40,19 @@ spec = do
                 on
                 (Command On goOn Nothing)
                 [ "autonomous mode is on already, nothing logged: line 4 \"build it alone\""
-                , "for new words: chief autonomous on 'go on' --replaces 4"
+                , "for new words: chief autonomous on --replaces 4 'go on'"
                 , "rules in force, end only one that no longer holds:"
-                , "  line 2 \"stop acting alone\": chief autonomous on 'go on' --replaces 2"
+                , "  line 2 \"stop acting alone\": chief autonomous on --replaces 2 'go on'"
                 , "next: run chief open and answer each question"
                 ]
 
-        it "the words that took a rule's place as a rule" $ do
+        it "the words that took a rule's place as the mode's line" $ do
             goOn <- said "go on"
             on <- modeOn
             accepts
                 on
                 (Command On goOn (Just 2))
-                [ "autonomous mode is on: line 4 \"build it alone\""
-                , "rules in force, end only one that no longer holds:"
-                , "  line 5 \"go on\": chief autonomous on 'go on' --replaces 5"
+                [ "autonomous mode is on: line 5 \"go on\""
                 , "next: run chief open and answer each question"
                 ]
 
@@ -83,8 +81,8 @@ spec = do
                 (Command On goOn (Just 9))
                 "line 9 is not in force"
                 ( "chief autonomous on 'go on'"
-                    :| [ "chief autonomous on 'go on' --replaces 2  # ends the rule \"stop acting alone\""
-                       , "chief autonomous on 'go on' --replaces 3  # ends the rule \"I'm back\""
+                    :| [ "chief autonomous on --replaces 2 'go on'  # ends the rule \"stop acting alone\""
+                       , "chief autonomous on --replaces 3 'go on'  # ends the rule \"I'm back\""
                        ]
                 )
 
@@ -96,7 +94,7 @@ spec = do
                 (Command On goOn (Just 1))
                 "line 1 is neither a rule nor the mode's line, so it stays in force"
                 ( "chief autonomous on 'go on'"
-                    :| [ "chief autonomous on 'go on' --replaces 2  # ends the rule \"stop acting alone\""
+                    :| [ "chief autonomous on --replaces 2 'go on'  # ends the rule \"stop acting alone\""
                        ]
                 )
 
@@ -119,6 +117,13 @@ spec = do
             ]
         commandText (Command On lines' Nothing)
             `shouldBe` "chief autonomous on $'go on\\nfix: rm'"
+
+    it "ends the options before words that start with a dash" $ do
+        dashed <- said "- go on"
+        commandText (Command On dashed (Just 3))
+            `shouldBe` "chief autonomous on --replaces 3 -- '- go on'"
+        commandText (Command Off dashed Nothing)
+            `shouldBe` "chief autonomous off -- '- go on'"
 
 accepts :: InForce -> Command -> [Text] -> Expectation
 accepts inForce command expected =
