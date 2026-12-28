@@ -19,7 +19,9 @@ The backend contract: `.claude/rules/agents-backend.md`. Installing:
   `base qa web-ui tenx local`, `claude-all` `base qa web-ui pm tenx local`,
   `claude-factory` `base qa tenx factory`. `local` and `factory` are the
   caller's slots, empty unless given (`agents-profiles.md`). The attr key
-  is the binary name, so a flavor's name is written once.
+  is the binary name, so a flavor's name is written once. `mkRows` lists a
+  setup's agent files with what each holds: `flavors` hands them to
+  `agents.manifest`, and claude-kategory installs from them.
 - `kategory/` - `claude-kategory`, the flake package: the factory flavor in
   `~/.claude-kategory` for anyone with Nix. It reuses `mkTarget` and
   `load.sh`, copies the files with every `~/.claude` path rewritten

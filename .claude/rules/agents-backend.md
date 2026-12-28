@@ -25,7 +25,7 @@ A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 | Part | Pure | Owns | Must not |
 |---|---|---|---|
-| `default.nix` | yes | the flavors: each its list of profiles plus vendor settings | hold agent content |
+| `default.nix` | yes | the flavors: each its list of profiles plus vendor settings; `flavors`, their files for `agents.manifest` | hold agent content |
 | `codegen/` | yes | the vendor's format, fields it cannot honour | touch `$HOME`, hold catalogs |
 | `budget/` | yes | sizes only the vendor's format adds | repeat the agnostic budget |
 | `link/` | no | the paths it writes in `$HOME` | branch on prior state or run order |
