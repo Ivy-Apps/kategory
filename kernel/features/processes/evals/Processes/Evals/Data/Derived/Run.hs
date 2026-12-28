@@ -22,6 +22,7 @@ import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Engine.Run.Stored.Span (ModelId)
 import Numeric.Natural (Natural)
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (Sha)
 
 -- | The run to judge, the baseline on main and, once asked for, the run of the branch's start.
@@ -33,7 +34,8 @@ data Run = Run
     , mainCommit :: Sha
     , model :: ModelId
     , client :: ClientVersion
-    , casesTree :: TreeId
+    , -- | Git's id of the folder of cases.
+      casesTree :: TreeId
     , graderVersion :: GraderVersion
     , cases :: Map CaseId CaseCounts
     , tokens :: Tokens
@@ -46,10 +48,6 @@ newtype SuiteName = SuiteName Text
 
 -- | The version of the client that ran the agents.
 newtype ClientVersion = ClientVersion Text
-    deriving stock (Eq, Show)
-
--- | Git's id of the folder of cases: a tree, so no 'Sha', which is a commit.
-newtype TreeId = TreeId Text
     deriving stock (Eq, Show)
 
 -- | Raised by hand when the same transcript, or the same case, would now count differently.
