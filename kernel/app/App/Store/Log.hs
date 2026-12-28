@@ -41,6 +41,7 @@ module App.Store.Log (
     gapsReport,
     terminalLines,
     usageReport,
+    frictionReport,
     sql,
     runLogIO,
     runLogWith,
@@ -50,6 +51,7 @@ module App.Store.Log (
     projected,
 ) where
 
+import App.Friction qualified as Friction
 import App.Projections qualified as Registry
 import App.Reports qualified as Report
 import Control.Exception (IOException, throw)
@@ -66,7 +68,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (
     Dispatch (Dynamic),
     DispatchOf,
@@ -148,6 +150,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.StepArtifact (Repo, Url (..), parseRepo)
+import Shared.Stored.Words (timeText)
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -199,6 +202,11 @@ data Log :: Effect where
     real store answers it, as 'Report'.
     -}
     ReportUsage :: Bounds -> Maybe RunId -> [Group] -> Log m Text
+    {- | The friction report ("App.Friction") as read at this time, over the
+    window from the time given, else from its default. Only the real store
+    answers it, as 'Report'.
+    -}
+    ReportFriction :: UTCTime -> Maybe UTCTime -> Log m Text
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -440,6 +448,10 @@ gapsReport window repo format =
 usageReport :: (Log :> es) => Bounds -> Maybe RunId -> [Group] -> Eff es Text
 usageReport bounds run = send . ReportUsage bounds run
 
+-- | What slowed agents down, read at the first time, since the second or else 'Friction.windowStart''s default.
+frictionReport :: (Log :> es) => UTCTime -> Maybe UTCTime -> Eff es Text
+frictionReport now = send . ReportFriction now
+
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
@@ -530,12 +542,30 @@ overRows upcasts = \case
             )
     ReportedGaps window ->
         send (Store.Reading (\ro -> Report.gaps ro (filterOf window.since window.run)))
-            >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
+            >>= gapsShown
+    ReportFriction now since -> do
+        let start = Friction.windowStart now since
+        (hookOnly, groups, stored) <-
+            send
+                ( Store.Reading
+                    ( \ro ->
+                        (,,)
+                            <$> Report.hookOnly
+                                ro
+                                (timeText start)
+                                (timeText (addUTCTime (-settling) now))
+                            <*> Report.signalGroups ro (timeText start)
+                            <*> Report.gaps ro (filterOf (Just start) Nothing)
+                    )
+                )
+        Friction.friction start hookOnly groups <$> gapsShown stored
     ReportUsage bounds run groups ->
         send (Store.Reading (fmap tsv . usageOf bounds run groups))
     Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
   where
     orThrow = either (throwIO . userError) pure
+    gapsShown =
+        orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
     worktreeAt = Store.Worktree . Text.pack
     pathOf (Store.Worktree worktree) = Text.unpack worktree
@@ -562,14 +592,20 @@ usageOf bounds run groups ro =
         (map groupName groups)
         ro
         (filterOf bounds.since run)
-        (Field.encode Field.time <$> bounds.until)
+        (timeText <$> bounds.until)
 
 filterOf :: Maybe UTCTime -> Maybe RunId -> Report.Filter
 filterOf since run =
     Report.Filter
-        { since = Field.encode Field.time <$> since
+        { since = timeText <$> since
         , run = runIdText <$> run
         }
+
+{- | How long the listener may take to store a request: one a hook stored
+later than this before now is no loss yet.
+-}
+settling :: NominalDiffTime
+settling = 600
 
 sqlRefusal :: Refused -> SqlRefusal
 sqlRefusal = \case

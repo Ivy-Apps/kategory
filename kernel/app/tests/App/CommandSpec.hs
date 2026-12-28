@@ -1671,6 +1671,17 @@ spec = describe "App.Command" $ do
                     , "role is named twice: each group is one column, named once"
                     )
 
+    describe "report friction" $ do
+        let since argv =
+                parse ("report" : "friction" : argv) >>= \case
+                    ReportFriction from -> Right from
+                    _ -> Left "not the friction report"
+        it "takes --since, or none for the default window" $
+            map since [[], ["--since", "2026-12-01T00:00:00Z"]]
+                `shouldBe` [Right Nothing, Right (parseBound "2026-12-01T00:00:00Z")]
+        it "refuses a --since that is no RFC 3339 date-time" $
+            failureWhat (since ["--since", "3 days"]) `shouldBe` Just "--since 3 days"
+
     describe "help" $ do
         it "record's help lists every event the flow's arrows take from a lead" $
             -- An await's edges take no event, nor a fork of child runs', whose child's
@@ -1711,6 +1722,12 @@ spec = describe "App.Command" $ do
             golden
                 "usage/state-report-usage-help.txt"
                 (helpOf ["report", "usage", "--help"])
+        it "of state report" $
+            golden "usage/state-report-help.txt" (helpOf ["report", "--help"])
+        it "of state report friction" $
+            golden
+                "usage/state-report-friction-help.txt"
+                (helpOf ["report", "friction", "--help"])
         it "of state brief" $
             golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
         it "of state task" $

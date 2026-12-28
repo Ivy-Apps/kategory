@@ -70,6 +70,7 @@ module App.Command (
     roleFamilies,
 ) where
 
+import App.Friction qualified as Friction
 import App.Record (
     Args (..),
     Arity (..),
@@ -126,6 +127,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
+import Data.Time (UTCTime)
 import Data.Version (showVersion)
 import Engine.Graph.Flow (
     AgentRole (..),
@@ -516,6 +518,8 @@ data Command
       if one is given, summed by these groups in this order, as TSV.
       -}
       ReportUsage Range (Maybe RunId) [Group]
+    | -- | What slowed agents down, ranked by runs hit, since this time, else over 'Friction.defaultDays'.
+      ReportFriction (Maybe UTCTime)
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
@@ -1342,6 +1346,20 @@ commandInfo steps scope argv =
                                 "Per group, the tokens of every model request (v_usage), with --run only its tree's; estimated 1: some counts are estimates"
                                 usageReportOf
                             <> sub
+                                "friction"
+                                "What slowed agents down, by runs hit: the signals (v_signals) by code, then the open gap clusters"
+                                ( fmap ReportFriction . traverse (timeOf "friction" "--since")
+                                    <$> optional
+                                        ( textOption
+                                            "since"
+                                            "<time>"
+                                            ( "only what came at or after this RFC 3339 time; else the last "
+                                                <> show Friction.defaultDays
+                                                <> " days"
+                                            )
+                                        )
+                                )
+                            <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
                                 ( ( \pr format ->
@@ -1377,7 +1395,7 @@ commandInfo steps scope argv =
                         )
                     )
                     ( Optparse.progDesc
-                        "Print a fixed report as TSV, or a PR's review"
+                        "Print a fixed report as TSV, what slowed agents down, or a PR's review"
                     )
                 )
             , -- A statement may open with a comment's dashes.
@@ -1495,7 +1513,7 @@ commandInfo steps scope argv =
             "One row per run: its status, counts, tokens, open gaps and signals; then the tokens no run claims, as unattributed"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
-            "Each refusal, stop, override, void, extension and stuck question (v_signals)"
+            "Each refusal, refused hand-back or spawn, agent error, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
     -- A time this report's option names, its fix that report's.
@@ -3382,6 +3400,7 @@ hatchOf = \case
     Report {} -> Nothing
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
+    ReportFriction _ -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing

@@ -920,24 +920,28 @@ FROM events
 WHERE session_id IS NOT NULL
 GROUP BY run_id, session_id;
 CREATE VIEW v_signals AS
--- Friction that the log shows by itself: one row per refusal, stop, override, void,
--- extension and stuck question. Voided lines are included.
+-- Friction that the log shows by itself: one row per refusal, refused hand-back,
+-- refused spawn, agent error, stop, override, void, extension and stuck question. Voided lines are included.
 SELECT
   run_id,                               -- the run
   seq,                                  -- the event's seq
   time,                                 -- the event's time
   session_id,                           -- the session that wrote it, if any
   CASE type WHEN 'asked' THEN 'stuck' ELSE type END AS signal,
-                                        -- refused, stop, overridden, voided, extend or stuck
+                                        -- refused, handback_refused, spawn_refused, agent_error, stop, overridden,
+                                        -- voided, extend or stuck
   CASE type
     WHEN 'refused' THEN data ->> '$.code'
+    WHEN 'handback_refused' THEN data ->> '$.error_type'
+    WHEN 'spawn_refused' THEN data ->> '$.reason'
+    WHEN 'agent_error' THEN data ->> '$.error_type'
     WHEN 'stop' THEN data ->> '$.reason'
     WHEN 'overridden' THEN data ->> '$.to'
-  END AS code,                          -- the refusal code, the stop reason or the state an override went to
+  END AS code,                          -- the refusal or error code, the stop reason or the state an override went to
   coalesce(data ->> '$.message', data ->> '$.detail', data ->> '$.reason', data ->> '$.question') AS detail
                                         -- the words that came with it
 FROM events
-WHERE type IN ('refused', 'stop', 'overridden', 'voided', 'extend')
+WHERE type IN ('refused', 'handback_refused', 'spawn_refused', 'agent_error', 'stop', 'overridden', 'voided', 'extend')
    OR (type = 'asked' AND data ->> '$.question_kind' = 'stuck');
 CREATE VIEW v_steps AS
 -- Each step visit with its length and the agent time inside it.
