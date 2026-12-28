@@ -262,7 +262,8 @@ dueQuery call now prs polls =
         ]
 
 keyed ::
-    (HasField "url" pr Url) => Polls -> [(owner, pr)] -> [(QueryKey, (Repo, PullsQuery))]
+    (HasField "url" pr Url) =>
+    Polls -> [(owner, pr)] -> [(QueryKey, (Repo, PullsQuery))]
 keyed polls prs =
     [ ((repoKey repo, part), (repo, query))
     | sameRepo <-
@@ -445,7 +446,12 @@ tickCall now runs items pairs paces =
 
 -- | What the query of this list told at this time, or why it told nothing.
 listAnswered ::
-    UTCTime -> PullList -> QueryKey -> Either Text PullsReply -> Paces pair -> Paces pair
+    UTCTime ->
+    PullList ->
+    QueryKey ->
+    Either Text PullsReply ->
+    Paces pair ->
+    Paces pair
 listAnswered now list key answer paces = case list of
     OfRuns -> Paces limit (told paces.runs) paces.items paces.unread
     OfItems -> Paces limit paces.runs (told paces.items) paces.unread

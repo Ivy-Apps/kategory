@@ -302,7 +302,10 @@ sightings =
     , (ChangesRequested (at 9), obstacle Roadmap.ChangesRequested)
     , (Commented (at 9), obstacle Roadmap.Commented)
     , (Ready, obstacle Roadmap.NotApproved)
-    , (Approved (Approval approvedSha (at 9)) [], Roadmap.SeenUnmerged Roadmap.CanMerge)
+    ,
+        ( Approved (Approval approvedSha (at 9)) []
+        , Roadmap.SeenUnmerged Roadmap.CanMerge
+        )
     ]
         <> [(Blocked block, obstacle Roadmap.Blocked) | block <- [minBound ..]]
         <> [(Held hold, obstacle Roadmap.AgentAtWork) | hold <- [minBound ..]]

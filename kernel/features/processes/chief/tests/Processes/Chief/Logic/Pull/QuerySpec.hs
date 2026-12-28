@@ -109,15 +109,17 @@ spec = describe "Processes.Chief.Logic.Pull.Query" $ do
                 `shouldBe` map
                     (Right . BasedOn (Branch "epic/x"))
                     [OverThere, OverThere, DraftThere]
-        it "tells of an unknown merge state for that item's PR alone, and refuses today's list whole" $ do
-            let told parse =
-                    parsedBy parse (7 :| [9]) [] $
-                        repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
-                mergedPull = with ["state" .= t "MERGED", "mergedAt" .= at 300]
-            fmap answersOf (told parseItemPulls)
-                `shouldBe` Right [(7, NotToldYet), (9, Told (PullGen.pull (MergedAt (at 300))))]
-            told parsePulls
-                `shouldBe` Left "Error in $: GitHub has not computed yet whether the PR merges"
+        it
+            "tells of an unknown merge state for that item's PR alone, and refuses today's list whole"
+            $ do
+                let told parse =
+                        parsedBy parse (7 :| [9]) [] $
+                            repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
+                    mergedPull = with ["state" .= t "MERGED", "mergedAt" .= at 300]
+                fmap answersOf (told parseItemPulls)
+                    `shouldBe` Right [(7, NotToldYet), (9, Told (PullGen.pull (MergedAt (at 300))))]
+                told parsePulls
+                    `shouldBe` Left "Error in $: GitHub has not computed yet whether the PR merges"
         it "reads a dismissed review as no opinion" $
             fmap
                 opinionsOf

@@ -12,7 +12,10 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (HeldPr (url), Lineage)
 import Processes.Chief.Logic.Pull (Approver (..), Stage (..))
-import Processes.Chief.Logic.Pull.Query (PullAnswer (..), PullsReply (PullsRead))
+import Processes.Chief.Logic.Pull.Query (
+    PullAnswer (..),
+    PullsReply (PullsRead),
+ )
 import Processes.Chief.Logic.Pull.Reads
 import Processes.Chief.Logic.Waiting (readyPrs)
 import Processes.Chief.Testlib.LineageGen (engineer, one, ready)
@@ -89,10 +92,11 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                            , (70, Queried OfItems web)
                            ]
 
-        it "asks for the one limit after either list fails, and does nothing until it resets" $
-            [ ticksIn 200 answers [] ["a"]
-            | answers <- [[Fails (at 170)], [Tells, Fails (at 170)]]
-            ]
+        it
+            "asks for the one limit after either list fails, and does nothing until it resets"
+            $ [ ticksIn 200 answers [] ["a"]
+              | answers <- [[Fails (at 170)], [Tells, Fails (at 170)]]
+              ]
                 `shouldBe` [
                                [ (0, Queried OfRuns api)
                                , (10, Limited)
@@ -110,38 +114,45 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                                ]
                            ]
 
-        it "waits after each failed ancestry read as after a failed query, and reads the next one" $
-            [ (after, pair)
-            | (after, Ancestry pair) <- ticksIn 500 [] (replicate 3 "a") ["a", "b"]
-            ]
+        it
+            "waits after each failed ancestry read as after a failed query, and reads the next one"
+            $ [ (after, pair)
+              | (after, Ancestry pair) <- ticksIn 500 [] (replicate 3 "a") ["a", "b"]
+              ]
                 `shouldBe` [(20, "a"), (30, "b"), (80, "a"), (200, "a"), (440, "a")]
 
-        it "makes no call before the one limit resets, nor one query twice in a minute" . hedgehog $ do
-            answers <- forAll (Gen.list (Range.linear 0 30) genAnswer)
-            let calls = ticksIn 7200 answers [] ["a"]
-                queries = [(after, list) | (after, Queried list _) <- calls]
-                resets =
-                    [ (after, diffUTCTime reset (at 0))
-                    | ((after, _), Fails reset) <- zip queries answers
-                    ]
-                early =
-                    [ (failed, call)
-                    | (failed, reset) <- resets
-                    , call@(after, asked) <- calls
-                    , asked /= Limited
-                    , failed < after
-                    , after < reset
-                    ]
-                gaps list =
-                    let times = [after | (after, list') <- queries, list' == list]
-                     in zipWith (-) (drop 1 times) times
-            annotateShow calls
-            cover 30 "a limit spent for long" (any (\(failed, reset) -> reset > failed + 600) resets)
-            early === []
-            assert (all (>= 60) (foldMap gaps [minBound ..]))
+        it "makes no call before the one limit resets, nor one query twice in a minute"
+            . hedgehog
+            $ do
+                answers <- forAll (Gen.list (Range.linear 0 30) genAnswer)
+                let calls = ticksIn 7200 answers [] ["a"]
+                    queries = [(after, list) | (after, Queried list _) <- calls]
+                    resets =
+                        [ (after, diffUTCTime reset (at 0))
+                        | ((after, _), Fails reset) <- zip queries answers
+                        ]
+                    early =
+                        [ (failed, call)
+                        | (failed, reset) <- resets
+                        , call@(after, asked) <- calls
+                        , asked /= Limited
+                        , failed < after
+                        , after < reset
+                        ]
+                    gaps list =
+                        let times = [after | (after, list') <- queries, list' == list]
+                         in zipWith (-) (drop 1 times) times
+                annotateShow calls
+                cover
+                    30
+                    "a limit spent for long"
+                    (any (\(failed, reset) -> reset > failed + 600) resets)
+                early === []
+                assert (all (>= 60) (foldMap gaps [minBound ..]))
 
-        it "leaves out a PR whose merge state GitHub has not told, but not one it does not show" $
-            shownAfter [[(2, NotToldYet), (3, NotShown)]]
+        it
+            "leaves out a PR whose merge state GitHub has not told, but not one it does not show"
+            $ shownAfter [[(2, NotToldYet), (3, NotShown)]]
                 `shouldBe` ([("second", False)], [])
 
         it "tells of a PR seen merged, though the reply before had not told of it yet" $
@@ -225,7 +236,8 @@ ticksIn ::
     NominalDiffTime -> [Answer] -> [Text] -> [Text] -> [(NominalDiffTime, Ticked)]
 ticksIn long answers failing pairs =
     [ (after, call)
-    | (after, Just call) <- unfoldr tick (0, at 0, answers, (failing, pairs), freshPaces)
+    | (after, Just call) <-
+        unfoldr tick (0, at 0, answers, (failing, pairs), freshPaces)
     ]
   where
     tick (after, reset, left, (fails, unread), paces)
