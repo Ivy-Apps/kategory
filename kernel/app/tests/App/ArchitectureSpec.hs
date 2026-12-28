@@ -241,7 +241,8 @@ spec = describe "kernel architecture" $ do
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
 {- | The libraries of the kernel's code. Most hold one feature. Features in a
-loop share one, until the last import that closes the loop goes.
+loop share one, until the last import that closes the loop goes. Each imports
+only those named before it.
 -}
 data Library
     = Shared
@@ -267,6 +268,8 @@ data Library
     | HandoverStored
     | HooksStored
     | Run
+    | Handbacks
+    | App
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 libraries :: [Library]
@@ -299,11 +302,11 @@ featureDirs = \case
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
     HooksStored -> ["features/processes/hooks/stored"]
-    Run ->
-        [ "run"
-        , "app"
+    Run -> ["run"]
+    Handbacks -> ["features/processes/handbacks"]
+    App ->
+        [ "app"
         , "features/processes/chief"
-        , "features/processes/handbacks"
         , "features/processes/handover"
         , "features/processes/hooks"
         , "features/processes/poster"
@@ -337,8 +340,11 @@ allowed =
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
-        Run -> filter (/= Run) libraries
+        Run -> before Run
+        Handbacks -> before Handbacks
+        App -> before App
   where
+    before library = takeWhile (/= library) libraries
     core = [Shared, Engine]
     inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
     inFlow = Blocks : inBlocks
@@ -394,31 +400,39 @@ liftedSpecs =
             , "flows-blocks-testlib"
             , "flows-engineer"
             , "flows-tenx"
-            , "joined-run"
+            , "joined-app"
+            , "run"
             , "run-testlib"
             ]
         )
     , -- Gaps are read off a folded run.
-      ("facts-gaps-tests", ["joined-run", "run-testlib"])
+      ("facts-gaps-tests", ["run", "run-testlib"])
     , -- A stopgap is read off a folded run.
-      ("facts-notes-tests", ["joined-run", "run-testlib"])
+      ("facts-notes-tests", ["run", "run-testlib"])
     , -- A requirement is judged in a run's log.
 
         ( "facts-requirements-tests"
-        , ["facts-workgraph-testlib", "joined-run", "run-testlib"]
+        , ["facts-workgraph-testlib", "run", "run-testlib"]
         )
     , -- The review's fold is tried on logged runs.
-      ("facts-review-tests", ["joined-run", "run-testlib"])
+      ("facts-review-tests", ["run", "run-testlib"])
     , -- The usage view is read back through the log.
-      ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
+      ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
-      ("facts-workgraph-tests", ["facts-questions", "joined-run", "run-testlib"])
+
+        ( "facts-workgraph-tests"
+        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
+        )
     , -- The blocks are tried in the engineer's flow and the step table.
-      ("flows-blocks-tests", ["flows-engineer", "joined-run"])
+      ("flows-blocks-tests", ["flows-engineer", "run"])
     , -- The flow is walked with the events' generator.
       ("flows-engineer-tests", ["run-testlib"])
     , -- The flow is walked on logged runs.
-      ("flows-tenx-tests", ["joined-run", "run-testlib"])
+      ("flows-tenx-tests", ["run", "run-testlib"])
+    , -- Logged runs are stored and projected by the app.
+      ("run-testlib", ["joined-app"])
+    , -- A run is read back through the store, and led through the app's advice.
+      ("run-tests", ["joined-app"])
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.
@@ -968,6 +982,8 @@ inLayer = \case
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Hooks.Data.Stored.Codec"
         , "Processes.Hooks.Data.Stored.Observation"
+        , "Run.Claim"
+        , "Run.Commands"
         , "Run.Edits"
         , "Run.Event"
         , "Run.Fold"

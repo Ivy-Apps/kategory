@@ -69,7 +69,6 @@ module App.Next (
 
 import App.Record (
     Option (..),
-    Slot (..),
     Starts (..),
     capRecords,
     causeOwnerCommand,
@@ -79,23 +78,17 @@ import App.Record (
     concernRaiseCommand,
     decisionUsage,
     extendOption,
-    failedCommand,
-    failedHandback,
     fillWith,
     fixSliceAddUsage,
-    forwardCommand,
     goes,
-    goneCommand,
     recordCommand,
     recordOption,
     shardAddUsage,
     shardDeferUsage,
     shardDropUsage,
     sliceAddUsage,
-    slotName,
     spawnChildOption,
     stopOption,
-    voidCommand,
  )
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
@@ -298,6 +291,15 @@ import Processes.Handover.Logic.Relay (childLeadRoom)
 import Processes.Handover.Logic.Relay qualified as Relay
 import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
 import Run.Catalog qualified as Catalog
+import Run.Commands (
+    Slot (..),
+    failedCommand,
+    failedHandback,
+    forwardCommand,
+    goneCommand,
+    slotName,
+    voidCommand,
+ )
 import Run.Event (Envelope (..), Event (Asked, Forwarded))
 import Run.Event qualified as Event
 import Run.Fold (

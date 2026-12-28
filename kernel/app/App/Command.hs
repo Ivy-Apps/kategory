@@ -77,37 +77,27 @@ import App.Record (
     Option (..),
     Recordable (..),
     Recording (..),
-    Slot (..),
-    answerCommand,
     capFixes,
     causeOwnerCommand,
     causeSettledCommand,
-    commented,
     concernDropFlag,
     concernRaiseCommand,
     depsOf,
     extend,
     extendOption,
-    failedHandback,
     failedPipe,
-    forwardCommand,
     gapSourceUsage,
     recordCommand,
     recordFix,
     recordGone,
     recordables,
-    reopenInit,
-    resumeInit,
     reviewPlanDone,
     shardDeferCommand,
     shardDropCommand,
-    slot,
-    slotName,
     spawnChildOption,
     stopOption,
     triageDone,
     usageOf,
-    voidCommand,
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
@@ -311,6 +301,18 @@ import Processes.Hooks.Workflows.Listener (
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
+import Run.Commands (
+    Slot (..),
+    answerCommand,
+    commented,
+    failedHandback,
+    forwardCommand,
+    reopenInit,
+    resumeInit,
+    slot,
+    slotName,
+    voidCommand,
+ )
 import Run.Event (
     Event (
         CauseOwned,

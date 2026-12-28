@@ -111,7 +111,7 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed, WakeChecked),
     WakeDecision (..),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
     Envelope (..),
     Event (

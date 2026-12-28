@@ -42,7 +42,6 @@ import App.Next (
     requirementsPath,
     taskLine,
  )
-import App.Record (resumeInit)
 import App.Render qualified as Render
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
@@ -168,6 +167,7 @@ import Processes.Hooks.Logic.Hook (
     opensChild,
  )
 import Run.Catalog (AnyStep (..))
+import Run.Commands (resumeInit)
 import Run.Event (Envelope (..), Event (Observed, SelfResumed), labelsOf)
 import Run.Fold (
     Answer (..),

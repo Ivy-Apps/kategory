@@ -30,7 +30,6 @@ import App.Command (
     Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
     pathWord,
  )
-import App.Record (reopenInit, resumeInit)
 import App.Render (fuelBlock)
 import App.Show (
     LaterWords (..),
@@ -133,9 +132,11 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     observationType,
  )
-import Processes.Hooks.Logic.Hook (Called (..), Claim (..), latestClaim)
+import Processes.Hooks.Logic.Hook (Called (..))
 import Processes.Hooks.Logic.Route qualified as Route
 import Run.Catalog (AnyOutcome (..), Layer (..))
+import Run.Claim (Claim (..), latestClaim)
+import Run.Commands (reopenInit, resumeInit)
 import Run.Event (
     Envelope (..),
     Event (..),

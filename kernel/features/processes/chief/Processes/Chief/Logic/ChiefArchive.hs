@@ -63,18 +63,6 @@ module Processes.Chief.Logic.ChiefArchive (
     keptLine,
 ) where
 
-import App.Record (
-    Slot (WhySlot),
-    answerCommand,
-    commented,
-    forwardCommand,
-    goneCommand,
-    reopenInit,
-    resumeInit,
-    slot,
-    tellToStop,
-    voidCommand,
- )
 import Control.Monad (when)
 import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseEither)
@@ -130,7 +118,19 @@ import Processes.Chief.Logic.Waiting (readyPrs)
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SuccessorLaunched),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim)
+import Run.Commands (
+    Slot (WhySlot),
+    answerCommand,
+    commented,
+    forwardCommand,
+    goneCommand,
+    reopenInit,
+    resumeInit,
+    slot,
+    tellToStop,
+    voidCommand,
+ )
 import Run.Event (Envelope (..), Event (SelfResumed, SessionStarted), placeOf)
 import Run.Fold (ChildId (..), Open (..), RunState (..))
 import Run.Fold qualified as Fold

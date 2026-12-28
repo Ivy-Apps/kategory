@@ -13,12 +13,7 @@ import App.Command (
     hatchOf,
     refusalCode,
  )
-import App.Record (
-    Recording (Plain),
-    ownersDone,
-    reviewPlanDone,
-    slotName,
- )
+import App.Record (Recording (Plain), ownersDone, reviewPlanDone)
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (fill)
 import Data.Char (isAsciiLower)
@@ -75,6 +70,7 @@ import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
+import Run.Commands (slotName)
 import Run.Event (Event (ShardPlanned))
 import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Fold qualified as Fold

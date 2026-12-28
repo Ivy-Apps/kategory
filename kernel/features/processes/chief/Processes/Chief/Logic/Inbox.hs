@@ -45,7 +45,6 @@ module Processes.Chief.Logic.Inbox (
     resolved,
 ) where
 
-import App.Record (hungAfter)
 import Control.Applicative ((<|>))
 import Data.Foldable (find, toList)
 import Data.List (partition)
@@ -158,6 +157,7 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (AgentErrored, WakeChecked),
     WakeDecision (..),
  )
+import Run.Commands (hungAfter)
 import Run.Event (Envelope (..), Event (Chief, Observed))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold

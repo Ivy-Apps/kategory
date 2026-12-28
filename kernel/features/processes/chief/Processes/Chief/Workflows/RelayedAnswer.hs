@@ -22,14 +22,6 @@ import App.Command (
     relayForm,
     relayOtherForm,
  )
-import App.Record (
-    Slot (AnswerSlot, WhySlot),
-    commented,
-    reopenInit,
-    reviveForm,
-    slot,
-    slotName,
- )
 import App.Show (quoted)
 import Control.Applicative ((<|>))
 import Control.Monad (unless)
@@ -57,6 +49,14 @@ import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Askable (..), Root (..), Typed (..))
 import Processes.Chief.Logic.Waiting qualified as Waiting
+import Run.Commands (
+    Slot (AnswerSlot, WhySlot),
+    commented,
+    reopenInit,
+    reviveForm,
+    slot,
+    slotName,
+ )
 import Run.Event (Envelope (..), Event (Answered, Voided))
 import Run.Fold (RunState (..), pendingAt)
 import Run.Fold qualified as Fold

@@ -185,12 +185,61 @@ library engine
     , time
     , transformers
 
-library joined-run
+library run
+  import:          shared-properties
+  hs-source-dirs:  run
+  exposed-modules:
+    Run.Caller
+    Run.Catalog
+    Run.Claim
+    Run.Commands
+    Run.Edits
+    Run.Event
+    Run.EventCodec
+    Run.Fold
+    Run.Job
+    Run.Lifecycle
+    Run.Place
+    Run.Role
+    Run.Stall
+    Run.Strictness
+    Run.Table
+    Run.Wake
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-notes
+    , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-requirements
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:flows-architect
+    , kategory:flows-blocks
+    , kategory:flows-chief
+    , kategory:flows-engineer
+    , kategory:flows-tenx
+    , kategory:flows-upgrader
+    , kategory:processes-chief-stored
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
+    , kategory:shared
+    , text
+    , time
+
+library joined-app
   import:          shared-properties
   hs-source-dirs:
-    run app features/processes/chief features/processes/handbacks
-    features/processes/handover features/processes/hooks
-    features/processes/poster
+    app features/processes/chief features/processes/handover
+    features/processes/hooks features/processes/poster
 
   exposed-modules:
     App.Cli
@@ -246,8 +295,6 @@ library joined-run
     Processes.Chief.View.Waiting
     Processes.Chief.Workflows.ProvenAnswer
     Processes.Chief.Workflows.RelayedAnswer
-    Processes.Handbacks.Logic.Attempt
-    Processes.Handbacks.Logic.Handback
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Packet
     Processes.Handover.View.Resume
@@ -262,20 +309,6 @@ library joined-run
     Processes.Poster.View.Command
     Processes.Poster.Workflows.GitHub
     Processes.Poster.Workflows.Step
-    Run.Caller
-    Run.Catalog
-    Run.Edits
-    Run.Event
-    Run.EventCodec
-    Run.Fold
-    Run.Job
-    Run.Lifecycle
-    Run.Place
-    Run.Role
-    Run.Stall
-    Run.Strictness
-    Run.Table
-    Run.Wake
 
   other-modules:   Paths_kategory
   autogen-modules: Paths_kategory
@@ -299,16 +332,14 @@ library joined-run
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
-    , kategory:flows-architect
     , kategory:flows-blocks
-    , kategory:flows-chief
-    , kategory:flows-engineer
-    , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:processes-chief-stored
+    , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:shared
     , network
     , optparse-applicative
@@ -592,6 +623,28 @@ library processes-chief-stored
     , text
     , time
 
+library processes-handbacks
+  import:          shared-properties
+  hs-source-dirs:  features/processes/handbacks
+  exposed-modules:
+    Processes.Handbacks.Logic.Attempt
+    Processes.Handbacks.Logic.Handback
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:facts-gaps
+    , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:processes-handbacks-stored
+    , kategory:processes-hooks-stored
+    , kategory:run
+    , kategory:shared
+    , text
+
 library processes-handbacks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks/stored
@@ -746,11 +799,12 @@ library run-testlib
     , kategory:flows-engineer
     , kategory:flows-tenx
     , kategory:flows-upgrader
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:shared
     , kategory:shared-testlib
     , sqlite-simple
@@ -789,11 +843,12 @@ library app-testlib
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-hooks-stored
     , kategory:processes-hooks-testlib
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -943,9 +998,10 @@ library processes-chief-testlib
     , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-questions
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -958,7 +1014,7 @@ library processes-hooks-testlib
   exposed-modules: Processes.Hooks.Testlib.Doubles.Listener
   build-depends:
     , effectful
-    , kategory:joined-run
+    , kategory:joined-app
 
 library processes-poster-testlib
   import:          shared-properties, test-code
@@ -975,7 +1031,7 @@ library processes-poster-testlib
     , hedgehog
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:shared
     , text
     , time
@@ -1068,7 +1124,8 @@ library engine-tests
     , kategory:flows-blocks-testlib
     , kategory:flows-engineer
     , kategory:flows-tenx
-    , kategory:joined-run
+    , kategory:joined-app
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1129,11 +1186,12 @@ library run-tests
     , kategory:flows-engineer
     , kategory:flows-tenx
     , kategory:flows-upgrader
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1233,12 +1291,14 @@ library app-tests
     , kategory:flows-engineer
     , kategory:flows-tenx
     , kategory:flows-upgrader
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
+    , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1272,7 +1332,7 @@ library facts-gaps-tests
     , kategory:engine
     , kategory:facts-gaps
     , kategory:facts-gaps-testlib
-    , kategory:joined-run
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1293,7 +1353,7 @@ library facts-notes-tests
     , kategory:engine
     , kategory:facts-notes
     , kategory:facts-notes-testlib
-    , kategory:joined-run
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1335,7 +1395,7 @@ library facts-requirements-tests
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
     , kategory:facts-workgraph-testlib
-    , kategory:joined-run
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1381,7 +1441,7 @@ library facts-review-tests
     , kategory:engine
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-run
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1413,7 +1473,8 @@ library facts-usage-tests
     , kategory:engine-testlib
     , kategory:facts-usage
     , kategory:facts-usage-testlib
-    , kategory:joined-run
+    , kategory:joined-app
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1444,7 +1505,8 @@ library facts-workgraph-tests
     , kategory:facts-questions
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
-    , kategory:joined-run
+    , kategory:processes-handbacks
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1462,7 +1524,7 @@ library flows-blocks-tests
     , kategory:engine
     , kategory:flows-blocks
     , kategory:flows-engineer
-    , kategory:joined-run
+    , kategory:run
     , kategory:shared
 
 library flows-engineer-tests
@@ -1489,7 +1551,7 @@ library flows-tenx-tests
     , kategory:engine
     , kategory:facts-workgraph
     , kategory:flows-tenx
-    , kategory:joined-run
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
 
@@ -1573,11 +1635,12 @@ library processes-chief-tests
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1612,8 +1675,9 @@ library processes-handbacks-tests
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
-    , kategory:joined-run
+    , kategory:processes-handbacks
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1637,9 +1701,10 @@ library processes-handover-tests
     , kategory:app-testlib
     , kategory:engine
     , kategory:engine-testlib
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1673,11 +1738,13 @@ library processes-hooks-tests
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
+    , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1711,7 +1778,7 @@ library processes-poster-tests
     , hspec-hedgehog
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-poster-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1894,44 +1961,44 @@ executable adr-check
   import:         shared-properties
   hs-source-dirs: app/mains/adr-check
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 -- Check-only: `just architecture` runs it; no profile installs it.
 executable rules-check
   import:         shared-properties
   hs-source-dirs: app/mains/rules-check
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 executable state
   import:         shared-properties
   hs-source-dirs: app/mains/state
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 executable state-hook
   import:         shared-properties
   hs-source-dirs: app/mains/state-hook
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 executable poster
   import:         shared-properties
   hs-source-dirs: app/mains/poster
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 executable upgrader-detect
   import:         shared-properties
   hs-source-dirs: app/mains/upgrader-detect
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 executable upgrader-scrub
   import:         shared-properties
   hs-source-dirs: app/mains/upgrader-scrub
   main-is:        Main.hs
-  build-depends:  kategory:joined-run
+  build-depends:  kategory:joined-app
 
 -- The specs that run the built binaries, git or ctx: process-bound, slower.
 test-suite state-e2e
@@ -1986,9 +2053,10 @@ test-suite state-e2e
     , kategory:facts-workgraph
     , kategory:flows-upgrader
     , kategory:flows-upgrader-testlib
-    , kategory:joined-run
+    , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
+    , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib

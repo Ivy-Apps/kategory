@@ -82,7 +82,6 @@ module Processes.Handover.Logic.Relay (
     contextLine,
 ) where
 
-import App.Record (failedCommand, failedHandback, goneCommand)
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
@@ -111,6 +110,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (WakeArmed))
+import Run.Commands (failedCommand, failedHandback, goneCommand)
 import Run.Event (
     Envelope (..),
     Event (
