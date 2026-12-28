@@ -2212,6 +2212,7 @@ test-suite state-e2e
     App.E2E.RelayedAnswerSpec
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
+    App.E2E.RoadmapSpec
     App.E2E.RulesCheckSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
