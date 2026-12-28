@@ -926,7 +926,8 @@ inLayer = \case
         , "Shared.Stored.Text"
         ]
     RunLog ->
-        [ "App.ReviewReport"
+        [ "App.Friction.Window"
+        , "App.ReviewReport"
         , "Engine.Plan.Work"
         , "Engine.Run.Codec"
         , "Engine.Run.Stored.Child"

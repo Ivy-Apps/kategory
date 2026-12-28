@@ -9,12 +9,12 @@ module App.Friction (
     HookOnly (..),
     Treatment (..),
     treatmentOf,
-    defaultDays,
     windowStart,
     friction,
     newestFirst,
 ) where
 
+import App.Friction.Window (defaultDays)
 import Data.Aeson (FromJSON)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
@@ -83,10 +83,6 @@ treatmentOf signal = case signal.text of
     "extend" -> WithDetail
     "stuck" -> WithDetail
     _ -> CodeOnly
-
--- | The days the window goes back when no start is given.
-defaultDays :: Int
-defaultDays = 3
 
 -- | Where the window starts: at the time given, else 'defaultDays' before now.
 windowStart :: UTCTime -> Maybe UTCTime -> UTCTime

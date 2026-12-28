@@ -189,6 +189,7 @@ library joined-run
     App.Cli
     App.Command
     App.Friction
+    App.Friction.Window
     App.Next
     App.Projections
     App.Ready
