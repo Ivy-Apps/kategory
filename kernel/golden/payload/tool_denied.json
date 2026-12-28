@@ -1,0 +1,7 @@
+[
+{"agent":"a1b2","tool_call_id":"toolu_1","denied":{"kind":"shell","command":"git push"},"denier":{"kind":"guard","hook":"wait-guard"},"denial_reason":"that blocker's own text"},
+{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"denied","rule":"Push To Main"},"denial_reason":"no"},
+{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"denied"},"denial_reason":"no"},
+{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"no_verdict"},"denial_reason":"no"},
+{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"unavailable"},"denial_reason":"no"}
+]
