@@ -1,0 +1,228 @@
+module AgentContext.ClientSpec (spec) where
+
+import AgentContext.Canonical (canonical, sourceDir)
+import AgentContext.Client
+import AgentContext.Testlib qualified as Testlib
+import Data.Foldable (for_, toList)
+import Data.List (nub)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Hedgehog (cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = do
+    describe "expand" $ do
+        it "fills a skill on Claude Code, with no arguments or a brief" $
+            toList
+                (expand ClaudeCode called (skill "In ${CLAUDE_SKILL_DIR}: `$ARGUMENTS`."))
+                `shouldBe` ["In /home/a/skills/x: ``.", "In /home/a/skills/x: `go`."]
+
+        it "gives one form of a skill that takes no arguments" $
+            toList (expand ClaudeCode called (skill "Body.")) `shouldBe` ["Body."]
+
+        it "keeps the skill dir variable when the request names no dir" $
+            toList
+                (expand ClaudeCode (SkillFile Nothing []) (skill "${CLAUDE_SKILL_DIR}/a"))
+                `shouldBe` ["${CLAUDE_SKILL_DIR}/a"]
+
+        it "leaves a brief as it is" $
+            toList
+                ( expand
+                    ClaudeCode
+                    (SkillFile (Just "/d") ["${CLAUDE_SKILL_DIR}"])
+                    (skill "a $ARGUMENTS")
+                )
+                `shouldBe` ["a", "a ${CLAUDE_SKILL_DIR}"]
+
+        it "leaves $0 and $1, which Claude Code fills by accident" $
+            toList (expand ClaudeCode called (skill "{s=$0} $1")) `shouldBe` ["{s=$0} $1"]
+
+        it "fills nothing in a skill on OpenCode" $
+            toList (expand OpenCode called (skill variables)) `shouldBe` [variables]
+
+        for_ clients $ \client -> do
+            it ("fills nothing in another text on " <> show client) $
+                toList (expand client OtherText ("\n" <> variables <> "\n"))
+                    `shouldBe` [variables]
+
+            it ("gives trimmed forms with no repeats on " <> show client) $
+                hedgehog $ do
+                    let piece = Gen.element [" ", "\n", "a", "$ARGUMENTS", "${CLAUDE_SKILL_DIR}"]
+                        text = Text.concat <$> Gen.list (Range.linear 0 8) piece
+                    source <- forAll text
+                    briefs <- forAll (Gen.list (Range.linear 0 3) text)
+                    let forms = toList (expand client (SkillFile (Just "/d") briefs) source)
+                    cover 20 "has blank edges" (Text.strip source /= source)
+                    forms === nub (map Text.strip forms)
+
+    describe "listing" $ do
+        for_ clients $ \client ->
+            it ("gives a role's description as it is on " <> show client) $
+                listing client (ListedEntry "qa") "a <b> & c" `shouldBe` "- qa: a <b> & c"
+
+        it "escapes a skill's angle brackets, and no more, on Claude Code" $
+            listing ClaudeCode (ListedSkill (Testlib.skill "x")) "D <b> & \"q\" > x"
+                `shouldBe` "- x: D &lt;b&gt; & \"q\" &gt; x"
+
+        it "tags a skill's description on OpenCode" $
+            listing OpenCode (ListedSkill (Testlib.skill "x")) "Idea > Plan"
+                `shouldBe` "<description>Idea > Plan</description>"
+
+    describe "description" $ do
+        it "reads one plain line" $
+            description (described ["description: Plans - \"a\" > b, c#d.", "license: MIT"])
+                `shouldBe` Right "Plans - \"a\" > b, c#d."
+
+        for_
+            [ ["description: \"quoted\""]
+            , ["description: 'quoted'"]
+            , ["description: >-", "  folded"]
+            , ["description: |", "  kept"]
+            , ["description: goes", "  on"]
+            , ["description: goes", "", "  on"]
+            , ["description:", "  below"]
+            , ["description:"]
+            , ["description: a: b"]
+            , ["description: a # comment"]
+            , ["description: a", "description: b"]
+            ]
+            $ \front ->
+                it ("refuses " <> show front) $
+                    description (described front) `shouldBe` Left NotOnePlainLine
+
+        it "finds none outside the frontmatter" $
+            for_ [skill "description: a", "description: a", "---\ndescription: a\n"] $
+                \text -> description text `shouldBe` Left NoDescription
+
+    describe "clientMasks" $ do
+        for_ varying $ \(client, line, expected) ->
+            it ("masks on " <> show client <> ": " <> Text.unpack line) $ do
+                clientMasks client line `shouldBe` expected
+                clientMasks client (canonical sourceDir Nothing line) `shouldBe` expected
+
+        for_ fixed $ \(client, line) ->
+            it ("leaves on " <> show client <> ": " <> Text.unpack line) $
+                clientMasks client line `shouldBe` line
+
+        for_ clients $ \client ->
+            it ("masks line by line, and twice equals once, on " <> show client) $
+                hedgehog $ do
+                    let known = [line | (_, line, _) <- varying] <> map snd fixed
+                    lines' <- forAll (Gen.list (Range.linear 0 8) (Gen.element ("" : known)))
+                    let text = Text.intercalate "\n" lines'
+                        once = clientMasks client text
+                    cover 20 "changes the text" (once /= text)
+                    once === Text.intercalate "\n" (map (clientMasks client) lines')
+                    clientMasks client once === once
+
+clients :: [Client]
+clients = [minBound .. maxBound]
+
+called :: Source
+called = SkillFile {dir = Just "/home/a/skills/x", briefs = ["go"]}
+
+variables :: Text
+variables = "$ARGUMENTS ${CLAUDE_SKILL_DIR} $0"
+
+skill :: Text -> Text
+skill body = "---\nname: x\n---\n\n" <> body <> "\n"
+
+described :: [Text] -> Text
+described front = Text.unlines (["---", "name: x"] <> front <> ["---", "Body."])
+
+-- | Lines of captured requests, each with its masked form.
+varying :: [(Client, Text, Text)]
+varying =
+    [
+        ( ClaudeCode
+        , "x-anthropic-billing-header: cc_version=2.1.357.569; cc_entrypoint=sdk-cli;"
+        , "x-anthropic-billing-header: cc_version=2.1.357.<build>; cc_entrypoint=sdk-cli;"
+        )
+    ,
+        ( ClaudeCode
+        , "x-anthropic-billing-header: cc_version=2.1.357.da8; cc_entrypoint=sdk-cli; cc_is_subagent=true;"
+        , "x-anthropic-billing-header: cc_version=2.1.357.<build>; cc_entrypoint=sdk-cli; cc_is_subagent=true;"
+        )
+    ,
+        ( ClaudeCode
+        , "<system-reminder id=\"bffc020df3bfd02c\">"
+        , "<system-reminder id=\"<id>\">"
+        )
+    ,
+        ( ClaudeCode
+        , "</system-reminder id=\"bffc020df3bfd02c\">"
+        , "</system-reminder id=\"<id>\">"
+        )
+    ,
+        ( ClaudeCode
+        , " - Primary working directory: /build/plain/project"
+        , " - Primary working directory: <dir>"
+        )
+    , (ClaudeCode, " - OS Version: Linux 6.18.65", " - OS Version: <os>")
+    , (ClaudeCode, "Today's date is 2026-12-28.", "Today's date is <date>.")
+    ,
+        ( ClaudeCode
+        , "Contents of /build/plain/home/.claude-kategory/CLAUDE.md (user's private global instructions for all projects):"
+        , "Contents of <dir>/CLAUDE.md (user's private global instructions for all projects):"
+        )
+    ,
+        ( ClaudeCode
+        , "Base directory for this skill: /build/plain/home/.claude-kategory/skills/engineer"
+        , "Base directory for this skill: <dir>/skills/engineer"
+        )
+    , (OpenCode, "Today's date: Mon Dec 28 2026", "Today's date: <date>")
+    ,
+        ( OpenCode
+        , "  Working directory: /tmp/run/plain/project"
+        , "  Working directory: <dir>"
+        )
+    ,
+        ( OpenCode
+        , "  Workspace root folder: /tmp/run/plain/project"
+        , "  Workspace root folder: <dir>"
+        )
+    ,
+        ( OpenCode
+        , "Instructions from: " <> config <> "/AGENTS.md"
+        , "Instructions from: <dir>/AGENTS.md"
+        )
+    ,
+        ( OpenCode
+        , "Base directory for this skill: " <> config <> "/skills/pr-description"
+        , "Base directory for this skill: <dir>/skills/pr-description"
+        )
+    ,
+        ( OpenCode
+        , "<file>" <> config <> "/skills/upgrader/references/a.md</file>"
+        , "<file><dir>/skills/upgrader/references/a.md</file>"
+        )
+    ]
+  where
+    config = "/nix/store/a1iby7a0lw6g6r69i1i7w8jn4fd9xm50-opencode-kategory-config"
+
+-- | Lines that must show a change, or are no line of the client.
+fixed :: [(Client, Text)]
+fixed =
+    [
+        ( ClaudeCode
+        , "x-anthropic-billing-header: cc_version=2.1.357; cc_entrypoint=sdk-cli;"
+        )
+    ,
+        ( ClaudeCode
+        , "The exact model ID is claude-opus-5-6. Assistant knowledge cutoff is October 2026."
+        )
+    , (ClaudeCode, " - Platform: linux")
+    ,
+        ( ClaudeCode
+        , "Contents of /project/CLAUDE.md (project instructions, checked into the codebase):"
+        )
+    , (ClaudeCode, "It prints as `2024-12-30`.")
+    , (ClaudeCode, "Today's date is 2026-12-28. Use it.")
+    , (ClaudeCode, "Say: Today's date is 2026-12-28.")
+    , (ClaudeCode, "Today's date is unknown.")
+    , (OpenCode, "Today's date: see `Mon Dec 28 2026`")
+    ]
