@@ -44,11 +44,17 @@ eval_cli() {
   # Fresh unless `--detach` made it.
   run=${HARNESS_DRY_RUN_DIR:-$(mktemp -d)}
   echo "harness-dry-run: run dir $run" >&2
-  # A copy, so an edit of the checkout meanwhile reaches neither the turns nor
-  # the grades. Its name stays, as it is the suite's.
+  # Copies, so an edit or a branch switch in the checkout meanwhile reaches
+  # neither the turns nor the grades. The folder's name stays, as it is the
+  # suite's.
   cases=$run/cases/$suite
   mkdir "$run/cases"
   cp -r "$evals/$suite" "$cases"
+  # A save writes the checkout's own.
+  if ! $save; then
+    cp "$baseline" "$run/baseline.json"
+    baseline=$run/baseline.json
+  fi
   "$harness_eval" check "$cases" >&2
   meta=$(jq -n --arg mainCommit "$base" --arg casesTree "$cases_tree" '{$mainCommit, $casesTree}')
 
@@ -66,6 +72,10 @@ eval_cli() {
   last=$(tail -n 1 "$run/report")
   if ((code > 0)) || [[ $last != "significant change:"* ]]; then exit "$code"; fi
 
+  if [[ $head == "$base" ]]; then
+    not_confirmed "HEAD is itself the branch's start, so there is no second commit to compare with" "$last"
+    exit 0
+  fi
   echo "harness-dry-run: measuring the branch's start $base into $run/start" >&2
   measure_apart "$repo" "$base" "$cases" "$run/start" "$meta"
   # What went wrong is on stderr by the last line's time.
@@ -74,10 +84,14 @@ eval_cli() {
     "$harness_eval" report "${against[@]}" --start "$run/base.json" >"$run/confirmation"; then
     cat "$run/confirmation"
   else
-    echo "not confirmed: the branch's start could not be measured. The first comparison said: $last"
+    not_confirmed "the branch's start could not be measured" "$last"
   fi
   exit 0
 }
+
+# The last line of a run whose significant change got no second comparison:
+# why, $1, and the first one's outcome, $2.
+not_confirmed() { echo "not confirmed: $1. The first comparison said: $2"; }
 
 # Refuses a suite $2 that is no folder of $1 with a seed.sh, and lists those.
 need_suite() {

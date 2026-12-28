@@ -105,7 +105,8 @@ last_line() { echo "${lines[-1]}"; }
 # The one run dir.
 run_dir() {
   local dirs=("$TMPDIR"/*)
-  [ "${#dirs[@]}" -eq 1 ]
+  # errexit is off in the callers' $(...).
+  [ "${#dirs[@]}" -eq 1 ] || return 1
   echo "${dirs[0]}"
 }
 
@@ -127,7 +128,8 @@ run_dir() {
 $(git rev-parse "HEAD:$evals/first-call")" ]
   [[ $stderr == *"$head into $dir/head"*"spawn/12/act ended"* ]]
   # The turns' worlds are gone.
-  [ "$(ls "$dir")" = "cases
+  [ "$(ls "$dir")" = "baseline.json
+cases
 head
 report" ]
 }
@@ -189,6 +191,16 @@ start_not_measured() {
   start_not_measured "12 of 12 trials of this run ended in an error"
 }
 
+@test "a significant change on the branch's start itself is not confirmed, and runs no second time" {
+  git checkout -q --detach "$start"
+  harness_passing "$start" 4
+
+  run -0 --separate-stderr harness_dry_run eval first-call
+
+  [[ $(last_line) == "not confirmed: HEAD is itself the branch's start, so there is no second commit to compare with."*"significant change: worse than the baseline of "*" on these cases" ]] || fail "$output"
+  [ "$(cat "$builds")" = "$start" ]
+}
+
 @test "a run with too many errors cannot be compared, and the start does not run" {
   harness_doing "$head" "exit 1"
 
@@ -212,6 +224,16 @@ start_not_measured() {
   run -0 --separate-stderr harness_dry_run eval first-call
 
   [[ $(last_line) == "no significant change seen: 12 to 12 of 12"* ]]
+}
+
+@test "a switch to a branch without the baseline while the run goes on changes nothing in it" {
+  harness_passing "$head" 12
+  echo "git -C '$repo' checkout -q --detach '$start~1'" >"$BATS_TEST_TMPDIR/on-build"
+
+  run -0 --separate-stderr harness_dry_run eval first-call
+
+  [ ! -e "$evals/first-call.json" ]
+  [[ $(last_line) == "no significant change seen: 12 to 12 of 12"* ]] || fail "$stderr"
 }
 
 @test "the commits to kernel/ and frontend/ since the baseline are named" {
@@ -344,9 +366,11 @@ refused() {
 # In the shell that in_background starts, so that its pid is the command's.
 eval_in_place() { exec "$BATS_TEST_TMPDIR/harness-dry-run" eval first-call; }
 
-# Sends signal $1 to the command, and expects its exit code $2 and a free lock.
+# Sends signal $1 to the command, which holds the lock, and expects its exit
+# code $2 and a free lock.
 stopped_by() {
   local pid=${background[-1]} code=0
+  if flock -n "$config/.lock" true; then fail "the lock was never taken"; fi
   kill "-$1" "$pid"
   wait "$pid" || code=$?
   [ "$code" -eq "$2" ] || fail "exit $code"

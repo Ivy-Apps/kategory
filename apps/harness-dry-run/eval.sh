@@ -33,7 +33,7 @@ eval_env=(
 # whole flow's does.
 #
 # Exits 1 with the reason, all trials stopped, when it cannot start or a seed
-# fails. It owns the shell's EXIT trap while it runs.
+# fails. It owns the shell's EXIT, HUP and TERM traps while it runs.
 eval_turns() {
   local harness=$1 suite_dir=$2 out=$3 trials=$4
   local runtime_path tmux scratch held case_file trial running=0
@@ -48,6 +48,10 @@ eval_turns() {
   scratch=$(mktemp -d)
   # shellcheck disable=SC2064 # the path is fixed now
   trap "stop_trials '$scratch'" EXIT
+  # A kill of the whole group can send a second signal. Without this one could
+  # end the shell before stop_trials has run, and the trials would run on. They
+  # have a shell of their own each, where bash sets both signals back.
+  trap "trap '' HUP INT TERM; exit 143" HUP TERM
   echo "${tmux%/bin/*}" >"$scratch/hidden"
   nix-store -qR "$harness" "$eval_tools" >"$scratch/closure" || exit 1
   check_wall "$scratch"
@@ -70,7 +74,7 @@ eval_turns() {
   set +m
   # Not stop_trials: no trial is left, and the caller goes on to take signals.
   rm -rf "$scratch"
-  trap - EXIT
+  trap - EXIT HUP TERM
 }
 
 # Ends the run, before a paid turn, when the wall does not start or a command
@@ -95,8 +99,8 @@ refuse_eval() {
 }
 
 # Stops the trials that still run and waits for them, then removes $1. For a
-# shell that exits: it takes no signal from here on, as a second one, which a
-# kill of the whole group can send, would cut this short.
+# shell that exits: it takes no signal from here on, as one would cut this
+# short.
 stop_trials() {
   local group groups
   trap '' TERM INT HUP
