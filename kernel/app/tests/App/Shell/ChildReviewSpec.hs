@@ -19,19 +19,20 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     TokenWord (ReadyWord),
     Told (..),
  )
 import Engine.Store.EventRow (EventRow (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Source qualified as Log (SourceOrigin (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal, PickLoop))
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Facts.Review.View.Render (Hunk (..))
-import Run.Event (Envelope (..), Event (SpanEnded), stepTook)
+import Run.Event (Envelope (..), Event (OfEngine), stepTook)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.RequirementId (Version (..))
@@ -1167,7 +1168,7 @@ reviewOver world engineer = do
 -- | How each span the run here logged ended, in order.
 spanEndings :: IORef World -> IO [SpanEnding]
 spanEndings world =
-    logged world <&> \envelopes -> [ending | SpanEnded _ ending _ _ <- map (.event) envelopes]
+    logged world <&> \envelopes -> [ending | OfEngine (SpanEnded _ ending _ _) <- map (.event) envelopes]
 
 -- | A child run's own worktree, under the kernel's directory in @HOME@.
 ownWorktreeOf :: Text -> FilePath

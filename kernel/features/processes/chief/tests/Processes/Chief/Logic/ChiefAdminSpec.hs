@@ -9,6 +9,10 @@ import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (PermissionInstruction),
+ )
 import Hedgehog (annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -19,7 +23,6 @@ import Processes.Chief.Logic.ChiefStart (
     maxPromptBytes,
     promptText,
  )
-import Run.Event (Instruction (..), InstructionKind (PermissionInstruction))
 import Run.Testlib.EventGen (genInstruction)
 import Shared.Stored.Id (EventRef (..), SessionId (..))
 import Shared.Stored.Text (verbatimText)

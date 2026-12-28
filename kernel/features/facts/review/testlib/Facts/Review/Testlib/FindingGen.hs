@@ -51,7 +51,6 @@ import Facts.Review.Data.Stored.Finding (
     Finding (..),
     FindingId (..),
     FindingNo,
-    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -66,7 +65,6 @@ import Facts.Review.Data.Stored.Finding (
     Stated (..),
     cweIdFrom,
     findingNoFrom,
-    lineFrom,
     oneLine,
     partIndex,
     roundFrom,
@@ -74,22 +72,22 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Logic.TestCode (TestMarks (..))
-import Facts.Review.Logic.Verification (
+import Facts.Review.Data.Stored.Source (TestMarks (..))
+import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),
-    GroupStanding,
-    Quote (..),
     Reach (..),
     Reason (..),
     Verification (..),
  )
+import Facts.Review.Logic.Verification (GroupStanding)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath)
+import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath)
 import Shared.Stored.Id (seamsShard)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (NonBlank, knownNonBlank)
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.Spelled (requirementId)

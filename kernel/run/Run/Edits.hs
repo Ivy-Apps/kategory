@@ -1,25 +1,27 @@
 {- | What a fact asks to change, as the events the run logs for it, and back:
 the facts name no 'Event'.
 -}
-module Run.Edits (slotEvent, slotEdits, groupEvent, revisionsIn) where
+module Run.Edits (slotEvent, slotEdits, groupEvent, spanHeads) where
 
-import Data.Foldable (toList)
 import Data.Maybe (mapMaybe)
+import Engine.Run.Stored.Event (EngineEvent (..))
+import Facts.Feedback.Api (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Logic.Evolve (SlotEdit (..))
 import Facts.Review.Logic.Verifiers (GroupEdit (..))
-import Facts.Workgraph.Logic.Slice qualified as Slice
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    spansOf,
- )
-import Shared.Stored.Id (SliceId, SpanId)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
+import Run.Event (Event (..))
+import Shared.Stored.Id (SpanId)
 import Shared.Stored.StepArtifact (Sha)
 
 slotEvent :: SlotEdit -> Event
 slotEvent = \case
-    PlantSlot placed -> ReviewerPlanted placed
-    DropSlot slot -> ReviewerDropped slot
+    PlantSlot placed -> OfReview (ReviewerPlanted placed)
+    DropSlot slot -> OfReview (ReviewerDropped slot)
 
 -- | The edits of the plan's slots among these events.
 slotEdits :: [Event] -> [SlotEdit]
@@ -32,16 +34,12 @@ slotEdits = mapMaybe $ slot . editOf
 
 groupEvent :: GroupEdit -> Event
 groupEvent = \case
-    PlantGroup group findings -> VerifierPlanted group findings
-    LeavePastCap findings -> VerifiersPastCap findings
+    PlantGroup group findings -> OfReview (VerifierPlanted group findings)
+    LeavePastCap findings -> OfReview (VerifiersPastCap findings)
 
--- | 'Slice.revisionsIn' of these lines.
-revisionsIn :: (Foldable t) => SliceId -> t Envelope -> Maybe (Sha, Sha)
-revisionsIn slice logged =
-    Slice.revisionsIn
-        slice
-        (spansOf logged)
-        (mapMaybe (spanHead . editOf . (.event)) (toList logged))
+-- | The commit each span's checkout was at as it ended, among these events.
+spanHeads :: [Event] -> [(SpanId, Sha)]
+spanHeads = mapMaybe $ spanHead . editOf
   where
     spanHead = \case
         SpanHead ended head' -> Just (ended, head')
@@ -58,82 +56,83 @@ data Edit
 -- | Each event is spelled, so a new one says here whether a fact reads it.
 editOf :: Event -> Edit
 editOf = \case
-    Started {} -> NoEdit
-    Extended {} -> NoEdit
-    Gapped {} -> NoEdit
+    OfEngine Started {} -> NoEdit
+    OfEngine Extended {} -> NoEdit
+    OfGap Gapped {} -> NoEdit
     Took {} -> NoEdit
-    Stopped {} -> NoEdit
-    Reopened {} -> NoEdit
-    Asked {} -> NoEdit
-    RetaggedSecurity {} -> NoEdit
-    RuledOn {} -> NoEdit
-    Forwarded {} -> NoEdit
-    Answered {} -> NoEdit
-    QuestionParked {} -> NoEdit
-    Overridden {} -> NoEdit
-    Refused {} -> NoEdit
-    Spawning {} -> NoEdit
-    Spawned {} -> NoEdit
-    Resumed {} -> NoEdit
-    HandedBack {} -> NoEdit
-    TaskMoved {} -> NoEdit
-    Held {} -> NoEdit
-    ActedOn {} -> NoEdit
-    TaskAdded {} -> NoEdit
-    TaskChanged {} -> NoEdit
-    TaskDropped {} -> NoEdit
-    Restarted -> NoEdit
-    WorkerHandedBack {} -> NoEdit
-    AgentEnded {} -> NoEdit
-    Gone {} -> NoEdit
-    Voided {} -> NoEdit
-    WorktreeMoved {} -> NoEdit
-    ArtifactLogged {} -> NoEdit
-    Noted {} -> NoEdit
-    Retiered {} -> NoEdit
+    OfEngine Stopped {} -> NoEdit
+    OfEngine Reopened {} -> NoEdit
+    OfQuestion Asked {} -> NoEdit
+    OfQuestion RetaggedSecurity {} -> NoEdit
+    OfQuestion RuledOn {} -> NoEdit
+    OfQuestion Forwarded {} -> NoEdit
+    OfQuestion Answered {} -> NoEdit
+    OfQuestion QuestionParked {} -> NoEdit
+    OfEngine Overridden {} -> NoEdit
+    OfEngine Refused {} -> NoEdit
+    OfWorkgraph Spawning {} -> NoEdit
+    OfWorkgraph Spawned {} -> NoEdit
+    OfWorkgraph Resumed {} -> NoEdit
+    OfWorkgraph HandedBack {} -> NoEdit
+    OfWorkgraph TaskMoved {} -> NoEdit
+    OfWorkgraph Held {} -> NoEdit
+    OfWorkgraph ActedOn {} -> NoEdit
+    OfWorkgraph TaskAdded {} -> NoEdit
+    OfWorkgraph TaskChanged {} -> NoEdit
+    OfWorkgraph TaskDropped {} -> NoEdit
+    OfEngine Restarted -> NoEdit
+    OfEngine WorkerHandedBack {} -> NoEdit
+    OfEngine AgentEnded {} -> NoEdit
+    OfWorkgraph Gone {} -> NoEdit
+    OfEngine Voided {} -> NoEdit
+    OfEngine WorktreeMoved {} -> NoEdit
+    OfNote ArtifactLogged {} -> NoEdit
+    OfNote Noted {} -> NoEdit
+    OfNote Retiered {} -> NoEdit
     HandedOver {} -> NoEdit
-    SessionStarted {} -> NoEdit
-    GapMoved {} -> NoEdit
-    GapSourced {} -> NoEdit
-    GapSame {} -> NoEdit
-    SpanStarted {} -> NoEdit
-    SpanEnded ended _ _ (Just head') -> SpanHead ended head'
-    SpanEnded _ _ _ Nothing -> NoEdit
-    SpanBound {} -> NoEdit
-    EpicMoved {} -> NoEdit
-    TaskHead {} -> NoEdit
-    TaskBaseChanged {} -> NoEdit
-    Instructed {} -> NoEdit
-    Launched {} -> NoEdit
-    UserNeeded {} -> NoEdit
-    UserNeededDone {} -> NoEdit
-    StopgapSet {} -> NoEdit
-    StopgapUnset {} -> NoEdit
-    SliceAdded {} -> NoEdit
-    SliceChanged {} -> NoEdit
-    SliceDropped {} -> NoEdit
-    SliceMoved {} -> NoEdit
-    RequirementAdded {} -> NoEdit
-    RequirementChanged {} -> NoEdit
-    RequirementDropped {} -> NoEdit
-    FedBack {} -> NoEdit
-    ReviewerPlanted placed -> Slot (PlantSlot placed)
-    ReviewerDropped slot -> Slot (DropSlot slot)
-    ReviewerMoved {} -> NoEdit
-    ReviewGathered {} -> NoEdit
-    CausesListed {} -> NoEdit
-    CauseOwned {} -> NoEdit
-    ShardPlanned {} -> NoEdit
-    ShardDropped {} -> NoEdit
-    FileDeferred {} -> NoEdit
-    FileReviewed {} -> NoEdit
-    FindingRaised {} -> NoEdit
-    FindingTriaged {} -> NoEdit
-    FindingVerified {} -> NoEdit
-    VerifierPlanted {} -> NoEdit
-    VerifiersPastCap {} -> NoEdit
-    ConcernDropped {} -> NoEdit
-    RequirementJudged {} -> NoEdit
+    OfEngine SessionStarted {} -> NoEdit
+    OfGap GapMoved {} -> NoEdit
+    OfGap GapSourced {} -> NoEdit
+    OfGap GapSame {} -> NoEdit
+    OfEngine SpanStarted {} -> NoEdit
+    OfEngine (SpanEnded ended _ _ (Just head')) -> SpanHead ended head'
+    OfEngine (SpanEnded _ _ _ Nothing) -> NoEdit
+    OfEngine SpanBound {} -> NoEdit
+    OfWorkgraph EpicMoved {} -> NoEdit
+    OfWorkgraph TaskHead {} -> NoEdit
+    OfWorkgraph TaskBaseChanged {} -> NoEdit
+    OfNote Instructed {} -> NoEdit
+    OfEngine Launched {} -> NoEdit
+    OfQuestion UserNeeded {} -> NoEdit
+    OfQuestion UserNeededDone {} -> NoEdit
+    OfNote StopgapSet {} -> NoEdit
+    OfNote StopgapUnset {} -> NoEdit
+    OfWorkgraph SliceAdded {} -> NoEdit
+    OfWorkgraph SliceChanged {} -> NoEdit
+    OfWorkgraph SliceDropped {} -> NoEdit
+    OfWorkgraph SliceMoved {} -> NoEdit
+    OfRequirement RequirementAdded {} -> NoEdit
+    OfRequirement RequirementChanged {} -> NoEdit
+    OfRequirement RequirementDropped {} -> NoEdit
+    OfFeedback FedBack {} -> NoEdit
+    OfReview (ReviewerPlanted placed) -> Slot (PlantSlot placed)
+    OfReview (ReviewerDropped slot) -> Slot (DropSlot slot)
+    OfReview ReviewerMoved {} -> NoEdit
+    OfReview ReviewGathered {} -> NoEdit
+    OfReview CausesListed {} -> NoEdit
+    OfReview CauseOwned {} -> NoEdit
+    OfReview ShardPlanned {} -> NoEdit
+    OfReview ShardDropped {} -> NoEdit
+    OfReview FileDeferred {} -> NoEdit
+    OfReview FileReviewed {} -> NoEdit
+    OfReview FindingRaised {} -> NoEdit
+    OfReview FindingTriaged {} -> NoEdit
+    OfReview FindingVerified {} -> NoEdit
+    OfReview VerifierPlanted {} -> NoEdit
+    OfReview VerifiersPastCap {} -> NoEdit
+    OfReview ConcernDropped {} -> NoEdit
+    OfReview RequirementJudged {} -> NoEdit
     Observed {} -> NoEdit
     SelfResumed {} -> NoEdit
     Chief {} -> NoEdit
+    Roadmap {} -> NoEdit

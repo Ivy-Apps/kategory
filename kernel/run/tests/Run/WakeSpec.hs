@@ -8,6 +8,7 @@ import Data.Ord (Down (..))
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -22,6 +23,10 @@ import Engine.Testlib.ChildGen (genStop)
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Testlib.QuestionGen (genQuestion)
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    needsUser,
+    seenMerged,
+ )
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -90,7 +95,7 @@ spec = describe "Run.Wake" $ do
             actedAfter <- forAll Gen.bool
             let limited =
                     append logged (minutesAgo (fromInteger limitAgo)) (Observed (rateLimited Main))
-                acted limitLog = append limitLog (minutesAgo 31) (Extended "acted")
+                acted limitLog = append limitLog (minutesAgo 31) (OfEngine (Extended "acted"))
                 checked = applyWhen actedAfter acted limited
             cover 20 "acted after the limit" actedAfter
 
@@ -187,11 +192,17 @@ spec = describe "Run.Wake" $ do
         it "is the newest line that is no observation" $
             lastActivity
                 ( append
-                    (append (quietLog 50) (minutesAgo 40) (Extended "acted"))
+                    (append (quietLog 50) (minutesAgo 40) (OfEngine (Extended "acted")))
                     (minutesAgo 10)
                     (Observed (rateLimited Main))
                 )
                 `shouldBe` minutesAgo 40
+
+        it "moves for chief's acts on its roadmap, not for its watch's sightings" $
+            map
+                (lastActivity . append (quietLog 50) (minutesAgo 10) . Roadmap)
+                [Roadmap.needsUser, Roadmap.seenMerged]
+                `shouldBe` [minutesAgo 10, minutesAgo 50]
 
     describe "reminder" $ do
         it "tells the lead how long the run was quiet, and to run state next" $
@@ -212,13 +223,15 @@ spec = describe "Run.Wake" $ do
         _ -> False
     armed = Observed (WakeArmed (Quiet 1800))
     ended n =
-        SpanEnded
-            (SpanId n)
-            (WithHandback (Told ReadyWord) "READY done")
-            unreported
-            Nothing
+        OfEngine
+            ( SpanEnded
+                (SpanId n)
+                (WithHandback (Told ReadyWord) "READY done")
+                unreported
+                Nothing
+            )
     spanEnded = \case
-        SpanEnded {} -> True
+        OfEngine SpanEnded {} -> True
         _ -> False
 
 {- | A log that spawned a span per parent, at seqs 1 on, then logged these
@@ -232,17 +245,19 @@ spawnedLog parents events =
         (map spawned parents <> events)
   where
     spawned parent =
-        SpanStarted
-            ( SpanStart
-                (AgentRole "implementer")
-                (AgentRole "implementer")
-                (Harness "claude-code")
-                "build"
-                parent
-                Nothing
-                Nothing
-                NoRepo
-                Fresh
+        OfEngine
+            ( SpanStarted
+                ( SpanStart
+                    (AgentRole "implementer")
+                    (AgentRole "implementer")
+                    (Harness "claude-code")
+                    "build"
+                    parent
+                    Nothing
+                    Nothing
+                    NoRepo
+                    Fresh
+                )
             )
 
 now :: UTCTime
@@ -253,7 +268,7 @@ minutesAgo minutes = addUTCTime (negate (minutes * 60)) now
 
 -- | A log that started this many minutes ago and logged nothing since.
 quietLog :: NominalDiffTime -> NonEmpty Envelope
-quietLog ago = (line 0 (Extended "started")) {ts = minutesAgo ago} :| []
+quietLog ago = (line 0 (OfEngine (Extended "started"))) {ts = minutesAgo ago} :| []
 
 -- | The log with one more line, at this time.
 append :: NonEmpty Envelope -> UTCTime -> Event -> NonEmpty Envelope

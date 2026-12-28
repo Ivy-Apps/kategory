@@ -3,6 +3,7 @@ module Shared.Stored.Words (
     tshow,
     hexText,
     parsePositive,
+    positive,
     breaksLine,
     timeText,
     parseTimeText,
@@ -38,6 +39,11 @@ parsePositive :: Text -> Maybe Natural
 parsePositive raw = case decimal raw of
     Right (n, "") | n > 0, tshow n == raw -> Just n
     _ -> Nothing
+
+positive :: Natural -> Maybe Natural
+positive n
+    | n > 0 = Just n
+    | otherwise = Nothing
 
 -- | Unicode's mandatory line breaks (UAX #14 classes BK, CR, LF and NL).
 breaksLine :: Char -> Bool

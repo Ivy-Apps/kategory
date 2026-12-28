@@ -13,12 +13,7 @@ import App.Command (
     hatchOf,
     refusalCode,
  )
-import App.Record (
-    Recording (Plain),
-    ownersDone,
-    reviewPlanDone,
-    slotName,
- )
+import App.Record (Recording (Plain), ownersDone, reviewPlanDone)
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (fill)
 import Data.Char (isAsciiLower)
@@ -36,12 +31,18 @@ import Engine.Graph.Step (EventName (..), OutcomeName (..), StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), Reply (..))
+import Facts.Notes.Data.Stored.Instruction (
+    InstructionKind (AutonomousInstruction, GoalInstruction),
+ )
+import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api (ReviewEvent (ShardPlanned))
+import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
     LineCount (..),
@@ -52,14 +53,21 @@ import Facts.Review.Data.Stored.Reviewer (
     Lane (BlockersLane),
     ReviewerId (LaneId),
  )
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Data.Stored.Slot (ShardRef (Planned, WholeDiff), Slot (..))
+import Facts.Review.Data.Stored.Source qualified as Log (SourceKind (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Verification (VerifierGroup (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr))
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower)
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -67,14 +75,11 @@ import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
-import Run.Event (
-    Event (ShardPlanned),
-    InstructionKind (GoalInstruction),
-    RefusalCode (..),
- )
-import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
+import Run.Commands (slotName)
+import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
+import Run.State (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
@@ -94,6 +99,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     EpicName,
@@ -179,7 +185,7 @@ spec = do
                   , (_, _, OnRun (Record (Plain event)), _) <-
                         stateCommands steps Nothing (fill fix)
                   ]
-                    === [ShardPlanned shard]
+                    === [OfReview (ShardPlanned shard)]
 
         it "runs as written, and names the run's ids, whatever they are" . hedgehog $ do
             drawn <- forAll genIds
@@ -244,8 +250,8 @@ hatchesIn steps at refusal =
     ]
 
 {- | Whether a strict review run can meet this refusal: not one only a hatch
-meets, which the run refuses first (an override's, a void's), nor a slice's
-or a task's, which a review run has none of.
+meets, which the run refuses first (an override's, a void's), nor a slice's,
+a task's or a roadmap's, which a review run has none of.
 -}
 reachableWhenStrict :: CommandRefusal -> Bool
 reachableWhenStrict = \case
@@ -276,6 +282,9 @@ foldReachableWhenStrict = \case
     VoidBreaks {} -> False
     SliceRefused {} -> False
     FanRefused {} -> False
+    RoadmapRefused {} -> False
+    NotChiefsRun -> False
+    RevivesMode {} -> False
     NotStarted -> True
     StartedTwice -> True
     OtherRun {} -> True
@@ -697,6 +706,9 @@ constructorSamples given =
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 NotesAndArtifacts
+        , RoadmapRefused (Roadmap.NoPr Roadmap.lower)
+        , NotChiefsRun
+        , RevivesMode 6 4
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of
@@ -725,6 +737,7 @@ noneOpen :: Ids -> [CommandRefusal]
 noneOpen given =
     [ FoldRefused (UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) [])
     , FoldRefused (NoActiveInstruction 7 GoalInstruction [])
+    , FoldRefused (NoActiveInstruction 7 AutonomousInstruction [3])
     , FoldRefused (NoOpenNeed 8 [])
     , OutsideRunTree (EventRef given.run 10) (runId "a1b2") []
     , FoldRefused (Ungroupable [] (Requirement.NotLive (requirement :| [])))
