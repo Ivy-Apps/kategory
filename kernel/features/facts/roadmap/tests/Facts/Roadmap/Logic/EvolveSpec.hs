@@ -1,6 +1,5 @@
 module Facts.Roadmap.Logic.EvolveSpec (spec) where
 
-import Control.Monad (foldM)
 import Data.Foldable (for_)
 import Data.Graph (SCC (..), stronglyConnComp)
 import Data.List (delete)
@@ -15,7 +14,6 @@ import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Shared.Stored.Id (EventRef (..), SessionId (..))
-import Shared.Stored.StepArtifact (knownNonBlank)
 import Shared.Testlib.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
@@ -82,7 +80,7 @@ spec = describe "the roadmap its events fold into" $ do
 
         it "keeps the head it was left open at, and why" $
             unmerged [added, prSet, leftOpenThere]
-                `shouldBe` Right fresh {leftOpen = Just (LeftOpen sha (knownNonBlank "a flaky check"))}
+                `shouldBe` Right fresh {leftOpen = Just (LeftOpen sha flakyCheck)}
 
     describe "of a start" $ do
         it "adds up the bases over all starts, less those taken out" $ do
@@ -90,13 +88,13 @@ spec = describe "the roadmap its events fold into" $ do
                     [ added
                     , ItemAdded (itemOf other)
                     , ItemAdded (itemOf upper)
-                    , ItemBuilding upper (SessionId "one") (Set.singleton lower)
-                    , ItemBuilding upper (SessionId "two") (Set.singleton other)
+                    , building "one" upper [lower]
+                    , building "two" upper [other]
                     ]
                 basesAfter events = bases . underwayOf upper <$> folded events
 
             basesAfter twice `shouldBe` Right (Set.fromList [lower, other])
-            basesAfter (twice <> [CodeTakenOut upper lower (knownNonBlank "rebased")])
+            basesAfter (twice <> [takenOut])
                 `shouldBe` Right (Set.singleton other)
 
         it "remembers its finished pull request, though that is a draft again" $
@@ -169,7 +167,7 @@ spec = describe "the roadmap its events fold into" $ do
                 `shouldBe` Right (Map.fromList [(lower, at 0), (other, there)])
 
         it "is not dropped while another needs it" $
-            folded [added, ItemAdded (itemWith Engineer [lower] upper), ItemDropped lower]
+            folded [added, addedUpper, ItemDropped lower]
                 `shouldBe` Left (Work.Needed lower (pure upper))
 
         it "is refused an event before it is added, and after it is dropped" $ do
@@ -177,7 +175,6 @@ spec = describe "the roadmap its events fold into" $ do
             folded [added, ItemDropped lower, seenAs CanMerge]
                 `shouldBe` Left (Work.Dropped lower)
   where
-    draft = Unfinished NeedsWork
     merged events = (`progressOf` lower) <$> folded ([added, prSet, seenAs Merged] <> events)
     landing park deploy = Right (Landed (Landing sha park deploy))
     unmerged events = underwayOf lower <$> folded events
@@ -207,10 +204,8 @@ genTried = do
             (Gen.frequency [(3, genRoadmapEvent), (2, genNewNeeds)])
     pure (foldl step (Tried [] emptyRoadmap) (zip [0 ..] (begin <> rest)))
   where
-    genNewNeeds = do
-        needs <- Gen.set (Range.linear 0 2) genItemId
-        name <- genItemId
-        pure (ItemChanged name (Change Nothing Nothing Nothing (Just needs) Nothing))
+    genNewNeeds =
+        needing . Set.toList <$> Gen.set (Range.linear 0 2) genItemId <*> genItemId
     step tried (n, event) = case evolve (at n) event tried.roadmap of
         Left refusal -> tried {answers = tried.answers <> [(event, Left refusal)]}
         Right roadmap -> Tried (tried.answers <> [(event, Right ())]) roadmap
@@ -233,9 +228,7 @@ ordered ids = \case
 
 -- | The roadmap of these events, each at its place in the list, or the first refusal.
 folded :: [RoadmapEvent] -> Either (Work.Refusal ItemId) Roadmap
-folded =
-    foldM (\roadmap (n, event) -> evolve (at n) event roadmap) emptyRoadmap
-        . zip [0 ..]
+folded = replayed evolve at
 
 underwayOf :: ItemId -> Roadmap -> Underway
 underwayOf name roadmap = expectUnderway (progressOf roadmap name)
@@ -249,7 +242,7 @@ expectUnderway = \case
     Landed landing -> error ("an unmerged item expected: " <> show landing)
 
 start :: Text -> RoadmapEvent
-start name = ItemBuilding lower (SessionId name) Set.empty
+start name = building name lower []
 
 startOf :: Text -> Reached -> Start
 startOf name = Start (SessionId name) Set.empty

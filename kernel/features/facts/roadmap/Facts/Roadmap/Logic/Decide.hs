@@ -18,7 +18,7 @@ import Facts.Roadmap.Logic.Evolve (evolve)
 import Shared.Stored.Id (EventRef)
 import Shared.Stored.StepArtifact (NonBlank, Url)
 
--- | Why an event is not logged. The first id is the item the event is of.
+-- | Why an event is not logged, or a take is refused. For an event, the first id is the item it is of.
 data Refusal
     = -- | The graph's own: an unknown, dropped, doubled or needed item, or a cycle.
       ItemGraph (Work.Refusal ItemId)

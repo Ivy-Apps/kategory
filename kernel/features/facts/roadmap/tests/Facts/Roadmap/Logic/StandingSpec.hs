@@ -17,7 +17,6 @@ import Facts.Roadmap.Testlib.RoadmapGen (
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Shared.Stored.Id (SessionId (..))
-import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -154,7 +153,7 @@ spec = describe "where each item stands" $ do
 
         it "2: an item is parked by chief, and else by its closed pull request" $ do
             alone [seenAs CanMerge, needsUser]
-                `shouldBe` Right (Just (Parked (ByUserStep (knownNonBlank "log in"))))
+                `shouldBe` Right (Just (Parked (ByUserStep loggingIn)))
             alone [seenAs Closed, failed] `shouldBe` Right (Just brokeDown)
             alone [seenAs Closed]
                 `shouldBe` Right (Just (Parked (ByFailure ClosedUnmerged)))
@@ -163,11 +162,12 @@ spec = describe "where each item stands" $ do
             "3: an item on a closed one is held and names it, finished or not, until that changes"
             $ do
                 let heldByClose = Right (Just (Held (BaseClosed (pure lower)) onNothingNew))
-                stacked [seenAs Closed] `shouldBe` heldByClose
-                stacked [seenAs Closed, needsUser] `shouldBe` heldByClose
-                stacked [upperSeen notApproved, seenAs Closed] `shouldBe` heldByClose
-                stacked [seenAs Closed, changed] `shouldBe` Right (Just (Building onNothingNew))
-                stacked [seenAs Closed, takenOut]
+                stackedThen [seenAs Closed] `shouldBe` heldByClose
+                stackedThen [seenAs Closed, needsUser] `shouldBe` heldByClose
+                stackedThen [upperSeen notApproved, seenAs Closed] `shouldBe` heldByClose
+                stackedThen [seenAs Closed, changed]
+                    `shouldBe` Right (Just (Building onNothingNew))
+                stackedThen [seenAs Closed, takenOut]
                     `shouldBe` Right (Just (Building (Idle (WaitsFor (pure lower)))))
 
         it "4: a finished one is in review, held, or to merge first" $ do
@@ -175,11 +175,11 @@ spec = describe "where each item stands" $ do
             alone [seenAs notApproved]
                 `shouldBe` Right (Just (InReview (MergeBlocked NotApproved) onNothingNew))
             alone [seenAs CanMerge, leftOpenThere] `shouldBe` Right (Just leftOpenIdle)
-            stacked [upperSeen lacksLower]
+            stackedThen [upperSeen lacksLower]
                 `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
-            stacked [upperSeen CanMerge]
+            stackedThen [upperSeen CanMerge]
                 `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
-            stacked [upperSeen lacksLower, seenAs Merged]
+            stackedThen [upperSeen lacksLower, seenAs Merged]
                 `shouldBe` Right (Just (Held (MergeHeld (LacksHeads (pure lower))) onNothingNew))
 
         it "5: one whose checks still run is in review, its engineer gone or not" $ do
@@ -217,15 +217,15 @@ spec = describe "where each item stands" $ do
         it
             "8: a started one is built, by an engineer at work or by the next one on its base"
             $ do
-                stacked [] `shouldBe` Right (Just (Building onNothingNew))
+                stackedThen [] `shouldBe` Right (Just (Building onNothingNew))
                 standsAs upper [] onLowerBranch `shouldBe` Right (Just (Building AtWork))
-                stacked [ItemAdded (itemOf other), needing [lower, other] upper]
+                stackedThen [ItemAdded (itemOf other), needing [lower, other] upper]
                     `shouldBe` Right (Just (Building (Idle (WaitsFor (pure other)))))
 
         it "8: code taken out is built on again only from main" $ do
-            stacked [takenOut]
+            stackedThen [takenOut]
                 `shouldBe` Right (Just (Building (Idle (WaitsFor (pure lower)))))
-            stacked [takenOut, seenAs Merged]
+            stackedThen [takenOut, seenAs Merged]
                 `shouldBe` Right (Just (Building onNothingNew))
 
         it "9: one never started is ready, or waits for the items it names" $ do
@@ -238,7 +238,7 @@ spec = describe "where each item stands" $ do
     single = [added, prSet]
     livePair = single <> needsLower
     pair = single <> [endsAtMerge lower] <> needsLower
-    needsLower = [ItemAdded (itemWith Engineer [lower] upper), ItemPrSet upper otherUrl]
+    needsLower = [addedUpper, ItemPrSet upper otherUrl]
     belowOpen =
         [ ItemAdded (itemOf other)
         , ItemPrSet other thirdUrl
@@ -248,21 +248,18 @@ spec = describe "where each item stands" $ do
         ]
     belowClosed = belowOpen <> [PrSeen other thirdUrl sha Closed]
     onLowerBranch = pair <> [seenAs notApproved, building "one" upper [lower]]
-    stacked events = standsAs upper [("one", RunOver)] (onLowerBranch <> events)
+    stackedThen events = standsAs upper [("one", RunOver)] (onLowerBranch <> events)
     alone events = standsAs lower [] (single <> events)
     upperSeen = PrSeen upper otherUrl sha
-    takenOut = CodeTakenOut upper lower (knownNonBlank "rebased")
-    draft = Unfinished NeedsWork
     checking = Unfinished ChecksRunning
     notApproved = Cannot NotApproved
-    lacksLower = Cannot (LacksHeadOf (pure lower))
     onMain = Ready Set.empty
     onLower = Ready (Set.singleton lower)
     waits = Waiting (pure lower)
     waitsForOther = Waiting (pure other)
     onNothingNew = Idle (OnBranchesOf Set.empty)
-    leftOpenIdle = InReview (OpenAsLeft (knownNonBlank "a flaky check")) onNothingNew
-    brokeDown = Parked (ByFailure (SaidFailed (knownNonBlank "the build broke")))
+    leftOpenIdle = InReview (OpenAsLeft flakyCheck) onNothingNew
+    brokeDown = Parked (ByFailure (SaidFailed buildBroke))
     outOfStarts = Parked (ByFailure OutOfStarts)
 
 -- | Where the item stands after these events, the named sessions ended so.

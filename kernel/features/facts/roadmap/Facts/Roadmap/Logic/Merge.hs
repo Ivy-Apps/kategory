@@ -10,12 +10,12 @@ module Facts.Roadmap.Logic.Merge (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Foldable (find)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Derived.Standing (HeldWhy (..))
 import Facts.Roadmap.Data.Stored.Event (Seen (..), Why (..))
@@ -35,7 +35,7 @@ mergeHeld branch roadmap item =
     (NeedsNotMerged <$> (unmergedNeeds roadmap =<< needs))
         <|> (LacksHeads <$> someOf (lackedHeads branch roadmap item))
   where
-    needs = (.after) <$> find ((== item) . (.id)) (items roadmap)
+    needs = (.after) <$> Work.lookupNode kind roadmap item
 
 {- | What the watch logs of the item's pull request when GitHub says this. One
 that GitHub would merge cannot while its branch lacks a final head. An item
@@ -51,8 +51,7 @@ sighted branch roadmap item = \case
     Closed -> Closed
   where
     lacked =
-        lackedHeads branch roadmap item
-            <> Set.filter (not . hasMerged roadmap) (basesOf roadmap item)
+        lackedHeads branch roadmap item <> unmerged roadmap (basesOf roadmap item)
 
 -- | The heads the item's branch must hold: the last one of each merged item it was built on.
 finalHeads :: Roadmap -> ItemId -> Map ItemId Sha
@@ -65,7 +64,10 @@ finalHeads roadmap =
 
 -- | Those of the needed items that did not merge yet.
 unmergedNeeds :: Roadmap -> Set ItemId -> Maybe (NonEmpty ItemId)
-unmergedNeeds roadmap = someOf . Set.filter (not . hasMerged roadmap)
+unmergedNeeds roadmap = someOf . unmerged roadmap
+
+unmerged :: Roadmap -> Set ItemId -> Set ItemId
+unmerged roadmap = Set.filter (not . hasMerged roadmap)
 
 lackedHeads :: (Sha -> Holds) -> Roadmap -> ItemId -> Set ItemId
 lackedHeads branch roadmap =

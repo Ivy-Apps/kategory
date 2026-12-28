@@ -37,15 +37,17 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.StepArtifact (
     NonBlank,
-    Sha (..),
+    Sha,
     Url (..),
     named,
     nonBlankText,
     parseNonBlank,
     parseSha,
+    shaText,
     tag,
     tagged,
     unknownCase,
+    urlText,
  )
 import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
@@ -246,11 +248,8 @@ itemIdsNamed = fmap Set.fromList . traverse itemIdNamed
 prUrlData :: Url -> Series
 prUrlData url = "pr_url" .= urlText url
 
-urlText :: Url -> Text
-urlText (Url raw) = raw
-
 headData :: Sha -> Series
-headData (Sha raw) = "head_sha" .= raw
+headData head_ = "head_sha" .= shaText head_
 
 headAt :: Object -> Parser Sha
 headAt obj = obj .: "head_sha" >>= named "head_sha" parseSha

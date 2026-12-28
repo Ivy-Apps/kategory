@@ -17,6 +17,11 @@ module Facts.Roadmap.Testlib.Fixtures (
     userDid,
     changed,
 
+    -- * The upper item, on the branch of the lower one
+    addedUpper,
+    stacked,
+    takenOut,
+
     -- * Events of any item
     building,
     needing,
@@ -24,10 +29,16 @@ module Facts.Roadmap.Testlib.Fixtures (
 
     -- * The roadmap of events
     decided,
+    replayed,
 
     -- * What they carry
     userStep,
     failure,
+    loggingIn,
+    buildBroke,
+    flakyCheck,
+    draft,
+    lacksLower,
     url,
     otherUrl,
     thirdUrl,
@@ -44,7 +55,7 @@ import Data.Text (Text)
 import Facts.Roadmap.Api
 import Numeric.Natural (Natural)
 import Shared.Stored.Id (EventRef (..), RunId, SessionId (..), parseRunId)
-import Shared.Stored.StepArtifact (Sha (..), Url (..), knownNonBlank)
+import Shared.Stored.StepArtifact (NonBlank, Sha (..), Url (..), knownNonBlank)
 import Shared.Stored.Text (parseVerbatim)
 
 lower, upper, other :: ItemId
@@ -74,7 +85,7 @@ itemId = either (error . show) id . newItemId
 added, prSet, leftOpenThere, needsUser, failed, userDid, changed :: RoadmapEvent
 added = ItemAdded (itemOf lower)
 prSet = ItemPrSet lower url
-leftOpenThere = PrLeftOpen lower sha (knownNonBlank "a flaky check")
+leftOpenThere = PrLeftOpen lower sha flakyCheck
 needsUser = ItemParked lower userStep
 failed = ItemParked lower failure
 userDid =
@@ -85,6 +96,14 @@ changed = ItemReleased lower (Changed (knownNonBlank "a new brief"))
 
 seenAs :: Seen -> RoadmapEvent
 seenAs = PrSeen lower url sha
+
+addedUpper, takenOut :: RoadmapEvent
+addedUpper = ItemAdded (itemWith Engineer [lower] upper)
+takenOut = CodeTakenOut upper lower (knownNonBlank "rebased")
+
+-- | The upper item started on the branch of the lower one, which has a pull request.
+stacked :: [RoadmapEvent]
+stacked = [added, prSet, addedUpper, building "one" upper [lower]]
 
 -- | The session starts the item on the branches of these.
 building :: Text -> ItemId -> [ItemId] -> RoadmapEvent
@@ -101,13 +120,30 @@ endsAtMerge item = ItemChanged item (Change Nothing Nothing Nothing Nothing (Jus
 
 -- | The roadmap of these events, each at its place in the list, or the first refusal.
 decided :: [RoadmapEvent] -> Either Refusal Roadmap
-decided =
-    foldM (\roadmap (n, event) -> decide (at n) event roadmap) emptyRoadmap
+decided = replayed decide at
+
+-- | The same by this step, each event at the line this gives its place.
+replayed ::
+    (EventRef -> RoadmapEvent -> Roadmap -> Either refusal Roadmap) ->
+    (Natural -> EventRef) ->
+    [RoadmapEvent] ->
+    Either refusal Roadmap
+replayed step line =
+    foldM (\roadmap (n, event) -> step (line n) event roadmap) emptyRoadmap
         . zip [0 ..]
 
 userStep, failure :: Park
-userStep = NeedsUser (knownNonBlank "log in")
-failure = Failed (knownNonBlank "the build broke")
+userStep = NeedsUser loggingIn
+failure = Failed buildBroke
+
+loggingIn, buildBroke, flakyCheck :: NonBlank
+loggingIn = knownNonBlank "log in"
+buildBroke = knownNonBlank "the build broke"
+flakyCheck = knownNonBlank "a flaky check"
+
+draft, lacksLower :: Seen
+draft = Unfinished NeedsWork
+lacksLower = Cannot (LacksHeadOf (pure lower))
 
 url, otherUrl, thirdUrl :: Url
 url = Url "https://github.com/acme/widgets/pull/1"

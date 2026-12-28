@@ -5,7 +5,6 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Facts.Roadmap.Api
 import Facts.Roadmap.Testlib.Fixtures
-import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -56,7 +55,7 @@ spec = describe "what holds a merge" $ do
 
         it "is what GitHub said where that is no merge"
             $ for_
-                [ Unfinished NeedsWork
+                [ draft
                 , Unfinished ChecksRunning
                 , Cannot NotApproved
                 , Merged
@@ -65,12 +64,8 @@ spec = describe "what holds a merge" $ do
             $ \seen ->
                 logged Lacks stacked seen `shouldBe` Right seen
   where
-    addedUpper = ItemAdded (itemWith Engineer [lower] upper)
     needsBoth = ItemAdded (itemWith Engineer [lower, other] upper)
     onLower = building "one" upper [lower]
-    stacked = [added, prSet, addedUpper, onLower]
-    takenOut = CodeTakenOut upper lower (knownNonBlank "rebased")
-    lacksLower = Cannot (LacksHeadOf (pure lower))
     held branch events = (\roadmap -> mergeHeld (const branch) roadmap upper) <$> decided events
     logged branch events seen =
         (\roadmap -> sighted (const branch) roadmap upper seen) <$> decided events

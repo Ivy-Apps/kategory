@@ -1,7 +1,7 @@
 {- | How each event moves the roadmap. It refuses only what the graph refuses:
 an unknown, dropped or doubled item, a cycle, the drop of a needed one. The
-rules on what may be logged are for whoever logs. An event those rules keep
-out, such as a start of a merged item, moves nothing of its progress here.
+rules on what may be logged are for whoever logs. Once an item merged, only a
+park, a release and a deploy still move its progress.
 -}
 module Facts.Roadmap.Logic.Evolve (evolve) where
 
@@ -115,11 +115,11 @@ withPr pr item underway =
 -- | A sighting of a pull request the item does not have now, or of a merged item, changes nothing.
 prSeen :: Url -> Sha -> Seen -> Item -> Progress -> (Item, Progress)
 prSeen url head' seen item = \case
-    Unmerged underway | item.pr == Just url -> (item, sighted head' seen underway)
+    Unmerged underway | item.pr == Just url -> (item, withSeen head' seen underway)
     progress -> (item, progress)
 
-sighted :: Sha -> Seen -> Underway -> Progress
-sighted head' seen underway = case seen of
+withSeen :: Sha -> Seen -> Underway -> Progress
+withSeen head' seen underway = case seen of
     Merged -> Landed Landing {head = head', park = Nothing, deploy = NotRequested}
     Unfinished _ -> open
     CanMerge -> open

@@ -1,6 +1,5 @@
 module Facts.Roadmap.Logic.DecideSpec (spec) where
 
-import Control.Monad (foldM)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -53,11 +52,7 @@ spec = describe "what may be logged of a roadmap" $ do
             hedgehog $ do
                 accepted <- forAll genAccepted
 
-                foldM
-                    (\roadmap (n, event) -> evolve (at n) event roadmap)
-                    emptyRoadmap
-                    (zip [0 ..] accepted.events)
-                    === Right accepted.roadmap
+                replayed evolve at accepted.events === Right accepted.roadmap
 
         it "is drawn with every state an item can be in" $
             hedgehog $ do
@@ -203,7 +198,7 @@ spec = describe "what may be logged of a roadmap" $ do
         it "refuses the user's words where no step of theirs is open" $ do
             ([added], userDid) `refusedAs` NoUserStep lower Nothing
             ([added, failed], userDid)
-                `refusedAs` NoUserStep lower (Just (knownNonBlank "the build broke"))
+                `refusedAs` NoUserStep lower (Just buildBroke)
 
         it "refuses a change while a user's step is open" $
             ([added, needsUser], changed) `refusedAs` stepOpen
@@ -242,13 +237,10 @@ spec = describe "what may be logged of a roadmap" $ do
             <> deploys
     deploys = [DeployRequested lower, DeployLive lower]
     alone = ItemAdded (itemOf upper)
-    addedUpper = ItemAdded (itemWith Engineer [lower] upper)
-    stacked = [added, prSet, addedUpper, building "one" upper [lower]]
     stackedOnMerged = stacked <> [seenAs Merged]
-    takenOut = CodeTakenOut upper lower (knownNonBlank "rebased")
     merged = [added, prSet, seenAs Merged]
     mergedAtEnd = [added, endsAtMerge lower, prSet, seenAs Merged]
-    stepOpen = UserStepOpen lower (knownNonBlank "log in")
+    stepOpen = UserStepOpen lower loggingIn
     needsAfter events = map (Set.toList . (.after)) . items <$> decided (stacked <> events)
     prsAfter events = map (.pr) . items <$> decided events
     progressAfter events = (`progressOf` lower) <$> decided events

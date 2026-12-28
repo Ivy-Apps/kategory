@@ -1,7 +1,6 @@
 -- | Generators of roadmap items, of single events, and of whole roadmaps the kernel accepts.
 module Facts.Roadmap.Testlib.RoadmapGen (
     genItemId,
-    genItem,
     genRoadmapEvent,
     genSeen,
     Accepted (..),

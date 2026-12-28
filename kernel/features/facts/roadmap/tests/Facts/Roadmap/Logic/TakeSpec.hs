@@ -5,6 +5,7 @@ import Data.Bifunctor (first)
 import Data.Either (fromRight, isRight)
 import Data.Foldable (for_)
 import Data.List (inits, sort)
+import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -126,7 +127,9 @@ spec = describe "what a run takes of another run's roadmap" $ do
                     ]
 
         it "leaves out its need of an item dropped here, and lists the link" $
-            take (inRun "first" stacked) (inRun "mine" [addedFromFirst, ItemDropped lower])
+            take
+                (inRun "first" [added, addedUpper])
+                (inRun "mine" [addedFromFirst, ItemDropped lower])
                 `shouldBe` Right
                     Taken
                         { adds = [(itemOf upper) {source = TakenFrom (line "first" 1)}]
@@ -170,7 +173,7 @@ spec = describe "what a run takes of another run's roadmap" $ do
 
         it "lists no need of an item dropped here" $
             take
-                (inRun "first" stacked)
+                (inRun "first" [added, addedUpper])
                 ( inRun
                     "mine"
                     [ addedFromFirst
@@ -227,7 +230,6 @@ spec = describe "what a run takes of another run's roadmap" $ do
                 (inRun "mine" [ItemAdded (itemOf other) {pr = Just url}])
                 `shouldBe` Left (PrOfAnother lower url other)
   where
-    stacked = [added, ItemAdded (itemWith Engineer [lower] upper)]
     addedFromFirst = ItemAdded (itemOf lower) {source = TakenFrom (line "first" 0)}
     adding theirs mine = (.adds) <$> take theirs mine
     -- The lower item was taken, then these events were logged there.
@@ -256,9 +258,7 @@ genTakenBefore :: Gen (Roadmap, Roadmap)
 genTakenBefore = do
     events <- filter leavesUnstarted . (.events) <$> genAccepted
     before <- Gen.int (Range.constant 0 (length events))
-    let earlier =
-            takenOf
-                (acceptedIn "first" [event | (n, event) <- zip [0 ..] events, n < before])
+    let earlier = takenOf (acceptedIn "first" (List.take before events))
     mine <- (.roadmap) <$> genAcceptedAfter 5 (map ItemAdded earlier)
     pure (acceptedIn "first" events, mine)
   where
@@ -284,8 +284,7 @@ acceptedIn run = foldl logging emptyRoadmap . zip [0 ..]
 inRun :: Text -> [RoadmapEvent] -> Roadmap
 inRun run =
     either (error . show) id
-        . foldM (\roadmap (n, event) -> decide (line run n) event roadmap) emptyRoadmap
-        . zip [0 ..]
+        . replayed decide (line run)
 
 line :: Text -> Natural -> EventRef
 line = EventRef . runId
