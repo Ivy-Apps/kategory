@@ -293,9 +293,7 @@ pollAnswered now key answer polls = case answer of
                     polls.queries
             }
       where
-        trouble = case before >>= (.trouble) of
-            Nothing -> Trouble now 1 why
-            Just known -> Trouble known.since (known.times + 1) why
+        trouble = failedAgain now why (before >>= (.trouble))
     Right reply ->
         polls
             { queries =
@@ -320,6 +318,12 @@ pollAnswered now key answer polls = case answer of
                 | (number, Told pull) <- pulls
                 , MergedAt at <- [pull.stage]
                 ]
+
+-- | One failure more, at this time.
+failedAgain :: UTCTime -> Text -> Maybe Trouble -> Trouble
+failedAgain now why = \case
+    Nothing -> Trouble now 1 why
+    Just known -> Trouble known.since (known.times + 1) why
 
 -- | When to try again after so many failures in a row.
 retryAt :: UTCTime -> Int -> UTCTime
@@ -380,15 +384,30 @@ nowAndBefore named prs Pace {polls} = (told 0, told 1)
     seenMerged (_, held) = (`Map.lookup` polls.merged) =<< prKey held.url
     mergedAs at head' = Stands head' Nothing (Settled (Merged at))
 
--- | Since when a query of these PRs fails, and why: the one that fails longest.
+{- | Since when a query of these PRs or an ancestry read still to make fails, and
+why: the one that fails longest.
+-}
 failingSince ::
-    (HasField "url" pr Url) => [(owner, pr)] -> Pace -> Maybe (UTCTime, Text)
-failingSince prs Pace {polls} =
+    (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
+    [(run, ofRun)] ->
+    [(item, ofItem)] ->
+    [pair] ->
+    Paces pair ->
+    Maybe (UTCTime, Text)
+failingSince runs items pairs paces =
     listToMaybe . sortOn fst $
-        [ (trouble.since, repoText repo <> ": " <> trouble.why)
-        | (key, (repo, _)) <- keyed polls prs
-        , Just trouble <- [(.trouble) =<< Map.lookup key polls.queries]
-        ]
+        failingIn runs paces.runs
+            <> failingIn items paces.items
+            <> [ (failed.trouble.since, failed.trouble.why)
+               | Just failed <- map (`Map.lookup` paces.unread) pairs
+               ]
+
+failingIn :: (HasField "url" pr Url) => [(owner, pr)] -> Polls -> [(UTCTime, Text)]
+failingIn prs polls =
+    [ (trouble.since, repoText repo <> ": " <> trouble.why)
+    | (key, (repo, _)) <- keyed polls prs
+    , Just trouble <- [(.trouble) =<< Map.lookup key polls.queries]
+    ]
 
 {- | What a watch knows between two calls when it reads the PRs of the runs and
 those of the roadmap's items. Each list has its own replies, so a bad one for
@@ -402,8 +421,8 @@ data Paces pair = Paces
     -- ^ The ancestry reads that failed.
     }
 
--- | When a read that failed so often in a row is due again.
-data Retry = Retry {due :: UTCTime, times :: Int}
+-- | A read that failed, and when it is due again.
+data Retry = Retry {due :: UTCTime, trouble :: Trouble}
 
 freshPaces :: Paces pair
 freshPaces = Paces NotLimited freshPolls freshPolls Map.empty
@@ -465,13 +484,13 @@ limitToldBoth :: UTCTime -> Maybe UTCTime -> Paces pair -> Paces pair
 limitToldBoth now spent paces =
     Paces (limitFrom now spent) paces.runs paces.items paces.unread
 
--- | An ancestry read failed at this time: it waits as long as a failed query does.
-ancestryFailed :: (Ord pair) => UTCTime -> pair -> Paces pair -> Paces pair
-ancestryFailed now pair paces = paces {unread = Map.alter again pair paces.unread}
+-- | An ancestry read failed at this time, and why: it waits as long as a failed query does.
+ancestryFailed :: (Ord pair) => UTCTime -> pair -> Text -> Paces pair -> Paces pair
+ancestryFailed now pair why paces = paces {unread = Map.alter again pair paces.unread}
   where
-    again known = Just (Retry (retryAt now times) times)
+    again known = Just (Retry (retryAt now trouble.times) trouble)
       where
-        times = maybe 1 ((+ 1) . (.times)) known
+        trouble = failedAgain now why ((.trouble) <$> known)
 
 -- | Why the logs of the root runs that hold this PR hold it up, if they do.
 holdInLogs :: [Member] -> Url -> Maybe Hold

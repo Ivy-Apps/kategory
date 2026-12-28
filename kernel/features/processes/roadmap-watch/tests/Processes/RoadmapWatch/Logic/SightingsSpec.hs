@@ -70,6 +70,22 @@ spec = describe "the sightings of a tick" $ do
             onLower
             `shouldBe` Right (Sightings [seenMerged] (Map.singleton pair thirdPr))
 
+    it "come from two replies that agree on the head and the state" $ do
+        let told = Map.fromList [(lower, look draft), (upper, upperLook)]
+
+        agreed told told `shouldBe` told
+        agreed (Map.insert lower (look CanMerge) told) told `shouldBe` Map.delete lower told
+        agreed (Map.insert lower (Look onePr otherSha (SeenUnmerged draft)) told) told
+            `shouldBe` Map.delete lower told
+        agreed Map.empty told `shouldBe` Map.empty
+
+    it "are asked for the pull request of each item that did not merge" $ do
+        let asked = fmap (map (fmap (.address)) . openPrs) . decided
+
+        asked onLower `shouldBe` Right [(lower, onePr), (upper, thirdPr)]
+        asked (onLower <> [seenMerged]) `shouldBe` Right [(upper, thirdPr)]
+        asked [added] `shouldBe` Right []
+
     it "name an item that truly lacks a head by an answer for its logged head alone" $ do
         let lackedWith ancestry =
                 (\roadmap -> trulyLacked ancestry roadmap upper)

@@ -386,7 +386,7 @@ ticksOver long answers failing runs items' pairs =
             Just (ReadAncestry pair)
                 | pair `elem` fails ->
                     ( (after, Just (Ancestry pair))
-                    , (next, reset, left, (delete pair fails, unread), ancestryFailed now pair paces)
+                    , (next, reset, left, (delete pair fails, unread), ancestryFailed now pair "no route" paces)
                     )
                 | otherwise ->
                     ( (after, Just (Ancestry pair))

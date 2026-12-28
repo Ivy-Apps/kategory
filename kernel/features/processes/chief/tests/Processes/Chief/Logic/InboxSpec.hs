@@ -1110,13 +1110,23 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                            ]
 
         it "carries its wake, its PR and the next step" $
-            [ itemsOf (at 30) (facts [] [] []) {roadmap = RoadmapNow [(due, next)] prs}
+            [ itemsOf (at 30) (facts [] [] []) {roadmap = RoadmapNow [(due, next)] prs []}
             | RoadmapItem due _ next <- [mergeFirst]
             , prs <- [prsAt ["https://github.com/acme/api/pull/1"], mempty]
             ]
                 `shouldBe` [ [mergeFirst]
                            , [RoadmapItem due Nothing next | RoadmapItem due _ next <- [mergeFirst]]
                            ]
+
+        it "tells of a PR GitHub does not show, unless a run's own reply tells of it" $ do
+            let known = Url "https://github.com/acme/api/pull/1"
+                hidden = Url "https://github.com/acme/api/pull/99"
+                told =
+                    (roadmapFacts ChecksRunning [])
+                        { roadmap = RoadmapNow [] mempty [known, hidden]
+                        }
+
+            [url | PrNotFound url <- itemsOf (at 30) told] `shouldBe` [hidden]
 
         it "has the time of its own newest event, whatever else is logged" $
             map
@@ -1722,14 +1732,14 @@ facts sessions members pulls =
         , unreadRoots = []
         , listing = allTold sessions
         , github = GitHub (Approver (Login "maria")) [] pulls Nothing
-        , roadmap = RoadmapNow [] mempty
+        , roadmap = RoadmapNow [] mempty []
         }
 
 -- | A run whose PR stands so, while the lower item of the roadmap has the PR at these URLs.
 roadmapFacts :: PullState -> [Text] -> Facts
 roadmapFacts state urls =
     (facts (alive Resting) [owner (ready one)] [pull state])
-        { roadmap = RoadmapNow [] (prsAt urls)
+        { roadmap = RoadmapNow [] (prsAt urls) []
         }
 
 prsAt :: [Text] -> Map ItemId PrAddress
