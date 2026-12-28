@@ -962,6 +962,7 @@ inLayer = \case
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Api"
+        , "Facts.Gaps.Data.Stored.Codec"
         , "Facts.Gaps.Data.Stored.Event"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
@@ -1046,7 +1047,7 @@ inLayer = \case
     Payload ->
         [ "Engine.Store.BlobCodec"
         , "Engine.Store.Upcast"
-        , "Run.EventCodec"
+        , "Run.Codec"
         ]
     Store ->
         [ "Engine.Store.Effects."

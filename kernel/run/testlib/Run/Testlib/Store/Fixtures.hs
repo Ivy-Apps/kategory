@@ -90,12 +90,12 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Run.Codec (eventRow, runRow)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, OfEngine, OfFeedback, OfGap, OfNote, OfQuestion),
  )
 import Run.Event qualified as Event
-import Run.EventCodec (eventRow, runRow)
 import Run.Fold qualified as Fold
 import Run.State (RunState (..), Worker (..))
 import Run.State qualified as State

@@ -192,10 +192,10 @@ library run
     Run.Caller
     Run.Catalog
     Run.Claim
+    Run.Codec
     Run.Commands
     Run.Edits
     Run.Event
-    Run.EventCodec
     Run.Fold
     Run.Job
     Run.Lifecycle
@@ -384,6 +384,7 @@ library facts-gaps
   hs-source-dirs:  features/facts/gaps
   exposed-modules:
     Facts.Gaps.Api
+    Facts.Gaps.Data.Stored.Codec
     Facts.Gaps.Data.Stored.Event
     Facts.Gaps.Data.Stored.Gap
     Facts.Gaps.Logic.Cluster
@@ -1166,7 +1167,7 @@ library run-tests
   exposed-modules:    RunSpecs
   other-modules:
     Run.CallerSpec
-    Run.EventCodecSpec
+    Run.CodecSpec
     Run.EventSpec
     Run.FoldSpec
     Run.InlineSpec

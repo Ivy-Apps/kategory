@@ -75,8 +75,8 @@ import Facts.Usage.Testlib.UsageGen (genUsageRow)
 import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Run.Codec (eventRow, runRow)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
-import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
 import Run.State qualified as State
 import Run.Testlib.EventGen (genEnvelope)

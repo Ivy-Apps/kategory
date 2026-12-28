@@ -1,7 +1,7 @@
 {- | An envelope as an @events@ row and back, the @runs@ row of a run's
 first event, and the payload's JSON: its bytes, its laws and its spellings.
 -}
-module Run.EventCodecSpec (spec) where
+module Run.CodecSpec (spec) where
 
 import Data.Aeson (Object, Value (..), encode, toJSON, withObject, (.:))
 import Data.Aeson qualified as Aeson
@@ -247,6 +247,15 @@ import Processes.Hooks.Data.Stored.Observation (
     sessionEndReasonText,
  )
 import Run.Catalog (AnyOutcome, outcome)
+import Run.Codec (
+    Decoded (..),
+    RetiredEvent (..),
+    UnknownEvent (..),
+    decodeRow,
+    dumpLine,
+    eventRow,
+    runRow,
+ )
 import Run.Event (
     Envelope (..),
     Event (..),
@@ -255,15 +264,6 @@ import Run.Event (
     labelsOf,
     stepTook,
     tookIn,
- )
-import Run.EventCodec (
-    Decoded (..),
-    RetiredEvent (..),
-    UnknownEvent (..),
-    decodeRow,
-    dumpLine,
-    eventRow,
-    runRow,
  )
 import Run.Testlib.EventGen (
     actOn,

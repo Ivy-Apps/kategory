@@ -84,7 +84,7 @@ waitingText = \case
 
 {- | A stop on the wire (#360): its hand-back token, and the prefix its why
 takes there: the hand-back's spelling of a stop. The log's is
-"Run.EventCodec"'s @reason@ and @detail@. Chief closes only runs that no
+"Run.Codec"'s @reason@ and @detail@. Chief closes only runs that no
 other run waits on, so nobody is handed its close: it reads there as blocked.
 -}
 stopToken :: StopCause -> (TokenWord, Text)

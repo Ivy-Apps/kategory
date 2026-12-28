@@ -13,8 +13,8 @@ import Processes.Chief.Data.Stored.Event (
     Deed (Merged),
  )
 import Processes.Chief.View.Acts
+import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Envelope (..), Event (Chief, OfEngine))
-import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Run.Testlib.ChiefGen (genDeed, genMark)
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (lineOf)
