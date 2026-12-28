@@ -3894,16 +3894,16 @@ unstored ref =
 -- | What a run's line is, looked up by its ref.
 data Stored = NoSuchRun | NoSuchLine | StoredLine Envelope
 
-{- | A line of any run as stored, read without the lock and cut at its seq,
-so a later line this state cannot read refuses nothing.
+{- | A line of any run as stored, read alone and without the lock, so another
+line this state cannot read refuses nothing.
 -}
 storedLine :: (Log :> es) => EventRef -> Eff es (Either Log.Unread Stored)
 storedLine ref =
-    fmap stored <$> Log.readUntil ref.run (Just (max 1 ref.seq))
-  where
-    stored logged = case logged.events of
-        [] -> NoSuchRun
-        events -> maybe NoSuchLine StoredLine (find ((== ref.seq) . (.seq)) events)
+    Log.lineAt ref >>= \case
+        Just line -> pure (StoredLine <$> line)
+        Nothing ->
+            Log.exists ref.run <&> \started ->
+                Right (if started then NoSuchLine else NoSuchRun)
 
 {- | @state gap proposed|fixed|wontfix|source|same <run:seq>@: the gap's
 status, source or link event, appended to the gap's own run under its lock,
@@ -7505,26 +7505,26 @@ incomplete missing =
 file's stored bytes, once the store checked they hash to its key, go out as
 stored, in no encoding; any other line prints as "App.LineText" says. A file
 whose bytes were not stored exits 3 and a line no run stores 4. A voided line
-says so on stderr, unless the run holds a row this state cannot read.
+says so on stderr. In a run with a row this state cannot read, no line does, and
+an agent's hand-back is not known.
 -}
 showLine :: (Shell es) => EventRef -> Eff es (Either Failure Text)
 showLine ref = do
-    whole <- fmap (Fold.unvoided . toList) <$> wholeLog ref.run
+    whole <-
+        either (const Nothing) (Just . Fold.unvoided . toList) <$> wholeLog ref.run
     stored <- storedLine ref
     traverse_
         (Console.err . ("state show: " <>) . (<> "\n"))
-        (voidMark ref . snd =<< either (const Nothing) Just whole)
+        (voidMark ref . snd =<< whole)
     case stored of
-        Left unread
-            | toInteger unread.seq == toInteger ref.seq -> storedRow ref
-            | otherwise -> pure (Left (unreadRefusal ref.run unread))
+        Left _ -> storedRow ref
         -- A retired row is no line of the log, yet it is stored.
         Right NoSuchRun -> storedRow ref
         Right NoSuchLine -> storedRow ref
         Right (StoredLine line) -> case lineText line of
             AnArtifact artifact -> artifactBytes artifact >>= traverse artifactOut
             InWords text -> pure (Right text)
-            AnAgent spanId start -> pure (agentText spanId start . fst <$> whole)
+            AnAgent spanId start -> pure (Right (agentText spanId start whole))
             AsRow -> storedRow ref
   where
     artifactOut = \case

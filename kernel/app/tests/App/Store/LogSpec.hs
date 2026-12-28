@@ -383,6 +383,40 @@ contract on = do
 
         firsts `shouldBe` [Just (Right (started top)), Nothing]
 
+    it "reads the line a ref names past a row it cannot read, or none" $ do
+        found <-
+            on
+                shipped
+                [started top]
+                [appended unknownRow, appended (eventRow (followed top 3))]
+                ( traverse
+                    Log.lineAt
+                    [ EventRef top 1
+                    , EventRef top 2
+                    , EventRef top 3
+                    , EventRef top 4
+                    , EventRef other 1
+                    ]
+                )
+
+        found
+            `shouldBe` [ Just (Right (started top))
+                       , Just (Left (Unread 2 "no_such_event" 1))
+                       , Just (Right (followed top 3))
+                       , Nothing
+                       , Nothing
+                       ]
+
+    it "reads no line of a retired row" $ do
+        found <-
+            on
+                retiring
+                [started top]
+                [appended (retiredRow Nothing)]
+                (Log.lineAt (EventRef top 2))
+
+        found `shouldBe` Nothing
+
     it "keeps each run's events apart" $ do
         seen <-
             backend

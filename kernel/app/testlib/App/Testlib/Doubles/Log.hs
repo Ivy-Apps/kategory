@@ -50,6 +50,7 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     -- The rest map as in the store, each named, so a new one says here whether it reads by SQL.
     op@Exists {} -> asInStore upcasts op
     op@FirstEvent {} -> asInStore upcasts op
+    op@LineAt {} -> asInStore upcasts op
     op@Rows {} -> asInStore upcasts op
     op@ReadUntil {} -> asInStore upcasts op
     op@Locked {} -> asInStore upcasts op

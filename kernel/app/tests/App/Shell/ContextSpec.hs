@@ -42,9 +42,12 @@ import App.Testlib.World (
 import Control.Monad (void)
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef')
+import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Engine.Store.EventRow (EventRow)
+import Engine.Store.EventRow qualified as Row
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -269,22 +272,37 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 (shown.code, shown.stdout, shown.err) `shouldBe` (0, "cold cache\n", [])
 
         it
-            "refuses a span, whose hand-back is a later line, in a run with a row it cannot read"
+            "shows a note and a file's bytes after an earlier row it cannot read, and no line past the last"
+            $ \world -> do
+                run <- startedRun world
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "hot cache"]
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold cache"]
+                putFile world "/work/a.md" "no newline"
+                notesRegistered world "a.md"
+                editLog world (unreadAt 2)
+                shown <- traverse (showLine world . ((run <> ":") <>)) ["3", "4", "5"]
+                [(ran.code, ran.stdout, take 1 ran.err) | ran <- shown]
+                    `shouldBe` [ (0, "cold cache\n", [])
+                               , (0, "no newline", [])
+                               , (4, "", ["state show: line " <> run <> ":5 - the run has no such line"])
+                               ]
+
+        it
+            "shows a span's brief in a run with a row it cannot read, saying its hand-back is not known"
             $ \world -> do
                 run <- startedRun world
                 editLog world (appendSpan "researcher")
                 whole <- showLine world (run <> ":2")
                 editLog world appendUnread
-                refused <- showLine world (run <> ":2")
-                ( whole.code
-                    , drop 1 (dropWhile (/= "") whole.out)
-                    , refused.code
-                    , drop 1 refused.err
-                    )
+                partly <- showLine world (run <> ":2")
+                let (brief, handback) = break ("hand-back: " `Text.isPrefixOf`) whole.out
+                handback `shouldBe` ["hand-back: none yet, the agent has not ended"]
+                (partly.code, partly.out, partly.err)
                     `shouldBe` ( 0
-                               , ["hand-back: none yet, the agent has not ended"]
-                               , 2
-                               , ["fix: upgrade state"]
+                               , brief
+                                    <> [ "hand-back: not known, as the run holds a row this state cannot read"
+                                       ]
+                               , []
                                )
 
         it "refuses a --from that names no artifact, before any write" $ \world -> do
@@ -692,6 +710,12 @@ plannedNoFile world = do
 notesRegistered :: IORef World -> Text -> IO ()
 notesRegistered world path =
     succeeds world ["artifact", path, "--kind", "notes", "--tier", "useful"]
+
+-- | The rows, the one of this seq of a type no kernel knows.
+unreadAt :: Int64 -> [EventRow] -> [EventRow]
+unreadAt n =
+    map
+        (\row -> if row.seq == n then row {Row.eventType = "no_such_event"} else row)
 
 -- | @state show@ of this @\<run\>:\<seq\>@.
 showLine :: IORef World -> Text -> IO Ran

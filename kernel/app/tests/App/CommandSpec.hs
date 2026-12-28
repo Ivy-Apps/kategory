@@ -829,9 +829,8 @@ spec = describe "App.Command" $ do
                     (replicate 2 "r1:4" <> replicate 4 "<run:seq>")
 
         it "still registers a file named show" $
-            snd
-                <$> registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
-                `shouldBe` Right Nothing
+            registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
+                `shouldBe` Right (AtPath Artifact.Plan "./show", Nothing)
 
         it "takes a note's topic and tier, and the rest as its text" $
             case parse ["note", "--topic", "traps", "--tier", "core", "the", "cache", "-lies"] of

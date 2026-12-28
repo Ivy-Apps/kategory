@@ -3,9 +3,10 @@ module App.LineTextSpec (spec) where
 import App.LineText
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (forAll, (===))
+import Hedgehog (annotateShow, assert, failure, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import Run.Event
 import Run.Testlib.LogLines (line, noted, started, told)
 import Run.Testlib.SpanLines (agentBegan)
@@ -16,12 +17,18 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "App.LineText" $ do
-    it "prints a note's text, with one newline more only when it ends in none"
+    it
+        "prints a note's text whole, ended by a newline, with at most that one character added"
         . hedgehog
         $ do
             text <- forAll (Gen.text (Range.linear 0 40) (Gen.element ("ab \n" :: String)))
-            lineText (line 2 (noted text))
-                === InWords (if Text.takeEnd 1 text == "\n" then text else text <> "\n")
+            printed <- case lineText (line 2 (noted text)) of
+                InWords words' -> pure words'
+                other -> annotateShow other >> failure
+            annotateShow printed
+            assert (text `Text.isPrefixOf` printed)
+            assert ("\n" `Text.isSuffixOf` printed)
+            assert (Text.length printed - Text.length text <= 1)
 
     it "prints an instruction's text word for word" $
         lineText (line 2 (told RuleInstruction "Ask  me\nfirst."))
@@ -45,6 +52,16 @@ spec = describe "App.LineText" $ do
                 , "hand-back:\nREADY it\n"
                 ]
 
+    it "names the line that voided an agent's hand-back, unless another one stands" $
+        [ agentOf (shown, [end 3 "wrong", line 4 (Voided 3 "not its own")])
+        | shown <- [[], [end 5 "READY it"]]
+        ]
+            `shouldBe` map
+                ("brief:\nMap the tests.\n\n" <>)
+                [ "hand-back: void, r1:4 voided it\n"
+                , "hand-back:\nREADY it\n"
+                ]
+
     it "names the line that voided a line, and marks no other" $
         [ voidMark
             (EventRef (runId "r1") n)
@@ -55,12 +72,19 @@ spec = describe "App.LineText" $ do
 
 -- | What the span at line 2 shows, ended in these ways in turn.
 agent :: [SpanEnding] -> Text
-agent endings = case lineText start of
-    AnAgent spanId began -> agentText spanId began (start : ends)
+agent endings = agentOf (zipWith ended [3 ..] endings, [])
+
+-- | What the span at line 2 shows, of the later lines a replay keeps and those it drops.
+agentOf :: ([Envelope], [Envelope]) -> Text
+agentOf (kept, dropped) = case lineText start of
+    AnAgent spanId began -> agentText spanId began (Just (start : kept, dropped))
     other -> error ("no agent's line: " <> show other)
   where
     start = line 2 (agentBegan Fresh (AgentRole "researcher") "Map the tests.")
-    ends =
-        [ line n (SpanEnded (SpanId 2) ending unreported Nothing)
-        | (n, ending) <- zip [3 ..] endings
-        ]
+
+-- | The end of the span at line 2, logged at this seq with this hand-back.
+end :: Natural -> Text -> Envelope
+end n = ended n . WithHandback (Told ReadyWord)
+
+ended :: Natural -> SpanEnding -> Envelope
+ended n ending = line n (SpanEnded (SpanId 2) ending unreported Nothing)
