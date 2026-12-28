@@ -51,8 +51,7 @@ common test-properties
     , kategory:testlib
 
 -- One library per folder: `shared`, `engine`, `run`, `app`, each
--- `features/<rank>/<feature>`, and a process's `stored/`. Folders that still
--- import each other in a loop share one, `joined-<first folder>`.
+-- `features/<rank>/<feature>`, and a process's `stored/`.
 library shared
   import:          shared-properties
   hs-source-dirs:  shared

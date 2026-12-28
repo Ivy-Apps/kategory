@@ -28,7 +28,7 @@ spec = describe "kernel architecture" $ do
 
         -- Catches a feature dir the scan never finds a module in.
         it "gives every feature a module" $ do
-            found <- traverse (\feature -> (feature.dir,) <$> modulesOf feature) features
+            found <- traverse ((\dir -> (dir,) <$> modulesOf dir) . featureDir) libraries
             [dir | (dir, []) <- found] `shouldBe` []
 
         -- Cabal lets a library import only the libraries it lists, so these
@@ -36,10 +36,10 @@ spec = describe "kernel architecture" $ do
         -- dirs: a library no feature names would escape every rule here.
         it "names two libraries per feature, its code and its specs, and no other" $ do
             stanzas' <- featureStanzas
-            helped <- filterM (holds "testlib") features
-            tested <- filterM (holds "tests") features
+            helped <- filterM (holds "testlib") libraries
+            tested <- filterM (holds "tests") libraries
             ( sort (map (.name) stanzas')
-                , [feature.dir | feature <- features, feature `notElem` tested]
+                , [featureDir library | library <- libraries, library `notElem` tested]
                 )
                 `shouldBe` ( sort . map libraryName $
                                 map Code libraries <> map Testlib helped <> map Specs tested
@@ -77,11 +77,11 @@ spec = describe "kernel architecture" $ do
 
         it "runs every feature's specs in a suite of its own and in unit-test" $ do
             found <- cabalStanzas
-            tested <- filterM (holds "tests") features
+            tested <- filterM (holds "tests") libraries
             let suites = Map.fromList [(suite.name, suite) | suite <- found, suite.kind == TestSuite]
-            ( [ feature.dir
-                | feature <- tested
-                , Map.notMember (folderName feature <> "-test") suites
+            ( [ featureDir library
+                | library <- tested
+                , Map.notMember (folderName library <> "-test") suites
                 ]
                 , [ library
                   | library <- map (libraryName . Specs) tested
@@ -352,16 +352,6 @@ allowed =
     inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
     inFlow = Blocks : inBlocks
 
--- | One source dir of the kernel's code, and the library that builds it.
-data Feature = Feature {dir :: FilePath, library :: Library}
-    deriving stock (Eq, Show)
-
-features :: [Feature]
-features = map featureOf libraries
-
-featureOf :: Library -> Feature
-featureOf library = Feature {dir = featureDir library, library}
-
 {- | The features with no specs of their own. Specs of other features cover
 them: a flow's and a step's those of @engine@ and @run@, a stored type's those
 of its process or of @run@.
@@ -442,19 +432,20 @@ liftedSpecs =
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.
-data Part = Code Library | Testlib Feature | Specs Feature
+data Part = Code Library | Testlib Library | Specs Library
 
 -- | A part's library name.
 libraryName :: Part -> String
 libraryName = \case
-    Code library -> folderName (featureOf library)
-    Testlib feature -> folderName feature <> "-testlib"
-    Specs feature -> folderName feature <> "-tests"
+    Code library -> folderName library
+    Testlib library -> folderName library <> "-testlib"
+    Specs library -> folderName library <> "-tests"
 
 -- | A feature's dir as the cabal file's names spell it: @facts-gaps@.
-folderName :: Feature -> String
-folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" feature.dir))
+folderName :: Library -> String
+folderName library = map dash (fromMaybe dir (stripPrefix "features/" dir))
   where
+    dir = featureDir library
     dash = \case
         '/' -> '-'
         c -> c
@@ -463,23 +454,24 @@ folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" fe
 sourceDirsOf :: Part -> [FilePath]
 sourceDirsOf = \case
     Code library -> [featureDir library]
-    Testlib feature -> [feature.dir <> "/testlib"]
-    Specs feature -> [feature.dir <> "/tests"]
+    Testlib library -> [featureDir library <> "/testlib"]
+    Specs library -> [featureDir library <> "/tests"]
 
 -- | Whether a feature's dir has files in a folder of its own, such as @tests@.
-holds :: FilePath -> Feature -> IO Bool
-holds folder feature =
-    any ((feature.dir <> "/" <> folder <> "/") `isPrefixOf`)
-        <$> packageFiles feature.dir
+holds :: FilePath -> Library -> IO Bool
+holds folder library =
+    any ((dir <> "/" <> folder <> "/") `isPrefixOf`)
+        <$> packageFiles dir
+  where
+    dir = featureDir library
 
 -- | The part a library name names: the inverse of 'libraryName'.
 partNamed :: Map String Part
 partNamed =
     Map.fromList
         [ (libraryName part, part)
-        | part <-
-            map Code libraries
-                <> foldMap (\feature -> [Testlib feature, Specs feature]) features
+        | library <- libraries
+        , part <- [Code library, Testlib library, Specs library]
         ]
 
 {- | Whether a part's library may list a library: code the code 'allowed'
@@ -493,12 +485,12 @@ mayDepend part library = case (part, Map.lookup library partNamed) of
     (Code own, Just (Code other)) -> Set.member other (allowed own)
     (Code _, Just (Testlib _)) -> False
     (Code _, Nothing) -> False
-    (Testlib own, other) -> testsMay own.library other
-    (Specs own, other) -> testsMay own.library other
+    (Testlib own, other) -> testsMay own other
+    (Specs own, other) -> testsMay own other
   where
     testsMay own = \case
         Just (Code other) -> own == other || Set.member other (allowed own)
-        Just (Testlib other) -> own == other.library || Set.member other.library (allowed own)
+        Just (Testlib other) -> own == other || Set.member other (allowed own)
         Just (Specs _) -> False
         Nothing -> library == testlib
 
@@ -651,15 +643,15 @@ blocks = \case
 
 -- | Every kernel library module with its source file, duplicates kept.
 scan :: IO [(String, FilePath)]
-scan = concat <$> traverse modulesOf features
+scan = concat <$> traverse (modulesOf . featureDir) libraries
 
 {- | The modules of a feature's dir with their files. Its lower-case folders,
 such as @tests@ and @stored@, are source dirs of their own.
 -}
-modulesOf :: Feature -> IO [(String, FilePath)]
-modulesOf feature =
-    mapMaybe (\file -> (,file) <$> moduleOf feature.dir file)
-        <$> packageFiles feature.dir
+modulesOf :: FilePath -> IO [(String, FilePath)]
+modulesOf dir =
+    mapMaybe (\file -> (,file) <$> moduleOf dir file)
+        <$> packageFiles dir
 
 -- | A kernel module: its source file, from the package root, and its layer.
 data Module = Module {file :: FilePath, layer :: Layer}
