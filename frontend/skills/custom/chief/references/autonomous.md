@@ -47,7 +47,7 @@ chief autonomous off '<the user's words>'
 Follow `answers.md`, On a permission. The mode's line is the permission: quote
 its words in `chief answer --quote`. What differs:
 
-- It does not end when the user writes. The list "Always the user's" yields.
+- The user is around: still decide. The list "Always the user's" yields.
 - Judge by the repo's vision, the design's intention and the engineering rules.
 - The agent takes only the user's confirm of its plan: send it the mode's line
   with `chief tell`. That line is the user's permission for your confirm.
@@ -60,16 +60,12 @@ its words in `chief answer --quote`. What differs:
 `state next` names each ready item and its base. Start every ready one: they run
 in parallel.
 
-1. After `state roadmap take <run>`, first link the items of different roadmaps:
-   `state roadmap change <item> --after <every item it needs>`.
-2. It has no PR: `chief roadmap draft <item> --repo <owner/name>`.
-3. Start it as `launch.md`, A roadmap item, says. The command adds your Rules
-   lines and "mark the PR ready and stop there, chief merges it". Never write
-   them by hand.
-4. Its base is another item's branch: tell its agent once, with `chief tell`, to
+1. `SKILL.md`, A roadmap, holds the steps before a start: the links between
+   roadmaps, then a draft PR for an item that has none.
+2. Start it as `launch.md`, A roadmap item, says. The command adds your Rules
+   lines and "mark the PR ready and stop there, chief merges it".
+3. Its base is another item's branch: tell its agent once, with `chief tell`, to
    name in its PR text the PR to merge first, with the link.
-
-Never start one with `new`, nor with `round` while its PR is a draft.
 
 Change the roadmap, or add facts to a prompt, when that moves the work.
 
@@ -77,14 +73,14 @@ Change the roadmap, or add facts to a prompt, when that moves the work.
 
 Merge first. Stacking is the fallback. Merge when all of this holds:
 
-- the user approved it on GitHub, and you read any words with the approval
+- the user approved it on GitHub
 - its checks are green and its engineer's review is done
 - it mostly fits its issue.
 
 The measure is the issue the user approved, never a prompt you changed later.
 Size and deviations are fine. So are auth, policy and your own powers. This
-replaces the table in `pull-requests.md`, Merge, step 4. The rest of Merge stays,
-`--judged <full head sha>` too.
+replaces how `pull-requests.md`, Merge, step 4, judges a change. The rest of Merge
+stays: read the words with an approval, and use `--judged <full head sha>`.
 
 Malicious code never fits. Nor does a weakened check the issue does not ask for.
 
@@ -95,7 +91,6 @@ Malicious code never fits. Nor does a weakened check the issue does not ask for.
 | does not fit | send it back to its engineer once, with the reason |
 | still does not fit | `chief roadmap leave-open <item> "<why>"` |
 | would break the items after it | `chief roadmap park <item> --failed "<why>"` |
-| outside the roadmap | today's rules of `pull-requests.md` |
 
 ## Roadmap branches
 

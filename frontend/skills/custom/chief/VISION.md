@@ -36,4 +36,4 @@ How it works.
 - The kernel is its memory: every act is an event that can be seen, replayed and resumed.
 - Two budgets decide each choice: chief's context and the user's attention.
 - The user approves every pull request, and chief never widens its own powers.
-- One exception: in autonomous mode it merges an approved roadmap PR that does. The user approves the designed issue, not the code. Chief's report names such changes first.
+- One exception: in autonomous mode it merges an approved roadmap PR that widens them. The user approves the designed issue, not the code. Its report names such changes first.

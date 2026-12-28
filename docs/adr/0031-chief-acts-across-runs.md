@@ -19,9 +19,8 @@ does not want to review that again.
 ## Decision
 
 **Chief may act on other runs. Each act has a check in code and leaves a record.
-When chief is unsure it waits for the user, unless a permission covers the act.
-In autonomous mode it decides everything but two things: a PR's approval on GitHub
-and `state stop`.**
+When chief is unsure it waits for the user, unless a permission or autonomous mode
+covers the act.**
 
 | Act | What the code checks | What chief judges |
 |---|---|---|
@@ -56,8 +55,9 @@ and `state stop`.**
 - **Autonomous mode is such a permission.** The user switches it on and off in
   their own words, and chief's log keeps them. It covers each open question of
   every agent. It ends only at `off`, not when the user writes. Where this ADR
-  asks for the user's word, the mode's line is that word. The exceptions are
-  closing issues and merging a PR outside the roadmap. The mode never changes
+  asks for the user's word, the mode's line is that word. The user keeps two
+  things: a PR's approval on GitHub and `state stop`. Closing issues and merging
+  a PR outside the roadmap keep their rules. The mode never changes
   which roadmap items are ready. Its rules are in
   [the mode's guide](../../frontend/skills/custom/chief/references/autonomous.md).
 - **The second opinion is blind.** It never sees chief's pick. Without a
