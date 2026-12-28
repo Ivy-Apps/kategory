@@ -1582,7 +1582,7 @@ agentReturnedSource :: RunId -> AgentId -> Source
 agentReturnedSource parent agent =
     hookId [runIdText parent, agent.agentIdText, "agent_returned"]
 
--- | The id of an agent's 'Run.Event.SpanBound' to a span: logged once per span and agent.
+-- | The id of an agent's 'Engine.Run.Stored.Event.SpanBound' to a span: logged once per span and agent.
 spanBoundSource :: SpanLink -> AgentId -> Source
 spanBoundSource link agent =
     hookId

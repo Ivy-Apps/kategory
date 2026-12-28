@@ -2661,8 +2661,8 @@ reviewerUnplanned reviewers slot =
 
 {- | A reviewer's worker its slot takes no more, as one past its cap of
 workers, refused as it starts and never logged: the fold skips such a
-span ('Reviewer.spanned'), so an older log written under looser caps
-replays.
+span ('Facts.Review.Logic.Evolve.spanned'), so an older log written under
+looser caps replays.
 -}
 reviewerSpent :: RunState -> Review.Slot -> Maybe State.Refusal
 reviewerSpent state slot =

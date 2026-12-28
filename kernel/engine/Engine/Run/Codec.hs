@@ -305,7 +305,7 @@ engineEventReaders =
 {- | How a span ended, as OpenTelemetry's status and the kernel's token: only
 @ok@ with a token ('toldData') and the hand-back, or @error@ with its type
 and neither.
-Any other pair is refused, so a wrong row reads as 'Unknown'. A closing
+Any other pair is refused, so a wrong row reads as 'Run.Codec.Unknown'. A closing
 message is an optional @final_message@ beside the @error@: a reader that
 knows no such key still reads no hand-back (Must-Ignore, RFC 7493).
 -}

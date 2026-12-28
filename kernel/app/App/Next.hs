@@ -1782,7 +1782,7 @@ verifiersAtOnce fuel verified work =
 
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
 in the hand-back of each slice whose worker ended with none recorded
-(@unreported@, 'Run.Fold.endedUnreported'), merge each finished
+(@unreported@, 'Run.State.endedUnreported'), merge each finished
 slice, send a worker to each slice that takes one, then ask the user about
 a spent slice, once at this step.
 -}

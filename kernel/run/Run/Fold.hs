@@ -3085,7 +3085,9 @@ ruledOn state qid proposal = do
             , rulings = state.rulings <> [ruling]
             }
 
--- | A ruling on a child's question weighs on its task ('Task.ruledImportant').
+{- | A ruling on a child's question weighs on its task
+('Facts.Workgraph.Logic.Task.ruledImportant').
+-}
 weighed :: Asker -> Ask.Weight -> RunState -> RunState
 weighed from weight state = case from of
     -- A run id is its child's alone: whichever fan-out holds it, only it is marked.

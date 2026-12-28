@@ -90,7 +90,7 @@ import Shared.Stored.Tier (Tier (..), tierText)
 
 {- | An I-JSON integer (RFC 7493 s2.2): under 2^53, so every JSON reader
 reads it exactly. One at or above does not fit, so its row reads as
-'Unknown'. The bound is sound for a voided seq: @appendTo@
+'Run.Codec.Unknown'. The bound is sound for a voided seq: @appendTo@
 ("Run.Fold") logs a void only of a seq the run already logged, and no
 run logs 2^53 events.
 -}

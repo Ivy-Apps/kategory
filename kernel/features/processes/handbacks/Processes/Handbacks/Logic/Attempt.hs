@@ -125,7 +125,7 @@ data AttemptCtx = AttemptCtx
 this review at its Fuel: none for a slot the plan lacks, whose end the work
 graph refuses or ignores. A level that leaves unread files unread
 ('unreadFiles') never hands over: a @READY@ stays @READY@, and the files
-stay in the review's unread list ('Log.uncovered').
+stay in the review's unread list ('Facts.Review.Logic.Log.uncovered').
 -}
 attemptCtx ::
     RunFlow ->
