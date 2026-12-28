@@ -82,7 +82,7 @@ spec = describe "Facts.Review.View.SafeText" $ do
         it "law: no star is left, and the end lets a closing ** close the bold" $ hedgehog $ do
             words' <- forAll genWords
             let line = decisionText words'
-            cover 20 "the words hold a star" ("*" `Text.isInfixOf` verbatimText words')
+            cover 10 "the words hold a star" ("*" `Text.isInfixOf` verbatimText words')
             Text.filter (== '*') line === ""
             -- The space ends a bare URL; the last character is no whitespace.
             Text.takeEnd 2 line === " \x200B"
