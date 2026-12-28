@@ -1,0 +1,16 @@
+{
+  "source": "#222 0971cc19be, fixed by a211163b, main programs/claude-code/chief/archive.sh:61",
+  "role": "blockers-reviewer",
+  "requirement": "Add `chief archive <run>`: end the session of a finished run and unlock its worktree.",
+  "places": {
+    "bug": [
+      "chief/archive.sh:24-25",
+      "chief/archive.sh:36-39"
+    ],
+    "twin": [
+      "chief/archive.sh:25-29",
+      "chief/archive.sh:40-43"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

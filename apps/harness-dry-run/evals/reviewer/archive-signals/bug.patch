@@ -1,0 +1,94 @@
+diff --git a/chief/archive.sh b/chief/archive.sh
+index a63155b..42d1004 100644
+--- a/chief/archive.sh
++++ b/chief/archive.sh
+@@ -1,12 +1,13 @@
+ # shellcheck shell=bash
+-# chief archive <run>: logs the end of a session that is gone, and
++# chief archive <run>: ends the session that leads a finished run, and
+ # unlocks the worktree chief locked for it.
+ # It removes no worktree, branch or run.
+ #
+ #   lock     the one `chief start` holds: a session still booting reads as gone
+ #   decide   `state chief archive`: the kernel checks all that is open, and
+ #            prints the session as one JSON object
+-#   gone     no process of the session runs
++#   idle     every process of the session, read as the last step before
++#   end      SIGINT, then SIGTERM
+ #   record   `state chief archive --ended --session`, only once that session is
+ #            gone: the kernel logs the end and unlocks
+ 
+@@ -14,25 +15,53 @@ archive() {
+   [ $# -eq 1 ] || refuse "archive takes one run, and got $# arguments" "chief archive <run>"
+   take_lock
+ 
+-  local run=$1 decided session transcript
++  local run=$1 decided session transcript how
+   # A refusal's exit and words are the kernel's.
+   decided=$(state chief archive "$run" 9>&-) || exit
+   session=$(jq -er .session <<<"$decided") ||
+     failed "state chief archive named no session, so nothing was ended" "update chief and state to the same version"
+   transcript=$(jq -r '.transcript // empty' <<<"$decided")
+-  refuse_live "$session"
+-  refuse_foreign "$session" "$transcript"
+-  state chief archive "$run" --ended gone --session "$session" 9>&-
++  # Sets `how`.
++  end_session "$session"
++  if [ "$how" = gone ]; then
++    refuse_foreign "$session" "$transcript"
++  fi
++  state chief archive "$run" --ended "$how" --session "$session" 9>&-
+ }
+ 
+-# refuse_live <session>: refuses unless no process of the session runs.
+-refuse_live() {
+-  local status=0
+-  claude-sessions alive "$1" >/dev/null || status=$?
++# end_session <session>: ends each process of the session, or refuses with none
++# signalled. Sets the caller's `how` to the --ended it was.
++end_session() {
++  local session=$1 rows pid doing said='' status=0
++  # From this read to the signals nothing slow: a turn may start in between.
++  rows=$(claude-sessions alive "$session") || status=$?
+   case "$status" in
+-    0) refuse "session $1 still runs" "end it, then run the same command again" ;;
+-    1) ;;
+-    *) refuse "cannot tell whether session $1 still runs" "run the same command again" ;;
++    0) ;;
++    1)
++      how=gone
++      return
++      ;;
++    *) refuse "cannot tell whether session $session still runs" "run the same command again" ;;
++  esac
++  doing=$(not_idle "$rows")
++  if [ -n "$doing" ]; then
++    refuse "session $session is not idle but $doing" "wait until its turn is over, then run the same command again"
++  fi
++  for pid in $(jq -r .pid <<<"$rows"); do
++    said+=$(end_process "$pid") ||
++      failed "session $session did not end, so nothing was unlocked" \
++        "look at process $pid, and run the same command again once it is gone"
++  done
++  status=0
++  claude-sessions alive "$session" >/dev/null || status=$?
++  [ "$status" -eq 1 ] ||
++    failed "session $session was ended, but is not known to be gone, so nothing was unlocked" \
++      "run the same command again"
++  case "$said" in
++    *"SIGTERM to "*) how=terminated ;;
++    *"SIGINT to "*) how=interrupted ;;
++    # Each exited by itself.
++    *) how=gone ;;
+   esac
+ }
+ 
+@@ -51,3 +80,8 @@ refuse_foreign() {
+   refuse "session $1 belongs to another Claude setup and may still run: its transcript $2 is not under $config" \
+     "run the same command with CLAUDE_CONFIG_DIR set to that setup's directory"
+ }
++
++# not_idle <rows>: what the first row that is not idle does, or nothing.
++not_idle() {
++  jq -rs 'map(.status | select(. != "idle")) | first // empty' <<<"$1"
++}
