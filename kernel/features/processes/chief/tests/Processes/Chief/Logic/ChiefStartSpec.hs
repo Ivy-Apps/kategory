@@ -18,6 +18,7 @@ import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Facts.Questions.Api (QuestionEvent (Forwarded))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Scope))
+import Facts.Roadmap.Testlib.Fixtures (itemId)
 import Facts.Workgraph.Api (WorkgraphEvent (EpicMoved))
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (Opens))
 import Hedgehog (annotateShow, assert, cover, failure, forAll, (===))
@@ -68,6 +69,7 @@ import Shared.Stored.StepArtifact (
     Repo (..),
     Sha (..),
     Shape (OwnPr),
+    Url (..),
     parseEpicName,
     parseNonBlank,
  )
@@ -165,6 +167,46 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     Gen.choice [Gen.unicode, Gen.element ("; \n" :: String)]
             let prompt = promptOf role Nothing ("a" <> words' <> ";")
             fmap (Text.isSuffixOf ";" . promptText) prompt === Right False
+
+    describe "itemPrompt" $ do
+        it "gives an engineer the start's lines first, and a whole init line" $
+            fmap
+                promptText
+                (itemPromptOf EngineerRole (Just Low) [issue 1, issue 2] secondStart)
+                `shouldBe` Right
+                    "/engineer Base: main\n\
+                    \Commit what is here, then git pull --no-rebase origin fix/a. Never reset, rebase or force push.\n\
+                    \You take over: an earlier agent ended before the PR was finished.\n\
+                    \Fuel: low\n\
+                    \Repository: acme/widget\n\
+                    \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal 'Build the roadmap item log: https://github.com/acme/widget/issues/1 https://github.com/acme/widget/issues/2'\n\
+                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+
+        it "gives a 10x its fixed Fuel, and the goal as no words of the user's" $
+            fmap promptText (itemPromptOf TenXRole Nothing [issue 1] secondStart)
+                `shouldBe` Right
+                    "/10x-engineer Base: main\n\
+                    \Commit what is here, then git pull --no-rebase origin fix/a. Never reset, rebase or force push.\n\
+                    \You take over: an earlier agent ended before the PR was finished.\n\
+                    \Fuel: max\n\
+                    \Repository: acme/widget\n\
+                    \Goal: Build the roadmap item log: https://github.com/acme/widget/issues/1\n\
+                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+
+        it "names the item alone where it has no issue" $
+            fmap
+                (filter ("Goal: " `Text.isPrefixOf`) . Text.lines . promptText)
+                (itemPromptOf TenXRole Nothing [] [])
+                `shouldBe` Right ["Goal: Build the roadmap item log"]
+
+        it "refuses a prompt one byte over the limit, and takes one at it" $ do
+            let sized said = itemPromptOf EngineerRole Nothing [issue 1] [said]
+                around = either (error . show) (Text.length . promptText) (sized "")
+                room = maxPromptBytes - around
+                -- A two-byte character, and one more where the room is odd.
+                full = Text.replicate (room `div` 2) "\233" <> Text.replicate (room `mod` 2) "a"
+            void (sized full) `shouldBe` Right ()
+            void (sized (full <> "a")) `shouldBe` Left (PromptTooLong (maxPromptBytes + 1))
 
     describe "leadOf" $ do
         it "refuses a Fuel for the 10x engineer, whose Fuel is fixed" $
@@ -515,6 +557,28 @@ promptOf role fuel words' =
         (either (error . show) id (leadOf role fuel))
         (EventRef run 7)
         (verbatim words')
+
+itemPromptOf ::
+    Role -> Maybe Fuel -> [Url] -> [Text] -> Either PromptTooLong Prompt
+itemPromptOf role fuel =
+    itemPrompt
+        session
+        repo
+        (Branch "main")
+        branch
+        (either (error . show) id (leadOf role fuel))
+        (EventRef run 7)
+        (itemId "log")
+
+-- | What a start says of an item started before, in short.
+secondStart :: [Text]
+secondStart =
+    [ "Commit what is here, then git pull --no-rebase origin fix/a. Never reset, rebase or force push."
+    , "You take over: an earlier agent ended before the PR was finished."
+    ]
+
+issue :: Natural -> Url
+issue number = Url ("https://github.com/acme/widget/issues/" <> tshow number)
 
 launchedBy :: Text -> OwnRun -> Launched
 launchedBy by =
