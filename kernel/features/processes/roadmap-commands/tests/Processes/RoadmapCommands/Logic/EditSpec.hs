@@ -21,15 +21,13 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = do
     describe "a change of an item" $ do
-        it
-            "logs exactly the flags given, code out first, then change, pull request and order" $
-            hedgehog $ do
-                events <- forAll genEvents
-                cover 10 "several flags" $ length events > 1
-                cover 5 "one flag" $ length events == 1
+        it "logs exactly the flags given, in the one fixed order" $ hedgehog $ do
+            events <- forAll genEvents
+            cover 10 "several flags" $ length events > 1
+            cover 5 "one flag" $ length events == 1
 
-                changeEvents upper (foldr flagFor noFlags events)
-                    === maybe (Left (NothingToChange upper)) Right (nonEmpty events)
+            changeEvents upper (foldr flagFor noFlags events)
+                === maybe (Left (NothingToChange upper)) Right (nonEmpty events)
 
         it "may take the code of an item out and drop the link to it at once" $ do
             let flags =
