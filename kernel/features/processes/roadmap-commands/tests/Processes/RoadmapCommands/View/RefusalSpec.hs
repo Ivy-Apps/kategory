@@ -32,6 +32,31 @@ spec = do
                 map (.fitsWhen) (toList (editRefused refusal).fixes)
                     `shouldSatisfy` all ("in chief's run" `Text.isPrefixOf`)
 
+        it
+            "says to take the code out before a need is left out, for a drop of a needed item"
+            $ map
+                (.fitsWhen)
+                (toList (editRefused (ItemGraph (Work.Needed lower (pure upper)))).fixes)
+                `shouldBe` [ "each --after: all that item needs but lower, or none. One whose branch holds the code of lower keeps that need: first take the code out, in chief's run, with --took-out"
+                           ]
+
+    describe "a brief at a URL is refused, and what leads on is the form of"
+        $ for_
+            [ ("an add", AddedItem, addNew)
+            ,
+                ( "a change"
+                , ChangedItem lower
+                , "state roadmap change lower --brief \"<run>:<seq>\""
+                )
+            ]
+        $ \(name, taker, command) ->
+            it name $
+                inputRefused (BriefAtUrl taker (at 4))
+                    `shouldRead` ( "brief_at_url"
+                                 , "that line holds a URL, and an item's agent is handed the stored text of its brief"
+                                 , [command]
+                                 )
+
     describe "a refused take" $ do
         for_ takes $ \(refusal, code, why, commands) ->
             it ("says why, and what leads on: " <> Text.unpack why) $

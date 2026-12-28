@@ -50,6 +50,20 @@ spec = describe "what a take prints" $ do
                        , "  to make it as there: state roadmap change lower --brief '20261228-000000-aaaa:7' --role 10x-engineer --until merged --issue 'https://github.com/acme/widgets/pull/1'"
                        ]
 
+    it "gives no command for an item that merged here, as it changes no more" $
+        printed
+            [ added
+            , ItemChanged lower (Change Nothing Nothing (Just TenXEngineer) Nothing Nothing)
+            , ItemAdded (itemOf other)
+            , needing [other] lower
+            ]
+            [tookFrom 0 (itemOf lower), tookFrom 2 (itemOf other), prSet, seenMerged]
+            `shouldBe` [ "no new items in run there"
+                       , "lower merged here, so it stays as it is, though it differs"
+                       , "  role here: engineer; there: 10x-engineer"
+                       , "  needs here: none; there: other"
+                       ]
+
     it
         "gives both lists of needs that differ, and no command that would wipe the links made here"
         $ printed

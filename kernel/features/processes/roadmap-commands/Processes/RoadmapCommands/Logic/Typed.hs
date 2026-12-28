@@ -6,6 +6,7 @@ module Processes.RoadmapCommands.Logic.Typed (
     TypedFlags (..),
     ChangeOnly (..),
     typedBrief,
+    briefAtUrl,
     EditStop (..),
     editEvents,
     ChiefAct (..),
@@ -23,6 +24,7 @@ import Control.Monad.Trans.Except (
     withExceptT,
  )
 import Data.Foldable (toList)
+import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe)
@@ -69,6 +71,19 @@ typedBrief = \case
     TypedDrop _ -> Nothing
   where
     named = either (const Nothing) (Just . (.value)) . readBrief
+
+-- | Why an edit is refused whose brief's line holds a URL.
+briefAtUrl :: Roadmap -> TypedEdit -> EventRef -> InputRefusal
+briefAtUrl roadmap edit brief = case edit of
+    TypedAdd {} -> BriefAtUrl AddedItem brief
+    TypedChange name _ _ _ _ -> ofItem name
+    TypedDrop name -> ofItem name
+  where
+    ofItem name =
+        either
+            id
+            (\item -> BriefAtUrl (ChangedItem item.value) brief)
+            (readItem roadmap name)
 
 -- | Why an edit makes no event.
 data EditStop = NotRead InputRefusal | NotMade EditRefusal
@@ -157,7 +172,8 @@ readChange roadmap brief role flags =
         <*> traverse (reading . readAfter roadmap) (nonEmpty flags.after)
         <*> traverse (reading . readUntil) flags.until
   where
-    someOf urls = if null urls then Nothing else Just urls
+    -- Two texts may read as one issue.
+    someOf urls = if null urls then Nothing else Just (nub urls)
 
 type Reading = ExceptT EditStop ((,) [Repair])
 

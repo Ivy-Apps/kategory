@@ -254,7 +254,7 @@ roadmap_item_dropped
 roadmap_item_cycle
   fix: state roadmap change lower --after "<id>"  # or change another of them: all it needs but those of the cycle, or none
 roadmap_item_needed
-  fix: state roadmap change upper --after "<id>" && state roadmap change other --after "<id>" && state roadmap drop lower  # each --after: all that item needs but lower, or none
+  fix: state roadmap change upper --after "<id>" && state roadmap change other --after "<id>" && state roadmap drop lower  # each --after: all that item needs but lower, or none. One whose branch holds the code of lower keeps that need: first take the code out, in chief's run, with --took-out
 item_merged
   fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # for more work on it
 base_not_needed

@@ -68,7 +68,6 @@ import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
 import Facts.Roadmap.Api qualified as Roadmap (
     Refusal (..),
-    Standing (NoDraftPr),
     TakeRefusal (..),
  )
 import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
@@ -87,6 +86,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
 import Processes.RoadmapCommands.Api qualified as Roadmap (
+    BriefTaker (..),
     EditRefusal (..),
     Input (AfterFlag, ItemName, RoleFlag),
     InputRefusal (..),
@@ -609,9 +609,9 @@ constructorSamples given =
            , RoadmapInputRefused (Roadmap.BadNewItem "a b" "it holds a space")
            , RoadmapInputRefused (Roadmap.NotAForm Roadmap.RoleFlag "boss")
            , RoadmapInputRefused Roadmap.BlankWhy
-           , RoadmapInputRefused (Roadmap.BriefAtUrl (EventRef run 4))
+           , RoadmapInputRefused (Roadmap.BriefAtUrl Roadmap.AddedItem (EventRef run 4))
            , RoadmapEditRefused (Roadmap.NothingToChange Roadmap.lower)
-           , RoadmapEditRefused (Roadmap.NotFailed Roadmap.lower Roadmap.NoDraftPr)
+           , RoadmapEditRefused (Roadmap.NotFailed Roadmap.lower)
            , RoadmapEditRefused (Roadmap.NothingToLeaveOpen Roadmap.lower)
            , RoadmapTakeRefused . Roadmap.takeRefused run $
                 Roadmap.StartedThere (Roadmap.lower :| [Roadmap.upper])
