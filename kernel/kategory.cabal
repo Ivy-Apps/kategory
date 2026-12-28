@@ -539,13 +539,17 @@ library facts-roadmap
     Facts.Roadmap.Logic.Standing
     Facts.Roadmap.Logic.Take
     Facts.Roadmap.Logic.Writer
+    Facts.Roadmap.View.MergeGuard
+    Facts.Roadmap.Workflows.MergeGuard
 
   build-depends:
     , aeson
     , containers
+    , effectful
     , kategory:engine
     , kategory:shared
     , text
+    , transformers
 
 library facts-usage
   import:          shared-properties
@@ -1558,10 +1562,12 @@ library facts-roadmap-tests
     Facts.Roadmap.Logic.StandingSpec
     Facts.Roadmap.Logic.TakeSpec
     Facts.Roadmap.Logic.WriterSpec
+    Facts.Roadmap.Workflows.MergeGuardSpec
 
   build-depends:
     , aeson
     , containers
+    , effectful
     , hedgehog
     , hspec
     , hspec-hedgehog

@@ -306,6 +306,8 @@ import Facts.Review.Logic.Post (PostPlan (..), decodePostPlan)
 import Facts.Review.Logic.Seed (Tiered (..), lockedNames, lockedReviewers)
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Roadmap.Api qualified as Roadmap
+import Facts.Roadmap.Workflows.MergeGuard qualified as MergeGuard
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
 import Facts.Workgraph.Api (WorkgraphEvent (..))
@@ -4810,7 +4812,7 @@ loggedAll stamp run events = case commit stamp run events of
     Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then ('ChiefMerge.verdict'). A change since the approval is
+as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A change since the approval is
 written to a file first, for chief to judge.
 -}
 chiefMerge ::
@@ -4837,13 +4839,59 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
             ChiefMerge.MayMerge mergeable -> do
+                -- Without the lock: a log that cannot be written stops no merge.
+                (_, chief) <-
+                    orStop (replayed (NonEmpty.head runs.chiefLog).run runs.chiefLog)
+                let item = MergeGuard.itemOfPr pr chief.roadmap
+                for_ item $
+                    notHeldByRoadmap pr (membersOf runs) mergeable.commits.head chief.roadmap
                 change <-
                     orStop
                         . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
                         =<< changeSince pr.repo (membersOf runs) now'.mainHeads mergeable.commits
                 changeJudged pr judged mergeable change
                 -- The keys as the watch showed them: once merged, GitHub tells another state.
-                mergeNow url runs held mergeable (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+                mergeNow
+                    url
+                    runs
+                    held
+                    mergeable
+                    (mergeRecord mergeable.commits.approved item (State.autonomousNow chief))
+                    (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+
+-- | Why the merge is right: the head approved, the PR's item if it has one, and the mode's line if it is on.
+mergeRecord ::
+    Artifact.Sha -> Maybe Roadmap.ItemId -> Maybe Natural -> ChiefEvent.MergeRecord
+mergeRecord approved item mode =
+    ChiefEvent.MergeRecord
+        { approved
+        , mergedAs = maybe ChiefEvent.OutsideRoadmap ChiefEvent.AsItem item
+        , mode = maybe ChiefEvent.WithUser ChiefEvent.Autonomous mode
+        }
+
+{- | A PR of this item that the roadmap holds at this head ends the merge, and so
+does one it cannot tell of.
+-}
+notHeldByRoadmap ::
+    (Error Failure :> es, Shell es) =>
+    PrAddress ->
+    [Member] ->
+    Artifact.Sha ->
+    Roadmap.Roadmap ->
+    Roadmap.ItemId ->
+    Eff es ()
+notHeldByRoadmap pr members head' roadmap item = do
+    held <-
+        orStop
+            . Bifunctor.first
+                (mergeFailed url . ("what its branch holds could not be read: " <>))
+            =<< MergeGuard.mergeGuard branchHolds roadmap item
+    for_ held $ throwError . mergeHeld url (Roadmap.finalHeads roadmap item)
+  where
+    url = Artifact.prUrl pr
+    branchHolds lower = runExceptT $ do
+        top <- ExceptT (standingWorktree pr.repo members)
+        ExceptT (gitIn top (MergeGuard.branchHolds head' lower))
 
 {- | Chief's judgement of the change since the approval, noted if there is one: a
 change it did not judge ends the merge.
@@ -4865,15 +4913,16 @@ mergeNow ::
     Runs ->
     (Lineage, HeldPr) ->
     Mergeable ->
+    ChiefEvent.MergeRecord ->
     [ItemKey] ->
     Eff es Text
-mergeNow url runs held mergeable approved = do
+mergeNow url runs held mergeable why approved = do
     gh <- Gh.prMerge (snd held).url head'
     after' <- heldPullNow url runs held
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
-                <$ noteActed (ChiefEvent.Merged url head' ChiefEvent.NotRecorded) approved
+                <$ noteActed (ChiefEvent.Merged url head' (ChiefEvent.Recorded why)) approved
         ChiefMerge.LandedOther other ->
             throwError . mergeFailed url $
                 "it merged at another head, " <> Artifact.shaText other
@@ -4923,21 +4972,12 @@ changeSince repo members mains commits
     | commits.approved == commits.head = pure (Right Nothing)
     | otherwise = case mains of
         [(_, main')] ->
-            standing (ChiefMerge.worktreesOf repo members) >>= \case
-                Nothing ->
-                    pure (Left ("no worktree of " <> Artifact.repoText repo <> " stands here"))
-                Just top -> FileSystem.inDirectory top (runErrorNoCallStack (readIn main'))
+            standingWorktree repo members >>= \case
+                Left why -> pure (Left why)
+                Right top ->
+                    FileSystem.inDirectory (absPathText top) (runErrorNoCallStack (readIn main'))
         _ -> pure (Left "its default branch's head is unknown")
   where
-    standing [] = pure Nothing
-    standing (path : more) = do
-        let top = absPathText path
-        there <- FileSystem.exists top
-        origin <-
-            if there then FileSystem.inDirectory top originRepoHere else pure Nothing
-        if fmap Artifact.repoKey origin == Just (Artifact.repoKey repo)
-            then pure (Just top)
-            else standing more
     readIn main' = do
         for_ [commits.approved, commits.head, main'] $ \sha ->
             git (Git.fetchCommit sha Git.ShaOnOrigin)
@@ -4950,6 +4990,23 @@ changeSince repo members mains commits
                         <$> git (Git.treeDiff shape tree commits.head)
              in Change <$> diff Git.Patch <*> diff Git.Stat
     git call = call >>= orStop
+
+-- | The first worktree of the repository that still stands, or that none does.
+standingWorktree ::
+    (Git :> es, RoFileSystem :> es) =>
+    Repo -> [Member] -> Eff es (Either Text AbsPath)
+standingWorktree repo = standing . ChiefMerge.worktreesOf repo
+  where
+    standing [] =
+        pure (Left ("no worktree of " <> Artifact.repoText repo <> " stands here"))
+    standing (path : more) = do
+        let top = absPathText path
+        there <- FileSystem.exists top
+        origin <-
+            if there then FileSystem.inDirectory top originRepoHere else pure Nothing
+        if fmap Artifact.repoKey origin == Just (Artifact.repoKey repo)
+            then pure (Right path)
+            else standing more
 
 {- | The change in a file of chief's notes dir, and the call that merges once it
 is judged: @chief@'s, as @state@ alone cannot ask whether a session is idle.
@@ -5025,14 +5082,25 @@ mergeRefusedText = \case
 
 -- | Nothing was merged, and the same call again would say the same.
 mergeRefused :: Artifact.Url -> Text -> Failure
-mergeRefused url why =
+mergeRefused =
+    mergeRefusedWith
+        ("chief watch" `commented` "it prints a PR that can be merged as approved")
+
+-- | The roadmap holds the PR for this, given the final heads its branch must hold.
+mergeHeld ::
+    Artifact.Url -> Map Roadmap.ItemId Artifact.Sha -> Roadmap.HeldWhy -> Failure
+mergeHeld url heads why =
+    maybe mergeRefused mergeRefusedWith (Roadmap.heldFix heads why) url $
+        Roadmap.heldWhyText heads why
+
+-- | Nothing was merged, and this is the way on.
+mergeRefusedWith :: Text -> Artifact.Url -> Text -> Failure
+mergeRefusedWith fix url why =
     Failure
         BadInput
         (Artifact.urlText url)
         (why <> ", so nothing was merged")
-        ( pure
-            ("chief watch" `commented` "it prints a PR that can be merged as approved")
-        )
+        (pure fix)
 
 -- | Nobody can tell that the PR is merged at the head asked for.
 mergeFailed :: Artifact.Url -> Text -> Failure
