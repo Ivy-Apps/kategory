@@ -1175,6 +1175,7 @@ library app-tests
     App.Shell.OpenSpec
     App.Shell.OwnerAtWorkSpec
     App.Shell.ProvenAnswerSpec
+    App.Shell.RecordDecisionSpec
     App.Shell.RecordGapSpec
     App.Shell.RelayedAnswerSpec
     App.Shell.RequirementSpec

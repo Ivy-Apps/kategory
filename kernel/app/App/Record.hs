@@ -97,7 +97,9 @@ import Engine.Graph.Meter (AtCap (..))
 import Engine.Graph.Path (landing)
 import Engine.Graph.Step (EventName (..), builtEvent, eventText, stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
+import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
 import Engine.Run.Stored.Span (AgentGone (..))
+import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (..))
 import Facts.Gaps.Data.Stored.Gap (
     Evidence (..),
@@ -163,7 +165,7 @@ import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Codec qualified as Codec
-import Run.Event (Event (..), Instruction (..), tookIn)
+import Run.Event (Event (..), Instruction (..), decisionEvent, tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -956,6 +958,21 @@ recordables =
                 replaces <- traverse seqOf (option "replaces" a)
                 Right (Plain (Instructed (Instruction kind text Nothing) replaces))
             _ -> Left "the instruction's kind, then the user's words"
+    , atRoot
+        $ Recordable
+            "decision"
+            "'<words>'"
+            []
+            [Flag "important" "" Switch]
+        $ \a ->
+            maybe
+                (Left "the decision's words")
+                ( Right
+                    . Plain
+                    . decisionEvent
+                    . Decision Lead (if switched "important" a then Important else Routine)
+                )
+                (parseVerbatim (Text.unwords a.positional))
     , atRoot
         $ Recordable
             "user_needed"

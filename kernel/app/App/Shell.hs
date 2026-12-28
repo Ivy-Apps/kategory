@@ -7760,7 +7760,7 @@ epicMoved after epic move =
 
 {- | What a recording prints: a task's head as its row, @task t4 head
 <sha>@; a requirement's edit, where the requirement stands after it, then
-a line per event it wrote; a gap, its line, then each open gap it may
+a line per event it wrote; a decision, its line with its weight, then the same; a gap, its line, then each open gap it may
 repeat ('similar') with the link that names it its root; any other, a line
 per event it wrote. Then the command to run next.
 -}
@@ -7770,7 +7770,8 @@ recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
             ("task " <> taskIdText task <> " head " <> Codec.shaText sha <> "\n" <> nextLine)
-    Plain _ -> requirementsEdited after written <> recorded written
+    Plain _ ->
+        requirementsEdited after written <> decisionsLogged written <> recorded written
     AddsRequirement _ -> requirementsEdited after written <> recorded written
     Judging _ _ -> recorded written
     JoinsFix _ -> recorded written
@@ -7807,6 +7808,18 @@ requirementsEdited after =
         [rid | RequirementAdded rid _ <- [event]]
             <> [rid | RequirementChanged rid _ <- [event]]
             <> [rid | RequirementDropped rid <- [event]]
+
+{- | Each decision these lines log, with its weight: a mistyped @--important@
+became part of the words, and shows here.
+-}
+decisionsLogged :: [Written] -> Output
+decisionsLogged written =
+    printed $
+        Text.unlines
+            [ Observation.observationLine decision
+            | w <- written
+            , Observed decision@(Observation.DecisionMade _) <- [w.envelope.event]
+            ]
 
 -- | What every write that prints no advice of its own says to run next.
 nextLine :: Text
