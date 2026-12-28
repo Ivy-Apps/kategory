@@ -709,7 +709,7 @@ phaseOf = \case
     Closed -> ClosedPhase
     ChecksRunning -> ChecksOpen
     CheckMissing _ -> ChecksOpen
-    OtherBase -> StillOpen
+    OtherBase _ -> StillOpen
     Draft -> StillOpen
     Conflicting -> StillOpen
     Red _ -> StillOpen
@@ -829,7 +829,7 @@ kindOf = \case
     PullItem row _ _ -> case row.state of
         Merged _ -> PrMergedUntold
         Closed -> PrWaiting
-        OtherBase -> PrWaiting
+        OtherBase _ -> PrWaiting
         Draft -> PrWaiting
         ChecksRunning -> PrWaiting
         CheckMissing _ -> PrWaiting
@@ -986,7 +986,7 @@ textsOf item = case item of
     PullItem row _ _ -> case row.state of
         Merged _ -> ["pr_merged", ofPr row.url, tshow row.going]
         Closed -> "pr_waiting" : atHead row
-        OtherBase -> "pr_waiting" : atHead row
+        OtherBase _ -> "pr_waiting" : atHead row
         Draft -> "pr_waiting" : atHead row
         ChecksRunning -> "pr_waiting" : atHead row
         CheckMissing _ -> "pr_waiting" : atHead row

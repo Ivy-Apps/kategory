@@ -1628,6 +1628,7 @@ library processes-chief-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:joined-run
