@@ -3,6 +3,7 @@ module Facts.Questions.Data.Stored.QuestionSpec (spec) where
 import Data.Maybe (isJust)
 import Data.Text qualified as Text
 import Engine.Run.Rung (Rung (..))
+import Engine.Run.Stored.Weight (byWeight)
 import Facts.Questions.Data.Stored.Question
 import Facts.Questions.Testlib.QuestionGen (
     genProposal,
@@ -288,12 +289,13 @@ spec = describe "Facts.Questions.Data.Stored.Question" $ do
         $ do
             rulings <- forAll (Gen.list (Range.linear 0 6) genRuling)
             let weighing weight = filter ((== weight) . (.proposal.weight))
-                weights = map (.proposal.weight) (byWeight rulings)
+                ordered = byWeight (.proposal.weight) rulings
+                weights = map (.proposal.weight) ordered
             cover
                 10
                 "both weights"
                 (all (not . null . (`weighing` rulings)) [Routine, Important])
-            map (`weighing` byWeight rulings) [Important, Routine]
+            map (`weighing` ordered) [Important, Routine]
                 === map (`weighing` rulings) [Important, Routine]
             assert (and (zipWith (>=) weights (drop 1 weights)))
 

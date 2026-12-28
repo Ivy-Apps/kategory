@@ -75,13 +75,10 @@ module Facts.Questions.Data.Stored.Question (
     deliver,
     questionLine,
     handback,
-    byWeight,
     rulingLine,
     rulingPrefix,
 ) where
 
-import Data.List (sortOn)
-import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Rung (Rung (..))
@@ -94,7 +91,7 @@ import Engine.Run.Stored.Principal (
     principalPlan,
     principalShape,
  )
-import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
+import Engine.Run.Stored.Weight (Weight (..), byWeight, rulingPrefix)
 import GHC.Records (HasField (..))
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (EventId, RunId, eventIdText, runIdText)
@@ -478,11 +475,7 @@ handback :: Text -> RunId -> [Ruling] -> Text
 handback first run rulings =
     Text.unlines $
         [first, "Run: " <> runIdText run]
-            <> map rulingLine (byWeight rulings)
-
--- | The rulings, 'Important' ones first, each weight in the order given.
-byWeight :: [Ruling] -> [Ruling]
-byWeight = sortOn (Down . (.proposal.weight))
+            <> map rulingLine (byWeight (.proposal.weight) rulings)
 
 -- | As @state show@ lists one: what, why, and what it costs if wrong.
 rulingLine :: Ruling -> Text
