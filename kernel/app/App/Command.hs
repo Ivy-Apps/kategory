@@ -70,7 +70,7 @@ module App.Command (
     roleFamilies,
 ) where
 
-import App.Friction qualified as Friction
+import App.Friction.Window qualified as Friction
 import App.Record (
     Args (..),
     Arity (..),
