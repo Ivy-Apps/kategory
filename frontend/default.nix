@@ -599,12 +599,6 @@ in
   # Each flow by its wire name, and the role that leads it. Not every lead is a
   # role: `10x` and `architect` have no record in `roles`.
   inherit (flows) leads;
-  # The skills that lead a flow, by name: a flow a role leads has none.
-  leadSkills = map (file: baseNameOf (dirOf file)) (
-    lib.filter (file: baseNameOf file == "SKILL.md") (
-      map (role: fuelSkills.${role}) (lib.unique (lib.attrValues flows.leads))
-    )
-  );
 
   # What one setup places under $HOME, target path -> store path, combined
   # only through this fold: two sources for one target throw. See

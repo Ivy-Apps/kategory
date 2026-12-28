@@ -16,23 +16,20 @@ check-headless.sh holds the rows' counts to the scripted ones. This probe
 keeps no snapshot: what it holds is the vocabulary, not OpenCode's own
 payloads.
 
-It also plans the captures of captures.nix: a file per role, lead and flow
+It also plans the captures of captures.nix: a file per name, a role, lead or
 skill of one flavor, holding all that the client sends the model for it. The
 plan is the scripted model's script, whose agents name their capture, and
-beside it `sessions`, the `run` arguments of each session to run. The names
-come from the installed config dir, so a new role is captured with no edit
-here. Each capture's `sent` holds the texts a session is given on top of what
-is installed: its brief, and the kernel's line where the kernel adds one.
+beside it `sessions`, the `run` arguments of each session to run. Each
+capture's `sent` holds the texts a session is given on top of what is
+installed: its brief, and the kernel's line where the kernel adds one.
 
     probe-hooks.py script <lead-model> <worker-model>  print the scripted model's script
     probe-hooks.py check <hooks.tap> <opencode.db> <events>  assert, exit 1 on a failure
-    probe-hooks.py capture-plan <flavor> <config-dir> <root> <flow-skills> <lead-model> <worker-model>  print the plan
+    probe-hooks.py capture-plan <flavor> <names> <lead-model> <worker-model>  print the plan
     probe-hooks.py capture-check <plan> <captures-dir>  exit 1 on a name with no capture, or a `sent` text it does not hold exactly once
 
-<events> is the vocabulary's events, <flow-skills> the skills that lead a flow
-and the model may load: JSON lists. <root> is what a root session of the
-flavor is: `plain`, or `headless`, with nobody there. Only `plain` captures the
-roles: a headless flavor sends them the same. Its failures print as
+<events> is the vocabulary's events, <names> the captures to plan, named as
+frontend/lib/manifest.nix names its contexts: JSON lists. Its failures print as
 headless-prelude.sh's `fail` does.
 """
 
@@ -69,21 +66,9 @@ def main(args: list[str]) -> None:
             print(json.dumps(script(lead, worker)))
         case ["check", tap, db, events]:
             check(Path(tap), Path(db), texts(cast("Json", json.loads(events))))
-        case [
-            "capture-plan",
-            flavor,
-            config,
-            "plain" | "headless" as root,
-            skills,
-            lead,
-            worker,
-        ]:
-            installed = Path(config)
-            roots = lead_roots(installed, root) + skill_roots(
-                texts(cast("Json", json.loads(skills)))
-            )
-            roles = spawned_roles(installed, lead, worker) if root == "plain" else []
-            print(json.dumps(capture_plan(flavor, lead, roots, roles)))
+        case ["capture-plan", flavor, names, lead, worker]:
+            wanted = texts(cast("Json", json.loads(names)))
+            print(json.dumps(capture_plan(flavor, wanted, lead, worker)))
         case ["capture-check", plan, captures]:
             capture_check(Path(plan), Path(captures))
         case _:
@@ -159,41 +144,17 @@ class Spawned:
     """A role's capture: one of the subagents a single session spawns."""
 
     role: str
-    model: str
 
 
-def lead_roots(config: Path, root: str) -> list[Root]:
-    """The plain lead, then each role run as the root."""
-    prefix = "lead" if root == "plain" else f"lead/{root}"
-    return [
-        Root(f"lead/{root}", [], []),
-        *(Root(f"{prefix}/{role}", ["--agent", role], []) for role in leading(config)),
+def capture_plan(flavor: str, names: list[str], lead: str, worker: str) -> Json:
+    planned = [plan_of(name) for name in names]
+    roots = [plan for plan in planned if isinstance(plan, Root)]
+    # A role with a lead's text of its own leads a flow: it runs on that model.
+    roles = [
+        (plan.role, lead if f"lead/{plan.role}" in names else worker)
+        for plan in planned
+        if isinstance(plan, Spawned)
     ]
-
-
-def skill_roots(skills: list[str]) -> list[Root]:
-    return [
-        Root(f"skill/{skill}", [], [{"tool": "skill", "args": {"id": skill}}])
-        for skill in skills
-    ]
-
-
-def spawned_roles(config: Path, lead: str, worker: str) -> list[Spawned]:
-    leads = leading(config)
-    return [
-        Spawned(role, lead if role in leads else worker)
-        for role in sorted(file.stem for file in (config / "agents").glob("*.md"))
-    ]
-
-
-def leading(config: Path) -> list[str]:
-    """The roles that lead a flow, by the lead's render each has."""
-    return sorted(file.stem for file in (config / "lead").glob("*.md"))
-
-
-def capture_plan(
-    flavor: str, lead: str, roots: list[Root], roles: list[Spawned]
-) -> Json:
     agents: list[Json] = [
         captured(flavor, root.name, lead, root.turns) for root in roots
     ]
@@ -202,14 +163,28 @@ def capture_plan(
         # Not captured: its subagents' results arrive in any order.
         spawns = "Spawn every role."
         turns: list[Json] = [
-            subagent(role.role, brief(f"role/{role.role}"), role.role) for role in roles
+            subagent(role, brief(f"role/{role}"), role) for role, _ in roles
         ]
         agents.append({"model": lead, "match": spawns, "turns": [*turns, DONE]})
         agents.extend(
-            captured(flavor, f"role/{role.role}", role.model, []) for role in roles
+            captured(flavor, f"role/{role}", model, []) for role, model in roles
         )
         sessions.append([spawns])
     return {"agents": agents, "sessions": sessions}
+
+
+def plan_of(name: str) -> Root | Spawned:
+    match name.split("/"):
+        case ["lead", "plain" | "headless"]:
+            return Root(name, [], [])
+        case ["lead", role] | ["lead", "headless", role]:
+            return Root(name, ["--agent", role], [])
+        case ["skill", skill]:
+            return Root(name, [], [{"tool": "skill", "args": {"id": skill}}])
+        case ["role", role]:
+            return Spawned(role)
+        case _:
+            raise ValueError(f"no way to capture {name}")
 
 
 DONE: Payload = {"text": "CAPTURED"}
@@ -237,7 +212,7 @@ def kernel_lines(name: str) -> list[str]:
     match name.split("/"):
         case ["role", "engineer"]:
             return [LEAD_BEGINS]
-        case ["skill", _]:
+        case ["skill", "10x-engineer" | "architect" | "engineer"]:
             return [SKILL_BEGINS]
         case _:
             return []

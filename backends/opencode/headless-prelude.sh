@@ -92,14 +92,13 @@ with_scripted_model() {
 }
 
 # Captures what each session of kategory $kategory receives, under
-# $work/captures: probe-hooks.py ($probe) plans them from the config dir and the
-# other inputs captures.nix sets, one run each, then checks that none is lost.
+# $work/captures: probe-hooks.py ($probe) plans the $names captures.nix sets,
+# one run each, then checks that none is lost.
 capture_sessions() {
   local session args
   git init -q --initial-branch=main "$HOME/project"
   cd "$HOME/project" || exit
-  python3 -I "$probe" capture-plan "$flavor" "$config_dir" "$root" "$flow_skills" \
-    "$lead_model" "$worker_model" >"$work/plan.json"
+  python3 -I "$probe" capture-plan "$flavor" "$names" "$lead_model" "$worker_model" >"$work/plan.json"
   start_model "$work/plan.json"
   while IFS= read -r session; do
     readarray -t args < <(jq -r '.[]' <<<"$session")

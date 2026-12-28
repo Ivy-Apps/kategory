@@ -5,7 +5,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import cast
 
 import pytest
@@ -16,51 +15,79 @@ type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
 
 PROBE = Path(__file__).with_name("probe-hooks.py")
 
-names = st.from_regex(r"[a-z]{1,6}(-[a-z]{1,6})?", fullmatch=True)
+stems = st.from_regex(r"[a-z]{1,6}(-[a-z]{1,6})?", fullmatch=True)
+
+
+# A small flavor's: a role that leads, one that does not, a skill that leads a
+# flow and one that does not.
+NAMES = [
+    "lead/plain",
+    "lead/engineer",
+    "role/engineer",
+    "role/reviewer",
+    "skill/architect",
+    "skill/qa",
+]
 
 
 @given(
-    roles=st.sets(names, max_size=5), skills=st.sets(names, max_size=3), data=st.data()
+    captures=st.sets(
+        st.just("lead/plain")
+        | st.just("lead/headless")
+        | st.builds(
+            "/".join,
+            st.tuples(
+                st.sampled_from(["lead", "lead/headless", "role", "skill"]), stems
+            ),
+        )
+    )
 )
 @settings(max_examples=25)
-def test_a_plain_plan_captures_just_what_is_installed(
-    roles: set[str], skills: set[str], data: st.DataObject
-) -> None:
-    leads = data.draw(st.sets(st.sampled_from(sorted(roles)))) if roles else set[str]()
+def test_a_plan_captures_just_the_names_it_is_given(captures: set[str]) -> None:
+    plan = plan_of(sorted(captures))
 
-    with TemporaryDirectory() as tmp:
-        plan = plan_of(config_dir(Path(tmp), roles, leads), "plain", skills)
-
-    assert sorted(planned_names(plan)) == sorted(
-        ["lead/plain"]
-        + [f"role/{role}" for role in roles]
-        + [f"lead/{role}" for role in leads]
-        + [f"skill/{skill}" for skill in skills]
-    )
+    names = [cast("str", capture["name"]) for capture in planned(plan)]
+    assert sorted(names) == sorted(captures)
 
 
-def test_a_headless_plan_captures_its_roots_under_their_own_names(
-    tmp_path: Path,
-) -> None:
-    config = config_dir(tmp_path, {"engineer", "reviewer"}, {"engineer"})
-
-    plan = plan_of(config, "headless", {"architect"})
+def test_each_root_has_a_session_and_the_roles_share_one() -> None:
+    plan = plan_of([*NAMES, "lead/headless", "lead/headless/engineer"])
 
     assert plan["sessions"] == [
+        ["Capture lead/plain."],
+        ["--agent", "engineer", "Capture lead/engineer."],
+        ["Capture skill/architect."],
+        ["Capture skill/qa."],
         ["Capture lead/headless."],
         ["--agent", "engineer", "Capture lead/headless/engineer."],
-        ["Capture skill/architect."],
+        ["Spawn every role."],
     ]
 
 
-def test_a_role_that_leads_runs_on_the_leads_model(tmp_path: Path) -> None:
-    config = config_dir(tmp_path, {"engineer", "reviewer"}, {"engineer"})
+def test_a_name_of_no_known_kind_fails_naming_it() -> None:
+    done = probe("capture-plan", "toy", '["hook/stop"]', "the-lead", "the-worker")
 
-    agents = cast("list[dict[str, Json]]", plan_of(config, "plain", set())["agents"])
+    assert done.returncode == 1
+    assert "no way to capture hook/stop" in done.stderr
+
+
+def test_a_role_that_leads_runs_on_the_leads_model() -> None:
+    agents = cast("list[dict[str, Json]]", plan_of(NAMES)["agents"])
 
     models = {agent["match"]: agent["model"] for agent in agents}
     assert models["Capture role/engineer."] == "the-lead"
     assert models["Capture role/reviewer."] == "the-worker"
+
+
+def test_the_kernels_line_is_sent_just_where_a_flow_begins() -> None:
+    kernels = {
+        cast("str", capture["name"])
+        for capture in planned(plan_of(NAMES))
+        for sent in cast("list[dict[str, str]]", capture["sent"])
+        if sent["owner"] == "kernel"
+    }
+
+    assert kernels == {"role/engineer", "skill/architect"}
 
 
 def test_a_full_set_of_captures_passes(tmp_path: Path) -> None:
@@ -97,20 +124,8 @@ def test_a_sent_text_not_held_exactly_once_fails_naming_it(
     )
 
 
-def config_dir(root: Path, roles: set[str], leads: set[str]) -> Path:
-    config = root / "config"
-    for folder, stems in (("agents", roles), ("lead", leads)):
-        (config / folder).mkdir(parents=True)
-        for stem in stems:
-            _ = (config / folder / f"{stem}.md").write_text("prose")
-    return config
-
-
-def plan_of(config: Path, root: str, skills: set[str]) -> dict[str, Json]:
-    given_skills = json.dumps(sorted(skills))
-    done = probe(
-        "capture-plan", "toy", str(config), root, given_skills, "the-lead", "the-worker"
-    )
+def plan_of(names: list[str]) -> dict[str, Json]:
+    done = probe("capture-plan", "toy", json.dumps(names), "the-lead", "the-worker")
     assert done.returncode == 0, done.stderr
     return cast("dict[str, Json]", json.loads(done.stdout))
 
@@ -120,15 +135,9 @@ def planned(plan: dict[str, Json]) -> list[dict[str, Json]]:
     return [agent["capture"] for agent in agents if "capture" in agent]
 
 
-def planned_names(plan: dict[str, Json]) -> list[str]:
-    return [cast("str", capture["name"]) for capture in planned(plan)]
-
-
 def full_set(tmp_path: Path) -> Path:
-    """The plan of a small flavor in tmp_path/plan.json, and a capture of each
-    name: its texts sent, each inside a longer one, as the client does."""
-    config = config_dir(tmp_path, {"engineer", "reviewer"}, {"engineer"})
-    plan = plan_of(config, "plain", {"architect"})
+    """The plan of NAMES in tmp_path/plan.json, and a capture of each name: its texts sent, each inside a longer one, as the client does."""
+    plan = plan_of(NAMES)
     _ = (tmp_path / "plan.json").write_text(json.dumps(plan))
     captures = tmp_path / "captures"
     for capture in planned(plan):
