@@ -176,23 +176,22 @@ import Engine.Store.Query (
  )
 import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
-import Facts.Feedback.Data.Stored.Feedback qualified as Feedback
+import Facts.Feedback.Api qualified as Feedback
+import Facts.Gaps.Api (GapChange, GapMove)
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
-import Facts.Gaps.Data.Stored.Gap (GapChange, GapMove)
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Gaps.Logic.Cluster qualified as GapCluster
-import Facts.Gaps.Logic.Report qualified as Gaps
-import Facts.Notes.Api (NoteEvent (Retiered))
-import Facts.Notes.Api qualified as Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Api qualified as GapCluster
+import Facts.Gaps.Api qualified as Gaps
+import Facts.Notes.Api (
     InstructionKind (..),
+    NoteEvent (Retiered),
     instructionKindText,
  )
-import Facts.Questions.Api qualified as Event (QuestionEvent (..))
-import Facts.Questions.Data.Derived.Pending qualified as Asked (Pending (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Questions.Api (
     Above (..),
+    Asker (..),
+    Asking (..),
     Basis (..),
     Kind,
     Proposal (..),
@@ -201,13 +200,17 @@ import Facts.Questions.Data.Stored.Question (
     kindName,
     replyWords,
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Questions.Api qualified as Ask
+import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Requirements.Api (
     RequirementEvent (RequirementChanged, RequirementDropped),
  )
 import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
+    ConcernId,
+    GroupCount (..),
+    LineCount (..),
     ReviewEvent (
         CauseOwned,
         FileDeferred,
@@ -216,62 +219,43 @@ import Facts.Review.Api (
         ShardDropped,
         ShardPlanned
     ),
- )
-import Facts.Review.Api qualified as Event (ReviewEvent (..))
-import Facts.Review.Data.Stored.Cause qualified as Cause (
-    CauseId,
-    Owner (..),
-    causeIdText,
-    laneSlot,
-    laneSlotOf,
-    parseCauseId,
- )
-import Facts.Review.Data.Stored.Finding (
-    ConcernId,
-    LineCount (..),
+    ReviewerMove (..),
+    TierRefusal (..),
+    Tiered (..),
     Undecided (..),
+    VerifierGroup,
     concernIdText,
+    factSwitches,
     findingIdText,
     locationText,
     parseConcernId,
+    parseSlot,
     pathFromTop,
-    undecidedText,
- )
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Slot (parseSlot, slotText)
-import Facts.Review.Data.Stored.Slot qualified as Review
-import Facts.Review.Data.Stored.Source qualified as Log (sourceKindText)
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Seed (
-    GroupCount (..),
-    TierRefusal (..),
-    Tiered (..),
-    factSwitches,
+    slotText,
     tierChoices,
     tieredBy,
+    undecidedText,
  )
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Workgraph.Api (WorkgraphEvent (SliceDropped, TaskDropped))
-import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Codec (taskStateArgs)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
-import Facts.Workgraph.Data.Stored.Slice (
+import Facts.Review.Api qualified as Cause
+import Facts.Review.Api qualified as Event (ReviewEvent (..))
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Roles
+import Facts.Review.Api qualified as Verifier
+import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Workgraph.Api (
+    EpicMove (..),
     Slice (Slice, id, job),
     SliceJob (..),
     SliceMove (..),
+    TaskState (Kept),
+    WorkgraphEvent (SliceDropped, TaskDropped),
+    taskStateArgs,
  )
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept))
+import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
@@ -342,7 +326,17 @@ import Run.Commands (
     voidCommand,
  )
 import Run.Event (
-    Event (OfFeedback, OfNote, OfRequirement, OfReview, OfWorkgraph, Took),
+    Event (
+        OfEngine,
+        OfFeedback,
+        OfGap,
+        OfNote,
+        OfQuestion,
+        OfRequirement,
+        OfReview,
+        OfWorkgraph,
+        Took
+    ),
  )
 import Run.Event qualified as Event
 import Run.Fold qualified as Fold
@@ -418,11 +412,17 @@ import Shared.Stored.Id (
     shardIdText,
     sliceIdText,
  )
+import Shared.Stored.Id qualified as Event (SessionId (..))
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RequirementId qualified as Requirement (
+    RequirementId,
+    parseRequirementId,
+    requirementIdText,
+ )
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.StepArtifact (
     Base,
@@ -469,6 +469,7 @@ import Shared.Stored.Text (
     parseVerbatim,
     verbatimText,
  )
+import Shared.Stored.Text qualified as Ask (oneLineText)
 import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
 import Shared.Stored.Words (parsePositive, tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
@@ -1229,8 +1230,8 @@ commandInfo steps scope argv =
                 "feedback"
                 "Log the user's feedback, its sentiment and words: the run reads it nowhere"
                 ( ( \sentiment text ->
-                        OnRun . Record . Plain
-                            <$> ( (\a b -> OfFeedback (FedBack a b))
+                        OnRun . Record . Plain . OfFeedback
+                            <$> ( FedBack
                                     <$> parsedOr
                                         ("--sentiment " <> sentiment)
                                         ("a sentiment is " <> choices Feedback.sentimentText)
@@ -1344,9 +1345,8 @@ commandInfo steps scope argv =
                 "retier"
                 "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
                 $ ( \n tier ->
-                        fmap (OnRun . Record . Plain) . (\a b -> OfNote (Retiered a b))
-                            <$> seqOf n
-                            <*> tierOf argv tier
+                        OnRun . Record . Plain . OfNote
+                            <$> (Retiered <$> seqOf n <*> tierOf argv tier)
                   )
                     <$> textArgument "<seq>"
                     <*> tierOption
@@ -1726,7 +1726,7 @@ commandInfo steps scope argv =
                 (textOption "unmet" "R<number>" "an unmet requirement the slice's fixer fixes")
     sliceDrop =
         sub "drop" "Drop a slice no worker runs on and no live slice waits on" $
-            fmap (OnRun . Record . Plain . (OfWorkgraph . SliceDropped)) . sliceIdOf
+            fmap (OnRun . Record . Plain . OfWorkgraph . SliceDropped) . sliceIdOf
                 <$> textArgument "<id>"
     sliceWorktree =
         sub
@@ -1758,7 +1758,7 @@ commandInfo steps scope argv =
             "add"
             "Add a shard at review_plan"
             $ ( \raw title why assigned context ports scope' ->
-                    OnRun . Record . Plain . (OfReview . ShardPlanned)
+                    OnRun . Record . Plain . OfReview . ShardPlanned
                         <$> ( Log.Shard
                                 <$> shardIdOf raw
                                 <*> titleOf title
@@ -1814,8 +1814,8 @@ commandInfo steps scope argv =
                 <$> textArgument "<concern-id>"
     causeOwned =
         ( \raw owner ->
-            OnRun . Record . Plain
-                <$> ( (\a b -> OfReview (CauseOwned a b))
+            OnRun . Record . Plain . OfReview
+                <$> ( CauseOwned
                         <$> parsedOr
                             ("cause " <> raw)
                             "a cause's id is C<n>, as state next lists it at review_plan"
@@ -1844,15 +1844,15 @@ commandInfo steps scope argv =
                 )
     shardDrop =
         sub "drop" "Drop a shard at review_plan" $
-            fmap (OnRun . Record . Plain . (OfReview . ShardDropped)) . shardIdOf
+            fmap (OnRun . Record . Plain . OfReview . ShardDropped) . shardIdOf
                 <$> textArgument "<id>"
     shardDefer =
         sub
             "defer"
             "Leave the diff's files under a path out of the plan at review_plan, for a reason: they still count as unread"
             $ ( \raw why ->
-                    OnRun . Record . Plain
-                        <$> ((\a b -> OfReview (FileDeferred a b)) <$> shardPathOf raw <*> whyOf why)
+                    OnRun . Record . Plain . OfReview
+                        <$> (FileDeferred <$> shardPathOf raw <*> whyOf why)
               )
                 <$> textArgument "<path>"
                 <*> textOption "why" "<why>" "why no reviewer needs to read them"
@@ -1885,8 +1885,8 @@ commandInfo steps scope argv =
     requirementChange =
         freeText "change" "Change a live requirement's text: its next version" $
             ( \raw text ->
-                OnRun . Record . Plain
-                    <$> ( (\a b -> OfRequirement (RequirementChanged a b))
+                OnRun . Record . Plain . OfRequirement
+                    <$> ( RequirementChanged
                             <$> requirementIdOf raw
                             <*> requirementTextOf text
                         )
@@ -1895,7 +1895,7 @@ commandInfo steps scope argv =
                 <*> sentence "<text>"
     requirementDrop =
         sub "drop" "Drop a live requirement: its id is never used again" $
-            fmap (OnRun . Record . Plain . (OfRequirement . RequirementDropped))
+            fmap (OnRun . Record . Plain . OfRequirement . RequirementDropped)
                 . requirementIdOf
                 <$> textArgument "<id>"
     relaySuccessor =
@@ -2371,14 +2371,15 @@ commandInfo steps scope argv =
             <$> textOption flag meta about
     reviewerDrop =
         sub "drop" "Drop a group's reviewer, G<n>: its id is never used again" $
-            fmap (OnRun . Record . Plain . (OfReview . ReviewerDropped)) . slotOf
+            fmap (OnRun . Record . Plain . OfReview . ReviewerDropped) . slotOf
                 <$> textArgument "<id>"
     reviewerSpawned =
         sub
             "spawned"
             "A worker was sent to the reviewer: when the spawn hook missed it"
             $ fmap
-                ( \reviewer -> OnRun (Record (Plain (OfReview (ReviewerMoved reviewer ReviewerSent))))
+                ( \reviewer ->
+                    OnRun . Record . Plain . OfReview $ ReviewerMoved reviewer ReviewerSent
                 )
                 . slotOf
                 <$> textArgument "<id>"
@@ -3474,79 +3475,79 @@ eventHatch = \case
         ReviewerSent -> Just HandSpawn
         ReviewerHandedBack {} -> Just PipedHandback
         ReviewerStopped -> Nothing
-    Event.OfEngine Event.Started {} -> Nothing
-    Event.OfEngine Event.Extended {} -> Nothing
-    Event.OfGap Event.Gapped {} -> Nothing
-    Event.OfEngine Event.Stopped {} -> Nothing
-    Event.OfEngine Event.Reopened {} -> Nothing
-    Event.OfEngine Event.Overridden {} -> Nothing
-    Event.OfEngine Event.Refused {} -> Nothing
-    Event.OfQuestion Event.Asked {} -> Nothing
-    Event.OfQuestion Event.RetaggedSecurity {} -> Nothing
-    Event.OfQuestion Event.RuledOn {} -> Nothing
-    Event.OfQuestion Event.Forwarded {} -> Nothing
-    Event.OfQuestion Event.Answered {} -> Nothing
-    Event.OfQuestion Event.QuestionParked {} -> Nothing
-    Event.OfWorkgraph Event.Spawning {} -> Nothing
-    Event.OfWorkgraph Event.Spawned {} -> Nothing
-    Event.OfWorkgraph Event.Resumed {} -> Nothing
-    Event.OfWorkgraph Event.Gone {} -> Nothing
-    Event.OfWorkgraph Event.HandedBack {} -> Nothing
-    Event.OfWorkgraph Event.TaskMoved {} -> Nothing
-    Event.OfWorkgraph Event.Held {} -> Nothing
-    Event.OfWorkgraph Event.ActedOn {} -> Nothing
-    Event.OfWorkgraph Event.TaskAdded {} -> Nothing
-    Event.OfWorkgraph Event.TaskChanged {} -> Nothing
-    Event.OfWorkgraph Event.TaskDropped {} -> Nothing
-    Event.OfEngine Event.Restarted {} -> Nothing
-    Event.OfEngine Event.WorkerHandedBack {} -> Nothing
-    Event.OfEngine Event.AgentEnded {} -> Nothing
-    Event.OfEngine Event.Voided {} -> Nothing
-    Event.OfEngine Event.WorktreeMoved {} -> Nothing
-    Event.OfNote Event.ArtifactLogged {} -> Nothing
-    Event.OfNote Event.Noted {} -> Nothing
-    Event.OfNote Event.Retiered {} -> Nothing
+    OfEngine Event.Started {} -> Nothing
+    OfEngine Event.Extended {} -> Nothing
+    OfGap Event.Gapped {} -> Nothing
+    OfEngine Event.Stopped {} -> Nothing
+    OfEngine Event.Reopened {} -> Nothing
+    OfEngine Event.Overridden {} -> Nothing
+    OfEngine Event.Refused {} -> Nothing
+    OfQuestion Event.Asked {} -> Nothing
+    OfQuestion Event.RetaggedSecurity {} -> Nothing
+    OfQuestion Event.RuledOn {} -> Nothing
+    OfQuestion Event.Forwarded {} -> Nothing
+    OfQuestion Event.Answered {} -> Nothing
+    OfQuestion Event.QuestionParked {} -> Nothing
+    OfWorkgraph Event.Spawning {} -> Nothing
+    OfWorkgraph Event.Spawned {} -> Nothing
+    OfWorkgraph Event.Resumed {} -> Nothing
+    OfWorkgraph Event.Gone {} -> Nothing
+    OfWorkgraph Event.HandedBack {} -> Nothing
+    OfWorkgraph Event.TaskMoved {} -> Nothing
+    OfWorkgraph Event.Held {} -> Nothing
+    OfWorkgraph Event.ActedOn {} -> Nothing
+    OfWorkgraph Event.TaskAdded {} -> Nothing
+    OfWorkgraph Event.TaskChanged {} -> Nothing
+    OfWorkgraph Event.TaskDropped {} -> Nothing
+    OfEngine Event.Restarted {} -> Nothing
+    OfEngine Event.WorkerHandedBack {} -> Nothing
+    OfEngine Event.AgentEnded {} -> Nothing
+    OfEngine Event.Voided {} -> Nothing
+    OfEngine Event.WorktreeMoved {} -> Nothing
+    OfNote Event.ArtifactLogged {} -> Nothing
+    OfNote Event.Noted {} -> Nothing
+    OfNote Event.Retiered {} -> Nothing
     Event.HandedOver {} -> Nothing
-    Event.OfEngine Event.SessionStarted {} -> Nothing
-    Event.OfGap Event.GapMoved {} -> Nothing
-    Event.OfGap Event.GapSourced {} -> Nothing
-    Event.OfGap Event.GapSame {} -> Nothing
-    Event.OfEngine Event.SpanStarted {} -> Nothing
-    Event.OfEngine Event.SpanEnded {} -> Nothing
-    Event.OfEngine Event.SpanBound {} -> Nothing
-    Event.OfWorkgraph Event.EpicMoved {} -> Nothing
-    Event.OfWorkgraph Event.TaskHead {} -> Nothing
-    Event.OfWorkgraph Event.TaskBaseChanged {} -> Nothing
-    Event.OfNote Event.Instructed {} -> Nothing
-    Event.OfEngine Event.Launched {} -> Nothing
-    Event.OfQuestion Event.UserNeeded {} -> Nothing
-    Event.OfQuestion Event.UserNeededDone {} -> Nothing
-    Event.OfNote Event.StopgapSet {} -> Nothing
-    Event.OfNote Event.StopgapUnset {} -> Nothing
-    Event.OfWorkgraph Event.SliceAdded {} -> Nothing
-    Event.OfWorkgraph Event.SliceChanged {} -> Nothing
-    Event.OfWorkgraph Event.SliceDropped {} -> Nothing
-    Event.OfWorkgraph Event.SliceMoved {} -> Nothing
-    Event.OfRequirement Event.RequirementAdded {} -> Nothing
-    Event.OfRequirement Event.RequirementChanged {} -> Nothing
-    Event.OfRequirement Event.RequirementDropped {} -> Nothing
-    Event.OfFeedback Event.FedBack {} -> Nothing
-    Event.OfReview Event.ReviewerPlanted {} -> Nothing
-    Event.OfReview Event.ReviewerDropped {} -> Nothing
-    Event.OfReview Event.ReviewGathered {} -> Nothing
-    Event.OfReview Event.CausesListed {} -> Nothing
-    Event.OfReview Event.CauseOwned {} -> Nothing
-    Event.OfReview Event.ShardPlanned {} -> Nothing
-    Event.OfReview Event.ShardDropped {} -> Nothing
-    Event.OfReview Event.FileDeferred {} -> Nothing
-    Event.OfReview Event.FileReviewed {} -> Nothing
-    Event.OfReview Event.ConcernDropped {} -> Nothing
-    Event.OfReview Event.FindingRaised {} -> Nothing
-    Event.OfReview Event.FindingTriaged {} -> Nothing
-    Event.OfReview Event.FindingVerified {} -> Nothing
-    Event.OfReview Event.VerifierPlanted {} -> Nothing
-    Event.OfReview Event.VerifiersPastCap {} -> Nothing
-    Event.OfReview Event.RequirementJudged {} -> Nothing
+    OfEngine Event.SessionStarted {} -> Nothing
+    OfGap Event.GapMoved {} -> Nothing
+    OfGap Event.GapSourced {} -> Nothing
+    OfGap Event.GapSame {} -> Nothing
+    OfEngine Event.SpanStarted {} -> Nothing
+    OfEngine Event.SpanEnded {} -> Nothing
+    OfEngine Event.SpanBound {} -> Nothing
+    OfWorkgraph Event.EpicMoved {} -> Nothing
+    OfWorkgraph Event.TaskHead {} -> Nothing
+    OfWorkgraph Event.TaskBaseChanged {} -> Nothing
+    OfNote Event.Instructed {} -> Nothing
+    OfEngine Event.Launched {} -> Nothing
+    OfQuestion Event.UserNeeded {} -> Nothing
+    OfQuestion Event.UserNeededDone {} -> Nothing
+    OfNote Event.StopgapSet {} -> Nothing
+    OfNote Event.StopgapUnset {} -> Nothing
+    OfWorkgraph Event.SliceAdded {} -> Nothing
+    OfWorkgraph Event.SliceChanged {} -> Nothing
+    OfWorkgraph Event.SliceDropped {} -> Nothing
+    OfWorkgraph Event.SliceMoved {} -> Nothing
+    OfRequirement Event.RequirementAdded {} -> Nothing
+    OfRequirement Event.RequirementChanged {} -> Nothing
+    OfRequirement Event.RequirementDropped {} -> Nothing
+    OfFeedback Event.FedBack {} -> Nothing
+    OfReview Event.ReviewerPlanted {} -> Nothing
+    OfReview Event.ReviewerDropped {} -> Nothing
+    OfReview Event.ReviewGathered {} -> Nothing
+    OfReview Event.CausesListed {} -> Nothing
+    OfReview Event.CauseOwned {} -> Nothing
+    OfReview Event.ShardPlanned {} -> Nothing
+    OfReview Event.ShardDropped {} -> Nothing
+    OfReview Event.FileDeferred {} -> Nothing
+    OfReview Event.FileReviewed {} -> Nothing
+    OfReview Event.ConcernDropped {} -> Nothing
+    OfReview Event.FindingRaised {} -> Nothing
+    OfReview Event.FindingTriaged {} -> Nothing
+    OfReview Event.FindingVerified {} -> Nothing
+    OfReview Event.VerifierPlanted {} -> Nothing
+    OfReview Event.VerifiersPastCap {} -> Nothing
+    OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing

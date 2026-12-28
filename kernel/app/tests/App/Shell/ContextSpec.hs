@@ -50,10 +50,10 @@ import Engine.Run.Stored.Event (
     RefusalCode (..),
     Start (..),
  )
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

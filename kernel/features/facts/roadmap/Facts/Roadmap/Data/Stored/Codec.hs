@@ -5,7 +5,6 @@ fails with that word, and an optional key is left out, never null.
 module Facts.Roadmap.Data.Stored.Codec (
     roadmapEventData,
     roadmapEventDecoders,
-    itemIdNamed,
 ) where
 
 import Data.Aeson (
@@ -27,6 +26,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
+import Shared.Stored.Codec (itemIdNamed)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (
     EventRef,
@@ -239,9 +239,6 @@ itemIdData item = "item" .= itemIdText item
 
 itemIdAt :: Key -> Object -> Parser ItemId
 itemIdAt key obj = obj .: key >>= itemIdNamed
-
-itemIdNamed :: Text -> Parser ItemId
-itemIdNamed = either (fail . Text.unpack) pure . parseItemId
 
 itemIdTexts :: Set ItemId -> [Text]
 itemIdTexts = map itemIdText . Set.toList

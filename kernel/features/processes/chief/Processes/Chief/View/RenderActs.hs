@@ -9,7 +9,7 @@ module Processes.Chief.View.RenderActs (
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Engine.Run.Stored.Event (AgentLaunch (..))
-import Facts.Questions.Data.Stored.Question (replyWords)
+import Facts.Questions.Api (replyWords)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
