@@ -17,19 +17,17 @@ version its @Brief:@ line names: an older one's leaves the live version
 open, for a successor.
 -}
 module Facts.Workgraph.Logic.Slice (
-    SliceWork,
-    Merged (..),
     roleOf,
     liveFixes,
     dropCommand,
-    kind,
+    sliceKind,
     retries,
     successors,
     sliceText,
-    added,
-    changed,
-    dropped,
-    moved,
+    sliceAdded,
+    sliceChanged,
+    sliceDropped,
+    sliceMoved,
     holds,
     liveVersion,
     briefedAt,
@@ -41,18 +39,22 @@ module Facts.Workgraph.Logic.Slice (
     parseVersion,
     worktreeOf,
     revisionsIn,
+    standing,
+
+    -- * For task owners: import these from their home, then drop them here
+    kind,
+    SliceWork,
+    Merged (..),
     Standing (..),
     Sending (..),
     Spent (..),
     Count (..),
-    standing,
 ) where
 
 import Control.Monad (mfilter)
 import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -75,11 +77,18 @@ import Engine.Plan.Work (
     Settling (..),
     SpanRefusal (SpanGraph),
     Stamp (..),
-    Work,
  )
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (Checkout (..), SpanStart (..))
+import Facts.Workgraph.Data.Derived.SliceWork (
+    Count (..),
+    Merged (..),
+    Sending (..),
+    SliceWork,
+    Spent (..),
+    Standing (..),
+ )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -94,15 +103,6 @@ import Shared.Stored.Id (SliceId, SpanId, parseSliceId, sliceIdText)
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha)
 import Shared.Stored.Words (tshow)
-
-{- | Its notes are each slice's worktree, as the lead last cut it
-('WorktreeCut').
--}
-type SliceWork = Work SliceId Slice Merged (Map SliceId AbsPath)
-
--- | The slice's branch merged into the PR branch, which was at this commit then.
-newtype Merged = Merged Sha
-    deriving stock (Eq, Show)
 
 {- | The worker a slice's job takes: an implementer builds, a fixer fixes
 what a review pick found.
@@ -129,8 +129,8 @@ problems it fixes: a merged or dropped one is no longer live.
 liveFixes :: SliceWork -> [(SliceId, NonEmpty Problem)]
 liveFixes work =
     [ (slice.id, problems)
-    | slice <- Work.nodesOf kind work
-    , not (Work.settledAt kind work slice.id)
+    | slice <- Work.nodesOf sliceKind work
+    , not (Work.settledAt sliceKind work slice.id)
     , Fixes problems <- [slice.job]
     ]
 
@@ -142,8 +142,8 @@ dropCommand slice = "state slice drop " <> sliceIdText slice
 Its caps by Fuel: live slices per plan, retries of a version and successors
 of a version ('retries', 'successors').
 -}
-kind :: Kind AsSpan SliceId Slice Merged
-kind =
+sliceKind :: Kind AsSpan SliceId Slice Merged
+sliceKind =
     Kind
         { noun = "slice"
         , workers = Set.fromList (map roleOf everyJob)
@@ -166,6 +166,10 @@ kind =
         , seed = []
         }
 
+-- | For task owners: 'sliceKind' under its old name.
+kind :: Kind AsSpan SliceId Slice Merged
+kind = sliceKind
+
 -- | A slice version's retries by Fuel: its workers sent after one failed or was stopped.
 retries :: PerFuel Natural
 retries = PerFuel {low = 1, balanced = 2, max = 5}
@@ -176,57 +180,57 @@ successors = PerFuel {low = 3, balanced = 6, max = 20}
 
 -- | A slice as the lead reads it: @slice S1@.
 sliceText :: SliceId -> Text
-sliceText = ((kind.noun <> " ") <>) . sliceIdText
+sliceText = ((sliceKind.noun <> " ") <>) . sliceIdText
 
 {- | A slice added at seq @n@ joins the plan, last: refused under an id the
 plan has or had, naming a slice it lacks, or past the plan's cap at this Fuel.
 -}
-added ::
+sliceAdded ::
     Fuel -> Natural -> Slice -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
-added = Work.grow kind
+sliceAdded = Work.grow sliceKind
 
 {- | The slice of its id is this one from here on, at any step: refused for a
 slice the plan lacks, a dependency it lacks, or a cycle.
 -}
-changed :: Slice -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
-changed slice = first SpanGraph . Work.edit kind (Change slice)
+sliceChanged :: Slice -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
+sliceChanged slice = first SpanGraph . Work.edit sliceKind (Change slice)
 
 {- | The slice leaves the plan, its id never used again: refused while its
 worker runs unstopped, or a live slice waits on it.
 -}
-dropped :: SliceId -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
-dropped = Work.dropSpan kind
+sliceDropped :: SliceId -> SliceWork -> Either (SpanRefusal SliceId) SliceWork
+sliceDropped = Work.dropSpan sliceKind
 
 {- | A worker sent to the slice or stopped ('Work.sent', 'Work.halt'), the
 slice merged at its live version, this write's stamp deciding over an
 earlier merge of it, or its worktree cut, the latest one kept.
 -}
-moved ::
+sliceMoved ::
     Fuel ->
     Stamp ->
     SliceId ->
     SliceMove ->
     SliceWork ->
     Either (SpanRefusal SliceId) SliceWork
-moved fuel stamp slice move work = case move of
-    WorkerSent version -> Work.sent kind fuel slice (Revision version) work
-    WorkerStopped -> first SpanGraph (Work.halt kind slice work)
+sliceMoved fuel stamp slice move work = case move of
+    WorkerSent version -> Work.sent sliceKind fuel slice (Revision version) work
+    WorkerStopped -> first SpanGraph (Work.halt sliceKind slice work)
     WorkerEnded version ending _ ->
-        Work.ended kind slice (Revision version) (endingOf ending) work
+        Work.ended sliceKind slice (Revision version) (endingOf ending) work
     SliceMerged sha _ ->
         Work.record stamp slice (Work.versionOf work slice) (Merged sha) work
-            <$ first SpanGraph (Work.known kind slice work)
+            <$ first SpanGraph (Work.known sliceKind slice work)
     WorktreeCut worktree ->
         work {Work.notes = Map.insert slice worktree work.notes}
-            <$ first SpanGraph (Work.known kind slice work)
+            <$ first SpanGraph (Work.known sliceKind slice work)
 
 {- | The move holds already on a live slice, so recording it again logs
-nothing: a worker's move leaves the slice's work as it is ('moved'), or
+nothing: a worker's move leaves the slice's work as it is ('sliceMoved'), or
 the slice merged at this commit. A slice the plan lacks holds nothing: the
 record is refused.
 -}
 holds :: Fuel -> SliceId -> SliceMove -> SliceWork -> Bool
-holds fuel slice move work = case (Work.known kind slice work, move) of
+holds fuel slice move work = case (Work.known sliceKind slice work, move) of
     (Left _, _) -> False
     -- A merge writes its stamp even at the same commit, so its status decides.
     (Right _, SliceMerged sha _) -> Work.statusOf work slice == Just (Merged sha)
@@ -236,7 +240,7 @@ holds fuel slice move work = case (Work.known kind slice work, move) of
     (Right _, WorktreeCut _) -> unchanged
   where
     -- Only a merge reads the stamp.
-    unchanged = moved fuel (Stamp 0) slice move work == Right work
+    unchanged = sliceMoved fuel (Stamp 0) slice move work == Right work
 
 -- | A hand-back's ending as the work graph counts it.
 endingOf :: SliceEnding -> Ending
@@ -287,7 +291,7 @@ hand, 'sliceWorked' checks the slice's job takes it.
 -}
 briefSlice :: AgentRole -> Text -> Maybe SliceId
 briefSlice =
-    Work.briefNode kind "Slice:" (either (const Nothing) Just . parseSliceId)
+    Work.briefNode sliceKind "Slice:" (either (const Nothing) Just . parseSliceId)
 
 {- | The slice a worker of this family works by its brief ('briefSlice'),
 unless the plan holds that slice for another role's job ('roleOf'). A slice
@@ -296,7 +300,7 @@ the plan lacks is still named, so its record is refused by name.
 sliceWorked :: SliceWork -> AgentRole -> Text -> Maybe SliceId
 sliceWorked work family brief =
     mfilter
-        (all ((== family) . roleOf . (.job)) . Work.lookupNode kind work)
+        (all ((== family) . roleOf . (.job)) . Work.lookupNode sliceKind work)
         (briefSlice family brief)
 
 -- | The version a prompt's @Brief: v<n>@ line names, its first such line ('briefHead').
@@ -309,7 +313,7 @@ parseVersion raw = case Text.Read.decimal <$> Text.stripPrefix "v" (Text.strip r
     Just (Right (version, "")) | version > 0 -> Just version
     _ -> Nothing
 
--- | The slice's worktree as the lead last cut it ('moved').
+-- | The slice's worktree as the lead last cut it ('sliceMoved').
 worktreeOf :: SliceWork -> SliceId -> Maybe AbsPath
 worktreeOf work slice = Map.lookup slice work.notes
 
@@ -339,57 +343,13 @@ revisionsIn slice spans heads =
         , briefSlice start.family start.brief == Just slice
         ]
 
-{- | Where a live slice stands, as the lead acts on it at @implement@. Its
-brief's live version is 'liveVersion'.
--}
-data Standing
-    = -- | Its branch merged into the PR branch at this commit.
-      MergedAt Sha
-    | -- | A worker completed its live version: the lead merges its branch.
-      Built
-    | -- | A worker runs on its live version.
-      RunsLive
-    | -- | A worker runs on an older version: its brief changed since.
-      RunsStale
-    | -- | It waits on these slices to merge.
-      Waits (NonEmpty SliceId)
-    | -- | A worker may be sent to it now.
-      Sendable Sending
-    | -- | No worker may be sent to its live version at the run's Fuel.
-      Spent Spent
-    deriving stock (Eq, Show)
-
--- | The worker a slice takes now.
-data Sending
-    = -- | Its first.
-      Fresh
-    | {- | One for the live version after a worker took an older one, from
-      that worker's commit.
-      -}
-      Rebriefed
-    | -- | Another after a worker of the live version failed or was stopped.
-      Retry Count
-    | {- | Another after a worker of the live version handed it over
-      unfinished, from its commit.
-      -}
-      Successor Count
-    deriving stock (Eq, Show)
-
--- | Which cap of the live version is spent, and its size at the run's Fuel.
-data Spent = RetriesOut Natural | SuccessorsOut Natural | AttemptsOut Natural
-    deriving stock (Eq, Show)
-
--- | The how-manyth retry or successor this one is, of the cap at the run's Fuel.
-data Count = Count {nth :: Natural, cap :: Natural}
-    deriving stock (Eq, Show)
-
 -- | Where the slice stands in its plan at this Fuel.
 standing :: Fuel -> SliceWork -> Slice -> Standing
 standing fuel work slice =
     case ( Work.statusOf work slice.id
-         , Work.closed kind fuel work slice.id live
+         , Work.closed sliceKind fuel work slice.id live
          , runningAt work slice.id
-         , NonEmpty.nonEmpty (filter (not . Work.enabled kind work) slice.deps)
+         , NonEmpty.nonEmpty (filter (not . Work.enabled sliceKind work) slice.deps)
          ) of
         (Just (Merged sha), _, _, _) -> MergedAt sha
         (Nothing, Just VersionCompleted, _, _) -> Built
