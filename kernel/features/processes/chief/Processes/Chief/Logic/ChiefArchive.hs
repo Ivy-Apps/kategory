@@ -63,18 +63,6 @@ module Processes.Chief.Logic.ChiefArchive (
     keptLine,
 ) where
 
-import App.Record (
-    Slot (WhySlot),
-    answerCommand,
-    commented,
-    forwardCommand,
-    goneCommand,
-    reopenInit,
-    resumeInit,
-    slot,
-    tellToStop,
-    voidCommand,
- )
 import Control.Monad (when)
 import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseEither)
@@ -95,11 +83,18 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (roleText)
 import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (reasonText, stopText)
 import Engine.Run.Stored.Child (
     Child (..),
     Stop (..),
     StopCause (..),
     StopReason (..),
+ )
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (SessionStarted),
+    Session (..),
+    Start (..),
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (Harness (..))
@@ -128,19 +123,24 @@ import Processes.Chief.Logic.Waiting (readyPrs)
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SuccessorLaunched),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
-import Run.Codec (reasonText, stopText)
-import Run.Event (
-    AgentLaunch (..),
-    Envelope (..),
-    Event (SelfResumed, SessionStarted),
-    Session (..),
-    Start (..),
-    placeOf,
+import Run.Claim (Claim (..), latestClaim)
+import Run.Commands (
+    Slot (WhySlot),
+    answerCommand,
+    commented,
+    forwardCommand,
+    goneCommand,
+    reopenInit,
+    resumeInit,
+    slot,
+    tellToStop,
+    voidCommand,
  )
-import Run.Fold (ChildId (..), Open (..), RunState (..))
-import Run.Fold qualified as Fold
+import Run.Event (Envelope (..), Event (OfEngine, SelfResumed), placeOf)
+import Run.Fold (ChildId (..), Open (..))
 import Run.Lifecycle (Standing (..))
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
@@ -332,7 +332,7 @@ placesToCheck scope = map (uncurry Place) (Map.toList (Map.fromListWith min cand
                | lineage <- runsOf scope
                , line <- toList lineage.logged
                , line.session == Just (sessionOf scope)
-               , SessionStarted begun <- [line.event]
+               , OfEngine (SessionStarted begun) <- [line.event]
                , Just dir <- [begun.launchDir]
                ]
     leaders = foldMap leadersOf (runsOf scope)
@@ -426,7 +426,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             , harness = lastSaid (Just . (.harness)) scope
             , transcript = lastSaid (.transcript) scope
             , unfinished =
-                any ((/= RunFinished) . Fold.standingOf . (.state)) scope.roots
+                any ((/= RunFinished) . State.standingOf . (.state)) scope.roots
                     || any (isJust . unsettled) (heldBy scope)
             , working = [(root.state.run, one) | root <- scope.roots, one <- stillAtWork root]
             , releasable = foldMap (releases . (.state)) (runsOf scope)
@@ -449,7 +449,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
     handedOver =
         [ pr.url
         | (root, pr) <- readyPrs (map Read scope.roots)
-        , Fold.over root.state
+        , State.over root.state
         , isJust (lookup pr.url prs)
         ]
     -- A child's question waits in the run above too, whose word on it counts.
@@ -459,7 +459,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             (sessionOf scope)
             pending.asking.question
             pending.waits
-            (Fold.standingOf state)
+            (State.standingOf state)
         | (state, pending) <-
             nubOrdOn
                 (\(_, pending) -> pending.asking.question.qid)
@@ -522,7 +522,7 @@ lastSaid saidIn scope =
             | lineage <- runsOf scope
             , line <- toList lineage.logged
             , line.session == Just (sessionOf scope)
-            , SessionStarted begun <- [line.event]
+            , OfEngine (SessionStarted begun) <- [line.event]
             , Just said <- [saidIn begun]
             ]
 
@@ -553,7 +553,7 @@ data Release
 while the run goes on or is reopened. The hand-back alone ends a child on no task.
 -}
 releases :: RunState -> Map RunId Release
-releases state = case Fold.standingOf state of
+releases state = case State.standingOf state of
     RunActive -> onTask AsItGoesOn
     RunFinished -> Map.empty
     RunStopped stop -> onTask (Reopened stop)
@@ -903,14 +903,14 @@ outputLine scope ending kept =
     backTo =
         [ "to go on with it, in that session: " <> reopenLine root.state.run
         | root <- closedRoots scope
-        , RunStopped _ <- [Fold.standingOf root.state]
+        , RunStopped _ <- [State.standingOf root.state]
         ]
     closed root =
         runIdText root.state.run
             <> " "
             <> flowText (flowOf root)
             <> ", "
-            <> case Fold.standingOf root.state of
+            <> case State.standingOf root.state of
                 RunFinished -> "finished"
                 RunStopped stop -> "stopped: " <> stopText stop
                 RunActive -> "not finished"
@@ -959,7 +959,7 @@ unsafeText = \case
 
 -- | An architect's run has no end of its own, so it never holds its session.
 goesOn :: Lineage -> Bool
-goesOn lineage = not (Fold.over lineage.state || isArchitect lineage)
+goesOn lineage = not (State.over lineage.state || isArchitect lineage)
 
 isArchitect :: Lineage -> Bool
 isArchitect lineage = lineage.state.start.flow == Leads Architect

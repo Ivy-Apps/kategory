@@ -12,6 +12,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Facts.Notes.Api (NoteEvent (Instructed, Noted))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+ )
 import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (
@@ -50,9 +55,7 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Run.Event (
     Envelope (event, seq),
-    Event (Instructed, Noted, Roadmap),
-    Instruction (..),
-    InstructionKind (AutonomousInstruction),
+    Event (OfNote, Roadmap),
  )
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
@@ -489,9 +492,10 @@ autonomousOn :: IORef World -> IO Natural
 autonomousOn world = do
     chiefLogs
         world
-        [ Instructed
-            (Instruction AutonomousInstruction (verbatim "decide for me") Nothing)
-            Nothing
+        [ OfNote $
+            Instructed
+                (Instruction AutonomousInstruction (verbatim "decide for me") Nothing)
+                Nothing
         ]
     maybe (fail "chief's run is empty") (pure . (.seq) . snd) . unsnoc
         =<< logged world
@@ -634,7 +638,7 @@ judgement = ["--judged", shaText newHead, "only a typo"]
 
 notesOf :: IORef World -> IO [Text]
 notesOf world =
-    (\events -> [text | Noted "chief-merge" text _ _ <- map (.event) events])
+    (\events -> [text | OfNote (Noted "chief-merge" text _ _) <- map (.event) events])
         <$> logged world
 
 judgedText :: Text

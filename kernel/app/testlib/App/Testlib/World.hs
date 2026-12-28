@@ -240,7 +240,7 @@ module App.Testlib.World (
 ) where
 
 import App.Next (PullRequest (..), Readiness (..))
-import App.Record (Slot, fillWith)
+import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
@@ -283,6 +283,7 @@ import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
 import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -301,7 +302,20 @@ import Engine.Store.Testlib.Doubles.Log (
     withAccess,
  )
 import Engine.Store.Upcast (shipped)
+import Facts.Review.Api (ReviewEvent (..))
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+    Conversation (..),
+ )
 import Facts.Review.Data.Stored.Slot qualified as Review
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Diff (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+    sourceKind,
+    sourceKindText,
+ )
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Evolve qualified as Reviewer
@@ -309,7 +323,6 @@ import Facts.Review.Logic.Gather (DiffFolder (..), gatherQuery)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Review.View.Render (Hunk (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Effects.Sessions (SessionState)
 import Processes.Chief.Logic.Lineage (leaderOf)
@@ -330,10 +343,10 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
-import Run.Codec (eventType)
-import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
+import Run.Codec (Decoded (..), decodeRow, eventRow)
+import Run.Commands (Slot)
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Event qualified as Task (Task (flow))
-import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Shared.Effects.Clock (Clock (..))
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
@@ -1388,7 +1401,7 @@ loggedEventsIn world dir = map (eventType . (.event)) <$> loggedIn world dir
 reviewSources :: [Event] -> [(Text, Log.SourceOrigin, Text)]
 reviewSources events =
     [ (Log.sourceKindText (Log.sourceKind source), origin, bodyOf source)
-    | ReviewGathered origin source <- events
+    | OfReview (ReviewGathered origin source) <- events
     ]
   where
     bodyOf = \case
@@ -1507,17 +1520,19 @@ logs one: no command writes it.
 appendSpan :: Text -> [EventRow] -> [EventRow]
 appendSpan role =
     appendEvent
-        ( SpanStarted
-            ( SpanStart
-                (AgentRole role)
-                (AgentRole role)
-                (Harness "claude-code")
-                ("brief of " <> role)
-                Nothing
-                Nothing
-                Nothing
-                NoRepo
-                Fresh
+        ( OfEngine
+            ( SpanStarted
+                ( SpanStart
+                    (AgentRole role)
+                    (AgentRole role)
+                    (Harness "claude-code")
+                    ("brief of " <> role)
+                    Nothing
+                    Nothing
+                    Nothing
+                    NoRepo
+                    Fresh
+                )
             )
         )
 
@@ -1532,7 +1547,7 @@ closedByChiefIn :: IORef World -> FilePath -> IO ()
 closedByChiefIn world dir = editLogIn world dir $ \rows ->
     ( appendedIn
         (Just (SessionId "s1"))
-        (Stopped (Stop ClosedByChief "its session is gone"))
+        (OfEngine (Stopped (Stop ClosedByChief "its session is gone")))
         . appendedIn (leaderIn rows) (Observed (SessionEnded EndedByChiefsClose Nothing))
     )
         rows
@@ -1571,9 +1586,9 @@ gatheredConversation conversation = editSources $ \source ->
 editSources :: (Log.Source -> Maybe Log.Source) -> [EventRow] -> [EventRow]
 editSources edit = map $ \row -> case decodeRow shipped row of
     Known e
-        | ReviewGathered origin source <- e.event
+        | OfReview (ReviewGathered origin source) <- e.event
         , Just edited <- edit source ->
-            eventRow e {event = ReviewGathered origin edited}
+            eventRow e {event = OfReview (ReviewGathered origin edited)}
     _ -> row
 
 -- | The rows less those 'appendUnread' added.
@@ -1607,7 +1622,8 @@ runIn w dir =
     listToMaybe
         [ found
         | (_, first : _) <- rowsOf w.runs
-        , Known Envelope {run = found, event = Started start} <- [decodeRow shipped first]
+        , Known Envelope {run = found, event = OfEngine (Started start)} <-
+            [decodeRow shipped first]
         , start.notes == dir
         ]
 
@@ -1777,7 +1793,8 @@ resumedAt at = boundAgain (\bound -> bound {ts = at})
 -- | The run moves to this worktree inside another program.
 movedTo :: (RunLog.Log :> es) => FilePath -> RunId -> Eff es ()
 movedTo top =
-    boundAgain (\bound -> bound {event = WorktreeMoved (absolutePath top) Nothing})
+    boundAgain
+        (\bound -> bound {event = OfEngine (WorktreeMoved (absolutePath top) Nothing)})
 
 -- | The program, this done first each time it asks git so: after its unlocked reads, before its lock.
 asGitIsAsked ::
@@ -1794,7 +1811,8 @@ boundAgain change run' = RunLog.locked run' ((,()) . foldMap bindOf)
         [ (change bound) {seq = lastOne.seq + 1, source = Cli}
         | Just (_, lastOne) <- [unsnoc before'.events]
         , Just (_, bound) <-
-            [unsnoc [e | e@Envelope {event = SessionStarted _} <- before'.events]]
+            [ unsnoc [e | e@Envelope {event = OfEngine (SessionStarted _)} <- before'.events]
+            ]
         ]
 
 -- | The lead's shell names its session @s1@, as the SessionStart hook exports it.

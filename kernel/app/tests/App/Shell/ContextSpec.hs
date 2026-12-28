@@ -44,19 +44,22 @@ import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Hedgehog (evalIO, forAll, (===))
-import Hedgehog.Gen qualified as Gen
-import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    Instruction (..),
-    InstructionKind (..),
+import Engine.Run.Stored.Event (
+    EngineEvent (..),
     Note (..),
     RefusalCode (..),
     Start (..),
  )
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
+import Hedgehog (evalIO, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import Run.Event (Envelope (..), Event (..))
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -247,7 +250,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 world
                 ["artifact", "report.md", "--kind", "report", "--tier", "useful", "--span", "2"]
             spans <-
-                (\lines' -> [by | ArtifactLogged _ _ by _ _ <- map (.event) lines'])
+                (\lines' -> [by | OfNote (ArtifactLogged _ _ by _ _) <- map (.event) lines'])
                     <$> logged world
             spans `shouldBe` [Just (SpanId 2)]
 
@@ -672,7 +675,8 @@ digest = sha256Text . sha256Of . encodeUtf8
 startsOf :: IORef World -> IO [(FilePath, Maybe Repo)]
 startsOf world = do
     events <- eventsOf world
-    pure [(absPathText start.worktree, start.repo) | Started start <- events]
+    pure
+        [(absPathText start.worktree, start.repo) | OfEngine (Started start) <- events]
 
 -- | Each goal the user instructed, by its seq.
 goalsOf :: IORef World -> IO [(Natural, Text)]
@@ -681,7 +685,8 @@ goalsOf world = do
     pure
         [ (line.seq, verbatimText text)
         | line <- lines'
-        , Instructed (Instruction GoalInstruction text Nothing) Nothing <- [line.event]
+        , OfNote (Instructed (Instruction GoalInstruction text Nothing) Nothing) <-
+            [line.event]
         ]
 
 -- | The path of each file artifact logged.
@@ -701,25 +706,25 @@ transcriptsLogged world = do
 filesLogged :: IORef World -> IO [FileArtifact]
 filesLogged world = do
     events <- eventsOf world
-    pure [file | ArtifactLogged (File file) _ _ _ _ <- events]
+    pure [file | OfNote (ArtifactLogged (File file) _ _ _ _) <- events]
 
 -- | The code of each refusal logged.
 refusedCodes :: IORef World -> IO [RefusalCode]
 refusedCodes world = do
     events <- eventsOf world
-    pure [note.code | Refused note <- events]
+    pure [note.code | OfEngine (Refused note) <- events]
 
 -- | The tier each artifact was logged at.
 artifactTiers :: IORef World -> IO [Tier]
 artifactTiers world = do
     events <- eventsOf world
-    pure [tier | ArtifactLogged _ _ _ _ tier <- events]
+    pure [tier | OfNote (ArtifactLogged _ _ _ _ tier) <- events]
 
 -- | What each artifact logged derives from.
 artifactParents :: IORef World -> IO [Maybe Natural]
 artifactParents world = do
     events <- eventsOf world
-    pure [from | ArtifactLogged _ from _ _ _ <- events]
+    pure [from | OfNote (ArtifactLogged _ from _ _ _) <- events]
 
 eventsOf :: IORef World -> IO [Event]
 eventsOf world = map (.event) <$> logged world

@@ -25,7 +25,6 @@ module Processes.Chief.Data.Stored.Event (
     MergeMode (..),
     AnswerGiven (..),
     AnswerBy (..),
-    PlanFile (..),
     Receiver (..),
     Recipient (..),
     Address (..),
@@ -42,12 +41,12 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
-import Facts.Questions.Data.Stored.Question (Reply)
-import Facts.Roadmap.Data.Stored.Item (ItemId)
 import Numeric.Natural (Natural)
-import Shared.Stored.Artifact (AbsPath, Sha256)
 import Shared.Stored.Id (Digest, EventRef, RunId, SessionId)
+import Shared.Stored.ItemId (ItemId)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId)
+import Shared.Stored.Reply (Reply)
 import Shared.Stored.StepArtifact (NonBlank, Sha, Url)
 import Shared.Stored.Text (OneLine, Verbatim)
 
@@ -163,10 +162,6 @@ data AnswerBy
     | ChiefsProof
     | -- | A permission of the user's that covers this plan.
       PlanPermission PlanFile
-    deriving stock (Eq, Show)
-
--- | A plan as it was read once: its path and what it held.
-data PlanFile = PlanFile {path :: AbsPath, sha256 :: Sha256}
     deriving stock (Eq, Show)
 
 -- | Whom a message went to.

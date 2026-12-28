@@ -66,8 +66,8 @@ records --join-->    status s
   what keeps a node from leaving depends on how its worker runs. Each edit rides an event of its
   kind, such as `task_added`, `task_changed`, `task_base_changed`,
   `task_dropped` and the `slice_*`, `reviewer_*` and `shard_*` ones. The
-  roadmap's are `item_added`, `item_changed`, `item_dropped` and
-  `item_moved_first`.
+  roadmap's are `roadmap_item_added`, `roadmap_item_changed`,
+  `roadmap_item_dropped` and `roadmap_item_moved_first`.
 - **Any run edits the roadmap, chief alone reports on it.** Any run may log
   the item edits and an item's PR. What chief did about an item, such as
   parked it or left its PR open, and what its watch saw of a PR, are logged
