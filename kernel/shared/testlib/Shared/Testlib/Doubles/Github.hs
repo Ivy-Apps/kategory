@@ -52,6 +52,7 @@ import Shared.Stored.StepArtifact (
     Repo (..),
     Url (..),
     repoText,
+    urlOf,
  )
 import Shared.Stored.Words (tshow)
 
@@ -73,7 +74,7 @@ runGhScripted ::
 runGhScripted branch reply replies = interpret $ \_ -> \case
     GraphQlQuery query -> maybe (askTracker query) pure (lookup query replies)
     PrView BranchPr -> pure $ maybe onDetachedHead (const reply) branch
-    PrView (PrAt url) -> pure $ if any (/= url) (urlOf reply) then notFound url else reply
+    PrView (PrAt url) -> pure $ if any (/= url) (printedUrl reply) then notFound url else reply
     RestPost path payload ->
         gets (commentedOn path payload) >>= \case
             Just (result, after) -> put after $> result
@@ -271,10 +272,9 @@ withIssue number issue tracker =
     tracker {entries = Map.insert number (AnIssue issue) tracker.entries}
 
 -- | The URL of the PR this view prints. Nothing for a view that names no PR.
-urlOf :: PrView -> Maybe Url
-urlOf = \case
-    PrViewPrinted printed ->
-        Url <$> (decodeStrictText printed >>= parseMaybe (withObject "PR" (.: "url")))
+printedUrl :: PrView -> Maybe Url
+printedUrl = \case
+    PrViewPrinted printed -> decodeStrictText printed >>= parseMaybe urlOf
     PrViewFailed _ -> Nothing
     PrViewTimedOut _ -> Nothing
 

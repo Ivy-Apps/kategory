@@ -52,6 +52,7 @@ import Data.Text (Text)
 import Numeric.Natural (Natural)
 import Shared.List (repeated)
 import Shared.Stored.Fuel (PerFuel (..))
+import Shared.Stored.PrSource (linkedIssueName, prBodyName)
 import Shared.Stored.RequirementId (
     RequirementId,
     Version (..),
@@ -82,8 +83,8 @@ sourceText = \case
     Plan -> "plan"
     Decision -> "decision"
     Security -> "security"
-    PrBody -> "pr_body"
-    LinkedIssue -> "linked_issue"
+    PrBody -> prBodyName
+    LinkedIssue -> linkedIssueName
 
 -- | What must hold, one line, and where it comes from: a change keeps the source.
 data Requirement = Requirement {source :: Source, text :: NonBlank}

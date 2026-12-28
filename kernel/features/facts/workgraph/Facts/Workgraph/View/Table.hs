@@ -118,7 +118,7 @@ rows reading =
            | row <- taskRows
            , after <- row.task.deps
            ]
-        <> map childRunInsert (childRunRows reading)
+        <> map childRunInsert (childRunRows reading.run reading.lines reading.fans)
         <> map taskHoldInsert (taskHoldRows listed reading.run reading.lines)
   where
     listed = breakdownsIn reading.fans
@@ -282,19 +282,20 @@ data ChildRunRow = ChildRunRow
     deriving stock (Eq, Show)
 
 -- | Each child of every fan-out, as the last state holding it saw it.
-childRunRows :: Reading -> [ChildRunRow]
-childRunRows reading =
-    [ ChildRunRow reading.run seq' childRun.child (tokenOf childRun.said)
+childRunRows ::
+    RunId -> [(Natural, Line)] -> [(Name, TaskWork)] -> [ChildRunRow]
+childRunRows run logged fans =
+    [ ChildRunRow run seq' childRun.child (tokenOf childRun.said)
     | (seq', childRun) <- Map.elems children
     ]
   where
     spawnedAt =
         Map.fromList
-            [(child.run, n) | (n, SpawnedAt child) <- reading.lines]
+            [(child.run, n) | (n, SpawnedAt child) <- logged]
     children =
         Map.fromList
             [ (childRun.child.run, (seq', childRun))
-            | (_, fan) <- reading.fans
+            | (_, fan) <- fans
             , childRun <- fan.children
             , Just seq' <- [Map.lookup childRun.child.run spawnedAt]
             ]

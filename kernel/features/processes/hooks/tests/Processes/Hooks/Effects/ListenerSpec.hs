@@ -1,10 +1,8 @@
 module Processes.Hooks.Effects.ListenerSpec (spec) where
 
-import App.Store.Log (appendedIO)
 import Control.Exception (IOException, bracket, try)
 import Data.Text qualified as Text
 import Effectful (runEff)
-import Engine.Store.Effects.Impl.Connection (Durability (Unsynced))
 import Network.Socket (
     SockAddr (SockAddrInet),
     close,
@@ -23,7 +21,7 @@ spec = do
     describe "listen" $
         it "stops as idled once no request came for its idle wait" $ do
             (port, _) <- freePort
-            runEff (runListenerIO (appendedIO Unsynced) 0.05 (listen port)) >>= \case
+            runEff (runListenerIO (const (pure (Right ()))) 0.05 (listen port)) >>= \case
                 Idled -> pure ()
                 ended -> expectationFailure ("ended " <> show ended)
     describe "bound" $ do

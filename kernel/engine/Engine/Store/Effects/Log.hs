@@ -4,6 +4,8 @@ nothing of what a row means. It names no event: "App.Store.Log" maps the rows.
 module Engine.Store.Effects.Log (
     Log (..),
     Beside (..),
+    RunStatus (..),
+    Worktree (..),
     StartedKey (..),
     Reader (..),
     giveUp,
@@ -39,15 +41,15 @@ data Log :: Effect where
     Roots :: Log m [Text]
     LastPosition :: Log m (Maybe Position)
     RootsMovedSince :: Position -> Log m [Text]
-    RootsAt :: Text -> Log m [Text]
+    RootsAt :: RunStatus -> Log m [Text]
     InNotes :: Text -> Log m [Text]
-    PlacedAt :: Text -> Text -> Log m [Text]
-    LastAt :: Text -> Log m (Maybe Text)
-    PlaceOf :: Text -> Log m (Maybe Text)
+    PlacedAt :: RunStatus -> Worktree -> Log m [Text]
+    LastAt :: Worktree -> Log m (Maybe Text)
+    PlaceOf :: Text -> Log m (Maybe Worktree)
     -- | The run started last whose @started@ row holds this value under this key.
     LastStartedWith :: StartedKey -> Text -> Log m (Maybe Text)
     OfSession :: Text -> Log m [Text]
-    -- | Read-only SELECTs on one connection, after the open made the projections current.
+    -- | Read-only statements on one connection, after the open made the projections current.
     Reading :: (forall n. (Monad n) => Reader n -> n a) -> Log m a
 
 type instance DispatchOf Log = Dynamic
@@ -55,9 +57,17 @@ type instance DispatchOf Log = Dynamic
 -- | The other runs a locked decision reads, under its lock.
 data Beside
     = -- | Each run of this status placed at this worktree.
-      InWorktree Text Text
+      InWorktree RunStatus Worktree
     | -- | Each run holding an event of this type, then the runs these name.
       Holding Text ([(Text, [EventRow])] -> [Text])
+
+-- | A run's status, as its @run_states@ row spells it.
+newtype RunStatus = RunStatus Text
+    deriving stock (Eq)
+
+-- | The path of the worktree a run is placed at, as its @run_states@ row holds it.
+newtype Worktree = Worktree Text
+    deriving stock (Eq)
 
 -- | A top-level key of a @started@ row's JSON.
 newtype StartedKey = StartedKey Text

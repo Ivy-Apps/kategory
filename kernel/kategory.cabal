@@ -91,6 +91,7 @@ library shared
     Shared.Stored.Login
     Shared.Stored.MergedTree
     Shared.Stored.Problem
+    Shared.Stored.PrSource
     Shared.Stored.QId
     Shared.Stored.RequirementId
     Shared.Stored.StepArtifact
@@ -1264,8 +1265,12 @@ library facts-questions-tests
   hs-source-dirs:     features/facts/questions/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsQuestionsSpecs
-  other-modules:      Facts.Questions.Data.Stored.QuestionSpec
+  other-modules:
+    Facts.Questions.Data.Stored.QuestionSpec
+    Facts.Questions.View.TableSpec
+
   build-depends:
+    , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
@@ -1385,6 +1390,7 @@ library facts-workgraph-tests
     Facts.Workgraph.Logic.EpicSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
+    Facts.Workgraph.View.TableSpec
 
   build-depends:
     , containers

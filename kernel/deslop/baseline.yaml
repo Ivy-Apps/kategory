@@ -317,7 +317,6 @@
 - kernel#processes-use-doors#lib/processes-handover-tests/Processes/Handover/Logic/RelaySpec
 - kernel#processes-use-doors#lib/processes-handover-tests/Processes/Handover/View/ResumeSpec
 - kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Observation
-- kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Effects/ListenerSpec
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Logic/HookSpec
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Workflows/ListenerSpec
 - kernel#processes-use-doors#lib/processes-poster-testlib/Processes/Poster/Testlib/Fixtures

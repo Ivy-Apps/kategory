@@ -45,8 +45,31 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
-    -- The rest map as in the store. One more that reads by SQL throws in the rows double.
-    op -> Rows.runLogInMemory (projected upcasts) (overRows upcasts op)
+    -- The rest map as in the store, each named, so a new one says here whether it reads by SQL.
+    op@Exists {} -> asInStore upcasts op
+    op@FirstEvent {} -> asInStore upcasts op
+    op@Rows {} -> asInStore upcasts op
+    op@ReadUntil {} -> asInStore upcasts op
+    op@Locked {} -> asInStore upcasts op
+    op@LockedAt {} -> asInStore upcasts op
+    op@ReadBlob {} -> asInStore upcasts op
+    op@AppendUsage {} -> asInStore upcasts op
+    op@Open -> asInStore upcasts op
+    op@Children {} -> asInStore upcasts op
+    op@Roots -> asInStore upcasts op
+    op@LastPosition -> asInStore upcasts op
+    op@RootsMovedSince {} -> asInStore upcasts op
+    op@ActiveRoots -> asInStore upcasts op
+    op@InNotes {} -> asInStore upcasts op
+    op@ActiveAt {} -> asInStore upcasts op
+    op@LastAt {} -> asInStore upcasts op
+    op@PlaceOf {} -> asInStore upcasts op
+    op@LatestReviewOf {} -> asInStore upcasts op
+    op@OfSession {} -> asInStore upcasts op
+
+-- | An operation as the store maps it, over the rows in memory.
+asInStore :: (State Runs :> es) => Upcasts -> Log m a -> Eff es a
+asInStore upcasts = Rows.runLogInMemory (projected upcasts) . overRows upcasts
 
 {- | Every open gap of every run, as the store's @gaps@ rows hold it, joined
 to its run's @run_states@ repository: both folded from the run's rows, as

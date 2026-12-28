@@ -4,8 +4,8 @@ that start gives, and its parent, children and notes are read from that row alon
 Events for a run never started that do not start it throw, and so do events
 whose seqs do not follow the log's or whose hook digest the run holds
 already. Blobs are the store's, not a run's: one per key, the first kept.
-The lock is the single-threaded run itself. It holds no table's CHECKs, and
-runs no SQL: 'Reading' throws.
+The lock is the single-threaded run itself. It checks no table's constraints,
+and runs no SQL: 'Reading' throws.
 -}
 module Engine.Store.Testlib.Doubles.Log (
     Runs,
@@ -45,7 +45,9 @@ import Engine.Store.Effects.Log (
     Beside (..),
     Log (..),
     Position (..),
+    RunStatus (..),
     StartedKey (..),
+    Worktree (..),
  )
 import Engine.Store.EventRow (EventRow (..), placingTypes)
 import Engine.Store.Projection (Projections (..))
@@ -81,7 +83,7 @@ data Kept = Kept
 store held once the batch with the run's placing event was appended: the
 order of that event's @events.position@.
 -}
-data Placed = Placed {worktree :: Text, status :: Text, since :: Int}
+data Placed = Placed {worktree :: Worktree, status :: RunStatus, since :: Int}
 
 -- | A writable store with no run.
 noRuns :: Runs
@@ -180,12 +182,12 @@ lockedIn projections run decide =
 {- | The runs whose @run_states@ row places them at this worktree, with that
 row, in the order they started.
 -}
-placedIn :: Text -> Runs -> [(Text, Placed)]
+placedIn :: Worktree -> Runs -> [(Text, Placed)]
 placedIn worktree (Runs _ kept _ _) =
     [(run, at) | (run, Kept {placed = Just at}) <- kept, at.worktree == worktree]
 
 -- | The runs 'placedIn' this worktree with this status.
-placedAt :: Text -> Text -> Runs -> [Text]
+placedAt :: RunStatus -> Worktree -> Runs -> [Text]
 placedAt status worktree store =
     [run | (run, at) <- placedIn worktree store, at.status == status]
 
@@ -205,7 +207,7 @@ projected projections run write store = changing run (\k -> k {placed = placemen
         Start _ rows -> toList rows
     placement k =
         listToMaybe
-            [ Placed at status (since k)
+            [ Placed (Worktree at) (RunStatus status) (since k)
             | Insert {table = "run_states", values} <- projections.refold k.rows
             , Just (SqlText at) <- [lookup "worktree" (toList values)]
             , Just (SqlText status) <- [lookup "status" (toList values)]

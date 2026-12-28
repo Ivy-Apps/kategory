@@ -56,7 +56,11 @@ groups =
 
 -- | Rows that read the last state of the trace alone.
 ofFinal :: (RunState -> [Insert]) -> NonEmpty (Envelope, RunState) -> [Insert]
-ofFinal rowsOf = rowsOf . snd . NonEmpty.last
+ofFinal rowsOf = rowsOf . finalOf
+
+-- | The last state of the trace.
+finalOf :: NonEmpty (Envelope, RunState) -> RunState
+finalOf = snd . NonEmpty.last
 
 tasks :: NonEmpty (Envelope, RunState) -> [Insert]
 tasks trace' =
@@ -72,7 +76,7 @@ tasks trace' =
             , epics = final.epics
             }
   where
-    final = snd (NonEmpty.last trace')
+    final = finalOf trace'
     task = \case
         TaskLine line -> Just line
         QuestionLine _ -> Nothing
@@ -92,7 +96,7 @@ questions trace' =
             , needs = final.needs
             }
   where
-    final = snd (NonEmpty.last trace')
+    final = finalOf trace'
     question = \case
         QuestionLine line -> Just line
         TaskLine _ -> Nothing

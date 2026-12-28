@@ -46,7 +46,7 @@ import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (Store (..))
 import Engine.Store.Effects.Impl.EventRows (selectRows)
 import Engine.Store.Effects.Impl.Projection (insert, replace)
-import Engine.Store.Effects.Log (StartedKey (..))
+import Engine.Store.Effects.Log (RunStatus (..), StartedKey (..), Worktree (..))
 import Engine.Store.EventRow (EventRow, eventInsert, placingTypes)
 import Engine.Store.Projection (enumIn)
 import Engine.Store.RunRow (runInsert)
@@ -76,7 +76,7 @@ locked store run decide = lockedWith store (const (pure ())) run (const decide)
 on this connection: under 'lockedWith', two decisions over one worktree
 never both find it free (ADR 0023).
 -}
-placedRows :: Text -> Text -> Connection -> IO [(Text, [EventRow])]
+placedRows :: RunStatus -> Worktree -> Connection -> IO [(Text, [EventRow])]
 placedRows status worktree conn = runRows conn =<< placedIn conn status worktree
 
 {- | The rows of each run holding an event of this type, oldest run first,
@@ -130,11 +130,11 @@ lockedWith (Store conn projections) beside run decide = withImmediateTransaction
 @run_states.status@ spelling), oldest first: a run is placed by its start
 and its last move.
 -}
-placedAt :: Store -> Text -> Text -> IO [Text]
+placedAt :: Store -> RunStatus -> Worktree -> IO [Text]
 placedAt (Store conn _) = placedIn conn
 
-placedIn :: Connection -> Text -> Text -> IO [Text]
-placedIn conn status worktree =
+placedIn :: Connection -> RunStatus -> Worktree -> IO [Text]
+placedIn conn (RunStatus status) (Worktree worktree) =
     map fromOnly
         <$> query
             conn
@@ -146,8 +146,8 @@ placedIn conn status worktree =
 active or not: the one whose placing event ('placingTypes') was appended
 last, so a run moved here wins over one started here before the move.
 -}
-lastAt :: Store -> Text -> IO (Maybe Text)
-lastAt (Store conn _) worktree =
+lastAt :: Store -> Worktree -> IO (Maybe Text)
+lastAt (Store conn _) (Worktree worktree) =
     listToMaybe
         <$> ids
             conn
@@ -163,9 +163,9 @@ lastAt (Store conn _) worktree =
 {- | The worktree the projection places the run at; none for a run the
 store lacks or the projection holds no row of.
 -}
-placeOf :: Store -> Text -> IO (Maybe Text)
+placeOf :: Store -> Text -> IO (Maybe Worktree)
 placeOf (Store conn _) run =
-    listToMaybe
+    fmap Worktree . listToMaybe
         <$> ids conn "SELECT worktree FROM run_states WHERE run_id = ?" run
 
 {- | These rows of the tables beside the log, all or none, in one transaction.
@@ -224,12 +224,13 @@ rootsMovedSince (Store conn _) position =
             (Only position)
 
 -- | The 'roots' the projection holds with this status (a @run_states.status@ spelling), oldest first.
-rootsAt :: Store -> Text -> IO [Text]
-rootsAt (Store conn _) =
+rootsAt :: Store -> RunStatus -> IO [Text]
+rootsAt (Store conn _) (RunStatus status) =
     ids
         conn
         "SELECT r.id FROM runs r JOIN run_states s ON s.run_id = r.id \
         \WHERE r.parent_run_id IS NULL AND s.status = ? ORDER BY r.rowid"
+        status
 
 -- | The runs started in this notes dir, oldest first, as 'children' orders them.
 inNotes :: Store -> Text -> IO [Text]

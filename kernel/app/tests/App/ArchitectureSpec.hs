@@ -867,6 +867,7 @@ inLayer = \case
         , "Shared.Stored.LineCounts"
         , "Shared.Stored.Login"
         , "Shared.Stored.MergedTree"
+        , "Shared.Stored.PrSource"
         , "Shared.Stored.RequirementId"
         , "Shared.Stored.StepArtifact"
         , "Shared.Stored.Problem"

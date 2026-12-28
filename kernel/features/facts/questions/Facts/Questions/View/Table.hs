@@ -96,8 +96,8 @@ data Reading = Reading
 -- | The run's rows in every table of this projection.
 rows :: Reading -> [Insert]
 rows reading =
-    map questionInsert (questionRows reading)
-        <> map rulingInsert (rulingRows asked reading)
+    map questionInsert (questionRows reading.run reading.lines reading.pending)
+        <> map rulingInsert (rulingRows asked reading.hooked reading.run reading.lines)
         <> map answerInsert (answerRows asked reading.run reading.lines)
         <> [userNeedInsert (UserNeedRow reading.run seq' need) | (seq', need) <- needs]
         <> [ userNeedBlockInsert (UserNeedBlockRow reading.run seq' task)
@@ -162,24 +162,24 @@ questionStatus = \case
 last state's of the trace that held it pending: the state its @asked@ line
 left holds it, so that state stands in when no later one does.
 -}
-questionRows :: Reading -> [QuestionRow]
-questionRows reading =
+questionRows :: RunId -> [(Natural, Line)] -> [Pending] -> [QuestionRow]
+questionRows run logged held =
     [ QuestionRow
-        reading.run
+        run
         n
         asking
         last'.asking.question.kind
         (standing qid last'.waits)
-    | (n, AskedAt asking) <- reading.lines
+    | (n, AskedAt asking) <- logged
     , let qid = asking.question.qid
           last' = Map.findWithDefault (Pending asking ForTriage) qid pending
     ]
   where
     pending =
         Map.fromList
-            [(p.asking.question.qid, p) | p <- reading.pending]
-    ruled = Set.fromList [qid | (_, RuledAt qid _) <- reading.lines]
-    answered = Set.fromList [qid | (_, AnsweredAt qid _ _) <- reading.lines]
+            [(p.asking.question.qid, p) | p <- held]
+    ruled = Set.fromList [qid | (_, RuledAt qid _) <- logged]
+    answered = Set.fromList [qid | (_, AnsweredAt qid _ _) <- logged]
     standing qid waits
         | Set.member qid ruled = Ruled
         | Set.member qid answered = Answered'
@@ -223,23 +223,28 @@ basisKindName = \case
     ObviousBasis -> "obvious"
 
 -- | Each @ruled@ line of the trace, on the question its @asked@ line names.
-rulingRows :: Map QId Natural -> Reading -> [RulingRow]
-rulingRows asked reading =
+rulingRows ::
+    Map QId Natural ->
+    Map Digest Natural ->
+    RunId ->
+    [(Natural, Line)] ->
+    [RulingRow]
+rulingRows asked hooked run logged =
     [ RulingRow
-        reading.run
+        run
         question
         proposal.answer
         proposal.why
         proposal.cost
         (basisOf proposal.basis)
-    | (_, RuledAt qid proposal) <- reading.lines
+    | (_, RuledAt qid proposal) <- logged
     , Just question <- [Map.lookup qid asked]
     ]
   where
     basisOf = \case
         Nothing -> NoBasis
         Just (AnsweredBy (Numbered on seq')) -> OnEvent (Just (EventRef on seq'))
-        Just (AnsweredBy (Hashed digest)) -> OnEvent (EventRef reading.run <$> Map.lookup digest reading.hooked)
+        Just (AnsweredBy (Hashed digest)) -> OnEvent (EventRef run <$> Map.lookup digest hooked)
         Just (Obvious why) -> ObviousFor why
 
 -- | The answer that came down to a forwarded question, and who gave it.

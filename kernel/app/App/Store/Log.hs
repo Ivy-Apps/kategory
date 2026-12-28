@@ -508,9 +508,9 @@ overRows upcasts = \case
     RootsMovedSince position -> send (Store.RootsMovedSince position) >>= runIds
     ActiveRoots -> send (Store.RootsAt active) >>= runIds
     InNotes notes -> send (Store.InNotes (Text.pack notes)) >>= runIds
-    ActiveAt worktree -> send (Store.PlacedAt active (Text.pack worktree)) >>= runIds
-    LastAt worktree -> send (Store.LastAt (Text.pack worktree)) >>= traverse runIdIn
-    PlaceOf run -> fmap Text.unpack <$> send (Store.PlaceOf (runIdText run))
+    ActiveAt worktree -> send (Store.PlacedAt active (worktreeAt worktree)) >>= runIds
+    LastAt worktree -> send (Store.LastAt (worktreeAt worktree)) >>= traverse runIdIn
+    PlaceOf run -> fmap pathOf <$> send (Store.PlaceOf (runIdText run))
     LatestReviewOf (Url pr) ->
         send (Store.LastStartedWith (Store.StartedKey "review_pr") pr)
             >>= traverse runIdIn
@@ -535,13 +535,15 @@ overRows upcasts = \case
   where
     orThrow = either (throwIO . userError) pure
     logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
+    worktreeAt = Store.Worktree . Text.pack
+    pathOf (Store.Worktree worktree) = Text.unpack worktree
     besideOf = \case
-        PlacedAt worktree -> Store.InWorktree active (Text.pack worktree)
+        PlacedAt worktree -> Store.InWorktree active (worktreeAt worktree)
         GapLinked root -> Store.Holding linkingType (map runIdText . linkedRoots root . map logged)
 
 -- | An active run's status, as the projection spells it.
-active :: Text
-active = statusName ActiveCase
+active :: Store.RunStatus
+active = Store.RunStatus (statusName ActiveCase)
 
 reportOf :: (Monad n) => Report -> Store.Reader n -> Report.Filter -> n Result
 reportOf = \case
