@@ -590,9 +590,11 @@ library processes-evals
     Processes.Evals.Logic.Grade
     Processes.Evals.View.Baseline
     Processes.Evals.View.Report
+    Processes.Evals.View.Stream
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , filepath
     , kategory:engine
@@ -1615,8 +1617,11 @@ library processes-evals-tests
     Processes.Evals.Logic.GradeSpec
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.ReportSpec
+    Processes.Evals.View.StreamSpec
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec

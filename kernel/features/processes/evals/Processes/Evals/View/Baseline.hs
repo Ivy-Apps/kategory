@@ -139,7 +139,8 @@ runOf obj = do
         obj .: "mainCommit"
             >>= maybe (fail ("mainCommit is not " <> Text.unpack shaRule)) pure . parseSha
     model <- obj .: "model" >>= maybe (fail "model is empty") pure . parseModelId
-    client <- ClientVersion <$> (obj .: "client" >>= notBlank "client")
+    client <-
+        obj .: "client" >>= maybe (fail "client is blank") pure . parseClientVersion
     casesTree <-
         obj .: "casesTree"
             >>= maybe (fail "casesTree is not a full git tree id") pure . parseTreeId
