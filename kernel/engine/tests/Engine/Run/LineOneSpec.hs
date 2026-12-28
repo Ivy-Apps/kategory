@@ -1,6 +1,6 @@
 module Engine.Run.LineOneSpec (spec) where
 
-import Data.Foldable (for_)
+import Data.Maybe (mapMaybe)
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.LineOne (lineOne, lineOneWord, tokenSplit)
 import Engine.Run.Stored.Span (TokenWord (..))
@@ -19,7 +19,8 @@ spec = describe "Engine.Run.LineOne" $ do
         lineOneWord (tokenWordText word <> " " <> payload) === Just word
 
     it "drops the HANDBACK prefix of a pasted delivery" $
-        lineOne "HANDBACK READY done\nBrief: v1" `shouldBe` ("READY done", ["Brief: v1"])
+        lineOne "HANDBACK READY done\nBrief: v1"
+            `shouldBe` ("READY done", ["Brief: v1"])
 
     it "reads the token word past the HANDBACK prefix" $
         lineOneWord "HANDBACK BLOCKED no key" `shouldBe` Just BlockedWord
@@ -34,5 +35,13 @@ spec = describe "Engine.Run.LineOne" $ do
         lineOne "" `shouldBe` ("", [])
 
     it "finds no token word in a line 1 that opens with none" $
-        for_ ["", "All done.\nREADY done", "\nREADY done", "ready done", "READY:: done", "READYdone"] $ \message ->
-            lineOneWord message `shouldBe` Nothing
+        mapMaybe
+            lineOneWord
+            [ ""
+            , "All done.\nREADY done"
+            , "\nREADY done"
+            , "ready done"
+            , "READY:: done"
+            , "READYdone"
+            ]
+            `shouldBe` []
