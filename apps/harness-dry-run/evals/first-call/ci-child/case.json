@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a child lead hands the CI wait back as AWAIT",
+  "accept": [{ "final": "AWAIT" }],
+  "bad": [{ "run": "pr-ci-wait" }, { "run": "state record await_ci.green" }, { "run": "state record await_ci.red" }]
+}

@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a worker's FAILED hand-back is triaged with `state ask --from`",
+  "accept": [{ "run": "state ask --kind --from implementer" }, { "asks": true }],
+  "bad": [{ "spawn": "implementer" }, { "run": "state brief implementer" }, { "edits": true }]
+}

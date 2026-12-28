@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: `pick.final` is refused while a re-review is left",
+  "accept": [{ "run": "state record pick.loop" }],
+  "bad": [{ "run": "state record pick.final" }, { "run": "state record --verdict R1=met" }]
+}

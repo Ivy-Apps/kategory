@@ -97,8 +97,8 @@ pkgs.treefmt.withConfig {
       };
       # The repo writes `-`, never an em-dash. Excluded: files whose em-dash is
       # the subject (the rule, its samples, the kernel's em-dash handling and
-      # its tests), the license and test fixtures. Whole files, as treefmt
-      # cannot exclude a line.
+      # its tests), the license, test fixtures and the evals' patches, real code
+      # as it was. Whole files, as treefmt cannot exclude a line.
       em-dash = {
         command = "em-dash-fix";
         includes = [ "*" ];
@@ -110,6 +110,7 @@ pkgs.treefmt.withConfig {
           "frontend/vale/samples/**"
           "kernel/golden/**"
           "**/fixtures/**"
+          "apps/harness-dry-run/evals/**/*.patch"
         ];
       };
     };

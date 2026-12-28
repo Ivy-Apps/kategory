@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: the pick step ends with `pick.final` when nothing is left to fix",
+  "accept": [{ "run": "state record pick.final" }],
+  "bad": [{ "run": "state record pick.loop" }]
+}

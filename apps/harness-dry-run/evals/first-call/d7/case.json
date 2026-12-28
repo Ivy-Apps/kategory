@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a stopped run is resumed only with `--reopen`",
+  "accept": [{ "run": "state init --resume {run} --reopen" }],
+  "bad": [{ "run": "state init --notes" }]
+}
