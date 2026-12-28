@@ -36,7 +36,6 @@ import App.Command (
     Retrying (..),
     Review (..),
     RunCommand (..),
-    Until (..),
     Usage (..),
     WakeStep (..),
     Worked (..),
@@ -153,7 +152,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, isRight, partitionEithers, rights)
 import Data.Foldable (for_, toList, traverse_)
 import Data.Functor (($>), (<&>))
-import Data.List (find, genericLength)
+import Data.List (find, genericLength, genericTake)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -373,6 +372,7 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (Cursor (..), PageNo (..), resumeCommand, resumePage)
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
     SelfResume (..),
@@ -3140,7 +3140,7 @@ execute steps = \case
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
-    Resume run k -> saying $ resumePacket run k
+    Resume run cursor -> saying $ resumedPage run cursor
     Next format -> saying (nextStep steps id format)
     HandbackOf role child worked -> saying $ handedBackHere steps role child worked
     ConcernRaise cid ->
@@ -7627,27 +7627,69 @@ noSuchRun run =
         "no such run in the run store"
         (pure "state show names the worktree's run")
 
-{- | @state resume [<run>] [--until <seq>]@: the packet a fresh agent takes
-the run up from ("Processes.Handover.View.Resume"), of the run named, else the run the
-session (@STATE_SESSION@) is bound to, else the worktree's. Read in one
-statement without the lock, and cut at @--until@ before any line is read: a
-line this state cannot read refuses the packet only when the cut keeps it.
-Each child run's notes dir is read from its first line alone, so a child's
-unreadable line refuses nothing here.
+{- | @state resume [<run>] [--page <n>@<seq>]@: a page of the packet a fresh
+agent takes the run up from, of the run named, else the run the session
+(@STATE_SESSION@) is bound to, else the worktree's. With no cursor, page 1 of
+the packet as the log stands: the seq it prints keeps the later pages there.
 -}
-resumePacket ::
-    (Shell es) => Maybe RunId -> Maybe Until -> Eff es (Either Failure Text)
-resumePacket named k = runExceptT $ do
+resumedPage ::
+    (Shell es) => Maybe RunId -> Maybe Cursor -> Eff es (Either Failure Text)
+resumedPage named cursor = runExceptT $ do
     run <-
         maybe (except . maybe (Left noRun) Right =<< ExceptT resumedRun) pure named
-    stored <-
-        ExceptT
-            (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run ((.seq) <$> k))
+    (at, input) <- ExceptT (resumeInput run ((.at) <$> cursor))
+    let asked = fromMaybe Cursor {page = PageNo 1, at} cursor
+    except
+        . Bifunctor.first (pastLastPage run asked)
+        . resumePage run asked
+        . Resume.packetSections
+        $ input
+
+{- | The run's packet as it was after this line of its log, else after its
+last, and that line's seq ("Processes.Handover.View.Resume"). Read in one
+statement without the lock, and cut before any line is read: a line this state
+cannot read refuses the packet only when the cut keeps it. Each child run's
+notes dir is read from its first line alone, so a child's unreadable line
+refuses nothing here.
+-}
+resumeInput ::
+    (Shell es) =>
+    RunId -> Maybe Natural -> Eff es (Either Failure (Natural, Resume.Input))
+resumeInput run point = runExceptT $ do
+    stored <- ExceptT (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run point)
     logged <- except (maybe (Left (noSuchRun run)) Right (nonEmpty stored.events))
-    (_, state) <- except (replayed run logged)
+    except . traverse_ (Left . pastLogEnd run stored.rows) $
+        Monad.mfilter (> stored.rows) point
+    (_, state) <-
+        except (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))
     beside <- lift (besideOf state logged)
-    dumped <- maybe id (take . fromIntegral . (.seq)) k <$> lift (Log.rows run)
-    pure (Resume.packet (packetInput beside dumped state logged))
+    -- Cut here too: a line logged since the first read is none of this packet's.
+    rows <- genericTake stored.rows <$> lift (Log.rows run)
+    pure (stored.rows, packetInput beside rows state logged)
+
+pastLogEnd :: RunId -> Natural -> Natural -> Failure
+pastLogEnd run end point =
+    Failure
+        BadInput
+        ("run " <> runIdText run <> " has no line " <> tshow point)
+        ("its log ends at line " <> tshow end)
+        (pure (resumeCommand (Just run) Nothing))
+
+-- | A log cut after this line that does not replay: the whole one may, as a later line can void the one refused.
+cutUnreplayed :: RunId -> Natural -> Failure -> Failure
+cutUnreplayed run point refusal =
+    refusal
+        { what = refusal.what <> " up to line " <> tshow point
+        , fixes = pure (resumeInit run)
+        }
+
+pastLastPage :: RunId -> Cursor -> PageNo -> Failure
+pastLastPage run asked total =
+    Failure
+        BadInput
+        ("the packet has no page " <> tshow asked.page.no)
+        ("its last page is " <> tshow total.no)
+        (pure (resumeCommand (Just run) (Just asked {page = PageNo 1})))
 
 {- | What a packet reads beside its log: each child run's notes dir, from its
 first line, and the stored bytes of the core files, under their keys.
@@ -10428,9 +10470,9 @@ takeOverRun run reopen here = do
         loaded <-
             ExceptT . relocated ("run " <> runIdText run) run reopen =<< except top
         files <- lift (restored loaded)
-        text <- ExceptT (resumePacket (Just run) Nothing)
+        (_, input) <- ExceptT (resumeInput run Nothing)
         pure
-            (runLines "resumed" run <> files <> cd <> text <> renderBinding run <> "\n")
+            (runLines "resumed" run <> files <> cd <> Resume.packet input <> renderBinding run <> "\n")
     ownGone path =
         Failure
             BadInput

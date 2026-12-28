@@ -10,7 +10,6 @@ import App.Command (
     Relayed (..),
     Review (..),
     RunCommand (..),
-    Until (..),
     Usage (..),
     anyEvent,
     argvText,
@@ -99,6 +98,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     pickedText,
  )
 import Processes.Chief.Logic.Waiting (typedText)
+import Processes.Handover.Api (cursorText)
 import Run.Catalog (
     AnyStep (..),
     historicalSteps,
@@ -1344,13 +1344,18 @@ spec = describe "App.Command" $ do
             (fmap dumped . parse <$> [["dump", "r1"], ["dump", "r1:2"]])
                 `shouldBe` [Right (Just (runId "r1")), Left "no run id r1:2"]
 
-        it "takes resume with an optional run id and an --until seq from 1" $
+        it "takes resume with an optional run id and a --page <n>@<seq>, both from 1" $
             map
                 (fmap resumed . parse)
-                [["resume"], ["resume", "r1", "--until", "3"], ["resume", "--until", "0"]]
+                [ ["resume"]
+                , ["resume", "r1", "--page", "2@3"]
+                , ["resume", "--page", "0@3"]
+                , ["resume", "--page", "2"]
+                ]
                 `shouldBe` [ Right (Just (Nothing, Nothing))
-                           , Right (Just (Just (runId "r1"), Just 3))
-                           , Left "--until 0"
+                           , Right (Just (Just (runId "r1"), Just "2@3"))
+                           , Left "--page 0@3"
+                           , Left "--page 2"
                            ]
 
         it
@@ -1911,9 +1916,9 @@ spec = describe "App.Command" $ do
     changed = \case
         ChangeGap ref change -> Just (ref, change)
         _ -> Nothing
-    resumed :: Command -> Maybe (Maybe RunId, Maybe Natural)
+    resumed :: Command -> Maybe (Maybe RunId, Maybe Text)
     resumed = \case
-        Resume run k -> Just (run, (.seq) <$> k)
+        Resume run cursor -> Just (run, cursorText <$> cursor)
         _ -> Nothing
     goalOf :: Command -> Maybe Text
     goalOf = initArgs >=> fmap verbatimText . (.goal)

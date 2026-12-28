@@ -57,7 +57,7 @@ Available commands:
                            handover, await it, or record its predecessor ended
   wake                     Arm a sleeper as the lead's turn ends, poll for a
                            child's end, or check whether it wakes the lead
-  resume                   Print the packet a fresh agent resumes the run from
+  resume                   Print a page of the packet a fresh agent resumes from
   gap                      Move a gap on: a fix proposed, fixed, or won't fix;
                            name who owns its fix; or link it to the gap it
                            duplicates

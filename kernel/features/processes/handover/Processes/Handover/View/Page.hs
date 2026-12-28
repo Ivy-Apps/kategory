@@ -17,6 +17,8 @@ module Processes.Handover.View.Page (
     Cursor (..),
     cursorText,
     parseCursor,
+    resumeCommand,
+    resumePage,
 ) where
 
 import Data.Foldable (find)
@@ -29,6 +31,7 @@ import Data.Text qualified as Text
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.View.Section (Section (..), sectionText)
 import Shared.Show (clippedLine, prefixWithin, utf8Bytes)
+import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (parsePositive, tshow)
 
 data Page = Page
@@ -191,3 +194,29 @@ parseCursor raw =
         <*> (parsePositive =<< Text.stripPrefix "@" at)
   where
     (page, at) = Text.breakOn "@" raw
+
+{- | The page of this run's packet the cursor names, as @state resume@ prints
+it: each page before the last ends with the command that prints the next one.
+Past the last page, that page's number.
+-}
+resumePage :: RunId -> Cursor -> NonEmpty Section -> Either PageNo Text
+resumePage run cursor sections =
+    maybe (Left (PageNo (fromIntegral (length cut)))) (Right . printed) $
+        pageAt cursor.page cut
+  where
+    -- The widest command is longer than 'lastPageLine', so its room fits both.
+    cut = pages (Bytes (printedBytes (commandOf widest))) sections
+    printed page = pageText (under page) page
+    under page = case placeOf page of
+        Only -> []
+        Before next -> [commandOf next]
+        Last -> [lastPageLine]
+    commandOf page = resumeCommand (Just run) (Just Cursor {page, at = cursor.at})
+
+-- | @state resume@ of this run, or of the caller's own, at this cursor, or at page 1 of the whole log.
+resumeCommand :: Maybe RunId -> Maybe Cursor -> Text
+resumeCommand run cursor =
+    Text.unwords $
+        ["state", "resume"]
+            <> foldMap (pure . runIdText) run
+            <> foldMap (\given -> ["--page", cursorText given]) cursor

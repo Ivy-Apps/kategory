@@ -5,8 +5,8 @@ agent's summary and next steps, where the run stands and its open questions.
 Core is printed in full: every kernel fact, then the core notes, the plan and
 the other files. Every useful item is one line with its cost and the command
 that loads it; the archive is a count. A pure function of the run's log, so the
-same log prints the same bytes, and the log cut at @--until k@ prints the packet
-as it was after line @k@.
+same log prints the same bytes, and the log cut after line @k@ prints the packet
+as it was then.
 
 Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
 lists: a new one is one more entry there. The items and their costs are
@@ -215,7 +215,7 @@ import Shared.Stored.Words (timeText, tshow)
 import System.FilePath (takeFileName)
 
 {- | A run's log as the packet reads it. The shell cuts the log at
-@--until@ before it replays it, so this one log feeds every section.
+a cursor's line before it replays it, so this one log feeds every section.
 -}
 data Input = Input
     { state :: RunState
@@ -427,7 +427,7 @@ missingFix = \case
             <> " "
             <> tierFlag Core
 
--- | The packet as @state resume@ prints it: its sections' texts, joined.
+-- | The whole packet, as @state init --resume@ prints it: its sections' texts, joined.
 packet :: Input -> Text
 packet = foldMap sectionText . packetSections
 

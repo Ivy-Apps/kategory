@@ -50,8 +50,7 @@ import App.Testlib.World (
 import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
-import Data.List (dropWhileEnd)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List (dropWhileEnd, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -72,7 +71,6 @@ import Hedgehog (Gen, annotateShow, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handover.Api (Bytes (..), Page (..), Section (..), pages)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet (
     Cost (..),
@@ -83,9 +81,10 @@ import Processes.Handover.View.Packet (
 import Processes.Handover.View.Packet qualified as Packet
 import Processes.Handover.View.Resume (itemLoad, loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
-import Run.Event (Event (SpanEnded))
+import Run.Event (Event (Reopened, SpanEnded, Voided))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Run.Testlib.RunGen (loadSteps)
+import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
@@ -346,7 +345,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 other -> fail ("one register line, not " <> show other)
 
     it "marks BIG on a core item printed in full and on a digest's line" $ \world -> do
-        _ <- startedIn world ["--goal", "digest the logs"]
+        run <- startedIn world ["--goal", "digest the logs"]
         putFile world "/work/big.md" (Text.replicate 48000 "b")
         putFile world "/work/ci-logs.txt" "the logs\n"
         putFile world "/work/ci-digest.md" (Text.replicate 48000 "d")
@@ -359,7 +358,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 world
                 ["artifact", "ci-logs.txt", "--kind", "research", "--tier", "useful"]
         succeeds world (digest "ci-digest.md" logs Useful)
-        out <- called world ["resume"]
+        out <- wholePacket world run
         let marked section' =
                 [ last (takeWhile (/= "BIG") ws)
                 | ws <- map Text.words section'
@@ -416,7 +415,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     ]
                     (succeeds world)
 
-                out <- called world ["resume"]
+                out <- wholePacket world run
 
                 titlesOf out
                     `shouldBe` [ "Your context"
@@ -475,11 +474,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
                 out <- called world ["resume"]
 
-                let first :| rest = pages (Bytes 0) (Section Nothing out :| [])
-                ( drop 3 (map (Text.takeWhile (/= ' ')) (titlesOf (Text.lines first.body)))
-                    , null rest
-                    )
-                    `shouldBe` (["handover", "next:", "since", "where:", "open"], False)
+                map (Text.takeWhile (/= ' ')) (titlesOf out)
+                    `shouldBe` ["page", "Your", "resume", "take"]
+                        <> ["handover", "next:", "since", "where:", "open", "state"]
 
     it "prints the brief a spawned lead was spawned with as its run's goal" $ \world -> do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
@@ -760,25 +757,116 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                    , "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\""
                                    ]
 
-    describe "--until" $ do
-        it "refuses 0: a seq counts from 1" $ \world -> do
-            _ <- startedRun world
-            ran <- state world ["resume", "--until", "0"]
-            ran
-                `shouldRefuseSaying` "state resume: --until 0 - a seq is a line's number in the log, from 1"
+    describe "--page" $ do
+        it
+            "prints a long packet in pages that fit, each naming the next one's command, only the last saying it is the last"
+            $ \world -> do
+                run <- longRun world
+                at <- length <$> logRows world
 
-        it "prints the whole packet for a seq past the last line" $ \world -> do
-            _ <- packedRun world
-            whole <- state world ["resume"]
-            past <- state world ["resume", "--until", "1000"]
-            (past.code, past.out) `shouldBe` (0, whole.out)
+                printed <- pagesOf world ["resume"]
+
+                let total = length printed
+                map (take 1) printed
+                    `shouldBe` [["page " <> tshow n <> " of " <> tshow total] | n <- [1 .. total]]
+                map lastLine printed
+                    `shouldBe` [ ["state resume " <> run <> " --page " <> tshow n <> "@" <> tshow at]
+                               | n <- [2 .. total]
+                               ]
+                        <> [["this is the last page"]]
+                filter (> 25000) (map (utf8Bytes . Text.unlines) printed) `shouldBe` []
+
+        it "changes no page for what is logged after its point" $ \world -> do
+            _ <- longRun world
+            before' <- pagesOf world ["resume"]
+            first <- called world ["resume"]
+            succeeds world ["note", "--tier", "core", "--topic", "late", "a late note"]
+
+            rest <- pagesOf world (nextPage first)
+
+            first : rest `shouldBe` before'
+
+        it "logs nothing, also while a subagent of the lead runs it" $ \world -> do
+            inSession world "s1"
+            run <- longRun world
+            hookSucceeds world "spawn" (spawnedAs "Explore" "")
+            rows <- logRows world
+
+            _ <- pagesOf world ["resume", run]
+
+            after <- logRows world
+            after `shouldBe` rows
+
+        it "prints a packet that fits one page with no page line and no last line" $ \world -> do
+            run <- startedRun world
+            paged <- called world ["resume"]
+            whole <- wholePacket world run
+            paged `shouldBe` whole
+
+        it "leaves init --resume the whole packet, however long" $ \world -> do
+            run <- longRun world
+            whole <- wholePacket world run
+            filter (Text.isInfixOf (Text.replicate 60000 "n")) whole
+                `shouldSatisfy` ((== 1) . length)
+
+        it "refuses a cursor that is none, naming its form and the run typed" $ \world -> do
+            run <- startedRun world
+            refused <-
+                traverse
+                    (state world)
+                    [["resume", "--page", "1@0"], ["resume", run, "--page", "2"]]
+            map (.err) refused
+                `shouldBe` [
+                               [ "state resume: --page 1@0 - " <> form
+                               , "fix: state resume"
+                               ]
+                           ,
+                               [ "state resume: --page 2 - " <> form
+                               , "fix: state resume " <> run
+                               ]
+                           ]
+
+        it "refuses a point past the log's last line" $ \world -> do
+            run <- startedRun world
+            ran <- state world ["resume", "--page", "1@1000"]
+            ran
+                `shouldRefuseWith` [ "state resume: run "
+                                        <> run
+                                        <> " has no line 1000 - its log ends at line 1"
+                                   , "fix: state resume " <> run
+                                   ]
+
+        it "refuses a page past the last, however large its number" $ \world -> do
+            run <- startedRun world
+            for_ ["2", "18446744073709551617"] $ \page -> do
+                ran <- state world ["resume", "--page", page <> "@1"]
+                ran
+                    `shouldRefuseWith` [ "state resume: the packet has no page "
+                                            <> page
+                                            <> " - its last page is 1"
+                                       , "fix: state resume " <> run <> " --page 1@1"
+                                       ]
+
+        it
+            "refuses a point at which the log does not replay, though a later void lets the whole one"
+            $ \world -> do
+                run <- startedRun world
+                editLog world $
+                    appendEvent (Voided 2 "in error") . appendEvent (Reopened "why")
+                whole <- state world ["resume"]
+                cut <- state world ["resume", "--page", "1@2"]
+                whole.code `shouldBe` 0
+                take 1 cut.err
+                    `shouldSatisfy` any
+                        (("run " <> run <> " does not replay up to line 2 - ") `Text.isInfixOf`)
+                drop 1 cut.err `shouldBe` ["fix: state init --resume " <> run]
 
         it "keeps the line a void after the cut names" $ \world -> do
             run <- startedRun world
             succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold", "cache"]
             succeeds world ["void", "2", "wrong", "note"]
             voided <- called world ["resume"]
-            cut <- called world ["resume", "--until", "2"]
+            cut <- called world ["resume", "--page", "1@2"]
             (noteLines voided, noteLines cut)
                 `shouldBe` ( []
                            ,
@@ -795,7 +883,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 (world, rows) <- evalIO (loggedRun ops)
                 k <- forAll (Gen.int (Range.linear 1 (length rows)))
                 evalIO (editLog world appendUnread)
-                cut <- evalIO (state world ["resume", "--until", tshow k])
+                cut <- evalIO (state world ["resume", "--page", "1@" <> tshow k])
                 alone <- evalIO (withRows world (take k rows))
                 annotateShow cut.err
                 (cut.code, cut.stdout) === (0, alone.stdout)
@@ -807,7 +895,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 let unread = length rows + 1
                 k <- forAll (Gen.int (Range.linear unread (unread + 5)))
                 evalIO (editLog world appendUnread)
-                cut <- evalIO (state world ["resume", "--until", tshow k])
+                cut <- evalIO (state world ["resume", "--page", "1@" <> tshow k])
                 (cut.code, drop 1 . Text.splitOn " - " . Text.concat . take 1 $ cut.err)
                     === ( 2
                         ,
@@ -845,6 +933,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             resumed <- evalIO (called world ["resume"])
             (refused.code, indexOf refused.err) === (2, indexOf resumed)
   where
+    form = "a page is <n>@<seq>: its number and a line's number in the log, both from 1"
+    lastLine = maybe [] (pure . snd) . unsnoc
     indexOf =
         dropWhileEnd Text.null
             . takeWhile (not . startsWithAny ["fix: ", "How to load:"])
@@ -1125,6 +1215,35 @@ nextSeq world = (+ 1) . length <$> logRows world
 -- | What @state resume@ prints in this world, byte for byte.
 packet :: IORef World -> IO Text
 packet world = decodeUtf8Lenient . (.stdout) <$> state world ["resume"]
+
+{- | What this @state resume@ prints, then what each command under a page
+prints, up to the last page.
+-}
+pagesOf :: IORef World -> [Text] -> IO [[Text]]
+pagesOf world argv = do
+    page <- called world argv
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        next -> pagesOf world next
+
+-- | The arguments of the @state@ command under a page, none under the last.
+nextPage :: [Text] -> [Text]
+nextPage page = case Text.words . snd <$> unsnoc page of
+    Just ("state" : argv) -> argv
+    _ -> []
+
+-- | The packet @state init --resume@ prints whole, without the lines init prints around it.
+wholePacket :: IORef World -> Text -> IO [Text]
+wholePacket world run =
+    maybe [] fst . unsnoc . linesFrom "Your context size"
+        <$> called world ["init", "--resume", run]
+
+-- | A run whose packet takes several pages: its id.
+longRun :: IORef World -> IO Text
+longRun world = do
+    run <- startedIn world ["--goal", "ship the packet"]
+    succeeds world ["note", "--tier", "core", "--topic", "long", Text.replicate 60000 "n"]
+    pure run
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]
