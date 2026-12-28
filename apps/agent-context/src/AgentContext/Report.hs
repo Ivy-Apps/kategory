@@ -215,8 +215,6 @@ entryLines = \case
     Listed way flavor name ->
         flavorText flavor <> ": " <> wayText way <> " " <> startText name :| []
     Reaches change reached -> changeLines reached change
-  where
-    flavorText (Flavor flavor) = "flavor " <> flavor
 
 changeLines :: Readers -> Change -> NonEmpty Text
 changeLines reached = \case
@@ -228,7 +226,7 @@ changeLines reached = \case
         | before == after ->
             placeText place :| ["changed, still " <> sizeText after, reach]
         | otherwise ->
-            placeText place :| [tshow before <> " -> " <> sizeText after, reach]
+            placeText place :| [Text.show before <> " -> " <> sizeText after, reach]
     Moved from to -> placeText from :| ["moved to " <> placeText to, reach]
     SectionOrder (Key key) -> key :| ["same sections in another order", reach]
   where
@@ -238,7 +236,7 @@ changeLines reached = \case
     reach = case reached of
         ReadBy several -> "reaches: " <> readersText several
         OnDemand -> "in no start context: read on demand"
-    sizeText bytes = tshow bytes <> " bytes"
+    sizeText bytes = Text.show bytes <> " bytes"
 
 placeText :: Place -> Text
 placeText Place {key = Key key, section = SectionName section} =
@@ -259,7 +257,7 @@ readersText readBy
     listed = Text.intercalate ", " . NonEmpty.toList
     counted = \case
         reader :| [] -> readerText reader
-        several@(reader :| _) -> tshow (length several) <> " " <> kindText reader
+        several@(reader :| _) -> Text.show (length several) <> " " <> kindText reader
 
 readerText :: Reader -> Text
 readerText = \case
@@ -284,6 +282,3 @@ kindText = \case
     StartOf (Role _) -> "roles"
     StartOf (Skill _) -> "skills"
     EveryAgentOf _ -> "whole flavors"
-
-tshow :: (Show a) => a -> Text
-tshow = Text.pack . show

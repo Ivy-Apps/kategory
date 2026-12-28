@@ -1,17 +1,14 @@
 -- | The built @agent-context@ called wrongly.
 module UsageSpec (spec) where
 
-import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
-import System.Process (proc, readCreateProcessWithExitCode)
-import Test.Hspec (Spec, describe, it, runIO, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Testlib (agentContext)
 
 spec :: Spec
-spec = describe "agent-context" $ do
-    bin <- runIO (getEnv "AGENT_CONTEXT_BIN")
-    let agentContext args = readCreateProcessWithExitCode (proc bin args) ""
-
+spec = describe "agent-context" $
     it "exits 2 on a usage error, printing nothing on stdout" $ do
-        results <- traverse agentContext [[], ["nope"], ["--nope"]]
+        results <-
+            traverse agentContext [[], ["nope"], ["--nope"], ["split", "manifest.json"]]
         [(code, out) | (code, out, _) <- results]
-            `shouldBe` replicate 3 (ExitFailure 2, "")
+            `shouldBe` replicate 4 (ExitFailure 2, "")

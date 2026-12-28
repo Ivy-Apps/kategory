@@ -28,7 +28,7 @@ import AgentContext.Client (
     skillDirIn,
  )
 import AgentContext.Client qualified as Client
-import AgentContext.Lock (Flavor (..), Key (..), Name, nameText)
+import AgentContext.Lock (Flavor (..), Key (..), Name, flavorText, nameText)
 import AgentContext.Manifest (
     Install (..),
     Kind (..),
@@ -315,8 +315,8 @@ foreignIn known parts =
         , Set.notMember line explained
         , Just what <- [Map.lookup line ours]
         ]
-    arrived = filter (any (isIn leftLines . wordedLines) . (.forms)) known
-    isIn found worded = not (null worded) && all (`Set.member` found) worded
+    arrived = filter (any (isLeft . wordedLines) . (.forms)) known
+    isLeft worded = not (null worded) && all (`Set.member` leftLines) worded
     explained = Set.fromList (foldMap linesOf arrived)
     ours =
         Map.fromListWith (\_ firstText -> firstText) $
@@ -336,23 +336,21 @@ problemText Capture {flavor = Flavor flavor, name} problem =
         ArrivedTimes copies wanted what ->
             whatText what
                 <> " arrived "
-                <> shown copies
+                <> Text.show copies
                 <> " times, not "
-                <> shown wanted
+                <> Text.show wanted
         ForeignText what -> "foreign text " <> whatText what
         ForeignLines what line more ->
             "foreign line of " <> whatText what <> ": " <> line <> case more of
                 0 -> ""
-                _ -> " (and " <> shown more <> " more)"
+                _ -> " (and " <> Text.show more <> " more)"
   where
     whatText = \case
         Whole (Key key) -> key
         Entry (Key key) entry -> key <> " > " <> entry
         DescriptionIn (Key key) -> "the description in " <> key
-        SentText Kernel text -> "the kernel's " <> quoted text
-        SentText Brief text -> "the brief " <> quoted text
-    quoted = Text.pack . show
-    shown = Text.pack . show
+        SentText Kernel text -> "the kernel's " <> Text.show text
+        SentText Brief text -> "the brief " <> Text.show text
 
 -- | Why a capture is refused.
 data Refusal
@@ -369,7 +367,7 @@ data Refusal
 refusalText :: Refusal -> Text
 refusalText = \case
     NotACapture why -> "not a capture: " <> why
-    NoSuchFlavor (Flavor flavor) -> "the manifest has no flavor " <> flavor
+    NoSuchFlavor flavor -> "the manifest has no " <> flavorText flavor
     NoSuchName name -> "the manifest has no context for " <> nameText name
     NoText (Key key) -> "the manifest has no text " <> key
     BadDescription (Key key) NoDescription -> key <> " has no description"

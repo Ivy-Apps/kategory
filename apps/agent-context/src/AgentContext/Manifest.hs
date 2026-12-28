@@ -282,9 +282,11 @@ findingText = \case
     holdsText = \case
         InContext name -> "the texts of " <> nameText name
         OneText (Key key) -> key
-    placeText = \case
-        InSource (Key key) -> key
-        InInstalled (Flavor flavor) path -> "flavor " <> flavor <> ": " <> Text.pack path
+
+placeText :: Place -> Text
+placeText = \case
+    InSource (Key key) -> key
+    InInstalled flavor path -> flavorText flavor <> ": " <> Text.pack path
 
 -- | Why a manifest is refused.
 data Refusal
@@ -300,10 +302,6 @@ refusalText :: Refusal -> Text
 refusalText = \case
     NotAManifest why -> "not a manifest: " <> why
     NotATable (Key key) why -> key <> " is no table of texts: " <> why
-    HoldsNoText (Flavor flavor) path ->
-        "flavor "
-            <> flavor
-            <> ": "
-            <> Text.pack path
-            <> " holds a text that is not there"
+    HoldsNoText flavor path ->
+        placeText (InInstalled flavor path) <> " holds a text that is not there"
     LockRefused refusal -> Lock.refusalText refusal

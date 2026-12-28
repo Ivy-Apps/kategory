@@ -1,17 +1,16 @@
 module AgentContext.DeliverySpec (spec) where
 
-import AgentContext.Canonical (ConfigDir, canonical, configDir, sourceDir)
+import AgentContext.Canonical (canonical, sourceDir)
 import AgentContext.Client (Client (..), DescriptionRefusal (..))
 import AgentContext.Delivery hiding (Owner (Client))
 import AgentContext.Delivery qualified as Delivery (Owner (..))
 import AgentContext.Lock (Flavor (..), Key (..))
-import AgentContext.LockGen (name)
 import AgentContext.Manifest hiding (Refusal (..), held, parse, refusalText)
+import AgentContext.Testlib (config, dirAt, name)
 import Data.Aeson (object, (.=))
 import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, annotateShow, cover, evalEither, forAll, (===))
@@ -28,7 +27,7 @@ spec = do
                 system <- forAll genBlocks
                 messages <- forAll genBlocks
                 let capture = (request flavor "role/r" system) {messages}
-                    dir = if flavor == "oc" then storeDir else sourceDir
+                    dir = if flavor == "oc" then dirAt config else sourceDir
                 result <- evalEither (split manifest capture)
                 annotateShow result
                 cover 20 "holds a text of ours" $
@@ -37,19 +36,15 @@ spec = do
                     === map (canonical dir Nothing) (system <> messages)
 
         it "gives each part its owner, in order" $
-            fmap
-                (.blocks)
-                ( split
-                    manifest
-                    ( request
-                        "claude"
-                        "role/r"
-                        ["Hi\n# Role\nr\n\n# Agent\na\nstate: go", "- r: Does r"]
-                    )
-                        { messages = ["do it"]
-                        , sent = [Sent Kernel "state: go", Sent Brief "do it"]
-                        }
+            blocksOf
+                ( request
+                    "claude"
+                    "role/r"
+                    ["Hi\n# Role\nr\n\n# Agent\na\nstate: go", "- r: Does r"]
                 )
+                    { messages = ["do it"]
+                    , sent = [Sent Kernel "state: go", Sent Brief "do it"]
+                    }
                 `shouldBe` Right
                     [
                         [ Part Delivery.Client "Hi\n"
@@ -64,14 +59,10 @@ spec = do
                     ]
 
         it "reads a tool's description, and its schema with sorted keys and no spaces" $
-            fmap
-                (.blocks)
-                ( split
-                    manifest
-                    (request "claude" "lead/headless" [])
-                        { tools = [Tool "Runs" (object ["b" .= True, "a" .= [1 :: Int, 2]])]
-                        }
-                )
+            blocksOf
+                (request "claude" "lead/headless" [])
+                    { tools = [Tool "Runs" (object ["b" .= True, "a" .= [1 :: Int, 2]])]
+                    }
                 `shouldBe` Right
                     [ [Part Delivery.Client "Runs"]
                     , [Part Delivery.Client "{\"a\":[1,2],\"b\":true}"]
@@ -191,11 +182,7 @@ spec = do
 
         it "knows a skill in OpenCode's config dir" $
             problemsOf
-                ( request
-                    "oc"
-                    "skill/qa"
-                    ["Test `$ARGUMENTS` in " <> store <> "/skills/qa/x"]
-                )
+                (request "oc" "skill/qa" ["Test `$ARGUMENTS` in " <> config <> "/skills/qa/x"])
                 `shouldBe` Right []
 
         for_
@@ -234,6 +221,7 @@ spec = do
                 \ \"messages\": [], \"tools\": [], \"sent\": [{\"owner\": \"me\", \"text\": \"d\"}]}"
                 `shouldSatisfy` isLeft
   where
+    blocksOf = fmap (.blocks) . split manifest
     problemsOf = fmap (.problems) . split manifest
     role = Whole (Key "role.md")
     other = Whole (Key "other.md")
@@ -261,7 +249,7 @@ genBlocks =
     piece =
         Gen.choice
             [ Gen.element (["# Lead\nl\n# Agent\na", "- r: Does r", "- qa: Runs QA"] <> held)
-            , Gen.element ["\n", " ", "# ", "a", "r", "- ", "~/.claude/x", store <> "/x"]
+            , Gen.element ["\n", " ", "# ", "a", "r", "- ", "~/.claude/x", config <> "/x"]
             , Gen.text (Range.linear 0 5) Gen.unicode
             ]
 
@@ -292,7 +280,7 @@ manifest =
         , installed =
             Map.fromList
                 [ (Flavor "claude", install sourceDir ClaudeCode [leadFile])
-                , (Flavor "oc", install storeDir OpenCode [])
+                , (Flavor "oc", install (dirAt config) OpenCode [])
                 ]
         }
   where
@@ -300,12 +288,6 @@ manifest =
         Install {configDir = dir, everyAgent = [], client, files}
     leadFile =
         Installed {path = "CLAUDE.md", holds = InContext (name "lead/plain"), file = ""}
-
-store :: Text
-store = "/nix/store/" <> Text.replicate 32 "a" <> "-config"
-
-storeDir :: ConfigDir
-storeDir = fromMaybe (error "no config dir") (configDir store)
 
 skillText :: Text -> SourceText Text
 skillText about =

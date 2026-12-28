@@ -2,9 +2,9 @@ module AgentContext.ManifestSpec (spec) where
 
 import AgentContext.Canonical (StorePath (..))
 import AgentContext.Lock hiding (Refusal, parse)
-import AgentContext.LockGen (name)
 import AgentContext.Manifest
 import AgentContext.Section (SectionName (..))
+import AgentContext.Testlib (config, name, replaced)
 import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
@@ -30,8 +30,7 @@ spec = do
             ]
         $ \(what, from, to) ->
             it ("refuses a " <> what <> " it does not know") $
-                parse (encodeUtf8 (replaced from to manifestJson))
-                    `shouldSatisfy` notAManifest
+                parsed (replaced from to manifestJson) `shouldSatisfy` notAManifest
 
     describe "build" $ do
         it "finds nothing wrong with what each client installs" $
@@ -86,17 +85,11 @@ spec = do
                     Left (NotATable (Key "steps.nix") _) -> True
                     _ -> False
 
-        it "refuses a file of a text that is not there" $
-            ( parse
-                ( encodeUtf8
-                    ( replaced
-                        "{\"text\": \"skills/qa/ref.md\"}"
-                        "{\"text\": \"gone.md\"}"
-                        manifestJson
-                    )
-                )
-                >>= \manifest -> build (contentOf files <$> manifest) Map.empty
-            )
+        it "refuses a file of a text that is not there" $ do
+            let holding = "{\"text\": \"skills/qa/ref.md\"}"
+                gone = parsed (replaced holding "{\"text\": \"gone.md\"}" manifestJson)
+
+            (gone >>= \manifest -> build (contentOf files <$> manifest) Map.empty)
                 `shouldBe` Left (HoldsNoText (Flavor "claude") "claude/qa/ref.md")
 
         it "lists a flavor's names and what all its agents get" $
@@ -116,7 +109,7 @@ spec = do
 
         it "is asked for, with the text that names it" $
             storePathsNamed . fmap (contentOf naming)
-                <$> parse (encodeUtf8 manifestJson)
+                <$> parsed manifestJson
                 `shouldBe` Right (Map.singleton (StorePath secrets) place)
 
         it "passes with the bytes of a text of any name" $
@@ -144,14 +137,12 @@ spec = do
             ]
         $ \(flavor, who, keys) ->
             it ("gives " <> Text.unpack who <> " its texts in " <> Text.unpack flavor) $
-                ( parse (encodeUtf8 manifestJson)
-                    >>= \manifest ->
-                        pure $
-                            Map.lookup (Flavor flavor) manifest.installed
-                                >>= \install -> held manifest.contexts install (name who)
-                )
+                (heldBy flavor who <$> parsed manifestJson)
                     `shouldBe` Right (Just (map Key keys))
   where
+    heldBy flavor who manifest = do
+        install <- Map.lookup (Flavor flavor) manifest.installed
+        held manifest.contexts install (name who)
     notAManifest = \case
         Left (NotAManifest _) -> True
         _ -> False
@@ -168,15 +159,17 @@ built ::
     Map StorePath (Either Text ByteString) ->
     Either Refusal (Lock, [Finding])
 built contents stores = do
-    manifest <- fmap (contentOf contents) <$> parse (encodeUtf8 manifestJson)
+    manifest <- fmap (contentOf contents) <$> parsed manifestJson
     build manifest (Map.intersectionWith (,) (storePathsNamed manifest) stores)
+
+parsed :: Text -> Either Refusal (Manifest FilePath)
+parsed = parse . encodeUtf8
 
 contentOf :: Map FilePath Text -> FilePath -> Text
 contentOf contents path =
     fromMaybe (error ("no file " <> path)) (Map.lookup path contents)
 
-config, secrets :: Text
-config = "/nix/store/" <> Text.replicate 32 "a" <> "-config"
+secrets :: Text
 secrets = "/nix/store/" <> Text.replicate 32 "b" <> "-secrets.md"
 
 -- | Two flavors: Claude Code under the home, and OpenCode, headless, in the store.
@@ -221,20 +214,14 @@ files =
         , ("role.md", "# Role\nread ~/.claude/x\nr\n")
         , ("glossary.md", "Bash is bash.\n")
         , ("steps.json", "{\"b.task\": \"two\", \"a.lead\": \"go\"}")
-        ,
-            ( "qa.md"
-            , "---\nname: qa\ndescription: Runs QA\n---\n\n# QA\nrun ${CLAUDE_SKILL_DIR}/run.sh\n"
-            )
+        , ("qa.md", skillIn "${CLAUDE_SKILL_DIR}")
         , ("ref.md", "see ${CLAUDE_SKILL_DIR}/x\n")
         , ("claude/lead.md", "# Agent\na\n\n# Lead\nl\n")
         ,
             ( "claude/role.md"
             , "---\nname: r\n---\n\n# Agent\na\n\n# Role\nread ~/.claude/x\nr\n"
             )
-        ,
-            ( "claude/qa/SKILL.md"
-            , "---\nname: qa\ndescription: Runs QA\n---\n\n# QA\nrun ${CLAUDE_SKILL_DIR}/run.sh\n"
-            )
+        , ("claude/qa/SKILL.md", skillIn "${CLAUDE_SKILL_DIR}")
         , ("claude/qa/ref.md", "see ${CLAUDE_SKILL_DIR}/x\n")
         , ("oc/lead.md", "# Lead\nl\n")
         ,
@@ -245,17 +232,10 @@ files =
                 <> config
                 <> "/skills/qa/run.sh\n"
             )
-        ,
-            ( "oc/skills/qa/SKILL.md"
-            , "---\nname: qa\ndescription: Runs QA\n---\n\n# QA\nrun "
-                <> config
-                <> "/skills/qa/run.sh\n"
-            )
+        , ("oc/skills/qa/SKILL.md", skillIn (config <> "/skills/qa"))
         , ("oc/skills/qa/ref.md", "see " <> config <> "/skills/qa/x\n")
         ]
-
--- | With each match of a part swapped, which must be there.
-replaced :: Text -> Text -> Text -> Text
-replaced from to text
-    | from `Text.isInfixOf` text = Text.replace from to text
-    | otherwise = error ("not in the text: " <> show from)
+  where
+    -- A skill's file, with its dir as it is spelled there.
+    skillIn dir =
+        "---\nname: qa\ndescription: Runs QA\n---\n\n# QA\nrun " <> dir <> "/run.sh\n"

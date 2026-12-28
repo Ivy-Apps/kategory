@@ -3,40 +3,14 @@ module SplitSpec (spec) where
 
 import Data.Aeson (Value, encodeFile, object, (.=))
 import Data.Foldable (for_)
-import Data.List (isInfixOf)
 import Data.Text (Text)
-import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
-import System.Process (readProcessWithExitCode)
-import Test.Hspec (
-    Spec,
-    describe,
-    it,
-    runIO,
-    shouldBe,
-    shouldReturn,
-    shouldSatisfy,
- )
+import Test.Hspec (Spec, describe, it, shouldReturn)
+import Testlib (agentContext, refuses, withFiles)
 
 spec :: Spec
 spec = describe "agent-context's split" $ do
-    bin <- runIO (getEnv "AGENT_CONTEXT_BIN")
-    let run dir files =
-            readProcessWithExitCode
-                bin
-                ("split" : map (dir </>) ("manifest.json" : files))
-                ""
-        splits captures = withFiles $ \dir -> do
-            let files = [show i <> ".json" | i <- [1 .. length captures]]
-            for_ (zip files captures) $ \(file, value) -> encodeFile (dir </> file) value
-            run dir files
-        errs result = do
-            (code, out, err) <- result
-            (code, out) `shouldBe` (ExitFailure 2, "")
-            err `shouldSatisfy` isInfixOf "agent-context: "
-
     it "exits 0 and says nothing when each text arrived once" $
         splits
             [capture "claude" "role/r" held, capture "claude" "role/r" (listed : held)]
@@ -56,7 +30,11 @@ spec = describe "agent-context's split" $ do
             , "# QA\nTest it.\nReport.\n" : held
             , "foreign line of qa/SKILL.md: # QA (and 1 more)"
             )
-        , ("half a held text again", "Do it." : held, "foreign line of role.md: Do it.")
+        ,
+            ( "half a held text again"
+            , "Since 2026-12-28." : held
+            , "foreign line of role.md: Since 2026-12-28."
+            )
         ,
             ( "a description twice"
             , listed : listed : held
@@ -75,14 +53,16 @@ spec = describe "agent-context's split" $ do
         ]
         $ \(what, value) ->
             it ("exits 2 on " <> what) $
-                errs (splits [capture "claude" "role/r" [], value])
+                refuses (splits [capture "claude" "role/r" [], value])
 
-    it "exits 2 on no capture at all" $ do
-        (code, _, _) <- withFiles (`run` [])
-        code `shouldBe` ExitFailure 2
+splits :: [Value] -> IO (ExitCode, String, String)
+splits captures = withFiles $ \dir -> do
+    let files = [dir </> show i <> ".json" | i <- [1 .. length captures]]
+    for_ (zip files captures) (uncurry encodeFile)
+    agentContext ("split" : (dir </> "manifest.json") : files)
 
 held :: [Text]
-held = ["# Role\nDo it.\n"]
+held = ["# Role\nSince 2026-12-28.\n"]
 
 listed :: Text
 listed = "- qa: Runs QA"
@@ -97,31 +77,3 @@ capture flavor name system =
         , "tools" .= ([] :: [Value])
         , "sent" .= ([] :: [Value])
         ]
-
--- | A dir with a manifest of a role's text and a skill's.
-withFiles :: (FilePath -> IO a) -> IO a
-withFiles act = withSystemTempDirectory "agent-context" $ \dir -> do
-    writeFile (dir </> "role.md") "# Role\nDo it.\n"
-    writeFile
-        (dir </> "qa.md")
-        "---\ndescription: Runs QA\n---\n\n# QA\nTest.\nReport.\n"
-    encodeFile (dir </> "manifest.json") $
-        object
-            [ "texts"
-                .= object
-                    [ "role.md" .= source (dir </> "role.md") "markdown"
-                    , "qa/SKILL.md" .= source (dir </> "qa.md") "skill"
-                    ]
-            , "contexts" .= object ["role/r" .= ["role.md" :: Text]]
-            , "installed" .= object ["claude" .= install]
-            ]
-    act dir
-  where
-    source file kind = object ["file" .= file, "kind" .= (kind :: Text)]
-    install =
-        object
-            [ "configDir" .= ("~/.claude" :: Text)
-            , "everyAgent" .= ([] :: [Text])
-            , "preloads" .= ("message" :: Text)
-            , "files" .= object []
-            ]

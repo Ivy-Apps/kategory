@@ -1,8 +1,9 @@
 module AgentContext.CanonicalSpec (spec) where
 
 import AgentContext.Canonical
+import AgentContext.Testlib (dirAt)
 import Data.Foldable (for_)
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
@@ -113,10 +114,6 @@ installs =
         , skillDir = store <> "opencode/skills/a"
         }
     ]
-
--- | Loud on a dir 'configDir' refuses: no example may vanish with it.
-dirAt :: Text -> ConfigDir
-dirAt path = fromMaybe (error ("no config dir: " <> show path)) (configDir path)
 
 genText :: [Text] -> Gen Text
 genText = fmap Text.concat . Gen.list (Range.linear 0 12) . Gen.element

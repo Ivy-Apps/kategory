@@ -71,6 +71,7 @@ test-suite agent-context-test
     AgentContext.ManifestSpec
     AgentContext.ReportSpec
     AgentContext.SectionSpec
+    AgentContext.Testlib
     Specs
 
   build-depends:
@@ -95,6 +96,7 @@ test-suite agent-context-e2e
   other-modules:
     LockSpec
     SplitSpec
+    Testlib
     UsageSpec
 
   build-depends:

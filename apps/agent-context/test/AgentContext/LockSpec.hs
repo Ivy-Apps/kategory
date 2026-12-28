@@ -1,10 +1,14 @@
 module AgentContext.LockSpec (spec) where
 
 import AgentContext.Lock
-import AgentContext.LockGen (genLock, lockOf, name)
+import AgentContext.LockGen (genLock, lockOf)
+import AgentContext.Testlib (name, replaced)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (encodeUtf8)
 import Hedgehog (cover, forAll, (===))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -18,7 +22,7 @@ spec = do
             parse (write lock) === Right lock
 
         it "gives each row, key and name a line, keys sorted" $
-            write sample `shouldBe` sampleFile
+            write sample `shouldBe` encodeUtf8 sampleFile
 
         it "changes one line for one changed word" $ do
             let before = lockOf [("a.md", "# A\nx\n# B\ny\n")] [] []
@@ -36,35 +40,24 @@ spec = do
             ]
             $ \(what, from, to) ->
                 it ("refuses " <> what) $
-                    parse (replaced from to sampleFile) `shouldBe` Left NotAsWritten
+                    parseWith from to `shouldBe` Left NotAsWritten
 
         it "refuses a name of no known kind" $
-            parse (replaced "role/skeptic" "team/skeptic" sampleFile)
-                `shouldSatisfy` notALock
+            parseWith "role/skeptic" "team/skeptic" `shouldSatisfy` notALock
 
         it "refuses a file with conflict markers" $
-            parse ("<<<<<<< HEAD\n" <> sampleFile) `shouldSatisfy` notALock
+            parse ("<<<<<<< HEAD\n" <> encodeUtf8 sampleFile) `shouldSatisfy` notALock
 
         it "refuses a context key with no text" $
-            parse (replaced "\"b.md\": []" "\"c.md\": []" sampleFile)
+            parseWith "\"b.md\": []" "\"c.md\": []"
                 `shouldBe` Left (KeyWithoutText (name "role/skeptic") (Key "b.md"))
 
         it "refuses a flavor name with no context" $
-            parse
-                ( replaced
-                    "[\n      \"b.md\",\n      \"lead/plain\""
-                    "[\n      \"b.md\",\n      \"lead/x\""
-                    sampleFile
-                )
+            parseWith "\"b.md\",\n      \"lead/plain\"" "\"b.md\",\n      \"lead/x\""
                 `shouldBe` Left (NameWithoutContext (Flavor "opencode") (name "lead/x"))
 
         it "refuses a flavor's text that is not there" $
-            parse
-                ( replaced
-                    "[\n      \"b.md\",\n      \"lead"
-                    "[\n      \"c.md\",\n      \"lead"
-                    sampleFile
-                )
+            parseWith "\"b.md\",\n      \"lead" "\"c.md\",\n      \"lead"
                 `shouldBe` Left (EveryAgentWithoutText (Flavor "opencode") (Key "c.md"))
 
     describe "parseName" $
@@ -74,6 +67,7 @@ spec = do
                 ["lead", "role/", "skill/", "role/a/b", "role/plain", "lead/headless/plain"]
                 `shouldBe` replicate 6 Nothing
   where
+    parseWith from to = parse (encodeUtf8 (replaced from to sampleFile))
     notALock = \case
         Left (NotALock _) -> True
         _ -> False
@@ -85,9 +79,9 @@ sample =
         [("role/skeptic", ["b.md", "a.md"]), ("lead/plain", [])]
         [("opencode", ["role/skeptic", "lead/plain", "b.md"])]
 
-sampleFile :: ByteString
+sampleFile :: Text
 sampleFile =
-    Char8.unlines
+    Text.unlines
         [ "{"
         , "  \"contexts\": {"
         , "    \"lead/plain\": [],"
@@ -112,12 +106,6 @@ sampleFile =
         , "  }"
         , "}"
         ]
-
--- | With the first match of a part swapped, which must be there.
-replaced :: ByteString -> ByteString -> ByteString -> ByteString
-replaced from to file = case Char8.breakSubstring from file of
-    (_, "") -> error ("not in the file: " <> show from)
-    (before, rest) -> before <> to <> Char8.drop (Char8.length from) rest
 
 linesApart :: ByteString -> ByteString -> Int
 linesApart a b =

@@ -1,59 +1,28 @@
 -- | The built @agent-context@'s @lock@ and @diff@, over files in a temp dir.
 module LockSpec (spec) where
 
-import Data.Aeson (Value, encodeFile, object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
 import Data.List (isInfixOf)
-import Data.String (fromString)
-import Data.Text (Text)
 import System.Directory (removeFile)
-import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO (hClose)
-import System.IO.Temp (withSystemTempDirectory)
 import System.Process (
     CreateProcess (std_out),
     StdStream (UseHandle),
     createPipe,
     proc,
-    readCreateProcessWithExitCode,
     waitForProcess,
     withCreateProcess,
  )
-import Test.Hspec (
-    Spec,
-    describe,
-    it,
-    runIO,
-    shouldBe,
-    shouldReturn,
-    shouldSatisfy,
- )
+import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
+import Testlib (agentContext, binary, refuses, withFiles)
 
 spec :: Spec
 spec = describe "agent-context's locks" $ do
-    bin <- runIO (getEnv "AGENT_CONTEXT_BIN")
-    let run args = readCreateProcessWithExitCode (proc bin args) ""
-        lock dir = run ["lock", dir </> "manifest.json"]
-        diff dir = run ["diff", dir </> "old.lock", dir </> "new.lock"]
-        -- The lock of the files as they are, kept under a name.
-        lockAs dir name = do
-            (code, out, err) <- lock dir
-            (code, err) `shouldBe` (ExitSuccess, "")
-            writeFile (dir </> name) out
-        errs result = do
-            (code, out, err) <- result
-            (code, out) `shouldBe` (ExitFailure 2, "")
-            err `shouldSatisfy` isInfixOf "agent-context: "
-        finds dir what = do
-            (code, out, err) <- lock dir
-            (code, take 1 out) `shouldBe` (ExitFailure 1, "{")
-            err `shouldSatisfy` isInfixOf what
-
     it "exits 0 and says nothing for the same texts" $ withFiles $ \dir -> do
         lockAs dir "old.lock"
         lockAs dir "new.lock"
@@ -61,8 +30,7 @@ spec = describe "agent-context's locks" $ do
 
     it "exits 1 on a changed date, and says whom it reaches" $ withFiles $ \dir -> do
         lockAs dir "old.lock"
-        ByteString.writeFile (dir </> "role.md") "# Role\nSince 2026-12-29.\n"
-        ByteString.writeFile (dir </> "installed.md") "# Role\nSince 2026-12-29.\n"
+        writeRole dir "# Role\nSince 2026-12-29.\n"
         lockAs dir "new.lock"
         diff dir
             `shouldReturn` ( ExitFailure 1
@@ -88,10 +56,7 @@ spec = describe "agent-context's locks" $ do
             finds dir "installed.md is not the texts of role/r"
 
     it "exits 1 on a store path that is none of the texts" $ withFiles $ \dir -> do
-        ByteString.writeFile (dir </> "role.md") ("# Role\nRead " <> storePath <> ".\n")
-        ByteString.writeFile
-            (dir </> "installed.md")
-            ("# Role\nRead " <> storePath <> ".\n")
+        writeRole dir ("# Role\nRead " <> storePath <> ".\n")
         finds dir ("role.md names " <> Char8.unpack storePath)
 
     for_
@@ -105,7 +70,7 @@ spec = describe "agent-context's locks" $ do
         $ \(what, spoil) ->
             it ("exits 2 on " <> what) $ withFiles $ \dir -> do
                 spoil dir
-                errs (lock dir)
+                refuses (lock dir)
 
     for_
         [ ("a doubled key in the lock", doubled)
@@ -116,51 +81,34 @@ spec = describe "agent-context's locks" $ do
                 lockAs dir "old.lock"
                 ByteString.writeFile (dir </> "new.lock") . spoil
                     =<< ByteString.readFile (dir </> "old.lock")
-                errs (diff dir)
+                refuses (diff dir)
 
     it "exits 2 when the lock cannot be written out" $ withFiles $ \dir -> do
+        bin <- binary
         (readEnd, writeEnd) <- createPipe
         hClose readEnd
         let command = (proc bin ["lock", dir </> "manifest.json"]) {std_out = UseHandle writeEnd}
         withCreateProcess command (\_ _ _ process -> waitForProcess process)
             `shouldReturn` ExitFailure 2
   where
-    doubled lock =
-        let (before, rest) = Char8.breakSubstring "    \"role.md\": [" lock
+    lock dir = agentContext ["lock", dir </> "manifest.json"]
+    diff dir = agentContext ["diff", dir </> "old.lock", dir </> "new.lock"]
+    -- The lock of the files as they are, kept under a name.
+    lockAs dir name = do
+        (code, out, err) <- lock dir
+        (code, err) `shouldBe` (ExitSuccess, "")
+        writeFile (dir </> name) out
+    finds dir what = do
+        (code, out, err) <- lock dir
+        (code, take 1 out) `shouldBe` (ExitFailure 1, "{")
+        err `shouldSatisfy` isInfixOf what
+    -- The role's text and its installed file alike.
+    writeRole dir content =
+        for_ ["role.md", "installed.md"] $ \file ->
+            ByteString.writeFile (dir </> file) content
+    doubled content =
+        let (before, rest) = Char8.breakSubstring "    \"role.md\": [" content
          in before <> "    \"role.md\": [],\n" <> rest
 
 storePath :: ByteString
 storePath = "/nix/store/" <> Char8.replicate 32 'a' <> "-gone.md"
-
--- | A dir with a manifest of one role, its text and its installed file.
-withFiles :: (FilePath -> IO a) -> IO a
-withFiles act = withSystemTempDirectory "agent-context" $ \dir -> do
-    encodeFile (dir </> "manifest.json") (manifest dir)
-    for_ ["role.md", "installed.md"] $ \file ->
-        ByteString.writeFile (dir </> file) "# Role\nSince 2026-12-28.\n"
-    act dir
-
-manifest :: FilePath -> Value
-manifest dir =
-    object
-        [ "texts"
-            .= object
-                ["role.md" .= object ["file" .= (dir </> "role.md"), "kind" .= text "markdown"]]
-        , "contexts" .= object ["role/r" .= [text "role.md"]]
-        , "installed"
-            .= object
-                [ "claude"
-                    .= object
-                        [ "configDir" .= text "~/.claude"
-                        , "everyAgent" .= ([] :: [Text])
-                        , "preloads" .= text "message"
-                        , "files"
-                            .= object
-                                [ fromString (dir </> "installed.md")
-                                    .= object ["context" .= text "role/r"]
-                                ]
-                        ]
-                ]
-        ]
-  where
-    text = id :: Text -> Text

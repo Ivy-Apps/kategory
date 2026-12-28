@@ -10,6 +10,7 @@ module AgentContext.Lock (
     Row (..),
     rowOf,
     Flavor (..),
+    flavorText,
     Name (..),
     Mode (..),
     RoleId (text),
@@ -111,6 +112,9 @@ newtype Flavor = Flavor Text
     deriving stock (Eq, Ord, Show)
     deriving newtype (FromJSON, FromJSONKey)
 
+flavorText :: Flavor -> Text
+flavorText (Flavor flavor) = "flavor " <> flavor
+
 -- | One section of a text.
 data Row = Row
     { section :: SectionName
@@ -123,12 +127,7 @@ data Row = Row
 instance FromJSON Row where
     parseJSON value = do
         (section, bytes, hash) <- parseJSON value
-        pure
-            Row
-                { section = SectionName section
-                , bytes
-                , hash = Fingerprint hash
-                }
+        pure Row {section = SectionName section, bytes, hash = Fingerprint hash}
 
 rowOf :: Section -> Row
 rowOf section =
@@ -277,7 +276,7 @@ refusalText = \case
         "not as the program writes it: a doubled key or an edit by hand"
     KeyWithoutText name (Key key) ->
         nameText name <> " reads " <> key <> ", which has no text"
-    NameWithoutContext (Flavor flavor) name ->
-        "flavor " <> flavor <> " lists " <> nameText name <> ", which has no context"
-    EveryAgentWithoutText (Flavor flavor) (Key key) ->
-        "flavor " <> flavor <> " lists " <> key <> ", which has no text"
+    NameWithoutContext flavor name ->
+        flavorText flavor <> " lists " <> nameText name <> ", which has no context"
+    EveryAgentWithoutText flavor (Key key) ->
+        flavorText flavor <> " lists " <> key <> ", which has no text"

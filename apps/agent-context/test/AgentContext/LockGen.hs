@@ -1,11 +1,11 @@
 -- | Generators and builders of locks for the specs.
-module AgentContext.LockGen (genLock, genLockPair, lockOf, name) where
+module AgentContext.LockGen (genLock, genLockPair, lockOf) where
 
 import AgentContext.Lock
 import AgentContext.Section
+import AgentContext.Testlib (name)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -33,9 +33,6 @@ item text = maybe (EveryAgent (Key text)) Reads (parseName text)
 lockFrom :: Parts -> Lock
 lockFrom (texts, contexts, flavors) =
     either (error . show) id (mkLock texts contexts flavors)
-
-name :: Text -> Name
-name text = fromMaybe (error ("no name: " <> show text)) (parseName text)
 
 genLock :: Gen Lock
 genLock = lockFrom <$> genParts

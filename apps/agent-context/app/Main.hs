@@ -30,7 +30,7 @@ import Data.Text.Encoding (decodeUtf8')
 import Data.Text.IO qualified as Text
 import Options.Applicative
 import System.Exit (ExitCode (..), exitWith)
-import System.IO (hFlush, hSetEncoding, stderr, stdout, utf8)
+import System.IO (Handle, hFlush, hSetEncoding, stderr, stdout, utf8)
 import System.IO.Error (tryIOError)
 
 main :: IO ()
@@ -94,8 +94,7 @@ lock file = do
     (built, findings) <-
         orRefuse file (first Manifest.refusalText (Manifest.build manifest stores))
     ByteString.putStr (Lock.write built)
-    traverse_ (Text.hPutStrLn stderr . Manifest.findingText) findings
-    pure (if null findings then ExitSuccess else ExitFailure 1)
+    found stderr (map Manifest.findingText findings)
   where
     readStore (StorePath path) place =
         (place,) . first (Text.pack . displayException)
@@ -117,9 +116,7 @@ diff oldFile newFile = do
 split :: FilePath -> [FilePath] -> IO ExitCode
 split manifestFile files = do
     manifest <- readManifest manifestFile
-    problems <- concat <$> traverse (problemsIn manifest) files
-    traverse_ Text.putStrLn problems
-    pure (if null problems then ExitSuccess else ExitFailure 1)
+    found stdout . concat =<< traverse (problemsIn manifest) files
   where
     problemsIn manifest file = do
         bytes <- ByteString.readFile file
@@ -127,6 +124,12 @@ split manifestFile files = do
             capture <- Delivery.parse bytes
             map (Delivery.problemText capture) . (.problems)
                 <$> Delivery.split manifest capture
+
+-- | Prints a line each, and gives the exit code for them.
+found :: Handle -> [Text] -> IO ExitCode
+found handle ls = do
+    traverse_ (Text.hPutStrLn handle) ls
+    pure (if null ls then ExitSuccess else ExitFailure 1)
 
 -- | The manifest with every file it names read.
 readManifest :: FilePath -> IO (Manifest Text)
