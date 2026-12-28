@@ -3,6 +3,7 @@ a session leads as chief, each reason it is not, and a launch logged to it.
 -}
 module App.Shell.ChiefSpec (spec) where
 
+import App.Route (stateCalls)
 import App.Shell qualified as Shell
 import App.Testlib.World
 import Data.Aeson (Value (Null))
@@ -10,7 +11,6 @@ import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import App.Route (stateCalls)
 import Run.Testlib.RunGen (loadSteps)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
