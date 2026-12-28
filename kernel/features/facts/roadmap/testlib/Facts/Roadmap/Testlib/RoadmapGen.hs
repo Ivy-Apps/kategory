@@ -6,15 +6,19 @@ module Facts.Roadmap.Testlib.RoadmapGen (
     Accepted (..),
     genAccepted,
     genAcceptedAfter,
+    genEndedRoadmap,
+    genWatched,
 ) where
 
 import Control.Monad (foldM)
 import Data.List (genericLength)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Facts.Roadmap.Api
-import Facts.Roadmap.Testlib.Fixtures (at)
+import Facts.Roadmap.Testlib.Fixtures
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -52,6 +56,71 @@ genAcceptedAfter most begin = do
     logging accepted event =
         either (const accepted) (Accepted (accepted.events <> [event])) $
             decide (at (genericLength accepted.events)) event accepted.roadmap
+
+{- | A roadmap, and how some of its sessions ended. It begins with a chain of
+items whose pull requests were seen, as one item on another is rare by chance.
+-}
+genEndedRoadmap :: Gen (Map SessionId Ended, Roadmap)
+genEndedRoadmap = do
+    begin <-
+        foldMap
+            genSeenItem
+            [(lower, onePr, []), (other, otherPr, [lower]), (upper, thirdPr, [other])]
+    roadmap <- (.roadmap) <$> genAcceptedAfter 30 begin
+    ended <-
+        traverse (const (Gen.maybe Gen.enumBounded)) (Map.fromSet id (sessions roadmap))
+    pure (Map.mapMaybe id ended, roadmap)
+  where
+    genSeenItem (item, pr, needs) = do
+        seen <- genSeen
+        repo <- genRepo
+        let own = pr {repo = repo}
+        pure
+            [ ItemAdded (itemWith Engineer needs item)
+            , endsAtMerge item
+            , ItemPrSet item own
+            , PrSeen item own sha seen
+            ]
+    -- Mostly one repository: an item is never built on one of another.
+    genRepo = Gen.frequency [(5, pure onePr.repo), (1, pure onePrInOtherRepo.repo)]
+    sessions roadmap =
+        Set.fromList
+            [start.session | item <- items roadmap, start <- allStartsOf roadmap item.id]
+
+{- | A roadmap whose every sighting is logged as the watch logs it, where no
+branch ever holds a final head. Its first two items can be stacked late.
+-}
+genWatched :: Gen Roadmap
+genWatched = do
+    accepted <- genAcceptedAfter 40 begin
+    pure . foldl watching emptyRoadmap $ zip [0 ..] accepted.events
+  where
+    begin =
+        [ added
+        , endsAtMerge lower
+        , prSet
+        , addedUpper
+        , endsAtMerge upper
+        , ItemPrSet upper otherPr
+        , PrSeen upper otherPr sha (SeenUnmerged CanMerge)
+        ]
+    watching roadmap (n, event) =
+        either (error . show) id (decide (at n) (watched roadmap event) roadmap)
+    watched roadmap = \case
+        PrSeen item pr head' seen ->
+            PrSeen item pr head' (sighted (const Lacks) roadmap item seen)
+        event@(ItemAdded _) -> event
+        event@(ItemChanged _ _) -> event
+        event@(ItemDropped _) -> event
+        event@(ItemMovedFirst _) -> event
+        event@(ItemPrSet _ _) -> event
+        event@CodeTakenOut {} -> event
+        event@ItemBuilding {} -> event
+        event@PrLeftOpen {} -> event
+        event@(ItemParked _ _) -> event
+        event@(ItemReleased _ _) -> event
+        event@(DeployRequested _) -> event
+        event@(DeployLive _) -> event
 
 -- | Mostly an event that fits an item the roadmap has, else any at all.
 genNextEvent :: Roadmap -> Gen RoadmapEvent

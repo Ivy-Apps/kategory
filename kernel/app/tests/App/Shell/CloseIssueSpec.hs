@@ -12,17 +12,21 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Data.Stored.Event (Deed (IssueClosed))
-import Shared.Stored.StepArtifact (Repo (..), Url (..))
+import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
+import Shared.Stored.StepArtifact (Branch (..), Repo (..), Url (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Github (
     Entry (..),
+    Fault (..),
     OnClose (..),
-    OnComment (..),
+    Pull (..),
+    PullState (..),
     Tracked (..),
     Tracker (..),
     noTracker,
     openIssue,
  )
+import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -45,10 +49,10 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
                                , Just (AnIssue open {closedAs = Just closedAs, comments = [line]})
                                )
 
-    for_ [("posted", Posts, 0), ("refused", Forbids, 1)] $ \(comment, onComment, code) ->
+    for_ [("posted", [], 0), ("refused", [Just forbids], 1)] $ \(comment, faults, code) ->
         it ("logs the close in chief's run, its comment " <> comment) $ \world -> do
             told world "acme/widget"
-            tracking world (\t -> t {onComment})
+            tracking world (\t -> t {faults})
 
             ran <- state world closing12
 
@@ -114,7 +118,7 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
 
     describe "what it refuses to close" $ do
         for_
-            [ ("a pull request", entry APullRequest, "it is a pull request, not an issue")
+            [ ("a pull request", entry pull, "it is a pull request, not an issue")
             , ("a missing number", \t -> t {entries = Map.empty}, "it does not exist")
             ,
                 ( "a renamed repository"
@@ -185,14 +189,14 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
                 )
             ,
                 ( "a refused comment"
-                , \t -> t {onComment = Forbids}
+                , \t -> t {faults = [Just forbids]}
                 , "closed, comment not posted: HTTP 403"
                 , "posts it"
                 , []
                 )
             ,
                 ( "the comment"
-                , \t -> t {onComment = PostsUnheard}
+                , \t -> t {faults = [Just LandsUnheard]}
                 , "closed, comment perhaps not posted: no reply in time"
                 , "only if the issue does not show it yet"
                 , [line]
@@ -253,7 +257,7 @@ trackedWorld = do
         t
             { repo = widget
             , entries =
-                Map.fromList [(7, openIssue widget), (8, APullRequest), (12, openIssue widget)]
+                Map.fromList [(7, openIssue widget), (8, pull), (12, openIssue widget)]
             }
     pure world
 
@@ -265,6 +269,22 @@ gadget = Repo "acme" "gadget"
 
 open :: Tracked
 open = Tracked {closedAs = Nothing, mayClose = True, home = widget, comments = []}
+
+pull :: Entry
+pull =
+    APullRequest
+        Pull
+            { state = PullOpen
+            , title = "Fix the widget"
+            , body = Nothing
+            , head = Branch "fix"
+            , base = Branch "main"
+            , draft = False
+            }
+
+-- | GitHub refuses the POST, HTTP 403.
+forbids :: Fault
+forbids = AnswersWith . Responded $ RestResponse (httpStatus 403) (headers []) "{}"
 
 tracking :: IORef World -> (Tracker -> Tracker) -> IO ()
 tracking world change = modifyIORef' world (\w -> w {tracker = change w.tracker})
