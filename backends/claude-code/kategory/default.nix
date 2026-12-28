@@ -13,11 +13,14 @@
   # How long the lead's sleeper sleeps: apps/harness-dry-run shortens it.
   wakeSleep,
   foldTargets,
+  # A setup's agent files as rows, { path; source; holds; } (../default.nix).
+  mkRows,
   # The folded factory profile and its settings, as claude-factory gets them.
   profile,
   settings,
-  # name -> the role's rendered agents/<name>.md.
-  roleSources,
+  # The roles' agents/<name>.md rendered with `profile`, as `renderRoles` in
+  # ../default.nix gives them.
+  roles,
   # Permission deny rules that hold off the factory too: no push to main, no
   # reading credentials or keys.
   deny,
@@ -129,6 +132,11 @@ let
     ]
   );
 
+  rows = mkRows {
+    inherit profile roles;
+    inherit (target) instructions skillFarm;
+  };
+
   # The files in the layout of codegen/home.nix, folded so one path with two
   # sources is an eval error, then relocated: every link resolved and every
   # ~/.claude path in their text pointed at ~/.claude-kategory. Not the
@@ -136,13 +144,7 @@ let
   # `--settings` from the store.
   files = pkgs.runCommand "${name}-home" { } ''
     bash ${./relocate.sh} ${
-      pkgs.linkFarm "${name}-links" (
-        foldTargets (
-          [ { ${home.instructions} = target.instructions; } ]
-          ++ home.skills target.skillFarm profile.skills
-          ++ home.roles roleSources
-        )
-      )
+      pkgs.linkFarm "${name}-links" (foldTargets (map (row: { ${row.path} = row.source; }) rows))
     } "$out" ${configDir} ${lib.escapeShellArg homePathPattern}
   '';
 in
@@ -154,6 +156,13 @@ shellCheck.writeShellApplication {
     inherit (target) settingsFile;
     # For the check that a swapped-in gh is the one hooks and the kernel find.
     inherit runtimePath;
+    # For `flavors` (../default.nix): the config dir as the files' text spells
+    # it, and each relocated file with what it holds.
+    configDir = "~/${configDir}";
+    rows = map (row: {
+      file = "${files}/${row.path}";
+      inherit (row) holds;
+    }) rows;
   };
   runtimeInputs = [ pkgs.coreutils ];
   text = lib.concatLines [
