@@ -261,6 +261,7 @@ data Library
     | Blocks
     | ChiefFlow
     | Engineer
+    | ReviewFlow
     | Tenx
     | UpgraderFlow
     | ChiefStored
@@ -296,6 +297,7 @@ featureDirs = \case
     Blocks -> ["features/flows/blocks"]
     ChiefFlow -> ["features/flows/chief"]
     Engineer -> ["features/flows/engineer"]
+    ReviewFlow -> ["features/flows/review"]
     Tenx -> ["features/flows/tenx"]
     UpgraderFlow -> ["features/flows/upgrader"]
     ChiefStored -> ["features/processes/chief/stored"]
@@ -333,6 +335,7 @@ allowed =
         Blocks -> inBlocks
         ChiefFlow -> inFlow
         Engineer -> inFlow
+        ReviewFlow -> inFlow
         UpgraderFlow -> inFlow
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
@@ -367,6 +370,7 @@ untested =
     , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
+    , "features/flows/review"
     , "features/processes/chief/stored"
     , "features/processes/handbacks/stored"
     , "features/processes/handover/stored"
@@ -425,10 +429,8 @@ liftedSpecs =
         )
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
-    , -- The flow is walked with the events' generator.
-      ("flows-engineer-tests", ["run-testlib"])
-    , -- The flow is walked on logged runs.
-      ("flows-tenx-tests", ["run", "run-testlib"])
+    , -- The flow is held against the registry's engineer.
+      ("flows-tenx-tests", ["run"])
     , -- Logged runs are stored and projected by the app.
       ("run-testlib", ["joined-app"])
     , -- A run is read back through the store, and led through the app's advice.
@@ -913,6 +915,7 @@ inLayer = \case
         , "Flows.Chief.Logic.Flow"
         , "Flows.Engineer.Api"
         , "Flows.Engineer.Logic.Flow"
+        , "Flows.Review."
         , "Flows.Tenx.Api"
         , "Flows.Tenx.Logic.Flow"
         , "Flows.Upgrader.Logic.Flow"

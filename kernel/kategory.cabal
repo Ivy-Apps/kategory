@@ -227,6 +227,7 @@ library run
     , kategory:flows-blocks
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:processes-chief-stored
@@ -623,6 +624,20 @@ library flows-engineer
     , kategory:engine
     , kategory:flows-blocks
 
+library flows-review
+  import:          shared-properties
+  hs-source-dirs:  features/flows/review
+  exposed-modules:
+    Flows.Review.Api
+    Flows.Review.Logic.Flow
+
+  build-depends:
+    , kategory:engine
+    , kategory:facts-planning
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:flows-blocks
+
 library flows-tenx
   import:          shared-properties
   hs-source-dirs:  features/flows/tenx
@@ -859,6 +874,7 @@ library run-testlib
     , kategory:flows-blocks-testlib
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:joined-app
@@ -1012,9 +1028,11 @@ library flows-blocks-testlib
   hs-source-dirs:  features/flows/blocks/testlib
   exposed-modules:
     Flows.Blocks.Testlib.Collect
+    Flows.Blocks.Testlib.Skips
     Flows.Blocks.Testlib.Triage
 
   build-depends:
+    , containers
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-workgraph
@@ -1250,6 +1268,7 @@ library run-tests
     , kategory:flows-blocks-testlib
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:joined-app
@@ -1355,6 +1374,7 @@ library app-tests
     , kategory:flows-blocks-testlib
     , kategory:flows-chief
     , kategory:flows-engineer
+    , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:joined-app
@@ -1602,8 +1622,8 @@ library flows-engineer-tests
   build-depends:
     , hspec
     , kategory:engine
+    , kategory:flows-blocks-testlib
     , kategory:flows-engineer
-    , kategory:run-testlib
 
 library flows-tenx-tests
   import:             shared-properties, test-code
@@ -1616,9 +1636,9 @@ library flows-tenx-tests
     , hspec
     , kategory:engine
     , kategory:facts-workgraph
+    , kategory:flows-blocks-testlib
     , kategory:flows-tenx
     , kategory:run
-    , kategory:run-testlib
     , kategory:shared
 
 library flows-upgrader-tests
