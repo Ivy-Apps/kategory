@@ -1298,6 +1298,14 @@ spec = describe "the hooks" $ do
             map (\source -> restartOf steps source (runAt [])) [Startup, Resumed]
                 `shouldBe` [Nothing, Nothing]
 
+        it
+            "records a restart at a bind that lost an agent at work: the run's first or a new session's, not the same session's"
+            $ do
+                let boundBy session = [inSession session (line 1 (sessionBegun (ByInit Nothing)))]
+                    restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
+                map restartAfter [[], boundBy (SessionId "s0"), boundBy (SessionId "s")]
+                    `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted), Nothing]
+
     describe "the reply" $ do
         it "names the run a hook's text is about, and says nothing for nothing" $
             map

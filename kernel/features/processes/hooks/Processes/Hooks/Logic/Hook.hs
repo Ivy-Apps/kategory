@@ -123,6 +123,7 @@ module Processes.Hooks.Logic.Hook (
     spanStartOf,
     trackedRole,
     restartOf,
+    restartAtBind,
     drainOf,
     loggedAlready,
     Reply (..),
@@ -1443,6 +1444,17 @@ restartOf steps source state = case source of
     lost = case drainOf steps state of
         Drained -> Nothing
         Busy _ -> Just (OfEngine Restarted)
+
+{- | What a bind by @state init@ ('initSession') records beside its session: a
+new session lost the run's agents at work, as a fresh start does. A successor
+in the session that led before lost none: they live on in that session.
+-}
+restartAtBind ::
+    (Foldable t) =>
+    Steps -> Maybe SessionId -> t Envelope -> RunState -> Maybe Event
+restartAtBind steps session logged state = do
+    guard (((.session) <$> latestClaim logged) /= session)
+    restartOf steps Startup state
 
 -- | The agents the run's lead sent that are at work: a step's workers, then the child leads of its fan-outs.
 drainOf :: Steps -> RunState -> Drain
