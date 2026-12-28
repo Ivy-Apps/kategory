@@ -24,8 +24,7 @@ import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Char (isSpace)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
+import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -40,6 +39,7 @@ import Processes.Evals.Data.Derived.Case (
     WrittenAct (..),
     WrittenCase (..),
     caseOf,
+    placed,
  )
 import Processes.Evals.Logic.Check (misgraded)
 import Processes.Evals.Logic.Command (BadCall (..), readCall)
@@ -61,7 +61,7 @@ caseProblems =
   where
     -- No trial, so no ids: each name a seed gives an id to stands for itself.
     unfilled = Map.fromList [(name, "{" <> name <> "}") | name <- ["run", "qid", "child"]]
-    misgradedText listed = placeText listed.place <> gradedText listed.place
+    misgradedText place = placeText place <> gradedText place
     gradedText = \case
         InAccept _ -> " is graded wrong"
         InBad _ -> " is graded right, as an act under accept matches it too"
@@ -133,23 +133,21 @@ readWritten ids bytes = do
             (eitherDecodeStrict bytes >>= parseEither (withObject "case" listsOf))
     WrittenCase <$> readActs InAccept accept <*> readActs InBad bad
   where
-    readActs placeAt = traverse (readAt placeAt) . NonEmpty.zip (0 :| [1 ..])
-    readAt placeAt (at, obj) =
-        first (RefusedAct (placeAt at)) (readAct ids (placeAt at) obj)
+    readActs placeAt = traverse readAt . placed placeAt
+    readAt (place, obj) = first (RefusedAct place) (readAct ids obj)
 
 listsOf :: Object -> Parser (NonEmpty Object, NonEmpty Object)
 listsOf obj = (,) <$> obj .: "accept" <*> obj .: "bad"
 
-readAct :: Map Text Text -> Place -> Object -> Either BadAct WrittenAct
-readAct ids place obj = case KeyMap.toList obj of
-    [(key, value)] | Just reader <- lookup key (actReaders ids) -> do
-        (act, text) <- reader (Key.toText key) value
-        pure WrittenAct {place, act, text}
+readAct :: Map Text Text -> Object -> Either BadAct WrittenAct
+readAct ids obj = case KeyMap.toList obj of
+    [(key, value)]
+        | Just reader <- lookup key (actReaders ids) -> reader (Key.toText key) value
     _ -> Left NotOneKnownKey
 
--- | Each key an act may have, and how its value reads: as the act, and the text it is written as.
+-- | Each key an act may have, and how its value reads.
 actReaders ::
-    Map Text Text -> [(Key, Text -> Value -> Either BadAct (Act, Text))]
+    Map Text Text -> [(Key, Text -> Value -> Either BadAct WrittenAct)]
 actReaders ids =
     [ ("run", texted (fmap Calls . first NoCall . readCall (`Map.lookup` ids)))
     , ("spawn", texted readRole)
@@ -160,10 +158,10 @@ actReaders ids =
     ]
   where
     texted reader key = \case
-        String text -> (,text) <$> reader text
+        String text -> (\act -> WrittenAct {act, text}) <$> reader text
         _ -> Left (NotText key)
     flagged act key = \case
-        Bool True -> Right (act, "")
+        Bool True -> Right WrittenAct {act, text = ""}
         _ -> Left (NotTrue key)
 
 readRole :: Text -> Either BadAct Act

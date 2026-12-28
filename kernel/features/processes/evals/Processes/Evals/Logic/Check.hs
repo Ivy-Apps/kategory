@@ -11,19 +11,21 @@ import Processes.Evals.Data.Derived.Case (
     WrittenAct (..),
     WrittenCase (..),
     caseOf,
+    placed,
  )
-import Processes.Evals.Data.Derived.Run (Tokens (..))
 import Processes.Evals.Data.Derived.Transcript (Step (..), Transcript (..))
 import Processes.Evals.Logic.Command (shellSteps)
 import Processes.Evals.Logic.Grade (Grade (..), grade)
 import Shared.Stored.Artifact (absPath)
 
--- | The acts that a turn of that act alone does not get the listed grade for.
-misgraded :: WrittenCase -> [WrittenAct]
+-- | Where the case lists an act that a turn of that act alone gets another grade for.
+misgraded :: WrittenCase -> [Place]
 misgraded written =
-    filter
-        (\listed -> grade (caseOf written) (turnOf listed) /= listedGrade listed.place)
-        (toList (written.accept <> written.bad))
+    [ place
+    | (place, listed) <-
+        toList (placed InAccept written.accept <> placed InBad written.bad)
+    , grade (caseOf written) (turnOf listed) /= listedGrade place
+    ]
 
 listedGrade :: Place -> Grade
 listedGrade = \case
@@ -54,5 +56,5 @@ turn steps final =
         { steps
         , final
         , session = Nothing
-        , tokens = Tokens {input = 0, cacheRead = 0, cacheWrite = 0, output = 0}
+        , tokens = mempty
         }

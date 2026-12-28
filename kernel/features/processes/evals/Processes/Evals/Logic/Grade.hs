@@ -27,9 +27,10 @@ data Grade = Passed | Failed
 
 {- | Raise it when the same transcript, or the same case, would now count
 differently. A change here can do that. So can one in what the grader reads
-with, "Processes.Evals.View.CaseFile", "Processes.Evals.Logic.Command",
-"Shared.ShellCommand" and "Engine.Run.LineOne", and one in how the runner gets its turns: its prompt, its
-turn cap or its Fuel.
+with, "Processes.Evals.View.Stream", "Processes.Evals.View.CaseFile",
+"Processes.Evals.Logic.Command", "Shared.ShellCommand" and
+"Engine.Run.LineOne", and one in how the runner gets its turns: its prompt,
+its turn cap or its Fuel.
 -}
 graderVersion :: GraderVersion
 graderVersion = GraderVersion 1

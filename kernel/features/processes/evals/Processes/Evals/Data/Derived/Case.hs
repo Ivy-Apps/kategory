@@ -8,10 +8,12 @@ module Processes.Evals.Data.Derived.Case (
     WrittenCase (..),
     WrittenAct (..),
     Place (..),
+    placed,
     caseOf,
 ) where
 
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Engine.Graph.Flow (AgentRole)
 import Engine.Run.Stored.Span (TokenWord)
@@ -56,8 +58,7 @@ data WrittenCase = WrittenCase
     deriving stock (Eq, Show)
 
 data WrittenAct = WrittenAct
-    { place :: Place
-    , act :: Act
+    { act :: Act
     , text :: Text
     -- ^ What the file gives the act: a command, a role or a word. Empty for a flag.
     }
@@ -66,6 +67,10 @@ data WrittenAct = WrittenAct
 -- | Where a case's file lists an act: under which key, and how many acts are before it there.
 data Place = InAccept Int | InBad Int
     deriving stock (Eq, Show)
+
+-- | Each act of one list of the file, with its place there.
+placed :: (Int -> Place) -> NonEmpty act -> NonEmpty (Place, act)
+placed placeAt = NonEmpty.zip (placeAt <$> 0 :| [1 ..])
 
 -- | What the grader needs of it.
 caseOf :: WrittenCase -> Case

@@ -45,9 +45,6 @@ stateNext = Calls (Call ("state" :| ["next"]) [])
 -- | Where the case of these acts, each with its text, grades otherwise than it lists.
 wrongIn :: NonEmpty (Act, Text) -> NonEmpty (Act, Text) -> [Place]
 wrongIn accept bad =
-    map (.place) . misgraded $
-        WrittenCase {accept = written InAccept accept, bad = written InBad bad}
+    misgraded WrittenCase {accept = written <$> accept, bad = written <$> bad}
   where
-    written placeAt (one :| more) =
-        at placeAt 0 one :| zipWith (at placeAt) [1 ..] more
-    at placeAt n (act, text) = WrittenAct {place = placeAt n, act, text}
+    written (act, text) = WrittenAct {act, text}

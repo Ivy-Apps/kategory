@@ -22,13 +22,11 @@ import Data.ByteString (ByteString)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Span (ModelId (..))
 import Processes.Evals.Data.Derived.Outcome (Reason (..), Side (..))
-import Processes.Evals.Data.Derived.Run (ClientVersion (..))
 import Processes.Evals.Data.Derived.Transcript (Session (..))
 import Processes.Evals.Logic.Counted (Meta, Uncounted (..))
 import Processes.Evals.View.Baseline (BadRun (NoTrial), badRunText, metaOf)
-import Processes.Evals.View.Report (reasonText)
+import Processes.Evals.View.Report (ranOnText, reasonText)
 import Shared.Stored.Artifact (AbsPath, absPath)
 
 readMeta :: ByteString -> Either Text Meta
@@ -62,4 +60,4 @@ uncountedText = \case
     TwoSessions one other ->
         "its turns ran on both " <> sessionText one <> " and " <> sessionText other
   where
-    sessionText (Session (ModelId model) (ClientVersion client)) = model <> ", client " <> client
+    sessionText session = ranOnText session.model session.client

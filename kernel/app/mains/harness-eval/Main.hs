@@ -1,9 +1,10 @@
-{- | The @harness-eval@ command. @report@ grades an eval run and compares it with the baseline
-on main, or saves it as the new baseline. @check@ proves with no model that each
-case of a suite grades its own acts as it lists them.
+{- | The @harness-eval@ command. @report@ grades an eval run and compares it
+with the baseline on main, or saves it as the new baseline. @check@ proves with
+no model that each case of a suite grades its own acts as it lists them.
 
 Exit 0 when it compared, saved or found no problem, 1 when a file is missing or
-broken or a case has a problem, 2 on bad usage, 3 when the runs cannot be compared or the run is not fit to be saved.
+broken or a case has a problem, 2 on bad usage, 3 when the runs cannot be
+compared or the run is not fit to be saved.
 -}
 module Main (main) where
 

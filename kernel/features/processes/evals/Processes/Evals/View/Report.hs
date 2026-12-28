@@ -1,7 +1,7 @@
 {-# LANGUAGE DerivingVia #-}
 
 -- | What a comparison of eval runs prints.
-module Processes.Evals.View.Report (report, reasonText) where
+module Processes.Evals.View.Report (report, reasonText, ranOnText) where
 
 import Data.Foldable (fold)
 import Data.Function (on)
@@ -68,8 +68,7 @@ modelLine runs =
         <> maybe "none" measuredBy runs.baseline
         <> ")"
   where
-    measuredBy run = modelText run.model <> ", client " <> clientText run.client
-    clientText (ClientVersion version) = version
+    measuredBy run = ranOnText run.model run.client
 
 -- | How this run differs from an earlier one, the moved cases first.
 comparison :: FilePath -> Run -> Run -> [Text]
@@ -162,6 +161,10 @@ reasonText earlier = \case
     sideText = \case
         Now -> "this run"
         Then -> earlier
+
+-- | What an agent ran on.
+ranOnText :: ModelId -> ClientVersion -> Text
+ranOnText model (ClientVersion client) = modelText model <> ", client " <> client
 
 modelText :: ModelId -> Text
 modelText (ModelId model) = model

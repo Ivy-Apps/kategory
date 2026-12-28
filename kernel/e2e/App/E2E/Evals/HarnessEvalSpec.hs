@@ -113,10 +113,7 @@ spec = describe "harness-eval" $ do
     it "grades each trial by its own ids" $ do
         let resumed trial run typed =
                 turnOf trial run "2.1.357" ("state init --notes n --resume " <> typed)
-            resumeCase =
-                ( "evals/first/resume/case.json"
-                , caseOn "state init --resume {run}" "state init --resume"
-                )
+            resumeCase = caseOn "resume" "state init --resume {run}" "state init --resume"
         saved <-
             savedOf $
                 [resumeCase, meta]
@@ -158,9 +155,7 @@ spec = describe "harness-eval" $ do
         it "when the ids lack one that the case names" $
             broken
                 "out/spawn/1: accept[0]"
-                ( ( "evals/first/spawn/case.json"
-                  , caseOn "state init --resume {child}" "state next"
-                  )
+                ( caseOn "spawn" "state init --resume {child}" "state next"
                     : meta
                     : inCase "spawn" (turnOf 1 "1a2b3c4d" "2.1.357" "state next")
                 )
@@ -195,18 +190,17 @@ spec = describe "harness-eval" $ do
     describe "check" $ do
         let checking files =
                 inTree files $ \root -> harnessEval root ["check", "evals/first"]
-            right = ("evals/first/spawn/case.json", caseOn "state brief" "state answer")
 
         it "exits 0 when each case grades its acts as it lists them" $ do
-            result <- checking [right, ("evals/first/seed.sh", "")]
+            result <- checking [spawnCase, ("evals/first/seed.sh", "")]
             result `shouldBe` (ExitSuccess, "cases checked: 1\n", "")
 
         it "exits 1 and names each case that is wrong or refused" $ do
             result <-
                 checking
-                    [ right
-                    , ("evals/first/both/case.json", caseOn "state next" "state next --notes n")
-                    , ("evals/first/typo/case.json", caseOn "state next" "state next > a.md")
+                    [ spawnCase
+                    , caseOn "both" "state next" "state next --notes n"
+                    , caseOn "typo" "state next" "state next > a.md"
                     ]
             result
                 `shouldBe` ( ExitFailure 1
@@ -225,14 +219,16 @@ spec = describe "harness-eval" $ do
             (unnamed, _, _) <- inTree [] $ \root -> harnessEval root ["check"]
             unnamed `shouldBe` ExitFailure 2
 
--- | A case that takes one command for right and one for wrong.
-caseOn :: Text -> Text -> Text
-caseOn right wrong =
-    "{\"accept\":[{\"run\":\""
+-- | The suite's case of this name, which takes one command for right and one for wrong.
+caseOn :: FilePath -> Text -> Text -> (FilePath, Text)
+caseOn name right wrong =
+    ( "evals/first" </> name </> "case.json"
+    , "{\"accept\":[{\"run\":\""
         <> right
         <> "\"}],\"bad\":[{\"run\":\""
         <> wrong
         <> "\"}]}"
+    )
 
 -- | The arguments that compare the run in @out@ with this baseline.
 against :: FilePath -> [String]
@@ -256,7 +252,7 @@ runOf :: [(FilePath, [(FilePath, Text)])] -> [(FilePath, Text)]
 runOf cases = spawnCase : meta : foldMap (uncurry inCase) cases
 
 spawnCase :: (FilePath, Text)
-spawnCase = ("evals/first/spawn/case.json", caseOn "state brief" "state answer")
+spawnCase = caseOn "spawn" "state brief" "state answer"
 
 meta :: (FilePath, Text)
 meta =
