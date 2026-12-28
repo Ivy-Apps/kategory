@@ -170,7 +170,10 @@ buildingEvent session building = Roadmap (ItemBuilding building.item session bui
 buildingOf :: SessionId -> [Event] -> Maybe Building
 buildingOf session logged =
     listToMaybe
-        [Building item bases | Roadmap (ItemBuilding item by bases) <- logged, by == session]
+        [ Building item bases
+        | Roadmap (ItemBuilding item by bases) <- logged
+        , by == session
+        ]
 
 -- | The start as the launcher reads it (@backends/claude-code/chief/chief.sh@), every key always there.
 startingJson :: Starting -> Value

@@ -4931,7 +4931,8 @@ chiefLaunched launch building =
     onChiefLog launched
   where
     launched stamp run chief
-        | stamp.session == Just launch.session = ([], Left (launchedItself launch building))
+        | stamp.session == Just launch.session =
+            ([], Left (launchedItself launch building))
         | otherwise =
             case find ((== launch.session) . (.session)) (launches kept) of
                 Just known
@@ -6620,21 +6621,23 @@ launchedItself launch building =
         ("session " <> sessionText launch.session)
         "it is this session, chief's own, not the launched agent's"
         ( pure
-            ( Text.unwords $
-                [ "state chief launched"
-                , "--repo " <> Artifact.repoText launch.repo
-                , "--worktree " <> shellWord (pathText launch.worktree)
-                , "--branch " <> shellWord (Artifact.branchText launch.branch)
-                , "--title " <> shellWord (nonBlankText launch.title)
-                , "--session " <> Commands.slot Commands.IdSlot
-                ]
+            ( Text.unwords
+                ( [ "state chief launched"
+                  , "--repo " <> Artifact.repoText launch.repo
+                  , "--worktree " <> shellWord (pathText launch.worktree)
+                  , "--branch " <> shellWord (Artifact.branchText launch.branch)
+                  , "--title " <> shellWord (nonBlankText launch.title)
+                  , "--session " <> Commands.slot Commands.IdSlot
+                  ]
                     <> foldMap itemFlags building
-                    `commented` "the launched agent's session id"
+                )
+                `commented` "the launched agent's session id"
             )
         )
   where
     itemFlags built =
-        itemFlag "--roadmap-item " built.item : map (itemFlag "--base ") (toList built.bases)
+        itemFlag "--roadmap-item " built.item
+            : map (itemFlag "--base ") (toList built.bases)
     itemFlag flag item = flag <> shellWord (Roadmap.itemIdText item)
 
 -- | A launch of a session the run already logged with another repo, worktree, branch, title or roadmap item.
