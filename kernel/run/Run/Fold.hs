@@ -4033,7 +4033,9 @@ goalsOf state =
 -- | The seq of the autonomous mode's line in force, the newest if several: none while the mode is off.
 autonomousNow :: RunState -> Maybe Natural
 autonomousNow state =
-    fst <$> Map.lookupMax (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
+    fst
+        <$> Map.lookupMax
+            (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
 
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable
