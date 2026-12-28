@@ -78,9 +78,7 @@ import Facts.Review.Data.Stored.Finding (
     readPlace,
     severityText,
  )
-import Facts.Review.Data.Stored.Repair (
-    Repair (..),
- )
+import Facts.Review.Data.Stored.Repair (Repair (..))
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),

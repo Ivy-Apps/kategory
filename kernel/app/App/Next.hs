@@ -186,99 +186,84 @@ import Engine.Run.Stored.Concern (concernItems)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
+import Engine.Run.Stored.Principal qualified as Event (Op (..))
 import Engine.Run.Stored.Span (
     AgentGone (..),
     TokenWord (AwaitWord, NeedsDecisionWord, ReadyWord),
  )
-import Facts.Delivery.Data.Stored.Step.Ship (
+import Facts.Delivery.Api (Outcome (..), Sing (AwaitCi, Ready))
+import Facts.Planning.Api (
     Outcome (..),
-    Sing (AwaitCi, Ready),
- )
-import Facts.Planning.Data.Stored.Step.Gather (Sing (DeriskResearch))
-import Facts.Planning.Data.Stored.Step.Plan (
-    Outcome (..),
-    Sing (Adopt, Confirm, PlanS, Present),
+    Sing (Adopt, Confirm, DeriskResearch, PlanS, Present),
     correctionText,
  )
-import Facts.Questions.Api (QuestionEvent (Asked, Forwarded))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (
+import Facts.Questions.Api (
+    Above (..),
     Asker (Itself, Subagent),
     Asking (..),
- )
-import Facts.Questions.Data.Stored.Asking qualified as Asking
-import Facts.Questions.Data.Stored.Question (
-    Above (..),
     Delivery (..),
     Kind,
+    Pending (..),
     Question (..),
+    QuestionEvent (Asked, Forwarded),
     Route,
+    Waits (..),
     kindName,
     otherNote,
     questionLine,
     replyText,
     replyWords,
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Api qualified as Event (ReviewEvent (..))
-import Facts.Review.Data.Stored.BodyKind (Reader (PlanLead))
-import Facts.Review.Data.Stored.Cause qualified as Cause (
-    CauseId,
-    Listing (..),
-    Owner (..),
-    causeIdText,
-    laneSlotOf,
- )
-import Facts.Review.Data.Stored.Finding (
+import Facts.Questions.Api qualified as Ask
+import Facts.Questions.Api qualified as Asking
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
     FindingId,
+    Reader (PlanLead),
+    ReviewLog,
+    Shard (..),
+    Sing (ReReview, ReviewGroup, ReviewPlanS, TriageS, Verify),
+    VerifierGroup,
+    VerifierWork,
     concernIdText,
-    findingIdText,
- )
-import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
-import Facts.Review.Data.Stored.Shard (Shard (..))
-import Facts.Review.Data.Stored.Slot (placedSlot, slotText)
-import Facts.Review.Data.Stored.Slot qualified as Slot
-import Facts.Review.Data.Stored.Step.Review (Sing (ReReview))
-import Facts.Review.Data.Stored.Step.ReviewRun (
-    Sing (ReviewGroup, ReviewPlanS, TriageS, Verify),
- )
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Handback (renderFinding)
-import Facts.Review.Logic.Log (ReviewLog)
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verifiers (VerifierWork)
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Review.View.Packet (
     fencedCauses,
+    findingIdText,
     gatheredText,
+    placedSlot,
     readerSources,
+    renderFinding,
     resumeMessage,
+    slotText,
  )
-import Facts.Workgraph.Data.Stored.Codec (taskStateArgs, taskStateName)
-import Facts.Workgraph.Data.Stored.Slice (Slice (..))
-import Facts.Workgraph.Data.Stored.Step.Build (
-    Outcome (..),
-    Sing (Draft, SliceS),
- )
-import Facts.Workgraph.Data.Stored.Step.Fan (fanNamed, reviewAgents)
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Slice (
+import Facts.Review.Api qualified as Cause
+import Facts.Review.Api qualified as Event (ReviewEvent (..))
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as ReviewerMove
+import Facts.Review.Api qualified as Roles
+import Facts.Review.Api qualified as Slot
+import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Api (
     Count (..),
+    Outcome (..),
     Sending (..),
+    Sing (Draft, SliceS),
+    Slice (..),
     SliceWork,
     Spent (..),
     Standing (..),
+    TaskState (..),
+    TaskWork,
+    fanNamed,
+    reviewAgents,
     sliceText,
+    taskStateArgs,
+    taskStateName,
  )
+import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
-import Flows.Blocks.Logic.Block (deriskName, gatherName)
+import Flows.Blocks.Api (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Logic.Attempt qualified as Attempt
 import Processes.Handbacks.Logic.Handback (
@@ -303,7 +288,7 @@ import Run.Commands (
     slotName,
     voidCommand,
  )
-import Run.Event (Envelope (..), Event (OfQuestion))
+import Run.Event (Envelope (..), Event (OfEngine, OfQuestion, OfReview))
 import Run.Event qualified as Event
 import Run.Fold (
     Budget (..),
@@ -1759,12 +1744,12 @@ windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) ha
     handBacks =
         [ line.ts
         | line <- toList logged
-        , Event.OfEngine (Event.SpanEnded span' _ _ _) <- [line.event]
+        , OfEngine (Event.SpanEnded span' _ _ _) <- [line.event]
         , Just span' == Reviewer.lastSent state.reviewers slot
         ]
             <> [ line.ts
                | line <- toList logged
-               , Event.OfReview (Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _)) <-
+               , OfReview (Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _)) <-
                     [line.event]
                , moved == slot
                ]
@@ -1798,7 +1783,7 @@ verifiersAtOnce fuel verified work =
 
 {- | What the lead does at once at the slices' await, in the plan's order: pipe
 in the hand-back of each slice whose worker ended with none recorded
-(@unreported@, 'Run.Fold.endedUnreported'), merge each finished
+(@unreported@, 'Run.State.endedUnreported'), merge each finished
 slice, send a worker to each slice that takes one, then ask the user about
 a spent slice, once at this step.
 -}

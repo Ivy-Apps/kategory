@@ -90,6 +90,7 @@ import Engine.Run.Codec (
  )
 import Engine.Run.DecidedLine (DecidedLine (..), parseDecidedLine)
 import Engine.Run.Stored.Child (
+    Child (..),
     Said (..),
     Stop,
     StopCause (Gave),
@@ -98,55 +99,60 @@ import Engine.Run.Stored.Child (
 import Engine.Run.Stored.Decision (DecidedBy (Worker), Decision (Decision))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanEnding (..), TokenWord (..), Told (..))
+import Engine.Run.Stored.Span qualified as Event (HandoverReason (..))
 import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
-import Facts.Delivery.Data.Stored.Step.Ship qualified as Ship
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Delivery.Api (Outcome (..))
+import Facts.Delivery.Api qualified as Ship
+import Facts.Gaps.Api (
     Gap,
     GapArea (..),
+    GapEvent (Gapped),
     GapLine (..),
     GapText,
     lineGap,
     parseGapLine,
  )
-import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan qualified as Plan
-import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
-import Facts.Questions.Api (QuestionEvent (Asked))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (Outcome (..))
+import Facts.Planning.Api qualified as Gather
+import Facts.Planning.Api qualified as Plan
+import Facts.Planning.Api qualified as Ticket
+import Facts.Questions.Api (
+    Asker (..),
+    Asking (..),
     Kind (Stuck),
     Question (..),
+    QuestionEvent (Asked),
     parseKind,
     questionLine,
  )
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.Review qualified as Review
-import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
-import Facts.Workgraph.Api (WorkgraphEvent (HandedBack, SliceMoved, TaskMoved))
-import Facts.Workgraph.Data.Stored.Slice (
+import Facts.Review.Api (Outcome (..))
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as ReviewRun
+import Facts.Workgraph.Api (
+    Outcome (..),
     Slice (..),
     SliceEnding (..),
     SliceJob (..),
     SliceMove (..),
+    TaskState (..),
+    TaskWork,
+    WorkgraphEvent (HandedBack, SliceMoved, TaskMoved),
+    childRef,
+    lookupTask,
+    saidPr,
  )
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
-import Facts.Workgraph.Data.Stored.Step.Build qualified as Build
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Facts.Workgraph.Api qualified as Build
+import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task (TaskWork, childRef, lookupTask, saidPr)
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
 import Run.Catalog (AnyStep (..), KnownLayer, Layer (..), stepNamed)
 import Run.Event (
-    Event (OfGap, OfQuestion, OfWorkgraph),
+    Event (OfEngine, OfGap, OfQuestion, OfWorkgraph),
+    decisionEvent,
     tookIn,
  )
-import Run.Event qualified as Event
 import Run.Fold (childFan, forks, returnOf)
 import Run.Role (leads)
 import Run.State (
@@ -375,7 +381,7 @@ lineEvent :: LoggedLine -> Event
 lineEvent = \case
     LoggedGap gap -> OfGap (Gapped gap)
     LoggedDecision role weight words' ->
-        Event.decisionEvent (Decision (Worker role) weight words')
+        decisionEvent (Decision (Worker role) weight words')
 
 -- | A line that means to log and logs nothing: its hand-back is still taken, and recording it prints the fix.
 data UnloggedLine = MalformedGap GapText | BlankDecision
@@ -897,7 +903,7 @@ runsStep steps agent (AnyStep _ (SomeStep s)) = case (row steps s).runner of
 triage :: AgentRole -> Token -> Either Refusal Typed
 triage agent token = do
     line <- tokenAsLine token
-    Right (Typed [Event.OfEngine (Event.WorkerHandedBack agent line)] (Just line))
+    Right (Typed [OfEngine (Event.WorkerHandedBack agent line)] (Just line))
 
 -- | The token as line 1 says it.
 tokenAsLine :: Token -> Either Refusal OneLine
