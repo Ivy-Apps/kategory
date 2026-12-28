@@ -29,10 +29,10 @@ import Processes.Chief.Logic.Waiting (
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.Testlib.PullGen (headSha)
 import Processes.Hooks.Data.Stored.Observation (ErrorKind (RateLimited))
-import Run.Testlib.EventGen (run, runId)
 import Shared.Stored.FlowName (FlowName (EngineerFlow))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.Spelled (run, runId)
 
 -- | One item of each kind that wakes chief.
 samples :: [Item]

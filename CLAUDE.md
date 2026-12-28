@@ -78,6 +78,7 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 - `lib/`: only `flake.nix` imports it; everything else is handed what it needs.
 - A file outside the folders and root files the rules list fails: a new top
   folder needs its rule.
+- A new Deslop rule needs its planted fault in the `faults.yaml` beside its `rules/`.
 
 ## Checks
 

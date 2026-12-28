@@ -17,10 +17,11 @@ import Processes.Hooks.Logic.Hook (
  )
 import Processes.Hooks.Logic.Route
 import Run.Table (Steps)
-import Run.Testlib.EventGen (genRunId, runId)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.StepArtifact (shellWord)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

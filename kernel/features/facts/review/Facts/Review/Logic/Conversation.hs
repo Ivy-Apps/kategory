@@ -77,8 +77,8 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Logic.Fence (escapeClosing)
 import Numeric.Natural (Natural)
-import Shared.Show (breaksLine, tshow)
 import Shared.Stored.FilePath (Path, pathText)
+import Shared.Stored.Words (breaksLine, tshow)
 
 -- * Comments
 

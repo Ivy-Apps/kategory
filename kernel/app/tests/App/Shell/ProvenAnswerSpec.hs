@@ -2,7 +2,6 @@
 module App.Shell.ProvenAnswerSpec (spec) where
 
 import App.Testlib.ChiefWorld (deeds)
-import App.Testlib.Doubles.Log (Access (Writable), withAccess)
 import App.Testlib.World
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
@@ -16,6 +15,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Graph.Step (StateName (..))
 import Engine.Store.EventRow (EventRow (..))
+import Engine.Store.Testlib.Doubles.Log (Access (Writable), withAccess)
+import Facts.Questions.Data.Stored.Asking (Asker (ChildRun), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
     Kind (Pick),
@@ -36,19 +37,18 @@ import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
  )
 import Processes.Chief.Effects.Sessions (SessionState (Idle))
 import Run.Event (
-    Asker (ChildRun),
-    Asking (..),
     Decider (..),
     Envelope (..),
     Event (Answered, Asked, Instructed, SpanEnded),
     Proof (..),
     ProofSource (..),
  )
-import Run.Testlib.EventGen (absolutePath, answeredHere, oneLine)
+import Run.Testlib.EventGen (answeredHere)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (SessionId (..), parseRunId)
 import Shared.Stored.QId (QId (..), parseQId)
 import Shared.Stored.StepArtifact (Branch (..), parseNonBlank, parseRepo)
+import Shared.Testlib.Spelled (absolutePath, oneLine)
 import Test.Hspec (
     Spec,
     before,

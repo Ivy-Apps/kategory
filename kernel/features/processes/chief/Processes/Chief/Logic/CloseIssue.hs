@@ -49,7 +49,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.StepArtifact (
     NonBlank,
     Repo,
@@ -60,6 +59,7 @@ import Shared.Stored.StepArtifact (
     repoText,
     sameRepo,
  )
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | One issue to close, why GitHub should record it closed, and why in public. Built by 'closing' alone.
 data Closing = Closing

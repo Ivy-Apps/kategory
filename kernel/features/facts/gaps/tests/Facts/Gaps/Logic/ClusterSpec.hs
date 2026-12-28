@@ -11,9 +11,12 @@ import Facts.Gaps.Logic.Cluster
 import Hedgehog (Gen, cover, discard, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (genOneLine, genRunId, genUri, oneLine, run, uri)
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.Id (EventRef (..), RunId)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.PathGen (genUri)
+import Shared.Testlib.Spelled (oneLine, run, uri)
+import Shared.Testlib.TextGen (genOneLine)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

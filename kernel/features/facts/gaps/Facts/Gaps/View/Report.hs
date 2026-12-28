@@ -1,16 +1,16 @@
 {- | The gaps report's rows read in and printed. Each stored row
-("Engine.Store.Report") parses to the gap its run logged; "Facts.Gaps.Logic.Report"
+('StoredGap') parses to the gap its run logged; "Facts.Gaps.Logic.Report"
 resolves each one's cluster. The report prints as TSV or as the versioned
 JSON 'Facts.Gaps.Logic.Report.schemaName' states.
 -}
 module Facts.Gaps.View.Report (
+    StoredGap (..),
     reported,
     printed,
 ) where
 
-import Data.Aeson (Value, object, (.=))
+import Data.Aeson (FromJSON, Value, object, (.=))
 import Data.Text (Text)
-import Engine.Store.Report (StoredGap (..))
 import Engine.Store.Tsv (Cell (..), Result (..), tsv)
 import Facts.Gaps.Data.Stored.Gap (gapKindText, gapSourceText, severityText)
 import Facts.Gaps.Logic.Cluster (rootStatus)
@@ -22,10 +22,36 @@ import Facts.Gaps.Logic.Report (
  )
 import Facts.Gaps.Logic.Report qualified as GapReport
 import Facts.Gaps.View.Table (StatusCells (..), statusCells, storedStatus)
+import GHC.Generics (Generic)
+import Numeric.Natural (Natural)
 import Shared.Show (jsonText)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (EventRef (..), eventRefText, parseRunId, runIdText)
 import Shared.Stored.StepArtifact (parseRepo, repoText)
+
+{- | A gap's row as the store holds it, its cells as @gaps@ spells them, and
+its run's repo as @run_states@ spells it; @kept@ when the report's filter keeps
+it. Read back as a JSON object.
+-}
+data StoredGap = StoredGap
+    { runId :: Text
+    , id :: Natural
+    , kept :: Bool
+    , repo :: Maybe Text
+    , source :: Text
+    , kind :: Text
+    , severity :: Text
+    , area :: Text
+    , status :: Text
+    , fixPrUrl :: Maybe Text
+    , wontFixReason :: Maybe Text
+    , rootRunId :: Maybe Text
+    , rootSeq :: Maybe Natural
+    , reporterRole :: Text
+    , text :: Text
+    }
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
 
 {- | The kept gaps, each with its cluster's root and status over every gap
 stored ('GapReport.reported'). 'Left' names a row whose cells the

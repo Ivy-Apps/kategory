@@ -1,0 +1,1 @@
+{"rows":["A","B"],"verdicts":[{"requirement":"No new table","outcome":"met"},{"requirement":"The API returns 404","outcome":"not_met"},{"requirement":"The docs build","outcome":"unverified"}]}

@@ -5,14 +5,19 @@ the decoder, never hand-listed, so a new type or a version bump without its
 fixture fails here. Fixtures are never regenerated: a missing one fails. Only a
 type that never reached main and has no row in a real store may change its v1.
 
-A fixture holds one payload of its type. @golden/event-cases.tsv@ holds the
-rest: a case a line, its event type, payload version and payload, for every shape
-the kernel writes. It is append-only, and read here, never as a golden, so no
-run writes an @.actual@ of it for @kernel-accept@ to move.
+A fixture holds one payload of its type and version. Its other shapes sit in
+@golden/events/<type>/v<N>/<case>.json@ when the kernel no longer writes them:
+an old version, or a type that left the domain. Each reads as its fixture does.
+@golden/event-cases.tsv@ holds a case a line, its event type, payload version
+and payload, for every shape the kernel writes. It is append-only, and read
+here, never as a golden, so no run writes an @.actual@ of it for @kernel-accept@
+to move.
 -}
 module Run.SnapshotSpec (spec) where
 
-import Control.Monad (unless)
+import Control.Applicative ((<|>))
+import Control.Arrow ((&&&))
+import Control.Monad (guard, unless)
 import Data.Aeson (Value (..), decodeStrictText)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -20,7 +25,9 @@ import Data.Char (isUpper)
 import Data.Foldable (traverse_)
 import Data.Int (Int64)
 import Data.List (group, sort, unfoldr)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -41,18 +48,27 @@ import Run.EventCodec (
 import Run.EventCodec qualified as Payload
 import Run.Testlib.EventGen (genEnvelope)
 import Shared.Testlib.Files (packageFiles)
-import Test.Hspec (Spec, beforeAll, describe, expectationFailure, it, shouldBe)
+import System.FilePath (takeDirectory, takeExtension)
+import Test.Hspec (
+    Spec,
+    beforeAll,
+    describe,
+    expectationFailure,
+    it,
+    runIO,
+    shouldBe,
+ )
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 import Text.Read (readMaybe)
 
 spec :: Spec
 spec = describe "event payload corpus" $ do
-    it "holds a fixture for every catalogue entry, and no other" $ do
-        fixtures <- Set.fromList <$> packageFiles corpus
-        let listed = Set.fromList (map fixtureOf catalogue)
-        ( Set.toList (Set.difference listed fixtures)
-            , Set.toList (Set.difference fixtures listed)
-            )
+    files <- runIO (sort <$> packageFiles corpus)
+
+    it "holds a fixture for every catalogue entry, and no other" $
+        ( Map.keys . Map.withoutKeys fixtures . Set.fromList $ files
+        , filter (isNothing . entryOf) files
+        )
             `shouldBe` ([], [])
 
     -- A repeated name would shadow its first decoder without a warning.
@@ -60,11 +76,10 @@ spec = describe "event payload corpus" $ do
         [name | (name : _ : _) <- group (sort liveNames)] `shouldBe` []
 
     traverse_
-        ( \entry ->
-            it (fixtureOf entry) $
-                Text.readFile (fixtureOf entry) >>= expectation entry . Text.strip
+        ( \(file, entry) ->
+            it file $ Text.readFile file >>= expectation entry . Text.strip
         )
-        catalogue
+        [(file, entry) | file <- files, Just entry <- [entryOf file]]
 
     it "reads every frozen case, and writes today's back as the same JSON" $
         frozenCases
@@ -103,6 +118,17 @@ catalogue =
 
 corpus :: FilePath
 corpus = "golden/events"
+
+-- | The entry a file of the corpus samples, as its fixture or as one more case.
+entryOf :: FilePath -> Maybe Entry
+entryOf file = Map.lookup file fixtures <|> caseOf
+  where
+    caseOf = do
+        guard (takeExtension file == ".json")
+        Map.lookup (takeDirectory file <> ".json") fixtures
+
+fixtures :: Map FilePath Entry
+fixtures = Map.fromList (map (fixtureOf &&& id) catalogue)
 
 fixtureOf :: Entry -> FilePath
 fixtureOf = \case

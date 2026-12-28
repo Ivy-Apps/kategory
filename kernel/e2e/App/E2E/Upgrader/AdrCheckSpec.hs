@@ -3,8 +3,7 @@ every file with no git, as a flake check's source has no @.git@.
 -}
 module App.E2E.Upgrader.AdrCheckSpec (spec) where
 
-import App.E2E.Effects.TempRepo (writeIn)
-import Data.Foldable (traverse_)
+import App.E2E.Effects.TempRepo (inTree, writeIn)
 import Data.Text (Text)
 import Flows.Upgrader.Testlib.Fixtures (currentAdrs)
 import System.Directory (createDirectoryLink, createFileLink)
@@ -47,11 +46,6 @@ spec = describe "adr-check" $ do
     it "prints its usage and exits 2 when given more than one DIR" $ do
         result <- checkTree clean (\root -> [root, root])
         result `shouldBe` (ExitFailure 2, "", "usage: adr-check [DIR]\n")
-
--- | The action on a temp directory holding these files, by path and content.
-inTree :: [(FilePath, Text)] -> (FilePath -> IO a) -> IO a
-inTree files act = withSystemTempDirectory "adr-check-e2e" $ \root ->
-    traverse_ (writeIn root) files *> act root
 
 -- | Current ADRs, and a reference to one.
 clean :: [(FilePath, Text)]

@@ -5,7 +5,7 @@ import App.ReviewReport (Format (Json), ReviewReport, printed)
 import Data.Aeson (Value)
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
-import Run.Testlib.RunGen (sha)
+import Shared.Testlib.TaskFixtures (sha)
 
 -- | The verdict and shortfalls the report's JSON states, on any head.
 reviewFacts :: ReviewReport -> Maybe Value

@@ -53,7 +53,6 @@ import Run.Event (
     Event (Reopened, SelfResumed, Stopped),
     Source (Cli),
  )
-import Run.Testlib.EventGen (genEventRef, titled)
 import Shared.Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId)
 import Shared.Stored.StepArtifact (
@@ -64,6 +63,8 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Text (parseVerbatim)
 import Shared.Testlib.Doubles.Git (Checkouts (..))
+import Shared.Testlib.IdGen (genEventRef)
+import Shared.Testlib.Spelled (titled)
 import Test.Hspec (
     Spec,
     before,

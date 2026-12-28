@@ -26,6 +26,7 @@ import Engine.Graph.Step (StateName (..))
 import Engine.Plan.Work (Work (..))
 import Engine.Run.Stored.Child (Said (Finished))
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Workgraph.Data.Stored.Step.Fan (engineers)
 import Facts.Workgraph.Logic.Task (Notes (..), lookupTask)
 import Flows.Tenx.Logic.Flow (tenX)
@@ -40,15 +41,8 @@ import Run.Fold (
     replay,
  )
 import Run.Table (Steps)
-import Run.Testlib.EventGen (logOf, oneLine, runId, start)
-import Run.Testlib.RunGen (
-    childOf,
-    loadSteps,
-    plainTask,
-    refTo,
-    scopedIn,
-    taskAddArgs,
- )
+import Run.Testlib.LogLines (logOf, start)
+import Run.Testlib.RunGen (loadSteps, scopedIn)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.StepArtifact (
     RunFlow (..),
@@ -56,6 +50,8 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url (..),
  )
+import Shared.Testlib.Spelled (oneLine, runId)
+import Shared.Testlib.TaskFixtures (plainTask, refTo, taskAddArgs)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 
 spec :: Spec

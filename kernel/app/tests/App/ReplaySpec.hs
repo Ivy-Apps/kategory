@@ -38,8 +38,9 @@ import Engine.Graph.Graph (Node (Out), OpenGraph)
 import Engine.Graph.Step (StateName (..), eventText)
 import Engine.Plan.Work qualified as Work
 import Engine.Store.EventRow (EventRow (..))
-import Engine.Store.Projection qualified as Projection
+import Engine.Store.Projection (Projection (..))
 import Engine.Store.Table (Table (..))
+import Engine.Store.Table qualified as Table
 import Engine.Store.Upcast (shipped)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
 import Facts.Review.Data.Stored.Finding qualified as Finding
@@ -67,7 +68,6 @@ import Run.Fold (
  )
 import Run.Lifecycle (Standing (RunActive, RunFinished))
 import Run.Table (Steps)
-import Run.Testlib.EventGen (shardId)
 import Run.Testlib.Projected (inserted)
 import Run.Testlib.RunGen (
     architectGraph,
@@ -81,6 +81,7 @@ import Shared.Show (jsonText)
 import Shared.Stored.Fuel (Fuel (Max))
 import Shared.Stored.StepArtifact (Picks (..))
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (shardId)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldNotBe)
 
 spec :: Spec
@@ -554,9 +555,9 @@ oldFlowGapsSpec old = describe "a log of the flow before derisk, with gaps" $ do
             , [t | (t, _) <- Set.toList (inserted inserts), t `elem` stepTables]
             )
                 `shouldBe` (
-                               [ gapRow 9 "harness" "open" Projection.SqlNull
-                               , gapRow 23 "harness" "open" Projection.SqlNull
-                               , gapRow 27 "code" "open" Projection.SqlNull
+                               [ gapRow 9 "harness" "open" Table.SqlNull
+                               , gapRow 23 "harness" "open" Table.SqlNull
+                               , gapRow 27 "code" "open" Table.SqlNull
                                ]
                            , []
                            )
@@ -570,16 +571,16 @@ oldFlowGapsSpec old = describe "a log of the flow before derisk, with gaps" $ do
         World.succeeds world ["gap", "source", run <> ":9", "code"]
         after <- World.logged world
         gapRows (Registry.rows (NonEmpty.fromList after))
-            `shouldBe` [ gapRow 9 "code" "open" Projection.SqlNull
-                       , gapRow 23 "harness" "fixed" (Projection.SqlText "https://github.com/o/r/pull/2")
-                       , gapRow 27 "code" "open" Projection.SqlNull
+            `shouldBe` [ gapRow 9 "code" "open" Table.SqlNull
+                       , gapRow 23 "harness" "fixed" (Table.SqlText "https://github.com/o/r/pull/2")
+                       , gapRow 27 "code" "open" Table.SqlNull
                        ]
   where
     -- The columns 'gapRows' reads, in its order.
     gapRow seq' source status fixPrUrl =
-        [ Projection.SqlInteger seq'
-        , Projection.SqlText source
-        , Projection.SqlText status
+        [ Table.SqlInteger seq'
+        , Table.SqlText source
+        , Table.SqlText status
         , fixPrUrl
         ]
     gapRows inserts =

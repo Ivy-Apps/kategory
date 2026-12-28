@@ -164,7 +164,7 @@ import Facts.Review.Logic.Verification qualified as Treatment (Treatment (..))
 import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
-import Shared.Show (counted, tshow)
+import Shared.Show (counted)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
 import Shared.Stored.FilePath (Path, parsePath, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
@@ -187,6 +187,7 @@ import Shared.Stored.StepArtifact (
     shortSha,
     urlText,
  )
+import Shared.Stored.Words (tshow)
 
 {- | One hunk's new (right) side, from its @\@\@ -a,b +start,count \@\@@
 header in the GNU diffutils unified format: lines @start@ to

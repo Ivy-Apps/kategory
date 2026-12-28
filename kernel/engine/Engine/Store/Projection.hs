@@ -2,24 +2,13 @@
 which the fold computes and the store replaces in every append's
 transaction, and rebuilds whole at an open that finds them stale. Each
 group of tables is a 'Projection': its name, the version of the rows
-function that fills it, and its DDL. A row to write is an 'Insert'. The
-table and row types are "Engine.Store.Table"'s, re-exported here.
+function that fills it, and its DDL. A row to write is an 'Insert'.
 
-Nothing here names a domain type: the store reads this module, and the
-rows functions over the fold live in "Engine.Store.Projection.*".
+Nothing here names a domain type: the store reads this module, and
+"App.Projections" lists the groups with their rows functions.
 -}
 module Engine.Store.Projection (
     Projection (..),
-    Table (..),
-    strictTable,
-    indexed,
-    uniqueOn,
-    Insert (..),
-    insertInto,
-    OnConflict (..),
-    Value (..),
-    integer,
-    nullable,
     enumIn,
     enumLiteral,
     spellings,
@@ -30,18 +19,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.EventRow (EventRow)
-import Engine.Store.Table (
-    Insert (..),
-    OnConflict (..),
-    Table (..),
-    Value (..),
-    indexed,
-    insertInto,
-    integer,
-    nullable,
-    strictTable,
-    uniqueOn,
- )
+import Engine.Store.Table (Insert, Table)
 import Numeric.Natural (Natural)
 
 {- | A group of projection tables: its name in @projection_versions@, the
@@ -76,4 +54,9 @@ data Projections = Projections
     { projections :: [Projection]
     , views :: [Text]
     , refold :: [EventRow] -> [Insert]
+    , kept :: [(Table, [Text])]
+    {- ^ Each append-only table a feature keeps beside the log, with its triggers.
+    Migration 2 made it and has shipped: a change of a table's DDL, indexes,
+    triggers or order here, or a further table, needs a new migration.
+    -}
     }

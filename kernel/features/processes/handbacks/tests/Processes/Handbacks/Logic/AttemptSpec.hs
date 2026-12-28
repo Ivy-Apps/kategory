@@ -117,7 +117,6 @@ import Run.Event (
         RequirementJudged
     ),
  )
-import Run.Testlib.EventGen (shardId)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (Low), atFuel, unreadFiles)
@@ -130,6 +129,7 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
  )
 import Shared.Stored.Text (flattened)
+import Shared.Testlib.Spelled (shardId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

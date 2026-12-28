@@ -12,8 +12,8 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Data.Stored.Event (Deed (IssueClosed))
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (Repo (..), Url (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Github (
     Entry (..),
     OnClose (..),
