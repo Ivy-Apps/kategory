@@ -457,31 +457,44 @@ spec = describe "the store's read side" $ do
                            , "- 7 decisions are not shown here, as they concern security or another repository: see the run"
                            ]
             [ token
-              | token <- ["quotetoken", "Foreign", "Moved", "Secret", "Lost", "Elsewhere", "Between", "Undone"]
+              | token <-
+                    [ "quotetoken"
+                    , "Foreign"
+                    , "Moved"
+                    , "Secret"
+                    , "Lost"
+                    , "Elsewhere"
+                    , "Between"
+                    , "Undone"
+                    ]
               , token `Text.isInfixOf` printed
               ]
                 `shouldBe` []
 
-        it "--pr counts a run below that names no repo, and shows the run's own words when it names none" $ do
-            printed <- withSystemTempDirectory "state-read" $ \dir ->
-                atStore
-                    dir
-                    ( writeLogs
-                        [ balancedRun leadId start [leadDecided Routine "Lead words"]
-                        , below "b1" (Just rootRepo) [leadDecided Routine "Named words"]
-                        , below "c1" Nothing [leadDecided Routine "Nameless words"]
-                        ]
-                        >> Log.decisionsBlock leadId
-                    )
-            filter ("- " `Text.isPrefixOf`) (Text.lines printed)
-                `shouldBe` [ "- Decided: Lead words \x200B"
-                           , "- Decided: Named words \x200B"
-                           , "- 1 decision is not shown here, as it concerns security or another repository: see the run"
-                           ]
+        it
+            "--pr counts a run below that names no repo, and shows the run's own words when it names none"
+            $ do
+                printed <- withSystemTempDirectory "state-read" $ \dir ->
+                    atStore
+                        dir
+                        ( writeLogs
+                            [ balancedRun leadId start [leadDecided Routine "Lead words"]
+                            , below "b1" (Just rootRepo) [leadDecided Routine "Named words"]
+                            , below "c1" Nothing [leadDecided Routine "Nameless words"]
+                            ]
+                            >> Log.decisionsBlock leadId
+                        )
+                filter ("- " `Text.isPrefixOf`) (Text.lines printed)
+                    `shouldBe` [ "- Decided: Lead words \x200B"
+                               , "- Decided: Named words \x200B"
+                               , "- 1 decision is not shown here, as it concerns security or another repository: see the run"
+                               ]
 
         it "reads a run's move with what it decided after it, whenever both are logged" $ do
             trees <- traverse treeAsOneMoves [1 .. 4]
-            [(Just "o/other" `elem` map (.repo) tree.places, length tree.rows) | tree <- trees]
+            [ (Just "o/other" `elem` map (.repo) tree.places, length tree.rows)
+              | tree <- trees
+              ]
                 `shouldSatisfy` all (`elem` [(False, 0), (True, 1)])
 
     modifyMaxSuccess (const 20) $

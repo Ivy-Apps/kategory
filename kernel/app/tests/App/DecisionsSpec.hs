@@ -125,14 +125,14 @@ spec = describe "the PR's block of decisions" $ do
                 closing === ["</details>", "", "<!-- decisions r1 end -->"]
                 map (`Text.count` text) ["<!--", "<details", "</details"] === [2, 1, 1]
 
-        it "never prints words from a run below with a place in another repo, in none or not known"
+        it
+            "never prints words from a run below with a place in another repo, in none or not known"
             . hedgehog
             $ do
                 places <- forAll genPlaces
                 rows <- forAll genRows
-                let stranger run =
-                        run /= lead
-                            && maybe True (any (maybe True (not . sameRepo app))) (Map.lookup run places)
+                let onlyInApp = all (any (sameRepo app))
+                    stranger run = run /= lead && not (any onlyInApp (Map.lookup run places))
                     strange = mapMaybe tokenOf [row | row <- rows, any stranger row.from]
                     text = block lead places rows
                     printed = [token | Just token <- map tokenOf rows, token `Text.isInfixOf` text]
@@ -198,8 +198,9 @@ spec = describe "the PR's block of decisions" $ do
                 ]
                 `shouldBe` replicate 2 (Right (Decided (pure lead) Routine Withheld))
 
-        it "is refused with no words that are not withheld, with a flag as a number, or of no run" $
-            map
+        it
+            "is refused with no words that are not withheld, with a flag as a number, or of no run"
+            $ map
                 (eitherDecodeStrictText @Decided)
                 [ "{\"from\":[\"r1\"],\"important\":false,\"withheld\":false,\"words\":null}"
                 , "{\"from\":[\"r1\"],\"important\":false,\"withheld\":0,\"words\":\"a\"}"
@@ -214,7 +215,8 @@ data Tree = Tree {places :: Places, open :: [RunId], rows :: [Decided]}
 type Places = Map RunId (NonEmpty (Maybe Repo))
 
 shownOf :: Tree -> [Decided]
-shownOf tree = [row | row <- tree.rows, row.said /= Withheld, all (`elem` tree.open) row.from]
+shownOf tree =
+    [row | row <- tree.rows, row.said /= Withheld, all (`elem` tree.open) row.from]
 
 genTree :: Gen Tree
 genTree = do
@@ -225,12 +227,21 @@ genTree = do
 genPlaces :: Gen Places
 genPlaces = do
     leads <- (Just app :|) <$> Gen.list (Range.constant 0 1) (pure Nothing)
-    below <- traverse (\run -> (run,) <$> Gen.list (Range.constant 0 2) genPlace) (drop 1 runs)
-    pure (Map.fromList ((lead, leads) : [(run, place :| more) | (run, place : more) <- below]))
+    below <-
+        traverse
+            (\run -> (run,) <$> Gen.list (Range.constant 0 2) genPlace)
+            (drop 1 runs)
+    pure
+        ( Map.fromList
+            ((lead, leads) : [(run, place :| more) | (run, place : more) <- below])
+        )
   where
     genPlace =
         Gen.frequency
-            [(6, Gen.element [Just app, Just appRespelled]), (1, pure (Just lib)), (1, pure Nothing)]
+            [ (6, Gen.element [Just app, Just appRespelled])
+            , (1, pure (Just lib))
+            , (1, pure Nothing)
+            ]
 
 {- | The words of each row open with a token of its own, then a dot. The rest
 is what could break the block, short or long enough to be cut.
@@ -269,14 +280,24 @@ show then. No tree knows a place of r4.
 trees :: [(Places, [RunId])]
 trees =
     [ (Map.fromList [(lead, inApp), (child, pure (Just appRespelled))], [lead, child])
-    , (Map.fromList [(lead, inApp), (child, inApp), (runId "r3", inLib)], [lead, child])
-    , (Map.fromList [(lead, inNone), (child, inApp), (runId "r3", inNone)], [lead, child])
+    ,
+        ( Map.fromList [(lead, inApp), (child, inApp), (runId "r3", inLib)]
+        , [lead, child]
+        )
+    ,
+        ( Map.fromList [(lead, inNone), (child, inApp), (runId "r3", inNone)]
+        , [lead, child]
+        )
     , (Map.fromList [(lead, inApp <> inNone), (child, inApp)], [lead, child])
     ,
-        ( Map.fromList [(lead, inApp), (child, inApp <> inLib), (runId "r3", inNone <> inApp)]
+        ( Map.fromList
+            [(lead, inApp), (child, inApp <> inLib), (runId "r3", inNone <> inApp)]
         , [lead]
         )
-    , (Map.fromList [(lead, inApp <> inNone), (child, inApp), (runId "r3", inLib)], [])
+    ,
+        ( Map.fromList [(lead, inApp <> inNone), (child, inApp), (runId "r3", inLib)]
+        , []
+        )
     , (Map.fromList [(lead, inApp <> inLib), (child, inApp)], [])
     , (Map.empty, [])
     ]

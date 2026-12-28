@@ -461,7 +461,11 @@ treeDecisions ro root =
             , "  'places', json(("
             , "    SELECT json_group_array(json_object('runId', run_id, 'repo', data ->> '$.repo'))"
             , "    FROM events"
-            , "    WHERE type IN " <> enumIn placingTypes <> " AND " <> inRun "run_id" <> ")),"
+            , "    WHERE type IN "
+                <> enumIn placingTypes
+                <> " AND "
+                <> inRun "run_id"
+                <> ")),"
             , "  'rows', json(("
             , "    SELECT json_group_array(json_object("
             , "      'from', json_array(run_id, coalesce(asker_run_id, run_id)),"

@@ -54,7 +54,8 @@ true: the read-back leaves it out or sends null.
 -}
 instance FromJSON Decided where
     parseJSON = withObject "decision" $ \row -> do
-        from <- maybe (fail "from holds no run id") pure . traverse parseRunId =<< row .: "from"
+        from <-
+            maybe (fail "from holds no run id") pure . traverse parseRunId =<< row .: "from"
         important <- row .: "important"
         withheld <- row .: "withheld"
         said <-
