@@ -1,8 +1,8 @@
 -- | The shared suite: that folder's unit specs alone.
 module Main (main) where
 
-import SharedSpecs qualified
 import Shared.Testlib.TestHook (unitHook)
+import SharedSpecs qualified
 import Test.Hspec (hspec)
 
 main :: IO ()

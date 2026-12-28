@@ -12,6 +12,7 @@ import AppSpecs qualified
 import EngineSpecs qualified
 import FactsGapsSpecs qualified
 import FactsNotesSpecs qualified
+import FactsPlanningSpecs qualified
 import FactsQuestionsSpecs qualified
 import FactsRequirementsSpecs qualified
 import FactsReviewSpecs qualified
@@ -27,8 +28,8 @@ import ProcessesHandoverSpecs qualified
 import ProcessesHooksSpecs qualified
 import ProcessesPosterSpecs qualified
 import RunSpecs qualified
-import SharedSpecs qualified
 import Shared.Testlib.TestHook (unitHook)
+import SharedSpecs qualified
 import Test.Hspec (Spec, hspec)
 
 main :: IO ()
@@ -37,6 +38,7 @@ main = hspec spec
 spec :: Spec
 spec =
     unitHook $ do
+        FactsPlanningSpecs.spec
         AppSpecs.spec
         EngineSpecs.spec
         FactsGapsSpecs.spec
