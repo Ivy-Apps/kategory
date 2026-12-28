@@ -1300,8 +1300,10 @@ library engine-tests
     Engine.Store.ReadSpec
     Engine.Store.ReportSpec
     Engine.Store.TsvSpec
+    Engine.Store.UpcastSpec
 
   build-depends:
+    , aeson
     , bytestring
     , containers
     , effectful
