@@ -89,7 +89,7 @@ let
   };
   # Each profile's readers may read base's skills and its own. The shared
   # prose runs in every flavor, so it is base's reader: its fragments,
-  # topics.engineering's source included, live under these folders.
+  # topics/coding.md's source included, live under these folders.
   skillReadsLib = import ./lib/passes/skill-reads.nix {
     inherit pkgs lib;
     profiles = lib.mapAttrsToList (
@@ -151,6 +151,9 @@ let
         longCheck = "over about ${toString limits.longCheckMinutes} minutes";
         gitShow = "`git show <ref>:";
         readCap = "up to ${toString (limits.readBytes / 1024)}KB";
+        pathRules = "path-scoped rules load";
+        seam = "hypothetical seam";
+        finishing = "Passing tests is not done";
         recordGap = "state record gap";
         ciWait = "`pr-ci-wait <url>`";
         blocksMerge = "blocks the merge";
@@ -195,6 +198,18 @@ let
             phrase.gitShow
             phrase.readCap
           ];
+        }
+        {
+          owner = ./instructions/topics/path-rules.md;
+          phrases = [ phrase.pathRules ];
+        }
+        {
+          owner = ./instructions/topics/structure.md;
+          phrases = [ phrase.seam ];
+        }
+        {
+          owner = ./instructions/topics/coding.md;
+          phrases = [ phrase.finishing ];
         }
         {
           owner = ./instructions/topics/state-lead.md;
@@ -253,21 +268,8 @@ let
     path = ./instructions/topics/engineering/tests.md;
     name = "engineering-tests.md";
   };
-  topics = {
-    # replaceVars fails the build on a placeholder left over. A string, not the
-    # derivation: the checks deepSeq every fragment, and deepSeq on a derivation
-    # walks all of nixpkgs.
-    engineering = mkFragment {
-      layer = "topic";
-      file = "${pkgs.replaceVars ./instructions/topics/engineering.md { tests = engineeringTests; }}";
-      source = ./instructions/topics/engineering.md;
-    };
-    checks = topic ./instructions/topics/checks.md;
-    fuel = topic ./instructions/topics/fuel.md;
-    fuelLead = topic ./instructions/topics/fuel-lead.md;
-    glossary = topic ./instructions/topics/glossary.md;
-    stateLead = topic ./instructions/topics/state-lead.md;
-  };
+  # The lead's topics are the engineer role's, so the two lists cannot drift.
+  topics = lib.filter (fragment: fragment.layer == "topic") roles.engineer.instructions;
 
   skills = import ./skills { inherit pkgs lib externalSrcs; };
   roleLib = import ./lib/role.nix {
@@ -334,12 +336,22 @@ let
       layer = "role";
       file = ./roles/shared/researching.md;
     };
-    "topics/checks.md" = topics.checks;
-    "topics/engineering.md" = topics.engineering;
-    "topics/fuel.md" = topics.fuel;
-    "topics/fuel-lead.md" = topics.fuelLead;
-    "topics/glossary.md" = topics.glossary;
-    "topics/state-lead.md" = topics.stateLead;
+    "topics/checks.md" = topic ./instructions/topics/checks.md;
+    # replaceVars fails the build on a placeholder left over. A string, not the
+    # derivation: the checks deepSeq every fragment, and deepSeq on a derivation
+    # walks all of nixpkgs.
+    "topics/coding.md" = mkFragment {
+      layer = "topic";
+      file = "${pkgs.replaceVars ./instructions/topics/coding.md { tests = engineeringTests; }}";
+      source = ./instructions/topics/coding.md;
+    };
+    "topics/engineering.md" = topic ./instructions/topics/engineering.md;
+    "topics/fuel.md" = topic ./instructions/topics/fuel.md;
+    "topics/fuel-lead.md" = topic ./instructions/topics/fuel-lead.md;
+    "topics/glossary.md" = topic ./instructions/topics/glossary.md;
+    "topics/path-rules.md" = topic ./instructions/topics/path-rules.md;
+    "topics/state-lead.md" = topic ./instructions/topics/state-lead.md;
+    "topics/structure.md" = topic ./instructions/topics/structure.md;
   };
   roles = import ./roles {
     inherit lib mkFragment prose;
@@ -430,7 +442,7 @@ let
         kind = "table";
       }
       {
-        # engineering.md names its store path.
+        # coding.md names its store path.
         source = ./instructions/topics/engineering/tests.md;
         file = engineeringTests;
         kind = "markdown";

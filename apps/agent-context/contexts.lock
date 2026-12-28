@@ -8,10 +8,13 @@
       "frontend/profiles/headless/lead.md",
       "frontend/instructions/lead.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
+      "frontend/instructions/topics/glossary.md",
       "frontend/instructions/topics/checks.md",
       "frontend/instructions/topics/fuel.md",
       "frontend/instructions/topics/fuel-lead.md",
-      "frontend/instructions/topics/glossary.md",
       "frontend/instructions/topics/state-lead.md"
     ],
     "lead/headless/engineer": [
@@ -28,10 +31,13 @@
       "frontend/instructions/agent.md",
       "frontend/instructions/lead.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
+      "frontend/instructions/topics/glossary.md",
       "frontend/instructions/topics/checks.md",
       "frontend/instructions/topics/fuel.md",
       "frontend/instructions/topics/fuel-lead.md",
-      "frontend/instructions/topics/glossary.md",
       "frontend/instructions/topics/state-lead.md"
     ],
     "lead/review-lead": [
@@ -43,7 +49,10 @@
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/align-plan/role.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/blockers-reviewer": [
       "frontend/instructions/agent.md",
@@ -52,13 +61,19 @@
       "frontend/roles/shared/bar.md",
       "frontend/roles/shared/blockers.md",
       "frontend/skills/custom/deep-security/references.nix",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/category-theorist": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/category-theorist/role.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md"
     ],
     "role/checker": [
@@ -73,6 +88,9 @@
       "frontend/roles/ci-fixer/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md"
     ],
     "role/data-model-reviewer": [
@@ -81,13 +99,19 @@
       "frontend/roles/data-model-reviewer/role.md",
       "frontend/roles/shared/bar.md",
       "frontend/roles/shared/data-model.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/engineer": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/engineer/role.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/glossary.md",
       "frontend/instructions/topics/checks.md",
       "frontend/instructions/topics/fuel.md",
@@ -101,6 +125,9 @@
       "frontend/roles/fixer/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md"
     ],
     "role/generalizer": [
@@ -108,14 +135,20 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/generalizer/role.md",
       "frontend/roles/shared/researching.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/house-rules-reviewer": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/house-rules-reviewer/role.md",
       "frontend/roles/shared/bar.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/implementer": [
       "frontend/instructions/agent.md",
@@ -123,6 +156,9 @@
       "frontend/roles/implementer/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md"
     ],
     "role/pr-describer": [
@@ -131,6 +167,9 @@
       "frontend/roles/pr-describer/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md",
       "frontend/skills/custom/presenting/SKILL.md",
       "frontend/skills/custom/pr-description/SKILL.md"
@@ -141,6 +180,9 @@
       "frontend/roles/pr-simplifier/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md",
       "frontend/skills/custom/presenting/SKILL.md",
       "frontend/skills/custom/pr-description/SKILL.md"
@@ -151,6 +193,9 @@
       "frontend/roles/pr-visualizer/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md",
       "frontend/skills/custom/presenting/SKILL.md",
       "frontend/skills/custom/pr-description/SKILL.md"
@@ -159,20 +204,29 @@
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/qa-evidence/role.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/qa-planner": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/qa-planner/role.md",
       "frontend/roles/shared/researching.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/qa-runner": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/qa-runner/role.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md"
     ],
     "role/refactorer": [
@@ -181,6 +235,9 @@
       "frontend/roles/refactorer/role.md",
       "frontend/roles/shared/building.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md",
       "frontend/instructions/topics/fuel.md"
     ],
@@ -190,7 +247,10 @@
       "frontend/roles/regressions-reviewer/role.md",
       "frontend/roles/shared/bar.md",
       "frontend/roles/shared/regressions.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/requirement-reviewer": [
       "frontend/instructions/agent.md",
@@ -198,7 +258,10 @@
       "frontend/roles/requirement-reviewer/role.md",
       "frontend/roles/shared/bar.md",
       "frontend/roles/shared/regressions.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/researcher": [
       "frontend/instructions/agent.md",
@@ -206,6 +269,9 @@
       "frontend/roles/researcher/role.md",
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/fuel.md"
     ],
     "role/review-lead": [
@@ -216,6 +282,9 @@
       "frontend/roles/shared/blockers.md",
       "frontend/roles/shared/data-model.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/glossary.md",
       "frontend/instructions/topics/checks.md",
       "frontend/instructions/topics/fuel.md"
@@ -225,7 +294,10 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/reviewer/role.md",
       "frontend/roles/shared/bar.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/second-opinion": [
       "frontend/instructions/agent.md",
@@ -237,20 +309,29 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/simplify-plan/role.md",
       "frontend/roles/shared/researching.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/skeptic": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/skeptic/role.md",
       "frontend/roles/shared/researching.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/skill-dry-run": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/skill-dry-run/role.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/spike": [
       "frontend/instructions/agent.md",
@@ -258,6 +339,9 @@
       "frontend/roles/spike/role.md",
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/checks.md"
     ],
     "role/standards-plan": [
@@ -265,27 +349,39 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/standards-plan/role.md",
       "frontend/roles/shared/researching.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/tenx-audit": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/tenx-audit/role.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/tests-reviewer": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/tests-reviewer/role.md",
       "frontend/roles/shared/bar.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "role/verifier": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/verifier/role.md",
       "frontend/roles/shared/bar.md",
-      "frontend/instructions/topics/engineering.md"
+      "frontend/instructions/topics/engineering.md",
+      "frontend/instructions/topics/path-rules.md",
+      "frontend/instructions/topics/structure.md",
+      "frontend/instructions/topics/coding.md"
     ],
     "skill/10x-engineer": [
       "frontend/skills/custom/10x-engineer/SKILL.md"
@@ -1256,17 +1352,19 @@
     "frontend/instructions/topics/checks.md": [
       ["Checks", 1544, "4891117dff36"]
     ],
-    "frontend/instructions/topics/engineering.md": [
-      ["Engineering", 80, "66b49a5562a6"],
-      ["Simplicity", 1898, "6288bd5fa48d"],
-      ["Engineering principles", 2724, "53c8b8bcd54e"],
+    "frontend/instructions/topics/coding.md": [
       ["Domain modeling", 1304, "aec7a8309874"],
       ["Coding style", 2175, "585b1e596a83"],
-      ["Structuring code", 1064, "58da6358ef13"],
-      ["Testing", 3035, "b57993846ce9"],
+      ["Testing", 3029, "7a4fdf5e8ae4"],
+      ["Before you finish", 192, "03847eabc790"]
+    ],
+    "frontend/instructions/topics/engineering.md": [
+      ["Engineering", 80, "66b49a5562a6"],
+      ["Simplicity", 1886, "5f8c7ed9e4da"],
+      ["Engineering principles", 2724, "53c8b8bcd54e"],
       ["Ask, do not guess", 276, "d1d67f6bdb41"],
-      ["Reading code", 720, "99c3181472e4"],
-      ["Before you finish", 264, "f0d6cddd2362"]
+      ["Claims", 84, "cf635d45091a"],
+      ["Reading code", 664, "8c54f886dd58"]
     ],
     "frontend/instructions/topics/engineering/tests.md": [
       ["What a good test is", 493, "e43670dceff1"],
@@ -1297,10 +1395,16 @@
       ["Review", 1224, "e1d8dd25e834"],
       ["Instructions", 403, "5182880bc5c7"]
     ],
+    "frontend/instructions/topics/path-rules.md": [
+      ["(start)", 69, "84f256bf4739"]
+    ],
     "frontend/instructions/topics/state-lead.md": [
       ["Leading a state run", 334, "b7cf0542546e"],
       ["Gaps", 1064, "1d1cb5937ad1"],
       ["Handover", 823, "c8de3a2db986"]
+    ],
+    "frontend/instructions/topics/structure.md": [
+      ["Structuring code", 1063, "58da6358ef13"]
     ],
     "frontend/profiles/headless/lead.md": [
       ["No user is present", 259, "378101a49e62"],

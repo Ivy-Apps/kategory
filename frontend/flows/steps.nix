@@ -51,11 +51,18 @@ let
     "topics/state-lead.md"
   ];
 
-  # The engineering instructions. The glossary goes only to a lead (leadProse,
-  # reviewLeadProse): a worker's own prose defines the terms it uses. The Fuel
-  # rules go only to a role with Fuel rows (`fuelSkills` in
+  # The engineering instructions, as four nested sets: each is the smaller one
+  # plus one fragment, and engProse is all of them. The glossary goes only to a
+  # lead (leadProse, reviewLeadProse): a worker's own prose defines the terms it
+  # uses. The Fuel rules go only to a role with Fuel rows (`fuelSkills` in
   # frontend/default.nix).
-  engProse = [ "topics/engineering.md" ];
+  thinkingProse = [ "topics/engineering.md" ];
+  # path-rules.md has no heading: it is one more bullet of Reading code, the
+  # last section of engineering.md, so it comes right after that file.
+  # contexts.lock names its text `(start)`.
+  readingProse = thinkingProse ++ [ "topics/path-rules.md" ];
+  structureProse = readingProse ++ [ "topics/structure.md" ];
+  engProse = structureProse ++ [ "topics/coding.md" ];
 
   # A role that reads and reports, changing nothing: the large-fixes
   # re-review's `reviewer`, a review-lead's lanes and requirement groups, the
@@ -144,11 +151,7 @@ let
 
   # A code-writing role's prose: building.md points at the engineering
   # instructions, so the two travel together, and its checks.
-  buildingProse = [
-    "shared/building.md"
-    "topics/engineering.md"
-    "topics/checks.md"
-  ];
+  buildingProse = [ "shared/building.md" ] ++ engProse ++ [ "topics/checks.md" ];
 
   # What every refine pass holds to, and where it writes its findings: the
   # pass name gives the file, so the lead finds each pass's table.
@@ -821,10 +824,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = [
-          "topics/engineering.md"
-          "topics/checks.md"
-        ];
+        prose = engProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
       # The /qa skill's planner.
