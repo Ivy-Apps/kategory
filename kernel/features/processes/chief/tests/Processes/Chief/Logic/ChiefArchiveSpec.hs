@@ -16,6 +16,7 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (AgentLaunch, Session (..))
 import Engine.Run.Stored.Event qualified as AgentLaunch (AgentLaunch (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Questions.Data.Derived.Pending (Waits (..))

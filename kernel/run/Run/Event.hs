@@ -130,11 +130,8 @@ import Engine.Run.Stored.Child (
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     Note (..),
-    RefusalCode (..),
     Session (..),
     Start (..),
-    childDeadline,
-    epochDeadline,
  )
 import Engine.Run.Stored.Principal (
     ChildTask (..),
@@ -168,18 +165,10 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Feedback.Data.Stored.Feedback (Sentiment)
 import Facts.Gaps.Data.Stored.Gap (Gap, GapMove, GapSource)
-import Facts.Notes.Data.Stored.Instruction (
-    About (..),
-    Instruction (..),
-    InstructionKind (..),
- )
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Decider (
-    Decider (..),
-    Proof (..),
-    ProofSource (..),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (Above, Proposal)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
@@ -222,7 +211,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.QId (QId)
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.RunLabel (RunLabel (..), parseRunLabel, runLabelText)
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),

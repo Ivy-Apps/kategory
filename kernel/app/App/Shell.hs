@@ -384,7 +384,7 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
-import Processes.Handover.Data.Stored.Handover (Handover)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
     SelfResume (..),

@@ -21,7 +21,9 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, (:>))
+import Engine.Run.Stored.Event (AgentLaunch (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Facts.Notes.Data.Stored.Instruction (Instruction (..), InstructionKind (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)

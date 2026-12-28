@@ -37,6 +37,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Engine.Run.Stored.Event (Session (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Weight (Weight (Important))
 import Engine.Testlib.ChildGen (childOf)

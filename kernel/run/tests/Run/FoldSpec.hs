@@ -47,6 +47,12 @@ import Engine.Graph.Step (
  )
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Event (
+    Note (..),
+    RefusalCode (..),
+    Session (..),
+    Start (..),
+ )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid, genStop)
 import Engine.Testlib.SpanGen (genSpanEnding, genTold)
@@ -54,11 +60,16 @@ import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (SimplifyPR))
 import Facts.Gaps.Data.Stored.Gap (Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), Sing (PlanS))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
@@ -234,6 +245,7 @@ import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Tier (Tier (..))

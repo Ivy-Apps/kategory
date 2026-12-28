@@ -7,6 +7,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
