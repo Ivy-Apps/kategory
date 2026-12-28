@@ -124,12 +124,6 @@ twoAsking bin hookBin repo = do
         qid <- askedQid bin at "Design" ["--to", "user", "which", "store?"]
         pure Asking {at, run, qid, code = codeFor letter qid}
 
--- | 'appendByHand', after the run's last line.
-appendLast :: FilePath -> Repo -> Text -> OlderEvent -> IO ()
-appendLast bin repo run event = do
-    next <- (+ 1) . length <$> dumpOf bin repo run
-    appendByHand repo run next event
-
 -- | These answers, relayed by chief's session with the user's words: what it printed.
 relayed :: FilePath -> Repo -> Text -> String -> IO [Text]
 relayed bin repo answers said =
