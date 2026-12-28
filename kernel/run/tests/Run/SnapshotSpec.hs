@@ -35,7 +35,15 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Engine.Graph.Flow (unqualify)
 import Engine.Store.EventRow (EventRow (..))
-import Engine.Store.Upcast (Upcasts (..), shipped, versionOf)
+import Engine.Store.Upcast (
+    Cause (..),
+    DropReason (..),
+    Upcaster (..),
+    Upcasts (..),
+    shipped,
+    upcastFrom,
+    versionOf,
+ )
 import Hedgehog (footnote, forAll, (===))
 import Run.Codec (
     Decoded (Known),
@@ -70,6 +78,14 @@ spec = describe "event payload corpus" $ do
         , filter (isNothing . entryOf) files
         )
             `shouldBe` ([], [])
+
+    it "asks no fixture of a dropped version, under its scoped name either" $
+        let dropped = [Dropped (DropReason "its verdicts named no id")]
+            table = shipped {upcasters = Map.insert "pick.final" dropped shipped.upcasters}
+         in Map.keys (Map.difference fixtures (fixturesOf table))
+                `shouldBe` [ "golden/events/pick.final/v1.json"
+                           , "golden/events/security/pick.final/v1.json"
+                           ]
 
     -- A repeated name would shadow its first decoder without a warning.
     it "names each live event type once" $
@@ -114,14 +130,20 @@ data Entry
 liveNames :: [Text]
 liveNames = eventNames <> Map.keys outcomeParsers
 
-catalogue :: [Entry]
-catalogue =
-    [ Live name version | name <- liveNames, version <- [1 .. versionOf shipped name]
-    ]
-        -- A scoped outcome's version keys on its unscoped name.
-        <> [Live "security/pick.final" 1]
-        <> [Alias old new | (old, new) <- Map.toList shipped.aliases]
-        <> map Retired (Set.toList shipped.retired)
+catalogue :: Upcasts -> [Entry]
+catalogue upcasts =
+    [Live name version | (name, version) <- live, not (dropped name version)]
+        <> [Alias old new | (old, new) <- Map.toList upcasts.aliases]
+        <> map Retired (Set.toList upcasts.retired)
+  where
+    live =
+        [(name, version) | name <- liveNames, version <- [1 .. versionOf upcasts name]]
+            -- A scoped outcome's version keys on its unscoped name.
+            <> [("security/pick.final", 1)]
+    dropped name version = case upcastFrom upcasts name version KeyMap.empty of
+        Left (DroppedFor _) -> True
+        Left NotReadable -> False
+        Right _ -> False
 
 corpus :: FilePath
 corpus = "golden/events"
@@ -135,7 +157,11 @@ entryOf file = Map.lookup file fixtures <|> caseOf
         Map.lookup (takeDirectory file <> ".json") fixtures
 
 fixtures :: Map FilePath Entry
-fixtures = Map.fromList (map (fixtureOf &&& id) catalogue)
+fixtures = fixturesOf shipped
+
+-- | The fixture each catalogue entry of a kernel with these upcasts needs.
+fixturesOf :: Upcasts -> Map FilePath Entry
+fixturesOf = Map.fromList . map (fixtureOf &&& id) . catalogue
 
 fixtureOf :: Entry -> FilePath
 fixtureOf = \case
