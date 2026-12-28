@@ -1038,19 +1038,21 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 === [if prints < 2 || kind == RoadmapWaits then actOf kind else ShowUser]
 
     describe "a roadmap item" $ do
-        it "is printed at most once in 30 minutes, unless an event of the item came between" $
-            hedgehog $ do
+        it
+            "is printed at most once in 30 minutes, unless an event of the item came between"
+            $ hedgehog
+            $ do
                 steps' <- forAll (Gen.list (Range.linear 0 40) genRoadmapStep)
                 let logged = watched steps'
                     prints = [line | line@Envelope {event = Chief (ItemsShown _)} <- logged]
                     pairs = zip prints (drop 1 prints)
-                    movedIn (earlier, later) =
+                    movedIn (first', second') =
                         or
-                            [ earlier.seq < line.seq && line.seq < later.seq
+                            [ first'.seq < line.seq && line.seq < second'.seq
                             | line@Envelope {event = Roadmap (PrSeen item _ _ _)} <- logged
                             , item == lower
                             ]
-                    isLong (earlier, later) = later.ts >= addUTCTime 1800 earlier.ts
+                    isLong (first', second') = second'.ts >= addUTCTime 1800 first'.ts
                 cover 20 "again after a change" (any (not . isLong) pairs)
                 cover 20 "again after 30 minutes" (any isLong pairs)
                 filter (\pair -> not (isLong pair || movedIn pair)) pairs === []
@@ -1079,9 +1081,13 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 `shouldBe` [False, True, True, True, True, True]
 
         it "takes the place of the approved row of its PR, and of no other row or PR" $
-            [ map kindOf (itemsOf (at 30) (roadmapFacts state prs))
+            [ [kindOf item | item@PullItem {} <- itemsOf (at 30) (roadmapFacts state prs)]
             | state <- [Approved (Approval headSha (at 10)) [], Conflicting]
-            , prs <- [[], ["https://github.com/Acme/API/pull/1"], ["https://github.com/acme/api/pull/2"]]
+            , prs <-
+                [ []
+                , ["https://github.com/Acme/API/pull/1"]
+                , ["https://github.com/acme/api/pull/2"]
+                ]
             ]
                 `shouldBe` [ [PrApproved]
                            , []
@@ -1163,6 +1169,8 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                            , (PrCheckSlow, "0dc9e3261c1819f3")
                            , (MainBroken, "97100f76036ead27")
                            , (PrMissing, "e74748e564e94931")
+                           , (RoadmapWaits, "4bac19a285f2d62b")
+                           , (RoadmapWaits, "a36e80857e50aa7c")
                            , (NoApproverSet, "def8a7e8ceb9e601")
                            , (SessionsBlind, "3d664eddbbe3612e")
                            , (GitHubBlind, "207def02c3c0e0b8")
@@ -1600,6 +1608,7 @@ archivables = mapMaybe $ \case
     ErroredItem {} -> Nothing
     PullItem {} -> Nothing
     SlowCheck {} -> Nothing
+    RoadmapItem {} -> Nothing
     MainRed _ _ -> Nothing
     PrNotFound _ -> Nothing
     ApproverMissing _ -> Nothing
@@ -1690,7 +1699,9 @@ facts sessions members pulls =
 -- | A run whose PR stands so, while the lower item of the roadmap has the PR at these URLs.
 roadmapFacts :: PullState -> [Text] -> Facts
 roadmapFacts state urls =
-    (facts (alive Resting) [owner (ready one)] [pull state]) {roadmap = RoadmapNow [] (prsAt urls)}
+    (facts (alive Resting) [owner (ready one)] [pull state])
+        { roadmap = RoadmapNow [] (prsAt urls)
+        }
 
 prsAt :: [Text] -> Map ItemId PrAddress
 prsAt urls = Map.fromList [(lower, address) | Just address <- map (prAddress . Url) urls]
@@ -1702,8 +1713,10 @@ genRoadmapStep :: Gen RoadmapStep
 genRoadmapStep =
     Gen.choice
         [ Later <$> Gen.element [10, 600, 1799, 1800]
-        , Logged <$> (sighting <$> Gen.element [lower, upper] <*> Gen.element [draft, CanMerge])
-        , Logged . Chief . (`acted` keyOf mergeFirst) <$> Gen.element [SeenCase, TakenCase, ToldCase]
+        , Logged
+            <$> (sighting <$> Gen.element [lower, upper] <*> Gen.element [draft, CanMerge])
+        , Logged . Chief . (`acted` keyOf mergeFirst)
+            <$> Gen.element [SeenCase, TakenCase, ToldCase]
         ]
 
 -- | The log of chief's run after these steps, with a watch that looks after each of them.
@@ -1711,13 +1724,15 @@ watched :: [RoadmapStep] -> [Envelope]
 watched = snd . foldl' step (at 0, [])
   where
     step (now, logged) = \case
-        Later wait -> let later = addUTCTime wait now in (later, look later logged)
+        Later wait -> let then' = addUTCTime wait now in (then', look then' logged)
         Logged event -> (now, look now (append now event logged))
     look now logged
         | null (openAt now chief' logged [mergeFirst]) = logged
         | otherwise = append now (Chief (printOf mergeFirst)) logged
     append now event logged =
-        logged <> [(inSession chief' (lineOf run (fromIntegral (length logged)) event)) {ts = now}]
+        logged
+            <> [ (inSession chief' (lineOf run (fromIntegral (length logged)) event)) {ts = now}
+               ]
 
 -- | These events of chief's session, a second apart.
 numbered :: [Event] -> [Envelope]

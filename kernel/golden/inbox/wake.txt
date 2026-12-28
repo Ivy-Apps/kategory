@@ -154,6 +154,18 @@ GitHub does not show a PR: show the user, then chief seen e74748e564e94931
 item e74748e564e94931
   pr: https://github.com/acme/api/pull/1
 
+a roadmap item waits for you: do the next step the item names, or park it
+item 4bac19a285f2d62b
+  roadmap item: lower
+  pr: https://github.com/acme/api/pull/1
+  before the merge: read the approver's words on the PR
+  next step: chief merge it
+
+a roadmap item waits for you: do the next step the item names, or park it
+item a36e80857e50aa7c
+  roadmap item: lower
+  next step: open its draft PR
+
 nobody is set to approve PRs: show the user, then chief seen def8a7e8ceb9e601
 item def8a7e8ceb9e601
   why: not named

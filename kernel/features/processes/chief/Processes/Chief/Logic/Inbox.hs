@@ -1212,7 +1212,8 @@ openAt now session logged items =
             && all ((< line.seq) . (.seq)) (lastRoadmapEvent due.item logged)
     -- A roadmap item stays chief's: to park it is what gives it to the user.
     isForUser key kind =
-        kind /= RoadmapWaits && any ((>= printsForChief) . length) (Map.lookup key prints)
+        kind /= RoadmapWaits
+            && any ((>= printsForChief) . length) (Map.lookup key prints)
     prints = printsOf logged
     acts = newestActs logged
     hides item (settling, line) = case settling of
