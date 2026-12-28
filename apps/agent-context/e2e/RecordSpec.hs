@@ -1,21 +1,19 @@
 -- | The built @agent-context@'s @record@ and @print@, over files in a temp dir.
 module RecordSpec (spec) where
 
-import Data.Aeson (Value, encodeFile, object, (.=))
+import Data.Aeson (encodeFile, object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
-import Testlib (agentContext, refuses, withFiles)
+import Testlib (agentContext, captureOf, refuses, toolOf, withFiles)
 
 spec :: Spec
 spec = describe "agent-context's views of a capture" $ do
-    it
-        "records the same for new prose of ours, another day and a skill dir elsewhere"
-        $ withFiles
-        $ \dir -> do
+    it "records the same for new prose of ours on another day" $
+        withFiles $ \dir -> do
             recordAs dir "old.lock" "# Role\nSince 2026-12-28.\n" (client "2026-12-28")
             recordAs dir "new.lock" "# Role\nBe brief.\n## New\n" (client "2027-03-01")
             diff dir `shouldReturn` (ExitSuccess, "", "")
@@ -80,19 +78,11 @@ write dir ours theirs = do
         (dir </> "installed.md")
         ("---\ntools: Read\n---\n\n" <> Text.unpack ours)
     encodeFile (dir </> "capture.json") $
-        object
-            [ "flavor" .= ("claude" :: Text)
-            , "name" .= ("role/r" :: Text)
-            , "system" .= [theirs, ours]
+        captureOf
+            "claude"
+            "role/r"
+            [ "system" .= [theirs, ours]
             , "messages" .= [object ["role" .= ("user" :: Text), "text" .= ("Do it" :: Text)]]
-            , "tools" .= [tool]
+            , "tools" .= [toolOf "Read" "Runs" (object [])]
             , "sent" .= [object ["owner" .= ("brief" :: Text), "text" .= ("Do it" :: Text)]]
-            ]
-  where
-    tool :: Value
-    tool =
-        object
-            [ "name" .= ("Read" :: Text)
-            , "description" .= ("Runs" :: Text)
-            , "schema" .= object []
             ]

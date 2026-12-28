@@ -440,9 +440,15 @@ listsOn = \case
     skillLine = DescriptionIn (Key "qa/SKILL.md")
 
 isAbout :: What -> Problem -> Bool
-isAbout what = (`elem` [Lost what, TwiceInBlock what, ForeignText what] <> counts)
-  where
-    counts = [ArrivedTimes copies wanted what | copies <- [0 .. 9], wanted <- [0, 1]]
+isAbout what = \case
+    Lost found -> found == what
+    ArrivedTimes _ _ found -> found == what
+    TwiceInBlock found -> found == what
+    ForeignText found -> found == what
+    ForeignLines found _ _ -> found == what
+    LostTool _ -> False
+    ForeignTool _ -> False
+    LacksInVain _ -> False
 
 flavorOn, leadOn :: Client -> Text
 flavorOn = \case

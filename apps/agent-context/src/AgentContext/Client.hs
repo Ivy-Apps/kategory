@@ -133,7 +133,7 @@ description text = case found of
 
 -- | Whether only a person can start the skill, so no client lists it.
 isManualOnly :: Text -> Bool
-isManualOnly = elem "disable-model-invocation: true" . foldMap fst . frontmatter
+isManualOnly = elem "disable-model-invocation: true" . frontmatterLines
 
 -- | How a role's session starts.
 data Start = Spawned | AsRoot
@@ -151,7 +151,7 @@ grantedTools client file = case client of
     OpenCode -> foldMap toolsOf . allowed <$> (decodeStrictText =<< valueOf "permission: ")
   where
     valueOf key =
-        case mapMaybe (Text.stripPrefix key) (foldMap fst (frontmatter file)) of
+        case mapMaybe (Text.stripPrefix key) (frontmatterLines file) of
             [value] | not (Text.null value) -> Just value
             _ -> Nothing
     allowed :: Map Text Value -> [Text]
@@ -198,7 +198,11 @@ preloadsExactly skills text = found == expected
 
 -- | Each line of the frontmatter with the lines after it.
 frontmatterTails :: Text -> [[Text]]
-frontmatterTails = tails . foldMap fst . frontmatter
+frontmatterTails = tails . frontmatterLines
+
+-- | None for a text with no frontmatter.
+frontmatterLines :: Text -> [Text]
+frontmatterLines = foldMap fst . frontmatter
 
 withoutFrontmatter :: Text -> Text
 withoutFrontmatter text = maybe text snd (frontmatter text)

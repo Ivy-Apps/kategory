@@ -1,5 +1,6 @@
 {- | Whether each text and tool arrived in a request as often as it should, and
-nothing else of ours with it. A request is captured from a client that ran against a fake model.
+nothing else of ours with it. A request is captured from a client that ran
+against a fake model.
 -}
 module AgentContext.Delivery (
     Capture (..),
@@ -283,7 +284,7 @@ split manifest deviations capture = do
 -- | Neither these texts nor their lines in a list are wanted.
 without :: Set Key -> Claim -> Claim
 without lacks claim
-    | any (`isOf` claim) lacks = Claim claim.what 0 claim.forms
+    | any (`isOf` claim) lacks = claim {wanted = 0}
     | otherwise = claim
 
 isOf :: Key -> Claim -> Bool
@@ -390,7 +391,7 @@ knownIn install roles capture held key source = case source.kind of
         about <- first (BadDescription key) (description source.file)
         let dir = skillDirIn skill (foldMap (foldMap toList) (received capture))
             briefs = [sent.text | sent <- capture.sent, sent.owner == Brief]
-            isListed = has (Skill skill) && not (isManualOnly source.file)
+            isListed = installs install (Skill skill) && not (isManualOnly source.file)
         pure
             [ whole Client.SkillFile {dir, briefs} . Just $
                 line (DescriptionIn key) (ListedSkill skill) isListed about
@@ -421,7 +422,6 @@ knownIn install roles capture held key source = case source.kind of
             , forms = [spell (listing install.client listed about)]
             }
     tools = map (.name) capture.tools
-    has = (`elem` map (.holds) install.files) . InContext
     copies = Map.findWithDefault 0 key held
     spell = canonical install.configDir (skillOf source.kind)
 

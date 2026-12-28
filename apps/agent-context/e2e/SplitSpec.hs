@@ -13,7 +13,7 @@ import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldReturn)
-import Testlib (agentContext, refuses)
+import Testlib (agentContext, captureOf, refuses, toolOf)
 
 spec :: Spec
 spec = describe "agent-context's split" $ do
@@ -230,25 +230,14 @@ asLead client changeRoles changeSkills =
 
 capture :: Client -> Text -> [Text] -> [Value] -> Value
 capture client name system tools =
-    object
-        [ "flavor" .= client.flavor
-        , "name" .= name
-        , "system" .= system
-        , "messages" .= ([] :: [Value])
-        , "tools" .= tools
-        , "sent" .= ([] :: [Value])
-        ]
+    captureOf client.flavor name ["system" .= system, "tools" .= tools]
 
 tool :: Text -> Value
 tool = toolWith "" ""
 
 toolWith :: Text -> Text -> Text -> Value
 toolWith about field name =
-    object
-        [ "name" .= name
-        , "description" .= ("Runs\n" <> about)
-        , "schema" .= object ["description" .= field]
-        ]
+    toolOf name ("Runs\n" <> about) (object ["description" .= field])
 
 firstOf :: [Text] -> Text
 firstOf = Text.concat . take 1

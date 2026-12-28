@@ -18,24 +18,14 @@ let
     claude-code.flavors
     opencode.flavors
   ];
+  delivery =
+    client: backend: agent-context.delivery (backend.delivery // { inherit client manifest; });
 in
 {
   lock = agent-context.check {
     inherit manifest;
     inherit (agents) fenceFixture;
   };
-  claude-delivery = agent-context.delivery (
-    claude-code.delivery
-    // {
-      client = "claude";
-      inherit manifest;
-    }
-  );
-  opencode-delivery = agent-context.delivery (
-    opencode.delivery
-    // {
-      client = "opencode";
-      inherit manifest;
-    }
-  );
+  claude-delivery = delivery "claude" claude-code;
+  opencode-delivery = delivery "opencode" opencode;
 }

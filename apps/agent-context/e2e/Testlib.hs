@@ -1,7 +1,16 @@
 -- | Runs the built @agent-context@, over files in a temp dir.
-module Testlib (binary, agentContext, refuses, withFiles, writeManifest) where
+module Testlib (
+    binary,
+    agentContext,
+    refuses,
+    withFiles,
+    writeManifest,
+    captureOf,
+    toolOf,
+) where
 
 import Data.Aeson (Value, encodeFile, object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.Foldable (for_)
 import Data.List (isInfixOf)
 import Data.String (fromString)
@@ -76,3 +85,16 @@ manifest dir withNote =
     note = at "note.md" ["text" .= text "note.md"]
     at file holds = fromString (dir </> file) .= object holds
     text = id :: Text -> Text
+
+-- | A captured request of a name in a flavor, empty but for these fields.
+captureOf :: Text -> Text -> [Pair] -> Value
+captureOf flavor name fields =
+    object $
+        ["flavor" .= flavor, "name" .= name]
+            <> [field .= ([] :: [Value]) | field <- ["system", "messages", "tools", "sent"]]
+            <> fields
+
+-- | A tool in one, by its name, description and schema.
+toolOf :: Text -> Text -> Value -> Value
+toolOf name description schema =
+    object ["name" .= name, "description" .= description, "schema" .= schema]
