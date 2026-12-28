@@ -36,6 +36,7 @@ module Facts.Roadmap.Testlib.Fixtures (
     endsAtMerge,
 
     -- * The roadmap of events
+    roadmapOf,
     decided,
     replayed,
 
@@ -153,6 +154,10 @@ needing needs item =
 
 endsAtMerge :: ItemId -> RoadmapEvent
 endsAtMerge item = ItemChanged item (Change Nothing Nothing Nothing Nothing (Just UntilMerged))
+
+-- | The roadmap of events that are all accepted.
+roadmapOf :: [RoadmapEvent] -> Roadmap
+roadmapOf = either (error . show) id . decided
 
 -- | The roadmap of these events, each at its place in the list, or the first refusal.
 decided :: [RoadmapEvent] -> Either Refusal Roadmap

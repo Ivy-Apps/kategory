@@ -85,9 +85,9 @@ printed theirs mine =
         (takenLines there theirRoadmap myRoadmap)
         (take theirRoadmap myRoadmap)
   where
-    theirRoadmap = roadmapOf (EventRef there) theirs
-    myRoadmap = roadmapOf at mine
-    roadmapOf line = either (error . show) id . replayed decide line emptyRoadmap
+    theirRoadmap = replayedAt (EventRef there) theirs
+    myRoadmap = replayedAt at mine
+    replayedAt line = either (error . show) id . replayed decide line emptyRoadmap
 
 -- | The add of an item an earlier take brought from this line of the other run.
 tookFrom :: Natural -> Item -> RoadmapEvent

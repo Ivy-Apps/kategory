@@ -131,9 +131,6 @@ retried ended events = retry ended (roadmapOf events) lower
 leaving :: [RoadmapEvent] -> Either EditRefusal RoadmapEvent
 leaving events = leaveOpen (roadmapOf events) lower flakyCheck
 
-roadmapOf :: [RoadmapEvent] -> Roadmap
-roadmapOf = either (error . show) id . decided
-
 threeStarts :: [RoadmapEvent]
 threeStarts = [building session lower [] | session <- sessions]
 
