@@ -4,12 +4,16 @@ module Run.Testlib.EditEvents (slotsPlanted, slotsPastCap, groupsPlanted, groups
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Set (Set)
-import Facts.Review.Data.Stored.Finding (Decision, FindingId)
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer)
-import Facts.Review.Logic.Evolve (PastCap, ReviewerWork)
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (OrderedShard)
-import Facts.Review.Logic.Verifiers (VerifierWork)
+import Facts.Review.Api (
+    Decision,
+    FindingId,
+    LockedReviewer,
+    OrderedShard,
+    PastCap,
+    ReviewerWork,
+    VerifierWork,
+ )
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Run.Edits (groupEvent, slotEdits, slotEvent)
 import Run.Event (Event)

@@ -51,7 +51,8 @@ data ChiefEvent
     deriving stock (Eq, Show)
 
 {- | An event's type, as the log and @state sql@'s @events.type@ spell it:
-@acted@ alone is a review's reply ('Run.Event.ActedOn').
+@acted@ alone is a review's reply
+('Facts.Workgraph.Data.Stored.Event.ActedOn').
 -}
 chiefEventType :: ChiefEvent -> Text
 chiefEventType = \case

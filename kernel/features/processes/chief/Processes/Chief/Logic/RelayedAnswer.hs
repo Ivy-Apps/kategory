@@ -23,16 +23,20 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Engine.Run.Stored.Event (EngineEvent (Voided), Start (..))
-import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     About (..),
     Instruction (..),
     InstructionKind (RuleInstruction),
+    NoteEvent (Instructed),
  )
-import Facts.Questions.Api (QuestionEvent (Answered, Asked))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..))
-import Facts.Questions.Data.Stored.Question (Question (..), deliver)
+import Facts.Questions.Api (
+    Asker (..),
+    Asking (..),
+    Decider (..),
+    Question (..),
+    QuestionEvent (Answered, Asked),
+    deliver,
+ )
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
 import Run.Fold qualified as Fold
