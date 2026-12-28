@@ -66,7 +66,8 @@ inputRefused = \case
         Refused
             { code = "blank_took_out"
             , what = inputText TookOutFlag
-            , why = "it takes the item and how its code left the branch, and that text is blank"
+            , why =
+                "it takes the item and how its code left the branch, and that text is blank"
             , fixes = pure listed
             }
     BriefAtUrl brief ->

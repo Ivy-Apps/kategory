@@ -32,7 +32,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
         listed `shouldContain` ["  needs: a"]
 
     it "moves an item first, and the one being built goes on" $ \world -> do
-        brief <- briefed world
+        brief <- briefedIn chiefOf world
         for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
         succeeds world ["roadmap", "change", "lower", "--pr", prUrl]
         editLog world (appendEvent (Roadmap (building "s9" lower [])))
@@ -42,7 +42,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
 
         listed <- called world ["roadmap"]
         (itemsIn listed, lineOf "lower" listed) `shouldBe` (["upper", "lower"], inWork)
-        inWork `shouldBe` ["lower: building"]
+        inWork `shouldBe` ["lower: started"]
 
     it "saves none of a change where one of its events is refused" $ \world -> do
         brief <- briefed world
@@ -51,7 +51,10 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
 
         (said, _) <-
             loggingNothing world $
-                refusal world "" (["roadmap", "change", "upper", "--took-out"] <> ["lower", "rebased", "--first"])
+                refusal
+                    world
+                    ""
+                    (["roadmap", "change", "upper", "--took-out"] <> ["lower", "rebased", "--first"])
 
         said `shouldSay` "chief"
         called world ["roadmap"] `shouldReturn` listed
@@ -61,7 +64,8 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             brief <- briefed world
             before' <- loggedEvents world
 
-            printed <- called world (["roadmap", "add", "a", "--brief", brief] <> ["--role", "10x"])
+            printed <-
+                called world (["roadmap", "add", "a", "--brief", brief] <> ["--role", "10x"])
 
             printed `shouldContain` ["read --role 10x as 10x-engineer"]
             (sort <$> loggedEvents world `gainedSince` before')
@@ -72,7 +76,11 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
 
             ran <-
                 loggingNothing world $
-                    state world (["roadmap", "add", "a", "--brief", brief] <> ["--role", "10x", "--after", "nope"])
+                    state
+                        world
+                        ( ["roadmap", "add", "a", "--brief", brief]
+                            <> ["--role", "10x", "--after", "nope"]
+                        )
 
             ran.code `shouldBe` 2
             ran `complainsOf` "read --role 10x as 10x-engineer"
@@ -80,7 +88,10 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
     it "refuses a brief whose bytes are not stored" $ \world -> do
         _ <- briefed world
         succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
-        url <- (\run lines' -> run <> ":" <> Text.pack (show (length lines'))) <$> runOf world <*> loggedEvents world
+        url <-
+            (\run lines' -> run <> ":" <> Text.pack (show (length lines')))
+                <$> runOf world
+                <*> loggedEvents world
 
         (said, _) <- loggingNothing world (refusal world "" (adding "a" url))
 
@@ -93,10 +104,16 @@ adding item brief = ["roadmap", "add", item, "--brief", brief, "--role", "engine
 
 -- | A run here that is not chief's, and the stored file an item is briefed with.
 briefed :: IORef World -> IO Text
-briefed world = do
-    run <- startedRun world
+briefed = briefedIn startedRun
+
+-- | The run this starts, and the stored file an item is briefed with.
+briefedIn :: (IORef World -> IO Text) -> IORef World -> IO Text
+briefedIn started world = do
+    run <- started world
     putFile world "/work/brief.md" "the brief\n"
-    succeeds world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+    succeeds
+        world
+        ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
     stored <- length <$> loggedEvents world
     pure (run <> ":" <> Text.pack (show stored))
 

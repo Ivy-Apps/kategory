@@ -306,8 +306,6 @@ import Facts.Review.Logic.Post (PostPlan (..), decodePostPlan)
 import Facts.Review.Logic.Seed (Tiered (..), lockedNames, lockedReviewers)
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Usage.Data.Stored.Usage (parseUsageRow)
-import Facts.Usage.Data.Stored.Usage qualified as Usage
 import Facts.Roadmap.Api qualified as Roadmap (
     Item (..),
     Progress (..),
@@ -318,6 +316,8 @@ import Facts.Roadmap.Api qualified as Roadmap (
     items,
     progressOf,
  )
+import Facts.Usage.Data.Stored.Usage (parseUsageRow)
+import Facts.Usage.Data.Stored.Usage qualified as Usage
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateArgs)
@@ -542,17 +542,6 @@ import Processes.Hooks.Logic.Route (
  )
 import Processes.Hooks.Logic.Route qualified as Route
 import Processes.Hooks.Workflows.Listener (Port, portText)
-import Processes.RoadmapCommands.Api qualified as Roadmap (
-    EditStop (..),
-    InputRefusal (BriefAtUrl),
-    StartSession (..),
-    TypedEdit,
-    editEvents,
-    endedStarts,
-    listLines,
-    typedBrief,
-    withNoRun,
- )
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
 import Processes.Poster.View.Command (
@@ -569,6 +558,17 @@ import Processes.Poster.Workflows.GitHub (
     reviewsPath,
  )
 import Processes.Poster.Workflows.Step qualified as Step
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    EditStop (..),
+    InputRefusal (BriefAtUrl),
+    StartSession (..),
+    TypedEdit,
+    editEvents,
+    endedStarts,
+    listLines,
+    typedBrief,
+    withNoRun,
+ )
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
@@ -642,8 +642,8 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import Shared.Show (jsonText, onOneLine)
 import Shared.Repaired (Repair (..), repairLine)
+import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -3381,13 +3381,20 @@ roadmapEdited :: (Shell es) => Roadmap.TypedEdit -> Eff es (Either Failure Text)
 roadmapEdited edit = do
     -- Read before the lock, and judged after the flags.
     brief <- maybe (pure (Right ())) briefStored (Roadmap.typedBrief edit)
-    orNoRun <$> onRun (\stamp run -> maybe (planned brief stamp run) (([],) . Left) (untaken stamp run))
+    orNoRun
+        <$> onRun
+            (\stamp run -> maybe (planned brief stamp run) (([],) . Left) (untaken stamp run))
   where
     planned brief stamp run =
         let (repairs, made) = Roadmap.editEvents run.state.roadmap edit
             told = Text.unlines (map repairLine repairs)
             refused failure = failure {shown = told <> failure.shown}
-            inWords = explainRefusal run.g (strictness run.state.start) (State.fuelOf run.state) run.state.at
+            inWords =
+                explainRefusal
+                    run.g
+                    (strictness run.state.start)
+                    (State.fuelOf run.state)
+                    run.state.at
             events = do
                 changes <- Bifunctor.first (inWords . stopped) made
                 Bifunctor.first (either id inWords) brief
@@ -3420,8 +3427,9 @@ startSessions roadmap = sequenceA (Map.fromSet known sessions)
             , Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item.id]
             , start <- Roadmap.allStarts underway.starts
             ]
-    known session =
-        Caller.ownRun session <$> firstEventsOf session >>= \case
+    known session = do
+        opened <- firstEventsOf session
+        case Caller.ownRun session opened of
             Caller.OwnRun run -> either (const Roadmap.OwnRunGoesOn) overOrOn <$> replayedRun run
             Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
             Caller.NoOwnRun -> unopened <$> sessionState session

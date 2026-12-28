@@ -1747,7 +1747,9 @@ spec = describe "App.Command" $ do
         it "of state roadmap add" $
             golden "usage/state-roadmap-add-help.txt" (helpOf ["roadmap", "add", "--help"])
         it "of state roadmap change" $
-            golden "usage/state-roadmap-change-help.txt" (helpOf ["roadmap", "change", "--help"])
+            golden
+                "usage/state-roadmap-change-help.txt"
+                (helpOf ["roadmap", "change", "--help"])
         it "of state slice" $
             golden "usage/state-slice-help.txt" (helpOf ["slice", "--help"])
         it "of state slice add" $

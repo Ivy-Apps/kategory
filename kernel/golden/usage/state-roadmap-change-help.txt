@@ -1,0 +1,21 @@
+Usage: state roadmap change <item> [--brief <run>:<seq>]
+                            [--role engineer|10x-engineer] [--issue <url>]
+                            [--after <id>,...|none] [--until merged|live]
+                            [--pr <pr-url>] [--took-out <id> <why>] [--first]
+
+  Change an item: each flag given replaces its field, all or none
+
+Available options:
+  --brief <run>:<seq>      the stored file its agent is started with
+  --role engineer|10x-engineer
+                           the lead that builds it
+  --issue <url>            an issue that holds its design; repeatable
+  --after <id>,...|none    all the items it needs first; given again, the lists
+                           join; quote a list with spaces
+  --until merged|live      when it is done
+  --pr <pr-url>            its pull request
+  --took-out <id>          the item whose code left its branch, then how it
+                           left: only chief's run may use it
+  --first                  move it to the front of the order: no work stops for
+                           it
+  -h,--help                Show this help text

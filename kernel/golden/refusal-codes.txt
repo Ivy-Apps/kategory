@@ -142,3 +142,12 @@ slice_job_fixed
 unknown_root
 root_closed
 link_cycle
+no_such_item
+several_items
+bad_new_item
+unread_flag
+blank_took_out
+brief_at_url
+nothing_to_change
+item_not_failed
+nothing_to_leave_open

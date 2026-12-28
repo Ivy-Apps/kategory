@@ -313,18 +313,6 @@ import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.RoadmapCommands.Api qualified as Roadmap (
-    ChangeOnly (..),
-    EditRefusal,
-    Fix (..),
-    InputRefusal,
-    Refused (..),
-    TypedEdit (..),
-    TypedFlags (..),
-    acceptedLines,
-    inputRefused,
-    notMade,
- )
 import Processes.Handover.Logic.Relay (
     EndWait,
     endWaitName,
@@ -339,6 +327,18 @@ import Processes.Hooks.Workflows.Listener (
     parsePort,
     portRangeText,
     portText,
+ )
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    ChangeOnly (..),
+    EditRefusal,
+    Fix (..),
+    InputRefusal,
+    Refused (..),
+    TypedEdit (..),
+    TypedFlags (..),
+    acceptedLines,
+    inputRefused,
+    notMade,
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
@@ -1826,8 +1826,8 @@ commandInfo steps scope argv =
         (,)
             <$> textOption
                 "took-out"
-                "<id> <why>"
-                "the code of this item left its branch, and how: only chief's run may use it"
+                "<id>"
+                "the item whose code left its branch, then how it left: only chief's run may use it"
             <*> textArgument "<why>"
     shardAdd =
         sub

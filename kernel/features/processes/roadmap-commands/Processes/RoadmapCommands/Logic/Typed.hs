@@ -11,7 +11,12 @@ module Processes.RoadmapCommands.Logic.Typed (
 ) where
 
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, withExceptT)
+import Control.Monad.Trans.Except (
+    ExceptT (..),
+    except,
+    runExceptT,
+    withExceptT,
+ )
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Maybe (fromMaybe)
@@ -66,32 +71,33 @@ data EditStop = NotRead InputRefusal | NotMade EditRefusal
 -- | What the edit logs, or why nothing, beside each repair made until then.
 editEvents ::
     Roadmap -> TypedEdit -> ([Repair], Either EditStop (NonEmpty RoadmapEvent))
-editEvents roadmap = runExceptT . \case
-    TypedAdd name brief role flags -> do
-        item <- reading (readNewItem name)
-        stored <- reading (readBrief brief)
-        lead <- reading (readRole role)
-        rest <- readChange roadmap Nothing Nothing flags
-        pure . pure $
-            ItemAdded
-                Item
-                    { id = item
-                    , issues = fromMaybe [] rest.issues
-                    , brief = stored
-                    , role = lead
-                    , after = fromMaybe Set.empty rest.after
-                    , until = fromMaybe UntilMerged rest.until
-                    , pr = Nothing
-                    , source = AddedHere
-                    }
-    TypedChange name brief role flags only -> do
-        item <- reading (readItem roadmap name)
-        change <- readChange roadmap brief role flags
-        pr <- traverse (reading . readPr) only.pr
-        tookOut <- traverse outOf only.tookOut
-        withExceptT NotMade . except $
-            changeEvents item ChangeFlags {tookOut, change, pr, first = only.first}
-    TypedDrop name -> pure . ItemDropped <$> reading (readItem roadmap name)
+editEvents roadmap =
+    runExceptT . \case
+        TypedAdd name brief role flags -> do
+            item <- reading (readNewItem name)
+            stored <- reading (readBrief brief)
+            lead <- reading (readRole role)
+            rest <- readChange roadmap Nothing Nothing flags
+            pure . pure $
+                ItemAdded
+                    Item
+                        { id = item
+                        , issues = fromMaybe [] rest.issues
+                        , brief = stored
+                        , role = lead
+                        , after = fromMaybe Set.empty rest.after
+                        , until = fromMaybe UntilMerged rest.until
+                        , pr = Nothing
+                        , source = AddedHere
+                        }
+        TypedChange name brief role flags only -> do
+            item <- reading (readItem roadmap name)
+            change <- readChange roadmap brief role flags
+            pr <- traverse (reading . readPr) only.pr
+            tookOut <- traverse outOf only.tookOut
+            withExceptT NotMade . except $
+                changeEvents item ChangeFlags {tookOut, change, pr, first = only.first}
+        TypedDrop name -> pure . ItemDropped <$> reading (readItem roadmap name)
   where
     outOf (lower, why) =
         (,)

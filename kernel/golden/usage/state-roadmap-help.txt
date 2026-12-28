@@ -1,0 +1,31 @@
+Usage: state roadmap [COMMAND]
+
+  The run's roadmap: bare, print its items; or add, change or drop one
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  add                      Add an item, last in the roadmap's order
+  change                   Change an item: each flag given replaces its field,
+                           all or none
+  drop                     Drop an item: its id is never used again
+
+What a flag also reads, and the form it reads it as. It prints a `read` line for
+each. The items here are a and b:
+- <item> a: also A | ' a '
+- add <item> a: also ' a '
+- --took-out a: also A | ' a '
+- --after a,b: also 'a, b' | 'a b' | 'a,b,' | 'a,b,a' | 'A,b' | a --after b
+- --after none: also None
+- --role 10x-engineer: also 10x | tenx-engineer | '10x engineer' | 10X-Engineer
+- --until live: also Live
+- --issue https://github.com/o/r/issues/1: also
+  'HTTPS://GitHub.com/o/r/issues/1' | 'https://github.com/o/r/issues/1/' |
+  'https://github.com/o/r/issues/1/files' |
+  'https://github.com/o/r/issues/1?query' |
+  'https://github.com/o/r/issues/1#part'
+- --pr https://github.com/o/r/pull/1: also 'HTTPS://GitHub.com/o/r/pull/1' |
+  'https://github.com/o/r/pull/1/' | 'https://github.com/o/r/pull/1/files' |
+  'https://github.com/o/r/pull/1?query' | 'https://github.com/o/r/pull/1#part'
+- --brief <run>:7: also ' <run>:7 '

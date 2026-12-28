@@ -66,7 +66,10 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
-import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr), Standing (NoDraftPr))
+import Facts.Roadmap.Api qualified as Roadmap (
+    Refusal (NoPr),
+    Standing (NoDraftPr),
+ )
 import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower, upper)
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
@@ -568,7 +571,10 @@ constructorSamples given =
            , linkRefused GapCluster.Cycle
            , RoadmapInputRefused (Roadmap.UnknownItem Roadmap.ItemName "nope")
            , RoadmapInputRefused $
-                Roadmap.SeveralItems Roadmap.AfterFlag "LOWER" (Roadmap.lower :| [Roadmap.upper])
+                Roadmap.SeveralItems
+                    Roadmap.AfterFlag
+                    "LOWER"
+                    (Roadmap.lower :| [Roadmap.upper])
            , RoadmapInputRefused (Roadmap.BadNewItem "a b" "it holds a space")
            , RoadmapInputRefused (Roadmap.NotAForm Roadmap.RoleFlag "boss")
            , RoadmapInputRefused Roadmap.BlankWhy
