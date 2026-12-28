@@ -60,18 +60,20 @@ import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (NoteEvent (..))
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..))
+import Facts.Questions.Api (Decider (..), QuestionEvent (..))
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (fixer)
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Epic (Epic, epicPr)
+import Facts.Workgraph.Api (
+    Epic,
+    TaskState (..),
+    TaskWork,
+    WorkgraphEvent (..),
+    epicPr,
+    fixer,
+ )
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
 import Processes.Hooks.Data.Stored.Observation (

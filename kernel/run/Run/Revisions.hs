@@ -2,7 +2,7 @@
 module Run.Revisions (revisionsIn) where
 
 import Data.Foldable (toList)
-import Facts.Workgraph.Logic.Slice qualified as Slice
+import Facts.Workgraph.Api qualified as Slice
 import Run.Edits (spanHeads)
 import Run.Event (Envelope (..), spansOf)
 import Shared.Stored.Id (SliceId)

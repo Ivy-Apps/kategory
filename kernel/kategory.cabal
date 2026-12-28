@@ -232,7 +232,6 @@ library run
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:processes-chief-stored
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:shared
@@ -362,7 +361,10 @@ library joined-app
 library facts-delivery
   import:          shared-properties
   hs-source-dirs:  features/facts/delivery
-  exposed-modules: Facts.Delivery.Data.Stored.Step.Ship
+  exposed-modules:
+    Facts.Delivery.Api
+    Facts.Delivery.Data.Stored.Step.Ship
+
   build-depends:
     , aeson
     , kategory:engine
@@ -373,11 +375,13 @@ library facts-feedback
   hs-source-dirs:  features/facts/feedback
   exposed-modules:
     Facts.Feedback.Api
+    Facts.Feedback.Data.Stored.Codec
     Facts.Feedback.Data.Stored.Event
     Facts.Feedback.Data.Stored.Feedback
     Facts.Feedback.View.Table
 
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:shared
     , text
@@ -408,11 +412,13 @@ library facts-notes
   hs-source-dirs:  features/facts/notes
   exposed-modules:
     Facts.Notes.Api
+    Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
     Facts.Notes.Data.Stored.Stopgap
 
   build-depends:
+    , aeson
     , containers
     , kategory:shared
     , text
@@ -421,6 +427,7 @@ library facts-planning
   import:          shared-properties
   hs-source-dirs:  features/facts/planning
   exposed-modules:
+    Facts.Planning.Api
     Facts.Planning.Data.Stored.Step.Gather
     Facts.Planning.Data.Stored.Step.Plan
     Facts.Planning.Data.Stored.Step.Ticket
@@ -446,6 +453,7 @@ library facts-questions
     Facts.Questions.View.Table
 
   build-depends:
+    , aeson
     , containers
     , kategory:engine
     , kategory:shared
@@ -456,10 +464,12 @@ library facts-requirements
   hs-source-dirs:  features/facts/requirements
   exposed-modules:
     Facts.Requirements.Api
+    Facts.Requirements.Data.Stored.Codec
     Facts.Requirements.Data.Stored.Event
     Facts.Requirements.Data.Stored.Requirement
 
   build-depends:
+    , aeson
     , containers
     , kategory:shared
     , text
@@ -471,6 +481,7 @@ library facts-review
     Facts.Review.Api
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Cause
+    Facts.Review.Data.Stored.Codec
     Facts.Review.Data.Stored.Conversation
     Facts.Review.Data.Stored.Event
     Facts.Review.Data.Stored.Finding
@@ -554,6 +565,7 @@ library facts-usage
   import:          shared-properties
   hs-source-dirs:  features/facts/usage
   exposed-modules:
+    Facts.Usage.Api
     Facts.Usage.Data.Stored.Usage
     Facts.Usage.View.Row
 
@@ -584,6 +596,7 @@ library facts-workgraph
     Facts.Workgraph.View.Table
 
   build-depends:
+    , aeson
     , containers
     , kategory:engine
     , kategory:shared
@@ -592,7 +605,10 @@ library facts-workgraph
 library flows-architect
   import:          shared-properties
   hs-source-dirs:  features/flows/architect
-  exposed-modules: Flows.Architect.Logic.Flow
+  exposed-modules:
+    Flows.Architect.Api
+    Flows.Architect.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-planning
@@ -603,7 +619,10 @@ library flows-architect
 library flows-blocks
   import:          shared-properties
   hs-source-dirs:  features/flows/blocks
-  exposed-modules: Flows.Blocks.Logic.Block
+  exposed-modules:
+    Flows.Blocks.Api
+    Flows.Blocks.Logic.Block
+
   build-depends:
     , kategory:engine
     , kategory:facts-delivery
@@ -615,7 +634,10 @@ library flows-blocks
 library flows-chief
   import:          shared-properties
   hs-source-dirs:  features/flows/chief
-  exposed-modules: Flows.Chief.Logic.Flow
+  exposed-modules:
+    Flows.Chief.Api
+    Flows.Chief.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-planning
@@ -624,7 +646,10 @@ library flows-chief
 library flows-engineer
   import:          shared-properties
   hs-source-dirs:  features/flows/engineer
-  exposed-modules: Flows.Engineer.Logic.Flow
+  exposed-modules:
+    Flows.Engineer.Api
+    Flows.Engineer.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:flows-blocks
@@ -632,7 +657,10 @@ library flows-engineer
 library flows-tenx
   import:          shared-properties
   hs-source-dirs:  features/flows/tenx
-  exposed-modules: Flows.Tenx.Logic.Flow
+  exposed-modules:
+    Flows.Tenx.Api
+    Flows.Tenx.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-delivery
@@ -645,6 +673,7 @@ library flows-upgrader
   import:          shared-properties
   hs-source-dirs:  features/flows/upgrader
   exposed-modules:
+    Flows.Upgrader.Api
     Flows.Upgrader.Logic.Adr
     Flows.Upgrader.Logic.Detect
     Flows.Upgrader.Logic.Detect.Item
@@ -668,8 +697,12 @@ library flows-upgrader
 library processes-chief-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/chief/stored
-  exposed-modules: Processes.Chief.Data.Stored.Event
+  exposed-modules:
+    Processes.Chief.Data.Stored.Codec
+    Processes.Chief.Data.Stored.Event
+
   build-depends:
+    , aeson
     , kategory:shared
     , text
     , time
@@ -699,8 +732,12 @@ library processes-handbacks
 library processes-handbacks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks/stored
-  exposed-modules: Processes.Handbacks.Data.Stored.Refusal
+  exposed-modules:
+    Processes.Handbacks.Data.Stored.Codec
+    Processes.Handbacks.Data.Stored.Refusal
+
   build-depends:
+    , aeson
     , kategory:shared
     , text
 
@@ -708,10 +745,12 @@ library processes-handover-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handover/stored
   exposed-modules:
+    Processes.Handover.Data.Stored.Codec
     Processes.Handover.Data.Stored.Handover
     Processes.Handover.Data.Stored.SelfResume
 
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:shared
     , text
@@ -1126,6 +1165,7 @@ library shared-tests
     Shared.Stored.ArtifactSpec
     Shared.Stored.FieldSpec
     Shared.Stored.FuelSpec
+    Shared.Stored.IdSpec
     Shared.Stored.IJsonSpec
     Shared.Stored.LineCountsSpec
     Shared.Stored.StepArtifactSpec
@@ -1162,6 +1202,8 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.DeadlineSpec
+    Engine.Run.Stored.EventSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -1215,7 +1257,6 @@ library run-tests
   other-modules:
     Run.CallerSpec
     Run.CodecSpec
-    Run.EventSpec
     Run.FoldSpec
     Run.InlineSpec
     Run.JobSpec
@@ -1602,7 +1643,6 @@ library facts-workgraph-tests
     Facts.Workgraph.View.TableSpec
 
   build-depends:
-    , aeson
     , containers
     , hedgehog
     , hspec
