@@ -70,6 +70,7 @@ module App.Command (
     roleFamilies,
 ) where
 
+import App.Friction qualified as Friction
 import App.Record (
     Args (..),
     Arity (..),
@@ -517,7 +518,7 @@ data Command
       if one is given, summed by these groups in this order, as TSV.
       -}
       ReportUsage Range (Maybe RunId) [Group]
-    | -- | What slowed agents down, ranked by runs hit, since this time, else in the last 3 days.
+    | -- | What slowed agents down, ranked by runs hit, since this time, else over 'Friction.defaultDays'.
       ReportFriction (Maybe UTCTime)
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
@@ -1352,7 +1353,10 @@ commandInfo steps scope argv =
                                         ( textOption
                                             "since"
                                             "<time>"
-                                            "only what came at or after this RFC 3339 time; else the last 3 days"
+                                            ( "only what came at or after this RFC 3339 time; else the last "
+                                                <> show Friction.defaultDays
+                                                <> " days"
+                                            )
                                         )
                                 )
                             <> sub

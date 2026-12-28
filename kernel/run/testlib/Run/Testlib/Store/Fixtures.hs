@@ -12,6 +12,7 @@ module Run.Testlib.Store.Fixtures (
     appendedAll,
     shippedProjections,
     contextRun,
+    balancedRun,
     refusedRun,
     fileRef,
     asking,
@@ -121,7 +122,7 @@ import Run.EventCodec (eventRow, runRow)
 import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
 import Run.Testlib.EventGen (genDecider)
-import Run.Testlib.LogLines (fuelSet, line, lineOf, started)
+import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
@@ -433,29 +434,34 @@ contextRun =
             NoRepo
             Fresh
 
+-- | A run's log: its start, its Fuel Balanced, then these events from seq 3 on.
+balancedRun :: RunId -> Event.Start -> [Event] -> NonEmpty Envelope
+balancedRun ofRun how events =
+    NonEmpty.zipWith
+        (lineOf ofRun)
+        (1 :| [2 ..])
+        (Event.Started how :| fuelSet Balanced : events)
+
 {- | A run whose log shows the agents' own friction: a hand-back refused at
 seq 3, a spawn refused at seq 4 and an agent's error at seq 5, its text of two
 lines.
 -}
 refusedRun :: RunId -> NonEmpty Envelope
 refusedRun ofRun =
-    NonEmpty.zipWith
-        (lineOf ofRun)
-        (1 :| [2 ..])
-        ( started
-            :| [ fuelSet Balanced
-               , Observed
-                    ( HandbackRefused
-                        Main
-                        (AgentRole "implementer")
-                        Nothing
-                        (Why "the run stopped")
-                        "READY the hand-back as sent"
-                    )
-               , SelfResumed (SpawnRefused Nothing Draining)
-               , Observed (AgentErrored Main RateLimited "You've hit\nyour limit")
-               ]
-        )
+    balancedRun
+        ofRun
+        start
+        [ Observed
+            ( HandbackRefused
+                Main
+                (AgentRole "implementer")
+                Nothing
+                (Why "the run stopped")
+                "READY the hand-back as sent"
+            )
+        , SelfResumed (SpawnRefused Nothing Draining)
+        , Observed (AgentErrored Main RateLimited "You've hit\nyour limit")
+        ]
 
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef

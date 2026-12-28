@@ -30,16 +30,17 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (
     Envelope (..),
-    Event (Extended, FedBack, GapMoved, GapSame, Gapped, Started),
+    Event (Extended, FedBack, GapMoved, GapSame, Gapped),
  )
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
-import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
+import Run.Testlib.LogLines (lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (
     asking,
     atStore,
+    balancedRun,
     cellsOf,
     column,
     contextRun,
@@ -48,7 +49,6 @@ import Run.Testlib.Store.Fixtures (
     writeLogs,
  )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (EventRef (..), RunId)
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Testlib.Spelled (oneLine, run, runId, titled, uri)
@@ -198,7 +198,10 @@ spec = describe "the store's read side" $ do
                         [ gapRun
                         , refusedRun run
                         , refusedRun rootRunId
-                        , extending memberRunId ["before the window", "older", "newest"]
+                        , balancedRun
+                            memberRunId
+                            start
+                            (map Extended ["before the window", "older", "newest"])
                         ]
                         >> rowsUnder "runs\ttimes"
                             <$> Log.frictionReport
@@ -216,6 +219,24 @@ spec = describe "the store's read side" $ do
                                    , ["2", "2", at 4, "spawn_refused", "draining", "\\N"]
                                    , ["1", "2", at 5, "extend", "\\N", "newest"]
                                    ]
+
+        it "friction: leaves a gap from before the window out of the clusters" $
+            withSystemTempDirectory "state-read" $
+                \dir ->
+                    atStore
+                        dir
+                        ( writeLogs
+                            [ balancedRun
+                                memberRunId
+                                start
+                                [Gapped (bareGap "before the window"), Gapped (bareGap "inside")]
+                            ]
+                            >> rowsUnder "runs\tgaps"
+                                <$> Log.frictionReport
+                                    (lineOf run 60 started).ts
+                                    (Just (lineOf run 4 started).ts)
+                        )
+                        `shouldReturn` [["1", "1", "m3mb:4", "slowdown", "inside"]]
 
         it "gaps: each gap as <run>:<seq>, where its fix stands" $
             withFixture (cellsOf <$> gapsTsv everything)
@@ -409,17 +430,14 @@ gapRunId = runId "g1ap"
 
 gapRun :: NonEmpty Envelope
 gapRun =
-    NonEmpty.zipWith
-        (lineOf gapRunId)
-        (1 :| [2 ..])
-        ( started
-            :| [ fuelSet Balanced
-               , Gapped (bareGap "slow")
-               , Gapped (bareGap "done")
-               , GapMoved 4 (Close (WontFix (oneLine "not now")))
-               , FedBack Negative (titled "too slow")
-               ]
-        )
+    balancedRun
+        gapRunId
+        start
+        [ Gapped (bareGap "slow")
+        , Gapped (bareGap "done")
+        , GapMoved 4 (Close (WontFix (oneLine "not now")))
+        , FedBack Negative (titled "too slow")
+        ]
 
 {- | The store a linked-gap test reads: a run whose gap is fixed, and a run
 of two gaps linked into its cluster and one gap of its own.
@@ -430,11 +448,11 @@ withLinked program =
         atStore
             dir
             ( writeLogs
-                [ gapsOf
+                [ balancedRun
                     rootRunId
                     (start {Event.repo = Just rootRepo})
                     [Gapped (bareGap "root"), GapMoved 3 (Close (Fixed (uri fixUrl)))]
-                , gapsOf
+                , balancedRun
                     memberRunId
                     start
                     [ Gapped (bareGap "dup")
@@ -446,12 +464,6 @@ withLinked program =
                 ]
                 >> program
             )
-  where
-    gapsOf runOf how events =
-        NonEmpty.zipWith
-            (lineOf runOf)
-            (1 :| [2 ..])
-            (Started how :| fuelSet Balanced : events)
 
 rootRunId, memberRunId :: RunId
 rootRunId = runId "rt1"
@@ -459,14 +471,6 @@ memberRunId = runId "m3mb"
 
 rootRepo :: Repo
 rootRepo = Repo "Ivy-Apps" "kategory"
-
--- | A run extended for these reasons, from its seq 3 on.
-extending :: RunId -> [Text] -> NonEmpty Envelope
-extending ofRun reasons =
-    NonEmpty.zipWith
-        (lineOf ofRun)
-        (1 :| [2 ..])
-        (started :| fuelSet Balanced : map Extended reasons)
 
 -- | The gaps report as @state report gaps@ prints it with no flag.
 gapsTsv :: (Log :> es) => Window -> Eff es Text

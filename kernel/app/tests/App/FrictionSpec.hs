@@ -3,10 +3,9 @@ module App.FrictionSpec (spec) where
 
 import App.Friction (
     HookOnly (..),
+    Signal (..),
     SignalGroup (..),
-    Treatment (..),
     friction,
-    treatmentOf,
     windowStart,
  )
 import Data.Char (isControl)
@@ -110,9 +109,9 @@ spec = describe "state report friction, from the store's rows" $ do
             gaps' <- forAll (Gen.shuffle gaps)
             friction since Nothing groups' gaps' === friction since Nothing groups gaps
 
-        it "ranks every signal it may, up to 20" . hedgehog $ do
+        it "ranks every signal but stop, voided and overridden, up to 20" . hedgehog $ do
             groups <- forAll genGroups
-            let rankable = length (filter ((/= Unranked) . treatmentOf . (.signal)) groups)
+            let rankable = length (filter ((`notElem` unranked) . (.signal.text)) groups)
             cover 5 "more than 20" (rankable > 20)
             length (ranking (friction since Nothing groups [])) === min 20 rankable
 
@@ -156,6 +155,7 @@ spec = describe "state report friction, from the store's rows" $ do
     clusterRows = rowsUnder "runs\tgaps"
     now = UTCTime (fromGregorian 2026 12 28) 0
     codes = ["why", "it's"]
+    unranked = ["stop", "voided", "overridden"]
 
 -- | Groups as the store gives them: one per signal and code.
 genGroups :: Gen [SignalGroup]
@@ -210,7 +210,7 @@ group ::
     Text -> Maybe Text -> Int -> Int -> Maybe Text -> SignalGroup
 group signal code runs times detail =
     SignalGroup
-        { signal
+        { signal = Signal signal
         , code
         , runs = fromIntegral runs
         , times = fromIntegral times

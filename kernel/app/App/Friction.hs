@@ -4,10 +4,12 @@ by how many runs it hit. It ranks the groups "App.Reports" reads from
 Pure: the store's rows and the window's start come in, text goes out.
 -}
 module App.Friction (
+    Signal (..),
     SignalGroup (..),
     HookOnly (..),
     Treatment (..),
     treatmentOf,
+    defaultDays,
     windowStart,
     friction,
     newestFirst,
@@ -32,9 +34,14 @@ import Shared.Show (counted, sanitize, sqlLoad, sqlText)
 import Shared.Stored.Id (EventRef (..), eventRefText)
 import Shared.Stored.Words (timeText, tshow)
 
+-- | What a row of @v_signals@ says happened, such as @refused@; its code says why.
+newtype Signal = Signal {text :: Text}
+    deriving stock (Eq, Ord, Show)
+    deriving newtype (FromJSON)
+
 -- | The rows of @v_signals@ in the window with one signal and code.
 data SignalGroup = SignalGroup
-    { signal :: Text
+    { signal :: Signal
     , code :: Maybe Text
     , runs :: Natural
     , times :: Natural
@@ -65,8 +72,8 @@ data Treatment
 is listed here: one this list does not know shows its code alone.
 @spawn_refused@'s detail only repeats its code.
 -}
-treatmentOf :: Text -> Treatment
-treatmentOf = \case
+treatmentOf :: Signal -> Treatment
+treatmentOf signal = case signal.text of
     "stop" -> Unranked
     "voided" -> Unranked
     "overridden" -> Unranked
@@ -77,9 +84,13 @@ treatmentOf = \case
     "stuck" -> WithDetail
     _ -> CodeOnly
 
--- | Where the window starts: at the time given, else 3 days before now.
+-- | The days the window goes back when no start is given.
+defaultDays :: Int
+defaultDays = 3
+
+-- | Where the window starts: at the time given, else 'defaultDays' before now.
 windowStart :: UTCTime -> Maybe UTCTime -> UTCTime
-windowStart now = fromMaybe (addUTCTime (negate (3 * nominalDay)) now)
+windowStart now = fromMaybe (addUTCTime (negate (fromIntegral defaultDays * nominalDay)) now)
 
 -- | The report of the window that starts at this time, its groups and gaps in any order.
 friction :: UTCTime -> Maybe HookOnly -> [SignalGroup] -> [ReportedGap] -> Text
@@ -128,7 +139,7 @@ signalLines groups =
         [ Just (tshow group.runs)
         , Just (tshow group.times)
         , Just group.lastSeen
-        , Just group.signal
+        , Just group.signal.text
         , group.code
         , if showsDetail group.signal then sanitize <$> group.detail else Nothing
         ]
@@ -139,7 +150,9 @@ unrankedLine groups = case sortOn (\(signal, times) -> (Down times, signal)) act
     [] -> ""
     counts ->
         "Not ranked, as they block nobody: "
-            <> Text.intercalate ", " [signal <> " " <> tshow times | (signal, times) <- counts]
+            <> Text.intercalate
+                ", "
+                [signal.text <> " " <> tshow times | (signal, times) <- counts]
             <> "\n"
   where
     acts =
@@ -199,7 +212,7 @@ casesLine since group = "The cases of the first line: " <> sqlLoad query <> "\n"
     query =
         Text.unwords
             [ "SELECT " <> Text.intercalate ", " columns <> " FROM v_signals"
-            , "WHERE signal = " <> sqlText group.signal
+            , "WHERE signal = " <> sqlText group.signal.text
             , "AND code IS " <> maybe "NULL" sqlText group.code
             , "AND time >= " <> sqlText (timeText since)
             , "ORDER BY " <> newestFirst
@@ -213,5 +226,5 @@ newestFirst :: Text
 newestFirst = "time DESC, run_id, seq DESC"
 
 -- | Whether the report may print this signal's detail, or select it.
-showsDetail :: Text -> Bool
+showsDetail :: Signal -> Bool
 showsDetail = (== WithDetail) . treatmentOf
