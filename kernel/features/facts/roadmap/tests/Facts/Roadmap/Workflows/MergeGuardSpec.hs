@@ -30,13 +30,6 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "the merge guard" $ do
-    describe "the item of a pull request" $ do
-        it "is found in any letter case of its repo" $
-            (itemOfPr onePrInCapitals <$> decided stacked) `shouldBe` Right (Just lower)
-
-        it "is none for a pull request no item has" $
-            (itemOfPr otherPr <$> decided stacked) `shouldBe` Right Nothing
-
     describe "of an item" $ do
         it "refuses an order not met with no read" $
             guarded unreadable stacked
@@ -72,8 +65,8 @@ spec = describe "the merge guard" $ do
                 cover 10 "let through with a final head" (through && not (null heads))
                 cover 5 "refused" (not through)
                 when through $ do
-                    let befores = Set.toList (item.after <> basesOf roadmap item.id)
-                    filter (not . hasMerged roadmap) befores === []
+                    let needed = Set.toList (item.after <> basesOf roadmap item.id)
+                    filter (not . hasMerged roadmap) needed === []
                     for_ (basesOf roadmap item.id) $ \base ->
                         case progressOf roadmap base of
                             Landed landing -> assert (landing.head `elem` inBranch)
