@@ -326,7 +326,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                     forAll . Gen.element $
                         [Voided (saidAt scene) "a slip", insteadOf (saidAt scene) RuleInstruction]
                 let off = judgedOn [saying AutonomousInstruction, switchOff]
-                off === judgedOn [saying GoalInstruction]
+                off === judgedOn [saying GoalInstruction, switchOff]
                 assert (isLeft off)
 
         it "answers a parked question though a permission holds the same words" $
