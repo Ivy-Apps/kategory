@@ -36,13 +36,15 @@
 # time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
+# chief roadmap <act> <item> ...: logs in chief's run what chief did about an
+# item of its roadmap: park, retry, leave-open or deploy.
 # chief seen <handle>...: these items the watch printed wake chief no more.
 # chief take <handle>: this session works on the item, so it hides for 30 min.
 # chief tell <run> [--item <handle>] "<text>": where the run's session takes
 # messages, and the text to send. Exit 2: that session is gone.
 # chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
 #
-# These eight are the kernel's: its output, words and exit codes are chief's.
+# These nine are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -65,7 +67,7 @@ main() {
       shift
       admin "$@"
       ;;
-    open | acts | merge | seen | take | tell | answer) in_kernel "$@" ;;
+    open | acts | merge | roadmap | seen | take | tell | answer) in_kernel "$@" ;;
     watch) watch "$@" ;;
     sessions)
       shift
@@ -88,6 +90,7 @@ usage() {
   echo "       chief acts"
   echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief roadmap park|retry|leave-open|deploy <item> ... (chief roadmap --help lists each one)"
   echo "       chief seen <handle>..."
   echo "       chief take <handle>"
   echo "       chief tell <run> [--item <handle>] \"<text>\""
