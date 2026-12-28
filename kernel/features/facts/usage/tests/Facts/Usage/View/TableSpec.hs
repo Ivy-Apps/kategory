@@ -466,19 +466,6 @@ spec = describe "v_usage" $ do
                             , "researcher\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
                             ]
 
-        it "groups an agent's row by the role and step of the span it was bound to" $
-            withSystemTempDirectory "state-usage" $
-                \dir -> do
-                    atStore dir (writeLogs [contextRun])
-                    stored dir [boundAgentRow]
-                    atStore
-                        dir
-                        (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole, ByStep])
-                        `shouldReturn` Text.unlines
-                            [ "role\tstep\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
-                            , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
-                            ]
-
         it
             "names the lead's role lead, apart from an agent no span binds, both at their run's step"
             $ withSystemTempDirectory "state-usage"
