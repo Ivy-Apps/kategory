@@ -1155,7 +1155,8 @@ spec = describe "App.Command" $ do
             ]
                 `shouldBe` [True, False]
 
-        it "takes the user's words that switch the autonomous mode, and the line they replace" $
+        it
+            "takes the user's words that switch the autonomous mode, and the line they replace" $
             [ case parse ("chief" : "autonomous" : argv) of
                 Right (Command.Chief (Command.SwitchMode command)) ->
                     Just (command.turn, verbatimText command.words, command.replaces)

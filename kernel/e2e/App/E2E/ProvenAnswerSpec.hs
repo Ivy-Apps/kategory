@@ -139,7 +139,11 @@ onPermission = stateSpec $ \bin hookBin -> describe "chief's confirm of a 10x's 
 
     it "stands on the autonomous mode's line alone, until the user turns it off" $ \repo -> do
         asked <- launchedAtConfirm bin hookBin repo
-        _ <- called bin asked.chief ["chief", "autonomous", "on", "go on, confirm plans tonight"]
+        _ <-
+            called
+                bin
+                asked.chief
+                ["chief", "autonomous", "on", "go on, confirm plans tonight"]
 
         _ <- succeeded =<< onTonight bin asked asked.qid
 

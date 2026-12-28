@@ -8,7 +8,12 @@ import Control.Monad (foldM_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Hedgehog (PropertyT, annotateShow, evalEither, forAll, (===))
 import Numeric.Natural (Natural)
-import Processes.Autonomous.Testlib.Model (Model (..), Step (..), genSteps, stepped)
+import Processes.Autonomous.Testlib.Model (
+    Model (..),
+    Step (..),
+    genSteps,
+    stepped,
+ )
 import Processes.Autonomous.Testlib.Model qualified as Model
 import Run.Event (
     Event (Instructed, Started),
@@ -17,10 +22,10 @@ import Run.Event (
     Start (..),
  )
 import Run.Fold (Append (..), RunState, append)
-import Shared.Stored.StepArtifact (RunFlow (Leads))
 import Run.Testlib.LogLines (line, logOf, start)
 import Run.Testlib.RunGen (fleetGraph, replayedOn)
 import Shared.Stored.FlowName (LedFlow (Fleet))
+import Shared.Stored.StepArtifact (RunFlow (Leads))
 import Shared.Stored.Text (Verbatim)
 import Shared.Testlib.TextGen (genVerbatim)
 import Test.Hspec (Spec, describe, it)
