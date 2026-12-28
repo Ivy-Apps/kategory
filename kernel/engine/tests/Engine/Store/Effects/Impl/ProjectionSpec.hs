@@ -348,7 +348,7 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                     `shouldReturn` [Only (fromIntegral version :: Int)]
                 rowsIn dir `shouldReturn` before
 
-    it "leaves a projection whose DDL text differs at an open that leaves stale ones" $
+    it "leaves a projection whose DDL differs at a LeaveStale open" $
         withRun $ \dir _ -> do
             otherRoundProblems dir
             unchanged <- schemaVersion dir
