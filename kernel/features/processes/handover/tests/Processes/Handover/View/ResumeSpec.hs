@@ -51,6 +51,7 @@ import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (dropWhileEnd)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -71,6 +72,7 @@ import Hedgehog (Gen, annotateShow, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Api (Bytes (..), Page (..), Section (..), pages)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet (
     Cost (..),
@@ -360,10 +362,10 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         out <- called world ["resume"]
         let marked section' =
                 [ last (takeWhile (/= "BIG") ws)
-                | ws <- map Text.words (tierOf section' out)
+                | ws <- map Text.words section'
                 , "BIG" `elem` ws
                 ]
-        (marked "core", marked "useful")
+        (marked (coreOf out), marked (tierOf "useful" out))
             `shouldBe` (["\"big\"", "/work/big.md"], ["digest"])
 
     it
@@ -384,10 +386,10 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     pure (n, body, fromMaybe tier retier)
                 (,noted) <$> called world ["resume"]
             let loads n = Text.isInfixOf ("and id = " <> tshow n <> "\"")
-                inside section' p = length (filter p (tierOf section' out))
+                inside section' p = length (filter p section')
             for_ noted $ \(n, body, tier) ->
-                ( inside "core" (Text.isInfixOf body)
-                , inside "useful" (loads n)
+                ( inside (coreOf out) (Text.isInfixOf body)
+                , inside (tierOf "useful" out) (loads n)
                 , length (filter (Text.isInfixOf body) out)
                 )
                     === case tier of
@@ -396,6 +398,87 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                         Archive -> (0, 0, 0)
             map (fst . Text.breakOn " items") (take 1 (tierOf "archive" out))
                 === ["archive [0.0]: " <> tshow (length [() | (_, _, Archive) <- noted])]
+
+    describe "the order of a packet" $ do
+        it
+            "leads with the handover and what is open, then what binds the run, the rest of its state, core by notes, plan and files, and last what loads on demand"
+            $ \world -> do
+                run <- packedRun world
+                putFile world "/work2/log.txt" "a log\n"
+                for_
+                    [ ["artifact", "log.txt", "--kind", "research", "--tier", "core"]
+                        <> ["--label", "ci"]
+                    , ["note", "--tier", "core", "--topic", "design", Text.replicate 48000 "n"]
+                    , ["record", "gap", "--source", "harness", "--kind", "kernel"]
+                        <> ["--severity", "blocker", "a", "gap"]
+                    , ["record", "task", "held", "t1", "https://github.com/o/r/pull/3#x"]
+                    , ["ask", "--kind", "Design", "which", "cache?"]
+                    ]
+                    (succeeds world)
+
+                out <- called world ["resume"]
+
+                titlesOf out
+                    `shouldBe` [ "Your context"
+                               , "resume run"
+                               , "take over:"
+                               , "handover " <> run <> ":35"
+                               , "next:"
+                               , "since the"
+                               , "where:"
+                               , "open questions"
+                               , "goal: ship"
+                               , "instructions (2,"
+                               , "decisions (1,"
+                               , "owed to"
+                               , "epics:"
+                               , "tasks (breakdown"
+                               , "held wakes"
+                               , "open workers"
+                               , "open gaps"
+                               , "stopgaps (2,"
+                               , "labels: ci"
+                               , "child runs:"
+                               , "sessions:"
+                               , "Your Fuel"
+                               , "note \"design\""
+                               , "plan " <> run <> ":17"
+                               , "research " <> run <> ":38"
+                               , "core is"
+                               , "useful [0.5]:"
+                               , "archive [0.0]:"
+                               , "How to"
+                               , "- Every"
+                               , "- Load"
+                               , "- BIG"
+                               ]
+
+        it "prints the live state commands last of the state, before the Fuel rows" $ \world -> do
+            _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
+
+            out <- called world ["resume"]
+
+            take 2 (dropWhile (/= "live state") (titlesOf out))
+                `shouldBe` ["live state", "Your Fuel"]
+
+        it
+            "keeps the handover, where the run stands and its open questions on page 1, over a goal longer than a page and many decisions"
+            $ \world -> do
+                _ <- startedIn world ["--goal", Text.replicate 30000 "g"]
+                for_ [1 :: Int .. 40] $ \i -> do
+                    picked <- askedQId world ["--kind", "Pick", "which", "lib", tshow i]
+                    succeeds world $
+                        ["rule", picked, "--answer", "zod", "--why", "used", "--cost", "none"]
+                succeeds world (reviewedHandover "half")
+                succeeds world ["ask", "--kind", "Design", "which", "store?"]
+
+                out <- called world ["resume"]
+
+                let first :| rest = pages (Bytes 0) (Section Nothing out :| [])
+                ( drop 3 (map (Text.takeWhile (/= ' ')) (titlesOf (Text.lines first.body)))
+                    , null rest
+                    )
+                    `shouldBe` (["handover", "next:", "since", "where:", "open"], False)
 
     it "prints the brief a spawned lead was spawned with as its run's goal" $ \world -> do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
@@ -484,7 +567,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         for_
             [["goal", "second"], ["rule", "ask first"], ["goal", "third"]]
             (\said -> called world (["record", "instructed"] <> said))
-        let asked = takeWhile (/= "where:") . linesFrom "goal: " <$> called world ["resume"]
+        let asked = takeWhile (/= "") . linesFrom "goal: " <$> called world ["resume"]
             retier seq' tier = called world ["retier", seq', "--tier", tier]
 
         _ <- retier "2" "archive"
@@ -764,7 +847,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
     indexOf =
         dropWhileEnd Text.null
             . takeWhile (not . startsWithAny ["fix: ", "How to load:"])
-            . linesFrom "core ["
+            . linesFrom "handover "
     runOfHeader = map (Text.takeWhile (/= ',')) . take 1 . drop 1
     noteLines = filter ("note \"traps\"" `Text.isInfixOf`)
     handover = reviewedHandover "s"
@@ -1055,7 +1138,22 @@ tierOf name out = case linesFrom (name <> " [") out of
     title : rest -> title : takeWhile (not . startsWithAny titles) rest
     [] -> []
   where
-    titles = ["core [", "useful [", "archive [", "How to load:"]
+    titles = ["useful [", "archive [", "How to load:"]
+
+{- | A packet's core, which has no title of its own: all before the useful
+tier, the lines that open the packet included.
+-}
+coreOf :: [Text] -> [Text]
+coreOf = takeWhile (not . Text.isPrefixOf "useful [")
+
+{- | The first two words of each line that opens a part of a packet: no
+indented line, none of a table and no blank one.
+-}
+titlesOf :: [Text] -> [Text]
+titlesOf =
+    map (Text.unwords . take 2 . Text.words)
+        . filter (not . startsWithAny ["  ", "|"])
+        . filter (not . Text.null)
 
 -- | Every later call runs in the session @STATE_SESSION@ names.
 inSession :: IORef World -> String -> IO ()

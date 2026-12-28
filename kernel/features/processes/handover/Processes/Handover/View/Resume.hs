@@ -1,8 +1,10 @@
 {- | @state resume@'s packet (#552's Appendix B section E, tiered by #651):
-what a fresh agent needs to take a run up again. Core is printed in full:
-every kernel fact, then the core notes and files. Every useful item is one
-line with its cost and the command that loads it; the archive is a count.
-A pure function of the run's log, so the same log prints the same bytes,
+what a fresh agent needs to take a run up again, as titled sections
+("Processes.Handover.View.Section"). What it acts on first leads: the last
+agent's summary and next steps, where the run stands and its open questions.
+Core is printed in full: every kernel fact, then the core notes, the plan and
+the other files. Every useful item is one line with its cost and the command
+that loads it; the archive is a count. A pure function of the run's log, so the same log prints the same bytes,
 and the log cut at @--until k@ prints the packet as it was after line @k@.
 
 Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
@@ -19,6 +21,7 @@ module Processes.Handover.View.Resume (
     keptOf,
     loadedItems,
     packet,
+    packetSections,
     tieredIndex,
     Missing (..),
     missingOf,
@@ -42,7 +45,6 @@ import App.Show (
     pendingLines,
     quoted,
     replacedNote,
-    section,
  )
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
@@ -120,7 +122,13 @@ import Processes.Handover.View.Packet (
     tokensText,
  )
 import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Section (blocked, sectionLines)
+import Processes.Handover.View.Section (
+    Section (..),
+    blocked,
+    sectionLines,
+    sectionText,
+    titled,
+ )
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     observationType,
@@ -369,8 +377,11 @@ plannedScope state logged = foldMap scope (latestPlan (keptOf logged))
   where
     scope path =
         ("plan: " <> Text.pack path)
-            : foldMap (block "goal:" . verbatimText . snd) (goalOf state)
-                <> decisions (const []) state logged
+            : foldMap
+                sectionLines
+                ( foldMap (blocked "goal:" . verbatimText . snd) (goalOf state)
+                    <> decisions (const []) state logged
+                )
 
 -- | The path of the latest plan these lines took: the plan step's outcome names it.
 latestPlan :: [Envelope] -> Maybe FilePath
@@ -415,19 +426,26 @@ missingFix = \case
             <> " "
             <> tierFlag Core
 
-{- | The packet's lines, as @state resume@ prints them: the line the context
-size prints under, who and where the run is, then each tier, most important
-first, then the rule for loading them.
--}
+-- | The packet as @state resume@ prints it: its sections' texts, joined.
 packet :: Input -> Text
-packet input =
-    Text.unlines
-        ( "Your context size prints right below this packet."
-            : header input
-                <> takeOver input
-                <> tieredIndex input
-                <> loadingRule (coreTokens (factsTokens input) (itemsOf input))
+packet = foldMap sectionText . packetSections
+
+{- | The packet's sections: the line the context size prints under, who the
+run is and how to take it over, the kernel's facts, the Fuel rows, then each
+tier's items and the rule for loading them.
+-}
+packetSections :: Input -> NonEmpty Section
+packetSections input =
+    Section
+        Nothing
+        ( ["Your context size prints right below this packet.", header input]
+            <> takeOver input
+            <> [""]
         )
+        :| factsOf input
+        <> fuelRows input
+        <> itemSections input
+        <> loadingRule (coreCost input)
 
 {- | The packet's tiers, most important first: core in full, each useful item
 a line, the archive a count. What a context handover shows before it is
@@ -435,42 +453,83 @@ taken, so the leaving agent retiers what its successor would load.
 -}
 tieredIndex :: Input -> [Text]
 tieredIndex input =
-    coreTier input items (factsOf input) (factsTokens input)
+    foldMap sectionLines $
+        spaced
+            [ Section
+                Nothing
+                [ tierTitle Core
+                    <> ": printed below, "
+                    <> tokensText (coreCost input)
+                    <> " tok"
+                ]
+            ]
+            <> factsOf input
+            <> itemSections input
+
+{- | The run's items by tier: each core item in full with, past the soft
+budget, the ones to demote, then the useful list, then the archive's count.
+-}
+itemSections :: Input -> [Section]
+itemSections input =
+    spaced
+        ( foldMap (coreItem input) (sortOn (coreRank . (.ref)) core)
+            <> foldMap demotions (nonEmpty (overBudget (factsTokens input) items))
+        )
         <> usefulTier input items
         <> archiveTier input items
   where
     items = itemsOf input
+    core = [item | item <- items, item.tier == Core]
+
+-- | Where core prints an item: the notes, then the plan, then the rest.
+coreRank :: ItemRef -> Int
+coreRank = \case
+    NoteItem _ _ -> 0
+    FileItem _ file | file.kind == Artifact.Plan -> 1
+    FileItem _ _ -> 2
+    UrlItem {} -> 2
+    SpanItem _ -> 2
+
+-- | These sections under a blank line, nothing for none.
+spaced :: [Section] -> [Section]
+spaced = \case
+    [] -> []
+    sections -> Section Nothing [""] : sections
 
 -- | The run's items, tiered ("Processes.Handover.View.Packet").
 itemsOf :: Input -> [Item]
 itemsOf input = Packet.index input.state.tiers (kept input)
 
 -- | The kernel's facts, the first of core.
-factsOf :: Input -> [Text]
+factsOf :: Input -> [Section]
 factsOf input = foldMap ($ input) kernelFacts
 
 factsTokens :: Input -> Tokens
-factsTokens = Packet.textCost . Text.unlines . factsOf
+factsTokens = Packet.textCost . foldMap sectionText . factsOf
+
+-- | What core costs to load: the kernel's facts and every core item.
+coreCost :: Input -> Tokens
+coreCost input = coreTokens (factsTokens input) (itemsOf input)
 
 {- | The kernel's facts, core by kind, what a fresh agent acts on first:
-what the user asked, what the last agent handed over and what happened
-since, where the run works, then the decisions and what is still open. An
-empty one prints nothing.
+what the last agent handed over and what happened since, where the run works
+and its open questions. Then what binds it: the goal, the instructions and
+the decisions. Then the rest of the run's state. An empty one prints nothing.
 -}
-kernelFacts :: [Input -> [Text]]
+kernelFacts :: [Input -> [Section]]
 kernelFacts =
-    [ goal
-    , instructions
-    , handover
+    [ handover
     , sinceHandover
     , place
+    , openQuestions
+    , goal
+    , instructions
+    , \input ->
+        decisions (replacedNote input.state.run input.logged) input.state input.logged
     , owed
     , epics
     , tasks
     , heldWakes
-    , openQuestions
-    , \input ->
-        decisions (replacedNote input.state.run input.logged) input.state input.logged
     , openWorkers
     , openGaps
     , stopgaps
@@ -480,29 +539,15 @@ kernelFacts =
     , liveState
     ]
 
-{- | Core, in full: the kernel facts, then each core item, then, past the
-soft budget, the items to demote, each with the command that does.
--}
-coreTier :: Input -> [Item] -> [Text] -> Tokens -> [Text]
-coreTier input items facts factsCost =
-    [ ""
-    , tierTitle Core
-        <> ": printed below, "
-        <> tokensText (coreTokens factsCost items)
-        <> " tok"
-    ]
-        <> facts
-        <> foldMap (coreItem input) [item | item <- items, item.tier == Core]
-        <> foldMap demotions (nonEmpty (overBudget factsCost items))
-
 -- | The items to demote, each with its cost and the command that does.
-demotions :: NonEmpty Item -> [Text]
+demotions :: NonEmpty Item -> [Section]
 demotions demoted =
-    ( "core is over its soft budget of "
-        <> tokensText coreBudget
-        <> " tok. Demote what you do not need now:"
-    )
-        : map ("  " <>) (table (map row (toList demoted)))
+    titled
+        ( "core is over its soft budget of "
+            <> tokensText coreBudget
+            <> " tok. Demote what you do not need now:"
+        )
+        (table (map row (toList demoted)))
   where
     row item =
         [ itemName item.ref
@@ -512,15 +557,22 @@ demotions demoted =
 
 {- | A core item in full: a note's text, a file's stored bytes, a URL. A file
 whose bytes the run never stored prints its line and the command that loads it.
-Its digests follow, a line each.
+Its digests follow, a line each, in its section: a page that starts at one
+names the item.
 -}
-coreItem :: Input -> Item -> [Text]
-coreItem input item = coreBody input item <> table (map (digestRow input) item.digests)
+coreItem :: Input -> Item -> [Section]
+coreItem input item =
+    [ Section
+        printed.title
+        (printed.body <> table (map (digestRow input) item.digests))
+    | printed <- coreBody input item
+    ]
 
-coreBody :: Input -> Item -> [Text]
+-- | The item alone, as one section.
+coreBody :: Input -> Item -> [Section]
 coreBody input item = case item.ref of
     NoteItem n note ->
-        block
+        blocked
             ( "note "
                 <> quoted note.topic
                 <> bigMark item.cost
@@ -531,7 +583,7 @@ coreBody input item = case item.ref of
             note.text
     FileItem n file -> case Map.lookup n input.bodies of
         Just (Blob bytes) ->
-            block
+            blocked
                 ( Text.unwords
                     [ fileKindText file.kind
                     , here input n
@@ -541,17 +593,21 @@ coreBody input item = case item.ref of
                     ]
                 )
                 (decodeUtf8Lenient bytes)
-        Nothing -> table [itemRow input item]
-    UrlItem n kind uri -> [Text.unwords [urlKindText kind, here input n, uriText uri]]
-    SpanItem _ -> table [itemRow input item]
+        Nothing -> [row]
+    UrlItem n kind uri ->
+        [Section Nothing [Text.unwords [urlKindText kind, here input n, uriText uri]]]
+    SpanItem _ -> [row]
+  where
+    row = Section Nothing (table [itemRow input item])
 
 {- | Each useful item, one line each, with its cost and the command that
 loads it, and its digests indented under it.
 -}
-usefulTier :: Input -> [Item] -> [Text]
-usefulTier input items = case foldMap rowsOf (filter ((== Useful) . (.tier)) items) of
-    [] -> ["", tierTitle Useful <> ": none"]
-    rows -> "" : (tierTitle Useful <> ": load on demand") : map ("  " <>) (table rows)
+usefulTier :: Input -> [Item] -> [Section]
+usefulTier input items =
+    spaced $ case foldMap rowsOf (filter ((== Useful) . (.tier)) items) of
+        [] -> [Section Nothing [tierTitle Useful <> ": none"]]
+        rows -> titled (tierTitle Useful <> ": load on demand") (table rows)
   where
     rowsOf item = itemRow input item : map (digestRow input) item.digests
 
@@ -560,52 +616,55 @@ command that loads the log. Archived notes and spans are in the log; an
 archived file's bytes are not, so its cost adds to the log's. An archived
 item's digests count as items too.
 -}
-archiveTier :: Input -> [Item] -> [Text]
+archiveTier :: Input -> [Item] -> [Section]
 archiveTier input items =
-    [ ""
-    , tierTitle Archive
-        <> ": "
-        <> tshow (length archived + length digests)
-        <> " items and "
-        <> tshow (length input.logged)
-        <> " events, "
-        <> tokensText
-            ( Tokens
-                ( logCost
-                    + sum [costTokens i.cost | i <- archived, FileItem {} <- [i.ref]]
-                    + sum [(Packet.fileCost d.file).tokenCount | d <- digests]
-                )
+    spaced $
+        titled
+            ( tierTitle Archive
+                <> ": "
+                <> tshow (length archived + length digests)
+                <> " items and "
+                <> tshow (length input.logged)
+                <> " events, "
+                <> tokensText
+                    ( Tokens
+                        ( logCost
+                            + sum [costTokens i.cost | i <- archived, FileItem {} <- [i.ref]]
+                            + sum [(Packet.fileCost d.file).tokenCount | d <- digests]
+                        )
+                    )
+                <> " tok"
             )
-        <> " tok"
-    , "  state dump " <> runIdText input.state.run
-    ]
+            ["state dump " <> runIdText input.state.run]
   where
     archived = [item | item <- items, item.tier == Archive]
     digests = foldMap (.digests) archived
     logCost = (Packet.cost input.logBytes).tokenCount
 
 -- | How to load the tiers, with this run's core cost, budget and BIG cutoff.
-loadingRule :: Tokens -> [Text]
+loadingRule :: Tokens -> [Section]
 loadingRule core =
-    [ ""
-    , "How to load:"
-    , "- Read every core item now: "
-        <> tokensText core
-        <> " tok, against a soft budget of "
-        <> tokensText coreBudget
-        <> " tok."
-    , "- Load a useful item when your task touches its topic."
-    , "- BIG = over "
-        <> tokensText bigCutoff
-        <> " tok: read its digest, or have a researcher make one"
-    , "  and register it with `state artifact <path> --kind "
-        <> fileKindText Artifact.Research
-        <> " --label "
-        <> runLabelText digestLabel
-        <> " --from <seq> "
-        <> tierFlag Useful
-        <> "`."
-    ]
+    spaced
+        [ Section
+            (Just "How to load:")
+            [ "- Every core item is printed above: "
+                <> tokensText core
+                <> " tok, against a soft budget of "
+                <> tokensText coreBudget
+                <> " tok."
+            , "- Load a useful item when your task touches its topic."
+            , "- BIG = over "
+                <> tokensText bigCutoff
+                <> " tok: read its digest, or have a researcher make one"
+            , "  and register it with `state artifact <path> --kind "
+                <> fileKindText Artifact.Research
+                <> " --label "
+                <> runLabelText digestLabel
+                <> " --from <seq> "
+                <> tierFlag Useful
+                <> "`."
+            ]
+        ]
 
 -- | A tier's section title, with its weight.
 tierTitle :: Tier -> Text
@@ -683,29 +742,30 @@ costText = \case
     Sized tokens -> tokensText tokens
     Unsized -> "-"
 
-{- | The run, its role (the flow it leads), where it stands and its Fuel,
-then its lead's Fuel rows at that level once the run recorded one.
--}
-header :: Input -> [Text]
+-- | The run, its role (the flow it leads), where it stands and its Fuel.
+header :: Input -> Text
 header input =
-    ( "resume run "
+    "resume run "
         <> runIdText input.state.run
         <> " ("
-        <> flowText flow
+        <> flowText (runFlowName input.state.start.flow)
         <> "), "
         <> standingText (standingOf input.state)
         <> " at "
         <> stateNameText (askedAt input.state)
         <> ", fuel "
         <> fuelName (fuelOf input.state)
-    )
-        -- The recorded level, never 'fuelOf''s default: rows at a level nobody chose would mislead.
-        -- Blank lines around it: a line right after a table would read as its row.
-        : foldMap
-            (\shown -> "" : Text.lines shown <> [""])
-            (fuelBlock flow =<< input.state.fuel)
+
+{- | The lead's Fuel rows at the level the run recorded, never at 'fuelOf''s
+default: rows at a level nobody chose would mislead.
+-}
+fuelRows :: Input -> [Section]
+fuelRows input = foldMap shown (fuelBlock flow =<< input.state.fuel)
   where
     flow = runFlowName input.state.start.flow
+    shown block = case Text.lines block of
+        [] -> []
+        heading : rows -> spaced [Section (Just heading) rows]
 
 -- | Where a run stands, as the header names it.
 standingText :: Standing -> Text
@@ -719,14 +779,16 @@ spawned lead's bind logs that brief as its goal. With none, the command that
 logs it. An archived goal gives way to the newest one that is not. A fleet
 run archives each goal once done, so its line names the goal by its seq.
 -}
-goal :: Input -> [Text]
+goal :: Input -> [Section]
 goal input = case (goalOf (unarchived input.state), goalOf input.state) of
     (Just (n, text), _)
         | input.state.start.flow == Leads Fleet ->
-            ["goal: " <> instructionLine n GoalInstruction text]
-        | otherwise -> block "goal:" (verbatimText text)
-    (Nothing, Just _) -> ["goal: none open, each is archived"]
-    (Nothing, Nothing) -> ["goal: none - log it: " <> missingFix NoGoal]
+            line ("goal: " <> instructionLine n GoalInstruction text)
+        | otherwise -> blocked "goal:" (verbatimText text)
+    (Nothing, Just _) -> line "goal: none open, each is archived"
+    (Nothing, Nothing) -> line ("goal: none - log it: " <> missingFix NoGoal)
+  where
+    line text = [Section Nothing [text]]
 
 {- | The user's instructions in force, newest first, each in the user's own
 words, by the bare seq @--replaces@ takes. The goal the goal line shows is
@@ -734,9 +796,9 @@ left out, and so is an archived one; an older goal still in force keeps its
 line and seq. Words chief relayed on a question name it and its reply, as other
 parts of them may answer other runs.
 -}
-instructions :: Input -> [Text]
+instructions :: Input -> [Section]
 instructions input =
-    section
+    titled
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
             ( [instructionLine n instruction.kind instruction.text]
@@ -764,9 +826,9 @@ instructionLine n kind text =
     Text.unwords [tshow n, instructionKindText kind, quoted (verbatimText text)]
 
 -- | Where the run works: its worktree and repo, its PR and its notes dir.
-place :: Input -> [Text]
+place :: Input -> [Section]
 place input =
-    section
+    titled
         "where:"
         [ "worktree: "
             <> Text.pack (absPathText worktree)
@@ -803,11 +865,11 @@ takeOver input = case standingOf input.state of
     run = input.state.run
 
 -- | The latest handover: why, its summary and its next steps, in full.
-handover :: Input -> [Text]
+handover :: Input -> [Section]
 handover input = foldMap told (lastHandover input)
   where
     told (n, handedOver) =
-        block
+        blocked
             ( "handover "
                 <> here input n
                 <> " ("
@@ -815,23 +877,24 @@ handover input = foldMap told (lastHandover input)
                 <> "):"
             )
             (verbatimText handedOver.summary)
-            <> ( "next:"
-                    : zipWith
-                        (\i step -> "  " <> tshow i <> ". " <> verbatimText step)
-                        [1 :: Int ..]
-                        (toList handedOver.next)
-               )
+            <> titled
+                "next:"
+                ( zipWith
+                    (\i step -> tshow i <> ". " <> verbatimText step)
+                    [1 :: Int ..]
+                    (toList handedOver.next)
+                )
 
 {- | What moved the run after its latest handover, oldest first: each step
 taken, each override and each question asked since and still open, the newest
 'sinceCap' of them. Printed at all, it marks the handover's next steps stale.
 -}
-sinceHandover :: Input -> [Text]
+sinceHandover :: Input -> [Section]
 sinceHandover input = foldMap (since . fst) (lastHandover input)
   where
     since n =
         let moved = foldMap movedBy (filter ((> n) . (.seq)) (kept input))
-         in section
+         in titled
                 ( "since the handover ("
                     <> tshow (length moved)
                     <> ", its next steps may be stale):"
@@ -865,9 +928,9 @@ the user must do by hand, oldest first, then each forwarded question's
 answer. Epics and answers wait on the user only in a run the user started;
 a need waits on the user in any run.
 -}
-owed :: Input -> [Text]
+owed :: Input -> [Section]
 owed input =
-    section
+    titled
         "owed to the user:"
         ( userStarted
             principal
@@ -904,9 +967,9 @@ owed input =
             )
 
 -- | The run's epics by name, each at its stage.
-epics :: Input -> [Text]
+epics :: Input -> [Section]
 epics input =
-    section
+    titled
         "epics:"
         [epicRow name epic | (name, epic) <- Map.toList input.state.epics]
 
@@ -914,17 +977,16 @@ epics input =
 the fold knows: first those of each breakdown a later one replaced, as
 they stood then.
 -}
-tasks :: Input -> [Text]
+tasks :: Input -> [Section]
 tasks input =
     concat
-        [ title listed.seq
-            : map
-                ("  " <>)
-                ( table
-                    ( ["id", "status", "at_work", "base", "pr", "head", "child run"]
-                        : map (taskRow fan) (Work.nodesOf Task.kind fan)
-                    )
+        [ titled
+            (title listed.seq)
+            ( table
+                ( ["id", "status", "at_work", "base", "pr", "head", "child run"]
+                    : map (taskRow fan) (Work.nodesOf Task.kind fan)
                 )
+            )
         | current <- fans input
         , (title, fan) <-
             map ((replacedTitle,) . asWork) current.replaced <> [(currentTitle, current)]
@@ -962,9 +1024,9 @@ taskRow fan task =
             )
         (Nothing, False) -> ("running", [])
 
-heldWakes :: Input -> [Text]
+heldWakes :: Input -> [Section]
 heldWakes input =
-    section
+    titled
         ("held wakes (" <> tshow (length held) <> "):")
         (capped ("state dump " <> runIdText input.state.run) (reverse held))
   where
@@ -974,9 +1036,9 @@ heldWakes input =
         , (task, url) <- fan.notes.held
         ]
 
-openQuestions :: Input -> [Text]
+openQuestions :: Input -> [Section]
 openQuestions input =
-    section
+    titled
         ("open questions (" <> tshow (length open) <> "):")
         (capped "state pending" (reverse open))
   where
@@ -987,9 +1049,9 @@ oldest first, so the decisions the later ones build on lead: each at the
 latest line that decided it, with this note on its answer and the user's
 later words under it.
 -}
-decisions :: (QId -> [Text]) -> RunState -> NonEmpty Envelope -> [Text]
+decisions :: (QId -> [Text]) -> RunState -> NonEmpty Envelope -> [Section]
 decisions noteOn state logged =
-    section
+    titled
         ("decisions (" <> tshow (length decided) <> ", oldest first):")
         (concat decided)
   where
@@ -1022,9 +1084,9 @@ decisions noteOn state logged =
 {- | Each subagent the run spawned that has not ended: its span, role and
 the first line of its brief.
 -}
-openWorkers :: Input -> [Text]
+openWorkers :: Input -> [Section]
 openWorkers input =
-    section
+    titled
         ("open workers (" <> tshow (length open) <> "):")
         [ here input spanId.spanSeq
             <> " "
@@ -1047,9 +1109,9 @@ openWorkers input =
 full, oldest first and once per text, then a count of the rest. The header
 counts them all, and the blockers among them.
 -}
-openGaps :: Input -> [Text]
+openGaps :: Input -> [Section]
 openGaps input =
-    section
+    titled
         ( "open gaps ("
             <> tshow (length open)
             <> ", "
@@ -1072,9 +1134,9 @@ openGaps input =
 what an agent recorded when no typed command fit, and when and why, so a
 stale one shows. Nothing the kernel decides reads them.
 -}
-stopgaps :: Input -> [Text]
+stopgaps :: Input -> [Section]
 stopgaps input =
-    section
+    titled
         ( "stopgaps ("
             <> tshow (Map.size input.state.stopgaps)
             <> ", never read by the kernel):"
@@ -1091,41 +1153,42 @@ stopgaps input =
         ]
 
 -- | Each label's count of lines and its newest, by label, with the command that loads its lines.
-labels :: Input -> [Text]
+labels :: Input -> [Section]
 labels input = case Map.toList (labelled (kept input)) of
     [] -> []
     byLabel ->
-        ( "labels: "
-            <> Text.intercalate
-                ", "
-                [ runLabelText label
-                    <> " "
-                    <> tshow (length seqs)
-                    <> " (last "
-                    <> here input (NonEmpty.last seqs)
-                    <> ")"
-                | (label, seqs) <- byLabel
-                ]
-        )
-            : [ "  load: "
-                    <> sqlLoad
-                        ( "select seq, type, data from events where run_id = "
-                            <> run
-                            <> " and seq in (select event_seq from labels where run_id = "
-                            <> run
-                            <> " and label = "
-                            <> sqlText (runLabelText label)
-                            <> ") order by seq"
-                        )
-              | (label, _) <- byLabel
-              ]
+        titled
+            ( "labels: "
+                <> Text.intercalate
+                    ", "
+                    [ runLabelText label
+                        <> " "
+                        <> tshow (length seqs)
+                        <> " (last "
+                        <> here input (NonEmpty.last seqs)
+                        <> ")"
+                    | (label, seqs) <- byLabel
+                    ]
+            )
+            [ "load: "
+                <> sqlLoad
+                    ( "select seq, type, data from events where run_id = "
+                        <> run
+                        <> " and seq in (select event_seq from labels where run_id = "
+                        <> run
+                        <> " and label = "
+                        <> sqlText (runLabelText label)
+                        <> ") order by seq"
+                    )
+            | (label, _) <- byLabel
+            ]
   where
     run = sqlText (runIdText input.state.run)
 
 -- | Every child run of the run's fan-outs, with its notes dir and the command that resumes it.
-childRuns :: Input -> [Text]
+childRuns :: Input -> [Section]
 childRuns input =
-    section
+    titled
         "child runs:"
         ( concat
             [ [ Text.unwords
@@ -1155,9 +1218,9 @@ childRuns input =
     word = tokenWordName
 
 -- | Each harness session, as @v_sessions@ has it: from its first line in the run to its last.
-sessions :: Input -> [Text]
+sessions :: Input -> [Section]
 sessions input =
-    section
+    titled
         "sessions:"
         [ Text.unwords
             [ sid
@@ -1173,15 +1236,18 @@ sessions input =
         ]
 
 -- | CI and mergeable state are live GitHub reads: the run's own PR's commands.
-liveState :: Input -> [Text]
+liveState :: Input -> [Section]
 liveState input = foldMap (reads' . urlText) (recordedPr input.state)
   where
     reads' url =
-        [ "live state (not in the log): gh pr checks "
-            <> url
-            <> "; gh pr view "
-            <> url
-            <> " --json mergeable"
+        [ Section
+            Nothing
+            [ "live state (not in the log): gh pr checks "
+                <> url
+                <> "; gh pr view "
+                <> url
+                <> " --json mergeable"
+            ]
         ]
 
 -- | The lines replay keeps: every fact of the packet reads these alone.
@@ -1223,10 +1289,6 @@ newestOnes load items = case splitAt (length items - sinceCap) items of
 -- | The lines since a handover the packet prints.
 sinceCap :: Int
 sinceCap = 15
-
--- | The lines of a 'blocked' text.
-block :: Text -> Text -> [Text]
-block title = foldMap sectionLines . blocked title
 
 {- | At most 'cap' items, newest first as given, then how many more and the
 command that lists them all (Appendix E's inline caps).
