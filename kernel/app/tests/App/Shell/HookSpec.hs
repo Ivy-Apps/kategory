@@ -54,7 +54,9 @@ import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (NoArea, NoToken, Why))
-import Processes.Hooks.Data.Stored.Observation (Observation (DecisionMade, HandbackRefused))
+import Processes.Hooks.Data.Stored.Observation (
+    Observation (DecisionMade, HandbackRefused),
+ )
 import Run.Event (
     Envelope (..),
     Event (
@@ -464,8 +466,9 @@ spec = describe "state-hook over the doubles" $ do
                 , ("the lead's pipe, then the lead's pipe", byPipe, byPipe)
                 ]
                 $ \(routes, refusedBy, retriedBy) ->
-                    it ("logs a refused hand-back's lines, and its retry's new one alone, by " <> routes) $
-                        \world -> do
+                    it
+                        ("logs a refused hand-back's lines, and its retry's new one alone, by " <> routes)
+                        $ \world -> do
                             sliceBound world
                             before' <- logged world
 
@@ -499,9 +502,9 @@ spec = describe "state-hook over the doubles" $ do
                 envelopes <- logged world
 
                 [ (qidText asking.question.qid, tshow envelope.seq)
-                    | envelope <- envelopes
-                    , Asked asking _ <- [envelope.event]
-                    ]
+                  | envelope <- envelopes
+                  , Asked asking _ <- [envelope.event]
+                  ]
                     `shouldSatisfy` \case
                         [(qid, seq')] -> (":" <> seq') `Text.isSuffixOf` qid
                         _ -> False
@@ -511,7 +514,8 @@ spec = describe "state-hook over the doubles" $ do
                 before' <- logged world
 
                 for_ ["ci-fixer", "fixer", "fixer"] $ \role ->
-                    succeeded =<< stateIn world "READY fixed\nDecided: kept SQLite\n" ["handback", role]
+                    succeeded
+                        =<< stateIn world "READY fixed\nDecided: kept SQLite\n" ["handback", role]
                 events <- map (.event) <$> logged world `gainedSince` before'
 
                 linesIn events

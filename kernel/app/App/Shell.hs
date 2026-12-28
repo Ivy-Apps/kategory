@@ -188,7 +188,13 @@ import Effectful.Error.Static (
  )
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
 import Engine.Graph.Flow (AgentRole (..), ScopePath, roleText)
-import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..), atStepOf, placeName)
+import Engine.Graph.Graph (
+    Node (..),
+    OpenGraph (..),
+    Place (..),
+    atStepOf,
+    placeName,
+ )
 import Engine.Graph.Step (
     EventName,
     SomeOutcome (..),
@@ -2882,7 +2888,10 @@ linesLogged steps agent role message (LockedRun stamp run) =
                 (recordedLines new <> untold)
                 (LockedRun stamp after)
         Left refusal ->
-            LinesLogged [] (refusedText "handback" run refusal <> untold) (LockedRun stamp run)
+            LinesLogged
+                []
+                (refusedText "handback" run refusal <> untold)
+                (LockedRun stamp run)
   where
     sourced line = (Hook.lineSource run.state.run agent line, Handback.lineEvent line)
     unheld =

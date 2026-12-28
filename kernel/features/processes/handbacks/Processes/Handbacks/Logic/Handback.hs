@@ -176,7 +176,13 @@ import Shared.Stored.StepArtifact (
     parseNamesOrNone,
     shaText,
  )
-import Shared.Stored.Text (OneLine, Verbatim, flattened, oneLineText, parseOneLine)
+import Shared.Stored.Text (
+    OneLine,
+    Verbatim,
+    flattened,
+    oneLineText,
+    parseOneLine,
+ )
 
 data Handback = Handback
     { token :: Maybe Token

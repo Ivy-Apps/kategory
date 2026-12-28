@@ -58,7 +58,12 @@ import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (NoToken),
     RefusalCase (..),
  )
-import Processes.Handbacks.Logic.Handback (LoggedLine, lineEvent, loggedLines, tokenWords)
+import Processes.Handbacks.Logic.Handback (
+    LoggedLine,
+    lineEvent,
+    loggedLines,
+    tokenWords,
+ )
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (DrainFinished),
     Tokens (..),
@@ -1317,7 +1322,8 @@ spec = describe "the hooks" $ do
                         )
             eventsOf role = map lineEvent . said (flattened "ship") role
             fixerRole = AgentRole "fixer"
-        it "are new alone in a role's second hand-back, unless both name different agents"
+        it
+            "are new alone in a role's second hand-back, unless both name different agents"
             . hedgehog
             $ do
                 (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
@@ -1332,7 +1338,8 @@ spec = describe "the hooks" $ do
             (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
             (before', after') <- forAll ((,) <$> genLines <*> genLines)
             let ciFixer = AgentRole "ci-fixer"
-            logsAfter (fixerRole, one, before') (ciFixer, other, after') === eventsOf ciFixer after'
+            logsAfter (fixerRole, one, before') (ciFixer, other, after')
+                === eventsOf ciFixer after'
 
     describe "a hand-back logged already" $ do
         let sources = hookSources run fixerAgent (AgentRole "fixer") "READY"

@@ -213,7 +213,11 @@ import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (NoToken),
     RefusalCase (..),
  )
-import Processes.Handbacks.Logic.Handback (LoggedLine (..), lineEvent, refusalText)
+import Processes.Handbacks.Logic.Handback (
+    LoggedLine (..),
+    lineEvent,
+    refusalText,
+ )
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume,
     Tokens (..),
@@ -241,7 +245,13 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
-import Run.Codec (eventType, ijsonNatural, modelOf, responseModelOf, watchdogWaitOf)
+import Run.Codec (
+    eventType,
+    ijsonNatural,
+    modelOf,
+    responseModelOf,
+    watchdogWaitOf,
+ )
 import Run.Event (
     Envelope (..),
     Event (Gapped, HandedOver, Observed, Restarted, SessionStarted, Took),
@@ -277,7 +287,13 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (Branch, DraftPr (..))
-import Shared.Stored.Text (OneLine, Verbatim, oneLineText, parseVerbatim, verbatimText)
+import Shared.Stored.Text (
+    OneLine,
+    Verbatim,
+    oneLineText,
+    parseVerbatim,
+    verbatimText,
+ )
 import Shared.Stored.Trigger (StartSource (..), Trigger (..), startSourceName)
 import Shared.Stored.Words (tshow)
 import System.FilePath (normalise, (</>))
@@ -1614,7 +1630,8 @@ lineOf event = gap <|> decision
         Gapped found <- Just event
         Just (LoggedGap found)
     decision = do
-        Observed (DecisionMade (Decision (Decision.Worker role) weight said)) <- Just event
+        Observed (DecisionMade (Decision (Decision.Worker role) weight said)) <-
+            Just event
         Just (LoggedDecision role weight said)
 
 -- | What a worker's refused hand-back meets at its hook: let through, or denied with what the worker fixes.

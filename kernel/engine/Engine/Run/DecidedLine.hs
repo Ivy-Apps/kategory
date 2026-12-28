@@ -17,7 +17,10 @@ data DecidedLine = Said Weight Verbatim | Blank
 -- | A line that opens @Decided:@ or @Decided IMPORTANT:@, read as 'labelledValue' reads one.
 parseDecidedLine :: Text -> Maybe DecidedLine
 parseDecidedLine line =
-    asum [said weight <$> labelledValue (label weight) line | weight <- [minBound .. maxBound]]
+    asum
+        [ said weight <$> labelledValue (label weight) line
+        | weight <- [minBound .. maxBound]
+        ]
   where
     said weight = maybe Blank (Said weight) . parseVerbatim . Text.strip
     label = \case

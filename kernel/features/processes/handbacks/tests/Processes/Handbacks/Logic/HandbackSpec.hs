@@ -129,8 +129,9 @@ spec = describe "Processes.Handbacks.Logic.Handback" $ do
             fixer = AgentRole "fixer"
             report =
                 "Decided: on line 1\nGap: code tool papercut slow grep\n- Decided: kept SQLite\n  * Decided IMPORTANT: dropped the cache\nGap: odd words\nDecided:  \nRun: no:run\n"
-        it "log below line 1, in order, by the worker that sent them, though its trailers do not parse" $
-            loggedLines area fixer report
+        it
+            "log below line 1, in order, by the worker that sent them, though its trailers do not parse"
+            $ loggedLines area fixer report
                 `shouldBe` [ LoggedGap
                                 (Gap Code Tool Papercut area (gapText "slow grep") fixer [])
                            , LoggedDecision fixer Routine (knownVerbatim "kept SQLite")

@@ -42,24 +42,30 @@ spec = stateSpec $ \bin hookBin -> do
             once `shouldSatisfy` (> before)
             (again, twice) `shouldBe` ([], once)
 
-        it "record a refused hand-back's Gap: and Decided: lines once, its piped retry's too" $ \repo -> do
-            _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
-            implementerBound bin hookBin repo
-            let noted = "Gap: setup tool papercut slow grep\nDecided: kept SQLite\n"
-                linesLogged =
-                    map (\(kind, payload) -> (kind, field "text" payload <|> field "words" payload))
-                        <$> (eventsOf ["gap", "decision"] repo =<< runOf bin repo)
-                once = [("gap", Just (String "slow grep")), ("decision", Just (String "kept SQLite"))]
-            _ <-
-                hooked hookBin repo "handback" $
-                    reportedBy repo (worker "i1" "implementer") ("READY done\nTouches: kernel src\n" <> noted)
-            refused <- linesLogged
-            handedBefore <- filter (== "slice_handed_back") <$> loggedTypes bin repo
-            _ <- pipedBack bin repo ["implementer", "--slice", "s1"] (ready "" <> noted)
-            retried <- linesLogged
-            handedAfter <- filter (== "slice_handed_back") <$> loggedTypes bin repo
-            (refused, handedBefore, retried, handedAfter)
-                `shouldBe` (once, [], once, ["slice_handed_back"])
+        it
+            "record a refused hand-back's Gap: and Decided: lines once, its piped retry's too"
+            $ \repo -> do
+                _ <- drive bin repo (Record ["fuel.set", "balanced"] : atImplement)
+                implementerBound bin hookBin repo
+                let noted = "Gap: setup tool papercut slow grep\nDecided: kept SQLite\n"
+                    linesLogged =
+                        map (\(kind, payload) -> (kind, field "text" payload <|> field "words" payload))
+                            <$> (eventsOf ["gap", "decision"] repo =<< runOf bin repo)
+                    once =
+                        [("gap", Just (String "slow grep")), ("decision", Just (String "kept SQLite"))]
+                _ <-
+                    hooked hookBin repo "handback" $
+                        reportedBy
+                            repo
+                            (worker "i1" "implementer")
+                            ("READY done\nTouches: kernel src\n" <> noted)
+                refused <- linesLogged
+                handedBefore <- filter (== "slice_handed_back") <$> loggedTypes bin repo
+                _ <- pipedBack bin repo ["implementer", "--slice", "s1"] (ready "" <> noted)
+                retried <- linesLogged
+                handedAfter <- filter (== "slice_handed_back") <$> loggedTypes bin repo
+                (refused, handedBefore, retried, handedAfter)
+                    `shouldBe` (once, [], once, ["slice_handed_back"])
 
         it
             "and the lead recording one slice's spawn and hand-back log each once"
