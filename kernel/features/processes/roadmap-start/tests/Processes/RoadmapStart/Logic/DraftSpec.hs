@@ -75,7 +75,7 @@ spec = do
                 `shouldBe` Right (Send MakeCommit)
 
         it "takes no pull request to another branch than the default one" $
-            first' (at work) {pulls = [pull {base = Branch "dev"}]}
+            first' (at work) {pulls = [pullTo (Branch "dev")]}
                 `shouldBe` Left (BranchTaken branch Nothing)
 
         it "is refused on other work, and names the pull request to reopen" $
@@ -132,11 +132,12 @@ spec = do
     branchFor role = runIdentity . draftBranch (Identity . Just . Branch) role
     first' = firstStep lower branch
     at tip = nothingYet {tip = Just tip}
-    pull =
+    pull = pullTo (Branch "main")
+    pullTo base =
         BranchPull
             { number = 7
             , stage = PullOpen
-            , base = Branch "main"
+            , base
             , fromFork = False
             }
     work = BranchTip {message = "Build it", tree = Sha "new", parents = [Parent sha]}

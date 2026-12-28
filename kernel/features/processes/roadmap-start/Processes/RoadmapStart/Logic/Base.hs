@@ -1,11 +1,12 @@
 -- | What a start merges into the item's branch before its worktree is placed.
-module Processes.RoadmapStart.Logic.Base (baseHeads) where
+module Processes.RoadmapStart.Logic.Base (baseHeads, openNeeds) where
 
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
-import Data.Set qualified as Set
 import Facts.Roadmap.Api (
     Item (..),
+    ItemId,
     Progress (..),
     Roadmap,
     Sighting (..),
@@ -29,12 +30,18 @@ to name.
 baseHeads :: Sha -> Roadmap -> Item -> [Sha]
 baseHeads main roadmap item =
     Map.elems (finalHeads roadmap item.id)
-        <> mapMaybe sightedHead open
+        <> mapMaybe sightedHead (Map.elems open)
         <> [main | any (hasMerged roadmap) item.after || null open]
   where
-    open =
-        [ underway
-        | Unmerged underway <- map (progressOf roadmap) (Set.toList item.after)
-        , not (seenClosed underway)
-        ]
+    open = openNeeds roadmap item
     sightedHead underway = (.head) <$> underway.sighting
+
+-- | The items it needs that did not merge, but for those whose pull request was closed.
+openNeeds :: Roadmap -> Item -> Map ItemId Underway
+openNeeds roadmap item =
+    Map.mapMaybe openOne (Map.fromSet (progressOf roadmap) item.after)
+  where
+    openOne = \case
+        Unmerged underway | not (seenClosed underway) -> Just underway
+        Unmerged _ -> Nothing
+        Landed _ -> Nothing
