@@ -17,7 +17,8 @@ spec :: Spec
 spec = describe "the wake of a roadmap item" $ do
     describe "among the items" $ do
         it "comes for each that needs chief alone" $
-            keysOf Map.empty (const Nothing) [added] `shouldBe` Right [["roadmap_item", "lower", "ready"]]
+            keysOf Map.empty (const Nothing) [added, prSet, addedUpper, ItemPrSet upper thirdPr]
+                `shouldBe` Right [["roadmap_item", "lower", "ready"]]
 
         it "comes for a missing final head only where git said so" $ do
             let lacking ancestry =
