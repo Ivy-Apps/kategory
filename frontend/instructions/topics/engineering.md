@@ -1,6 +1,7 @@
 # Engineering
 
-Apply to all code you write, modify or review, in any language.
+Apply to all designs, plans, reports and code you write, modify or review, in
+any language.
 
 ## Simplicity
 
