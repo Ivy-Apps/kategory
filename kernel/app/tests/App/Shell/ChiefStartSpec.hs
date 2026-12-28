@@ -47,13 +47,13 @@ import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Processes.Hooks.Logic.Route (Segment (..), segments)
 import Run.Event (
     Envelope (..),
     Event (Reopened, SelfResumed, Stopped),
     Source (Cli),
  )
 import Shared.Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
+import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId)
 import Shared.Stored.StepArtifact (
     Branch (..),
