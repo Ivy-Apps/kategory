@@ -51,6 +51,26 @@ spec = describe "what holds a merge" $ do
                 ]
                 `shouldBe` Right (Just (LacksHeads (pure lower)))
 
+        it
+            "asks for the final head of one taken out once, that a later start brought back merged"
+            $ held
+                Lacks
+                [ added
+                , prSet
+                , ItemAdded (itemWith Engineer [lower] other)
+                , ItemPrSet other otherPr
+                , ItemAdded (itemWith Engineer [lower, other] upper)
+                , building "one" upper [lower]
+                , takenOut
+                , building "two" other [lower]
+                , seenMerged
+                , building "three" upper [other]
+                , PrSeen other otherPr sha (SeenUnmerged Closed)
+                , CodeTakenOut upper other flakyCheck
+                , needing [lower] upper
+                ]
+                `shouldBe` Right (Just (LacksHeads (pure lower)))
+
         it "asks for the final heads after a logged change too" $
             held
                 Lacks

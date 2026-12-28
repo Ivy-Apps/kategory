@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..), hasPr)
 import Facts.Roadmap.Logic.Evolve (evolve)
 import Facts.Roadmap.Logic.Merge (someOf)
 import Shared.Stored.Id (EventRef)
@@ -90,7 +90,7 @@ allowed event roadmap = case event of
         (found, _) <- unmerged item
         when (isNothing found.pr) $ Left (NoPr item)
     ItemParked item park -> known item >>= uncurry (mayPark park)
-    ItemReleased item release -> known item >>= uncurry (mayRelease release)
+    ItemReleased item release -> known item >>= mayRelease release item . snd
     DeployRequested item -> known item >>= uncurry mayDeploy
     DeployLive item -> known item >>= uncurry mayDeploy
   where
@@ -140,12 +140,12 @@ ofNoOther :: Roadmap -> ItemId -> PrAddress -> Either Refusal ()
 ofNoOther roadmap item pr =
     traverse_
         (Left . PrOfAnother item pr)
-        [other.id | other <- items roadmap, other.id /= item, other.pr == Just pr]
+        [other.id | other <- items roadmap, other.id /= item, hasPr pr other]
 
 mayBuildOn :: Roadmap -> Set ItemId -> Item -> Underway -> Either Refusal ()
 mayBuildOn roadmap onto item underway = do
     refuseAny (BaseNotNeeded item.id) (onto `Set.difference` item.after)
-    refuseAny (BaseTakenOut item.id) (broughtBack roadmap underway onto)
+    refuseAny (BaseTakenOut item.id) (broughtBack roadmap underway.takenOut onto)
 
 mayPark :: Park -> Item -> Progress -> Either Refusal ()
 mayPark park item progress = do
@@ -154,13 +154,13 @@ mayPark park item progress = do
         NeedsUser _ -> noPark item.id progress
         Failed _ -> noUserStep item.id progress
 
-mayRelease :: Release -> Item -> Progress -> Either Refusal ()
+mayRelease :: Release -> ItemId -> Progress -> Either Refusal ()
 mayRelease release item progress = case release of
-    Changed _ -> noUserStep item.id progress
+    Changed _ -> noUserStep item progress
     UserDid _ -> case openPark progress of
         Just (NeedsUser _) -> Right ()
-        Just (Failed why) -> Left (NoUserStep item.id (Just why))
-        Nothing -> Left (NoUserStep item.id Nothing)
+        Just (Failed why) -> Left (NoUserStep item (Just why))
+        Nothing -> Left (NoUserStep item Nothing)
 
 -- | A live item needs no request before it: a deploy by hand is live too.
 mayDeploy :: Item -> Progress -> Either Refusal ()

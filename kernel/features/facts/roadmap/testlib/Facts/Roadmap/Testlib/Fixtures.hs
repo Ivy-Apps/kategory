@@ -48,6 +48,7 @@ module Facts.Roadmap.Testlib.Fixtures (
     draft,
     lacksLower,
     onePr,
+    onePrInCapitals,
     otherPr,
     thirdPr,
     sha,
@@ -180,8 +181,9 @@ draft, lacksLower :: UnmergedPr
 draft = Unfinished NeedsWork
 lacksLower = Cannot (LacksHeadOf (pure lower))
 
-onePr, otherPr, thirdPr :: PrAddress
+onePr, onePrInCapitals, otherPr, thirdPr :: PrAddress
 onePr = PrAddress (Repo "acme" "widgets") 1
+onePrInCapitals = onePr {repo = Repo "ACME" "Widgets"}
 otherPr = onePr {number = 2}
 thirdPr = onePr {number = 3}
 

@@ -25,6 +25,7 @@ module Facts.Roadmap.Data.Derived.Roadmap (
     bases,
     basesFrom,
     basesOf,
+    broughtIn,
     inheritedFrom,
     broughtBack,
     openPark,
@@ -70,7 +71,7 @@ data Progress = Unmerged Underway | Landed Landing
 data Underway = Underway
     { starts :: Starts
     , takenOut :: Set ItemId
-    -- ^ The items whose code was taken out of its branch.
+    -- ^ The items whose code was taken out of its branch, and that no later start brought back.
     , sighting :: Maybe Sighting
     -- ^ The last one of the pull request it has now.
     , leftOpen :: Maybe LeftOpen
@@ -182,10 +183,12 @@ bases = basesFrom (const True)
 -- | The same of these starts alone.
 basesFrom :: (Start -> Bool) -> Underway -> Set ItemId
 basesFrom counts underway =
-    foldMap codeOf (filter counts (allStarts underway.starts))
+    foldMap broughtIn (filter counts (allStarts underway.starts))
         `Set.difference` underway.takenOut
-  where
-    codeOf start = start.onto <> start.inherited
+
+-- | The items whose code the start brings into the branch.
+broughtIn :: Start -> Set ItemId
+broughtIn start = start.onto <> start.inherited
 
 -- | None once it merged: its code is in main then.
 basesOf :: Roadmap -> ItemId -> Set ItemId
@@ -199,12 +202,12 @@ counts too: those branches may lack its final head.
 inheritedFrom :: Roadmap -> Set ItemId -> Set ItemId
 inheritedFrom roadmap = foldMap (basesOf roadmap)
 
-{- | The items whose code was taken out of the item's branch, and that a start on
-the branches of these would bring back. The code of a merged one is in main.
+{- | Of the items whose code was taken out of a branch, those that a start on the
+branches of the second set would bring back. The code of a merged one is in main.
 -}
-broughtBack :: Roadmap -> Underway -> Set ItemId -> Set ItemId
-broughtBack roadmap underway onto =
-    underway.takenOut
+broughtBack :: Roadmap -> Set ItemId -> Set ItemId -> Set ItemId
+broughtBack roadmap takenOut onto =
+    takenOut
         `Set.intersection` (onto <> notMerged roadmap (inheritedFrom roadmap onto))
 
 openPark :: Progress -> Maybe Park

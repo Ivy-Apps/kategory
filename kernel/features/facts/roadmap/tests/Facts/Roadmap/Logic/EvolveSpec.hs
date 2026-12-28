@@ -91,6 +91,18 @@ spec = describe "the roadmap its events fold into" $ do
             folded [added, prSet, PrSeen lower otherPr sha Merged]
                 `shouldBe` folded [added, prSet]
 
+        it "counts a sighting of its own in other letter case" $
+            prAndProgress
+                [added, prSet, PrSeen lower onePrInCapitals sha (SeenUnmerged draft)]
+                `shouldBe` Right
+                    ([Just onePr], Unmerged fresh {sighting = Just (Sighting sha draft)})
+
+        it "changes nothing when its own is set again in other letter case" $ do
+            let seenOnce = [added, prSet, seenAs CanMerge, leftOpenThere]
+
+            folded (seenOnce <> [ItemPrSet lower onePrInCapitals])
+                `shouldBe` folded seenOnce
+
         it "forgets what was seen of the old one when it gets another" $
             prAndProgress
                 [added, prSet, seenAs CanMerge, leftOpenThere, ItemPrSet lower otherPr]
