@@ -112,7 +112,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
 
     describe "a take of another run's roadmap" $ do
         it "twice gives the same items as once, and the second logs nothing" $ \world -> do
-            (from, brief) <- roadmapElsewhere world
+            (from, brief) <- roadmapElsewhere world []
             elsewhere world $ succeeds world (adding "upper" brief <> ["--after", "lower"])
             _ <- startedRun world
 
@@ -125,7 +125,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             called world ["roadmap"] `shouldReturn` once
 
         it "brings an item added there later with the next take" $ \world -> do
-            (from, brief) <- roadmapElsewhere world
+            (from, brief) <- roadmapElsewhere world []
             _ <- startedRun world
             succeeds world ["roadmap", "take", from]
             elsewhere world $ succeeds world (adding "later" brief)
@@ -136,8 +136,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             (itemsIn <$> called world ["roadmap"]) `shouldReturn` ["lower", "later"]
 
         it "saves nothing where an item was started there" $ \world -> do
-            (from, brief) <- roadmapElsewhere world
-            elsewhere world $ succeeds world (adding "upper" brief)
+            (from, _) <- roadmapElsewhere world ["--flow", "fleet"]
             logsElsewhere world (building "s9" lower [])
             _ <- startedRun world
 
@@ -146,7 +145,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             said `shouldSay` "started, merged or left open lower"
 
         it "brings an item's park into chief's run" $ \world -> do
-            (from, _) <- roadmapElsewhere world
+            (from, _) <- roadmapElsewhere world ["--flow", "fleet"]
             logsElsewhere world needsUser
             _ <- chiefOf world
 
@@ -156,7 +155,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
                 `shouldReturn` ["lower: parked", "  the user does: log in"]
 
         it "of a parked item is refused outside chief's run, and saves nothing" $ \world -> do
-            (from, _) <- roadmapElsewhere world
+            (from, _) <- roadmapElsewhere world ["--flow", "fleet"]
             logsElsewhere world needsUser
             _ <- startedRun world
 
@@ -239,10 +238,12 @@ briefed = briefedIn startedRun
 briefedIn :: (IORef World -> IO Text) -> IORef World -> IO Text
 briefedIn started world = briefStored world "/work" notes =<< started world
 
--- | A run in a worktree of its own whose roadmap has the item @lower@: its id, and the item's brief.
-roadmapElsewhere :: IORef World -> IO (Text, Text)
-roadmapElsewhere world =
-    inRunAt world "/other" otherNotes $ \run -> do
+{- | A run started with these options in a worktree of its own, whose roadmap
+has the item @lower@: its id, and the item's brief.
+-}
+roadmapElsewhere :: IORef World -> [Text] -> IO (Text, Text)
+roadmapElsewhere world options =
+    inRunWith world options "/other" otherNotes $ \run -> do
         brief <- briefStored world "/other" otherNotes run
         (run, brief) <$ succeeds world (adding "lower" brief)
 
