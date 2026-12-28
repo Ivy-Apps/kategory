@@ -1725,20 +1725,30 @@ spec = describe "state-hook over the doubles" $ do
                 "logs a takeover in the session that led before as no restart: its child stays at work"
                 $ \world -> do
                     parent <- tenXAtFanOut world
+                    succeeds world ["record", "instructed", "goal", "ship it"]
                     takenOverBy world "s1" (subagentOf "10x" "l1") parent
-                    _ <- childRun world parent "/child" "t1"
+                    _ <- spawnedChildOf world parent
                     atWorktree world "/work"
                     succeeds world userHandover
-                    tasks <- called world ["tasks"]
+                    later world 60
 
                     takenOverBy world "s1" (subagentOf "10x" "l2") parent
 
                     binds <-
                         filter (`elem` ["session_started", "restarted"]) <$> loggedEvents world
-                    after <- called world ["tasks"]
+                    advised <- called world ["next"]
                     packet <- called world ["resume"]
-                    (binds, after) `shouldBe` (["session_started", "session_started"], tasks)
-                    length (filter ("s1 claude-code " `Text.isInfixOf`) packet) `shouldBe` 1
+                    ( binds
+                        , filter ("lost at a restart" `Text.isInfixOf`) advised
+                        , takeWhile (/= "") . dropWhile (/= "sessions:") $ packet
+                        )
+                        `shouldBe` ( ["session_started", "session_started"]
+                                   , []
+                                   ,
+                                       [ "sessions:"
+                                       , "  s1 claude-code 2026-11-13T00:00:00.000Z to 2026-11-13T00:01:00.000Z transcript /home/u/.claude/projects/p/s1.jsonl"
+                                       ]
+                                   )
 
             it "lets the session that took a run over call state on it" $ \world -> do
                 _ <- boundThenTakenOver world

@@ -240,7 +240,7 @@ Nine state hooks, each `state-hook <name>`
 | `state-resume` | session start | records `session_started` (harness, transcript, launch dir, source, model), and `Restarted` if agents were lost; prints `state show` and `state next` | `sessionOf`, `restartOf` | best effort |
 | `state-spawn` | before a spawn | at a choice, records the spawn, which opens a child (a researcher's `spawned`), after the one pick into it when the run is back at the gather. An implementer's or reviewer's spawn is sent to its slice or reviewer. A spawn whose child is a run (a review-lead, an engineer, a delegate) opens only a telemetry span: the child's own `state init --parent` records the child. It prints the line it recorded and a warning if the spawn is off the advice. It runs after the guards: a spawn one of them denied (`denied`) logs nothing, no span and no step, only the run's own refusal if any | `spawnedAt`, `offAdvice` | best effort |
 | `state-handback` | before a hand-back | records the worker's hand-back. A child run's recorded hand-back settles its parent's await. The child run's lead's own hand-back hook ends the telemetry span its spawn opened. A worker's hand-back whose line 1 opens with no token is **denied** once per agent, telling the worker to call again with a token; its retry goes through | `handbackPlan`, `handbackVerdict` | best effort, denies once |
-| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when another session bound the run last | `bindOf` | best effort |
+| `state-bind` | after a shell or a spawn | binds the agent to its run after `state init`, and a spawned worker not yet bound by its prompt at its start; records `session_started` (trigger `init`) when no session bound the run yet, another one bound it last, or another agent of the same session did and the run was handed over since | `bindOf` | best effort |
 | `state-route` | before a shell, edit, write or spawn | **denies** the calls listed below | `parentlessInit`, `chiefOnly`, `route`, `gate` | deny |
 | `state-begin-*` | an agent starts, a skill is typed or called | binds a starting worker to the open span whose brief is its prompt and tells the agent how its work begins | `beginText` | best effort |
 | `state-stop`, `state-stop-call` | an agent stops, or a lead stops one | records a child run whose agent ended with no hand-back, and a slice's implementer that stopped | `agentsEnded` | best effort |
@@ -263,7 +263,8 @@ Nine state hooks, each `state-hook <name>`
 - a lead's edit, write, spawn, `git commit`, `git push`, `gh pr create` or
   `gh pr merge` before its `state init`.
 - a lead's spawn but a researcher's in handover mode, from its context
-  warn limit until its session ends, and a spawn of a child lead (an
+  warn limit until its session ends or a successor binds the run in that
+  session, and a spawn of a child lead (an
   engineer) while 10 are at work (`Processes.Handover.Logic.Relay`). Chief's
   handover mode denies a spawn only after its handover.
 

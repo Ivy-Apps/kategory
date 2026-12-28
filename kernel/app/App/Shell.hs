@@ -1816,7 +1816,8 @@ logged once, by the session's own facts and the model its start asked for
 ('stashModel', 'initSession'). A new session lost
 every agent the run had at work, as a fresh start does ('restartOf'): a resume
 from a session whose start hook read another worktree's run still sends them
-again. The goal the caller typed with its lead skill ('stashGoal'), else the
+again. A successor in the session that led before lost none: they live on in
+that session. The goal the caller typed with its lead skill ('stashGoal'), else the
 brief it was spawned with ('spawnBrief'), is the run's instructed goal, as
 @init --goal@ logs it, unless the run has one: a goal given to init, or a
 resumed run's own, wins.
@@ -1841,8 +1842,11 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
     started loaded = case initSession call model loaded.logged of
         Just session ->
             OfEngine (SessionStarted session)
-                : maybeToList (restartOf steps Startup loaded.state)
+                : maybeToList (lost loaded)
         Nothing -> []
+    lost loaded = do
+        Monad.guard (((.session) <$> latestClaim loaded.logged) /= call.session)
+        restartOf steps Startup loaded.state
     goal loaded = case (typed, goalOf loaded.state) of
         (Just text, Nothing) -> [OfNote (Instructed (Instruction GoalInstruction text Nothing) Nothing)]
         (Just _, Just _) -> []

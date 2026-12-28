@@ -151,7 +151,6 @@ import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Either (partitionEithers)
-import Data.Foldable qualified as Foldable
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
@@ -227,7 +226,7 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
-import Run.Claim (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim, linesAfter)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, OfEngine, Took),
@@ -462,26 +461,31 @@ sessionOf call opened =
 its own facts and the model its session started with, unless the caller
 names no session or the run's latest bind is the caller's already
 ('latestClaim'). A bind after another session's takes the run over from it,
-so it is logged again. A subagent's bind names it: it leads a child run.
+so it is logged again. So does another agent's of the same session, once the
+run was handed over since. A subagent's bind names it: it leads a child run.
 
-Known gap: the dedup is on the session only, so a fresh subagent that runs
-@state init --resume@ on a child run its session already bound logs nothing,
-and its tokens stay with its span's run. Keying it on the agent too would log
-@restarted@ for each such bind and move the take-over seq.
+Known gap: a fresh subagent that runs @state init --resume@ on a child run its
+session already bound, with no handover since, logs nothing, and its tokens
+stay with its span's run.
 -}
 initSession ::
     (Foldable t) => Call -> Maybe Model -> t Envelope -> Maybe Session
 initSession call model logged = do
     session <- call.session
-    guard (((.session) <$> latestClaim logged) /= Just session)
+    guard (all (yieldsTo session) (latestClaim logged))
     pure
         Session
             { harness = call.harness
             , transcript = call.transcript
             , launchDir = call.launchDir
-            , trigger = ByInit (call.agent >>= (.agentId))
+            , trigger = ByInit agent
             , model
             }
+  where
+    agent = call.agent >>= (.agentId)
+    yieldsTo session claim =
+        session /= claim.session
+            || (agent /= claim.agent && handedOverSince claim logged)
 
 {- | Whether the caller must take the run over before it drives it: the
 session that bound the run last handed it over since, so the run waits for
@@ -492,14 +496,14 @@ session are never held: a missed hook or env never blocks.
 awaitsTakeOver :: (Foldable t) => Maybe SessionId -> t Envelope -> Bool
 awaitsTakeOver caller logged = case (caller, latestClaim logged) of
     (Just session, Just claim) ->
-        session /= claim.session
-            && or
-                [ envelope.seq > claim.seq
-                | envelope <- Foldable.toList logged
-                , HandedOver _ <- [envelope.event]
-                ]
+        session /= claim.session && handedOverSince claim logged
     (Just _, Nothing) -> False
     (Nothing, _) -> False
+
+-- | Whether the run was handed over since this bind.
+handedOverSince :: (Foldable t) => Claim -> t Envelope -> Bool
+handedOverSince claim logged =
+    or [True | HandedOver _ <- (.event) <$> linesAfter claim logged]
 
 -- | The event on stdin; an unknown event, tool or source is an error, as in @agent_hook.py@.
 parseHookEvent :: LBS.ByteString -> Either Text HookEvent

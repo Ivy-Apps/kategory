@@ -256,6 +256,7 @@ spec = stateSpec $ \bin hookBin -> do
                         Record ["fuel.set", "balanced"]
                             : toSliceStep
                                 <> [Slicing ["add", "s1", "Build", "it"], Record ["slice.done"]]
+                _ <- called bin repo ["record", "instructed", "goal", "ship the fix"]
                 run <- runOf bin repo
                 let engineer = (`worker` "engineer")
                     spawnBy agent =
