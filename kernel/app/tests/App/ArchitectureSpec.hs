@@ -419,10 +419,7 @@ liftedSpecs =
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
-
-        ( "facts-workgraph-tests"
-        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
-        )
+      ("facts-workgraph-tests", ["run", "run-testlib"])
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
     , -- The flow is walked with the events' generator.
@@ -963,6 +960,7 @@ inLayer = \case
         , "Engine.Plan.Work"
         , "Engine.Run.Codec"
         , "Engine.Run.Deadline"
+        , "Engine.Run.DecidedLine"
         , "Engine.Run.Stored.Child"
         , "Engine.Run.Stored.Decision"
         , "Engine.Run.Stored.Event"

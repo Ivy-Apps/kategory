@@ -103,6 +103,8 @@ module Processes.Hooks.Logic.Hook (
     observedSource,
     chiefSentSource,
     handbackRefusedSource,
+    lineSource,
+    unheldLines,
     HandbackVerdict (..),
     handbackVerdict,
     sliceStoppedSource,
@@ -153,7 +155,7 @@ import Data.Either (partitionEithers)
 import Data.Foldable qualified as Foldable
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -177,6 +179,8 @@ import Engine.Graph.Step (
  )
 import Engine.Plan.Work (Kind (..))
 import Engine.Run.Codec (modelOf, responseModelOf)
+import Engine.Run.Stored.Decision (Decision (Decision))
+import Engine.Run.Stored.Decision qualified as Decision
 import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
@@ -189,6 +193,13 @@ import Engine.Run.Stored.Span (
     namedModel,
     noTokens,
     parseHarness,
+ )
+import Engine.Run.Stored.Weight (Weight (..))
+import Facts.Gaps.Api (
+    Gap (..),
+    GapEvent (Gapped),
+    GapLine (WellFormed),
+    gapLineText,
  )
 import Facts.Planning.Api qualified as Gather
 import Facts.Planning.Api qualified as Ticket
@@ -206,7 +217,11 @@ import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (NoToken),
     RefusalCase (..),
  )
-import Processes.Handbacks.Logic.Handback (refusalText)
+import Processes.Handbacks.Logic.Handback (
+    LoggedLine (..),
+    lineEvent,
+    refusalText,
+ )
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume,
     Tokens (..),
@@ -225,7 +240,7 @@ import Processes.Hooks.Data.Stored.Denial (
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
-    Observation (HandbackRefused),
+    Observation (DecisionMade, HandbackRefused),
     SessionEndReason (..),
     WatchdogWait,
     errorKindText,
@@ -238,8 +253,9 @@ import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
     Envelope (..),
-    Event (HandedOver, Observed, OfEngine, Took),
+    Event (HandedOver, Observed, OfEngine, OfGap, Took),
     Source (..),
+    eventType,
     tookEvent,
     tookIn,
  )
@@ -263,7 +279,13 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (Branch, DraftPr (..))
-import Shared.Stored.Text (OneLine, Verbatim, oneLineText, parseVerbatim)
+import Shared.Stored.Text (
+    OneLine,
+    Verbatim,
+    oneLineText,
+    parseVerbatim,
+    verbatimText,
+ )
 import Shared.Stored.Trigger (StartSource (..), Trigger (..), startSourceName)
 import Shared.Stored.Words (tshow)
 import System.FilePath (normalise, (</>))
@@ -1526,6 +1548,57 @@ handbackRefusedSource run agent (AgentRole role) message =
         , message
         , "handback_refused"
         ]
+
+{- | The id of the event a hand-back's line logs, apart from 'hookSources':
+keyed on the line, not the message, so a retry in other words logs it once.
+-}
+lineSource :: RunId -> Maybe AgentId -> LoggedLine -> Source
+lineSource run agent line =
+    hookId ([runIdText run, maybe "" (.agentIdText) agent] <> lineKey line)
+
+{- | The lines the log does not hold yet from another caller. A lead pipes a
+hand-back in with no agent id, so there a role's line equals the same line
+from any agent of that role. A line this caller logged itself needs no rule:
+its 'lineSource' is logged, so the log skips it.
+-}
+unheldLines ::
+    RunId -> Maybe AgentId -> NonEmpty Envelope -> [LoggedLine] -> [LoggedLine]
+unheldLines run agent envelopes = filter (not . held)
+  where
+    held line = case agent of
+        Just _ -> lineSource run Nothing line `elem` fmap (.source) envelopes
+        Nothing -> lineKey line `elem` keys
+    keys = map lineKey (mapMaybe (lineOf . (.event)) (toList envelopes))
+
+{- | What names a line in its run: its role, its event's type and its words,
+free text last. A gap's area is left out: the run may have moved on before a retry.
+-}
+lineKey :: LoggedLine -> [Text]
+lineKey line = case line of
+    LoggedGap gap ->
+        [ roleText gap.reporter
+        , logged
+        , gapLineText (WellFormed gap.source gap.kind gap.severity gap.text)
+        ]
+    LoggedDecision role weight said ->
+        [roleText role, logged, weightKey weight, verbatimText said]
+  where
+    logged = eventType (lineEvent line)
+    weightKey = \case
+        Routine -> "routine"
+        Important -> "important"
+
+-- | The line an event could have been logged from: a gap, or a worker's decision.
+lineOf :: Event -> Maybe LoggedLine
+lineOf event = gap <|> decision
+  where
+    gap = do
+        OfGap (Gapped found) <- Just event
+        Just (LoggedGap found)
+    decision = do
+        Observed (DecisionMade (Decision (Decision.Worker role) weight said)) <-
+            Just event
+        Just (LoggedDecision role weight said)
 
 -- | What a worker's refused hand-back meets at its hook: let through, or denied with what the worker fixes.
 data HandbackVerdict

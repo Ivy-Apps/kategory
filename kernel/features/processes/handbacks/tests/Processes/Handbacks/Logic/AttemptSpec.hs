@@ -4,7 +4,6 @@ import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -20,15 +19,6 @@ import Engine.Plan.Work (
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Background, Continuer, Spawner))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Stored.Gap (
-    Gap (..),
-    GapArea (..),
-    GapKind (..),
-    GapSource (..),
-    parseGapText,
- )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Review.Api (
     ReviewEvent (
         FileReviewed,
@@ -118,7 +108,7 @@ import Processes.Handbacks.Logic.Attempt (
     verdictsOf,
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
-import Run.Event (Event (Observed, OfGap, OfReview))
+import Run.Event (Event (Observed, OfReview))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (Low), atFuel, unreadFiles)
@@ -130,7 +120,6 @@ import Shared.Stored.StepArtifact (
     ReviewTarget (..),
     RunFlow (..),
  )
-import Shared.Stored.Text (flattened)
 import Shared.Testlib.Spelled (shardId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -374,21 +363,6 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
                 ReadyWord
                 Nothing
 
-    describe "its Gap lines" $ do
-        it "log as gaps met here by the reviewer, its hand-back taken" $
-            gapsOf taken (clean <> gapLine) `shouldBe` [truncates]
-
-        it "log as gaps however it settles: refused, or the worker's own FAILED" $
-            map
-                (gapsOf taken)
-                ["READY\nOk.\n" <> gapLine, "FAILED out of calls\n" <> gapLine]
-                <> [gapsOf (const (Just "the shard left the plan")) (clean <> gapLine)]
-                `shouldBe` replicate 3 [truncates]
-
-        it "log however its trailers read, and none from a hand-back with none" $
-            map (gapsOf taken) [clean <> gapLine <> "Run: no:run\n", clean]
-                `shouldBe` [[truncates], []]
-
     describe "who reads the files a reviewer's worker left unread" $ do
         -- Spans 5 and 9 are bound to agents; span 6 is not.
         let bound = Map.fromList [(SpanId 5, AgentId "a5"), (SpanId 9, AgentId "a9")]
@@ -506,31 +480,13 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
     taken = const Nothing
     slippedAlone = "READY\n" <> slipped <> "\n"
     twoVerdicts = "READY\n" <> slipped <> "\n2.blockers.2 unproven \"no caller reaches it\"\n"
-    settle ctx refusal = snd . settleAttempt ctx here reviewer refusal
+    settle ctx = settleAttempt ctx reviewer
     settled = settle (lane NeverHandsOver) taken
     apiReviewed = OfReview (FileReviewed blockers (Planned api) (path "src/Api.hs"))
     firstRaised =
         raisedAs "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first"
     sent = handedOver . Sent . SpanId
     continued = handedOver . Continued . SpanId
-    gapsOf refusal = fst . settleAttempt (lane NeverHandsOver) here reviewer refusal
-    gapLine = "Gap: harness tool papercut the diff tool truncates\n"
-    truncates =
-        OfGap
-            ( Gapped
-                Gap
-                    { source = Harness
-                    , kind = Tool
-                    , severity = Gap.Papercut
-                    , area = here
-                    , text =
-                        fromMaybe
-                            (error "the gap's text is one line")
-                            (parseGapText "the diff tool truncates")
-                    , reporter = reviewer
-                    , evidence = []
-                    }
-            )
 
 -- | The findings of a verifier group, by id.
 first, second, third, fourth :: FindingId
@@ -688,9 +644,6 @@ logPrune = quoted logPruneScript
 
 logPruneScript :: Text
 logPruneScript = "programs/log-prune/log-prune.sh"
-
-here :: GapArea
-here = GapArea (flattened "review_agents")
 
 reviewer :: AgentRole
 reviewer = AgentRole "blockers-reviewer"
