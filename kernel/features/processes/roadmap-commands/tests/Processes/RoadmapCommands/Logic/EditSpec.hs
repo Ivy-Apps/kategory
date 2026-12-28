@@ -11,7 +11,7 @@ import Facts.Roadmap.Api hiding (Item (..))
 import Facts.Roadmap.Testlib.Fixtures
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
-import Processes.RoadmapCommands.Api hiding (ChangeOnly (..), TypedFlags (..))
+import Processes.RoadmapCommands.Logic.Edit
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (NonBlank, Url (..), knownNonBlank)
 import Shared.Testlib.Spelled (verbatim)
