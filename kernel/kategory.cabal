@@ -370,11 +370,13 @@ library facts-feedback
   hs-source-dirs:  features/facts/feedback
   exposed-modules:
     Facts.Feedback.Api
+    Facts.Feedback.Data.Stored.Codec
     Facts.Feedback.Data.Stored.Event
     Facts.Feedback.Data.Stored.Feedback
     Facts.Feedback.View.Table
 
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:shared
     , text
@@ -405,11 +407,13 @@ library facts-notes
   hs-source-dirs:  features/facts/notes
   exposed-modules:
     Facts.Notes.Api
+    Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
     Facts.Notes.Data.Stored.Stopgap
 
   build-depends:
+    , aeson
     , containers
     , kategory:shared
     , text
@@ -443,6 +447,7 @@ library facts-questions
     Facts.Questions.View.Table
 
   build-depends:
+    , aeson
     , containers
     , kategory:engine
     , kategory:shared
@@ -453,10 +458,12 @@ library facts-requirements
   hs-source-dirs:  features/facts/requirements
   exposed-modules:
     Facts.Requirements.Api
+    Facts.Requirements.Data.Stored.Codec
     Facts.Requirements.Data.Stored.Event
     Facts.Requirements.Data.Stored.Requirement
 
   build-depends:
+    , aeson
     , containers
     , kategory:shared
     , text
