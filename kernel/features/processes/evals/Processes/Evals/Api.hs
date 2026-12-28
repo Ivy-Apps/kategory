@@ -8,6 +8,7 @@ module Processes.Evals.Api (
     module Processes.Evals.Logic.Compare,
     module Processes.Evals.Logic.Grade,
     module Processes.Evals.View.Baseline,
+    module Processes.Evals.View.CaseFile,
     module Processes.Evals.View.Report,
 ) where
 
@@ -19,4 +20,5 @@ import Processes.Evals.Logic.Command
 import Processes.Evals.Logic.Compare
 import Processes.Evals.Logic.Grade
 import Processes.Evals.View.Baseline
+import Processes.Evals.View.CaseFile
 import Processes.Evals.View.Report

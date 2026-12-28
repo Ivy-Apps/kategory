@@ -584,15 +584,18 @@ library processes-evals
     Processes.Evals.Data.Derived.Outcome
     Processes.Evals.Data.Derived.Run
     Processes.Evals.Data.Derived.Transcript
+    Processes.Evals.Logic.Check
     Processes.Evals.Logic.Command
     Processes.Evals.Logic.Compare
     Processes.Evals.Logic.ExactTest
     Processes.Evals.Logic.Grade
     Processes.Evals.View.Baseline
+    Processes.Evals.View.CaseFile
     Processes.Evals.View.Report
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , filepath
     , kategory:engine
@@ -1609,14 +1612,17 @@ library processes-evals-tests
   exposed-modules:    ProcessesEvalsSpecs
   other-modules:
     Processes.Evals.Data.Derived.RunSpec
+    Processes.Evals.Logic.CheckSpec
     Processes.Evals.Logic.CommandSpec
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.Logic.GradeSpec
     Processes.Evals.View.BaselineSpec
+    Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
 
   build-depends:
+    , aeson
     , containers
     , hedgehog
     , hspec
