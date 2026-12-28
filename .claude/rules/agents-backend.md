@@ -57,8 +57,10 @@ request per name, taken from the real client against a scripted model.
 
 - **Our text.** One lost, doubled, foreign or meant for another role fails, as
   does a missing role or skill description or tool. Fix the cause: no record
-  accepts it. Names a client cannot start and known deviations are data in the
-  backend's `default.nix`, each with its reason. A stale one fails too.
+  accepts it. Names with no capture (`notCaptured`) and known `deviations` are
+  data in the backend, each with its reason. A stale one fails too. OpenCode
+  cannot start its manual-only skills. Claude Code's four other flavors could be
+  captured, but are left out by choice.
 - **The client's own text**, tools included, is pinned as fingerprints, one
   file per flavor: `backends/claude-code/hooks/contract/records/<flavor>.lock`
   and `backends/opencode/records/<flavor>.lock`. After a client update, read
