@@ -14,6 +14,7 @@ module Processes.Handover.View.Page (
     Place (..),
     placeOf,
     Cursor (..),
+    LogPoint (..),
     cursorText,
     parseCursor,
     resumeCommand,
@@ -84,22 +85,27 @@ resumeCommand run cursor =
             <> foldMap (pure . runIdText) run
             <> foldMap (\given -> ["--page", cursorText given]) cursor
 
--- | One page of the packet at one point of the log: its first @at@ lines.
-data Cursor = Cursor {page :: PageNo, at :: Natural}
+-- | One page of the packet at one point of the log.
+data Cursor = Cursor {page :: PageNo, at :: LogPoint}
     deriving stock (Eq, Show)
+
+-- | A point of a run's log: just after the line of this number, from 1.
+newtype LogPoint = LogPoint {seq :: Natural}
+    deriving stock (Eq, Ord, Show)
 
 -- | A cursor as a command takes it: @2\@1809@.
 cursorText :: Cursor -> Text
-cursorText cursor = tshow cursor.page.no <> "@" <> tshow cursor.at
+cursorText cursor = tshow cursor.page.no <> "@" <> tshow cursor.at.seq
 
--- | A 'cursorText', both numbers from 1, and no other spelling.
+-- | A 'cursorText', both numbers from 1. Zeros before a number are dropped.
 parseCursor :: Text -> Maybe Cursor
 parseCursor raw =
     Cursor . PageNo
-        <$> parsePositive page
-        <*> (parsePositive =<< Text.stripPrefix "@" at)
+        <$> numbered page
+        <*> (LogPoint <$> (numbered =<< Text.stripPrefix "@" at))
   where
     (page, at) = Text.breakOn "@" raw
+    numbered = parsePositive . Text.dropWhile (== '0')
 
 {- | The sections cut into pages, given the most bytes the caller prints under
 each: its last lines, newlines included. A page takes every line that fits. A

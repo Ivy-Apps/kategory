@@ -135,7 +135,7 @@ spec = do
             . hedgehog
         $ do
             run <- forAll genRunId
-            at <- forAll genPositive
+            at <- forAll genLogPoint
             copies <- forAll (Gen.int (Range.constant 1 40))
             sections <- stimes copies <$> forAll genSections
             let printedAt cursor = resumePage run cursor sections
@@ -153,16 +153,29 @@ spec = do
 
     describe "parseCursor" $ do
         it "reads back every cursor's text" . hedgehog $ do
-            cursor <- forAll (Cursor . PageNo <$> genPositive <*> genPositive)
+            cursor <- forAll genCursor
             parseCursor (cursorText cursor) === Just cursor
-        it "reads a text only when it is a cursor's own" . hedgehog $ do
-            junk <- forAll genNearCursor
-            cover 1 "a cursor" (isJust (parseCursor junk))
-            for_ (parseCursor junk) $ \cursor -> cursorText cursor === junk
+        it "reads zeros before a number as the number alone" . hedgehog $ do
+            cursor <- forAll genCursor
+            pageZeros <- forAll genZeros
+            atZeros <- forAll genZeros
+            let padded =
+                    (pageZeros <> tshow cursor.page.no)
+                        <> "@"
+                        <> (atZeros <> tshow cursor.at.seq)
+            parseCursor padded === Just cursor
+        it "reads a text only when it is a cursor's own, but for zeros before a number"
+            . hedgehog
+            $ do
+                junk <- forAll genNearCursor
+                cover 1 "a cursor" (isJust (parseCursor junk))
+                let unpadded = map (Text.dropWhile (== '0')) (Text.splitOn "@" junk)
+                for_ (parseCursor junk) $ \cursor ->
+                    cursorText cursor === Text.intercalate "@" unpadded
         it "refuses a missing part, a zero, a sign and a second point" $
             map
                 parseCursor
-                ["", "2", "2@", "@9", "0@9", "2@0", "02@9", "-2@9", "2@9@9", "2 @9"]
+                ["", "2", "2@", "@9", "0@9", "2@0", "00@9", "-2@9", "2@9@9", "2 @9"]
                 `shouldBe` replicate 10 Nothing
 
 -- | What the page at this cursor prints, then what the command under each page prints.
@@ -246,6 +259,15 @@ genNearCursor = fold <$> sequenceA [part, Gen.element ["@", "@", "@@", " @", ""]
             [ tshow <$> genPositive
             , Gen.element ["", "0", "02", "-1", "+3", " 4", "a", "\x0663"]
             ]
+
+genCursor :: Gen Cursor
+genCursor = Cursor . PageNo <$> genPositive <*> genLogPoint
+
+genLogPoint :: Gen LogPoint
+genLogPoint = LogPoint <$> genPositive
+
+genZeros :: Gen Text
+genZeros = Gen.text (Range.linear 0 3) (pure '0')
 
 genPositive :: Gen Natural
 genPositive = Gen.integral (Range.linear 1 (2 ^ (65 :: Int)))

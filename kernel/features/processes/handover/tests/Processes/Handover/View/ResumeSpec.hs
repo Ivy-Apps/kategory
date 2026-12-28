@@ -23,6 +23,7 @@ import App.Testlib.World (
     later,
     logRows,
     newWorld,
+    nextPage,
     onGitHub,
     prUrl,
     putFile,
@@ -263,6 +264,27 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             golden "resume/tiered.txt" <$> packet world
 
     it
+        "tells a fresh agent to load now a core item it shows only by its load command or URL"
+        $ \world -> do
+            _ <- startedIn world ["--goal", "ship the packet"]
+            putFile world "/work/dump.bin" (Text.replicate 1048577 "x")
+            succeeds
+                world
+                ["artifact", "dump.bin", "--kind", "download", "--tier", "core"]
+            url <- registered world (issue "issue" Core)
+
+            out <- called world ["resume"]
+
+            filter (startsWithAny ["dump.bin", "issue"]) (coreOf out)
+                `shouldBe` [ "dump.bin  BIG  ~262k  read /work/dump.bin"
+                           , "issue 00010203:"
+                                <> tshow url
+                                <> " https://github.com/o/r/issues/7"
+                           ]
+            filter (Text.isInfixOf "core item") (linesFrom "How to load:" out)
+                `shouldBe` ["- Load a core item now when only its load command or URL is above."]
+
+    it
         "runs the demote line as printed, and the next packet lists the item under useful"
         $ \world -> do
             _ <- tieredRun world
@@ -450,7 +472,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                , "useful [0.5]:"
                                , "archive [0.0]:"
                                , "How to"
-                               , "- Every"
+                               , "- Core"
+                               , "- Load"
                                , "- Load"
                                , "- BIG"
                                ]
@@ -778,6 +801,23 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                ]
                         <> [["this is the last page"]]
                 filter (> 25000) (map (utf8Bytes . Text.unlines) printed) `shouldBe` []
+
+        it "names a core item of one line on a page that starts at its digest" $ \world -> do
+            _ <- startedIn world ["--goal", "ship the packet"]
+            -- The plan's line all but fills its page, so its digest starts the next one.
+            putFile world "/work/plan.md" (Text.replicate 24870 "p")
+            putFile world "/work/plan-digest.md" "a digest\n"
+            plan <-
+                registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+            succeeds world (digest "plan-digest.md" plan Useful)
+
+            printed <- pagesOf world ["resume"]
+
+            [ Text.unwords (take 3 (Text.words title))
+              | _ : title : row : _ <- printed
+              , "  digest" `Text.isPrefixOf` row
+              ]
+                `shouldBe` ["plan 00010203:" <> tshow plan <> " /work/plan.md"]
 
         it "changes no page for what is logged after its point" $ \world -> do
             _ <- longRun world
@@ -1231,12 +1271,6 @@ pagesOf world argv = do
     (page :) <$> case nextPage page of
         [] -> pure []
         next -> pagesOf world next
-
--- | The arguments of the @state@ command under a page, none under the last.
-nextPage :: [Text] -> [Text]
-nextPage page = case Text.words . snd <$> unsnoc page of
-    Just ("state" : argv) -> argv
-    _ -> []
 
 -- | The packet @state init --resume@ prints whole, without the lines init prints around it.
 wholePacket :: IORef World -> Text -> IO [Text]

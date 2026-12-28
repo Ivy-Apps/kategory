@@ -404,6 +404,7 @@ import Processes.Handbacks.Logic.Handback (
 import Processes.Handbacks.Logic.Handback qualified as Handback
 import Processes.Handover.Api (
     Cursor (..),
+    LogPoint (..),
     PageNo (..),
     resumeCommand,
     resumePage,
@@ -7691,34 +7692,38 @@ refuses nothing here.
 -}
 resumeInput ::
     (Shell es) =>
-    RunId -> Maybe Natural -> Eff es (Either Failure (Natural, Resume.Input))
+    RunId -> Maybe LogPoint -> Eff es (Either Failure (LogPoint, Resume.Input))
 resumeInput run point = runExceptT $ do
     stored <-
-        ExceptT (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run point)
+        ExceptT
+            ( Bifunctor.first (unreadRefusal run)
+                <$> Log.readUntil run ((.seq) <$> point)
+            )
     logged <- except (maybe (Left (noSuchRun run)) Right (nonEmpty stored.events))
-    except . traverse_ (Left . pastLogEnd run stored.rows) $
-        Monad.mfilter (> stored.rows) point
+    let end = LogPoint stored.rows
+    except . traverse_ (Left . pastLogEnd run end) $
+        Monad.mfilter (> end) point
     (_, state) <-
         except
             (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))
     beside <- lift (besideOf state logged)
     -- Cut here too: a line logged since the first read is none of this packet's.
     rows <- genericTake stored.rows <$> lift (Log.rows run)
-    pure (stored.rows, packetInput beside rows state logged)
+    pure (end, packetInput beside rows state logged)
 
-pastLogEnd :: RunId -> Natural -> Natural -> Failure
+pastLogEnd :: RunId -> LogPoint -> LogPoint -> Failure
 pastLogEnd run end point =
     Failure
         BadInput
-        ("run " <> runIdText run <> " has no line " <> tshow point)
-        ("its log ends at line " <> tshow end)
+        ("run " <> runIdText run <> " has no line " <> tshow point.seq)
+        ("its log ends at line " <> tshow end.seq)
         (pure (resumeCommand (Just run) Nothing))
 
 -- | A log cut after this line that does not replay: the whole one may, as a later line can void the one refused.
-cutUnreplayed :: RunId -> Natural -> Failure -> Failure
+cutUnreplayed :: RunId -> LogPoint -> Failure -> Failure
 cutUnreplayed run point refusal =
     refusal
-        { what = refusal.what <> " up to line " <> tshow point
+        { what = refusal.what <> " up to line " <> tshow point.seq
         , fixes = pure (resumeInit run)
         }
 

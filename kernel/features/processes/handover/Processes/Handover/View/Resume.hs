@@ -53,7 +53,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -557,16 +557,19 @@ demotions demoted =
 
 {- | A core item in full: a note's text, a file's stored bytes, a URL. A file
 whose bytes the run never stored prints its line and the command that loads it.
-Its digests follow, a line each, in its section: a page that starts at one
-names the item.
+Its digests follow, a line each, in its section, titled by the item's first
+line: a page that starts at a digest names the item.
 -}
 coreItem :: Input -> Item -> Section
-coreItem input item =
-    Section
-        printed.title
-        (printed.body <> table (map (digestRow input) item.digests))
+coreItem input item
+    | null item.digests = printed
+    | otherwise =
+        Section
+            (listToMaybe shown)
+            (drop 1 shown <> table (map (digestRow input) item.digests))
   where
     printed = coreBody input item
+    shown = sectionLines printed
 
 -- | The item alone, without its digests.
 coreBody :: Input -> Item -> Section
@@ -647,11 +650,12 @@ loadingRule core =
     spaced
         [ Section
             (Just "How to load:")
-            [ "- Every core item is printed above: "
+            [ "- Core is printed above: "
                 <> tokensText core
                 <> " tok, against a soft budget of "
                 <> tokensText coreBudget
                 <> " tok."
+            , "- Load a core item now when only its load command or URL is above."
             , "- Load a useful item when your task touches its topic."
             , "- BIG = over "
                 <> tokensText bigCutoff

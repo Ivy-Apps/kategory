@@ -52,9 +52,9 @@ rerun what was refused, unless a fix line already did.
 
 **Packet**:
 The text a fresh agent takes a run over from. `state resume` prints it in
-pages, what the agent needs to act first. Core is in full. Each useful item is
-one line with its cost in tokens and the command that loads it. The archive is
-a count. A BIG item (over 10k tokens) may have a digest: a summary registered
+pages. What the agent needs in order to act comes first. Core is in full. Each
+useful item is one line with its cost in tokens and the command that loads it.
+The archive is a count. A BIG item (over 10k tokens) may have a digest: a summary registered
 `--from` it with the label `digest`, not a hash.
 
 **Page**:
