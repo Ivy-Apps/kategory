@@ -439,6 +439,33 @@ spec = describe "v_usage" $ do
                     runsColumns dir (Window Nothing Nothing) ["input_tokens"]
                 sum (foldMap (mapMaybe count) inputs) === 100 * fromIntegral (length rows)
 
+    describe "state report friction" $ do
+        let requestsLine rows =
+                withSystemTempDirectory "state-usage" $ \dir -> do
+                    stored dir rows
+                    take 1 . Text.lines
+                        <$> atStore
+                            dir
+                            (Log.frictionReport (addUTCTime 3600 epoch) (Just (addUTCTime 50 epoch)))
+            hook = Hook Nothing Nothing
+
+        it
+            "counts the requests only a hook stored, from the window's start to 10 minutes ago"
+            $ requestsLine
+                [ lead "early" "s1" 49 hook
+                , lead "first" "s1" 50 hook
+                , lead "both" "s1" 400 hook
+                , lead "both" "s1" 400 (Otel Nothing)
+                , lead "last" "s2" 2999 hook
+                , lead "settling" "s2" 3000 hook
+                ]
+                `shouldReturn` [ "2 requests with no listener row, newest at 2026-01-01T00:49:59.000Z"
+                               ]
+
+        it "counts 0 when the listener stored each request" $
+            requestsLine [lead "both" "s1" 400 hook, lead "both" "s1" 400 (Otel Nothing)]
+                `shouldReturn` ["0 requests with no listener row"]
+
     describe "state report usage" $ do
         it "counts a request no run claims, not with --run" $
             withSystemTempDirectory "state-usage" $ \dir -> do

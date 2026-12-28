@@ -8,6 +8,7 @@ import App.Store.Log (Log)
 import App.Store.Log qualified as Log
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
@@ -30,7 +31,7 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (
     Envelope (..),
-    Event (FedBack, GapMoved, GapSame, Gapped, Started),
+    Event (Extended, FedBack, GapMoved, GapSame, Gapped, Started),
  )
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
@@ -186,6 +187,38 @@ spec = describe "the store's read side" $ do
                                    , ["r7f2", "17", at 17, "\\N", "stop", "blocked", "out of options"]
                                    ]
                                )
+
+        it
+            "friction: ranks the window's signals by runs hit, each with its newest detail"
+            $ withSystemTempDirectory "state-read"
+            $ \dir ->
+                atStore
+                    dir
+                    ( writeLogs
+                        [ gapRun
+                        , refusedRun run
+                        , refusedRun rootRunId
+                        , extending memberRunId ["before the window", "older", "newest"]
+                        ]
+                        >> Log.frictionReport (lineOf run 60 started).ts (Just (lineOf run 4 started).ts)
+                    )
+                    >>= ( `shouldBe`
+                            [
+                                [ "2"
+                                , "2"
+                                , at 5
+                                , "agent_error"
+                                , "rate_limited"
+                                , "You've hit your limit"
+                                ]
+                            , ["2", "2", at 4, "spawn_refused", "draining", "\\N"]
+                            , ["1", "2", at 5, "extend", "\\N", "newest"]
+                            ]
+                        )
+                        . takeWhile ((> 1) . length)
+                        . drop 1
+                        . dropWhile ((/= Just "runs") . listToMaybe)
+                        . cellsOf
 
         it "gaps: each gap as <run>:<seq>, where its fix stands" $
             withFixture (cellsOf <$> gapsTsv everything)
@@ -429,6 +462,14 @@ memberRunId = runId "m3mb"
 
 rootRepo :: Repo
 rootRepo = Repo "Ivy-Apps" "kategory"
+
+-- | A run extended for these reasons, from its seq 3 on.
+extending :: RunId -> [Text] -> NonEmpty Envelope
+extending ofRun reasons =
+    NonEmpty.zipWith
+        (lineOf ofRun)
+        (1 :| [2 ..])
+        (started :| fuelSet Balanced : map Extended reasons)
 
 -- | The gaps report as @state report gaps@ prints it with no flag.
 gapsTsv :: (Log :> es) => Window -> Eff es Text

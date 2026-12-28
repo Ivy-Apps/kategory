@@ -1,0 +1,9 @@
+Usage: state report friction [--since <time>]
+
+  What slowed agents down, by runs hit: the signals (v_signals) by code, then
+  the open gap clusters
+
+Available options:
+  --since <time>           only what came at or after this RFC 3339 time; else
+                           the last 3 days
+  -h,--help                Show this help text

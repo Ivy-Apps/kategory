@@ -5,7 +5,7 @@ module App.E2E.StoreSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import Control.Monad (replicateM_, void)
+import Control.Monad (replicateM, replicateM_, void)
 import Data.Aeson (Value (Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Lazy.Char8 qualified as LBS8
@@ -432,6 +432,31 @@ spec = stateSpec $ \bin hookBin -> do
                 `shouldBe` [["the plan step was slow", "engineer", "\\N", "\\N", "open"]]
             runs <- called bin repo ["report", "runs", "--since", "2999-01-01T00:00:00Z"]
             length runs `shouldBe` 1
+
+        it "ranks what slowed agents, and prints the query of the first line's cases" $ \repo -> do
+            _ <- drive bin repo balancedPath
+            refused <- replicateM 2 (state bin repo ["record", "await_ci.green"])
+            map (.code) refused `shouldBe` [2, 2]
+            _ <-
+                called
+                    bin
+                    repo
+                    ["record", "gap", "--source", "harness", "the plan step was slow"]
+
+            report <- called bin repo ["report", "friction"]
+            cases <-
+                for (mapMaybe sqlLoaded report) $ \query ->
+                    called bin repo ["sql", Text.unpack query]
+
+            take 1 report `shouldBe` ["0 requests with no listener row"]
+            let ranked =
+                    Text.splitOn "\t"
+                        <$> drop 1 (dropWhile (not . Text.isPrefixOf "runs\ttimes") report)
+            map (map (drop 3 . Text.splitOn "\t") . drop 1) cases
+                `shouldBe` [replicate 2 (drop 5 row) | row <- take 1 ranked]
+            map (take 2) (take 1 ranked) `shouldBe` [["1", "2"]]
+            Text.unlines report
+                `shouldSatisfy` Text.isInfixOf "\tslowdown\tthe plan step was slow\n"
 
         it
             "reports a run's tree by --run: its gaps and its child's, each with the source the newest event names"
