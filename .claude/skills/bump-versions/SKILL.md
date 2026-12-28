@@ -105,10 +105,12 @@ A change with an effect on us gets a probe in step 4.
      refuses it.
   2. The hook contract differs: settle that diff as the rule file says, before
      any `--update`, which accepts it too.
-  3. The CLIENT's own text changed: save the report in the notes directory. It
-     names sections, not words. Pick a request it reaches, run
-     `just agent-context <name>` here and in a checkout of the base, and diff
-     the two.
+  3. A client's record changed: save the report in the notes directory. It
+     names sections, not words. Pick a request it reaches, print it here and in
+     a checkout of the base, and diff the two.
+     - Claude Code: `just agent-context <name>`.
+     - OpenCode: `nix build .#checks.x86_64-linux.opencode-delivery.prints`, then
+       read `result/<flavor>/<name>.txt`. The recipe prints Claude Code first.
   4. Our instructions no longer fit the client: go to "On a regression" below.
   5. They fit: run `just probe-agents-hooks --update`. Rerun
      `just probe-agents-hooks` for its summary lines, then commit the records.

@@ -170,10 +170,10 @@ split manifestFile expectedFile files = do
             <> map Expected.problemText (Expected.nameProblems expected manifest names)
   where
     problemsIn manifest deviations file = do
-        (capture, result) <- readSplit manifest deviations file
+        (flavor, name, result) <- readSplit manifest deviations file
         pure
-            ( (capture.flavor, Set.singleton capture.name)
-            , map (Delivery.problemText capture.flavor capture.name) result.problems
+            ( (flavor, Set.singleton name)
+            , map (Delivery.problemText flavor name) result.problems
             )
 
 record :: FilePath -> NonEmpty FilePath -> IO ExitCode
@@ -187,7 +187,8 @@ record manifestFile files = do
 print' :: FilePath -> FilePath -> IO ExitCode
 print' manifestFile file = do
     manifest <- readManifest manifestFile
-    Text.putStr . uncurry Print.render =<< readSplit manifest mempty file
+    (flavor, name, result) <- readSplit manifest mempty file
+    Text.putStr (Print.render flavor name result)
     pure ExitSuccess
 
 -- | Prints a line each, and gives the exit code for them.
@@ -200,12 +201,12 @@ readSplit ::
     Manifest Text ->
     Map Lock.Name Expected.Deviation ->
     FilePath ->
-    IO (Delivery.Capture, Delivery.Split)
+    IO (Lock.Flavor, Lock.Name, Delivery.Split)
 readSplit manifest deviations file = do
     bytes <- ByteString.readFile file
     orRefuse file . first Delivery.refusalText $ do
         capture <- Delivery.parse bytes
-        (capture,) <$> Delivery.split manifest deviations capture
+        (capture.flavor,capture.name,) <$> Delivery.split manifest deviations capture
 
 -- | The manifest with every file it names read.
 readManifest :: FilePath -> IO (Manifest Text)

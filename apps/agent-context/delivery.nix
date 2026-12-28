@@ -4,7 +4,7 @@
 # committed record. delivery.sh does the work.
 #
 # Three derivations, so that a red check still lets you print a request, and
-# update the records when only the client changed:
+# update the records while the check is red:
 # - `prints`: each request whole, <flavor>/<name>.txt, for `just agent-context
 #   <name>`. No finding fails it.
 # - `record`: the client's own text, <flavor>.lock, which `just

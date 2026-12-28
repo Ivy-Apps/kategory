@@ -6,15 +6,14 @@ module AgentContext.Testlib (
     dirAt,
     config,
     replaced,
-    captured,
+    clean,
     goldenOf,
 ) where
 
 import AgentContext.Canonical (ConfigDir, configDir)
 import AgentContext.Client (Client)
-import AgentContext.Delivery (Capture (..), Part, Request, Split (..))
+import AgentContext.Delivery (Part, Request, Split (..))
 import AgentContext.Lock (
-    Flavor (..),
     Name (Role),
     RoleId,
     SkillId,
@@ -44,21 +43,9 @@ dirAt path = fromMaybe (error ("no config dir: " <> show path)) (configDir path)
 config :: Text
 config = "/nix/store/" <> Text.replicate 32 "a" <> "-config"
 
-{- | A split request of a name in a flavor. The raw capture has no texts: what
-reads a split takes them from there.
--}
-captured :: Text -> Client -> Text -> Request [Part] -> (Capture, Split)
-captured flavor client who request =
-    ( Capture
-        { flavor = Flavor flavor
-        , name = name who
-        , system = []
-        , messages = []
-        , tools = []
-        , sent = []
-        }
-    , Split {client, request, problems = []}
-    )
+-- | A split request with no problems.
+clean :: Client -> Request [Part] -> Split
+clean client request = Split {client, request, problems = []}
 
 -- | Compares with a file in @test/golden@, and never writes it.
 goldenOf :: FilePath -> Text -> Golden String

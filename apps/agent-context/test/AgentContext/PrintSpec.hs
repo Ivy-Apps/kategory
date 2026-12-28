@@ -10,9 +10,9 @@ import AgentContext.Delivery (
  )
 import AgentContext.Delivery qualified as Delivery
 import AgentContext.Gen (genRequest)
-import AgentContext.Lock (Key (..))
+import AgentContext.Lock (Flavor (..), Key (..))
 import AgentContext.Print (render)
-import AgentContext.Testlib (captured, goldenOf)
+import AgentContext.Testlib (clean, goldenOf, name)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (cover, forAll, (===))
@@ -37,7 +37,7 @@ spec = describe "render" $ do
             (any (not . ("\n" `Text.isSuffixOf`) . (.text)) parts)
         textsIn (shown request) === map (.text) parts
   where
-    shown = uncurry render . captured "claude" ClaudeCode "role/r"
+    shown = render (Flavor "claude") (name "role/r") . clean ClaudeCode
 
 -- | The text under each line that names a part. No generated text has such a line.
 textsIn :: Text -> [Text]

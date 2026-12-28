@@ -3,7 +3,6 @@ module AgentContext.Print (render) where
 
 import AgentContext.Client (ToolName (..))
 import AgentContext.Delivery (
-    Capture (..),
     Owner (..),
     Part (..),
     Request (..),
@@ -11,17 +10,17 @@ import AgentContext.Delivery (
     Split (..),
     ToolBlocks (..),
  )
-import AgentContext.Lock (Key (..), flavorText, nameText)
+import AgentContext.Lock (Flavor, Key (..), Name, flavorText, nameText)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
 {- | Every byte of the request, in its canonical spelling and its order. Each part
 follows a line with its block and owner. Its last newline is not the request's.
 -}
-render :: Capture -> Split -> Text
-render capture result =
+render :: Flavor -> Name -> Split -> Text
+render flavor name result =
     Text.unlines $
-        (nameText capture.name <> ", " <> flavorText capture.flavor)
+        (nameText name <> ", " <> flavorText flavor)
             : foldMap (uncurry block) (numbered <> foldMap ofTool result.request.tools)
   where
     numbered =

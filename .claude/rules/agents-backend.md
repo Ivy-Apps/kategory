@@ -63,10 +63,12 @@ request per name, taken from the real client against a scripted model.
   captured, but are left out by choice.
 - **The client's own text**, tools included, is pinned as fingerprints, one
   file per flavor: `backends/claude-code/hooks/contract/records/<flavor>.lock`
-  and `backends/opencode/records/<flavor>.lock`. After a client update, or
-  when you add, rename or remove a role or skill, read what the check names,
-  then run `just probe-agents-hooks --update`. It writes
-  the records of both clients, and refuses while our text is wrong.
+  and `backends/opencode/records/<flavor>.lock`. A record moves when the client
+  changed, or when your branch changed a role, a skill or a tool grant. The
+  report does not say which. A branch with neither should not see it: find out
+  why. Else read what the check names, then run
+  `just probe-agents-hooks --update`. It writes the records of both clients, and
+  refuses while our text is wrong.
 - **A value that varies** by day or machine gets a mask tied to its line, in
   `clientMasks` (`apps/agent-context/src/AgentContext/Client.hs`).
 - **Print.** `just agent-context <name>` prints the whole request, each part

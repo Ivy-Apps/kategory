@@ -10,7 +10,6 @@ module AgentContext.Record (
 
 import AgentContext.Client (Client, ToolName (..), clientMasks)
 import AgentContext.Delivery (
-    Capture (..),
     Owner (..),
     Part (..),
     Request (..),
@@ -48,13 +47,13 @@ import Data.Text qualified as Text
 data Shape = Shape {texts :: [Row], tools :: [(ToolName, [Row])]}
 
 {- | The record of one flavor. A shape several names have is there once, keyed by
-the first of them, and so is a tool. The order of the captures does not matter.
+the first of them, and so is a tool. The order of the requests does not matter.
 -}
-build :: NonEmpty (Capture, Split) -> Either Refusal Lock
-build captures@((one, _) :| others) = do
+build :: NonEmpty (Flavor, Name, Split) -> Either Refusal Lock
+build requests@((flavor, _, _) :| others) = do
     traverse_
-        (Left . TwoFlavors one.flavor)
-        [other.flavor | (other, _) <- others, other.flavor /= one.flavor]
+        (Left . TwoFlavors flavor)
+        [other | (other, _, _) <- others, other /= flavor]
     traverse_ (Left . NameTwice) (names \\ Set.toList (Set.fromList names))
     first NotALock $
         mkLock
@@ -63,13 +62,13 @@ build captures@((one, _) :| others) = do
                     <> [(key, rows) | ((_, rows), key) <- Map.toList toolKeys]
             )
             (Map.fromList [(name, keysOf shape) | (name, shape) <- shapes])
-            (Map.singleton one.flavor provides)
+            (Map.singleton flavor provides)
   where
-    names = [capture.name | (capture, _) <- toList captures]
+    names = [name | (_, name, _) <- toList requests]
     shapes =
         sortOn
             (nameText . fst)
-            [(capture.name, shapeOf result) | (capture, result) <- toList captures]
+            [(name, shapeOf result) | (_, name, result) <- toList requests]
     shapeKeys = firstOf [(shape.texts, Key (nameText name)) | (name, shape) <- shapes]
     toolKeys =
         firstOf

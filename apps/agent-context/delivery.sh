@@ -40,8 +40,9 @@ case "$1" in
       1)
         say "the lines above are at fault in OUR text, tools or expected data."
         echo "Each starts with its flavor and name. Fix the text, or what hands it to" >&2
-        echo "the client. No record can accept this. See a request whole with" >&2
-        echo "\`just agent-context <name>\`." >&2
+        echo "the client. No record can accept this. To see a request whole, run" >&2
+        echo "\`nix build .#checks.<system>.$client-delivery.prints\`, then read" >&2
+        echo "result/<flavor>/<name>.txt." >&2
         exit 1
         ;;
       *) exit "$code" ;;
@@ -61,14 +62,14 @@ case "$1" in
       0) ;;
       1)
         cat >&2 <<'EOF'
-Our text arrived as built. A record moves for two reasons, also at once:
-- This branch added, renamed or removed a role or skill. Its rows say "new start
-  context", "start context gone", or that its name is gained or lost. Equal
-  requests are recorded once, under the first name that has them, so other rows
-  say "moved to" that name.
-- The CLIENT's own text or tools changed: every other row, and all of them if
-  this branch did none of that. Do our instructions still fit the client?
-Then `just probe-agents-hooks --update` writes the records.
+Our text arrived as built. A record moves when the client changed, or when this
+branch changed a role, a skill or a tool grant. The rows do not say which.
+Equal requests are recorded once, under the first name that has them: a row
+"moved to" that name is no change of text.
+- A branch with neither a client bump nor such a change should not see this.
+  Find out why before you update.
+- Else read the rows. Do our instructions still fit what the client sends?
+  Then `just probe-agents-hooks --update` writes the records.
 EOF
         exit 1
         ;;

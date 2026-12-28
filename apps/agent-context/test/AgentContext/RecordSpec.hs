@@ -13,7 +13,7 @@ import AgentContext.Lock (Flavor (..), Key (..), Lock, Row (..))
 import AgentContext.Lock qualified as Lock
 import AgentContext.Record
 import AgentContext.Section (SectionName (..))
-import AgentContext.Testlib (captured, name)
+import AgentContext.Testlib (clean, name)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -167,15 +167,17 @@ spec = describe "build" $ do
                 said [] `with` [tool "websearch" ("The current year is " <> year <> yearEnd)]
             yearEnd =
                 ". Use this year when searching for recent information or current events."
-            record year = build (captured "oc" Client.OpenCode "role/a" (search year) :| [])
+            record year =
+                build
+                    ((Flavor "oc", name "role/a", clean Client.OpenCode (search year)) :| [])
          in record "2026" `shouldBe` record "2027"
 
     for_
         [
             ( "captures of two flavors"
             , build
-                ( captured "claude" Client.ClaudeCode "role/a" (said [])
-                    :| [captured "oc" Client.OpenCode "role/a" (said [])]
+                ( (Flavor "claude", name "role/a", clean Client.ClaudeCode (said []))
+                    :| [(Flavor "oc", name "role/a", clean Client.OpenCode (said []))]
                 )
             , TwoFlavors (Flavor "claude") (Flavor "oc")
             )
@@ -202,7 +204,10 @@ spec = describe "build" $ do
         Client -> part
 
 recordOf :: NonEmpty (Text, Request [Part]) -> Either Refusal Lock
-recordOf = build . fmap (uncurry (captured "claude" Client.ClaudeCode))
+recordOf = build . fmap ofClaude
+  where
+    ofClaude (who, request) =
+        (Flavor "claude", name who, clean Client.ClaudeCode request)
 
 -- | A few names, some with an equal request.
 genRequests :: Gen (NonEmpty (Text, Request [Part]))
