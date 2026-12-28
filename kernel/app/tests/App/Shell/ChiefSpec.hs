@@ -193,8 +193,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                                ]
                            )
 
-        it
-            "logs the start of the roadmap item it builds with the launch, the same again none" $ \world -> do
+        it "logs the start of the item it builds, the same again none" $ \world -> do
             _ <- chiefWithItems world
             before' <- loggedEvents world
 
@@ -217,11 +216,7 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
             , ("no item", launchOf "main work")
             ]
             $ \(other, again) ->
-                it
-                    ( "refuses a session launched for an item again with "
-                        <> other
-                        <> ", logging nothing"
-                    ) $ \world -> do
+                it ("refuses the session again with " <> other <> ", logging nothing") $ \world -> do
                     run <- chiefWithItems world
                     succeeds world (buildingUpper ["lower"])
 
