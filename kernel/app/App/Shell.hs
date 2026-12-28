@@ -224,10 +224,7 @@ import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
 import Facts.Gaps.Logic.Similar qualified as GapSimilar
-import Facts.Questions.Data.Derived.Pending (
-    Pending (asking, waits),
-    Waits (..),
- )
+import Facts.Questions.Data.Derived.Pending (Pending (asking))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
@@ -340,6 +337,7 @@ import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
     askerBelow,
+    forwardDue,
     logWith,
     newestDecided,
     toLog,
@@ -8726,7 +8724,7 @@ refuses the forward ('Ask.passOn'), and so does a confirmed run one bound
 for the user ('forwardable').
 -}
 forwardedFirst :: RunState -> QId -> Either Unplanned [Event]
-forwardedFirst state qid = case RelayedAnswer.forwardDue state qid of
+forwardedFirst state qid = case forwardDue state qid of
     [] -> Right []
     forward -> forward <$ forwardable state qid
 
