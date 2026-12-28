@@ -16,14 +16,14 @@ import Engine.Graph.Flow (
 import Engine.Graph.Meter (AtCap (..))
 import Engine.Graph.Stored.Step.Fuel (FuelStep (Fuel), Sing (Fuel))
 import Engine.Graph.Ty (TyOf (..))
-import Facts.Delivery.Data.Stored.Step.Ship (ShipStep (Gaps), Sing (Gaps))
+import Facts.Delivery.Api (ShipStep (Gaps), Sing (Gaps))
 import Facts.Workgraph.Data.Stored.Step.Fan (
     FanStep (Breakdown, Merge),
     Sing (Breakdown, Merge),
     engineers,
  )
-import Flows.Blocks.Logic.Block (AgreeS, agree)
-import Flows.Engineer.Logic.Flow (EngineerS, engineer)
+import Flows.Blocks.Api (AgreeS, agree)
+import Flows.Engineer.Api (EngineerS, engineer)
 import Shared.Stored.FlowName (FlowName (EngineerFlow))
 
 {- | Each @next_round@ spends a round, so a stuck loop ends: Max's cap only
