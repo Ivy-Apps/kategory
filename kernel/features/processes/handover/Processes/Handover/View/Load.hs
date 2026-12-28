@@ -13,6 +13,7 @@ module Processes.Handover.View.Load (
 
 import Data.Text (Text)
 import Engine.Graph.Flow (AgentRole)
+import Facts.Notes.Api (Instruction)
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (
     FileArtifact (..),
@@ -34,6 +35,7 @@ data ItemRef
     = NoteItem Natural Note
     | FileItem Natural FileArtifact
     | UrlItem Natural UrlKind Uri
+    | InstructionItem Natural Instruction
     | SpanItem Span
     deriving stock (Eq, Show)
 
@@ -51,6 +53,7 @@ itemSeq = \case
     NoteItem n _ -> n
     FileItem n _ -> n
     UrlItem n _ _ -> n
+    InstructionItem n _ -> n
     SpanItem s -> s.spanId.spanSeq
 
 {- | The command that loads an item: a file whose bytes the run never stored
@@ -61,6 +64,7 @@ itemLoad runId = \case
     NoteItem n _ -> storedLoad (EventRef runId n)
     FileItem n file -> fileLoad runId n file
     UrlItem _ _ uri -> uriText uri
+    InstructionItem n _ -> storedLoad (EventRef runId n)
     SpanItem s -> storedLoad (EventRef runId s.spanId.spanSeq)
 
 -- | The command that loads a file: its stored bytes, else its path.

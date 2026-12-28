@@ -11,11 +11,12 @@ import App.Testlib.World (
     ready,
     reviewerRole,
  )
-import Control.Monad (replicateM_)
+import Control.Monad (replicateM_, (<=<))
 import Data.Aeson (Value (Null, Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_, traverse_)
 import Data.List (isInfixOf)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
@@ -1026,35 +1027,73 @@ spec = stateSpec $ \bin hookBin -> do
                                )
 
             it
-                "refuse an unreviewed context handover, showing the index, then take it by its fix line as written"
+                "list what can move, move a changed file by its number, then hand over by the last line as written"
                 $ \repo -> do
                     _ <- drive bin repo []
                     _ <- called bin repo ["record", "instructed", "goal", "fix the build"]
+                    Text.writeFile (repo.work </> "found.md") "v1\n"
+                    _ <-
+                        called bin repo ["artifact", "found.md", "--kind", "research", "--tier", "core"]
+                    Text.writeFile (repo.work </> "found.md") "v2\n"
                     before' <- logLines bin repo
 
-                    refused <-
-                        state
+                    listed <-
+                        called
                             bin
                             repo
-                            [ "handover"
-                            , "--reason"
-                            , "context"
-                            , "--summary"
-                            , "it's half done"
-                            , "--next"
-                            , "go on"
-                            ]
+                            ( ["handover", "--reason", "context"]
+                                <> ["--summary", "it's half done", "--next", "go on"]
+                            )
                     after <- logLines bin repo
-                    taken <- case [fix | line <- refused.err, Just fix <- [Text.stripPrefix "fix: " line]] of
-                        [fix] -> succeeded =<< shellLine bin repo fix
-                        fixes -> fail ("not one fix line: " <> show fixes)
+                    let numbers =
+                            [ n | line <- listed, "found.md" `Text.isInfixOf` line, n : _ <- [Text.words line]
+                            ]
+                    for_ numbers $ \n -> called bin repo ["retier", Text.unpack n, "--tier", "useful"]
+                    taken <-
+                        succeeded =<< shellLine bin repo (Text.concat (take 1 (reverse listed)))
 
-                    ( refused.code
-                        , any (Text.isPrefixOf "core [") refused.err
-                        , after
-                        , any (Text.isPrefixOf "handover ") taken
-                        )
-                        `shouldBe` (2, True, before', True)
+                    resumed <- called bin repo ["resume"]
+                    -- Only a useful file's line loads it, by its short name.
+                    let loads =
+                            [ snd (Text.breakOn "state show" line)
+                            | line <- resumed
+                            , "  found.md " `Text.isPrefixOf` line
+                            ]
+                    loaded <- traverse (succeeded <=< shellLine bin repo) loads
+
+                    (length numbers, after, any (Text.isPrefixOf "handover ") taken)
+                        `shouldBe` (1, before', True)
+                    loaded `shouldBe` [["v2"]]
+
+            it
+                "load a moved rule's whole text by its line, and void it by the printed fix after two moves"
+                $ \repo -> do
+                    _ <- drive bin repo []
+                    _ <- called bin repo ["record", "instructed", "goal", "fix the build"]
+                    _ <-
+                        called
+                            bin
+                            repo
+                            ["record", "instructed", "rule", "ask \"first\", it's main\nthen push"]
+                    n <- show <$> logLines bin repo
+                    for_ ["core", "useful"] $ \tier -> called bin repo ["retier", n, "--tier", tier]
+
+                    resumed <- called bin repo ["resume"]
+                    let loads =
+                            [ load
+                            | line <- resumed
+                            , "  rule " `Text.isPrefixOf` line
+                            , let load = snd (Text.breakOn "state show" line)
+                            ]
+                    loaded <- traverse (succeeded <=< shellLine bin repo) loads
+                    refused <- state bin repo ["void", n, "misheard"]
+                    let fixes = mapMaybe (Text.stripPrefix "fix: ") refused.err
+                    for_ (take 1 fixes) (succeeded <=< shellLine bin repo)
+                    left <- called bin repo ["resume"]
+
+                    loaded `shouldBe` [["ask \"first\", it's main", "then push"]]
+                    (refused.code, length fixes, filter ("  rule " `Text.isPrefixOf`) left)
+                        `shouldBe` (2, 1, [])
 
             it "let a typed /engineer edit and commit once its state init bound it" $ \repo -> do
                 _ <- hooked hookBin repo "begin" (typed repo "engineer")

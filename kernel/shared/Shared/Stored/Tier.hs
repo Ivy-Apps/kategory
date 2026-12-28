@@ -1,8 +1,8 @@
-{- | How much a note or artifact matters to a fresh agent resuming the run
+{- | How much a note, artifact or instruction matters to a fresh agent resuming the run
 (#651): the agent that writes one names its tier, the kernel names the tier
 of what it writes itself, and a @retiered@ event moves it later. An item
-logged before tiers existed reads as 'Useful'. A fleet run's goal has none
-until it is archived.
+logged before tiers existed reads as 'Useful'. An instruction is 'Core' until
+it is moved.
 -}
 module Shared.Stored.Tier (
     Tier (..),

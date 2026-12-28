@@ -14,6 +14,7 @@ module Run.Testlib.Store.Fixtures (
     contextRun,
     fileRef,
     asking,
+    movesIn,
     stopgapPool,
     cellsOf,
     column,
@@ -104,6 +105,7 @@ import Run.Testlib.LogLines (fuelSet, line, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
+import Run.Tiers (tiersFor)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -230,8 +232,8 @@ contextOn state before =
         , [ OfNote . StopgapUnset place <$> genNonBlank
           | place <- take 1 (Map.keys state.stopgaps)
           ]
-        , [ (\a b -> OfNote (Retiered a b)) <$> Gen.element items <*> Gen.enumBounded
-          | Just items <- [nonEmpty (Map.keys state.tiers)]
+        , [ Gen.element moves
+          | Just moves <- [nonEmpty (movesIn state)]
           ]
         ]
   where
@@ -282,6 +284,15 @@ contextOn state before =
     dangling = 100000
     artifacts = [e.seq | e <- before, OfNote ArtifactLogged {} <- [e.event]]
     spans' = [e.seq | e <- before, OfEngine (SpanStarted _) <- [e.event]]
+
+-- | Every retier the run takes.
+movesIn :: RunState -> [Event]
+movesIn state =
+    [ OfNote (Retiered n tier)
+    | n <- Map.keys state.tiers
+    , Just movable <- [State.movableAt state n]
+    , tier <- toList (tiersFor movable)
+    ]
 
 -- | Where the generated stopgaps live: few, so a set often replaces one.
 stopgapPool :: [StopgapAt]

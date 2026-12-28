@@ -209,6 +209,7 @@ library run
     Run.State
     Run.Strictness
     Run.Table
+    Run.Tiers
     Run.Title
     Run.Wake
 
@@ -308,6 +309,7 @@ library joined-app
     Processes.Chief.Workflows.RelayedAnswer
     Processes.Handover.Api
     Processes.Handover.Logic.Relay
+    Processes.Handover.View.Leaving
     Processes.Handover.View.Load
     Processes.Handover.View.Packet
     Processes.Handover.View.Resume
@@ -1192,6 +1194,7 @@ library run-tests
     Run.StallSpec
     Run.StrictnessSpec
     Run.TableSpec
+    Run.TiersSpec
     Run.TitleSpec
     Run.WakeSpec
 
@@ -1734,11 +1737,13 @@ library processes-handover-tests
   exposed-modules:    ProcessesHandoverSpecs
   other-modules:
     Processes.Handover.Logic.RelaySpec
+    Processes.Handover.View.LeavingSpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PacketSpec
     Processes.Handover.View.ResumeSpec
 
   build-depends:
+    , bytestring
     , containers
     , hedgehog
     , hspec

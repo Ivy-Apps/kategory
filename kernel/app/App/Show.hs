@@ -13,6 +13,7 @@ module App.Show (
     LaterWords (..),
     laterWords,
     quoted,
+    aboutText,
     gapHeadline,
     BriefRefusal (..),
     briefPart,
@@ -95,7 +96,7 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Notes.Data.Stored.Instruction (About (..), Instruction (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Decider (
@@ -502,6 +503,15 @@ quoted = Text.concatMap escaped . jsonText . String
         | isControl c || breaksLine c =
             "\\u" <> Text.justifyRight 4 '0' (Text.pack (showHex (ord c) ""))
         | otherwise = Text.singleton c
+
+-- | What the user's words are about: the question, and the reply they gave it.
+aboutText :: About -> Text
+aboutText about =
+    "(the reply to "
+        <> qidText about.question
+        <> ": "
+        <> quoted (replyWords about.reply)
+        <> ")"
 
 {- | What the hooks record of the flow's events, so no agent records them
 by hand: the spawn and the hand-back of each step a subagent runs as a child

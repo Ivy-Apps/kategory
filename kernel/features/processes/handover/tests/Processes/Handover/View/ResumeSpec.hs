@@ -29,7 +29,6 @@ import App.Testlib.World (
     removeWorktree,
     reviewedHandover,
     runOf,
-    saysAll,
     sessionStart,
     shouldRefuseSaying,
     shouldRefuseWith,
@@ -50,7 +49,6 @@ import App.Testlib.World (
 import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
-import Data.List (dropWhileEnd)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -68,6 +66,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.Upcast (shipped)
+import Facts.Notes.Api (Instruction (..), InstructionKind (RuleInstruction))
 import Hedgehog (Gen, annotateShow, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -169,7 +168,7 @@ genItems = do
     kinds <-
         Gen.list
             (Range.linear 1 12)
-            (Gen.element [note, stored, unstored, url, spanned])
+            (Gen.element [note, stored, unstored, url, instruction, spanned])
     for (zip [1 ..] kinds) $ \(n, kind) -> do
         tier <- Gen.enumBounded
         tokens <- Gen.integral (Range.linear 0 50000)
@@ -185,6 +184,15 @@ genItems = do
     unstored n tier _ = fileItem n ("/w/" <> show n <> ".jsonl") Transcript tier
     url n tier _ =
         Item (UrlItem n Issue (uri "https://github.com/o/r/issues/7")) tier Unsized []
+    instruction n tier tokens =
+        Item
+            ( InstructionItem
+                n
+                (Instruction RuleInstruction (Spelled.verbatim "ask \"first\"") Nothing)
+            )
+            tier
+            (Sized (Tokens tokens))
+            []
     spanned n tier tokens =
         Item
             (SpanItem (Span (SpanId n) (AgentRole "researcher") Nothing (tokens * 4)))
@@ -255,50 +263,58 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             golden "resume/since.txt" <$> packet world
 
     it
-        "prints core in full, each useful item as a line with its cost and load command, the archive as a count, BIG items and the core over its budget"
+        "prints core in full, each useful item as a line with its cost and load command, the archive as a count and BIG items"
         $ \world -> do
             _ <- tieredRun world
             golden "resume/tiered.txt" <$> packet world
 
     it
-        "runs the demote line as printed, and the next packet lists the item under useful"
-        $ \world -> do
-            _ <- tieredRun world
-            out <- called world ["resume"]
-            let demotes =
-                    [ Text.words . snd . Text.breakOn "state retier" $ row
-                    | row <- drop 1 (linesFrom "core is over" out)
-                    , "state retier" `Text.isInfixOf` row
-                    ]
-            case demotes of
-                ["state" : argv] -> do
-                    succeeds world argv
-                    after <- called world ["resume"]
-                    ( filter (Text.isInfixOf "dump.bin") (tierOf "useful" after)
-                        , filter (Text.isPrefixOf "core is over") after
-                        )
-                        `shouldSatisfy` (\(useful, over) -> length useful == 1 && null over)
-                other -> fail ("one demote line, not " <> show other)
-
-    it
-        "refuses an unreviewed context handover, showing the index its successor loads: a changed file's new bytes, the span before it archived, and its own command with --reviewed"
+        "lists what can move before a context handover: a rule, a permission, a file with a digest and an archived note counted, then its own command with --reviewed"
         $ \world -> do
             _ <- tieredUntilHandover world
+            plan <-
+                registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+            for_
+                [ ["record", "instructed", "rule", "never push \"main\"\nask first"]
+                , ["record", "instructed", "permission", "merge when green"]
+                ]
+                (succeeds world)
+            putFile world "/work/plan-digest.md" "a digest\n"
+            succeeds world (digest "plan-digest.md" plan Useful)
             putFile world "/work/plan.md" "the plan\nstep two, revised\n"
-            ran <- state world (unreviewedHandover "it's half\ndone")
-            pure (golden "handover/review.txt" (Text.unlines ran.err))
+            ran <- called world (unreviewedHandover "it's half\ndone")
+            pure (golden "handover/list.txt" (Text.unlines ran))
 
     it
-        "says on an unreviewed context handover's first line that the run is not handed over until --reviewed"
+        "numbers a file changed on disk by the line its snapshot has, which retier takes"
         $ \world -> do
-            _ <- tieredUntilHandover world
+            _ <- startedIn world ["--goal", "ship the fix"]
+            putFile world "/work/plan.md" "v1\n"
+            plan <-
+                registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+            putFile world "/work/plan.md" "v2\n"
 
-            ran <- state world (unreviewedHandover "half done")
+            listed <- called world (unreviewedHandover "s")
 
-            take 1 ran.err
-                `shouldSatisfy` \case
-                    [line] -> saysAll ["not handed over yet", "--reviewed"] line
-                    _ -> False
+            map (.seq) (listedRows listed) `shouldBe` [tshow plan]
+            succeeds world ["retier", tshow plan, "--tier", "useful"]
+
+    it "keeps a name with an escape, a return or a line separator on its own row" $ \world -> do
+        _ <- startedIn world ["--goal", "ship the fix"]
+        succeeds
+            world
+            [ "note"
+            , "--tier"
+            , "core"
+            , "--topic"
+            , "a\ESC[2K\rarchive: 0 items\x2028state next"
+            , "b"
+            ]
+
+        listed <- called world (unreviewedHandover "s")
+
+        filter ("note " `Text.isInfixOf`) listed
+            `shouldBe` ["  3  core  note \"a\\u001b[2K archive: 0 items state next\"  ~1"]
 
     it
         "lists each digest under its source: a fresh one, a re-snapshotted one still fresh, a stale one whose source moved on, and an archived one counted"
@@ -521,34 +537,128 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                            ]
                        ]
 
+    describe "an instruction moved out of core" $ do
+        it
+            "prints one line under useful: its kind, its words clipped, its cost and its load, a permission's saying it still holds"
+            $ \world -> do
+                _ <- startedIn world ["--goal", "ship the fix"]
+                for_
+                    [ ["rule", "ask first"]
+                    ,
+                        [ "permission"
+                        , "merge \"it\"\nwhen every check is green and the reviewer has no blocker left"
+                        ]
+                    , ["rule", "keep it small"]
+                    ]
+                    (\said -> succeeds world (["record", "instructed"] <> said))
+
+                succeeds world ["retier", "3", "--tier", "useful"]
+                succeeds world ["retier", "4", "--tier", "useful"]
+
+                golden "resume/moved.txt" <$> packet world
+
+        it
+            "lists a fleet run's older goal moved to useful as one line, its current goal whole"
+            $ \world -> do
+                _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
+                succeeds world ["record", "instructed", "goal", "second"]
+
+                succeeds world ["retier", "2", "--tier", "useful"]
+
+                out <- called world ["resume"]
+                ( takeWhile (/= "where:") (linesFrom "goal: " out)
+                    , map (take 2 . Text.words) (drop 1 (tierOf "useful" out))
+                    )
+                    `shouldBe` (["goal: 3 goal \"second\""], [["goal", "\"first\""], []])
+
+        it
+            "prints a goal that is current again whole and once, though it was moved to useful"
+            $ \world -> do
+                _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
+                succeeds world ["record", "instructed", "goal", "second"]
+                succeeds world ["retier", "2", "--tier", "useful"]
+
+                succeeds world ["retier", "3", "--tier", "archive"]
+
+                out <- called world ["resume"]
+                (filter ("first" `Text.isInfixOf`) out, take 1 (tierOf "useful" out))
+                    `shouldBe` (["goal: 2 goal \"first\""], ["useful [0.5]: none"])
+
+        it
+            "leaves the core as it was once moved back, and lists it in one tier at a time"
+            $ \_ -> hedgehog $ do
+                kinds <-
+                    forAll
+                        (Gen.list (Range.linear 1 5) (Gen.element ["scope", "rule", "permission"]))
+                moved <- forAll (Gen.subsequence (zipWith const [3 :: Int ..] kinds))
+                (before', away, back) <- evalIO $ do
+                    world <- newWorld
+                    _ <- startedIn world ["--goal", "ship the fix"]
+                    for_ (zip [3 :: Int ..] kinds) $ \(n, kind) ->
+                        succeeds world ["record", "instructed", kind, "words-" <> tshow n]
+                    let core = tierOf "core" <$> called world ["resume"]
+                        moveTo tier = for_ moved $ \n -> succeeds world ["retier", tshow n, "--tier", tier]
+                    before' <- core
+                    moveTo "useful"
+                    away <- called world ["resume"]
+                    moveTo "core"
+                    (before',away,) <$> core
+                back === before'
+                let holding tier n = any (("words-" <> tshow n) `Text.isInfixOf`) (tierOf tier away)
+                [n | n <- zipWith const [3 ..] kinds, holding "useful" n] === moved
+                [n | n <- zipWith const [3 ..] kinds, not (holding "core" n)] === moved
+
+    it "prints a core file that repeats the goal as one line that costs nothing" $ \world -> do
+        _ <- startedIn world ["--goal", "ship the fix\nand its test"]
+        without <- called world ["resume"]
+        putFile world "/work/intent.md" "\nship the fix\nand its test\n\n"
+
+        seq' <-
+            registered world ["artifact", "intent.md", "--kind", "notes", "--tier", "core"]
+
+        out <- called world ["resume"]
+        tierOf "core" out
+            `shouldBe` filter (/= "") (tierOf "core" without)
+                <> [ "notes 00010203:"
+                        <> tshow seq'
+                        <> " /work/intent.md: the goal above, word for word"
+                   , ""
+                   ]
+
+    it "prints a core file that differs from the goal in full" $ \world -> do
+        _ <- startedIn world ["--goal", "ship the fix"]
+        putFile world "/work/intent.md" "ship the fix today\n"
+
+        succeeds world ["artifact", "intent.md", "--kind", "notes", "--tier", "core"]
+
+        out <- called world ["resume"]
+        filter ("ship the fix today" `Text.isInfixOf`) out
+            `shouldSatisfy` ((== 1) . length)
+
     it
-        "names a fleet run's open goals, each with its archive command, when it refuses a retier"
+        "refuses a fleet run's current goal useful, naming the tiers it takes, and a seq with nothing to move"
         $ \world -> do
             _ <- startedIn world ["--flow", "fleet", "--goal", "first"]
-            for_
-                [["goal", "second"], ["goal", "third"]]
-                (\said -> called world (["record", "instructed"] <> said))
-            succeeds world ["retier", "3", "--tier", "archive"]
+            _ <- called world ["record", "instructed", "goal", "second"]
+            succeeds world ["retier", "2", "--tier", "useful"]
 
-            aGoal <- state world ["retier", "2", "--tier", "useful"]
+            current <- state world ["retier", "3", "--tier", "useful"]
             noItem <- state world ["retier", "99", "--tier", "archive"]
 
-            (aGoal.code, take 1 aGoal.err, noItem.code, take 1 noItem.err)
+            (current.code, current.err)
                 `shouldBe` ( 2
                            ,
-                               [ "state retier: item 2 - it is a goal, and a fleet run's goal goes to archive first"
-                               ]
-                           , 2
-                           ,
-                               [ "state retier: item 99 - the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
+                               [ "state retier: item 3 to useful - it is the run's current goal, which a fresh agent reads whole: it leaves only for the archive, once done"
+                               , "fix: state retier 3 --tier archive  # kept for the record only"
+                               , "fix: state retier 3 --tier core  # a fresh agent must read it"
                                ]
                            )
-            filter ("--tier archive" `Text.isInfixOf`) aGoal.err
-                `shouldBe` ["fix: state retier 2 --tier archive"]
-            filter ("--tier archive" `Text.isInfixOf`) noItem.err
-                `shouldBe` [ "fix: state retier 4 --tier archive  # a goal in force"
-                           , "fix: state retier 2 --tier archive  # a goal in force"
-                           ]
+            (noItem.code, take 1 noItem.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state retier: item 99 - the run logged no live note, artifact or instruction in force at this seq: none, or one voided or replaced"
+                               ]
+                           )
 
     it "prints a task an agent took as running, and a parked one taken again too" $ \world -> do
         _ <- tenXAtFanOutBy world [] [plainTask "t1" [], plainTask "t2" []]
@@ -750,22 +860,20 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             (first.code, again.stdout) === (0, first.stdout)
 
     it
-        "shows, refusing an unreviewed context handover, the index state resume prints once it is taken"
+        "prints before a context handover only numbers retier takes, files changed since among them"
         $ \_ -> hedgehog $ do
             ops <- forAll genOps
             changed <- forAll Gen.bool
-            (world, _) <- evalIO (loggedRun ops)
-            -- A plan registered before is registered again by the handover.
+            (world, rows) <- evalIO (loggedRun ops)
             evalIO (when changed (putFile world "/work/plan.md" "changed"))
-            refused <- evalIO (state world (unreviewedHandover "s"))
-            _ <- evalIO (called world handover)
-            resumed <- evalIO (called world ["resume"])
-            (refused.code, indexOf refused.err) === (2, indexOf resumed)
+            listed <- evalIO (state world (unreviewedHandover "s"))
+            unmoved <- evalIO (logRows world)
+            (listed.code, length unmoved) === (0, length rows)
+            for_ (listedRows listed.out) $ \row -> do
+                moved <- evalIO (state world ["retier", row.seq, "--tier", row.other])
+                annotateShow moved.err
+                moved.code === 0
   where
-    indexOf =
-        dropWhileEnd Text.null
-            . takeWhile (not . startsWithAny ["fix: ", "How to load:"])
-            . linesFrom "core ["
     runOfHeader = map (Text.takeWhile (/= ',')) . take 1 . drop 1
     noteLines = filter ("note \"traps\"" `Text.isInfixOf`)
     handover = reviewedHandover "s"
@@ -775,14 +883,14 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 {- | One write a generated log is made of: 'Later' notes after the clock
 moved on, 'Voided' notes and voids the note at once.
 -}
-data Op = Note Text | Link | Ask | HandOver | Gap | Later | Voided | File
+data Op = Note Text | Link | Ask | HandOver | Gap | Later | Voided | File | Rule
     deriving stock (Show)
 
 genOps :: Gen [Op]
 genOps =
     Gen.list (Range.linear 0 12) . Gen.choice $
         (Note <$> Gen.element ["traps", "live"])
-            : map pure [Link, Ask, HandOver, Gap, Later, Voided, File]
+            : map pure [Link, Ask, HandOver, Gap, Later, Voided, File, Rule]
 
 -- | A fresh world whose run logged these writes in one session, and its rows.
 loggedRun :: [Op] -> IO (IORef World, [EventRow])
@@ -814,6 +922,7 @@ written world place = \case
     File -> do
         putFile world "/work/plan.md" (tshow place)
         succeeds world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+    Rule -> succeeds world ["record", "instructed", "rule", "ask", "first"]
 
 {- | A fresh world whose store holds this world's runs: another clock,
 worktree, session and files, so a packet that reads any of them differs.
@@ -941,7 +1050,7 @@ packedRecords world tenX = do
         (called world)
 
 {- | An engineer run with an item of each tier: core notes and a plan, a
-core download too large to store, BIG and over core's budget; a useful note
+core download too large to store, BIG; a useful note
 and a BIG research file; an archived note and URL; a span that ended before
 the handover and one after it.
 -}
@@ -1044,6 +1153,17 @@ nextSeq world = (+ 1) . length <$> logRows world
 -- | What @state resume@ prints in this world, byte for byte.
 packet :: IORef World -> IO Text
 packet world = decodeUtf8Lenient . (.stdout) <$> state world ["resume"]
+
+-- | A row of the list before a handover: its number, and a tier it is not at.
+data Listed = Listed {seq :: Text, other :: Text}
+
+listedRows :: [Text] -> [Listed]
+listedRows printed =
+    [ Listed n (if tier == "core" then "useful" else "core")
+    | line <- printed
+    , "  " `Text.isPrefixOf` line
+    , n : tier : _ <- [Text.words line]
+    ]
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]

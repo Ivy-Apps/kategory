@@ -147,7 +147,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, isRight, partitionEithers, rights)
 import Data.Foldable (for_, toList, traverse_)
 import Data.Functor (($>), (<&>))
-import Data.List (find, genericLength)
+import Data.List (find, genericLength, partition, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -418,7 +418,16 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
-import Processes.Handover.Api (storedLoad)
+import Processes.Handover.Api (
+    ItemRef (..),
+    LastCommand (..),
+    Leaving (..),
+    LeavingRow (..),
+    Note (..),
+    itemSeq,
+    leavingList,
+    storedLoad,
+ )
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
@@ -596,6 +605,8 @@ import Run.State (RunState (..), WorkerNode (..), askedAt, goalOf)
 import Run.State qualified as State
 import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
+import Run.Tiers (tiersFor)
+import Run.Title (titleCommand)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)
 import Shared.Effects.Clock (Clock)
@@ -639,7 +650,6 @@ import Shared.Stored.Artifact (
     Uri,
     absPath,
     absPathText,
-    blobsByKey,
     blobsOf,
     digestText,
     fileKindText,
@@ -4454,8 +4464,8 @@ resnapshotting stamp again run events
 registered file whose bytes changed is registered again first, in the same
 append; one gone or unreadable is skipped and named, and never refuses the
 handover (R7). A packet that lacks what a fresh agent needs ('missingOf') is
-refused first, one fix line per item. A context handover not yet reviewed is
-refused last, showing the index its successor would load ('unreviewed').
+refused first, one fix line per item. A context handover not yet reviewed
+only prints what can move ('leavingOf') and logs nothing, exit 0.
 -}
 handOver ::
     (Shell es) => Steps -> Handover -> Review -> Eff es (Either Failure Text)
@@ -4471,7 +4481,7 @@ handOver steps handover review = runExceptT $ do
 data HandoverReads = HandoverReads
     { again :: Reread
     , beside :: (Beside, [Text])
-    -- ^ What the review's packet prints beside the log, and the log's rows.
+    -- ^ What the packet reads beside the log, to size its core, and the log's rows.
     , launcher :: Maybe Text
     }
 
@@ -4508,14 +4518,14 @@ handoverSettled steps reads' handover review (LockedRun stamp run) =
                 Relay.LeadPaces -> drainsWhileAtWork pace run.state agents
         Relay.Drained -> case review of
             Reviewed -> accepted
-            Unreviewed fix -> case commit stamp run (map (Cli,) plan.events) of
-                Right (written, after) -> refusing (unreviewed (indexOf written after) fix)
+            Unreviewed typed -> case commit stamp run (map (Cli,) plan.events) of
+                Right _ -> (eventsOnly [], Right (listed typed))
                 -- A handover the fold refuses is refused as the accept does, logged.
                 Left _ -> accepted
-    indexOf = uncurry reviewIndex reads'.beside (readBytes reads'.again.files)
+    listed = printed . Text.unlines . leavingList . leavingOf asItStands
+    asItStands = uncurry packetInput reads'.beside run.state run.logged
     drain = drainOf steps run.state
     pace = drainPace run.state.start.flow
-    -- Computed once: the review shows the log these events make, and the accept appends them.
     plan =
         resnapshotted
             stamp
@@ -4615,37 +4625,49 @@ goneUp up =
             <> recordGone up.child
             <> "\n"
 
-{- | The index a context handover shows before it is taken: the packet's
-tiers over the log with the handover's own events written, from what was
-read before the lock, so it is what the successor loads. A file registered
-again prints the bytes just read.
+{- | What the agent may move before it hands over ('leavingList'), numbered by
+the log as it stands: a file changed on disk keeps the line its snapshot has, so
+'retier' takes every number shown. A row is an item that may take a tier other
+than its own ('tiersFor'); the archive is a count, its digests in it.
 -}
-reviewIndex :: Beside -> [Text] -> [ByteString] -> [Written] -> Loaded -> Text
-reviewIndex beside rows bytesRead written after =
-    Text.unlines . Resume.tieredIndex $
-        packetInput
-            (Beside beside.notesDirs (beside.blobs <> blobsByKey bytesRead))
-            (rows <> map (Log.dumpedRow . (.envelope)) written)
-            after.state
-            after.logged
-
-{- | A context handover refused until its caller saw the index its successor
-loads, shown above the fix: exit 2. The fix is its own command line, with
-@--reviewed@. The first line says the run is not handed over yet: the index
-holds a @handover <ref>@ line, which a lead that read no further took for
-the handover itself.
--}
-unreviewed :: Text -> Text -> Failure
-unreviewed index fix =
-    Showing
-        { exit = BadInput
-        , what =
-            "not handed over yet: review the index below, which your successor loads, then run the fix line, with --reviewed"
-        , why =
-            "promote what it must read and demote what went stale, with state retier <seq> --tier <tier>, then hand over"
-        , shown = index
-        , fixes = pure fix
+leavingOf :: Resume.Input -> Text -> Leaving
+leavingOf input typed =
+    Leaving
+        { coreTokens = Packet.tokensText (Resume.coreSize input)
+        , rows = map row (sortOn (itemSeq . (.ref)) shown)
+        , archived = length archive + length (foldMap (.digests) archive)
+        , titleCommand
+        , lastCommand =
+            LastCommand {typed, withSlots = Relay.handoverCommand <> " --reviewed"}
         }
+  where
+    (archive, shown) = partition ((== Archive) . (.tier)) (filter moves (Resume.indexOf input))
+    moves item =
+        any
+            (any (/= item.tier) . tiersFor)
+            (State.movableAt input.state (itemSeq item.ref))
+    row item =
+        LeavingRow
+            { seq = itemSeq item.ref
+            , tier = item.tier
+            , name = leavingName item.ref
+            , cost = case item.cost of
+                Packet.Sized tokens -> Packet.tokensText tokens
+                Packet.Unsized -> "-"
+            , digests = map (.seq) item.digests
+            }
+
+-- | An item's kind and its short name, always one line.
+leavingName :: ItemRef -> Text
+leavingName ref = case ref of
+    NoteItem _ note -> "note " <> Resume.shortName note.topic
+    FileItem _ file ->
+        fileKindText file.kind
+            <> " "
+            <> Resume.shortName (Text.pack (takeFileName (absPathText file.ref.path)))
+    UrlItem _ kind uri -> urlKindText kind <> " " <> Resume.shortName (uriText uri)
+    InstructionItem _ _ -> Resume.itemName ref
+    SpanItem _ -> Resume.itemName ref
 
 {- | What a handover says to run next. A context handover whose launcher
 starts the successor ends with the launch line @state next@ prints, so the

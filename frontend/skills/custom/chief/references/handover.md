@@ -31,10 +31,13 @@ Read this before you hand over, or when the hub was ended by mistake.
    starts no successor. The lead rule "never `context` before the guard's
    warning" does not hold for chief. Its limit is the `state` notice, not the
    guard's. The other two cases come at any size.
-3. The first run is refused with the index your successor loads. Promote what it
-   must read and demote what is stale: `state retier <seq> --tier <t>`. A done
-   goal gets `--tier archive`, and so does a note that the handover waits: with
-   it your successor may hand over again. Then run the refusal's fix line.
+3. The first run hands nothing over. It prints a short list of what can move.
+   Promote what your successor must read and demote what is stale:
+   `state retier <seq> --tier <t>`. A rule or permission it does not need at
+   once gets `--tier useful`: it stays in force, as one line that loads it. A
+   done goal gets `--tier archive`, and so does a note that the handover waits:
+   with it your successor may hand over again. Then run the list's last line,
+   any `<...>` slot filled.
 4. Run the launch line it ends with as your last command. Copy it from that
    output: `state next` may not print it again. The successor starts by
    itself.

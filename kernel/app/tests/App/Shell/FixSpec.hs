@@ -76,6 +76,24 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             -- Seq 5 adds t1, seq 6 t2 after it: the fix names 6 itself.
             fixedAfter world "void_breaks" ["void", "5", "a", "wrong", "task"]
 
+        it "void_breaks: a rule moved twice, each move voided, then it" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "rule", "Use tabs."]
+            [n] <-
+                seqsOf "instructed" <$> (runShown world >>= \run -> called world ["dump", run])
+            succeeds world ["retier", n, "--tier", "useful"]
+            succeeds world ["retier", n, "--tier", "core"]
+            fixedAfter world "void_breaks" ["void", n, "a", "wrong", "rule"]
+            shown <- called world ["resume"]
+            shown `shouldSatisfy` (not . any ("Use tabs." `Text.isInfixOf`))
+
+        it "tier_refused: the current goal, once a new goal replaces it" $ \world -> do
+            _ <- startedIn world []
+            succeeds world ["record", "instructed", "goal", "Ship it."]
+            [n] <-
+                seqsOf "instructed" <$> (runShown world >>= \run -> called world ["dump", run])
+            fixedAfter world "tier_refused" ["retier", n, "--tier", "useful"]
+
         it
             "outside the run's worktree: the call run in the worktree of the session's run"
             $ \world -> do
@@ -371,11 +389,11 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
 
     describe "an uncoded refusal: each command its fix names runs" $ do
         it
-            "an unreviewed context handover: its own command with --reviewed, a two-line summary kept one line"
+            "no refusal but the list before a context handover: its last line hands over, a two-line summary kept one line"
             $ \world -> do
                 _ <- startedIn world ["--goal", "ship the fix"]
-                fixes <-
-                    fixesOf
+                listed <-
+                    called
                         world
                         [ "handover"
                         , "--reason"
@@ -385,7 +403,7 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
                         , "--next"
                         , "finish"
                         ]
-                for_ fixes (ranAsWritten world)
+                for_ (take 1 (reverse listed)) (ranAsWritten world)
 
         it
             "a context handover before the warn limit, an agent at work: state next, naming the agent, keeps leading"
@@ -1014,6 +1032,16 @@ loggedCode world = do
             , Just (String code) <- KeyMap.lookup "code" note ->
                 Just code
         _ -> Nothing
+
+-- | The seq of each dumped line of this type.
+seqsOf :: Text -> [Text] -> [Text]
+seqsOf kind rows =
+    [ tshow (round n :: Int)
+    | row <- rows
+    , Just (Object line) <- [decodeStrictText row]
+    , Just (String kind) == KeyMap.lookup "type" line
+    , Just (Number n) <- [KeyMap.lookup "seq" line]
+    ]
 
 -- | The id of the run of the worktree calls run in, as @state show@ names it.
 runShown :: IORef World -> IO Text

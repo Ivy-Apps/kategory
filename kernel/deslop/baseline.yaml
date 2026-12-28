@@ -137,6 +137,7 @@
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Chief/Workflows/RelayedAnswer
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/Api
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/Logic/Relay
+- kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Leaving
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Load
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Packet
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Resume

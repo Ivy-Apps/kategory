@@ -15,10 +15,13 @@ module Processes.Handover.View.Resume (
     ContextCall (..),
     contextCalls,
     contextObserved,
+    coreSize,
+    indexOf,
+    itemName,
     keptOf,
     loadedItems,
     packet,
-    tieredIndex,
+    shortName,
     Missing (..),
     missingOf,
     missingFix,
@@ -31,6 +34,7 @@ import App.Command (
 import App.Render (fuelBlock)
 import App.Show (
     LaterWords (..),
+    aboutText,
     answerLine,
     epicRow,
     gapHeadline,
@@ -43,8 +47,8 @@ import App.Show (
  )
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
-import Data.List (find, sortOn, transpose)
-import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.List (find, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -82,7 +86,7 @@ import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
-    InstructionKind (GoalInstruction),
+    InstructionKind (GoalInstruction, PermissionInstruction),
     instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
@@ -98,7 +102,6 @@ import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Question (..),
     kindName,
-    replyWords,
     rulingLine,
  )
 import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
@@ -109,6 +112,7 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Handover.View.Leaving (newestOnes, table)
 import Processes.Handover.View.Load (
     ItemRef (..),
     Note (..),
@@ -124,11 +128,9 @@ import Processes.Handover.View.Packet (
     Item (..),
     big,
     bigCutoff,
-    coreBudget,
     coreTokens,
     costTokens,
     digestLabel,
-    overBudget,
     tokensText,
  )
 import Processes.Handover.View.Packet qualified as Packet
@@ -155,15 +157,15 @@ import Run.State (
     Answer (..),
     RunState (..),
     askedAt,
+    currentGoal,
     fuelOf,
     goalOf,
     recordedPr,
     standingOf,
-    unarchived,
  )
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, sqlLoad, sqlText)
+import Shared.Show (clippedLine, jsonText, onOneLine, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),
@@ -293,9 +295,10 @@ contextObserved steps session state logged called tokens = handedOverAt <> resum
     itemsLoaded =
         [ ItemLoaded (itemSeq item.ref) cost
         | LoadCall `elem` calls
-        , item <- loadedItems steps state.run (Packet.index state.tiers logged) called
+        , item <- loadedItems steps state.run itemised called
         , Sized cost <- [item.cost]
         ]
+    itemised = apartFromFacts state (Packet.index state.tiers logged)
     calls = contextCalls steps called
     own = [claim | Just claim <- [latestClaim logged], Just claim.session == session]
     since from = filter ((> from) . (.seq)) logged
@@ -421,32 +424,67 @@ packet input =
         ( "Your context size prints right below this packet."
             : header input
                 <> takeOver input
-                <> tieredIndex input
-                <> loadingRule (coreTokens (factsTokens input) (itemsOf input))
+                <> coreTier input items
+                <> usefulTier input items
+                <> archiveTier input items
+                <> loadingRule (coreSize input)
         )
-
-{- | The packet's tiers, most important first: core in full, each useful item
-a line, the archive a count. What a context handover shows before it is
-taken, so the leaving agent retiers what its successor would load.
--}
-tieredIndex :: Input -> [Text]
-tieredIndex input =
-    coreTier input items (factsOf input) (factsTokens input)
-        <> usefulTier input items
-        <> archiveTier input items
   where
     items = itemsOf input
 
--- | The run's items, tiered ("Processes.Handover.View.Packet").
+-- | The items the packet prints or lists beside its facts.
 itemsOf :: Input -> [Item]
-itemsOf input = Packet.index input.state.tiers (kept input)
+itemsOf input = apartFromFacts input.state (indexOf input)
+
+{- | Every item of the run, tiered ("Processes.Handover.View.Packet"), the
+instructions the facts print among them. A core file that repeats the goal
+costs nothing: the packet prints its text once.
+-}
+indexOf :: Input -> [Item]
+indexOf input =
+    [ if repeatsGoal input item then item {cost = Sized (Tokens 0)} else item
+    | item <- Packet.index input.state.tiers (kept input)
+    ]
+
+{- | These items without those the facts 'goal' and 'instructions' print: the
+current goal, whatever its tier, and each core instruction.
+-}
+apartFromFacts :: RunState -> [Item] -> [Item]
+apartFromFacts state = filter (not . isFact)
+  where
+    isFact item = case item.ref of
+        InstructionItem n _ -> inFacts state n
+        NoteItem _ _ -> False
+        FileItem _ _ -> False
+        UrlItem {} -> False
+        SpanItem _ -> False
+
+-- | Whether the facts print the instruction in force at this seq.
+inFacts :: RunState -> Natural -> Bool
+inFacts state n = Map.lookup n state.tiers == Just Core || isCurrentGoal state n
+
+isCurrentGoal :: RunState -> Natural -> Bool
+isCurrentGoal state n = Just n == fmap fst (currentGoal state)
+
+-- | Whether a core item is a file whose stored text is the current goal's, outer blanks aside.
+repeatsGoal :: Input -> Item -> Bool
+repeatsGoal input item = case (item.tier, item.ref, currentGoal input.state) of
+    (Core, FileItem n _, Just (_, text)) ->
+        fmap storedText (Map.lookup n input.bodies)
+            == Just (Text.strip (verbatimText text))
+    _ -> False
+  where
+    storedText (Blob bytes) = Text.strip (decodeUtf8Lenient bytes)
 
 -- | The kernel's facts, the first of core.
 factsOf :: Input -> [Text]
 factsOf input = foldMap ($ input) kernelFacts
 
-factsTokens :: Input -> Tokens
-factsTokens = Packet.textCost . Text.unlines . factsOf
+-- | What the packet's core costs to load: its facts and its core items.
+coreSize :: Input -> Tokens
+coreSize input = coreTokens (factsCost input) (itemsOf input)
+  where
+    factsCost = Packet.textCost . Text.unlines . factsOf
 
 {- | The kernel's facts, core by kind, what a fresh agent acts on first:
 what the user asked, what the last agent handed over and what happened
@@ -476,39 +514,21 @@ kernelFacts =
     , liveState
     ]
 
-{- | Core, in full: the kernel facts, then each core item, then, past the
-soft budget, the items to demote, each with the command that does.
--}
-coreTier :: Input -> [Item] -> [Text] -> Tokens -> [Text]
-coreTier input items facts factsCost =
+-- | Core, in full: the kernel facts, then each core item.
+coreTier :: Input -> [Item] -> [Text]
+coreTier input items =
     [ ""
     , tierTitle Core
         <> ": printed below, "
-        <> tokensText (coreTokens factsCost items)
+        <> tokensText (coreSize input)
         <> " tok"
     ]
-        <> facts
+        <> factsOf input
         <> foldMap (coreItem input) [item | item <- items, item.tier == Core]
-        <> foldMap demotions (nonEmpty (overBudget factsCost items))
-
--- | The items to demote, each with its cost and the command that does.
-demotions :: NonEmpty Item -> [Text]
-demotions demoted =
-    ( "core is over its soft budget of "
-        <> tokensText coreBudget
-        <> " tok. Demote what you do not need now:"
-    )
-        : map ("  " <>) (table (map row (toList demoted)))
-  where
-    row item =
-        [ itemName item.ref
-        , costText item.cost
-        , "state retier " <> tshow (itemSeq item.ref) <> " " <> tierFlag Useful
-        ]
 
 {- | A core item in full: a note's text, a file's stored bytes, a URL. A file
 whose bytes the run never stored prints its line and the command that loads it.
-Its digests follow, a line each.
+One that repeats the goal prints its line alone. Its digests follow, a line each.
 -}
 coreItem :: Input -> Item -> [Text]
 coreItem input item = coreBody input item <> table (map (digestRow input) item.digests)
@@ -525,6 +545,15 @@ coreBody input item = case item.ref of
                 <> ":"
             )
             note.text
+    FileItem n file
+        | repeatsGoal input item ->
+            [ Text.unwords
+                [ fileKindText file.kind
+                , here input n
+                , Text.pack (absPathText file.ref.path) <> ":"
+                , "the goal above, word for word"
+                ]
+            ]
     FileItem n file -> case Map.lookup n input.bodies of
         Just (Blob bytes) ->
             block
@@ -539,6 +568,7 @@ coreBody input item = case item.ref of
                 (decodeUtf8Lenient bytes)
         Nothing -> table [itemRow input item]
     UrlItem n kind uri -> [Text.unwords [urlKindText kind, here input n, uriText uri]]
+    InstructionItem _ _ -> table [itemRow input item]
     SpanItem _ -> table [itemRow input item]
 
 {- | Each useful item, one line each, with its cost and the command that
@@ -580,15 +610,13 @@ archiveTier input items =
     digests = foldMap (.digests) archived
     logCost = (Packet.cost input.logBytes).tokenCount
 
--- | How to load the tiers, with this run's core cost, budget and BIG cutoff.
+-- | How to load the tiers, with this run's core cost and the BIG cutoff.
 loadingRule :: Tokens -> [Text]
 loadingRule core =
     [ ""
     , "How to load:"
     , "- Read every core item now: "
         <> tokensText core
-        <> " tok, against a soft budget of "
-        <> tokensText coreBudget
         <> " tok."
     , "- Load a useful item when your task touches its topic."
     , "- BIG = over "
@@ -607,13 +635,26 @@ loadingRule core =
 tierTitle :: Tier -> Text
 tierTitle tier = tierText tier <> " [" <> tierPriority tier <> "]"
 
--- | An item's line: its name, BIG when it is, its cost and the command that loads it.
+{- | An item's line: its name, BIG when it is, its cost and the command that
+loads it. A permission's also says that it still holds.
+-}
 itemRow :: Input -> Item -> [Text]
 itemRow input item =
-    [ itemName item.ref <> bigMark item.cost
+    [ itemName item.ref <> stillHolds item.ref <> bigMark item.cost
     , costText item.cost
     , itemLoad input.state.run item.ref
     ]
+
+-- | What a permission's line adds: the run keeps the user's yes at any tier.
+stillHolds :: ItemRef -> Text
+stillHolds = \case
+    InstructionItem _ instruction
+        | instruction.kind == PermissionInstruction -> " (still the user's yes)"
+        | otherwise -> ""
+    NoteItem _ _ -> ""
+    FileItem _ _ -> ""
+    UrlItem {} -> ""
+    SpanItem _ -> ""
 
 {- | A digest's line under its item: BIG when it is, stale when its source
 has a newer snapshot.
@@ -645,7 +686,21 @@ itemName = \case
     NoteItem _ note -> "note " <> quoted note.topic
     FileItem _ file -> Text.pack (takeFileName (absPathText file.ref.path))
     UrlItem _ kind _ -> urlKindText kind
+    InstructionItem _ instruction ->
+        instructionKindText instruction.kind
+            <> " "
+            <> shortName (verbatimText instruction.text)
     SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
+
+{- | A text cut to a short name and quoted, on one line whatever it holds: no
+line break or terminal escape in it can fake a line.
+-}
+shortName :: Text -> Text
+shortName = quoted . clippedLine nameWidth . onOneLine
+
+-- | The characters of a text its short name holds.
+nameWidth :: Int
+nameWidth = 60
 
 costText :: Cost -> Text
 costText = \case
@@ -685,11 +740,11 @@ standingText = \case
 
 {- | The run's goal in the user's words, or its spawner's brief, in full: a
 spawned lead's bind logs that brief as its goal. With none, the command that
-logs it. An archived goal gives way to the newest one that is not. A fleet
+logs it. It prints whole whatever its tier ('currentGoal'). A fleet
 run archives each goal once done, so its line names the goal by its seq.
 -}
 goal :: Input -> [Text]
-goal input = case (goalOf (unarchived input.state), goalOf input.state) of
+goal input = case (currentGoal input.state, goalOf input.state) of
     (Just (n, text), _)
         | input.state.start.flow == Leads Fleet ->
             ["goal: " <> instructionLine n GoalInstruction text]
@@ -697,10 +752,10 @@ goal input = case (goalOf (unarchived input.state), goalOf input.state) of
     (Nothing, Just _) -> ["goal: none open, each is archived"]
     (Nothing, Nothing) -> ["goal: none - log it: " <> missingFix NoGoal]
 
-{- | The user's instructions in force, newest first, each in the user's own
-words, by the bare seq @--replaces@ takes. The goal the goal line shows is
-left out, and so is an archived one; an older goal still in force keeps its
-line and seq. Words chief relayed on a question name it and its reply, as other
+{- | The user's core instructions in force, newest first, each in the user's
+own words, by the bare seq @--replaces@ takes. The goal the goal line shows is
+left out; an older goal still in force keeps its line and seq. One moved out of
+core is an item of its tier. Words chief relayed on a question name it and its reply, as other
 parts of them may answer other runs.
 -}
 instructions :: Input -> [Text]
@@ -709,23 +764,17 @@ instructions input =
         ("instructions (" <> tshow (length active) <> ", newest first):")
         [ Text.unwords
             ( [instructionLine n instruction.kind instruction.text]
-                <> [ "(the reply to "
-                        <> qidText about.question
-                        <> ": "
-                        <> quoted (replyWords about.reply)
-                        <> ")"
-                   | Just about <- [instruction.about]
-                   ]
+                <> foldMap (pure . aboutText) instruction.about
             )
         | (n, instruction) <- active
         ]
   where
     active =
         [ (n, instruction)
-        | (n, instruction) <- Map.toDescList open.instructions
-        , Just n /= fmap fst (goalOf open)
+        | (n, instruction) <- Map.toDescList input.state.instructions
+        , inFacts input.state n
+        , not (isCurrentGoal input.state n)
         ]
-    open = unarchived input.state
 
 -- | An instruction in one line, by the seq that logged it.
 instructionLine :: Natural -> InstructionKind -> Verbatim -> Text
@@ -805,7 +854,7 @@ sinceHandover input = foldMap (since . fst) (lastHandover input)
                     <> tshow (length moved)
                     <> ", its next steps may be stale):"
                 )
-                (newestOnes ("state dump " <> runIdText input.state.run) moved)
+                (newestOnes sinceCap ("state dump " <> runIdText input.state.run) moved)
     movedBy line =
         map
             (\what -> here input line.seq <> " " <> what)
@@ -1184,14 +1233,6 @@ sessionsOf input = grouped [(sid, line) | line <- kept input, Just sid <- [line.
             (sid, line :| [other | (s, other) <- rest, s == sid])
                 : grouped [p | p@(s, _) <- rest, s /= sid]
 
-{- | The newest 'sinceCap' of these items, oldest first as given, after how
-many earlier ones there are and the command that lists them all.
--}
-newestOnes :: Text -> [Text] -> [Text]
-newestOnes load items = case splitAt (length items - sinceCap) items of
-    ([], latest') -> latest'
-    (earlier, latest') -> ("... " <> tshow (length earlier) <> " earlier: " <> load) : latest'
-
 -- | The lines since a handover the packet prints.
 sinceCap :: Int
 sinceCap = 15
@@ -1215,17 +1256,3 @@ capped load items = case drop cap items of
 -- | Ten items of a capped section (ruling a4057991:1).
 cap :: Int
 cap = 10
-
-{- | Columns padded to their widest cell, two spaces apart; a row's cells
-past the header's columns trail it unpadded.
--}
-table :: [[Text]] -> [Text]
-table rows =
-    [ Text.stripEnd
-        (Text.intercalate "  " (zipWith pad widths row <> drop (length widths) row))
-    | row <- rows
-    ]
-  where
-    header' = concat (take 1 rows)
-    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
-    pad width = Text.justifyLeft width ' '

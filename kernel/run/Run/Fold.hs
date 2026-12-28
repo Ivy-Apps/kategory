@@ -288,7 +288,6 @@ import Run.State (
     Answer (..),
     Break (..),
     Refusal (..),
-    Retierable (..),
     Round (..),
     RunState (..),
     ScopedFan (..),
@@ -299,9 +298,9 @@ import Run.State (
     fanAt,
     fanIn,
     fuelOf,
-    goalsOf,
     heldAnswer,
     isSpan,
+    movableAt,
     nodeName,
     nodeSlice,
     openGaps,
@@ -310,9 +309,9 @@ import Run.State (
     rungOf,
     shape,
     standingOf,
-    unarchived,
     verifiedOf,
  )
+import Run.Tiers (tiersFor)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.FlowName qualified as FlowName
 import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
@@ -345,7 +344,7 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
  )
 import Shared.Stored.Text (OneLine)
-import Shared.Stored.Tier (Tier (Archive))
+import Shared.Stored.Tier (Tier (Core))
 import Shared.Stored.Words (tshow)
 
 {- | The plan stage a question from this asker meets. A confirmed brief
@@ -518,9 +517,34 @@ appendTo g state logged envelope
     voiding n
         | n `notElem` map (.seq) (fst (unvoided (NonEmpty.toList logged))) =
             Left (NotVoidable n)
-        | otherwise =
-            Appended
-                <$> Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+        | otherwise = case replayLess (pure n) of
+            Right after -> Right (Appended after)
+            Left StartGone -> Left (StartVoided n)
+            Left (BreaksAt later why) ->
+                Left (VoidBreaks n why (inTheWay (pure n) later why))
+    replayLess gone =
+        replayTo
+            g
+            (logged <> fmap (\n -> envelope {event = OfEngine (Voided n "")}) gone)
+    {- The line that breaks may be a move or a replacement of a line gone. Each
+    trial then drops it too, until the log replays or breaks over anything
+    else. A replay keeps every line before the one that breaks, so each trial
+    breaks later than the last. -}
+    inTheWay gone later why =
+        later :| case replayLess more of
+            Left (BreaksAt next whyNext)
+                | overInstructionOrTier why -> toList (inTheWay more next whyNext)
+            _ -> []
+      where
+        more = NonEmpty.cons later gone
+
+-- | Whether a line refuses as the instruction or item it names is gone, or may not take its tier.
+overInstructionOrTier :: Refusal -> Bool
+overInstructionOrTier = \case
+    NoActiveInstruction {} -> True
+    UnknownItem {} -> True
+    TierRefused {} -> True
+    _ -> False
 
 -- | The log's events after a state: @fold (a <> b) = fold a >=> fold b@.
 fold :: OpenGraph -> RunState -> [Envelope] -> Either Refusal RunState
@@ -1248,28 +1272,34 @@ reviewerEnded reviewer why state = state {review = Log.handedBack reviewer why s
 instructed ::
     Natural -> Instruction -> Maybe Natural -> RunState -> Either Refusal RunState
 instructed n instruction replaces state = case replaces of
-    Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
+    Nothing -> Right (inForce state)
     Just old
         | Map.member old state.instructions ->
-            Right
+            Right . inForce $
                 state
-                    { instructions = Map.insert n instruction (Map.delete old state.instructions)
+                    { instructions = Map.delete old state.instructions
                     , tiers = Map.delete old state.tiers
                     }
         | otherwise ->
             Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
-
-retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
-retieredTo tier target state
-    | Map.member target state.tiers || archivesGoal =
-        Right state {tiers = Map.insert target tier state.tiers}
-    | otherwise = Left (UnknownItem state.run target (retierable state))
   where
-    -- The goal stays in 'instructions', which proves what the user said.
-    archivesGoal =
-        tier == Archive && case retierable state of
-            GoalsToo goals -> target `elem` goals
-            NotesAndArtifacts -> False
+    -- Core whatever tier the one it replaces had: new words are read once before they move.
+    inForce before =
+        before
+            { instructions = Map.insert n instruction before.instructions
+            , tiers = Map.insert n Core before.tiers
+            }
+
+{- | The line at this tier. An instruction moved stays in 'instructions',
+which proves what the user said.
+-}
+retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
+retieredTo tier target state = case movableAt state target of
+    Nothing -> Left (UnknownItem state.run target)
+    Just movable
+        | tier `elem` tiersFor movable ->
+            Right state {tiers = Map.insert target tier state.tiers}
+        | otherwise -> Left (TierRefused target movable tier)
 
 -- | Why the kernel rejected a hand-back, if it did.
 rejection :: Event.Told -> Maybe NonBlank
@@ -3560,13 +3590,6 @@ shipped = \case
     AwaitCiDeferred -> (Set.empty, Nothing)
     FixPrDone _ -> (Set.empty, Nothing)
     GapsDone -> (Set.empty, Nothing)
-
--- | What this run's @retiered@ takes: only a fleet run outlives its goals.
-retierable :: RunState -> Retierable
-retierable state
-    | state.start.flow == Leads Fleet =
-        GoalsToo (map fst (goalsOf (unarchived state)))
-    | otherwise = NotesAndArtifacts
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}
