@@ -5,6 +5,8 @@ module Processes.RoadmapCommands.View.Refusal (
     Refused (..),
     Fix (..),
     editRefused,
+    inputRefused,
+    notMade,
     takeRefused,
     takeOfOwnRun,
 ) where
@@ -14,8 +16,11 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api hiding (bases)
+import Processes.RoadmapCommands.Logic.Edit (EditRefusal (..))
+import Processes.RoadmapCommands.Logic.Input
 import Processes.RoadmapCommands.View.Command
-import Shared.Stored.Id (RunId, runIdText)
+import Processes.RoadmapCommands.View.Forms (formsOf)
+import Shared.Stored.Id (RunId, eventRefText, runIdText)
 import Shared.Stored.StepArtifact (nonBlankText, prUrl, urlText)
 
 data Refused = Refused
@@ -37,6 +42,69 @@ data Fix = Fix
 -- | Of an event this run was about to log.
 editRefused :: Refusal -> Refused
 editRefused = refusedOf OfThisRun
+
+-- | Of a flag's text that was not read, so no event was made.
+inputRefused :: InputRefusal -> Refused
+inputRefused = \case
+    UnknownItem flag given ->
+        textRefused flag given "no_such_item" "the roadmap never had this item" $
+            pure listed
+    SeveralItems flag given found ->
+        textRefused
+            flag
+            given
+            "several_items"
+            ("it may be any of " <> names found <> ": type one as it is written")
+            $ pure listed
+    BadNewItem given why ->
+        textRefused NewItemName given "bad_new_item" why $
+            pure (addNew "under an id of that form")
+    NotAForm flag given ->
+        textRefused flag given "unread_flag" ("it takes " <> formsOf flag) $
+            pure (Fix "state help" "then state roadmap --help: each form a flag takes")
+    BlankWhy ->
+        Refused
+            { code = "blank_took_out"
+            , what = inputText TookOutFlag
+            , why =
+                "it takes the item and how its code left the branch, and that text is blank"
+            , fixes = pure listed
+            }
+    BriefAtUrl brief ->
+        textRefused
+            BriefFlag
+            (eventRefText brief)
+            "brief_at_url"
+            "that line holds a URL, and an item's agent is handed the stored text of its brief"
+            $ pure (addNew "with the line of a file that state artifact stored")
+  where
+    listed = Fix (commandText ShowRoadmap) "lists the items"
+    textRefused flag given code why fixes =
+        Refused {code, what = inputText flag <> " " <> given, why, fixes}
+
+-- | Of a command that made no event of what it read.
+notMade :: EditRefusal -> Refused
+notMade = \case
+    NothingToChange item ->
+        itemRefused
+            item
+            "nothing_to_change"
+            "no flag says what to change: give one or more of --brief, --role, --issue, --after, --until, --pr, --first and --took-out"
+            $ pure (Fix (change item (pure (BriefIs Blank))) "or any other of those flags")
+    NotFailed item _ ->
+        itemRefused
+            item
+            "item_not_failed"
+            "only an item parked as failed is retried because something changed"
+            $ pure shows'
+    NothingToLeaveOpen item ->
+        itemRefused
+            item
+            "nothing_to_leave_open"
+            "the watch saw no finished pull request of it, so there is none to leave open"
+            $ pure shows'
+  where
+    shows' = Fix (commandText ShowRoadmap) "shows how it stands"
 
 -- | Of a take from this run. It takes all or nothing.
 takeRefused :: RunId -> TakeRefusal -> Refused

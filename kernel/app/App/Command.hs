@@ -259,6 +259,7 @@ import Facts.Review.Logic.Seed (
     tieredBy,
  )
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Roadmap.Api qualified as Roadmap (roleText, untilText)
 import Facts.Workgraph.Api (WorkgraphEvent (SliceDropped, TaskDropped))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (taskStateArgs)
@@ -326,6 +327,18 @@ import Processes.Hooks.Workflows.Listener (
     parsePort,
     portRangeText,
     portText,
+ )
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    ChangeOnly (..),
+    EditRefusal,
+    Fix (..),
+    InputRefusal,
+    Refused (..),
+    TypedEdit (..),
+    TypedFlags (..),
+    acceptedLines,
+    inputRefused,
+    notMade,
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
@@ -532,6 +545,10 @@ data Command
       -}
       ChangeGap EventRef GapChange
     | OnRun RunCommand
+    | -- | The items of the worktree's run.
+      ShowRoadmap
+    | -- | An edit of them, its flags as typed: some read only against the roadmap.
+      EditRoadmap Roadmap.TypedEdit
     | -- | Answers chief writes into the root runs that asked.
       RelayAnswers Relayed
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
@@ -1205,6 +1222,17 @@ commandInfo steps scope argv =
                             (const WorkerStopped)
                     )
                 )
+            , Optparse.command
+                "roadmap"
+                ( Optparse.info
+                    ( Optparse.hsubparser (roadmapAdd <> roadmapChange <> roadmapDrop)
+                        <|> pure (Right ShowRoadmap)
+                    )
+                    ( Optparse.progDesc
+                        "The run's roadmap: bare, print its items; or add, change or drop one"
+                        <> Optparse.footerDoc (Just (vsep (map paragraph roadmapFooter)))
+                    )
+                )
             , sub
                 "shard"
                 "Add or drop a shard of the review's plan, at review_plan"
@@ -1753,6 +1781,54 @@ commandInfo steps scope argv =
         sub name about $
             fmap (\slice -> OnRun (Record (MovesSlice slice move))) . sliceIdOf
                 <$> textArgument "<id>"
+    roadmapAdd =
+        sub "add" "Add an item, last in the roadmap's order" $
+            ( \item brief role flags ->
+                Right (EditRoadmap (Roadmap.TypedAdd item brief role flags))
+            )
+                <$> textArgument "<item>"
+                <*> itemBrief
+                <*> itemRole
+                <*> itemFlags
+    roadmapChange =
+        sub "change" "Change an item: each flag given replaces its field, all or none" $
+            ( \item brief role flags only ->
+                Right (EditRoadmap (Roadmap.TypedChange item brief role flags only))
+            )
+                <$> textArgument "<item>"
+                <*> optional itemBrief
+                <*> optional itemRole
+                <*> itemFlags
+                <*> ( Roadmap.ChangeOnly
+                        <$> optional (textOption "pr" "<pr-url>" "its pull request")
+                        <*> optional takenOut
+                        <*> Optparse.switch
+                            ( Optparse.long "first"
+                                <> Optparse.help "move it to the front of the order: no work stops for it"
+                            )
+                    )
+    roadmapDrop =
+        sub "drop" "Drop an item: its id is never used again" $
+            Right . EditRoadmap . Roadmap.TypedDrop <$> textArgument "<item>"
+    itemBrief = textOption "brief" "<run>:<seq>" "the stored file its agent is started with"
+    itemRole = textOption "role" (choices Roadmap.roleText) "the lead that builds it"
+    itemFlags =
+        Roadmap.TypedFlags
+            <$> many (textOption "issue" "<url>" "an issue that holds its design; repeatable")
+            <*> many
+                ( textOption
+                    "after"
+                    "<id>,...|none"
+                    "all the items it needs first; given again, the lists join; quote a list with spaces"
+                )
+            <*> optional (textOption "until" (choices Roadmap.untilText) "when it is done")
+    takenOut =
+        (,)
+            <$> textOption
+                "took-out"
+                "<id>"
+                "the item whose code left its branch, then how it left: only chief's run may use it"
+            <*> textArgument "<why>"
     shardAdd =
         sub
             "add"
@@ -2508,6 +2584,9 @@ commandInfo steps scope argv =
                    , "It waits without an end. While GitHub gives no answer it goes on with the rest."
                    , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                    ]
+    roadmapFooter =
+        "What a flag also reads, and the form it reads it as. It prints a `read` line for each. The items here are a and b:"
+            : map ("- " <>) Roadmap.acceptedLines
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
             : map ("- " <>) kinds
@@ -3371,6 +3450,10 @@ data CommandRefusal
       logs it.
       -}
       LinkRefused EventRef EventRef GapCluster.LinkRefusal
+    | -- | A flag of a roadmap command that was not read. Only told.
+      RoadmapInputRefused Roadmap.InputRefusal
+    | -- | A roadmap command that made no event of its flags. Only told.
+      RoadmapEditRefused Roadmap.EditRefusal
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -3433,6 +3516,8 @@ hatchOf = \case
     Reviewers {} -> Nothing
     ConcernRaise {} -> Nothing
     MergeSlice {} -> Nothing
+    ShowRoadmap -> Nothing
+    EditRoadmap _ -> Nothing
 
 -- | The hatch a @state record@ is: a worker's spawn or hand-back the hook records.
 recordingHatch :: Recording -> Maybe Hatch
@@ -3613,6 +3698,8 @@ explainRefusal g strict fuel at = \case
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
     LinkRefused dup root refusal -> linkRefused dup root refusal
+    RoadmapInputRefused refusal -> roadmapFailure (Roadmap.inputRefused refusal)
+    RoadmapEditRefused refusal -> roadmapFailure (Roadmap.notMade refusal)
     ReReviewLeft rids ->
         let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
          in Failure
@@ -3748,6 +3835,15 @@ explainRefusal g strict fuel at = \case
             (Fold.researchSpentText respawns <> ": it spawns none again")
             (pure (stopOption slot).command)
     TriageRefused refusal -> triageRefused at refusal
+
+-- | The library's words of a refusal, as a failure.
+roadmapFailure :: Roadmap.Refused -> Failure
+roadmapFailure refusal =
+    Failure
+        BadInput
+        refusal.what
+        refusal.why
+        (fmap (\fix -> fix.command `commented` fix.fitsWhen) refusal.fixes)
 
 -- | An unowned cause as the refusal names it: @C2@, @C4 (blockers\@api not planted)@.
 unownedText :: Cause.Unowned -> Text
@@ -5378,6 +5474,8 @@ refusalCode =
             Log.NotInDiff {} -> "not_in_diff"
             Log.NoFileAtHead {} -> "no_file_at_head"
             Log.PastFileEnd {} -> "past_file_end"
+        RoadmapInputRefused inner -> (Roadmap.inputRefused inner).code
+        RoadmapEditRefused inner -> (Roadmap.notMade inner).code
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"

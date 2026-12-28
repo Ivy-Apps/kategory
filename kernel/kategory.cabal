@@ -345,6 +345,7 @@ library joined-app
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-commands
     , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:shared
@@ -743,7 +744,9 @@ library processes-roadmap-commands
     Processes.RoadmapCommands.Logic.Edit
     Processes.RoadmapCommands.Logic.Ended
     Processes.RoadmapCommands.Logic.Input
+    Processes.RoadmapCommands.Logic.Typed
     Processes.RoadmapCommands.View.Command
+    Processes.RoadmapCommands.View.Forms
     Processes.RoadmapCommands.View.Refusal
     Processes.RoadmapCommands.View.Standing
     Processes.RoadmapCommands.View.Taken
@@ -754,6 +757,7 @@ library processes-roadmap-commands
     , kategory:facts-roadmap
     , kategory:shared
     , text
+    , transformers
 
 library processes-roadmap-watch
   import:          shared-properties
@@ -1363,6 +1367,7 @@ library app-tests
     App.Shell.RequirementSpec
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
+    App.Shell.RoadmapSpec
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
@@ -1416,6 +1421,7 @@ library app-tests
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-commands
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1947,6 +1953,7 @@ library processes-roadmap-commands-tests
     Processes.RoadmapCommands.Logic.EditSpec
     Processes.RoadmapCommands.Logic.EndedSpec
     Processes.RoadmapCommands.Logic.InputSpec
+    Processes.RoadmapCommands.Logic.TypedSpec
     Processes.RoadmapCommands.View.CommandSpec
     Processes.RoadmapCommands.View.RefusalSpec
     Processes.RoadmapCommands.View.StandingSpec

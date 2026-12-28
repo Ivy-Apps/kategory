@@ -308,6 +308,24 @@ root_closed
   fix: state gap fixed r7f2:5 --pr 'https://github.com/o/r/pull/7'  # if that close holds for it too
 link_cycle
   fix: state report gaps  # link it to a gap of another cluster, named run:seq
+no_such_item
+  fix: state roadmap  # lists the items
+several_items
+  fix: state roadmap  # lists the items
+bad_new_item
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # under an id of that form
+unread_flag
+  fix: state help  # then state roadmap --help: each form a flag takes
+blank_took_out
+  fix: state roadmap  # lists the items
+brief_at_url
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
+nothing_to_change
+  fix: state roadmap change lower --brief "<run>:<seq>"  # or any other of those flags
+item_not_failed
+  fix: state roadmap  # shows how it stands
+nothing_to_leave_open
+  fix: state roadmap  # shows how it stands
 at_work
   fix: state next  # until its child hands back
   fix: state record gone r7f2 "<why>"  # if its agent is gone

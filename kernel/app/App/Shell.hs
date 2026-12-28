@@ -550,6 +550,17 @@ import Processes.Poster.Workflows.GitHub (
     reviewsPath,
  )
 import Processes.Poster.Workflows.Step qualified as Step
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    EditStop (..),
+    InputRefusal (BriefAtUrl),
+    StartSession (..),
+    TypedEdit,
+    editEvents,
+    endedStarts,
+    listLines,
+    typedBrief,
+    withNoRun,
+ )
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
@@ -623,6 +634,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
+import Shared.Repaired (Repair (..), repairLine)
 import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -3213,6 +3225,8 @@ execute steps = \case
     OnRun command@(Retry task Reopen why) ->
         saying . runExceptT $
             ExceptT (reopenedFirst task why) *> ExceptT (onRunCommand steps command)
+    ShowRoadmap -> saying roadmapShown
+    EditRoadmap edit -> saying $ roadmapEdited edit
     OnRun command -> saying $ onRunCommand steps command
     RelayAnswers relayed -> relayAnswers relayed
 
@@ -3343,6 +3357,84 @@ sliceMergedHere steps slice sha = do
     (counted, warned) <- sliceCounts slice
     fmap (warned <>)
         <$> onRunCommand steps (Record (MovesSlice slice (const (SliceMerged sha counted))))
+
+-- | @state roadmap@: the items in order, each with where it stands.
+roadmapShown :: (Shell es) => Eff es (Either Failure Text)
+roadmapShown = runExceptT $ do
+    roadmap <- ExceptT (orNoRun <$> onRun (\_ run -> ([], Right run.state.roadmap)))
+    known <- lift (startSessions roadmap)
+    pure . Text.unlines $
+        Roadmap.listLines roadmap (Roadmap.endedStarts known) (Roadmap.withNoRun known)
+
+{- | An add, change or drop, saved whole or not at all, each repair of its flags
+logged beside it. Refused, it logs nothing and shows the repairs.
+-}
+roadmapEdited :: (Shell es) => Roadmap.TypedEdit -> Eff es (Either Failure Text)
+roadmapEdited edit = do
+    -- Read before the lock, and judged after the flags.
+    brief <- maybe (pure (Right ())) briefStored (Roadmap.typedBrief edit)
+    orNoRun
+        <$> onRun
+            (\stamp run -> maybe (planned brief stamp run) (([],) . Left) (untaken stamp run))
+  where
+    planned brief stamp run =
+        let (repairs, made) = Roadmap.editEvents run.state.roadmap edit
+            told = Text.unlines (map repairLine repairs)
+            refused failure = failure {shown = told <> failure.shown}
+            inWords =
+                explainRefusal
+                    run.g
+                    (strictness run.state.start)
+                    (State.fuelOf run.state)
+                    run.state.at
+            events = do
+                changes <- Bifunctor.first (inWords . stopped) made
+                Bifunctor.first (either id inWords) brief
+                Right (map repaired repairs <> map Event.Roadmap (toList changes))
+         in Bifunctor.second (Bifunctor.bimap refused ((told <>) . recordedLines . fst)) $
+                either (([],) . Left) (loggedAll stamp run . map (Cli,)) events
+    stopped = \case
+        Roadmap.NotRead refusal -> RoadmapInputRefused refusal
+        Roadmap.NotMade refusal -> RoadmapEditRefused refusal
+    repaired repair =
+        Event.Observed . Observation.InputRepaired $
+            Observation.InputRepair
+                (Observation.FlagName repair.flag)
+                repair.given
+                repair.form
+    briefStored ref =
+        storedArtifact ref <&> \case
+            Left failure -> Left (Left failure)
+            Right (StoredUrl _) -> Left (Right (RoadmapInputRefused (Roadmap.BriefAtUrl ref)))
+            Right (StoredFile _) -> Right ()
+
+{- | What is known of the session of each start of the roadmap, for
+'Roadmap.endedStarts'. Only one that opened no run is asked whether it lives.
+-}
+startSessions ::
+    (Log :> es, Sessions :> es) =>
+    Roadmap.Roadmap -> Eff es (Map SessionId Roadmap.StartSession)
+startSessions roadmap = sequenceA (Map.fromSet known sessions)
+  where
+    sessions =
+        Set.fromList
+            [ start.session
+            | item <- Roadmap.items roadmap
+            , Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item.id]
+            , start <- Roadmap.allStarts underway.starts
+            ]
+    known session = do
+        opened <- firstEventsOf session
+        case Caller.ownRun session opened of
+            Caller.OwnRun run -> either (const Roadmap.OwnRunGoesOn) overOrOn <$> replayedRun run
+            Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
+            Caller.NoOwnRun -> unopened <$> sessionState session
+    overOrOn state = if State.over state then Roadmap.OwnRunOver else Roadmap.OwnRunGoesOn
+    unopened = \case
+        Dead -> Roadmap.NoRunAndDead
+        Idle -> Roadmap.NoRunMaybeAlive
+        AtWork _ -> Roadmap.NoRunMaybeAlive
+        CannotTell _ -> Roadmap.NoRunMaybeAlive
 
 -- | A command on the run here: what it needs read first, then planned and recorded under the lock.
 onRunCommand ::
