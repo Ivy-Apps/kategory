@@ -315,7 +315,15 @@ isFirstStart :: Standing -> Bool
 isFirstStart = \case
     Ready _ -> True
     Waiting _ -> True
-    _ -> False
+    Done -> False
+    Deploying -> False
+    DeployDue -> False
+    Parked _ -> False
+    Held _ _ -> False
+    InReview _ _ -> False
+    MergeFirst -> False
+    NoDraftPr -> False
+    Building _ -> False
 
 byId :: [(Item, Standing)] -> Map ItemId Standing
 byId listed = Map.fromList [(item.id, stands) | (item, stands) <- listed]

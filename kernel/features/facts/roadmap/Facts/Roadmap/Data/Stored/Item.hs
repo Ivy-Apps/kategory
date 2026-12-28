@@ -17,7 +17,7 @@ module Facts.Roadmap.Data.Stored.Item (
 import Data.Set (Set)
 import Data.Text (Text)
 import Shared.Stored.Id (EventRef, newPlanWord, planWord)
-import Shared.Stored.StepArtifact (Url)
+import Shared.Stored.StepArtifact (PrAddress, Url)
 
 data Item = Item
     { id :: ItemId
@@ -29,7 +29,7 @@ data Item = Item
     , after :: Set ItemId
     -- ^ The items it needs.
     , until :: Until
-    , pr :: Maybe Url
+    , pr :: Maybe PrAddress
     , source :: Source
     }
     deriving stock (Eq, Show)

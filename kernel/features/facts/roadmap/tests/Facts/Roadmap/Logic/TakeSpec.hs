@@ -42,7 +42,26 @@ spec = describe "what a run takes of another run's roadmap" $ do
                     after <- evalEither (joinedBy found mine)
                     idsOf (items after) === idsOf (items mine <> found.adds)
 
-        it "adds nothing the second time, and lists the same differences" $
+        it "parks each item it adds as it is parked there, and no item already here" $
+            hedgehog $ do
+                (theirs, mine) <- forAll genTakenBefore
+                let taken = take theirs mine
+                    parkIn roadmap item = openPark (progressOf roadmap item)
+                cover 10 "a park is taken" $ either (const False) (not . null . (.parks)) taken
+
+                for_ taken $ \found -> do
+                    after <- evalEither (joinedBy found mine)
+                    let new = idsOf found.adds
+                        old = idsOf (items mine)
+                    map (parkIn after) new === map (parkIn theirs) new
+                    map (parkIn after) old === map (parkIn mine) old
+                    [ item
+                      | (item, _) <- found.parks
+                      , Just (Parked _) <- [standing Map.empty after item]
+                      ]
+                        === map fst found.parks
+
+        it "takes nothing the second time, and lists the same differences" $
             hedgehog $ do
                 (theirs, mine) <- forAll genTakenBefore
                 let taken = take theirs mine
@@ -54,7 +73,7 @@ spec = describe "what a run takes of another run's roadmap" $ do
                 for_ taken $ \found -> do
                     once <- evalEither (joinedBy found mine)
                     take theirs once
-                        === Right (Taken [] (filter (not . isLinkLeftOut) found.differences))
+                        === Right (Taken [] [] (filter (not . isLinkLeftOut) found.differences))
 
         it "lists the changes that make the items the same" $
             hedgehog $ do
@@ -62,7 +81,7 @@ spec = describe "what a run takes of another run's roadmap" $ do
                 let edited = do
                         taken <- take theirs mine
                         let changes = [ItemChanged item change | Edited item change <- taken.differences]
-                        once <- first (NotAdded . ItemGraph) (joinedBy taken mine)
+                        once <- first NotAdded (joinedBy taken mine)
                         same <-
                             first (NotAdded . ItemGraph) (foldM (flip (evolve (at 2000))) once changes)
                         Right (changes, same)
@@ -134,17 +153,31 @@ spec = describe "what a run takes of another run's roadmap" $ do
                 `shouldBe` Right
                     Taken
                         { adds = [(itemOf upper) {source = TakenFrom (line "first" 1)}]
+                        , parks = []
                         , differences = [LinkLeftOut upper lower]
+                        }
+
+        it "takes its open park too" $
+            take (inRun "first" [added, needsUser]) emptyRoadmap
+                `shouldBe` Right
+                    Taken
+                        { adds = [(itemOf lower) {source = TakenFrom (line "first" 0)}]
+                        , parks = [(lower, userStep)]
+                        , differences = []
                         }
 
     describe "of an item it has from the same line" $ do
         it "does not add one again that was dropped here" $
             take (inRun "first" [added]) (inRun "mine" [addedFromFirst, ItemDropped lower])
-                `shouldBe` Right (Taken [] [])
+                `shouldBe` Right (Taken [] [] [])
 
         it "takes nothing back from a run that took it from here" $
             take (inRun "second" [addedFromFirst]) (inRun "first" [added])
-                `shouldBe` Right (Taken [] [])
+                `shouldBe` Right (Taken [] [] [])
+
+        it "leaves its park there" $
+            take (inRun "first" [added, needsUser]) (inRun "mine" [addedFromFirst])
+                `shouldBe` Right (Taken [] [] [])
 
         it "lists what was changed there, but for its pull request" $
             differing
@@ -182,7 +215,7 @@ spec = describe "what a run takes of another run's roadmap" $ do
                     , ItemDropped lower
                     ]
                 )
-                `shouldBe` Right (Taken [] [])
+                `shouldBe` Right (Taken [] [] [])
 
         it "lists only the fields that differ" $
             differing [endsAtMerge lower]
@@ -244,13 +277,17 @@ spec = describe "what a run takes of another run's roadmap" $ do
         DroppedThere _ -> False
     idsOf = map (.id)
 
--- | The roadmap once a run logged the items it adds.
-joinedBy :: Taken -> Roadmap -> Either (Work.Refusal ItemId) Roadmap
+-- | The roadmap once a run logged what it takes, or the first refusal.
+joinedBy :: Taken -> Roadmap -> Either Refusal Roadmap
 joinedBy taken mine =
     foldM
-        (\roadmap (n, item) -> evolve (at n) (ItemAdded item) roadmap)
+        (\roadmap (n, event) -> decide (at n) event roadmap)
         mine
-        (zip [1000 ..] taken.adds)
+        (zip [1000 ..] (loggedOf taken))
+
+-- | What a run logs of a take: the adds, then their parks.
+loggedOf :: Taken -> [RoadmapEvent]
+loggedOf taken = map ItemAdded taken.adds <> map (uncurry ItemParked) taken.parks
 
 {- | A roadmap, and that of a run which took it at an earlier moment and went on
 with events of its own.
@@ -260,10 +297,10 @@ genTakenBefore = do
     events <- filter leavesUnstarted . (.events) <$> genAccepted
     before <- Gen.int (Range.constant 0 (length events))
     let earlier = takenOf (acceptedIn "first" (List.take before events))
-    mine <- (.roadmap) <$> genAcceptedAfter 5 (map ItemAdded earlier)
+    mine <- (.roadmap) <$> genAcceptedAfter 5 earlier
     pure (acceptedIn "first" events, mine)
   where
-    takenOf roadmap = either (const []) (.adds) (take roadmap emptyRoadmap)
+    takenOf roadmap = either (const []) loggedOf (take roadmap emptyRoadmap)
 
 -- | A roadmap of this run in which no item was started or merged.
 genUnstarted :: Text -> Gen Accepted -> Gen Roadmap
@@ -273,7 +310,18 @@ leavesUnstarted :: RoadmapEvent -> Bool
 leavesUnstarted = \case
     ItemBuilding {} -> False
     PrSeen _ _ _ Merged -> False
-    _ -> True
+    PrSeen _ _ _ (SeenUnmerged _) -> True
+    ItemAdded _ -> True
+    ItemChanged _ _ -> True
+    ItemDropped _ -> True
+    ItemMovedFirst _ -> True
+    ItemPrSet _ _ -> True
+    CodeTakenOut {} -> True
+    PrLeftOpen {} -> True
+    ItemParked _ _ -> True
+    ItemReleased _ _ -> True
+    DeployRequested _ -> True
+    DeployLive _ -> True
 
 -- | The roadmap of a run that logged those of these events it accepts.
 acceptedIn :: Text -> [RoadmapEvent] -> Roadmap

@@ -37,12 +37,16 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.StepArtifact (
     NonBlank,
+    PrAddress,
     Sha,
     Url (..),
     named,
     nonBlankText,
     parseNonBlank,
+    parsePrAddress,
     parseSha,
+    prUrl,
+    prUrlRule,
     shaText,
     tag,
     tagged,
@@ -57,16 +61,16 @@ roadmapEventData = \case
     ItemChanged item change -> itemIdData item <> changeData change
     ItemDropped item -> itemIdData item
     ItemMovedFirst item -> itemIdData item
-    ItemPrSet item url -> itemIdData item <> prUrlData url
+    ItemPrSet item pr -> itemIdData item <> prUrlData pr
     CodeTakenOut item lower how ->
         itemIdData item <> "lower" .= itemIdText lower <> "how" .= nonBlankText how
     ItemBuilding item session bases ->
         itemIdData item
             <> "session_id" .= sessionText session
             <> "bases" .= itemIdTexts bases
-    PrSeen item url head_ seen ->
+    PrSeen item pr head_ seen ->
         itemIdData item
-            <> prUrlData url
+            <> prUrlData pr
             <> headData head_
             <> pair "seen" (seenEncoding seen)
     PrLeftOpen item head_ why ->
@@ -87,12 +91,12 @@ eventOf kind obj = case kind of
     ItemChangedType -> ItemChanged <$> item <*> changeOf obj
     ItemDroppedType -> ItemDropped <$> item
     ItemMovedFirstType -> ItemMovedFirst <$> item
-    ItemPrSetType -> ItemPrSet <$> item <*> prUrl
+    ItemPrSetType -> ItemPrSet <$> item <*> pr
     CodeTakenOutType ->
         CodeTakenOut <$> item <*> itemIdAt "lower" obj <*> nonBlankAt "how" obj
     ItemBuildingType ->
         ItemBuilding <$> item <*> sessionAt obj <*> (obj .: "bases" >>= itemIdsNamed)
-    PrSeenType -> PrSeen <$> item <*> prUrl <*> headAt obj <*> (obj .: "seen" >>= seenOf)
+    PrSeenType -> PrSeen <$> item <*> pr <*> headAt obj <*> (obj .: "seen" >>= seenOf)
     PrLeftOpenType -> PrLeftOpen <$> item <*> headAt obj <*> nonBlankAt "why" obj
     ItemParkedType -> ItemParked <$> item <*> (obj .: "park" >>= parkOf)
     ItemReleasedType -> ItemReleased <$> item <*> (obj .: "release" >>= releaseOf)
@@ -100,7 +104,7 @@ eventOf kind obj = case kind of
     DeployLiveType -> DeployLive <$> item
   where
     item = itemIdAt "item" obj
-    prUrl = Url <$> obj .: "pr_url"
+    pr = obj .: "pr_url" >>= prNamed
 
 itemData :: Item -> Series
 itemData item =
@@ -122,7 +126,7 @@ itemOf obj =
         <*> (obj .: "role" >>= roleNamed)
         <*> (obj .: "after" >>= itemIdsNamed)
         <*> (obj .: "until" >>= untilNamed)
-        <*> (fmap Url <$> obj .:! "pr_url")
+        <*> (obj .:! "pr_url" >>= traverse prNamed)
         <*> (obj .: "source" >>= sourceOf)
 
 changeData :: Change -> Series
@@ -244,8 +248,11 @@ itemIdTexts = map itemIdText . Set.toList
 itemIdsNamed :: [Text] -> Parser (Set ItemId)
 itemIdsNamed = fmap Set.fromList . traverse itemIdNamed
 
-prUrlData :: Url -> Series
-prUrlData url = "pr_url" .= urlText url
+prUrlData :: PrAddress -> Series
+prUrlData pr = "pr_url" .= urlText (prUrl pr)
+
+prNamed :: Text -> Parser PrAddress
+prNamed = named (Text.unpack ("pr_url, " <> prUrlRule)) parsePrAddress
 
 headData :: Sha -> Series
 headData head_ = "head_sha" .= shaText head_

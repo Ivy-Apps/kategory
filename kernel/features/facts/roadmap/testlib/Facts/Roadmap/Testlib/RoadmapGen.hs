@@ -18,9 +18,14 @@ import Facts.Roadmap.Testlib.Fixtures (at)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Show (tshow)
 import Shared.Stored.Id (EventRef (..), SessionId (..), parseRunId)
-import Shared.Stored.StepArtifact (NonBlank, Url (..), parseNonBlank)
+import Shared.Stored.StepArtifact (
+    NonBlank,
+    PrAddress (..),
+    Repo (..),
+    Url (..),
+    parseNonBlank,
+ )
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Shared.Testlib.ArtifactGen (genSha)
 
@@ -65,7 +70,7 @@ genEventOf item progress =
         [ (1, ItemChanged item.id <$> genChange)
         , (1, pure (ItemDropped item.id))
         , (1, pure (ItemMovedFirst item.id))
-        , (2, ItemPrSet item.id <$> genPrUrl)
+        , (2, ItemPrSet item.id <$> genPrAddress)
         , (4, ItemBuilding item.id <$> genSessionId <*> Gen.subset item.after)
         , (1, PrLeftOpen item.id <$> genSha <*> genNonBlank)
         , (2, ItemParked item.id <$> genPark)
@@ -100,7 +105,7 @@ genItemNeeding genNeeds =
         <*> Gen.enumBounded
         <*> genNeeds
         <*> Gen.enumBounded
-        <*> Gen.maybe genPrUrl
+        <*> Gen.maybe genPrAddress
         <*> Gen.choice [pure AddedHere, TakenFrom <$> genEventRef]
 
 genRoadmapEvent :: Gen RoadmapEvent
@@ -110,10 +115,10 @@ genRoadmapEvent =
         , ItemChanged <$> genItemId <*> genChange
         , ItemDropped <$> genItemId
         , ItemMovedFirst <$> genItemId
-        , ItemPrSet <$> genItemId <*> genPrUrl
+        , ItemPrSet <$> genItemId <*> genPrAddress
         , CodeTakenOut <$> genItemId <*> genItemId <*> genNonBlank
         , ItemBuilding <$> genItemId <*> genSessionId <*> genItemIds
-        , PrSeen <$> genItemId <*> genPrUrl <*> genSha <*> genSeen
+        , PrSeen <$> genItemId <*> genPrAddress <*> genSha <*> genSeen
         , PrLeftOpen <$> genItemId <*> genSha <*> genNonBlank
         , ItemParked <$> genItemId <*> genPark
         , ItemReleased <$> genItemId <*> genRelease
@@ -168,14 +173,12 @@ genIssues =
     Gen.list
         (Range.linear 0 3)
         (Url <$> Gen.element [repo <> "/issues/1", repo <> "/issues/272"])
+  where
+    repo = "https://github.com/acme/widgets"
 
-genPrUrl :: Gen Url
-genPrUrl =
-    (\number -> Url (repo <> "/pull/" <> tshow number))
-        <$> Gen.int (Range.constant 1 9)
-
-repo :: Text
-repo = "https://github.com/acme/widgets"
+genPrAddress :: Gen PrAddress
+genPrAddress =
+    PrAddress (Repo "acme" "widgets") <$> Gen.integral (Range.constant 1 9)
 
 genEventRef :: Gen EventRef
 genEventRef =

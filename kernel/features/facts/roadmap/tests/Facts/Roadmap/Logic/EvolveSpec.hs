@@ -233,7 +233,16 @@ ordered ids = \case
     ItemAdded new -> ids <> [new.id]
     ItemDropped gone -> delete gone ids
     ItemMovedFirst name -> name : delete name ids
-    _ -> ids
+    ItemChanged _ _ -> ids
+    ItemPrSet _ _ -> ids
+    CodeTakenOut {} -> ids
+    ItemBuilding {} -> ids
+    PrSeen {} -> ids
+    PrLeftOpen {} -> ids
+    ItemParked _ _ -> ids
+    ItemReleased _ _ -> ids
+    DeployRequested _ -> ids
+    DeployLive _ -> ids
 
 -- | The roadmap of these events, each at its place in the list, or the first refusal.
 folded :: [RoadmapEvent] -> Either (Work.Refusal ItemId) Roadmap

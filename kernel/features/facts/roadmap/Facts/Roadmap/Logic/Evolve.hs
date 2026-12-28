@@ -15,7 +15,7 @@ import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
 import Shared.Stored.Id (EventRef (..))
-import Shared.Stored.StepArtifact (Sha, Url)
+import Shared.Stored.StepArtifact (PrAddress, Sha)
 
 -- | The roadmap after the event logged at this line.
 evolve ::
@@ -25,7 +25,7 @@ evolve line = \case
     ItemChanged item change -> onItem item $ \found progress -> (changedBy change found, progress)
     ItemDropped item -> Work.dropNode kind item
     ItemMovedFirst item -> Work.edit kind (Work.First item)
-    ItemPrSet item url -> onItem item (prSet url)
+    ItemPrSet item pr -> onItem item (prSet pr)
     CodeTakenOut item lower _ ->
         onUnderway item $ \underway ->
             underway {takenOut = Set.insert lower underway.takenOut}
@@ -33,7 +33,7 @@ evolve line = \case
         onUnderway item $ \underway ->
             let reached = maybe NoFinishedPr (reachedBy . (.seen)) underway.sighting
              in underway {starts = started Start {session, onto, reached} underway.starts}
-    PrSeen item url head' seen -> onItem item (prSeen url head' seen)
+    PrSeen item pr head' seen -> onItem item (prSeen pr head' seen)
     PrLeftOpen item head' why ->
         onUnderway item $ \underway -> underway {leftOpen = Just (LeftOpen head' why)}
     ItemParked item park -> onProgress item (parked park)
@@ -102,20 +102,20 @@ changedBy change item =
         , source = item.source
         }
 
-prSet :: Url -> Item -> Progress -> (Item, Progress)
-prSet url item = \case
-    Unmerged underway | item.pr /= Just url -> withPr (Just url) item underway
+prSet :: PrAddress -> Item -> Progress -> (Item, Progress)
+prSet pr item = \case
+    Unmerged underway | item.pr /= Just pr -> withPr (Just pr) item underway
     progress -> (item, progress)
 
 -- | The item on another pull request, or on none: what was seen of the old one goes.
-withPr :: Maybe Url -> Item -> Underway -> (Item, Progress)
+withPr :: Maybe PrAddress -> Item -> Underway -> (Item, Progress)
 withPr pr item underway =
     (item {pr}, Unmerged underway {sighting = Nothing, leftOpen = Nothing})
 
 -- | A sighting of a pull request the item does not have now, or of a merged item, changes nothing.
-prSeen :: Url -> Sha -> Seen -> Item -> Progress -> (Item, Progress)
-prSeen url head' seen item = \case
-    Unmerged underway | item.pr == Just url -> (item, withSeen head' seen underway)
+prSeen :: PrAddress -> Sha -> Seen -> Item -> Progress -> (Item, Progress)
+prSeen pr head' seen item = \case
+    Unmerged underway | item.pr == Just pr -> (item, withSeen head' seen underway)
     progress -> (item, progress)
 
 withSeen :: Sha -> Seen -> Underway -> Progress

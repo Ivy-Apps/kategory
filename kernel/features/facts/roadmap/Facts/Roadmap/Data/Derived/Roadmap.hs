@@ -23,6 +23,7 @@ module Facts.Roadmap.Data.Derived.Roadmap (
     allStarts,
     everStarted,
     bases,
+    openPark,
     isDone,
     hasMerged,
     seenClosed,
@@ -171,6 +172,11 @@ everStarted = not . null . allStarts . (.starts)
 bases :: Underway -> Set ItemId
 bases underway =
     foldMap (.onto) (allStarts underway.starts) `Set.difference` underway.takenOut
+
+openPark :: Progress -> Maybe Park
+openPark = \case
+    Unmerged underway -> underway.park
+    Landed landing -> landing.park
 
 -- | Whether an item that ends so has nothing left to do.
 isDone :: Until -> Progress -> Bool
