@@ -1,0 +1,8 @@
+Usage: state chief roadmap park <item> (--needs-user <step> | --failed <why>)
+
+  The item waits: for a step of the user, or as it failed
+
+Available options:
+  --needs-user <step>      what the user has to do
+  --failed <why>           why its work failed
+  -h,--help                Show this help text

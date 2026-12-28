@@ -88,6 +88,8 @@ module App.Testlib.World (
     delegating,
     untaskedChild,
     atWorktree,
+    briefStored,
+    adding,
     later,
     clockOf,
     cdInto,
@@ -973,6 +975,20 @@ putFile world path = putBytes world path . encodeUtf8
 -- | 'putFile' of bytes, in no encoding.
 putBytes :: IORef World -> FilePath -> ByteString -> IO ()
 putBytes world path = editFiles world . Map.insert path
+
+-- | The brief stored by this run, which calls run in now: its worktree's top and its notes.
+briefStored :: IORef World -> FilePath -> FilePath -> Text -> IO Text
+briefStored world top dir run' = do
+    putFile world (top </> "brief.md") "the brief\n"
+    succeeds
+        world
+        ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+    stored <- length <$> loggedEventsIn world dir
+    pure (run' <> ":" <> Text.pack (show stored))
+
+-- | @state roadmap add@ of this item, with this brief.
+adding :: Text -> Text -> [Text]
+adding item brief = ["roadmap", "add", item, "--brief", brief, "--role", "engineer"]
 
 -- | A file deleted outside @state@.
 removeFile :: IORef World -> FilePath -> IO ()

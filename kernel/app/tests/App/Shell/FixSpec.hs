@@ -798,14 +798,8 @@ goingOn =
     ,
         ( "not_chiefs_run"
         , \code world -> do
-            run <- startedRun world
-            putFile world "/work/brief.md" "the brief\n"
-            succeeds world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
-            stored <- length <$> loggedEvents world
-            for_ ["lower", "upper"] $ \item ->
-                succeeds
-                    world
-                    ["roadmap", "add", item, "--brief", run <> ":" <> tshow stored, "--role", "engineer"]
+            brief <- briefStored world "/work" notes =<< startedRun world
+            for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
             fixedAfter world code ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
         )
     ]
