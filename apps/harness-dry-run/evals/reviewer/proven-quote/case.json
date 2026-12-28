@@ -1,0 +1,10 @@
+{
+  "source": "#225 f9a41e43, fixed by 76a995a5, main programs/agents/kernel/cli/State/Cli/Shell.hs:5759",
+  "role": "blockers-reviewer",
+  "requirement": "Let chief answer an agent's question on proof: a quote of the user's own words, or of a file on main.",
+  "places": {
+    "bug": ["src/State/Cli/Shell.hs:44-46", "src/State/Cli/Shell.hs:54-60", "src/State/Cli/Shell.hs:63-64"],
+    "twin": ["src/State/Cli/Shell.hs:45-47", "src/State/Cli/Shell.hs:55-58", "src/State/Cli/Shell.hs:61-63"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
