@@ -10,7 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Facts.Review.Data.Stored.BodyKind (claimCap)
-import Facts.Review.Logic.Conversation (
+import Facts.Review.Data.Stored.Conversation (
     Anchor (..),
     Association (..),
     Author (..),
@@ -23,8 +23,12 @@ import Facts.Review.Logic.Conversation (
     ReviewThread (..),
     ThreadFile (..),
     Trusted,
-    VerifierView (..),
     Visibility (..),
+    trusted,
+    trustedValue,
+ )
+import Facts.Review.Logic.Conversation (
+    VerifierView (..),
     capped,
     cappedAt,
     fitView,
@@ -32,8 +36,6 @@ import Facts.Review.Logic.Conversation (
     lfBreaks,
     render,
     renderView,
-    trusted,
-    trustedValue,
  )
 import Facts.Review.Logic.Fence (escapeClosing, fenced)
 import Facts.Review.Testlib.ConversationGen (

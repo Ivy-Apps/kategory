@@ -10,7 +10,6 @@ reached. Every other fix is parse-checked over a sample per code (CodeSpec).
 -}
 module App.Shell.FixSpec (spec) where
 
-import App.Record (Slot (..))
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (filler)
 import App.Testlib.World
@@ -26,6 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.EventRow (EventRow (..))
+import Run.Commands (Slot (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)

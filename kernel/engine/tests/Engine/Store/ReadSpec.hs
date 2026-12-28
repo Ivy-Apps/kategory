@@ -12,13 +12,17 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
+import Engine.Run.Stored.Event (EngineEvent (Extended))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Query (
     Report (..),
     SqlRefusal (..),
     Window (..),
     parseBound,
  )
+import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
+import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, Gapped))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     GapMove (..),
@@ -30,11 +34,10 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (
     Envelope (..),
-    Event (Extended, FedBack, GapMoved, GapSame, Gapped),
+    Event (OfEngine, OfFeedback, OfGap),
  )
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (
@@ -201,7 +204,7 @@ spec = describe "the store's read side" $ do
                         , balancedRun
                             memberRunId
                             start
-                            (map Extended ["before the window", "older", "newest"])
+                            (map (OfEngine . Extended) ["before the window", "older", "newest"])
                         ]
                         >> rowsUnder "runs\ttimes"
                             <$> Log.frictionReport
@@ -229,7 +232,9 @@ spec = describe "the store's read side" $ do
                             [ balancedRun
                                 memberRunId
                                 start
-                                [Gapped (bareGap "before the window"), Gapped (bareGap "inside")]
+                                [ OfGap (Gapped (bareGap "before the window"))
+                                , OfGap (Gapped (bareGap "inside"))
+                                ]
                             ]
                             >> rowsUnder "runs\tgaps"
                                 <$> Log.frictionReport
@@ -433,10 +438,10 @@ gapRun =
     balancedRun
         gapRunId
         start
-        [ Gapped (bareGap "slow")
-        , Gapped (bareGap "done")
-        , GapMoved 4 (Close (WontFix (oneLine "not now")))
-        , FedBack Negative (titled "too slow")
+        [ OfGap (Gapped (bareGap "slow"))
+        , OfGap (Gapped (bareGap "done"))
+        , OfGap (GapMoved 4 (Close (WontFix (oneLine "not now"))))
+        , OfFeedback (FedBack Negative (titled "too slow"))
         ]
 
 {- | The store a linked-gap test reads: a run whose gap is fixed, and a run
@@ -451,15 +456,17 @@ withLinked program =
                 [ balancedRun
                     rootRunId
                     (start {Event.repo = Just rootRepo})
-                    [Gapped (bareGap "root"), GapMoved 3 (Close (Fixed (uri fixUrl)))]
+                    [ OfGap (Gapped (bareGap "root"))
+                    , OfGap (GapMoved 3 (Close (Fixed (uri fixUrl))))
+                    ]
                 , balancedRun
                     memberRunId
                     start
-                    [ Gapped (bareGap "dup")
-                    , Gapped (bareGap "dup of dup")
-                    , Gapped (bareGap "own")
-                    , GapSame 3 (EventRef rootRunId 3)
-                    , GapSame 4 (EventRef memberRunId 3)
+                    [ OfGap (Gapped (bareGap "dup"))
+                    , OfGap (Gapped (bareGap "dup of dup"))
+                    , OfGap (Gapped (bareGap "own"))
+                    , OfGap (GapSame 3 (EventRef rootRunId 3))
+                    , OfGap (GapSame 4 (EventRef memberRunId 3))
                     ]
                 ]
                 >> program

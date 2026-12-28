@@ -22,6 +22,19 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..), bodyCap)
+import Facts.Review.Data.Stored.Conversation (
+    Anchor (..),
+    Association (Member),
+    Author (..),
+ )
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+    BotComment (..),
+    Comment (..),
+    Conversation (..),
+    ReviewThread (..),
+    ThreadFile (..),
+    Visibility (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Exposure (..),
     Finding (..),
@@ -34,13 +47,19 @@ import Facts.Review.Data.Stored.Finding (
     spanning,
  )
 import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Logic.Conversation (
-    Anchor (..),
-    Association (Member),
-    Author (..),
-    capped,
-    render,
+import Facts.Review.Data.Stored.Source (
+    AttrState (..),
+    Change (..),
+    DiffFile (..),
+    Filter (..),
+    Hunk (..),
+    Source (Body),
+    TestMarks (..),
  )
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Source (Conversation, Description),
+ )
+import Facts.Review.Logic.Conversation (capped, render)
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Gather (
     DiffFolder (..),
@@ -63,13 +82,7 @@ import Facts.Review.Logic.Gather (
     similarPrsBody,
     similarPrsQuery,
  )
-import Facts.Review.Logic.Log (Change (..), DiffFile (..), Source (Body))
-import Facts.Review.Logic.Log qualified as Log (
-    Source (Conversation, Description),
- )
-import Facts.Review.Logic.Noise (AttrState (..))
-import Facts.Review.Logic.Skip (Filter (..))
-import Facts.Review.Logic.TestCode (TestMarks (..), noMarks)
+import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.ConversationGen (conversationBodies)
 import Facts.Review.Testlib.FindingGen (genPath)
 import Facts.Review.Testlib.Fixtures (
@@ -81,7 +94,6 @@ import Facts.Review.Testlib.Fixtures (
     path,
     text,
  )
-import Facts.Review.View.Render (Hunk (..))
 import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog qualified

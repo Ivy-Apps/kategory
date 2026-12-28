@@ -12,7 +12,6 @@ import Facts.Review.Data.Stored.Finding (
     Finding (..),
     FindingId (..),
     Group (..),
-    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -37,7 +36,6 @@ import Facts.Review.Data.Stored.Finding (
     fingerprintText,
     group,
     lineAt,
-    lineText,
     linesEnd,
     linesStart,
     locationPath,
@@ -50,7 +48,6 @@ import Facts.Review.Data.Stored.Finding (
     parseCweId,
     parseFindingId,
     parseFindingNo,
-    parseLine,
     parseLocation,
     parseMarker,
     parseRound,
@@ -92,7 +89,14 @@ import Hedgehog (Gen, annotate, assert, cover, failure, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (
+    Line,
+    Path,
+    lineText,
+    parseLine,
+    parsePath,
+    pathText,
+ )
 import Shared.Stored.StepArtifact (
     Judgement (..),
     NonBlank,
