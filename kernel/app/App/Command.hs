@@ -78,37 +78,27 @@ import App.Record (
     Option (..),
     Recordable (..),
     Recording (..),
-    Slot (..),
-    answerCommand,
     capFixes,
     causeOwnerCommand,
     causeSettledCommand,
-    commented,
     concernDropFlag,
     concernRaiseCommand,
     depsOf,
     extend,
     extendOption,
-    failedHandback,
     failedPipe,
-    forwardCommand,
     gapSourceUsage,
     recordCommand,
     recordFix,
     recordGone,
     recordables,
-    reopenInit,
-    resumeInit,
     reviewPlanDone,
     shardDeferCommand,
     shardDropCommand,
-    slot,
-    slotName,
     spawnChildOption,
     stopOption,
     triageDone,
     usageOf,
-    voidCommand,
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
@@ -163,7 +153,15 @@ import Engine.Graph.Step (
     stateNameText,
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (handoverReasonText, reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
+import Engine.Run.Stored.Event (
+    AgentLaunch (AgentLaunch),
+    Note (..),
+    RefusalCode (..),
+    Start (flow),
+ )
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
@@ -177,11 +175,18 @@ import Engine.Store.Query (
     periodName,
     reportName,
  )
+import Facts.Feedback.Api (FeedbackEvent (FedBack))
+import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Data.Stored.Feedback qualified as Feedback
+import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (GapChange, GapMove)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Report qualified as Gaps
+import Facts.Notes.Api (NoteEvent (Retiered))
+import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (instructionKindText)
+import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending qualified as Asked (Pending (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
@@ -190,28 +195,55 @@ import Facts.Questions.Data.Stored.Question (
     Kind,
     Proposal (..),
     Question (..),
-    Reply (..),
     Route (..),
     kindName,
     replyWords,
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Requirements.Api (
+    RequirementEvent (RequirementChanged, RequirementDropped),
+ )
+import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api (
+    ReviewEvent (
+        CauseOwned,
+        FileDeferred,
+        ReviewerDropped,
+        ReviewerMoved,
+        ShardDropped,
+        ShardPlanned
+    ),
+ )
+import Facts.Review.Api qualified as Event (ReviewEvent (..))
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    CauseId,
+    Owner (..),
+    causeIdText,
+    laneSlot,
+    laneSlotOf,
+    parseCauseId,
+ )
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
     LineCount (..),
     Undecided (..),
     concernIdText,
     findingIdText,
-    lineText,
     locationText,
     parseConcernId,
     pathFromTop,
     undecidedText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Data.Stored.Slot (parseSlot, slotText)
 import Facts.Review.Data.Stored.Slot qualified as Review
+import Facts.Review.Data.Stored.Source qualified as Log (sourceKindText)
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
@@ -224,15 +256,17 @@ import Facts.Review.Logic.Seed (
     tierChoices,
     tieredBy,
  )
-import Facts.Review.Logic.Verification (Quote (..), VerifierGroup)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Api (WorkgraphEvent (SliceDropped, TaskDropped))
+import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
+import Facts.Workgraph.Data.Stored.Codec (taskStateArgs)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (Slice, id, job),
     SliceJob (..),
     SliceMove (..),
  )
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -275,6 +309,7 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Logic.Relay (
     EndWait,
     endWaitName,
@@ -292,44 +327,34 @@ import Processes.Hooks.Workflows.Listener (
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
-import Run.Codec (handoverReasonText, reasonText, stopText)
-import Run.Codec qualified as Codec
+import Run.Commands (
+    Slot (..),
+    answerCommand,
+    commented,
+    failedHandback,
+    forwardCommand,
+    reopenInit,
+    resumeInit,
+    slot,
+    slotName,
+    voidCommand,
+ )
 import Run.Event (
-    AgentLaunch (AgentLaunch),
-    Event (
-        CauseOwned,
-        FedBack,
-        FileDeferred,
-        RequirementChanged,
-        RequirementDropped,
-        Retiered,
-        ReviewerDropped,
-        ReviewerMoved,
-        ShardDropped,
-        ShardPlanned,
-        SliceDropped,
-        TaskDropped,
-        Took
-    ),
-    Handover (..),
-    Note (..),
-    RefusalCode (..),
-    RunLabel,
-    Start (flow),
-    parseRunLabel,
+    Event (OfFeedback, OfNote, OfRequirement, OfReview, OfWorkgraph, Took),
  )
 import Run.Event qualified as Event
-import Run.Fold (
-    Answer (about, given),
-    Refusal (..),
-    Retierable (..),
-    RunState (..),
- )
 import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..))
 import Run.Lifecycle (Barred (..))
 import Run.Role (RoleDef (..), fuelTakes)
 import Run.Role qualified as Role
+import Run.State (
+    Answer (about, given),
+    Refusal (..),
+    Retierable (..),
+    RunState (..),
+ )
+import Run.State qualified as State
 import Run.Strictness (
     Hatch (HandSpawn, PipedHandback),
     Strictness (..),
@@ -353,7 +378,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.FilePath (pathText)
+import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     ReviewedFlow (..),
@@ -394,6 +419,9 @@ import Shared.Stored.Id (
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
+import Shared.Stored.Quote (Quote (..))
+import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.StepArtifact (
     Base,
     Branch (..),
@@ -427,7 +455,9 @@ import Shared.Stored.StepArtifact (
     shaRule,
     shellPath,
     shellPathRule,
+    taskIdText,
     topicText,
+    urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (
@@ -1200,7 +1230,7 @@ commandInfo steps scope argv =
                 "Log the user's feedback, its sentiment and words: the run reads it nowhere"
                 ( ( \sentiment text ->
                         OnRun . Record . Plain
-                            <$> ( FedBack
+                            <$> ( (\a b -> OfFeedback (FedBack a b))
                                     <$> parsedOr
                                         ("--sentiment " <> sentiment)
                                         ("a sentiment is " <> choices Feedback.sentimentText)
@@ -1313,7 +1343,10 @@ commandInfo steps scope argv =
             , sub
                 "retier"
                 "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
-                $ ( \n tier -> fmap (OnRun . Record . Plain) . Retiered <$> seqOf n <*> tierOf argv tier
+                $ ( \n tier ->
+                        fmap (OnRun . Record . Plain) . (\a b -> OfNote (Retiered a b))
+                            <$> seqOf n
+                            <*> tierOf argv tier
                   )
                     <$> textArgument "<seq>"
                     <*> tierOption
@@ -1662,7 +1695,7 @@ commandInfo steps scope argv =
                 <*> taskOptions KeepsField
     taskDrop =
         sub "drop" "Drop a task no agent works on and no live task builds on" $
-            (\raw -> Right (OnRun (Record (OnTask (TaskId raw) TaskDropped))))
+            (\raw -> Right (OnRun (Record (OnTask (TaskId raw) (OfWorkgraph . TaskDropped)))))
                 <$> textArgument "<id>"
     sliceAdd =
         freeText "add" "Add a slice at any step: it joins the plan, last" $
@@ -1707,7 +1740,8 @@ commandInfo steps scope argv =
                 (textOption "unmet" "R<number>" "an unmet requirement the slice's fixer fixes")
     sliceDrop =
         sub "drop" "Drop a slice no worker runs on and no live slice waits on" $
-            fmap (OnRun . Record . Plain . SliceDropped) . sliceIdOf <$> textArgument "<id>"
+            fmap (OnRun . Record . Plain . (OfWorkgraph . SliceDropped)) . sliceIdOf
+                <$> textArgument "<id>"
     sliceWorktree =
         sub
             "worktree"
@@ -1738,7 +1772,7 @@ commandInfo steps scope argv =
             "add"
             "Add a shard at review_plan"
             $ ( \raw title why assigned context ports scope' ->
-                    OnRun . Record . Plain . ShardPlanned
+                    OnRun . Record . Plain . (OfReview . ShardPlanned)
                         <$> ( Log.Shard
                                 <$> shardIdOf raw
                                 <*> titleOf title
@@ -1795,7 +1829,7 @@ commandInfo steps scope argv =
     causeOwned =
         ( \raw owner ->
             OnRun . Record . Plain
-                <$> ( CauseOwned
+                <$> ( (\a b -> OfReview (CauseOwned a b))
                         <$> parsedOr
                             ("cause " <> raw)
                             "a cause's id is C<n>, as state next lists it at review_plan"
@@ -1824,14 +1858,15 @@ commandInfo steps scope argv =
                 )
     shardDrop =
         sub "drop" "Drop a shard at review_plan" $
-            fmap (OnRun . Record . Plain . ShardDropped) . shardIdOf
+            fmap (OnRun . Record . Plain . (OfReview . ShardDropped)) . shardIdOf
                 <$> textArgument "<id>"
     shardDefer =
         sub
             "defer"
             "Leave the diff's files under a path out of the plan at review_plan, for a reason: they still count as unread"
             $ ( \raw why ->
-                    OnRun . Record . Plain <$> (FileDeferred <$> shardPathOf raw <*> whyOf why)
+                    OnRun . Record . Plain
+                        <$> ((\a b -> OfReview (FileDeferred a b)) <$> shardPathOf raw <*> whyOf why)
               )
                 <$> textArgument "<path>"
                 <*> textOption "why" "<why>" "why no reviewer needs to read them"
@@ -1865,13 +1900,17 @@ commandInfo steps scope argv =
         freeText "change" "Change a live requirement's text: its next version" $
             ( \raw text ->
                 OnRun . Record . Plain
-                    <$> (RequirementChanged <$> requirementIdOf raw <*> requirementTextOf text)
+                    <$> ( (\a b -> OfRequirement (RequirementChanged a b))
+                            <$> requirementIdOf raw
+                            <*> requirementTextOf text
+                        )
             )
                 <$> textArgument "<id>"
                 <*> sentence "<text>"
     requirementDrop =
         sub "drop" "Drop a live requirement: its id is never used again" $
-            fmap (OnRun . Record . Plain . RequirementDropped) . requirementIdOf
+            fmap (OnRun . Record . Plain . (OfRequirement . RequirementDropped))
+                . requirementIdOf
                 <$> textArgument "<id>"
     relaySuccessor =
         sub
@@ -2346,13 +2385,15 @@ commandInfo steps scope argv =
             <$> textOption flag meta about
     reviewerDrop =
         sub "drop" "Drop a group's reviewer, G<n>: its id is never used again" $
-            fmap (OnRun . Record . Plain . ReviewerDropped) . slotOf
+            fmap (OnRun . Record . Plain . (OfReview . ReviewerDropped)) . slotOf
                 <$> textArgument "<id>"
     reviewerSpawned =
         sub
             "spawned"
             "A worker was sent to the reviewer: when the spawn hook missed it"
-            $ fmap (\reviewer -> OnRun (Record (Plain (ReviewerMoved reviewer ReviewerSent))))
+            $ fmap
+                ( \reviewer -> OnRun (Record (Plain (OfReview (ReviewerMoved reviewer ReviewerSent))))
+                )
                 . slotOf
                 <$> textArgument "<id>"
     -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
@@ -2793,7 +2834,7 @@ taskOptions absent =
                 <$> optional
                     ( textOption
                         "flow"
-                        (choices Codec.flowText)
+                        (choices flowText)
                         (defaulted "engineer" "the flow its child run follows")
                     )
             ]
@@ -3041,13 +3082,13 @@ fuelBlock :: Text
 fuelBlock = "fuel"
 
 flowOption :: Optparse.Parser Text
-flowOption = textOption "flow" (choices Codec.flowText) "the flow (default engineer)"
+flowOption = textOption "flow" (choices flowText) "the flow (default engineer)"
 
 flowOf :: Maybe Text -> Either Failure FlowName
 flowOf = maybe (Right defaultFlow) flowNamed
 
 flowNamed :: Text -> Either Failure FlowName
-flowNamed = named "flow" (parseByName Codec.flowText)
+flowNamed = named "flow" (parseByName flowText)
 
 textOption :: String -> Text -> String -> Optparse.Parser Text
 textOption name value about =
@@ -3445,83 +3486,83 @@ hooks' to record.
 eventHatch :: Event -> Maybe Hatch
 eventHatch = \case
     Took _ outcome -> outcomeHatch (Catalog.outcomeEvent outcome).outcome
-    ReviewerMoved _ move -> case move of
+    OfReview (ReviewerMoved _ move) -> case move of
         ReviewerSent -> Just HandSpawn
         ReviewerHandedBack {} -> Just PipedHandback
         ReviewerStopped -> Nothing
-    Event.Started {} -> Nothing
-    Event.Extended {} -> Nothing
-    Event.Gapped {} -> Nothing
-    Event.Stopped {} -> Nothing
-    Event.Reopened {} -> Nothing
-    Event.Overridden {} -> Nothing
-    Event.Refused {} -> Nothing
-    Event.Asked {} -> Nothing
-    Event.RetaggedSecurity {} -> Nothing
-    Event.RuledOn {} -> Nothing
-    Event.Forwarded {} -> Nothing
-    Event.Answered {} -> Nothing
-    Event.QuestionParked {} -> Nothing
-    Event.Spawning {} -> Nothing
-    Event.Spawned {} -> Nothing
-    Event.Resumed {} -> Nothing
-    Event.Gone {} -> Nothing
-    Event.HandedBack {} -> Nothing
-    Event.TaskMoved {} -> Nothing
-    Event.Held {} -> Nothing
-    Event.ActedOn {} -> Nothing
-    Event.TaskAdded {} -> Nothing
-    Event.TaskChanged {} -> Nothing
-    Event.TaskDropped {} -> Nothing
-    Event.Restarted {} -> Nothing
-    Event.WorkerHandedBack {} -> Nothing
-    Event.AgentEnded {} -> Nothing
-    Event.Voided {} -> Nothing
-    Event.WorktreeMoved {} -> Nothing
-    Event.ArtifactLogged {} -> Nothing
-    Event.Noted {} -> Nothing
-    Event.Retiered {} -> Nothing
+    Event.OfEngine Event.Started {} -> Nothing
+    Event.OfEngine Event.Extended {} -> Nothing
+    Event.OfGap Event.Gapped {} -> Nothing
+    Event.OfEngine Event.Stopped {} -> Nothing
+    Event.OfEngine Event.Reopened {} -> Nothing
+    Event.OfEngine Event.Overridden {} -> Nothing
+    Event.OfEngine Event.Refused {} -> Nothing
+    Event.OfQuestion Event.Asked {} -> Nothing
+    Event.OfQuestion Event.RetaggedSecurity {} -> Nothing
+    Event.OfQuestion Event.RuledOn {} -> Nothing
+    Event.OfQuestion Event.Forwarded {} -> Nothing
+    Event.OfQuestion Event.Answered {} -> Nothing
+    Event.OfQuestion Event.QuestionParked {} -> Nothing
+    Event.OfWorkgraph Event.Spawning {} -> Nothing
+    Event.OfWorkgraph Event.Spawned {} -> Nothing
+    Event.OfWorkgraph Event.Resumed {} -> Nothing
+    Event.OfWorkgraph Event.Gone {} -> Nothing
+    Event.OfWorkgraph Event.HandedBack {} -> Nothing
+    Event.OfWorkgraph Event.TaskMoved {} -> Nothing
+    Event.OfWorkgraph Event.Held {} -> Nothing
+    Event.OfWorkgraph Event.ActedOn {} -> Nothing
+    Event.OfWorkgraph Event.TaskAdded {} -> Nothing
+    Event.OfWorkgraph Event.TaskChanged {} -> Nothing
+    Event.OfWorkgraph Event.TaskDropped {} -> Nothing
+    Event.OfEngine Event.Restarted {} -> Nothing
+    Event.OfEngine Event.WorkerHandedBack {} -> Nothing
+    Event.OfEngine Event.AgentEnded {} -> Nothing
+    Event.OfEngine Event.Voided {} -> Nothing
+    Event.OfEngine Event.WorktreeMoved {} -> Nothing
+    Event.OfNote Event.ArtifactLogged {} -> Nothing
+    Event.OfNote Event.Noted {} -> Nothing
+    Event.OfNote Event.Retiered {} -> Nothing
     Event.HandedOver {} -> Nothing
-    Event.SessionStarted {} -> Nothing
-    Event.GapMoved {} -> Nothing
-    Event.GapSourced {} -> Nothing
-    Event.GapSame {} -> Nothing
-    Event.SpanStarted {} -> Nothing
-    Event.SpanEnded {} -> Nothing
-    Event.SpanBound {} -> Nothing
-    Event.EpicMoved {} -> Nothing
-    Event.TaskHead {} -> Nothing
-    Event.TaskBaseChanged {} -> Nothing
-    Event.Instructed {} -> Nothing
-    Event.Launched {} -> Nothing
-    Event.UserNeeded {} -> Nothing
-    Event.UserNeededDone {} -> Nothing
-    Event.StopgapSet {} -> Nothing
-    Event.StopgapUnset {} -> Nothing
-    Event.SliceAdded {} -> Nothing
-    Event.SliceChanged {} -> Nothing
-    Event.SliceDropped {} -> Nothing
-    Event.SliceMoved {} -> Nothing
-    Event.RequirementAdded {} -> Nothing
-    Event.RequirementChanged {} -> Nothing
-    Event.RequirementDropped {} -> Nothing
-    Event.FedBack {} -> Nothing
-    Event.ReviewerPlanted {} -> Nothing
-    Event.ReviewerDropped {} -> Nothing
-    Event.ReviewGathered {} -> Nothing
-    Event.CausesListed {} -> Nothing
-    Event.CauseOwned {} -> Nothing
-    Event.ShardPlanned {} -> Nothing
-    Event.ShardDropped {} -> Nothing
-    Event.FileDeferred {} -> Nothing
-    Event.FileReviewed {} -> Nothing
-    Event.ConcernDropped {} -> Nothing
-    Event.FindingRaised {} -> Nothing
-    Event.FindingTriaged {} -> Nothing
-    Event.FindingVerified {} -> Nothing
-    Event.VerifierPlanted {} -> Nothing
-    Event.VerifiersPastCap {} -> Nothing
-    Event.RequirementJudged {} -> Nothing
+    Event.OfEngine Event.SessionStarted {} -> Nothing
+    Event.OfGap Event.GapMoved {} -> Nothing
+    Event.OfGap Event.GapSourced {} -> Nothing
+    Event.OfGap Event.GapSame {} -> Nothing
+    Event.OfEngine Event.SpanStarted {} -> Nothing
+    Event.OfEngine Event.SpanEnded {} -> Nothing
+    Event.OfEngine Event.SpanBound {} -> Nothing
+    Event.OfWorkgraph Event.EpicMoved {} -> Nothing
+    Event.OfWorkgraph Event.TaskHead {} -> Nothing
+    Event.OfWorkgraph Event.TaskBaseChanged {} -> Nothing
+    Event.OfNote Event.Instructed {} -> Nothing
+    Event.OfEngine Event.Launched {} -> Nothing
+    Event.OfQuestion Event.UserNeeded {} -> Nothing
+    Event.OfQuestion Event.UserNeededDone {} -> Nothing
+    Event.OfNote Event.StopgapSet {} -> Nothing
+    Event.OfNote Event.StopgapUnset {} -> Nothing
+    Event.OfWorkgraph Event.SliceAdded {} -> Nothing
+    Event.OfWorkgraph Event.SliceChanged {} -> Nothing
+    Event.OfWorkgraph Event.SliceDropped {} -> Nothing
+    Event.OfWorkgraph Event.SliceMoved {} -> Nothing
+    Event.OfRequirement Event.RequirementAdded {} -> Nothing
+    Event.OfRequirement Event.RequirementChanged {} -> Nothing
+    Event.OfRequirement Event.RequirementDropped {} -> Nothing
+    Event.OfFeedback Event.FedBack {} -> Nothing
+    Event.OfReview Event.ReviewerPlanted {} -> Nothing
+    Event.OfReview Event.ReviewerDropped {} -> Nothing
+    Event.OfReview Event.ReviewGathered {} -> Nothing
+    Event.OfReview Event.CausesListed {} -> Nothing
+    Event.OfReview Event.CauseOwned {} -> Nothing
+    Event.OfReview Event.ShardPlanned {} -> Nothing
+    Event.OfReview Event.ShardDropped {} -> Nothing
+    Event.OfReview Event.FileDeferred {} -> Nothing
+    Event.OfReview Event.FileReviewed {} -> Nothing
+    Event.OfReview Event.ConcernDropped {} -> Nothing
+    Event.OfReview Event.FindingRaised {} -> Nothing
+    Event.OfReview Event.FindingTriaged {} -> Nothing
+    Event.OfReview Event.FindingVerified {} -> Nothing
+    Event.OfReview Event.VerifierPlanted {} -> Nothing
+    Event.OfReview Event.VerifiersPastCap {} -> Nothing
+    Event.OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
@@ -4064,7 +4105,7 @@ explain g strict fuel at = \case
     -- A child's event where the run stands at its fan-out's breakdown or merge: its own state takes it.
     NoEdge _ event
         | event.outcome `elem` [spawnedOutcome, handedBackOutcome]
-        , Just scoped <- Fold.fanAt at ->
+        , Just scoped <- State.fanAt at ->
             refused
                 (eventText event)
                 ( "the run is at "
@@ -4177,30 +4218,30 @@ explain g strict fuel at = \case
                     refused
                         "unknown_task"
                         ( "task "
-                            <> Codec.taskIdText task
+                            <> taskIdText task
                             <> " is not in the breakdown"
                         )
-                        (taskAdd (Codec.taskIdText task) `commented` "only if it is a new task")
+                        (taskAdd (taskIdText task) `commented` "only if it is a new task")
                 Work.Exists task ->
                     refused
-                        ("task " <> Codec.taskIdText task)
+                        ("task " <> taskIdText task)
                         "the fan-out has a task of that id already"
                         ( "state task change "
-                            <> Codec.taskIdText task
+                            <> taskIdText task
                             <> " --title "
                             <> slot TitleSlot
                                 `commented` "to change it instead"
                         )
                 Work.Dropped task ->
                     refused
-                        ("task " <> Codec.taskIdText task)
+                        ("task " <> taskIdText task)
                         "it was dropped, and a dropped task's id is never used again"
                         (taskAdd (slot IdSlot) `commented` "under a new id")
                 Work.Cycle ring ->
                     refused
                         "task_cycle"
                         ( "tasks "
-                            <> Text.unwords (map Codec.taskIdText (toList ring))
+                            <> Text.unwords (map taskIdText (toList ring))
                             <> " would build on each other in a cycle, by their bases and dependencies"
                         )
                         ( taskOnNone (NonEmpty.head ring)
@@ -4208,19 +4249,19 @@ explain g strict fuel at = \case
                         )
                 Work.Needed task needing ->
                     refused
-                        ("dropping task " <> Codec.taskIdText task)
+                        ("dropping task " <> taskIdText task)
                         ( "tasks "
-                            <> Text.unwords (map Codec.taskIdText (toList needing))
+                            <> Text.unwords (map taskIdText (toList needing))
                             <> " build on it"
                         )
                         ( Text.intercalate
                             " && "
-                            (map taskOnNone (toList needing) <> ["state task drop " <> Codec.taskIdText task])
+                            (map taskOnNone (toList needing) <> ["state task drop " <> taskIdText task])
                             `commented` "so none builds on it"
                         )
             Work.StillRunning task child ->
                 refused
-                    ("a child for task " <> Codec.taskIdText task)
+                    ("a child for task " <> taskIdText task)
                     ("child " <> runIdText child <> " still runs it")
                     goOn
             Work.SpawnedTwice child -> refused ("child " <> runIdText child) "it was spawned already" goOn
@@ -4260,9 +4301,9 @@ explain g strict fuel at = \case
                 refused
                     "a new breakdown"
                     ( "an agent is at work on tasks: "
-                        <> Text.unwords (map Codec.taskIdText (toList tasks))
+                        <> Text.unwords (map taskIdText (toList tasks))
                     )
-                    ( case Fold.fanAt at of
+                    ( case State.fanAt at of
                         Just scoped ->
                             override (fanState scoped)
                                 `commented` "then edit the breakdown in place: add, change, drop or park a task"
@@ -4273,28 +4314,28 @@ explain g strict fuel at = \case
             refused
                 "the round's end"
                 ( "tasks neither merged, kept, delivered nor parked: "
-                    <> Text.unwords (map Codec.taskIdText (toList tasks))
+                    <> Text.unwords (map taskIdText (toList tasks))
                 )
                 goOn
         Task.NotARound task ->
             choose
-                ("task " <> Codec.taskIdText task <> " kept")
+                ("task " <> taskIdText task <> " kept")
                 "only a round on an existing PR is kept: merge or park it"
                 ( ( "state record task "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " merged "
                         <> slot PrSlot `commented` "once its PR merged"
                   )
-                    :| ["state record task " <> Codec.taskIdText task <> " parked " <> slot WhySlot]
+                    :| ["state record task " <> taskIdText task <> " parked " <> slot WhySlot]
                 )
         Task.NotItsRound task url ->
             refused
-                ("task " <> Codec.taskIdText task <> " kept")
-                ("its round is on " <> Codec.urlText url <> ": only that PR is kept")
+                ("task " <> taskIdText task <> " kept")
+                ("its round is on " <> urlText url <> ": only that PR is kept")
                 ( "state record task "
-                    <> Codec.taskIdText task
+                    <> taskIdText task
                     <> " "
-                    <> Codec.taskStateArgs (Kept url)
+                    <> taskStateArgs (Kept url)
                 )
         Task.NoTaskAdded ->
             refused
@@ -4306,11 +4347,11 @@ explain g strict fuel at = \case
                 )
         Task.Taken task listed ->
             refused
-                ("task " <> Codec.taskIdText task)
+                ("task " <> taskIdText task)
                 ( "breakdown "
                     <> tshow listed
                     <> " of the run names a task "
-                    <> Codec.taskIdText task
+                    <> taskIdText task
                     <> " already: an id is used once per run, a replaced or dropped task's too"
                 )
                 (taskAdd (slot IdSlot) `commented` "under an id no breakdown names")
@@ -4318,9 +4359,9 @@ explain g strict fuel at = \case
             refused
                 "task_merged"
                 ( "task "
-                    <> Codec.taskIdText task
+                    <> taskIdText task
                     <> " merged already by "
-                    <> Codec.urlText url
+                    <> urlText url
                     <> ": a merged task moves no more"
                 )
                 (goOn `commented` "the run goes on without moving it")
@@ -4584,12 +4625,12 @@ explain g strict fuel at = \case
             "no line the run replays has it: none does, it is voided, or it is a void"
             (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
     VoidBreaks n broke -> case broke of
-        Fold.StartGone ->
+        State.StartGone ->
             refused
                 ("the void of " <> tshow n)
                 "it is the run's started line: the log without it has no run"
                 (goOn `commented` "the run keeps its started line")
-        Fold.BreaksAt later refusal ->
+        State.BreaksAt later refusal ->
             let broken = explain g strict fuel at refusal
              in refused
                     ("the void of " <> tshow n)
@@ -4691,7 +4732,7 @@ explain g strict fuel at = \case
       where
         instructed =
             "state record instructed "
-                <> Codec.instructionKindText kind
+                <> instructionKindText kind
                 <> " "
                 <> slot TextSlot
     NoOpenNeed n open ->
@@ -4751,12 +4792,12 @@ explain g strict fuel at = \case
     -- Likeliest first: its child hands back, its agent ended without one, its child's run cannot go on.
     atWork task gone =
         choose
-            ("an agent for task " <> Codec.taskIdText task)
+            ("an agent for task " <> taskIdText task)
             "one works on it already, until its child hands back"
             ( (goOn `commented` "until its child hands back")
                 :| gone
                 <> [ "state retry "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " --why "
                         <> slot WhySlot
                             `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
@@ -4794,7 +4835,7 @@ explain g strict fuel at = \case
             ]
     taskOnNone task =
         "state task change "
-            <> Codec.taskIdText task
+            <> taskIdText task
             <> " --base on_default --after none"
     sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
     sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
@@ -5106,7 +5147,7 @@ refusal's @fix:@ names it.
 briefCommand :: AgentRole -> BriefPart -> Text
 briefCommand agent part =
     "state brief " <> roleText agent <> case part of
-        Whole task -> foldMap ((" --task " <>) . Codec.taskIdText) task
+        Whole task -> foldMap ((" --task " <>) . taskIdText) task
         OfSlice slice -> " --slice " <> sliceIdText slice
         OfReviewer one -> " --reviewer " <> slotText one
         OfVerifier group -> " --verifier " <> Verifier.groupText group
@@ -5416,7 +5457,7 @@ unknownEvent g state name = case Fold.forkingFlow g state.at of
         At place ->
             [ (eventText event, commandOf event)
             | (event, edge) <- shownEdges g place
-            , fuelTakes (Fold.fuelOf state) place.name event
+            , fuelTakes (State.fuelOf state) place.name event
             , recordable g place event edge
             , byHand (strictness state.start) event.outcome
             ]
@@ -5477,20 +5518,20 @@ retryOf retrying state task = case ( Task.lookupTask fan task
     (Nothing, _) -> Left (refused "the breakdown has no such task" "state show")
     (Just _, Nothing) -> Left (refused "no stopped child of it awaits triage" "state next")
     (Just _, Just (child, _))
-        | not (Work.retryLeft Task.kind (Fold.fuelOf state) fan task) ->
+        | not (Work.retryLeft Task.kind (State.fuelOf state) fan task) ->
             Left
                 ( refused
                     ( tshow (Work.tries Task.kind fan task)
                         <> " tries (children and reopens), "
-                        <> retriesSpent (atFuel (Fold.fuelOf state) Task.kind.runsAs.retries)
+                        <> retriesSpent (atFuel (State.fuelOf state) Task.kind.runsAs.retries)
                     )
                     -- A Stuck question with its retry spent is the user's ('Ask.OneRetry'): forwarded, never ruled here.
                     ( "state ask --kind Stuck --from "
                         <> runIdText child.run
                         <> " <question>, then state forward <qid>, then once it is answered state record spawning "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " | state record task "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " parked <why>"
                     )
                 )
@@ -5500,7 +5541,7 @@ retryOf retrying state task = case ( Task.lookupTask fan task
     retryable = case retrying of
         Afresh -> Work.untriaged
         Reopen -> Work.stoppedChildren
-    refused why fix = Failure BadInput ("task " <> Codec.taskIdText task) why (pure fix)
+    refused why fix = Failure BadInput ("task " <> taskIdText task) why (pure fix)
     retriesSpent :: Natural -> Text
     retriesSpent = \case
         0 -> "it gets no retry"
@@ -5552,7 +5593,7 @@ again the fold judges (the same one is no news).
 -}
 answeredQid :: RunState -> Text -> Either Failure QId
 answeredQid state raw = case parseQId raw of
-    Just qid | Just _ <- Fold.heldAnswer state qid -> Right qid
+    Just qid | Just _ <- State.heldAnswer state qid -> Right qid
     _ -> openQid state raw
 
 {- | A question the run has open, by the id typed: a malformed one or one

@@ -6,6 +6,8 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Note (..), RefusalCode (..))
+import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Stopgap
 import Facts.Notes.Testlib.StopgapGen (
     genStopgapAt,
@@ -15,9 +17,10 @@ import Facts.Notes.Testlib.StopgapGen (
 import Hedgehog (Gen, PropertyT, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event (Event (..), Note (..), RefusalCode (..))
-import Run.Fold (Refusal (..), RunState (..), replay)
+import Run.Event (Event (..))
+import Run.Fold (replay)
 import Run.Lifecycle (Barred (..))
+import Run.State (Refusal (..), RunState (..))
 import Run.Testlib.LogLines (logOf, started)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.IJson (IJson)
@@ -68,13 +71,15 @@ spec = describe "Facts.Notes.Data.Stored.Stopgap" $ do
             at <- forAll genStopgapAt
             older <- forAll genIJson
             newer <- forAll genIJson
-            stopgaps <- live [StopgapSet at older reason, StopgapSet at newer reason]
+            stopgaps <-
+                live [OfNote (StopgapSet at older reason), OfNote (StopgapSet at newer reason)]
             Map.lookup at stopgaps === Just newer
 
         it "drops a value unset" . hedgehog $ do
             at <- forAll genStopgapAt
             value <- forAll genIJson
-            stopgaps <- live [StopgapSet at value reason, StopgapUnset at reason]
+            stopgaps <-
+                live [OfNote (StopgapSet at value reason), OfNote (StopgapUnset at reason)]
             Map.lookup at stopgaps === Nothing
 
         it "takes an unset of a key not set, which changes nothing" . hedgehog $ do
@@ -82,7 +87,7 @@ spec = describe "Facts.Notes.Data.Stored.Stopgap" $ do
             events <- forAll (genStopgapEvents pool)
             at <- forAll (Gen.element pool)
             before <- live events
-            after <- live (events <> [StopgapUnset at reason])
+            after <- live (events <> [OfNote (StopgapUnset at reason)])
             after === Map.delete at before
 
         it "leaves every other key and scope as it was" . hedgehog $ do
@@ -95,11 +100,12 @@ spec = describe "Facts.Notes.Data.Stored.Stopgap" $ do
             Map.delete at after === Map.delete at before
 
         it "keeps the refusal the run logged last: the run moves on no stopgap" $
-            (.refused) <$> replayed [Refused note, StopgapSet place (ijson "1") reason]
+            (.refused)
+                <$> replayed [OfEngine (Refused note), OfNote (StopgapSet place (ijson "1") reason)]
                 `shouldBe` Right (Just note)
 
         it "refuses a stopgap after the run stopped" $
-            replayed [Stopped halt, StopgapSet place (ijson "1") reason]
+            replayed [OfEngine (Stopped halt), OfNote (StopgapSet place (ijson "1") reason)]
                 `shouldBe` Left (Barred run (AfterStop halt))
   where
     reason = titled "no typed event holds it"
@@ -135,6 +141,6 @@ genStopgapEvents pool = Gen.list (Range.linear 0 8) (Gen.element pool >>= genCha
 genChange :: StopgapAt -> Gen Event
 genChange at =
     Gen.choice
-        [ (\value -> StopgapSet at value (titled "set")) <$> genIJson
-        , pure (StopgapUnset at (titled "unset"))
+        [ (\value -> OfNote (StopgapSet at value (titled "set"))) <$> genIJson
+        , pure (OfNote (StopgapUnset at (titled "unset")))
         ]

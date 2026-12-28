@@ -24,11 +24,12 @@ import Data.Either (partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (fromMaybe)
 import Engine.Run.Stored.Child (Stop, StopCause)
+import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (Started), Start (..))
-import Run.Fold (RunState (..), standingOf)
+import Run.Claim (Claim (..), latestClaim)
+import Run.Event (Envelope (..), Event (OfEngine))
 import Run.Lifecycle (Standing (..))
+import Run.State (RunState (..), standingOf)
 import Shared.List (lastMaybe)
 import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Id (AgentId, RunId, SessionId)
@@ -155,7 +156,7 @@ that session. A run it only bound, a child run and a later run are never it.
 -}
 ownRun :: SessionId -> [Either unread Envelope] -> OwnRun
 ownRun session = \case
-    Right Envelope {run, session = by, event = Started start} : later
+    Right Envelope {run, session = by, event = OfEngine (Started start)} : later
         | by == Just session, isUsers start.principal -> OwnRun run
         | otherwise -> ownRun session later
     -- No run's first event is another: read as one that does not read.

@@ -1,4 +1,9 @@
--- | What the rest of the kernel may use of the review.
-module Facts.Review.Api (decisionText) where
+-- | The door of the review: its events, and a decision's text made safe to show.
+module Facts.Review.Api (
+    ReviewEvent (..),
+    reviewEventType,
+    decisionText,
+) where
 
+import Facts.Review.Data.Stored.Event (ReviewEvent (..), reviewEventType)
 import Facts.Review.View.SafeText (decisionText)

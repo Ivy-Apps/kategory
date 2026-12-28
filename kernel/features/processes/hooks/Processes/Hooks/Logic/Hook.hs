@@ -58,9 +58,6 @@ module Processes.Hooks.Logic.Hook (
     Opened (..),
     sessionOf,
     initSession,
-    Claim (..),
-    claims,
-    latestClaim,
     awaitsTakeOver,
     parseHookEvent,
     Job (..),
@@ -181,8 +178,10 @@ import Engine.Graph.Step (
     stepName,
  )
 import Engine.Plan.Work (Kind (..))
+import Engine.Run.Codec (modelOf, responseModelOf)
 import Engine.Run.Stored.Decision (Decision (Decision))
 import Engine.Run.Stored.Decision qualified as Decision
+import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
     Harness,
@@ -196,7 +195,12 @@ import Engine.Run.Stored.Span (
     parseHarness,
  )
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Gaps.Api (Gap (..), GapLine (WellFormed), gapLineText)
+import Facts.Gaps.Api (
+    Gap (..),
+    GapEvent (Gapped),
+    GapLine (WellFormed),
+    gapLineText,
+ )
 import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
 import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
 import Facts.Review.Logic.Roles qualified as Roles
@@ -224,6 +228,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     selfResumeType,
  )
 import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
+import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Denial (
     DeniedCall (..),
     Denier (..),
@@ -245,34 +250,21 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
-import Run.Codec (
-    eventType,
-    ijsonNatural,
-    modelOf,
-    responseModelOf,
-    watchdogWaitOf,
- )
+import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
     Envelope (..),
-    Event (Gapped, HandedOver, Observed, Restarted, SessionStarted, Took),
-    Session (..),
+    Event (HandedOver, Observed, OfEngine, OfGap, Took),
     Source (..),
+    eventType,
     tookEvent,
     tookIn,
  )
-import Run.Fold (
-    Open (..),
-    RunState (..),
-    Worker (..),
-    forks,
-    leadsChildRuns,
-    ledger,
-    over,
-    unvoided,
- )
+import Run.Fold (Open (..), forks, leadsChildRuns, ledger, unvoided)
 import Run.Role (drawnOutcomes, leads)
+import Run.State (RunState (..), Worker (..), over)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
 import Shared.Stored.Artifact (AbsPath, absPath)
+import Shared.Stored.Codec (ijsonNatural)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (
     AgentId (..),
@@ -520,32 +512,6 @@ initSession call model logged = do
             , trigger = ByInit (call.agent >>= (.agentId))
             , model
             }
-
-{- | A bind of a session to the run ('initSession'): the session, the seq and
-time that logged it, and the subagent that made it, none when the session's
-lead did. A session that only started in the run's worktree, unbound, claims
-nothing.
--}
-data Claim = Claim
-    { session :: SessionId
-    , seq :: Natural
-    , ts :: UTCTime
-    , agent :: Maybe AgentId
-    }
-    deriving stock (Eq, Show)
-
--- | The run's latest bind: the session that leads the run now, if any did bind.
-latestClaim :: (Foldable t) => t Envelope -> Maybe Claim
-latestClaim = listToMaybe . reverse . claims
-
--- | The run's binds, oldest first.
-claims :: (Foldable t) => t Envelope -> [Claim]
-claims logged =
-    [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
-    | envelope <- Foldable.toList logged
-    , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
-    , Just session <- [envelope.session]
-    ]
 
 {- | Whether the caller must take the run over before it drives it: the
 session that bound the run last handed it over since, so the run waits for
@@ -1544,7 +1510,7 @@ restartOf steps source state = case source of
   where
     lost = case drainOf steps state of
         Drained -> Nothing
-        Busy _ -> Just Restarted
+        Busy _ -> Just (OfEngine Restarted)
 
 -- | The agents the run's lead sent that are at work: a step's workers, then the child leads of its fan-outs.
 drainOf :: Steps -> RunState -> Drain
@@ -1627,7 +1593,7 @@ lineOf :: Event -> Maybe LoggedLine
 lineOf event = gap <|> decision
   where
     gap = do
-        Gapped found <- Just event
+        OfGap (Gapped found) <- Just event
         Just (LoggedGap found)
     decision = do
         Observed (DecisionMade (Decision (Decision.Worker role) weight said)) <-

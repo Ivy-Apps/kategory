@@ -80,7 +80,14 @@ import Engine.Graph.Step (
  )
 import Engine.Plan.Work (Kind (..))
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (tokenWordText)
+import Engine.Run.Codec (
+    handoverReasonText,
+    parseStopLine,
+    stopToken,
+    stopWire,
+    tokenWordText,
+    waitingText,
+ )
 import Engine.Run.DecidedLine (DecidedLine (..), parseDecidedLine)
 import Engine.Run.Stored.Child (
     Said (..),
@@ -89,10 +96,12 @@ import Engine.Run.Stored.Child (
     StopReason (Replan),
  )
 import Engine.Run.Stored.Decision (DecidedBy (Worker), Decision (Decision))
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanEnding (..), TokenWord (..), Told (..))
 import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Delivery.Data.Stored.Step.Ship qualified as Ship
+import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Data.Stored.Gap (
     Gap,
     GapArea (..),
@@ -105,6 +114,7 @@ import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan qualified as Plan
 import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
+import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Kind (Stuck),
@@ -115,6 +125,7 @@ import Facts.Questions.Data.Stored.Question (
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.Review qualified as Review
 import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
+import Facts.Workgraph.Api (WorkgraphEvent (HandedBack, SliceMoved, TaskMoved))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -131,29 +142,20 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
 import Run.Catalog (AnyStep (..), KnownLayer, Layer (..), stepNamed)
-import Run.Codec (
-    handoverReasonText,
-    parseStopLine,
-    stopToken,
-    stopWire,
-    waitingText,
- )
 import Run.Event (
-    Event (Asked, Gapped, HandedBack, SliceMoved, TaskMoved),
+    Event (OfGap, OfQuestion, OfWorkgraph),
     tookIn,
  )
 import Run.Event qualified as Event
-import Run.Fold (
+import Run.Fold (childFan, forks, returnOf)
+import Run.Role (leads)
+import Run.State (
     RunState (..),
     ScopedFan (..),
     WorkerNode (OnSlice),
     askedAt,
-    childFan,
     fanIn,
-    forks,
-    returnOf,
  )
-import Run.Role (leads)
 import Run.Table (Row (..), Runner (..), Steps, familyOf, row, stepsRunBy)
 import Shared.List (lastMaybe)
 import Shared.Stored.Fuel (Area, parseByName)
@@ -365,13 +367,13 @@ loggedLines :: GapArea -> AgentRole -> Text -> [LoggedLine]
 loggedLines here agent = mapMaybe logged . workerLines
   where
     logged = \case
-        OfGap line -> LoggedGap <$> lineGap here agent line
-        OfDecision (Said weight words') -> Just (LoggedDecision agent weight words')
-        OfDecision Blank -> Nothing
+        GapSaid line -> LoggedGap <$> lineGap here agent line
+        DecisionSaid (Said weight words') -> Just (LoggedDecision agent weight words')
+        DecisionSaid Blank -> Nothing
 
 lineEvent :: LoggedLine -> Event
 lineEvent = \case
-    LoggedGap gap -> Gapped gap
+    LoggedGap gap -> OfGap (Gapped gap)
     LoggedDecision role weight words' ->
         Event.decisionEvent (Decision (Worker role) weight words')
 
@@ -384,19 +386,19 @@ unloggedLines :: Text -> [UnloggedLine]
 unloggedLines = mapMaybe unlogged . workerLines
   where
     unlogged = \case
-        OfGap (Malformed text) -> Just (MalformedGap text)
-        OfGap WellFormed {} -> Nothing
-        OfDecision Blank -> Just BlankDecision
-        OfDecision (Said _ _) -> Nothing
+        GapSaid (Malformed text) -> Just (MalformedGap text)
+        GapSaid WellFormed {} -> Nothing
+        DecisionSaid Blank -> Just BlankDecision
+        DecisionSaid (Said _ _) -> Nothing
 
 -- | A line a worker logs with, well-formed or not: every one counts, unlike a 'Trailer'.
-data WorkerLine = OfGap GapLine | OfDecision DecidedLine
+data WorkerLine = GapSaid GapLine | DecisionSaid DecidedLine
 
 workerLines :: Text -> [WorkerLine]
 workerLines = mapMaybe workerLine . snd . lineOne
 
 workerLine :: Text -> Maybe WorkerLine
-workerLine line = (OfGap <$> parseGapLine line) <|> (OfDecision <$> parseDecidedLine line)
+workerLine line = (GapSaid <$> parseGapLine line) <|> (DecisionSaid <$> parseDecidedLine line)
 
 -- | A @Brief:@ line's version: @v@ and a number from 1, as the brief names it.
 parseBrief :: Text -> Either Refusal Natural
@@ -640,7 +642,8 @@ sliceEnded state family agent slice handback = case (Set.member family Slice.kin
             version = fromMaybe (Slice.briefedAt state.slices named) handback.brief
         traverse_ (Left . workedBy named) . mfilter (/= family) $ Slice.roleOf <$> job
         ending <- sliceEnding handback.remaining handback.token
-        Right [SliceMoved named (WorkerEnded version ending (touched job))]
+        Right
+            [OfWorkgraph (SliceMoved named (WorkerEnded version ending (touched job)))]
   where
     -- A slice the plan lacks touches nothing: its record is refused by name.
     touched = \case
@@ -693,7 +696,7 @@ typeDirectHandback state child handback = case handback.token of
 
 -- | A question a child run asked in its own run, put to this one.
 childAsked :: RunState -> RunId -> Question -> Event
-childAsked state child question = Asked (Asking question (askedAt state) (ChildRun child)) mempty
+childAsked state child question = OfQuestion (Asked (Asking question (askedAt state) (ChildRun child)) mempty)
 
 unaskedByChild :: Refusal
 unaskedByChild =
@@ -728,7 +731,7 @@ fromChild state fan handback = case handback.run of
         Just token@(Failed _) -> ended token
       where
         ref = childRef fan child
-        said = HandedBack child ref
+        said = OfWorkgraph . HandedBack child ref
         -- Read back as the log reads it, so an out-of-rounds stop stays one.
         ended token = case parseStopLine (tokenLine token) of
             Just stop -> Typed [said (Ended stop)] . Just <$> tokenAsLine token
@@ -747,7 +750,7 @@ prMoved fan summary ref = case (.shape) <$> lookupTask fan ref.task of
     named = saidPr summary
     movedUnlessMerged pr moved
         | Task.holds ref.task (Merged pr) fan = []
-        | otherwise = [TaskMoved ref moved]
+        | otherwise = [OfWorkgraph (TaskMoved ref moved)]
 
 -- | A hand-back's weightiest ruling: 'Important' when it carries any such line.
 weightOf :: Handback -> Weight
@@ -875,7 +878,7 @@ fromWorker steps g state worktreeHead next agent handback = case handback.token 
     -- The question's line comes after the done prefix: its qid is that line's id.
     stuckQId = case next of
         QId run n -> QId run (n + genericLength decidedPrefix)
-    asked question = recorded [Asked (Asking question (askedAt state) asker) mempty]
+    asked question = recorded [OfQuestion (Asked (Asking question (askedAt state) asker) mempty)]
     asker = maybe (Subagent agent) ChildRun handback.run
 
 -- | Refuses an agent whose family does not run the step.
@@ -894,7 +897,7 @@ runsStep steps agent (AnyStep _ (SomeStep s)) = case (row steps s).runner of
 triage :: AgentRole -> Token -> Either Refusal Typed
 triage agent token = do
     line <- tokenAsLine token
-    Right (Typed [Event.WorkerHandedBack agent line] (Just line))
+    Right (Typed [Event.OfEngine (Event.WorkerHandedBack agent line)] (Just line))
 
 -- | The token as line 1 says it.
 tokenAsLine :: Token -> Either Refusal OneLine

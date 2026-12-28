@@ -9,14 +9,17 @@ import Data.Maybe (fromJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
-import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Scope),
-    Reply (Chose),
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (Reopened, Stopped, WorktreeMoved),
  )
-import Facts.Workgraph.Logic.Epic (EpicMove (Opens))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Facts.Questions.Api (QuestionEvent (Forwarded))
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Scope))
+import Facts.Workgraph.Api (WorkgraphEvent (EpicMoved))
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (Opens))
 import Hedgehog (annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -45,12 +48,10 @@ import Processes.Handover.Logic.Relay (parseTitle)
 import Processes.Hooks.Logic.Hook (Typed (..), typedOf)
 import Run.Caller (OwnRun (..))
 import Run.Event (
-    AgentLaunch (..),
-    Event (EpicMoved, Forwarded, Reopened, SelfResumed, Stopped, WorktreeMoved),
+    Event (OfEngine, OfQuestion, OfWorkgraph, SelfResumed),
  )
 import Run.Event qualified as Envelope (Envelope (..))
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (answeredHere, asksWhich)
 import Run.Testlib.LogLines (start)
 import Shared.Stored.Artifact (AbsPath)
@@ -58,6 +59,7 @@ import Shared.Stored.FlowName (LedFlow (Engineer))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (Digest (..), EventRef (..), RunId, SessionId (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (
     Branch (..),
     NonBlank,
@@ -301,7 +303,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
             let inWidget =
                     tenX
                         []
-                        [ engineer "c1" [WorktreeMoved (absolutePath "/w") (Just repo)]
+                        [ engineer "c1" [OfEngine (WorktreeMoved (absolutePath "/w") (Just repo))]
                         , Unread (runId "c2")
                         ]
             onOne [inWidget] `shouldBe` Right ()
@@ -310,7 +312,11 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
 
         it "refuses the head of an epic a run that is not over has open, and no other" $ do
             let building repo' name =
-                    tenX [EpicMoved (fromJust (parseEpicName "x")) (Opens repo' (Branch name))] []
+                    tenX
+                        [ OfWorkgraph
+                            (EpicMoved (fromJust (parseEpicName "x")) (Opens repo' (Branch name)))
+                        ]
+                        []
             onOne [building (Repo "acme" "api") "fix/a"]
                 `shouldBe` Left (HeldByRun tenXRun)
             onOne [building repo "fix/a"] `shouldBe` Right ()
@@ -393,7 +399,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     since
                     [ (SessionId "chief", SelfResumed SelfResume.Revived)
                     , (SessionId "b", sessionBy (ByInit Nothing))
-                    , (leadSession, WorktreeMoved (absolutePath "/w") Nothing)
+                    , (leadSession, OfEngine (WorktreeMoved (absolutePath "/w") Nothing))
                     , (SessionId "chief", closedByChief "gone")
                     ]
                     `shouldBe` [ Right ()
@@ -409,7 +415,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
             let qids = map (QId r1) (zipWith const [2 ..] answers)
                 asks = [asksWhich qid Scope Itself | qid <- qids]
                 answered = [answeredHere qid (Chose "A") TheUser | (qid, True) <- zip qids answers]
-                live = asks <> [Forwarded qid TheUser | qid <- qids] <> answered
+                live = asks <> [OfQuestion (Forwarded qid TheUser) | qid <- qids] <> answered
                 closed = live <> [closedByChief why]
                 ledBy = inSession "a" start
                 pendingOf root = root.state.pending
@@ -417,7 +423,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
             length (pendingOf (ledBy live)) === length (filter not answers)
             fmap (.from) (revives (ledBy live)) === Right FromActive
             fmap (.from) (revives (ledBy closed)) === Right FromClosed
-            let reopened = ledBy (closed <> [Reopened "chief revived it"])
+            let reopened = ledBy (closed <> [OfEngine (Reopened "chief revived it")])
             pendingOf reopened === pendingOf (ledBy live)
             revives reopened === revives (ledBy live)
 
@@ -473,7 +479,7 @@ run :: RunId
 run = runId "0a1b2c3d"
 
 closedByChief :: Text -> Event
-closedByChief = Stopped . Stop ClosedByChief
+closedByChief = OfEngine . Stopped . Stop ClosedByChief
 
 -- | The launch of a run's successor, as its relay logs it.
 successor :: Natural -> Event
