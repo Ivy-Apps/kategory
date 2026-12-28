@@ -26,14 +26,30 @@ spec = describe "what holds a merge" $ do
                 `shouldBe` Right (Just (LacksHeads (pure lower)))
 
         it "names an item under the branch it was built on, until that merged too" $ do
-            let otherMerged = PrSeen other otherPr sha Merged
-
             held Holds (chained <> [otherMerged])
                 `shouldBe` Right (Just (NeedsNotMerged (pure lower)))
             held Lacks (chained <> [otherMerged, seenMerged])
                 `shouldBe` Right (Just (LacksHeads (lower :| [other])))
             held Holds (chained <> [otherMerged, seenMerged]) `shouldBe` Right Nothing
             held Holds (chained <> [otherMerged, takenOut]) `shouldBe` Right Nothing
+
+        it
+            "asks for the final head of one that merged under its base before the start, though that base is gone"
+            $ held
+                Lacks
+                [ added
+                , prSet
+                , ItemAdded (itemWith Engineer [lower] other)
+                , ItemPrSet other otherPr
+                , building "two" other [lower]
+                , seenMerged
+                , ItemAdded (itemWith Engineer [other] upper)
+                , building "three" upper [other]
+                , PrSeen other otherPr sha (SeenUnmerged Closed)
+                , CodeTakenOut upper other flakyCheck
+                , needing [] upper
+                ]
+                `shouldBe` Right (Just (LacksHeads (pure lower)))
 
         it "asks for the final heads after a logged change too" $
             held
@@ -66,7 +82,7 @@ spec = describe "what holds a merge" $ do
             logged Lacks (stacked <> [seenMerged]) canMerge
                 `shouldBe` Right (SeenUnmerged lacksLower)
             logged Holds stacked canMerge `shouldBe` Right (SeenUnmerged lacksLower)
-            logged Holds (chained <> [PrSeen other otherPr sha Merged]) canMerge
+            logged Holds (chained <> [otherMerged]) canMerge
                 `shouldBe` Right (SeenUnmerged lacksLower)
 
         it "can merge once the branch holds every final head" $

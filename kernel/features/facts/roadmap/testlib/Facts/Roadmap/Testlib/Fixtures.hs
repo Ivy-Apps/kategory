@@ -1,9 +1,10 @@
--- | Three items by hand, their events, and the roadmap those make.
+-- | A few items by hand, their events, and the roadmap those make.
 module Facts.Roadmap.Testlib.Fixtures (
     -- * Items
     lower,
     upper,
     other,
+    fourth,
     itemId,
     itemOf,
     itemWith,
@@ -26,6 +27,7 @@ module Facts.Roadmap.Testlib.Fixtures (
 
     -- * The upper item on the other one, itself on the lower one
     chained,
+    otherMerged,
     takenOutOf,
 
     -- * Events of any item
@@ -51,16 +53,14 @@ module Facts.Roadmap.Testlib.Fixtures (
     sha,
     otherSha,
     at,
-    runId,
 ) where
 
 import Control.Monad (foldM)
-import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Facts.Roadmap.Api
 import Numeric.Natural (Natural)
-import Shared.Stored.Id (EventRef (..), RunId, SessionId (..), parseRunId)
+import Shared.Stored.Id (EventRef (..), SessionId (..))
 import Shared.Stored.StepArtifact (
     NonBlank,
     PrAddress (..),
@@ -68,12 +68,13 @@ import Shared.Stored.StepArtifact (
     Sha (..),
     knownNonBlank,
  )
-import Shared.Stored.Text (parseVerbatim)
+import Shared.Testlib.Spelled (runId, verbatim)
 
-lower, upper, other :: ItemId
+lower, upper, other, fourth :: ItemId
 lower = itemId "lower"
 upper = itemId "upper"
 other = itemId "other"
+fourth = itemId "fourth"
 
 itemOf :: ItemId -> Item
 itemOf = itemWith Engineer []
@@ -100,10 +101,7 @@ prSet = ItemPrSet lower onePr
 leftOpenThere = PrLeftOpen lower sha flakyCheck
 needsUser = ItemParked lower userStep
 failed = ItemParked lower failure
-userDid =
-    ItemReleased
-        lower
-        (UserDid (fromMaybe (error "verbatim") (parseVerbatim "done")))
+userDid = ItemReleased lower (UserDid (verbatim "done"))
 changed = ItemReleased lower (Changed (knownNonBlank "a new brief"))
 
 seenAs :: UnmergedPr -> RoadmapEvent
@@ -134,6 +132,9 @@ chained =
     ]
         <> map endsAtMerge [lower, other, upper]
 
+otherMerged :: RoadmapEvent
+otherMerged = PrSeen other otherPr sha Merged
+
 -- | The code of the lower item is out of this one's branch.
 takenOutOf :: ItemId -> RoadmapEvent
 takenOutOf item = CodeTakenOut item lower (knownNonBlank "rebased")
@@ -153,16 +154,17 @@ endsAtMerge item = ItemChanged item (Change Nothing Nothing Nothing Nothing (Jus
 
 -- | The roadmap of these events, each at its place in the list, or the first refusal.
 decided :: [RoadmapEvent] -> Either Refusal Roadmap
-decided = replayed decide at
+decided = replayed decide at emptyRoadmap
 
--- | The same by this step, each event at the line this gives its place.
+-- | This roadmap after the events by this step, each at the line this gives its place.
 replayed ::
     (EventRef -> RoadmapEvent -> Roadmap -> Either refusal Roadmap) ->
     (Natural -> EventRef) ->
+    Roadmap ->
     [RoadmapEvent] ->
     Either refusal Roadmap
-replayed step line =
-    foldM (\roadmap (n, event) -> step (line n) event roadmap) emptyRoadmap
+replayed step line begin =
+    foldM (\roadmap (n, event) -> step (line n) event roadmap) begin
         . zip [0 ..]
 
 userStep, failure :: Park
@@ -190,6 +192,3 @@ otherSha = Sha "89abcdef0123456789abcdef0123456789abcdef"
 -- | A line of this run.
 at :: Natural -> EventRef
 at = EventRef (runId "20261228-000000-aaaa")
-
-runId :: Text -> RunId
-runId = fromMaybe (error "a run id") . parseRunId

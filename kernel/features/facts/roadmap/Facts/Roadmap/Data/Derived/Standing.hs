@@ -56,16 +56,16 @@ data Failure
     deriving stock (Eq, Show)
 
 data Hold
-    = -- | The pull requests of these items were closed without a merge, and their code is in its branch.
+    = -- | These items were closed without a merge, or dropped, and their code is in its branch.
       BaseClosed (NonEmpty ClosedBase)
     | MergeHeld HeldWhy
     deriving stock (Eq, Show)
 
--- | A closed item whose code is in the branch. Each case has its own two ways out.
+-- | A closed or dropped item whose code is in the branch. Each case names its ways out.
 data ClosedBase
     = -- | It needs this item: start that again, or take its code out and then drop the link.
       DirectBase ItemId
-    | -- | The code came along with another base: start that item again, or take its code out. There is no link to drop.
+    | -- | The code came along with another base: take its code out. There is no link to drop.
       InheritedBase ItemId
     deriving stock (Eq, Show)
 

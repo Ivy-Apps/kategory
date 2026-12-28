@@ -91,7 +91,7 @@ data Start = Start
     , onto :: Set ItemId
     -- ^ The open items whose branches it built on.
     , inherited :: Set ItemId
-    -- ^ The unmerged items whose code those branches held then: it came along, so the item need not need them.
+    -- ^ The items whose code those branches held then, merged ones too: it came along, so the item need not need them.
     , reached :: Reached
     }
     deriving stock (Eq, Show)
@@ -193,14 +193,19 @@ basesOf roadmap item = case progressOf roadmap item of
     Unmerged underway -> bases underway
     Landed _ -> Set.empty
 
--- | The unmerged items whose code comes along with the branches of these.
+{- | The items whose code comes along with the branches of these. One that merged
+counts too: those branches may lack its final head.
+-}
 inheritedFrom :: Roadmap -> Set ItemId -> Set ItemId
-inheritedFrom roadmap = notMerged roadmap . foldMap (basesOf roadmap)
+inheritedFrom roadmap = foldMap (basesOf roadmap)
 
--- | The items whose code was taken out of the item's branch, and that a start on the branches of these would bring back.
+{- | The items whose code was taken out of the item's branch, and that a start on
+the branches of these would bring back. The code of a merged one is in main.
+-}
 broughtBack :: Roadmap -> Underway -> Set ItemId -> Set ItemId
 broughtBack roadmap underway onto =
-    underway.takenOut `Set.intersection` (onto <> inheritedFrom roadmap onto)
+    underway.takenOut
+        `Set.intersection` (onto <> notMerged roadmap (inheritedFrom roadmap onto))
 
 openPark :: Progress -> Maybe Park
 openPark = \case

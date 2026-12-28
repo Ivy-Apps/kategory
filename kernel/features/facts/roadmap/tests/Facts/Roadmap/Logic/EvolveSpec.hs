@@ -22,6 +22,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Shared.Stored.Id (EventRef (..), SessionId (..))
 import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -114,15 +115,14 @@ spec = describe "the roadmap its events fold into" $ do
             basesAfter (twice <> [takenOut])
                 `shouldBe` Right (Set.singleton other)
 
-        it "holds the open items under the branch it builds on too" $ do
-            let fourth = itemId "fourth"
-                onUpper =
+        it "holds the items under the branch it builds on too, merged ones as well" $ do
+            let onUpper =
                     [ItemAdded (itemWith Engineer [upper] fourth), building "four" fourth [upper]]
                 basesOfFourth before =
                     bases . underwayOf fourth <$> folded (chained <> before <> onUpper)
 
-            basesOfFourth [] `shouldBe` Right (Set.fromList [lower, other, upper])
-            basesOfFourth [seenMerged] `shouldBe` Right (Set.fromList [other, upper])
+            for_ [[], [seenMerged]] $ \before ->
+                basesOfFourth before `shouldBe` Right (Set.fromList [lower, other, upper])
 
         it "never holds the item itself, though its code comes back with a branch" $ do
             let turned =
@@ -136,15 +136,15 @@ spec = describe "the roadmap its events fold into" $ do
 
         it "is one start a session, which gains the bases of each time it is logged" $ do
             let onBoth = [added, ItemAdded (itemOf other), ItemAdded (itemOf upper)]
-                sessionsAfter events =
-                    map ((.session) &&& (.onto)) . allStarts . (.starts) . underwayOf upper
+                sessionsAndBases events =
+                    (map (.session) . allStarts . (.starts) &&& bases) . underwayOf upper
                         <$> folded (onBoth <> events)
-                once = [(SessionId "one", Set.fromList [lower, other])]
+                once = ([SessionId "one"], Set.fromList [lower, other])
                 again = building "one" upper [other]
                 changedUpper = ItemReleased upper (Changed flakyCheck)
 
-            sessionsAfter [building "one" upper [lower], again] `shouldBe` Right once
-            sessionsAfter [building "one" upper [lower], changedUpper, again]
+            sessionsAndBases [building "one" upper [lower], again] `shouldBe` Right once
+            sessionsAndBases [building "one" upper [lower], changedUpper, again]
                 `shouldBe` Right once
 
         it "stays before the change it was made before, when it is logged again" $
@@ -309,7 +309,7 @@ ordered ids = \case
 
 -- | The roadmap of these events, each at its place in the list, or the first refusal.
 folded :: [RoadmapEvent] -> Either (Work.Refusal ItemId) Roadmap
-folded = replayed evolve at
+folded = replayed evolve at emptyRoadmap
 
 underwayOf :: ItemId -> Roadmap -> Underway
 underwayOf name roadmap = expectUnderway (progressOf roadmap name)

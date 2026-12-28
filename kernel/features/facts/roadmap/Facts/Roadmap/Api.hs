@@ -19,6 +19,6 @@ import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
 import Facts.Roadmap.Logic.Decide
 import Facts.Roadmap.Logic.Evolve
-import Facts.Roadmap.Logic.Merge
+import Facts.Roadmap.Logic.Merge hiding (someOf)
 import Facts.Roadmap.Logic.Standing
 import Facts.Roadmap.Logic.Take

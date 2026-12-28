@@ -72,7 +72,7 @@ spec = describe "what may be logged of a roadmap" $ do
             hedgehog $ do
                 accepted <- forAll genAccepted
 
-                replayed evolve at accepted.events === Right accepted.roadmap
+                replayed evolve at emptyRoadmap accepted.events === Right accepted.roadmap
 
         it "ends an open user's step by a release or a merge alone" $
             hedgehog $ do
@@ -90,7 +90,8 @@ spec = describe "what may be logged of a roadmap" $ do
 
                 [ event
                   | (event, False) <- stepsKept
-                  , roadmapEventType event `notElem` [ItemReleasedType, PrSeenType]
+                  , roadmapEventType event /= ItemReleasedType
+                  , null [seen | PrSeen _ _ _ seen@Merged <- [event]]
                   ]
                     === []
 
@@ -121,10 +122,15 @@ spec = describe "what may be logged of a roadmap" $ do
                 cover 5 "live" $ any ((== Live) . (.deploy)) landings
 
     describe "of an item the roadmap lacks" $ do
-        it "refuses every event as unknown before it is added, and as dropped after" $
-            for_ ofLower $ \event -> do
+        it "refuses every event as unknown before it is added" $
+            for_ (ItemDropped lower : ofLower) $ \event ->
                 ([], event) `refusedAs` ItemGraph (Work.Unknown lower)
+
+        it "refuses every event as dropped after its drop, but for another drop" $ do
+            for_ ofLower $ \event ->
                 ([added, ItemDropped lower], event) `refusedAs` ItemGraph (Work.Dropped lower)
+            decided [added, ItemDropped lower, ItemDropped lower]
+                `shouldBe` decided [added, ItemDropped lower]
 
         it "refuses it as a base too" $ do
             ([alone], takenOut) `refusedAs` ItemGraph (Work.Unknown lower)
@@ -193,6 +199,13 @@ spec = describe "what may be logged of a roadmap" $ do
             (map (.id) . items <$> decided (chained <> [needing [other] upper]))
                 `shouldBe` Right [lower, other, upper]
 
+        it "refuses a new one of an item whose branch holds its code, as a cycle" $ do
+            let unlinked = chained <> [takenOutOf other, needing [] other]
+
+            (unlinked, needing [upper] lower)
+                `refusedAs` ItemGraph (Work.Cycle (lower :| [upper]))
+            isRight (decided (unlinked <> [needing [other] lower])) `shouldBe` True
+
         it "never drops one that merged with its code in the branch" $
             (stackedOnMerged, needing [] upper)
                 `refusedAs` BaseMerged upper (pure lower)
@@ -225,8 +238,12 @@ spec = describe "what may be logged of a roadmap" $ do
             ([added, prSet], ItemAdded (itemOf upper) {pr = Just onePr})
                 `refusedAs` PrOfAnother upper onePr lower
 
-        it "takes the one it has already, and that of a dropped item" $ do
-            prsAfter [added, prSet, prSet] `shouldBe` Right [Just onePr]
+        it "takes the one it has already, and changes nothing" $ do
+            let leftOpenOnce = [added, prSet, seenAs CanMerge, leftOpenThere]
+
+            decided (leftOpenOnce <> [prSet]) `shouldBe` decided leftOpenOnce
+
+        it "takes that of a dropped item" $
             prsAfter
                 [ added
                 , prSet
@@ -312,7 +329,6 @@ spec = describe "what may be logged of a roadmap" $ do
   where
     ofLower =
         [ needing [] lower
-        , ItemDropped lower
         , ItemMovedFirst lower
         , prSet
         , CodeTakenOut lower other (knownNonBlank "rebased")
