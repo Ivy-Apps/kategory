@@ -57,8 +57,9 @@ import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Verification (VerifierGroup (..))
-import Facts.Review.Testlib.FindingGen (requirementId)
+import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Review.Testlib.ShardGen (genShard)
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -76,21 +77,7 @@ import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
 import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
-import Run.Testlib.EventGen (
-    absolutePath,
-    causeId,
-    epicNamed,
-    fuelSet,
-    genShard,
-    genSliceId,
-    genTaskId,
-    oneLine,
-    runId,
-    shardId,
-    sliceId,
-    titled,
-    uri,
- )
+import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (ReviewFlow))
@@ -115,6 +102,18 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
  )
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.IdGen (genSliceId, genTaskId)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    epicNamed,
+    oneLine,
+    requirementId,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+    uri,
+ )
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

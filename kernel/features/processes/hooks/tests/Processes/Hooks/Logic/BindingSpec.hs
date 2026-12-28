@@ -2,11 +2,13 @@ module Processes.Hooks.Logic.BindingSpec (spec) where
 
 import Data.Char (isSpace)
 import Data.Text qualified as Text
+import Engine.Testlib.SpanGen (genModel)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Hooks.Logic.Binding
-import Run.Testlib.EventGen (genModel, genRunId, runId)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -27,6 +27,7 @@ import Engine.Plan.Work (
  )
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.ChildGen (genSaid)
 import Facts.Questions.Data.Stored.Question (handback)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
@@ -45,24 +46,17 @@ import Numeric.Natural (Natural)
 import Processes.Handbacks.Logic.Handback (Handback (..), parseHandback)
 import Run.Event
 import Run.Lifecycle (Barred, Effect (..), Standing (..), transition)
-import Run.Testlib.EventGen (
-    genDepsEdit,
-    genSaid,
-    genTaskAt,
-    genTaskId,
-    genTaskState,
-    genTasks,
-    genText,
-    oneLine,
-    runId,
-    tasksOf,
- )
-import Run.Testlib.RunGen (plainTask)
+import Run.Testlib.SliceGen (genDepsEdit, genTaskState)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Testlib.IdGen (genTaskId)
+import Shared.Testlib.Spelled (oneLine, runId, tasksOf)
+import Shared.Testlib.TaskFixtures (plainTask)
+import Shared.Testlib.TaskGen (genTaskAt, genTasks)
+import Shared.Testlib.TextGen (genText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

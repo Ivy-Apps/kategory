@@ -29,20 +29,13 @@ import Run.Event (
     Source (Cli, Hook),
  )
 import Run.Event qualified as Event (SessionId (..))
-import Run.Testlib.EventGen (
-    absolutePath,
-    actOn,
-    asksWhich,
-    genDeed,
-    lineOf,
-    oneLine,
-    provenBy,
-    runId,
-    verbatim,
- )
+import Run.Testlib.ChiefGen (genDeed)
+import Run.Testlib.EventGen (actOn, asksWhich, provenBy)
+import Run.Testlib.LogLines (lineOf)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Testlib.Spelled (absolutePath, oneLine, runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

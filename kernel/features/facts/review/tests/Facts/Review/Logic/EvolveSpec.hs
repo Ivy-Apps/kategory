@@ -70,7 +70,8 @@ import Facts.Review.Logic.Seed (
     lockedReviewers,
     shardsPerReviewer,
  )
-import Facts.Review.Testlib.FindingGen (requirementId)
+import Facts.Review.Testlib.ReviewerGen (genFacts, genReviewer, genTier)
+import Facts.Review.Testlib.ShardGen (genShardRef)
 import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -79,21 +80,13 @@ import Run.Event (Event (ReviewerDropped, ReviewerPlanted, Started))
 import Run.Fold (Refusal (ReviewerRefused), RunState (..), replay)
 import Run.Fold qualified as Fold
 import Run.Testlib.EditEvents (slotsPastCap, slotsPlanted)
-import Run.Testlib.EventGen (
-    fromRight',
-    genFacts,
-    genReviewer,
-    genShardRef,
-    genTier,
-    logOf,
-    shardId,
-    start,
- )
+import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (fromRight', requirementId, shardId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

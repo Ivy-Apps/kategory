@@ -6,10 +6,11 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Hedgehog (forAll, tripping, (===))
 import Run.Event (Envelope (..))
-import Run.Testlib.EventGen (genEnvelope, genTime)
+import Run.Testlib.EventGen (genEnvelope)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Id (Digest (..), SessionId (..), digestOf)
 import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Testlib.IdGen (genTime)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

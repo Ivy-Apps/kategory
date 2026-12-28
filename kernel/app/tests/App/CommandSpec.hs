@@ -50,7 +50,9 @@ import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
@@ -74,7 +76,6 @@ import Facts.Review.Logic.Seed (
     noFacts,
  )
 import Facts.Review.Logic.Verification (Quote (..))
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (forAll, (===))
@@ -111,28 +112,10 @@ import Run.Fold (Break (..), Refusal (..), RunState (..), childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
 import Run.Strictness (Strictness (..))
-import Run.Testlib.EventGen (
-    fuelSet,
-    gapText,
-    ijson,
-    oneLine,
-    runId,
-    runLabels,
-    stopgapKey,
-    titled,
-    uri,
-    verbatim,
- )
-import Run.Testlib.RunGen (
-    g,
-    happyPath,
-    loadSteps,
-    mergeSha,
-    pickOf,
-    runAt,
-    securityScope,
-    sha,
- )
+import Run.Testlib.LogLines (fuelSet)
+import Run.Testlib.Outcomes (pickOf)
+import Run.Testlib.RunGen (g, happyPath, loadSteps, runAt, securityScope)
+import Run.Testlib.SessionGen (runLabels)
 import Shared.Stored.Artifact (uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
@@ -156,6 +139,16 @@ import Shared.Stored.Text (oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (Archive, Core, Useful))
 import Shared.Stored.Tier qualified as Item
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (
+    ijson,
+    oneLine,
+    requirementId,
+    runId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TaskFixtures (mergeSha, sha)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
     Spec,

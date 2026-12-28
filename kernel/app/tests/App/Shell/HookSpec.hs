@@ -70,8 +70,7 @@ import Run.Event (
  )
 import Run.Event qualified as Event
 import Run.Role (leadOf)
-import Run.Testlib.EventGen (verbatim)
-import Run.Testlib.RunGen (plainTask, resumeTail)
+import Run.Testlib.RunGen (resumeTail)
 import Shared.Stored.Artifact (absPath)
 import Shared.Stored.FlowName (FlowName (EngineerFlow))
 import Shared.Stored.Fuel (Fuel (Balanced))
@@ -87,6 +86,8 @@ import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.FileSystem (Disk (..))
+import Shared.Testlib.Spelled (verbatim)
+import Shared.Testlib.TaskFixtures (plainTask)
 import Test.Hspec (
     Spec,
     before,

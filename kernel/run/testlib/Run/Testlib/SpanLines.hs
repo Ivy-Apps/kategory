@@ -1,0 +1,39 @@
+-- | Events of the spans and children a test's lead spawns.
+module Run.Testlib.SpanLines (
+    childSpawned,
+    leadSpawn,
+    leadSpan,
+    agentBegan,
+) where
+
+import Data.Text (Text)
+import Run.Event
+import Shared.Testlib.Spelled (runId)
+
+-- | The child engineer an architect spawns on 'spawnPrompt'.
+childSpawned :: Event
+childSpawned = Spawned (Child (runId "c1") Untasked "/wt/c1")
+
+-- | The lead's own spawn of this role: its span under no other.
+leadSpawn :: AgentRole -> Event
+leadSpawn = leadSpan Fresh
+
+-- | A span of the lead's own, begun this way.
+leadSpan :: SpanOrigin -> AgentRole -> Event
+leadSpan origin role = agentBegan origin role "Work."
+
+-- | A span of this role, begun this way with this brief, its parent and model unreported.
+agentBegan :: SpanOrigin -> AgentRole -> Text -> Event
+agentBegan origin role brief =
+    SpanStarted
+        SpanStart
+            { role
+            , family = role
+            , harness = Harness "claude-code"
+            , brief
+            , parent = Nothing
+            , model = Nothing
+            , step = Nothing
+            , checkout = NoRepo
+            , origin
+            }

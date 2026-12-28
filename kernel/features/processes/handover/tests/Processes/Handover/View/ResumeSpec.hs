@@ -83,9 +83,7 @@ import Processes.Handover.View.Resume (itemLoad, loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
 import Run.Event (Event (SpanEnded))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
-import Run.Testlib.EventGen (absolutePath, uri)
-import Run.Testlib.EventGen qualified as EventGen
-import Run.Testlib.RunGen (loadSteps, plainTask)
+import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
@@ -98,6 +96,9 @@ import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Tier (Tier (..), tierText)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (absolutePath, uri)
+import Shared.Testlib.Spelled qualified as Spelled
+import Shared.Testlib.TaskFixtures (plainTask)
 import Test.Hspec (
     Spec,
     before,
@@ -119,7 +120,7 @@ spec = do
 loadedSpec :: Spec
 loadedSpec = describe "loadedItems" $ do
     steps <- runIO loadSteps
-    let loaded = loadedItems steps EventGen.run indexed
+    let loaded = loadedItems steps Spelled.run indexed
     it "maps a read of an indexed file's path to its item" $
         loaded (CalledRead (absolutePath "/w/plan.md")) `shouldBe` [planItem]
     it "maps a read of a file no item indexes to nothing" $
@@ -128,7 +129,7 @@ loadedSpec = describe "loadedItems" $ do
         loaded (CalledShell "cd /w && state artifact show r7f2:3 | head")
             `shouldBe` [planItem]
     it "maps the very query the packet printed for a note to its note" $
-        loaded (CalledShell (itemLoad EventGen.run noteItem.ref)) `shouldBe` [noteItem]
+        loaded (CalledShell (itemLoad Spelled.run noteItem.ref)) `shouldBe` [noteItem]
     it "maps a query written any other way to nothing" $
         loaded (CalledShell "state sql \"select text from notes where id = 2\"")
             `shouldBe` []
@@ -139,7 +140,7 @@ loadedSpec = describe "loadedItems" $ do
         $ hedgehog
         $ do
             items <- forAll genItems
-            [loadedItems steps EventGen.run items (loadCall item) | item <- items]
+            [loadedItems steps Spelled.run items (loadCall item) | item <- items]
                 === [[item | item.tier /= Core, sized item] | item <- items]
   where
     indexed = [noteItem, planItem, coreItem]
@@ -158,7 +159,7 @@ loadCall item = case (item.ref, Text.isPrefixOf "state " printed) of
     (FileItem _ file, False) -> CalledRead file.ref.path
     _ -> CalledShell printed
   where
-    printed = itemLoad EventGen.run item.ref
+    printed = itemLoad Spelled.run item.ref
 
 -- | Items of every kind at distinct seqs and paths, each at any tier.
 genItems :: Gen [Item]

@@ -18,12 +18,12 @@ import Facts.Gaps.Logic.Report (Format (..), ReportedGap (..))
 import Facts.Gaps.View.Report (StoredGap (..), printed, reported)
 import Facts.Gaps.View.Report qualified as Stored (StoredGap (..))
 import Facts.Gaps.View.Table (StatusCells (..), statusCells)
-import Run.Testlib.EventGen (oneLine, runId, uri)
 import Shared.Show (jsonText)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (oneLine, runId, uri)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec

@@ -18,8 +18,10 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
+import Engine.Testlib.ChildGen (genStop)
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -34,17 +36,12 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Event (Envelope (..), Event (..))
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity, stallAfter)
-import Run.Testlib.EventGen (
-    genEvent,
-    genObservation,
-    genOneLine,
-    genQuestion,
-    genStop,
-    genWakeDecision,
-    line,
- )
+import Run.Testlib.EventGen (genEvent)
+import Run.Testlib.LogLines (line)
+import Run.Testlib.ObservationGen (genObservation, genWakeDecision)
 import Run.Wake
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
+import Shared.Testlib.TextGen (genOneLine)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

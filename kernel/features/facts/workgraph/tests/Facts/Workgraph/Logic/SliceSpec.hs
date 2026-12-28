@@ -53,26 +53,22 @@ import Run.Event (
     Source (..),
  )
 import Run.Fold (RunState (..), replay)
-import Run.Testlib.EventGen (
-    absolutePath,
-    fromRight',
-    fuelSet,
-    genSlice,
-    genSliceId,
-    lenient,
-    line,
-    logOf,
-    sliceId,
-    sliceOf,
-    start,
-    titled,
- )
+import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (g)
+import Run.Testlib.SliceGen (genSlice, sliceOf)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
 import Shared.Stored.Id (Digest (..), SliceId, SpanId (..))
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha (..))
 import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Testlib.IdGen (genSliceId)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    fromRight',
+    lenient,
+    sliceId,
+    titled,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

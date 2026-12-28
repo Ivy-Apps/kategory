@@ -67,7 +67,6 @@ import Run.Fold (
  )
 import Run.Lifecycle (Standing (RunActive, RunFinished))
 import Run.Table (Steps)
-import Run.Testlib.EventGen (shardId)
 import Run.Testlib.Projected (inserted)
 import Run.Testlib.RunGen (
     architectGraph,
@@ -81,6 +80,7 @@ import Shared.Show (jsonText)
 import Shared.Stored.Fuel (Fuel (Max))
 import Shared.Stored.StepArtifact (Picks (..))
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (shardId)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldNotBe)
 
 spec :: Spec

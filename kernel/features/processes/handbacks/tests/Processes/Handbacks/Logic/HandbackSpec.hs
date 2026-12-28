@@ -13,6 +13,7 @@ import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (Said (..))
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
@@ -23,10 +24,12 @@ import Facts.Gaps.Data.Stored.Gap (
     Severity (Blocker, Papercut),
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
+import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
@@ -58,33 +61,16 @@ import Run.Event (
     tookIn,
  )
 import Run.Event qualified as Event
-import Run.Testlib.EventGen (
-    fuelSet,
-    gapText,
-    genGapLine,
-    genOneLine,
-    genQuestion,
-    genRunId,
-    oneLine,
-    run,
-    runId,
-    sliceId,
-    sliceOf,
-    titled,
- )
+import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (
-    childOf,
     g,
     happyPath,
     loadSteps,
     loadStepsWith,
-    plainTask,
-    refTo,
-    roundTask,
     runAt,
-    sha,
     tenXAt,
  )
+import Run.Testlib.SliceGen (sliceOf)
 import Shared.Stored.Fuel (Area (..), Fuel (Balanced))
 import Shared.Stored.Id (AgentId (..))
 import Shared.Stored.Problem qualified as Problem
@@ -98,6 +84,10 @@ import Shared.Stored.StepArtifact (
     nonNone,
  )
 import Shared.Stored.Text (oneLineText)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.Spelled (oneLine, run, runId, sliceId, titled)
+import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask, sha)
+import Shared.Testlib.TextGen (genOneLine)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

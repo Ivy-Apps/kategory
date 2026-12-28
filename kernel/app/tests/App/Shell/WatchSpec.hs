@@ -55,8 +55,9 @@ import Run.Event (
     Event (Chief, Forwarded, Started),
  )
 import Run.Event qualified as Event (Event (Answered), Start (..))
-import Run.Testlib.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
-import Run.Testlib.EventGen qualified as EventGen (start)
+import Run.Testlib.EventGen (asksWhich)
+import Run.Testlib.LogLines (inSession, lineOf)
+import Run.Testlib.LogLines qualified as LogLines (start)
 import Shared.Effects.Clock (Clock, now)
 import Shared.Effects.Console (Console (Out))
 import Shared.Effects.Github (RateLimit (..))
@@ -64,6 +65,7 @@ import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.Spelled (runId, verbatim)
 import System.Exit (ExitCode)
 import Test.Hspec (
     Expectation,
@@ -618,7 +620,7 @@ begins run' principal = do
         ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
           | null (foldMap (.events) before')
           , (seq', event) <-
-                [ (1, Started EventGen.start {Event.principal = principal})
+                [ (1, Started LogLines.start {Event.principal = principal})
                 , (2, LineageGen.sessionBy (ByInit Nothing))
                 ]
           ]

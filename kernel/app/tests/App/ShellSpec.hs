@@ -8,7 +8,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.Effects.Impl.Connection (Durability (..))
+import Engine.Testlib.ChildGen (childOf)
+import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
@@ -20,29 +23,14 @@ import Run.Event
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
 import Run.Table (Steps)
-import Run.Testlib.EventGen (
-    bareGap,
-    fuelSet,
-    genTasks,
-    ijson,
-    listedOf,
-    logOf,
-    runId,
-    start,
-    stopgapKey,
-    titled,
- )
-import Run.Testlib.RunGen (
-    childOf,
-    loadSteps,
-    plainTask,
-    replayedOn,
-    taskAddArgs,
-    tenXGraph,
- )
+import Run.Testlib.LogLines (fuelSet, logOf, start)
+import Run.Testlib.RunGen (loadSteps, replayedOn, tenXGraph)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.StepArtifact (taskIdText)
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
+import Shared.Testlib.Spelled (ijson, listedOf, runId, titled)
+import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)
+import Shared.Testlib.TaskGen (genTasks)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

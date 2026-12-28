@@ -43,11 +43,12 @@ import Run.Event (
     Proof (..),
     ProofSource (..),
  )
-import Run.Testlib.EventGen (absolutePath, answeredHere, oneLine)
+import Run.Testlib.EventGen (answeredHere)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (SessionId (..), parseRunId)
 import Shared.Stored.QId (QId (..), parseQId)
 import Shared.Stored.StepArtifact (Branch (..), parseNonBlank, parseRepo)
+import Shared.Testlib.Spelled (absolutePath, oneLine)
 import Test.Hspec (
     Spec,
     before,

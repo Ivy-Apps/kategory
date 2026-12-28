@@ -33,10 +33,10 @@ import Processes.Chief.Logic.LiveSessions (
     LiveSessions (..),
  )
 import Processes.Chief.Testlib.LineageGen (live, running)
-import Run.Testlib.EventGen (absolutePath)
 import Shared.Effects.Impl.FileSystem (runFileSystemIO)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
+import Shared.Testlib.Spelled (absolutePath)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (

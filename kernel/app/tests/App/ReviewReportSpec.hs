@@ -47,6 +47,7 @@ import Engine.Run.Stored.Span (
     Usage (..),
     noTokens,
  )
+import Engine.Testlib.SpanGen (genUsage)
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -129,8 +130,7 @@ import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (..))
-import Run.Testlib.EventGen (genUsage, logOf, shardId)
-import Run.Testlib.RunGen (sha)
+import Run.Testlib.LogLines (logOf)
 import Shared.Show (jsonText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
@@ -138,6 +138,8 @@ import Shared.Stored.Id (SpanId (..), parseRunId)
 import Shared.Stored.StepArtifact (parseSha)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (shardId)
+import Shared.Testlib.TaskFixtures (sha)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

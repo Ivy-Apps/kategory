@@ -7,6 +7,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
@@ -49,27 +50,11 @@ import Run.Event qualified as Event (
  )
 import Run.Fold (ChildId (..), Open (..))
 import Run.Fold qualified as Fold (RunState (run), over)
-import Run.Testlib.EventGen (
-    epicNamed,
-    fuelSet,
-    genEvent,
-    inSession,
-    launchIn,
-    line,
-    listedOf,
-    run,
-    runId,
-    start,
- )
-import Run.Testlib.RunGen (
-    childOf,
-    childSpawned,
-    leadSpawn,
-    plainTask,
-    refTo,
-    roundTask,
-    spawnPrompt,
- )
+import Run.Testlib.EventGen (genEvent)
+import Run.Testlib.LogLines (fuelSet, inSession, line, start)
+import Run.Testlib.RunGen (spawnPrompt)
+import Run.Testlib.SessionGen (launchIn)
+import Run.Testlib.SpanLines (childSpawned, leadSpawn)
 import Shared.Stored.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import Shared.Stored.FlowName (ReviewedFlow (Review))
 import Shared.Stored.Fuel (Fuel (Balanced))
@@ -77,6 +62,8 @@ import Shared.Stored.StepArtifact (urlText)
 import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (epicNamed, listedOf, run, runId)
+import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

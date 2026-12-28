@@ -44,7 +44,7 @@ import Flows.Blocks.Logic.Block qualified as Block
 import Run.Event (Event (..), Start (..))
 import Run.Fold (RunState (..), replay)
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (logOf, start, started)
+import Run.Testlib.LogLines (logOf, start, started)
 import Shared.Effects.Git (Git (ListBlobs))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))

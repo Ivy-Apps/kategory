@@ -31,7 +31,7 @@ import Hedgehog.Range qualified as Range
 import Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap))
 import Run.Fold (RunState (..), replay)
 import Run.Testlib.EditEvents (groupsPlanted, groupsReplanted)
-import Run.Testlib.EventGen (logOf, start)
+import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..), atFuel, monotone)
 import Shared.Stored.Id (SpanId (..))

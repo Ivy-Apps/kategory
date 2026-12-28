@@ -58,10 +58,19 @@ import Engine.Store.Effects.Impl.Events qualified as Store
 import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Projection (Projections)
 import Engine.Store.Upcast (Upcasts, shipped)
+import Engine.Testlib.SpanGen (
+    genCheckout,
+    genModel,
+    genResponse,
+    genSpanEnding,
+ )
+import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Data.Derived.Pending (Pending (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Question (..))
+import Facts.Questions.Testlib.QuestionGen (genProposal, genReply)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -99,37 +108,11 @@ import Run.Event qualified as Event
 import Run.EventCodec (eventRow, runRow)
 import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (
-    absolutePath,
-    fuelSet,
-    genArtifact,
-    genCheckout,
-    genDecider,
-    genGap,
-    genGapMove,
-    genIJson,
-    genModel,
-    genNonBlank,
-    genObservation,
-    genOneLine,
-    genProposal,
-    genReply,
-    genResponse,
-    genRunLabels,
-    genSpanEnding,
-    genText,
-    genVerbatim,
-    ijson,
-    line,
-    run,
-    runId,
-    started,
-    stopgapKey,
-    titled,
-    uri,
-    verbatim,
- )
+import Run.Testlib.EventGen (genDecider)
+import Run.Testlib.LogLines (fuelSet, line, started)
+import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
+import Run.Testlib.SessionGen (genRunLabels)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -154,6 +137,18 @@ import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
+import Shared.Testlib.JsonGen (genIJson)
+import Shared.Testlib.PathGen (genArtifact)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    ijson,
+    run,
+    runId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText, genVerbatim)
 import System.FilePath ((</>))
 
 {- | The log of these events with questions and context put between them.

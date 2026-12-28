@@ -15,9 +15,9 @@ import Facts.Gaps.Logic.Report (
     ofRepo,
     reported,
  )
-import Run.Testlib.EventGen (runId, uri)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.Spelled (runId, uri)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec

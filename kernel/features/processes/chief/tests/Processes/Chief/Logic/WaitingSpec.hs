@@ -54,24 +54,15 @@ import Run.Event qualified as Event (
     Start (..),
  )
 import Run.Fold (RunState (..))
-import Run.Testlib.EventGen (
-    absolutePath,
-    actOn,
-    asksAt,
-    inSession,
-    lineOf,
-    oneLine,
-    provenBy,
-    ruleAbout,
-    run,
-    runId,
-    start,
-    verbatim,
- )
-import Run.Testlib.RunGen (childLead, leadSpawn, refTo)
+import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
+import Run.Testlib.LogLines (inSession, lineOf, start)
+import Run.Testlib.RunGen (childLead)
+import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, verbatim)
+import Shared.Testlib.TaskFixtures (refTo)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

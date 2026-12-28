@@ -368,7 +368,9 @@ liftedSpecs =
             [ "facts-delivery"
             , "facts-feedback"
             , "facts-gaps"
+            , "facts-gaps-testlib"
             , "facts-notes"
+            , "facts-notes-testlib"
             , "facts-planning"
             , "facts-questions"
             , "facts-review"
@@ -387,17 +389,10 @@ liftedSpecs =
       ("facts-gaps-tests", ["joined-run", "run-testlib"])
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["joined-run", "run-testlib"])
-    , -- Its values are drawn by the events' generator.
-      ("facts-questions-tests", ["run-testlib"])
     , -- A requirement is judged in a run's log.
-
-        ( "facts-requirements-tests"
-        , ["facts-review-testlib", "joined-run", "run-testlib"]
-        )
+      ("facts-requirements-tests", ["joined-run", "run-testlib"])
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["joined-run", "run-testlib"])
-    , -- Its generator takes ids and models from the events' one.
-      ("facts-usage-testlib", ["run-testlib"])
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.

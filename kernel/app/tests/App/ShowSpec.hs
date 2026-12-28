@@ -31,6 +31,7 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (..),
  )
+import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     LockedReviewer (..),
@@ -38,7 +39,6 @@ import Facts.Review.Data.Stored.Reviewer (
  )
 import Facts.Review.Data.Stored.Slot (placedSlot, wholeDiff)
 import Facts.Review.Logic.Handback (Repair (..))
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures (findingId)
 import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
@@ -71,16 +71,7 @@ import Run.Fold (RunState (..), Worker (..))
 import Run.Job (BriefPart (..), Job (..), Prompted (..))
 import Run.Role (leads)
 import Run.Table (agentRoles)
-import Run.Testlib.EventGen (
-    bareGap,
-    fuelSet,
-    logOf,
-    runLabels,
-    sliceId,
-    start,
-    started,
-    titled,
- )
+import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.RunGen (
     flowGraph,
     forkGraph,
@@ -91,6 +82,7 @@ import Run.Testlib.RunGen (
     runAt,
     toSlice,
  )
+import Run.Testlib.SessionGen (runLabels)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.FlowName (
     FlowName (ReviewFlow),
@@ -107,6 +99,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
  )
 import Shared.Stored.Tier (Tier (..))
+import Shared.Testlib.Spelled (requirementId, sliceId, titled)
 import Test.Hspec (
     Spec,
     describe,

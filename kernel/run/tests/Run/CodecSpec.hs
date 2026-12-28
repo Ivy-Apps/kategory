@@ -15,8 +15,7 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Codec (prStates, taskStateArgs, taskStateName)
-import Run.Testlib.EventGen (epicNamed, genTaskState, replacing, titled)
-import Run.Testlib.RunGen (breakdownJson, plainTask, roundTask, taskJson)
+import Run.Testlib.SliceGen (genTaskState)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (newSliceId, sliceIdText)
 import Shared.Stored.StepArtifact (
@@ -37,6 +36,13 @@ import Shared.Stored.StepArtifact (
     taskOf,
  )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
+import Shared.Testlib.Spelled (epicNamed, replacing, titled)
+import Shared.Testlib.TaskFixtures (
+    breakdownJson,
+    plainTask,
+    roundTask,
+    taskJson,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -38,7 +38,7 @@ import Run.Event (
     Start (..),
  )
 import Run.Event qualified as Event
-import Run.Testlib.EventGen (run, runId, start)
+import Run.Testlib.LogLines (start)
 import Run.Testlib.Store.Fixtures (
     atStore,
     cellsOf,
@@ -50,6 +50,7 @@ import Run.Testlib.Store.Fixtures (
 import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.Spelled (run, runId)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)

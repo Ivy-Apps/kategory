@@ -64,6 +64,7 @@ import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (shipped)
+import Engine.Testlib.SpanGen (genResponse)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -79,7 +80,9 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (bareGap, gapText)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
@@ -124,9 +127,11 @@ import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
 import Facts.Review.Logic.Skip (Filter (..))
 import Facts.Review.Logic.TestCode (TestMarks (..), noMarks)
 import Facts.Review.Logic.Verification qualified as Verification
+import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
+import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
 import Facts.Review.View.Render (Hunk (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
@@ -210,50 +215,22 @@ import Run.EventCodec (
     runRow,
  )
 import Run.Testlib.EventGen (
-    aWait,
-    absolutePath,
     actOn,
     answeredHere,
-    bareGap,
-    causeId,
     corrected,
-    epicNamed,
-    gapText,
     genDecider,
     genEnvelope,
-    genFacts,
     genInstruction,
     genItem,
-    genJson,
-    genObject,
-    genPlaced,
-    genResponse,
-    genShard,
-    genStart,
-    genTaskState,
-    genText,
-    genTier,
-    ijson,
-    launchIn,
-    line,
-    listedOf,
-    oneLine,
-    plannedShard,
     provenBy,
-    replacing,
-    runId,
-    runLabels,
-    shardId,
-    sliceId,
-    stopgapKey,
-    titled,
-    unlabelled,
-    untiered,
-    uri,
-    verbatim,
  )
+import Run.Testlib.LogLines (line, unlabelled, untiered)
+import Run.Testlib.ObservationGen (aWait)
+import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.Payload.Fixtures (retiring)
-import Run.Testlib.RunGen (pickOf, plainTask, securityScope)
+import Run.Testlib.RunGen (securityScope)
+import Run.Testlib.SessionGen (genStart, launchIn, runLabels)
+import Run.Testlib.SliceGen (genTaskState)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -320,6 +297,24 @@ import Shared.Stored.Tier (Tier (Archive, Core, Useful))
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Stored.Trigger qualified as Trigger
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.JsonGen (genJson, genObject)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    epicNamed,
+    ijson,
+    listedOf,
+    oneLine,
+    replacing,
+    requirementId,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TaskFixtures (plainTask)
+import Shared.Testlib.TextGen (genText)
 import Test.Hspec (
     Expectation,
     HasCallStack,

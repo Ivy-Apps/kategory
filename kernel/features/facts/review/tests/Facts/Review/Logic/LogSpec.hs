@@ -108,6 +108,7 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.Skip (Filter (..), Skip (..))
 import Facts.Review.Logic.TestCode (noMarks)
+import Facts.Review.Testlib.CauseGen (causeId, genOwner)
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,
@@ -131,29 +132,21 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
+import Facts.Review.Testlib.ShardGen (Split (..), genSplitRef, splitPlan)
+import Facts.Review.Testlib.SourceGen (genDiffFile)
 import Facts.Review.View.Render (Hunk (..), ReviewView (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (ReviewerPlanted))
 import Run.Testlib.EditEvents (slotsPlanted)
-import Run.Testlib.EventGen (
-    Split (..),
-    causeId,
-    fromRight',
-    genDiffFile,
-    genNonBlank,
-    genOwner,
-    genSplitRef,
-    shardId,
-    splitPlan,
-    titled,
- )
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.StepArtifact (Judgement (..), NonBlank, Sha (..))
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (fromRight', shardId, titled)
+import Shared.Testlib.TextGen (genNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -38,6 +38,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Engine.Run.Stored.Weight (Weight (Important))
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone, ReadyDone))
 import Facts.Questions.Data.Stored.Question (Kind (Pick), Question (..))
 import Numeric.Natural (Natural)
@@ -61,24 +62,8 @@ import Run.Event hiding (Url)
 import Run.Event qualified as Event (Start (..), Url (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold (over)
-import Run.Testlib.EventGen (
-    absolutePath,
-    fuelSet,
-    inSession,
-    lineOf,
-    oneLine,
-    run,
-    runId,
-    start,
- )
-import Run.Testlib.RunGen (
-    childOf,
-    flowGraph,
-    plainTask,
-    refTo,
-    replayedOn,
-    tenXLog,
- )
+import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
+import Run.Testlib.RunGen (flowGraph, replayedOn, tenXLog)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (File),
@@ -93,6 +78,8 @@ import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (urlText)
 import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Trigger (Trigger (..))
+import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId)
+import Shared.Testlib.TaskFixtures (plainTask, refTo)
 
 rootOf :: Member -> Lineage
 rootOf = \case

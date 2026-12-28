@@ -22,7 +22,7 @@ import Facts.Requirements.Data.Stored.Requirement (
     Versioned (..),
  )
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Testlib.FindingGen (requirementId)
+import Facts.Requirements.Testlib.RequirementGen (genRequirement)
 import Hedgehog (Gen, PropertyT, cover, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
@@ -30,15 +30,9 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (..))
 import Run.Fold (Refusal (RequirementRefused), RunState (..), replay)
-import Run.Testlib.EventGen (
-    genFixProblem,
-    genNonBlank,
-    genRequirement,
-    logOf,
-    start,
-    titled,
- )
+import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
+import Run.Testlib.SliceGen (genFixProblem)
 import Shared.Stored.Fuel (PerFuel (..), atFuel, monotone)
 import Shared.Stored.RequirementId (RequirementId, Version (..))
 import Shared.Stored.StepArtifact (
@@ -48,6 +42,8 @@ import Shared.Stored.StepArtifact (
     Picks (..),
     VerdictKey (..),
  )
+import Shared.Testlib.Spelled (requirementId, titled)
+import Shared.Testlib.TextGen (genNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -629,6 +629,13 @@ library shared-testlib
     Shared.Testlib.Doubles.Random
     Shared.Testlib.FuelGen
     Shared.Testlib.GithubFake
+    Shared.Testlib.IdGen
+    Shared.Testlib.JsonGen
+    Shared.Testlib.PathGen
+    Shared.Testlib.Spelled
+    Shared.Testlib.TaskFixtures
+    Shared.Testlib.TaskGen
+    Shared.Testlib.TextGen
 
   build-depends:
     , aeson
@@ -645,24 +652,38 @@ library shared-testlib
 library engine-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  engine/testlib
-  exposed-modules: Engine.Store.Testlib.Doubles.Log
+  exposed-modules:
+    Engine.Store.Testlib.Doubles.Log
+    Engine.Testlib.ChildGen
+    Engine.Testlib.SpanGen
+
   build-depends:
     , aeson
     , containers
     , effectful
+    , hedgehog
     , kategory:engine
+    , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library run-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  run/testlib
   exposed-modules:
+    Run.Testlib.ChiefGen
     Run.Testlib.EditEvents
     Run.Testlib.EventGen
     Run.Testlib.FlowGen
+    Run.Testlib.LogLines
+    Run.Testlib.ObservationGen
+    Run.Testlib.Outcomes
     Run.Testlib.Payload.Fixtures
     Run.Testlib.Projected
     Run.Testlib.RunGen
+    Run.Testlib.SessionGen
+    Run.Testlib.SliceGen
+    Run.Testlib.SpanLines
     Run.Testlib.Store.Fixtures
 
   build-depends:
@@ -673,15 +694,19 @@ library run-testlib
     , filepath
     , hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
-    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
     , kategory:facts-questions
-    , kategory:facts-requirements
+    , kategory:facts-questions-testlib
+    , kategory:facts-requirements-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:flows-architect
     , kategory:flows-blocks
     , kategory:flows-blocks-testlib
@@ -728,6 +753,7 @@ library app-testlib
     , kategory:engine-testlib
     , kategory:facts-gaps
     , kategory:facts-questions
+    , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:joined-run
@@ -741,14 +767,58 @@ library app-testlib
     , text
     , time
 
+library facts-gaps-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/gaps/testlib
+  exposed-modules: Facts.Gaps.Testlib.GapGen
+  build-depends:
+    , hedgehog
+    , kategory:engine
+    , kategory:facts-gaps
+    , kategory:shared-testlib
+    , text
+
+library facts-notes-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/notes/testlib
+  exposed-modules: Facts.Notes.Testlib.StopgapGen
+  build-depends:
+    , hedgehog
+    , kategory:facts-notes
+    , kategory:shared-testlib
+    , text
+
+library facts-questions-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/questions/testlib
+  exposed-modules: Facts.Questions.Testlib.QuestionGen
+  build-depends:
+    , hedgehog
+    , kategory:engine
+    , kategory:facts-questions
+    , kategory:shared-testlib
+
+library facts-requirements-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/requirements/testlib
+  exposed-modules: Facts.Requirements.Testlib.RequirementGen
+  build-depends:
+    , hedgehog
+    , kategory:facts-requirements
+    , kategory:shared-testlib
+
 library facts-review-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/review/testlib
   exposed-modules:
+    Facts.Review.Testlib.CauseGen
     Facts.Review.Testlib.ConversationGen
     Facts.Review.Testlib.Doubles.Ctx
     Facts.Review.Testlib.FindingGen
     Facts.Review.Testlib.Fixtures
+    Facts.Review.Testlib.ReviewerGen
+    Facts.Review.Testlib.ShardGen
+    Facts.Review.Testlib.SourceGen
 
   build-depends:
     , containers
@@ -767,8 +837,18 @@ library facts-usage-testlib
   build-depends:
     , hedgehog
     , kategory:facts-usage
-    , kategory:run-testlib
+    , kategory:shared-testlib
     , text
+
+library facts-workgraph-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/workgraph/testlib
+  exposed-modules: Facts.Workgraph.Testlib.EpicGen
+  build-depends:
+    , hedgehog
+    , kategory:facts-workgraph
+    , kategory:shared
+    , kategory:shared-testlib
 
 library flows-blocks-testlib
   import:          shared-properties, test-code
@@ -820,6 +900,7 @@ library processes-chief-testlib
     , effectful
     , hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-questions
     , kategory:joined-run
@@ -827,6 +908,7 @@ library processes-chief-testlib
     , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
     , time
 
@@ -929,7 +1011,9 @@ library engine-tests
     , kategory:facts-delivery
     , kategory:facts-feedback
     , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
     , kategory:facts-questions
     , kategory:facts-review
@@ -981,12 +1065,16 @@ library run-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-feedback
     , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
     , kategory:facts-questions
+    , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
@@ -1004,6 +1092,7 @@ library run-tests
     , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
     , time
@@ -1078,7 +1167,9 @@ library app-tests
     , kategory:facts-delivery
     , kategory:facts-feedback
     , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
     , kategory:facts-questions
     , kategory:facts-requirements
@@ -1131,9 +1222,11 @@ library facts-gaps-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
 
@@ -1150,9 +1243,11 @@ library facts-notes-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-questions-tests
@@ -1167,8 +1262,9 @@ library facts-questions-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:facts-questions
-    , kategory:run-testlib
+    , kategory:facts-questions-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-requirements-tests
@@ -1183,10 +1279,11 @@ library facts-requirements-tests
     , hspec
     , hspec-hedgehog
     , kategory:facts-requirements
-    , kategory:facts-review-testlib
+    , kategory:facts-requirements-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-review-tests
@@ -1264,6 +1361,7 @@ library facts-usage-tests
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , temporary
     , text
     , time
@@ -1284,8 +1382,10 @@ library facts-workgraph-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-questions
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
@@ -1405,9 +1505,12 @@ library processes-chief-tests
     , hspec-hedgehog
     , kategory:app-testlib
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-questions
+    , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
@@ -1439,10 +1542,13 @@ library processes-handbacks-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-planning
     , kategory:facts-questions
+    , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
@@ -1450,6 +1556,7 @@ library processes-handbacks-tests
     , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library processes-handover-tests
@@ -1469,11 +1576,13 @@ library processes-handover-tests
     , hspec-hedgehog
     , kategory:app-testlib
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:joined-run
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
     , time
@@ -1500,6 +1609,7 @@ library processes-hooks-tests
     , hspec-hedgehog
     , http-types
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
@@ -1510,6 +1620,7 @@ library processes-hooks-tests
     , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , network
     , text

@@ -11,6 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), replyWords)
+import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -19,25 +20,14 @@ import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Handover.View.Resume qualified as Resume
 import Run.Event
 import Run.Table (Steps)
-import Run.Testlib.EventGen (
-    absolutePath,
-    answeredHere,
-    asksWhich,
-    fuelSet,
-    logOf,
-    provenBy,
-    ruleAbout,
-    run,
-    runId,
-    start,
-    verbatim,
-    yesOn,
- )
+import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
+import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (childLead, g, happyPath, loadSteps, runUnder)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Words (breaksLine)
+import Shared.Testlib.Spelled (absolutePath, run, runId, verbatim)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

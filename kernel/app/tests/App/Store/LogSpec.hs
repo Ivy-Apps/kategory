@@ -76,17 +76,11 @@ import Run.Event (
 import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (
-    absolutePath,
-    genEnvelope,
-    genStart,
-    genTime,
-    inSession,
-    runId,
-    sessionBegun,
- )
+import Run.Testlib.EventGen (genEnvelope)
+import Run.Testlib.LogLines (inSession)
 import Run.Testlib.Payload.Fixtures (retiring)
 import Run.Testlib.RunGen (g)
+import Run.Testlib.SessionGen (genStart, sessionBegun)
 import Run.Testlib.Store.Fixtures (atStore, atStoreWith, record)
 import Shared.Stored.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
@@ -107,6 +101,8 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Trigger (StartSource (..), Trigger (..))
 import Shared.Testlib.Concurrently (bothAtOnce)
+import Shared.Testlib.IdGen (genTime)
+import Shared.Testlib.Spelled (absolutePath, runId)
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory)

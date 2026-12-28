@@ -48,9 +48,12 @@ import Engine.Graph.Step (
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.ChildGen (childOf, genSaid, genStop)
+import Engine.Testlib.SpanGen (genSpanEnding, genTold)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (SimplifyPR))
 import Facts.Gaps.Data.Stored.Gap (Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), Sing (PlanS))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
@@ -70,6 +73,12 @@ import Facts.Questions.Data.Stored.Question (
     handback,
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Questions.Testlib.QuestionGen (
+    genProposal,
+    genQuestion,
+    genReading,
+    genReply,
+ )
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (
     Reviewer (Grouped),
@@ -97,9 +106,9 @@ import Facts.Review.Testlib.FindingGen (
     genFindingId,
     genLocation,
     genVerification,
-    requirementId,
  )
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Review.Testlib.SourceGen (genSource, genSourceOf)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -158,55 +167,16 @@ import Run.Fold hiding (Answer (..))
 import Run.Fold qualified as Fold
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
+import Run.Testlib.ChiefGen (genAct, genItemKey)
 import Run.Testlib.EventGen (
-    absolutePath,
     answeredHere,
     asksAt,
-    bareGap,
     corrected,
-    fuelSet,
-    genAct,
     genDecider,
     genEnvelope,
     genEvent,
     genInstruction,
-    genItemKey,
-    genNonBlank,
-    genObservation,
-    genOneLine,
-    genProposal,
-    genQuestion,
-    genReading,
-    genReply,
-    genRunFlow,
-    genSaid,
-    genSource,
-    genSourceOf,
-    genSpanEnding,
-    genStop,
-    genTaskState,
-    genText,
-    genTold,
-    genVerdicts,
-    hookLine,
-    launchIn,
-    line,
-    lineOf,
-    listedOf,
-    logOf,
-    oneLine,
     outcomeNames,
-    run,
-    runId,
-    shardId,
-    sliceId,
-    sliceOf,
-    started,
-    titled,
-    unlabelled,
-    untiered,
-    uri,
-    verbatim,
  )
 import Run.Testlib.FlowGen (
     AnyFlow (..),
@@ -218,12 +188,20 @@ import Run.Testlib.FlowGen (
     threeWayGraph,
     threeWayPick,
  )
+import Run.Testlib.LogLines (
+    fuelSet,
+    hookLine,
+    line,
+    lineOf,
+    logOf,
+    started,
+    unlabelled,
+    untiered,
+ )
+import Run.Testlib.ObservationGen (genObservation)
+import Run.Testlib.Outcomes (pickOf, runOf, skipOf)
 import Run.Testlib.RunGen (
-    agentBegan,
     architectGraph,
-    childOf,
-    childSpawned,
-    commit,
     enoughIn,
     finalized,
     fleetGraph,
@@ -234,30 +212,24 @@ import Run.Testlib.RunGen (
     givenPrompt,
     graphed,
     happyPath,
-    mergeSha,
     outcomeOf,
-    pickOf,
-    plainTask,
-    refTo,
     refined,
     researchedIn,
     reviewGraph,
-    roundTask,
-    runOf,
     securityGraph,
     securityScope,
-    sha,
-    skipOf,
     spawnPrompt,
     spawnedIn,
     tenXAt,
     tenXGraph,
-    ticketUrl,
     ticketWritten,
     toPlan,
     toSlice,
     upgraderGraph,
  )
+import Run.Testlib.SessionGen (launchIn)
+import Run.Testlib.SliceGen (genTaskState, sliceOf)
+import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
@@ -266,6 +238,31 @@ import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.IdGen (genVerdicts)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    listedOf,
+    oneLine,
+    requirementId,
+    run,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TaskFixtures (
+    commit,
+    mergeSha,
+    plainTask,
+    refTo,
+    roundTask,
+    sha,
+    ticketUrl,
+ )
+import Shared.Testlib.TaskGen (genRunFlow)
+import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

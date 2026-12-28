@@ -73,7 +73,6 @@ import Facts.Review.Logic.Log (
  )
 import Facts.Review.Logic.Log qualified as Log (Raise (At))
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
@@ -100,23 +99,11 @@ import Run.Fold (
     replay,
  )
 import Run.Table (Steps)
-import Run.Testlib.EventGen (
-    absolutePath,
-    fuelSet,
-    logOf,
-    oneLine,
-    runId,
-    sliceId,
-    sliceOf,
-    start,
-    titled,
- )
+import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (
     childLead,
     g,
     loadSteps,
-    mergeSha,
-    plainTask,
     replayedOn,
     reviewGraph,
     runAt,
@@ -125,6 +112,7 @@ import Run.Testlib.RunGen (
     toSlice,
  )
 import Run.Testlib.RunGen qualified as RunGen
+import Run.Testlib.SliceGen (sliceOf)
 import Shared.Stored.FlowName (
     FlowName (PrReviewFlow),
     LedFlow (..),
@@ -144,6 +132,15 @@ import Shared.Stored.StepArtifact (
     Url (..),
  )
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    oneLine,
+    requirementId,
+    runId,
+    sliceId,
+    titled,
+ )
+import Shared.Testlib.TaskFixtures (mergeSha, plainTask)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 
 spec :: Spec

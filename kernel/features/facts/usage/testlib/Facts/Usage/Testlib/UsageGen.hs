@@ -14,7 +14,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Testlib.EventGen (genTime)
+import Shared.Testlib.IdGen (genTime)
 
 {- | Counts semconv's way, each part within its total; a cache-write split
 that adds up, one that does not, or none.

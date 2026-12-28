@@ -21,6 +21,7 @@ import Engine.Run.Stored.Child (
 import Engine.Run.Stored.Principal (Principal (ByCaller))
 import Engine.Run.Stored.Span (HandoverReason (Context), Harness (..))
 import Facts.Gaps.Data.Stored.Gap (Closure (WontFix), GapMove (Close))
+import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Questions.Data.Stored.Asking (
     Asker (ChildRun, Itself),
     Asking (question),
@@ -110,27 +111,10 @@ import Run.Event (
  )
 import Run.Event qualified as Event (Event (Answered), Start (..), Waiting (..))
 import Run.Fold (replay)
-import Run.Testlib.EventGen (
-    absolutePath,
-    actOn,
-    asksWhich,
-    bareGap,
-    inSession,
-    lineOf,
-    oneLine,
-    run,
-    runId,
-    start,
-    verbatim,
- )
-import Run.Testlib.RunGen (
-    childLead,
-    flowGraph,
-    leadSpawn,
-    plainTask,
-    refTo,
-    tenXLog,
- )
+import Run.Testlib.EventGen (actOn, asksWhich)
+import Run.Testlib.LogLines (inSession, lineOf, start)
+import Run.Testlib.RunGen (childLead, flowGraph, tenXLog)
+import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.Artifact (FileKind (Plan))
 import Shared.Stored.FlowName (
     FlowName (EngineerFlow, TenXFlow),
@@ -156,6 +140,8 @@ import Shared.Stored.Trigger (
     Trigger (..),
  )
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, verbatim)
+import Shared.Testlib.TaskFixtures (plainTask, refTo)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 

@@ -27,8 +27,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.EventRow (EventRow (..))
 import Processes.Hooks.Logic.Route (Segment (..), segments)
-import Run.Testlib.RunGen (plainTask, taskAddArgs)
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)
 import Test.Hspec (
     Spec,
     before,
