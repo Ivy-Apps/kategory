@@ -11,9 +11,9 @@ import Data.List (find)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Step (EventName (..), OutcomeName (..))
+import Engine.Graph.Step (EventName (..), OutcomeName (..), StateName (..))
+import Run.Catalog (AnyOutcome)
 import Run.Catalog qualified as Catalog
-import Run.Event
 import Run.Role (drawnOutcomes)
 
 -- | The outcome that skips the flows' optional block of this name.

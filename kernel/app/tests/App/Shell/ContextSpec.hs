@@ -55,10 +55,10 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

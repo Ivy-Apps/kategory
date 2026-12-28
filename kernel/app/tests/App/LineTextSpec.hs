@@ -3,7 +3,15 @@ module App.LineTextSpec (spec) where
 import App.LineText
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
+import Engine.Run.Stored.Span (
+    SpanEnding (..),
+    SpanOrigin (..),
+    TokenWord (..),
+    Told (..),
+    unreported,
+ )
 import Facts.Notes.Api (InstructionKind (..))
 import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -13,7 +21,7 @@ import Run.Event
 import Run.Testlib.EventGen (told)
 import Run.Testlib.LogLines (line, noted, started)
 import Run.Testlib.SpanLines (agentBegan)
-import Shared.Stored.Id (EventRef (..))
+import Shared.Stored.Id (EventRef (..), SpanId (..))
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

@@ -74,5 +74,5 @@ for the details.
 |---|---|
 | `state report runs --run <run>` | One row: status, counts, tokens, open gaps. No goal and no plan. |
 | `state resume <run>` | All that a fresh agent needs to go on, one page of up to 25 KB per call. Page 1 opens with the last handover, where the run stands and its open questions. A 10x takes several pages. Each page but the last ends with the command for the next one: run it, until a page says it is the last. Use the query above first. |
-| `state resume <run> --page 1@<seq>` | The same text as it was right after line `<seq>` of the log. To find a line: `state sql "SELECT seq, time, type FROM events WHERE run_id = '<run>' ORDER BY seq DESC LIMIT 20"`. |
+| `state resume <run> --page 1@<seq>` | The same text as it was right after line `<seq>` of the log. `state dump <run>` prints the log, each line with its `seq`: pipe it through `tail`, as it is long. |
 | `state report --help` | The other reports: steps, waits, signals, gaps, usage. |

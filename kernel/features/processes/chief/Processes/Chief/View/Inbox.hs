@@ -9,7 +9,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Codec (stopText)
-import Facts.Questions.Data.Stored.Question (Question (..), kindName)
+import Facts.Questions.Api (Question (..), kindName)
 import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),

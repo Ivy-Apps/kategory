@@ -32,8 +32,7 @@ import Processes.Chief.Logic.LiveSessions (Activity (Resting))
 import Processes.Chief.Logic.Pull (Outcome (Failed), Stage (InDraft))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
-import Run.Event (Envelope (..), Event (Chief))
-import Run.Event qualified as Event (Event (OfQuestion))
+import Run.Event (Envelope (..), Event (Chief, OfQuestion))
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..), runIdText)
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Url (..))
@@ -477,7 +476,7 @@ spec = before newWorld . describe "chief's acts" $ do
                                     , by = UsersWords
                                     }
                            | row <- stored
-                           , Event.OfQuestion (Event.Answered qid _ _ _) <- [row.event]
+                           , OfQuestion (Event.Answered qid _ _ _) <- [row.event]
                            ]
                     <> [toldS2 asker (Text.intercalate "\n" (drop 1 (dropWhile (/= "text:") sent)))]
 
