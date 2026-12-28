@@ -74,7 +74,8 @@ spec = describe "the sightings of a tick" $ do
         let told = Map.fromList [(lower, look draft), (upper, upperLook)]
 
         agreed told told `shouldBe` told
-        agreed (Map.insert lower (look CanMerge) told) told `shouldBe` Map.delete lower told
+        agreed (Map.insert lower (look CanMerge) told) told
+            `shouldBe` Map.delete lower told
         agreed (Map.insert lower (Look onePr otherSha (SeenUnmerged draft)) told) told
             `shouldBe` Map.delete lower told
         agreed Map.empty told `shouldBe` Map.empty

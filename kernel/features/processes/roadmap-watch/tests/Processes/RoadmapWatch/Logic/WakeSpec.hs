@@ -17,7 +17,10 @@ spec :: Spec
 spec = describe "the wake of a roadmap item" $ do
     describe "among the items" $ do
         it "comes for each that needs chief alone" $
-            keysOf Map.empty (const Nothing) [added, prSet, addedUpper, ItemPrSet upper thirdPr]
+            keysOf
+                Map.empty
+                (const Nothing)
+                [added, prSet, addedUpper, ItemPrSet upper thirdPr]
                 `shouldBe` Right [["roadmap_item", "lower", "ready"]]
 
         it "comes for a missing final head only where git said so" $ do
@@ -139,7 +142,10 @@ keyWith = keyAfter 0
 
 -- | The keys of the wakes of the roadmap these events make, its engineers gone.
 keysOf ::
-    Ancestry -> (ItemId -> Maybe UTCTime) -> [RoadmapEvent] -> Either Refusal [[Text]]
+    Ancestry ->
+    (ItemId -> Maybe UTCTime) ->
+    [RoadmapEvent] ->
+    Either Refusal [[Text]]
 keysOf ancestry newest = fmap (map (toList . (.key)) . wakes) . decided
   where
     wakes = wakesOf start newest ancestry (Map.singleton (SessionId "one") RunOver)

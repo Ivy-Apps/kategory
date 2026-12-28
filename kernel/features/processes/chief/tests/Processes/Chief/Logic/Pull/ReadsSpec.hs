@@ -28,8 +28,9 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
-    it "asks for the repository that waited longest, and for each once in 60 seconds" $
-        ticksOver 130 [] [] both (prsOf []) []
+    it
+        "asks for the repository that waited longest, and for each once in 60 seconds"
+        $ ticksOver 130 [] [] both (prsOf []) []
             `shouldBe` [ (0, Queried OfRuns api)
                        , (10, Queried OfRuns web)
                        , (60, Queried OfRuns api)
@@ -196,7 +197,8 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                     "a limit spent for long"
                     (any (\(failed, reset) -> reset > failed + 600) resets)
                 early === []
-                assert (all (>= 60) (foldMap gaps [(OfRuns, api), (OfRuns, web), (OfItems, web)]))
+                assert
+                    (all (>= 60) (foldMap gaps [(OfRuns, api), (OfRuns, web), (OfItems, web)]))
 
         it
             "leaves out a PR whose merge state GitHub has not told, but not one it does not show"
@@ -349,7 +351,13 @@ ticksOver long answers failing runs items' pairs =
             Just (ReadAncestry pair)
                 | pair `elem` fails ->
                     ( (after, Just (Ancestry pair))
-                    , (next, reset, left, (delete pair fails, unread), ancestryFailed now pair "no route" paces)
+                    ,
+                        ( next
+                        , reset
+                        , left
+                        , (delete pair fails, unread)
+                        , ancestryFailed now pair "no route" paces
+                        )
                     )
                 | otherwise ->
                     ( (after, Just (Ancestry pair))

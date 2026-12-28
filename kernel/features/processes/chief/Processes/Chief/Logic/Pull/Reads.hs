@@ -368,7 +368,8 @@ failingSince runs items pairs paces =
                | Just failed <- map (`Map.lookup` paces.unread) pairs
                ]
 
-failingIn :: (HasField "url" pr Url) => [(owner, pr)] -> Polls -> [(UTCTime, Text)]
+failingIn ::
+    (HasField "url" pr Url) => [(owner, pr)] -> Polls -> [(UTCTime, Text)]
 failingIn prs polls =
     [ (trouble.since, repoText repo <> ": " <> trouble.why)
     | (key, (repo, _)) <- keyed polls prs
@@ -451,7 +452,8 @@ limitToldBoth now spent paces =
     Paces (limitFrom now spent) paces.runs paces.items paces.unread
 
 -- | An ancestry read failed at this time, and why: it waits as long as a failed query does.
-ancestryFailed :: (Ord pair) => UTCTime -> pair -> Text -> Paces pair -> Paces pair
+ancestryFailed ::
+    (Ord pair) => UTCTime -> pair -> Text -> Paces pair -> Paces pair
 ancestryFailed now pair why paces = paces {unread = Map.alter again pair paces.unread}
   where
     again known = Just (Retry (retryAt now trouble.times) trouble)

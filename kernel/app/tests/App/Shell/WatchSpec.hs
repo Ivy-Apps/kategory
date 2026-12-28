@@ -523,7 +523,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         it "wakes to deploy an item once its PR is merged by hand" $ \world -> do
             onRoadmap world withPr notApproved
-            plan world [(100, \hub -> onPull (MergedAt (PullGen.at 0)) hub)]
+            plan world [(100, onPull (MergedAt (PullGen.at 0)))]
 
             watched <- ranFor 600 world (Shell.main ["chief", "watch"])
 
@@ -578,15 +578,17 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
             (last <$> seenOf world) `shouldReturn` SeenUnmerged CanMerge
 
-        it "says GitHub gives no answer, and logs no merge, while git cannot read the lower head" $ \world -> do
-            stackedOnMerged world
-            modifyIORef' world $ \w -> w {originShas = [headSha]}
+        it
+            "says GitHub gives no answer, and logs no merge, while git cannot read the lower head"
+            $ \world -> do
+                stackedOnMerged world
+                modifyIORef' world $ \w -> w {originShas = [headSha]}
 
-            watched <- ranFor 2400 world (Shell.main ["chief", "watch"])
+                watched <- ranFor 2400 world (Shell.main ["chief", "watch"])
 
-            headings watched.out `shouldBe` ["GitHub gives no answer"]
-            watched.err `tells` shaText lowerHead
-            seenOf world `shouldReturn` [Seen.Merged]
+                headings watched.out `shouldBe` ["GitHub gives no answer"]
+                watched.err `tells` shaText lowerHead
+                seenOf world `shouldReturn` [Seen.Merged]
 
         it "asks GitHub once a tick at most, for the runs' PRs and the items' in turn" $ \world -> do
             _ <- workedOn world

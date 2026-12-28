@@ -384,7 +384,11 @@ import Processes.Chief.Logic.Pull (
  )
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
 import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
-import Processes.Chief.Logic.Pull.Query (PullsQuery (..), parseItemPulls, parsePulls)
+import Processes.Chief.Logic.Pull.Query (
+    PullsQuery (..),
+    parseItemPulls,
+    parsePulls,
+ )
 import Processes.Chief.Logic.Pull.Reads (Paces)
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
@@ -4990,7 +4994,11 @@ notHeldByRoadmap pr members head' roadmap item = do
 -- | 'MergeGuard.branchHolds', the branch's head first, in a worktree of the repository that still stands.
 branchHoldsIn ::
     (Git :> es, RoFileSystem :> es) =>
-    Repo -> [Member] -> Artifact.Sha -> Artifact.Sha -> Eff es (Either Text Roadmap.Holds)
+    Repo ->
+    [Member] ->
+    Artifact.Sha ->
+    Artifact.Sha ->
+    Eff es (Either Text Roadmap.Holds)
 branchHoldsIn repo members head' lower = runExceptT $ do
     top <- ExceptT (standingWorktree repo members)
     ExceptT (gitIn top (MergeGuard.branchHolds head' lower))
@@ -5378,7 +5386,10 @@ itemsTold ::
     , Reads.Replied ((Roadmap.ItemId, RoadmapWatch.ItemPr), Maybe Reads.Stands)
     )
 itemsTold named runs known =
-    Reads.nowAndBefore named (RoadmapWatch.openPrs runs.roadmap) (Reads.ofItems known.paces)
+    Reads.nowAndBefore
+        named
+        (RoadmapWatch.openPrs runs.roadmap)
+        (Reads.ofItems known.paces)
 
 {- | The one call that is due, if any, and what it told. What it told of the
 items' PRs is logged, unless this session is not chief any more.
@@ -5393,7 +5404,11 @@ gitHubAsked ::
     , RoFileSystem :> es
     , Sessions :> es
     ) =>
-    UTCTime -> Runs -> [(Lineage, HeldPr)] -> GitHubKnown -> Eff es (Either Failure GitHubKnown)
+    UTCTime ->
+    Runs ->
+    [(Lineage, HeldPr)] ->
+    GitHubKnown ->
+    Eff es (Either Failure GitHubKnown)
 gitHubAsked at runs prs known =
     case Reads.tickCall at prs items (Map.keys known.toRead) known.paces of
         Nothing -> pure (Right known)
@@ -5410,7 +5425,10 @@ gitHubAsked at runs prs known =
                 Reads.OfRuns -> pure (Right after')
                 Reads.OfItems -> sightingsLogged runs after'
         Just (Reads.ReadAncestry pair) ->
-            maybe (pure (Right known)) (ancestryRead runs known pair) (Map.lookup pair known.toRead)
+            maybe
+                (pure (Right known))
+                (ancestryRead runs known pair)
+                (Map.lookup pair known.toRead)
   where
     items = RoadmapWatch.openPrs runs.roadmap
     paced change = known {paces = change known.paces}

@@ -218,7 +218,8 @@ briefStored :: FilePath -> Repo -> Text -> IO String
 briefStored bin chief run = do
     let file = chief.root </> "brief.md"
     writeFile file "the brief\n"
-    _ <- called bin chief ["artifact", file, "--kind", "research", "--tier", "useful"]
+    _ <-
+        called bin chief ["artifact", file, "--kind", "research", "--tier", "useful"]
     stored <- length <$> dumpOf bin chief run
     pure (Text.unpack run <> ":" <> show stored)
 

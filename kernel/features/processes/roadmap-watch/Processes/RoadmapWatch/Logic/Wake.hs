@@ -27,7 +27,12 @@ wakesOf ::
 wakesOf now newest ancestry ended roadmap = mapMaybe wake (standings ended roadmap)
   where
     wake (item, stands) =
-        wakeOf now (changed item.id) (trulyLacked ancestry roadmap item.id) item.id stands
+        wakeOf
+            now
+            (changed item.id)
+            (trulyLacked ancestry roadmap item.id)
+            item.id
+            stands
     -- The event that added it is one, so every item has a time.
     changed = fromMaybe now . newest
 
