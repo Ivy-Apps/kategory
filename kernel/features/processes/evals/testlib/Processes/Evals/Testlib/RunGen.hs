@@ -3,8 +3,6 @@ module Processes.Evals.Testlib.RunGen (genRun, genRerun) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Span (ModelId (..))
 import Hedgehog (Gen)
@@ -24,7 +22,7 @@ import Processes.Evals.Api (
     TreeId (..),
     trials,
  )
-import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Testlib.ArtifactGen (genHex, genSha)
 
 {- | A run of 1 to 12 cases, all first calls or all pairs, each with at least
 one trial. At most one trial in ten broke.
@@ -36,10 +34,10 @@ genRun = do
     roles <- sequenceA (Map.fromSet (const genRole) ids)
     Run
         <$> Gen.element [SuiteName "first", SuiteName "reviewer"]
-        <*> (Sha <$> hash)
+        <*> genSha
         <*> Gen.element [ModelId "claude-haiku-5-5", ModelId "claude-opus-5-6"]
         <*> Gen.element [ClientVersion "2.1.350", ClientVersion "2.1.357"]
-        <*> (TreeId <$> hash)
+        <*> (TreeId <$> genHex 40)
         <*> (GraderVersion <$> Gen.integral (Range.linear 1 9))
         <*> genCases roles
         <*> genTokens
@@ -114,11 +112,6 @@ genTokens = do
             }
   where
     count = upTo 9000000
-
-hash :: Gen Text
-hash =
-    Text.pack
-        <$> Gen.list (Range.singleton 40) (Gen.element (['0' .. '9'] <> ['a' .. 'f']))
 
 upTo :: Natural -> Gen Natural
 upTo most = Gen.integral (Range.linear 0 most)

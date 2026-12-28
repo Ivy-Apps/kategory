@@ -1,6 +1,5 @@
 module Processes.Evals.View.ReportSpec (spec) where
 
-import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -11,22 +10,19 @@ import Hedgehog.Gen qualified as Gen
 import Numeric.Natural (Natural)
 import Processes.Evals.Api (
     CaseCounts (..),
-    CaseId (..),
     CaseResult (..),
     ClientVersion (..),
     GraderVersion (..),
     Outcome (..),
     Run (..),
     Runs (..),
-    SuiteName (..),
     Tally (..),
-    Tokens (..),
     TreeId (..),
     outcome,
     report,
  )
+import Processes.Evals.Testlib.Fixtures (firstCalls, ofCases, ofSix)
 import Processes.Evals.Testlib.RunGen (genRerun, genRun)
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -58,8 +54,8 @@ spec = describe "report" $ do
 
     it "gives the size and the margin of a change that is not significant" $
         lastOf
-            ( thirty (replicate 19 4 <> replicate 11 5)
-                `against` [asBaseline (thirty (replicate 8 4 <> replicate 22 5))]
+            ( ofSix (replicate 19 4 <> replicate 11 5)
+                `against` [asBaseline (ofSix (replicate 8 4 <> replicate 22 5))]
             )
             `shouldBe` "no significant change seen: 142 to 131 of 180, 6 points down, give or take 10; a loss in a few cases can hide"
 
@@ -250,25 +246,5 @@ asBaseline run = run {mainCommit = Sha "1a2b3c4d5e6f", client = ClientVersion "2
 asStart :: Run -> Run
 asStart run = run {mainCommit = Sha "5e6f7a8b9c0d"}
 
--- | First calls with these passes of six trials.
-firstCalls :: [(Text, Natural)] -> Run
-firstCalls passed = ofCases [(name, calls pass (6 - pass) 0) | (name, pass) <- passed]
-
-thirty :: [Natural] -> Run
-thirty = firstCalls . zip (map tshow [1 :: Int ..])
-
 calls :: Natural -> Natural -> Natural -> CaseResult
 calls pass fail' error' = FirstCall (CaseCounts pass fail' error')
-
-ofCases :: [(Text, CaseResult)] -> Run
-ofCases results =
-    Run
-        { suite = SuiteName "first"
-        , mainCommit = Sha "9a8b7c6d5e4f"
-        , model = ModelId "claude-haiku-5-5"
-        , client = ClientVersion "2.1.357"
-        , casesTree = TreeId "5d6e7f8"
-        , graderVersion = GraderVersion 1
-        , cases = Map.fromList [(CaseId name, result) | (name, result) <- results]
-        , tokens = Tokens {input = 0, cacheRead = 0, cacheWrite = 0, output = 0}
-        }

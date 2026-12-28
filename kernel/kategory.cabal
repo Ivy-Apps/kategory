@@ -614,13 +614,17 @@ library processes-chief-testlib
 library processes-evals-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/evals/testlib
-  exposed-modules: Processes.Evals.Testlib.RunGen
+  exposed-modules:
+    Processes.Evals.Testlib.Fixtures
+    Processes.Evals.Testlib.RunGen
+
   build-depends:
     , containers
     , hedgehog
     , kategory:joined-engine
     , kategory:processes-evals
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library processes-hooks-testlib

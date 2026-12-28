@@ -20,7 +20,6 @@ import Processes.Evals.Api (
     Runs (..),
     Side (..),
     SuiteName (..),
-    Tokens (..),
     TreeId (..),
     Verdict (..),
     comparable,
@@ -28,9 +27,8 @@ import Processes.Evals.Api (
     savable,
     verdict,
  )
+import Processes.Evals.Testlib.Fixtures (ofCases, ofSix)
 import Processes.Evals.Testlib.RunGen (genRerun, genRun)
-import Shared.Show (tshow)
-import Shared.Stored.StepArtifact (Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -112,18 +110,18 @@ spec = do
         it "refuses more than one trial in ten in error, on either side" . hedgehog $ do
             graded <- forAll (Gen.integral (Range.linear 0 40))
             errors <- forAll (Gen.integral (Range.linear (graded `div` 9 + 1) (graded + 1)))
-            let broken = ofCounts [CaseCounts 0 graded errors]
-                fit = ofCounts [CaseCounts 0 1 0]
+            let broken = ofCounts (CaseCounts 0 graded errors)
+                fit = ofCounts (CaseCounts 0 1 0)
 
             refusal (Just fit) broken === Just (TooManyErrors Now errors (graded + errors))
             refusal (Just broken) fit === Just (TooManyErrors Then errors (graded + errors))
 
     describe "savable" $ do
         it "takes a run with one trial in ten in error" $
-            let run = ofCounts [CaseCounts 5 4 1] in savable run `shouldBe` Right run
+            let run = ofCounts (CaseCounts 5 4 1) in savable run `shouldBe` Right run
 
         it "refuses a run with more" $
-            savable (ofCounts [CaseCounts 5 3 1]) `shouldBe` Left (TooManyErrors Now 1 9)
+            savable (ofCounts (CaseCounts 5 3 1)) `shouldBe` Left (TooManyErrors Now 1 9)
 
     describe "outcome" $ do
         let now = ofSix [3, 3, 3, 3, 3]
@@ -180,21 +178,6 @@ swapped = \case
 sixth :: Gen Natural
 sixth = Gen.integral (Range.linear 0 6)
 
--- | A run of six graded trials a case, with these passes.
-ofSix :: [Natural] -> Run
-ofSix passed = ofCounts [CaseCounts {pass, fail = 6 - pass, error = 0} | pass <- passed]
-
--- | A run of first calls with these counts.
-ofCounts :: [CaseCounts] -> Run
-ofCounts counts =
-    Run
-        { suite = SuiteName "first"
-        , mainCommit = Sha "1a2b3c4"
-        , model = ModelId "claude-haiku-5-5"
-        , client = ClientVersion "2.1.357"
-        , casesTree = TreeId "5d6e7f8"
-        , graderVersion = GraderVersion 1
-        , cases =
-            Map.fromList (zip (map (CaseId . tshow) [1 :: Int ..]) (map FirstCall counts))
-        , tokens = Tokens {input = 0, cacheRead = 0, cacheWrite = 0, output = 0}
-        }
+-- | A run of one first call with these counts.
+ofCounts :: CaseCounts -> Run
+ofCounts counts = ofCases [("spawn", FirstCall counts)]

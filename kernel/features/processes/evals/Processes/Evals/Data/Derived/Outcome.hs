@@ -35,7 +35,7 @@ data Verdict = NoneSeen | Changed Direction
     deriving stock (Eq, Show)
 
 data Direction = Worse | Better
-    deriving stock (Eq, Show, Enum, Bounded)
+    deriving stock (Eq, Show)
 
 -- | Why two runs cannot be compared. A pair of values is the earlier run's, then this run's.
 data Reason
@@ -49,4 +49,4 @@ data Reason
 
 -- | This run, or the earlier one it is compared with.
 data Side = Now | Then
-    deriving stock (Eq, Show, Enum, Bounded)
+    deriving stock (Eq, Show)

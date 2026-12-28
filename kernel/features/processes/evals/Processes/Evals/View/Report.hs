@@ -191,7 +191,7 @@ modelText (ModelId model) = model
 
 -- | Hits before and now, where both sides asked: only 'changeOf' makes one.
 data Change = Change {before :: Tally, now :: Tally}
-    deriving stock (Eq, Generic)
+    deriving stock (Generic)
     deriving (Semigroup) via Generically Change
 
 changeOf :: Tally -> Tally -> Maybe Change
