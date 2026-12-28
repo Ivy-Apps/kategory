@@ -6,7 +6,7 @@ it (law Bounded).
 
 A question stays pending until this run rules on it or the answer comes down
 after a forward: a stop freezes it, for a reopen. Each is checked against the
-run's own row of 'Facts.Questions.Data.Stored.Question.authority', the row of the role its flow runs.
+run's own row of 'Facts.Questions.Logic.Authority.authority', the row of the role its flow runs.
 -}
 module Run.Fold (
     trace,
@@ -192,9 +192,10 @@ import Engine.Run.Stored.Span qualified as Event (Told (..))
 import Engine.Run.Stored.Weight qualified as Ask (Weight)
 import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
 import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Gaps.Api (GapEvent (..), GapSource, Tracked (..))
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
-import Facts.Notes.Api (Instruction (..), NoteEvent (..), Stopgap (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (
     Correction,
     Outcome (..),
@@ -209,15 +210,13 @@ import Facts.Questions.Api (
     Above,
     Asker (..),
     Asking (..),
-    Basis (..),
     Decider,
-    Kind (Security),
+    Kind,
     Pending (..),
     PlanStage (..),
     Proposal (..),
     Question (..),
     QuestionEvent (..),
-    Waits (..),
     deliver,
  )
 import Facts.Questions.Api qualified as Ask
@@ -307,7 +306,7 @@ import Run.State (
     nodeSlice,
     openGaps,
     openNeeds,
-    pendingId,
+    pendingAt,
     rungOf,
     shape,
     standingOf,
@@ -319,7 +318,6 @@ import Shared.Stored.FlowName qualified as FlowName
 import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
 import Shared.Stored.Id (
     AgentId (..),
-    EventId (..),
     EventRef (..),
     RunId,
     SliceId,
@@ -347,7 +345,6 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Event (Label (..))
 import Shared.Stored.Text (OneLine)
-import Shared.Stored.Tier (Tier (Archive))
 import Shared.Stored.Words (tshow)
 
 {- | The plan stage a question from this asker meets. A confirmed brief
@@ -540,21 +537,22 @@ append g state envelope
     -- and still decided by whom the first line names.
     | OfQuestion (Answered qid answer by _) <- envelope.event
     , Just answer == heldAnswer state qid =
-        AlreadyLogged <$ fromAbove state.start.principal qid by
+        AlreadyLogged
+            <$ Bifunctor.first
+                (questionRefusal state)
+                (Ask.fromAbove state.start.principal qid by)
     -- The PR proposed already, proposed again, or the link made already made again: a retry, logged once.
-    | OfGap (GapMoved n move) <- envelope.event
-    , again n (Gap.Moving move) =
+    | OfGap event@(GapMoved _ _) <- envelope.event
+    , holds event =
         Right AlreadyLogged
-    | OfGap (GapSame n root) <- envelope.event
-    , again n (Gap.Linking root) =
+    | OfGap event@(GapSame _ _) <- envelope.event
+    , holds event =
         Right AlreadyLogged
     | otherwise = do
         next <- applyEvent g state envelope.seq envelope.event
         Right (Appended next {seen = Set.insert (eventId envelope) state.seen})
   where
-    again n change =
-        Just Gap.Again
-            == ((`Gap.transition` change) . (.status) <$> lookup n state.gaps)
+    holds event = Gap.decide state.gaps event == Right Gap.Holds
 
 begin :: OpenGraph -> Envelope -> Either Refusal RunState
 begin g envelope = case runStart envelope.event of
@@ -872,7 +870,7 @@ applyArm g state n = \case
     Chief _ -> Right state
     OfEngine (Started _) -> going (Left StartedTwice)
     OfEngine (Extended _) -> going (extended g state)
-    OfGap (Gapped gap) -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
+    OfGap event@(Gapped _) -> going (inGaps n event state)
     -- A step moved: an agent works the run again.
     Took scope (AnyOutcome PickLayer some) -> going (working <$> handle PickHandler g state (Picked n scope some))
     Took scope outcome@(AnyOutcome ReviewLayer (SomeOutcome Review _ inline)) ->
@@ -927,16 +925,16 @@ applyArm g state n = \case
     OfEngine (AgentEnded agent) -> going (Right state {agentEnded = Just agent})
     -- Context facts for a fresh agent: they move nothing.
     OfEngine (WorktreeMoved _ _) -> going (Right state)
-    OfNote (ArtifactLogged _ _ _ _ tier) -> going (Right state {tiers = Map.insert n tier state.tiers})
-    OfNote (Noted _ _ _ tier) -> going (Right state {tiers = Map.insert n tier state.tiers})
+    OfNote event@ArtifactLogged {} -> going (inNotes n event state)
+    OfNote event@Noted {} -> going (inNotes n event state)
     HandedOver _ -> going (Right state)
     OfEngine (SessionStarted _) -> going (Right state)
     OfEngine (Launched _) -> going (Right state)
     OfEngine (SpanBound span' agent) -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
-    OfGap (GapMoved target move) -> unrefused <$> gapChanged state target (Gap.Moving move)
-    OfGap (GapSourced target source) -> unrefused <$> gapSourced state target source
-    OfGap (GapSame target root) -> unrefused <$> gapChanged state target (Gap.Linking root)
+    OfGap event@(GapMoved _ _) -> unrefused <$> inGaps n event state
+    OfGap event@(GapSourced _ _) -> unrefused <$> inGaps n event state
+    OfGap event@(GapSame _ _) -> unrefused <$> inGaps n event state
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
     OfEngine (SpanStarted start) -> going (Right (spanStarted n start state))
     OfEngine (SpanEnded ended ending _ _) -> going (spanEnded ended ending state)
@@ -949,19 +947,16 @@ applyArm g state n = \case
     OfWorkgraph (TaskBaseChanged ref base _ deps) ->
         going
             (epicsOf [base] state >> inTaskFan ref.task (Task.rebased ref.task base deps))
-    OfNote (Instructed instruction replaces) -> going (instructed n instruction replaces state)
-    OfQuestion (UserNeeded need) -> going (Right state {needs = Map.insert n need state.needs})
+    OfNote event@(Instructed _ _) -> going (inNotes n event state)
+    OfQuestion event@(UserNeeded _) -> going (inNeeds n event state)
     -- The user may do it after the run stopped or finished: taken in any state, as a gap's fix is.
-    OfQuestion (UserNeededDone target _) -> case Map.lookup target state.needs of
-        Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
-        Nothing -> Left (NoOpenNeed target (openNeeds state))
+    OfQuestion event@(UserNeededDone _ _) -> unrefused <$> inNeeds n event state
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
-    OfNote (Retiered target tier) -> unrefused <$> retieredTo tier target state
+    OfNote event@(Retiered _ _) -> unrefused <$> inNotes n event state
     {- No refusal is cleared and nothing joins: what the run decides never
     reads a stopgap, so @state next@ is the same with or without one. -}
-    OfNote (StopgapSet at value reason) ->
-        Right state {stopgaps = Map.insert at (Stopgap n value reason) state.stopgaps}
-    OfNote (StopgapUnset at _) -> Right state {stopgaps = Map.delete at state.stopgaps}
+    OfNote event@StopgapSet {} -> inNotes n event state
+    OfNote event@(StopgapUnset _ _) -> inNotes n event state
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
     OfWorkgraph (SliceAdded slice) -> going (inSlices (sliceAdded (fuelOf state) n slice))
     OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
@@ -1255,65 +1250,40 @@ inReviewers change state =
     (\reviewers -> state {reviewers})
         <$> Bifunctor.first ReviewerRefused (change state.reviewers)
 
--- | The instruction in force from its seq on, in place of the one it replaces.
-instructed ::
-    Natural -> Instruction -> Maybe Natural -> RunState -> Either Refusal RunState
-instructed n instruction replaces state = case replaces of
-    Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
-    Just old
-        | Map.member old state.instructions ->
-            Right
-                state
-                    { instructions = Map.insert n instruction (Map.delete old state.instructions)
-                    , tiers = Map.delete old state.tiers
-                    }
-        | otherwise ->
-            Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
-
-retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
-retieredTo tier target state
-    | Map.member target state.tiers || archivesGoal =
-        Right state {tiers = Map.insert target tier state.tiers}
-    | otherwise = Left (UnknownItem state.run target (retierable state))
-  where
-    -- The goal stays in 'instructions', which proves what the user said.
-    archivesGoal =
-        tier == Archive && case retierable state of
-            GoalsToo goals -> target `elem` goals
-            NotesAndArtifacts -> False
-
-{- | The gap of this seq moved on or linked, as 'Gap.transition' allows. A
-repeat is no line at all ('append'), so it never reaches here; met, it
-changes nothing.
--}
-gapChanged :: RunState -> Natural -> Gap.StatusChange -> Either Refusal RunState
-gapChanged state target change = case lookup target state.gaps of
-    Nothing -> Left (UnknownGap target (Gap.statusGapChange change) (openGaps state))
-    Just tracked -> case Gap.transition tracked.status change of
-        Gap.To status -> Right (trackedAs state target (Tracked tracked.gap status))
-        Gap.Again -> Right state
-        Gap.Shut closure -> Left (GapClosed ref tracked.gap.source closure)
-        Gap.Pending pr -> Left (GapPending ref pr)
-  where
-    ref = EventRef state.run target
-
--- | Who owns the fix of the gap of this seq, from here on: the newest wins, whatever its status.
-gapSourced :: RunState -> Natural -> GapSource -> Either Refusal RunState
-gapSourced state target source = case lookup target state.gaps of
-    Nothing -> Left (UnknownGap target (Gap.Sources source) (openGaps state))
-    Just tracked ->
-        Right (trackedAs state target (Tracked (sourced tracked.gap) tracked.status))
-  where
-    -- Built whole: an update of @source@ is ambiguous with GapDraft's.
-    sourced gap =
-        Gap.Gap source gap.kind gap.severity gap.area gap.text gap.reporter gap.evidence
-
--- | The run with the gap of this seq tracked so.
-trackedAs :: RunState -> Natural -> Tracked -> RunState
-trackedAs state target tracked =
+-- | The run with its notes after the event of this seq, or why it is refused.
+inNotes :: Natural -> NoteEvent -> RunState -> Either Refusal RunState
+inNotes n event state =
     state
-        { gaps = [(n, if n == target then tracked else other) | (n, other) <- state.gaps]
+        { tiers = after.tiers
+        , instructions = after.instructions
+        , stopgaps = after.stopgaps
         }
+        <$ Bifunctor.first refusal (Note.decide goals notes event)
+  where
+    notes = Note.Notes state.tiers state.instructions state.stopgaps
+    after = Note.evolve notes n event
+    takes = retierable state
+    goals = case takes of
+        GoalsToo seqs -> seqs
+        NotesAndArtifacts -> []
+    refusal = \case
+        Note.NoActiveInstruction old kind inForce -> NoActiveInstruction old kind inForce
+        Note.UnknownItem target -> UnknownItem state.run target takes
+
+{- | The run with its gaps after the event of this seq, or why it is refused.
+A repeat ('Gap.Holds') is no line at all ('append'), so it never reaches here;
+met, it changes nothing.
+-}
+inGaps :: Natural -> GapEvent -> RunState -> Either Refusal RunState
+inGaps n event state =
+    state {gaps = Gap.evolve state.gaps n event}
+        <$ Bifunctor.first refusal (Gap.decide state.gaps event)
+  where
+    refusal = \case
+        Gap.UnknownGap target change -> UnknownGap target change (openGaps state)
+        Gap.GapClosed target source closure -> GapClosed (ref target) source closure
+        Gap.GapPending target pr -> GapPending (ref target) pr
+    ref = EventRef state.run
 
 {- | What the parent records when the agent leading its child run ended with
 no hand-back: an untasked child's stop, which closes it in the 'ledger'.
@@ -2687,22 +2657,18 @@ atFan g at event = case at of
 interview's, spends the step's meter. Asking whether to go on spends none.
 -}
 asked :: OpenGraph -> RunState -> Asking -> Either Refusal RunState
-asked g state asking
-    | Set.member qid state.everAsked = Left (AskedTwice qid)
-    | otherwise = do
-        meters <- if spends then spend g state RecordedAsk else Right state.meters
-        Right
-            state
-                { pending = state.pending <> [Pending asking ForTriage]
-                , everAsked = Set.insert qid state.everAsked
-                , meters
-                , askedHere =
-                    if spends && any usedUp (spentByAsk g state {meters})
-                        then []
-                        else state.askedHere <> [asking.question]
-                }
+asked g state asking = do
+    after <- inQuestions Nothing (Asked asking Set.empty) state
+    meters <- if spends then spend g state RecordedAsk else Right state.meters
+    Right
+        after
+            { meters
+            , askedHere =
+                if spends && any usedUp (spentByAsk g state {meters})
+                    then []
+                    else state.askedHere <> [asking.question]
+            }
   where
-    qid = asking.question.qid
     spends = case asking.from of
         Itself -> not (goesOn asking.question.kind)
         Subagent _ -> False
@@ -2944,29 +2910,77 @@ heldIn g place node = case (innermost g place, node) of
 
 -- | A question in triage raised to 'Security'.
 retagged :: RunState -> QId -> Either Refusal RunState
-retagged state qid = do
-    question <- (.question) <$> forTriage qid state.pending
-    let raised pending =
-            pending
-                { asking = pending.asking {question = Question qid Security question.text}
-                }
-    Right state {pending = adjust qid raised state.pending}
+retagged state qid = inQuestions (Just qid) (RetaggedSecurity qid) state
 
 ruledOn :: RunState -> QId -> Proposal -> Either Refusal RunState
 ruledOn state qid proposal = do
-    asking <- forTriage qid state.pending
-    knownBasis state.run state.seen qid proposal.basis
-    let rung = rungOf state
-        ruled = Ask.rule (upward state asking.from) rung
-    ruling <- Bifunctor.first NotAllowed $ case triaging state asking of
-        RulesOrForwards -> ruled asking.question.kind asking.question proposal
-        RulesOnly -> ruled asking.question.kind asking.question proposal
-        ForwardsOnly -> Left (Ask.MayNotRule qid rung asking.question.kind)
-    Right
-        (weighed asking.from proposal.weight state)
-            { pending = close qid state.pending
-            , rulings = state.rulings <> [ruling]
+    asking <- forTriage state qid
+    weighed asking.from proposal.weight
+        <$> inQuestions (Just qid) (RuledOn qid proposal) state
+
+{- | The run with its questions after the event, or why it is refused. The id
+is of the question the event is on, none when it is no pending one's.
+-}
+inQuestions ::
+    Maybe QId -> QuestionEvent -> RunState -> Either Refusal RunState
+inQuestions on event state =
+    state
+        { pending = after.pending
+        , everAsked = after.everAsked
+        , rulings = after.rulings
+        }
+        <$ judged on event state
+  where
+    after = Ask.evolve (questionsOf state) event
+
+-- | The run with its needs after the event of this seq, or why it is refused.
+inNeeds :: Natural -> QuestionEvent -> RunState -> Either Refusal RunState
+inNeeds n event state =
+    state {needs = Ask.evolveNeeds state.needs n event}
+        <$ judged Nothing event state
+
+-- | The questions' own judgement of the event, on what the run knows of the question it is on.
+judged :: Maybe QId -> QuestionEvent -> RunState -> Either Refusal ()
+judged on event state =
+    Bifunctor.first (questionRefusal state) $
+        Ask.decide grounds (questionsOf state) event
+  where
+    grounds =
+        Ask.Grounds
+            { run = state.run
+            , seen = state.seen
+            , rung = rungOf state
+            , principal = state.start.principal
+            , held = heldAnswer state =<< on
+            , row = rowOf . (.asking) <$> (pendingAt state =<< on)
+            , needs = state.needs
             }
+    rowOf asking =
+        Ask.Row
+            { up = upward state asking.from
+            , forwardsOnly = triaging state asking == ForwardsOnly
+            }
+
+questionsOf :: RunState -> Ask.Questions
+questionsOf state = Ask.Questions state.pending state.everAsked state.rulings
+
+questionRefusal :: RunState -> Ask.EventRefusal -> Refusal
+questionRefusal state = \case
+    Ask.AskedTwice qid -> AskedTwice qid
+    Ask.NotPending qid -> NotPending qid
+    Ask.AlreadyForwarded qid -> AlreadyForwarded qid
+    Ask.NotForwarded qid -> NotForwarded qid
+    Ask.IsParked qid -> IsParked qid
+    Ask.AnsweredOtherwise qid earlier -> AnsweredOtherwise qid earlier
+    Ask.NotAllowed refusal -> NotAllowed refusal
+    Ask.NotAbove qid named -> NotAbove qid named
+    Ask.UnknownBasis qid event -> UnknownBasis qid event
+    Ask.NoOpenNeed target -> NoOpenNeed target (openNeeds state)
+
+-- | The question this run has yet to rule on or forward.
+forTriage :: RunState -> QId -> Either Refusal Asking
+forTriage state qid =
+    Bifunctor.first (questionRefusal state) (Ask.forTriage qid state.pending)
 
 {- | A ruling on a child's question weighs on its task
 ('Facts.Workgraph.Logic.Task.ruledImportant').
@@ -2977,23 +2991,6 @@ weighed from weight state = case from of
     ChildRun child -> state {fans = Map.map (Work.weighed child weight) state.fans}
     Itself -> state
     Subagent _ -> state
-
-{- | A basis naming a line names one the run logged: a hook's line by its
-digest, the run's own by its seq. Another run's line is not checked: its
-log is not read here.
--}
-knownBasis :: RunId -> Set EventId -> QId -> Maybe Basis -> Either Refusal ()
-knownBasis run seen qid = \case
-    Just (AnsweredBy event@(Hashed _)) -> logged event
-    Just (AnsweredBy event@(Numbered on _))
-        | on == run -> logged event
-        | otherwise -> Right ()
-    Just (Obvious _) -> Right ()
-    Nothing -> Right ()
-  where
-    logged event
-        | Set.member event seen = Right ()
-        | otherwise = Left (UnknownBasis qid event)
 
 -- | What the run may do with a question in triage.
 data Triaging = RulesOrForwards | RulesOnly | ForwardsOnly
@@ -3058,7 +3055,7 @@ rule still replays.
 -}
 forwardRefused :: RunState -> QId -> Either Refusal ()
 forwardRefused state qid = do
-    asking <- forTriage qid state.pending
+    asking <- forTriage state qid
     void . Bifunctor.first NotAllowed $
         Ask.pass
             (upward state asking.from)
@@ -3067,72 +3064,27 @@ forwardRefused state qid = do
             asking.question
 
 forwarded :: RunState -> QId -> Above -> Either Refusal RunState
-forwarded state qid to = do
-    asking <- forTriage qid state.pending
-    void . Bifunctor.first NotAllowed $
-        Ask.passOn (rungOf state) asking.question.kind asking.question
-    fromAbove state.start.principal qid to
-    Right
-        state
-            { pending = adjust qid (\pending -> pending {waits = ForAnswer}) state.pending
-            }
+forwarded state qid to = inQuestions (Just qid) (Forwarded qid to) state
 
 -- | 'append' takes the answer the run holds again as no news; another is refused.
 answered ::
     RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
-answered state qid reply by decider = case heldAnswer state qid of
-    Just earlier -> Left (AnsweredOtherwise qid earlier)
-    Nothing -> firstAnswer state qid reply by decider
-
--- | Only a forwarded question is answered from above: a parked one was forwarded before it was parked ('parked').
-firstAnswer ::
-    RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
-firstAnswer state qid reply by decider = do
-    asking <- forwardedAsking qid state.pending
-    fromAbove state.start.principal qid by
+answered state qid reply by decider = do
+    after <- inQuestions (Just qid) (Answered qid reply by decider) state
+    asking <-
+        Bifunctor.first
+            (questionRefusal state)
+            (Ask.forwardedAsking qid state.pending)
     Right
-        state
-            { pending = close qid state.pending
-            , answers = state.answers <> [Answer asking.question reply asking.step decider]
+        after
+            { answers = state.answers <> [Answer asking.question reply asking.step decider]
             }
 
 {- | A forwarded question parked, or parked again with another reason: it
-stays open. One still in triage is refused like its answer, so a park never
-lets a kind the run must answer itself be answered from above ('Ask.pass').
+stays open.
 -}
 parked :: RunState -> QId -> OneLine -> Either Refusal RunState
-parked state qid why = do
-    _ <- forwardedAsking qid state.pending
-    Right
-        state
-            { pending = adjust qid (\pending -> pending {waits = ForLater why}) state.pending
-            }
-
--- | The question this run forwarded, parked or not, for its answer to come down.
-forwardedAsking :: QId -> [Pending] -> Either Refusal Asking
-forwardedAsking qid pending =
-    pendingOf qid pending >>= \open -> case open.waits of
-        ForTriage -> Left (NotForwarded qid)
-        ForAnswer -> Right open.asking
-        ForLater _ -> Right open.asking
-
--- | The question this run has yet to rule on or forward.
-forTriage :: QId -> [Pending] -> Either Refusal Asking
-forTriage qid pending =
-    pendingOf qid pending >>= \open -> case open.waits of
-        ForTriage -> Right open.asking
-        ForAnswer -> Left (AlreadyForwarded qid)
-        ForLater _ -> Left (IsParked qid)
-
-pendingOf :: QId -> [Pending] -> Either Refusal Pending
-pendingOf qid = maybe (Left (NotPending qid)) Right . find ((== qid) . pendingId)
-
-adjust :: QId -> (Pending -> Pending) -> [Pending] -> [Pending]
-adjust qid change =
-    map (\pending -> if pendingId pending == qid then change pending else pending)
-
-close :: QId -> [Pending] -> [Pending]
-close qid = filter ((/= qid) . pendingId)
+parked state qid why = inQuestions (Just qid) (QuestionParked qid why) state
 
 {- | A parked task's children wait on no answer: the questions they asked
 leave the pending ones, as no child of it will read an answer.
@@ -3145,12 +3097,6 @@ unaskedBy fan task state = state {pending = filter (not . byChild . (.asking.fro
         ChildRun run -> run `elem` children
         Itself -> False
         Subagent _ -> False
-
--- | Questions go up to, and answers come down from, whoever started the run.
-fromAbove :: Principal -> QId -> Above -> Either Refusal ()
-fromAbove principal qid named
-    | named == deliver principal = Right ()
-    | otherwise = Left (NotAbove qid named)
 
 overridden ::
     OpenGraph -> Natural -> RunState -> StateName -> Either Refusal RunState

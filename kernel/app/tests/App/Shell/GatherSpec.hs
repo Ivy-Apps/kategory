@@ -3,8 +3,6 @@ doubles: every source a read gives, or an outage and no source.
 -}
 module App.Shell.GatherSpec (spec) where
 
-import App.Command (Failure)
-import App.Next (Readiness (IsReady))
 import App.Shell qualified as Shell
 import App.Testlib.World (
     World (..),
@@ -33,6 +31,7 @@ import Engine.Graph.Flow (Branches (End), Flow (..))
 import Engine.Graph.Graph (Node (At), OpenGraph (..), graph)
 import Engine.Graph.Meter (AtCap (Stop))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Facts.Delivery.Api (Readiness (IsReady))
 import Facts.Review.Api (ReviewEvent (..), similarPrsQuery)
 import Facts.Review.Data.Stored.Finding (Finding (..), findingIdText)
 import Facts.Review.Data.Stored.Source (Hunk (..))
@@ -52,6 +51,7 @@ import Run.Fold (replay)
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))
 import Run.Testlib.LogLines (logOf, start, started)
+import Shared.Console (Failure)
 import Shared.Effects.Git (Git (ListBlobs))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))

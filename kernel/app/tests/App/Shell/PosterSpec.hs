@@ -1,7 +1,7 @@
 {- | @poster@ as the process runs it, on the GitHub fake, a fake clock and an
 in-memory disk holding the plan.
 -}
-module Processes.Poster.Workflows.ShellSpec (spec) where
+module App.Shell.PosterSpec (spec) where
 
 import App.Shell (poster)
 import Data.Aeson qualified as Aeson
