@@ -16,6 +16,7 @@
   skills,
   roles,
   renderRole,
+  roleStart,
   # The instructions monoid's identity: a role's own fragments, no `forAll`.
   empty,
 }:
@@ -24,8 +25,11 @@ let
   # Keyed by the records, so a new role has no ceiling in budget.json and fails
   # the check until it gets one.
   roleLoads = lib.mapAttrs (
-    _: role:
-    renderRole empty role.instructions ++ map (skill: "${skills.${skill}}/SKILL.md") role.skills
+    _:
+    roleStart {
+      texts = renderRole empty;
+      preload = skill: "${skills.${skill}}/SKILL.md";
+    }
   ) roles;
 
   # `<ceiling key> <subject> <bytes>` lines.
