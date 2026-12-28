@@ -84,9 +84,12 @@ asked :: [Rule] -> [(Text, [Text])]
 asked rules = [(rule.target.text, map (.text) rule.exclude) | rule <- askingRules rules]
 
 askingRules :: [Rule] -> [Rule]
-askingRules = either error (.rules) . parseEither parseJSON . askingBook . questions
+askingRules =
+    either error (.rules) . parseEither (parseJSON @Book) . askingBook . questions
 
--- | The problems on a tree where these patterns alone name a module: there Deslop finds each rule that targets one.
+{- | The problems on a tree where these patterns alone name a module: there
+Deslop finds each rule that targets one.
+-}
 problemsAmong :: Set Pattern -> [Rule] -> [Text]
 problemsAmong live rules =
     aliveProblems (questions rules) . Checked [] $

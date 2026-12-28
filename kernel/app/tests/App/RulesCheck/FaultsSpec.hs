@@ -4,9 +4,9 @@ import App.RulesCheck.Book (DeslopRun (..), RuleId (..))
 import App.RulesCheck.Faults (
     Fault (..),
     FaultSet (..),
+    TreePath (toFilePath),
     faultProblems,
     planted,
-    toFilePath,
     unplanted,
  )
 import Data.Aeson (FromJSON, Value, eitherDecodeStrictText, object, (.=))
@@ -139,7 +139,7 @@ spec = do
     files make = do
         set <-
             parseEither parseJSON (object ["tree" .= tree, "faults" .= ([] :: [Value])])
-        pure [(toFilePath path, content) | (path, content) <- Map.toList (make set)]
+        pure [(path.toFilePath, content) | (path, content) <- Map.toList (make set)]
     swap = "{\"rule\": \"a\", \"add\": {\"lib/a.nix\": [], \"lib/b.nix\": \"{ }\"}}"
     removal = "{\"rule\": \"a\", \"remove\": \"lib/a.nix\"}"
     text = id :: Text -> Text
@@ -162,7 +162,7 @@ redOn = Checked [] . Set.singleton
 -- | A fault of the rule that adds @a.nix@.
 faultOf :: RuleId -> Fault
 faultOf rule =
-    either error Prelude.id . eitherDecodeStrictText $
+    either error id . eitherDecodeStrictText $
         "{\"rule\": \"" <> rule.text <> "\", \"add\": {\"a.nix\": []}}"
 
 genRules :: Gen (Set RuleId)

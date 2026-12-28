@@ -15,10 +15,9 @@ import App.RulesCheck.Alive (aliveProblems, askingBook, questions)
 import App.RulesCheck.Book (Book (..), DeslopRun, Rule (..), parseRun)
 import App.RulesCheck.Faults (
     FaultSet (..),
-    TreePath,
+    TreePath (toFilePath),
     faultProblems,
     planted,
-    toFilePath,
     unplanted,
  )
 import App.Upgrader.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
@@ -92,7 +91,7 @@ checkFaults dir = do
     checkTree :: Map TreePath Text -> IO DeslopRun
     checkTree files = inTempTree $ \root -> do
         for_ (Map.toList files) $ \(path, text) ->
-            writeBelow root (toFilePath path) (encodeUtf8 text)
+            writeBelow root path.toFilePath (encodeUtf8 text)
         config <- filterM (doesFileExist . (dir </>)) ["deslop/nix.yaml"]
         books <- ruleFiles dir
         traverse_ (copyBelow dir root) (config <> books)
@@ -113,7 +112,8 @@ checkAlive dir = do
             )
 
 readRules :: FilePath -> IO [Rule]
-readRules dir = foldMap (.rules) <$> (traverse (readYaml . (dir </>)) =<< ruleFiles dir)
+readRules dir =
+    foldMap (.rules) <$> (traverse (readYaml @Book . (dir </>)) =<< ruleFiles dir)
 
 -- | The rule books of DIR, as paths below it.
 ruleFiles :: FilePath -> IO [FilePath]
