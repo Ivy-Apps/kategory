@@ -59,6 +59,13 @@ spec = describe "agent-context's locks" $ do
             ByteString.appendFile (dir </> "installed.md") "\nstray\n"
             finds dir "installed.md is not the texts of role/r"
 
+    it "exits 1 on a skill in a role's frontmatter that its context lacks" $
+        withFiles $ \dir -> do
+            let file = dir </> "installed.md"
+            body <- ByteString.readFile file
+            ByteString.writeFile file ("---\nskills:\n  - qa\n---\n\n" <> body)
+            finds dir "installed.md: its `skills:` is not [], the skills of role/r"
+
     it "exits 1 on a store path that is none of the texts" $ withFiles $ \dir -> do
         writeRole dir ("# Role\nRead " <> storePath <> ".\n")
         finds dir ("role.md names " <> Char8.unpack storePath)

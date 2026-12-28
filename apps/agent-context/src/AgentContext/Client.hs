@@ -12,6 +12,7 @@ module AgentContext.Client (
     listing,
     description,
     DescriptionRefusal (..),
+    preloadsExactly,
     clientMasks,
 ) where
 
@@ -120,6 +121,24 @@ isPlain value =
   where
     startsOther = Text.any (`Text.elem` "-?:,[]{}#&*!|>'\"%@`") (Text.take 1 value)
     holdsOther = any (`Text.isInfixOf` value) [": ", " #"]
+
+{- | Whether a role's file has Claude Code preload these skills, in this order.
+Only the lines our backend writes are read, and no @skills:@ for no skill: any
+other form of the list is no match, as it needs a YAML parser.
+-}
+preloadsExactly :: [SkillId] -> Text -> Bool
+preloadsExactly skills text = found == expected
+  where
+    expected = ["skills:" | not (null skills)] <> map (("  - " <>) . (.text)) skills
+    found =
+        [ line
+        | key : next <- tails (foldMap fst (frontmatter text))
+        , isSkills key
+        , line <- key : takeWhile (not . startsKey) next
+        ]
+    -- However YAML lets the key be spelled.
+    isSkills = (== "skills") . Text.dropAround (`Text.elem` " \"'") . fst . Text.breakOn ":"
+    startsKey = Text.any Char.isAlpha . Text.take 1
 
 withoutFrontmatter :: Text -> Text
 withoutFrontmatter text = maybe text snd (frontmatter text)

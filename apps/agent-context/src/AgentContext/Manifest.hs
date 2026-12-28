@@ -25,7 +25,7 @@ module AgentContext.Manifest (
 ) where
 
 import AgentContext.Canonical
-import AgentContext.Client (Client (..), withoutFrontmatter)
+import AgentContext.Client (Client (..), preloadsExactly, withoutFrontmatter)
 import AgentContext.Lock hiding (Refusal, parse, refusalText)
 import AgentContext.Lock qualified as Lock
 import AgentContext.Section (Section (..), SectionName (..), split)
@@ -254,7 +254,8 @@ build manifest stores = do
             mkLock rows manifest.contexts (provides <$> manifest.installed)
     pure (lock, unlike <> foldMap badPath (Map.toList stores))
   where
-    unlike = foldMap (uncurry (notItsTexts manifest)) (Map.toList manifest.installed)
+    unlike = foldMap (uncurry unlikeIn) (Map.toList manifest.installed)
+    unlikeIn = notItsTexts manifest <> notItsSkills manifest
     badPath (path, (place, content)) = case content of
         Left why -> [Unreadable path place why]
         Right bytes -> [NoSuchText path place | Set.notMember bytes ours]
@@ -293,9 +294,23 @@ notItsTexts manifest flavor install =
     , not (isItsTexts manifest install installed)
     ]
 
+{- | The roles' files whose frontmatter does not name the skills of the role's
+context. Only Claude Code reads that list: it sends those skills itself.
+-}
+notItsSkills :: Manifest Text -> Flavor -> Install Text -> [Finding]
+notItsSkills manifest flavor install = case install.client of
+    OpenCode -> []
+    ClaudeCode ->
+        [ NotItsSkills flavor installed.path role skills
+        | installed <- install.files
+        , InContext name@(Role role) <- [installed.holds]
+        , let skills = [skill | SkillFile skill <- map (.kind) (sourcesOf manifest name)]
+        , not (preloadsExactly skills installed.file)
+        ]
+
 {- | A skill's file and a text installed alone are compared whole, frontmatter
 included. A lead's or a role's file is our texts with one blank line between,
-under a frontmatter the backend writes.
+under a frontmatter the backend writes: see 'notItsSkills' for its skills.
 -}
 isItsTexts :: Manifest Text -> Install Text -> Installed Text -> Bool
 isItsTexts manifest install installed = case installed.holds of
@@ -309,14 +324,12 @@ isItsTexts manifest install installed = case installed.holds of
     isWhole source = canonicalFile (skillOf source.kind) == canonicalSource source
     canonicalFile skill = canonical install.configDir skill installed.file
     -- Each text ends its last line, so one more newline is a blank line.
-    wholeTexts = Text.intercalate "\n" . map canonicalSource . sourcesOf
+    wholeTexts = Text.intercalate "\n" . map canonicalSource . sourcesOf manifest
     isJoined name =
-        Text.intercalate "\n\n" (mapMaybe (fmap trimmed . inFile) (sourcesOf name))
+        Text.intercalate
+            "\n\n"
+            (mapMaybe (fmap trimmed . inFile) (sourcesOf manifest name))
             == trimmed (withoutFrontmatter (canonicalFile Nothing))
-    -- 'parse' has seen that each is there.
-    sourcesOf name =
-        mapMaybe (`Map.lookup` manifest.texts) $
-            Map.findWithDefault [] name manifest.contexts
     inFile source = case source.kind of
         Markdown _ -> Just (canonicalSource source)
         Table -> Just (canonicalSource source)
@@ -325,11 +338,19 @@ isItsTexts manifest install installed = case installed.holds of
             OpenCode -> Just (withoutFrontmatter (canonicalSource source))
     trimmed = Text.dropAround (== '\n')
 
+-- | 'parse' has seen that each is there.
+sourcesOf :: Manifest file -> Name -> [SourceText file]
+sourcesOf manifest name =
+    mapMaybe (`Map.lookup` manifest.texts) $
+        Map.findWithDefault [] name manifest.contexts
+
 canonicalSource :: SourceText Text -> Text
 canonicalSource source = canonical sourceDir (skillOf source.kind) source.file
 
 data Finding
     = NotItsTexts Flavor FilePath Holds
+    | -- | With the skills of the role's context, which its file must preload.
+      NotItsSkills Flavor FilePath RoleId [SkillId]
     | -- | Its content is none of our texts, so no lock sees it change.
       NoSuchText StorePath Place
     | -- | With the system's words.
@@ -340,6 +361,12 @@ findingText :: Finding -> Text
 findingText = \case
     NotItsTexts flavor path holds ->
         placeText (InInstalled flavor path) <> " is not " <> holdsText holds
+    NotItsSkills flavor path role skills ->
+        placeText (InInstalled flavor path)
+            <> ": its `skills:` is not ["
+            <> Text.intercalate ", " (map (.text) skills)
+            <> "], the skills of "
+            <> nameText (Role role)
     NoSuchText (StorePath path) place ->
         placeText place <> " names " <> path <> ", which is none of the texts"
     Unreadable (StorePath path) place why ->

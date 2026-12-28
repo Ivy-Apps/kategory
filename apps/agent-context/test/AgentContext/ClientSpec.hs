@@ -98,6 +98,37 @@ spec = do
             for_ [skill "description: a", "description: a", "---\ndescription: a\n"] $
                 \text -> description text `shouldBe` Left NoDescription
 
+    describe "preloadsExactly" $ do
+        it "takes the same skills in the same order only" $ hedgehog $ do
+            let skills = Gen.list (Range.linear 0 2) (Gen.element ["a", "b"])
+            wanted <- forAll skills
+            listed <- forAll skills
+            cover 10 "the same" (wanted == listed)
+            cover 20 "others" (wanted /= listed)
+            let front = ["skills:" | listed /= []] <> map ("  - " <>) listed
+            preloadsExactly
+                (map Testlib.skill wanted)
+                (described (front <> ["model: opus"]))
+                === (wanted == listed)
+
+        for_
+            [ (["a"], ["skills: [a]"])
+            , (["a"], ["skills:", "  - \"a\""])
+            , (["a"], ["skills:", "  - a", "skills:", "  - b"])
+            , (["a"], ["skills:", "  - a", "# more", "  - b"])
+            , (["a"], ["skills:", "  - a", "", "- b"])
+            , ([], ["skills:"])
+            , ([], ["skills : [a]"])
+            , ([], ["\"skills\":", "  - a"])
+            ]
+            $ \(wanted, front) ->
+                it ("refuses " <> show front <> " for " <> show wanted) $
+                    preloadsExactly (map Testlib.skill wanted) (described front)
+                        `shouldBe` False
+
+        it "reads no list outside the frontmatter" $
+            preloadsExactly [Testlib.skill "a"] (skill "skills:\n  - a") `shouldBe` False
+
     describe "clientMasks" $ do
         for_ varying $ \(client, line, expected) ->
             it ("masks on " <> show client <> ": " <> Text.unpack line) $ do

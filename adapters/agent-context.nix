@@ -17,5 +17,4 @@ inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.agent-context.check {
     (bind "opencode").flavors
   ];
   inherit (agents) fenceFixture;
-  inherit (agents.skills) frontmatter;
 }
