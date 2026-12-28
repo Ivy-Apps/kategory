@@ -1,6 +1,7 @@
 module Engine.Run.DecidedLineSpec (spec) where
 
 import Data.Foldable (for_)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.DecidedLine (DecidedLine (..), parseDecidedLine)
@@ -45,12 +46,10 @@ spec = describe "parseDecidedLine" $ do
             ]
             `shouldBe` replicate 6 Nothing
 
-    it "never fails on any text" . hedgehog $ do
-        line <- forAll (Gen.text (Range.linear 0 40) Gen.unicodeAll)
-        case parseDecidedLine line of
-            Just Blank -> pure ()
-            Just (Said _ _) -> pure ()
-            Nothing -> pure ()
+    it "reads a line whatever its text, only when it opens with a label" . hedgehog $ do
+        opening <- forAll (Gen.element ("" : map fst labels))
+        text <- forAll (Gen.text (Range.linear 0 40) Gen.unicodeAll)
+        isJust (parseDecidedLine (opening <> text)) === not (Text.null opening)
   where
     genWords = Gen.text (Range.linear 1 40) Gen.unicode
 

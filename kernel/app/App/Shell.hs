@@ -2880,7 +2880,7 @@ and says why.
 -}
 linesLogged ::
     Steps -> Maybe AgentId -> AgentRole -> Text -> LockedRun -> LinesLogged
-linesLogged steps agent role message (LockedRun stamp run) =
+linesLogged steps agent role message locked@(LockedRun stamp run) =
     case commit stamp run (map sourced unheld) of
         Right (new, after) ->
             LinesLogged
@@ -2888,10 +2888,7 @@ linesLogged steps agent role message (LockedRun stamp run) =
                 (recordedLines new <> untold)
                 (LockedRun stamp after)
         Left refusal ->
-            LinesLogged
-                []
-                (refusedText "handback" run refusal <> untold)
-                (LockedRun stamp run)
+            LinesLogged [] (refusedText "handback" run refusal <> untold) locked
   where
     sourced line = (Hook.lineSource run.state.run agent line, Handback.lineEvent line)
     unheld =
