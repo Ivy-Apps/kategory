@@ -3,8 +3,9 @@
 #
 # The result is the installed `agent-context`; `passthru.tooling` its dev
 # shell, runners and checks (tools/haskell); `passthru.check` makes the check of
-# contexts.lock (check.nix). Hand-written in cabal2nix's shape, as the kernel's
-# is (kernel/default.nix says why): every dependency in agent-context.cabal is
+# contexts.lock (check.nix), `passthru.delivery` a client's delivery check
+# (delivery.nix). Hand-written in cabal2nix's shape, as the kernel's is
+# (kernel/default.nix says why): every dependency in agent-context.cabal is
 # named here too.
 {
   pkgs,
@@ -117,6 +118,10 @@ let
       passthru = {
         inherit tooling;
         check = import ./check.nix {
+          inherit pkgs;
+          agent-context = installed;
+        };
+        delivery = import ./delivery.nix {
           inherit pkgs;
           agent-context = installed;
         };

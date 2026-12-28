@@ -116,11 +116,13 @@
 
           # What each agent is given, against the committed
           # apps/agent-context/contexts.lock. On every system: it needs no
-          # Claude Code or OpenCode package.
-          agent-context = import ./adapters/agent-context.nix {
-            inherit inputs pkgs;
-            root = self;
-          };
+          # Claude Code or OpenCode package. Whether it arrives is for
+          # claude-delivery and opencode-delivery, below.
+          agent-context =
+            (import ./adapters/agent-context.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).lock;
 
           # The ~/.claude.json MCP structure and the secret file guard, against
           # synthetic servers and secret paths.
@@ -358,9 +360,10 @@
               root = self;
             }).checkReviewClosure;
         }
-        # The pinned OpenCode's hook contract, offline against a scripted
-        # model: see backends/opencode/probe-hooks.py. Linux only, as
-        # probe-agents-hooks.
+        # The pinned OpenCode offline against a scripted model: its hook
+        # contract, see backends/opencode/probe-hooks.py, and what it sends for
+        # every agent, see apps/agent-context/delivery.nix. Linux only, as
+        # their Claude Code twins.
         //
           pkgs.lib.optionalAttrs
             (pkgs.stdenv.isLinux && self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory)
@@ -370,6 +373,13 @@
                   inherit inputs pkgs;
                   root = self;
                 }).checkProbeHooks;
+              inherit
+                (import ./adapters/agent-context.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                })
+                opencode-delivery
+                ;
             }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
@@ -379,10 +389,18 @@
         # Linux only, as the Darwin sandbox cannot launch Chromium.
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           qa = (import ./apps/playwright { inherit pkgs; }).checkQa;
-          # The pinned Claude Code's hook contract, offline against a scripted
-          # model: see backends/claude-code/hooks/contract/default.nix. Linux
-          # only, as CI is.
+          # The pinned Claude Code offline against a scripted model: its hook
+          # contract, see backends/claude-code/hooks/contract/default.nix, and
+          # what it sends for every agent, see apps/agent-context/delivery.nix.
+          # Linux only, as CI is.
           probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.check;
+          inherit
+            (import ./adapters/agent-context.nix {
+              inherit inputs pkgs;
+              root = self;
+            })
+            claude-delivery
+            ;
 
           # The generated systemd unit of homeModules.state-listener.
           state-listener-module = unitCheck {
