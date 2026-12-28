@@ -1,7 +1,7 @@
 module AgentContext.LockSpec (spec) where
 
 import AgentContext.Lock
-import AgentContext.LockGen (genLock, lockOf)
+import AgentContext.LockGen (genLock, lockOf, provides)
 import AgentContext.Testlib (name, replaced)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
@@ -18,7 +18,10 @@ spec = do
     describe "write" $ do
         it "reads back as the same lock" $ hedgehog $ do
             lock <- forAll genLock
-            cover 20 "has a flavor with a name" (any (not . null) lock.flavors)
+            cover
+                20
+                "has a flavor with a name"
+                (any (not . null . (.contexts)) lock.flavors)
             parse (write lock) === Right lock
 
         it "gives each row, key and name a line, keys sorted" $
@@ -57,12 +60,16 @@ spec = do
                 `shouldBe` Left (KeyTwice (name "role/skeptic") (Key "b.md"))
 
         it "refuses a flavor name with no context" $
-            parseWith "\"b.md\",\n      \"lead/plain\"" "\"b.md\",\n      \"lead/x\""
+            parseWith "\"lead/plain\",\n" "\"lead/x\",\n"
                 `shouldBe` Left (NameWithoutContext (Flavor "opencode") (name "lead/x"))
 
-        it "refuses a flavor's text that is not there" $
-            parseWith "\"b.md\",\n      \"lead" "\"c.md\",\n      \"lead"
-                `shouldBe` Left (EveryAgentWithoutText (Flavor "opencode") (Key "c.md"))
+        for_ [("for every agent", "everyAgent", "b.md"), ("in a file", "files", "a.md")] $
+            \(what, field, key) ->
+                it ("refuses a flavor's text " <> what <> " that is not there") $ do
+                    let listing = (("\"" <> field <> "\": [\n        \"") <>)
+
+                    parseWith (listing key) (listing "c.md")
+                        `shouldBe` Left (FlavorKeyWithoutText (Flavor "opencode") (Key "c.md"))
 
     describe "parseName" $
         it "refuses what is no name, or could be two" $
@@ -81,7 +88,8 @@ sample =
     lockOf
         [("b.md", ""), ("a.md", "## Coding style\n\233\n\n# C\n")]
         [("role/skeptic", ["b.md", "a.md"]), ("lead/plain", [])]
-        [("opencode", ["role/skeptic", "lead/plain", "b.md"])]
+        [ ("opencode", provides ["role/skeptic", "lead/plain"] ["b.md"] ["b.md", "a.md"])
+        ]
 
 sampleFile :: Text
 sampleFile =
@@ -95,11 +103,19 @@ sampleFile =
         , "    ]"
         , "  },"
         , "  \"flavors\": {"
-        , "    \"opencode\": ["
-        , "      \"b.md\","
-        , "      \"lead/plain\","
-        , "      \"role/skeptic\""
-        , "    ]"
+        , "    \"opencode\": {"
+        , "      \"contexts\": ["
+        , "        \"lead/plain\","
+        , "        \"role/skeptic\""
+        , "      ],"
+        , "      \"everyAgent\": ["
+        , "        \"b.md\""
+        , "      ],"
+        , "      \"files\": ["
+        , "        \"a.md\","
+        , "        \"b.md\""
+        , "      ]"
+        , "    }"
         , "  },"
         , "  \"texts\": {"
         , "    \"a.md\": ["

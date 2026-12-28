@@ -5,7 +5,7 @@ module AgentContext.Lock (
     Lock (texts, contexts, flavors),
     mkLock,
     empty,
-    Item (..),
+    Provides (..),
     Key (..),
     sectionText,
     Row (..),
@@ -61,21 +61,28 @@ data Lock = Lock
     { texts :: Map Key [Row]
     , contexts :: Map Name [Key]
     -- ^ In the order they are read.
-    , flavors :: Map Flavor (Set Item)
+    , flavors :: Map Flavor Provides
     }
     deriving stock (Eq, Show)
 
 -- | What an install gives its agents.
-data Item
-    = Reads Name
-    | -- | A text all its agents get, beside their contexts.
-      EveryAgent Key
-    deriving stock (Eq, Ord, Show)
+data Provides = Provides
+    { contexts :: Set Name
+    , everyAgent :: Set Key
+    -- ^ The texts all its agents get, beside their contexts.
+    , files :: Set Key
+    -- ^ The texts it installs, each as a file of its own.
+    }
+    deriving stock (Eq, Show)
+
+instance FromJSON Provides where
+    parseJSON = withObject "flavor" $ \o ->
+        Provides <$> o .: "contexts" <*> o .: "everyAgent" <*> o .: "files"
 
 mkLock ::
     Map Key [Row] ->
     Map Name [Key] ->
-    Map Flavor (Set Item) ->
+    Map Flavor Provides ->
     Either Refusal Lock
 mkLock texts contexts flavors = do
     traverse_
@@ -94,15 +101,15 @@ mkLock texts contexts flavors = do
     traverse_
         (Left . uncurry NameWithoutContext)
         [ (flavor, name)
-        | (flavor, items) <- Map.toList flavors
-        , Reads name <- toList items
+        | (flavor, provides) <- Map.toList flavors
+        , name <- toList provides.contexts
         , Map.notMember name contexts
         ]
     traverse_
-        (Left . uncurry EveryAgentWithoutText)
+        (Left . uncurry FlavorKeyWithoutText)
         [ (flavor, key)
-        | (flavor, items) <- Map.toList flavors
-        , EveryAgent key <- toList items
+        | (flavor, provides) <- Map.toList flavors
+        , key <- toList (provides.everyAgent <> provides.files)
         , Map.notMember key texts
         ]
     pure Lock {texts, contexts, flavors}
@@ -215,42 +222,36 @@ nameIn :: Text -> Parser Name
 nameIn name =
     maybe (fail ("no such kind of name: " <> show name)) pure (parseName name)
 
--- | A name starts with its kind. No text's path starts so.
-instance FromJSON Item where
-    parseJSON = withText "name or text" $ \item ->
-        if any ((`Text.isPrefixOf` item) . (<> "/") . fst) nameKinds
-            then Reads <$> nameIn item
-            else pure (EveryAgent (Key item))
-
-itemText :: Item -> Text
-itemText = \case
-    Reads name -> nameText name
-    EveryAgent (Key key) -> key
-
 {- | JSON with sorted keys, a line per row, key and name, and a final newline: one
 changed section is one changed line.
 -}
 write :: Lock -> ByteString
 write lock =
-    block 0 "{" "}" [contexts, flavors, texts] <> "\n"
+    members 0 [("contexts", contexts), ("flavors", flavors), ("texts", texts)]
+        <> "\n"
   where
-    contexts =
-        part "contexts" . Map.mapKeys nameText . fmap (map atom) $ lock.contexts
-    flavors =
-        part "flavors"
-            . Map.mapKeys (\(Flavor flavor) -> flavor)
-            . fmap (map atom . sort . map itemText . toList)
-            $ lock.flavors
-    texts =
-        part "texts" . Map.mapKeys (\(Key key) -> key) . fmap (map rowLine) $
-            lock.texts
-    part name lists =
-        member name . block 1 "{" "}" $
-            [ member key (block 2 "[" "]" items)
-            | (key, items) <- Map.toAscList lists
+    contexts = part nameText (list 2 . map atom) lock.contexts
+    flavors = part (\(Flavor flavor) -> flavor) provided lock.flavors
+    texts = part (\(Key key) -> key) (list 2 . map rowLine) lock.texts
+    provided provides =
+        members
+            2
+            [
+                ( "contexts"
+                , list 3 . map atom . sort . map nameText . toList $ provides.contexts
+                )
+            , ("everyAgent", keys provides.everyAgent)
+            , ("files", keys provides.files)
             ]
-    member :: Text -> ByteString -> ByteString
-    member key value = atom key <> ": " <> value
+    keys = list 3 . map atom . toList
+    part :: (k -> Text) -> (a -> ByteString) -> Map k a -> ByteString
+    part keyText value = members 1 . Map.toAscList . Map.mapKeys keyText . fmap value
+    list depth = block depth "[" "]"
+
+-- | An object at a depth, its members in the order given.
+members :: Int -> [(Text, ByteString)] -> ByteString
+members depth values =
+    block depth "{" "}" [atom key <> ": " <> value | (key, value) <- values]
 
 rowLine :: Row -> ByteString
 rowLine Row {section = SectionName section, bytes, hash = Fingerprint hash} =
@@ -294,7 +295,7 @@ data Refusal
     | KeyWithoutText Name Key
     | KeyTwice Name Key
     | NameWithoutContext Flavor Name
-    | EveryAgentWithoutText Flavor Key
+    | FlavorKeyWithoutText Flavor Key
     deriving stock (Eq, Show)
 
 refusalText :: Refusal -> Text
@@ -307,5 +308,5 @@ refusalText = \case
     KeyTwice name (Key key) -> nameText name <> " lists " <> key <> " twice"
     NameWithoutContext flavor name ->
         flavorText flavor <> " lists " <> nameText name <> ", which has no context"
-    EveryAgentWithoutText flavor (Key key) ->
+    FlavorKeyWithoutText flavor (Key key) ->
         flavorText flavor <> " lists " <> key <> ", which has no text"

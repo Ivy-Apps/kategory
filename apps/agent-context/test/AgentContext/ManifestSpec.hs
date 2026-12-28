@@ -2,6 +2,7 @@ module AgentContext.ManifestSpec (spec) where
 
 import AgentContext.Canonical (StorePath (..))
 import AgentContext.Lock hiding (Refusal, parse)
+import AgentContext.LockGen (provides)
 import AgentContext.Manifest
 import AgentContext.Section (SectionName (..))
 import AgentContext.Testlib (config, name, replaced, skill)
@@ -10,7 +11,6 @@ import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -67,7 +67,7 @@ spec = do
                 ( "a file of a text that is not there"
                 , "\"claude/qa/ref.md\": {\"text\": \"skills/qa/ref.md\"}"
                 , "\"claude/qa/ref.md\": {\"text\": \"gone.md\"}"
-                , HoldsNoText (Flavor "claude") "claude/qa/ref.md"
+                , LockRefused (FlavorKeyWithoutText (Flavor "claude") (Key "gone.md"))
                 )
             ,
                 ( "a text for every agent that no file installs"
@@ -173,14 +173,27 @@ spec = do
                     fmap (map fileOf . snd) (builtFrom json contents Map.empty)
                         `shouldBe` Right expected
 
-        it "lists a flavor's names and what all its agents get" $
+        it "lists a flavor's names, what all its agents get and its text files" $
             Map.lookup (Flavor "oc") . (.flavors) . fst
                 <$> built files Map.empty
                 `shouldBe` Right
-                    ( Just . Set.fromList $
-                        EveryAgent (Key "glossary.nix")
-                            : map (Reads . name) ["lead/headless", "role/r", "skill/qa"]
+                    ( Just $
+                        provides
+                            ["lead/headless", "role/r", "skill/qa"]
+                            ["glossary.nix"]
+                            ["glossary.nix", "skills/qa/ref.md"]
                     )
+
+        it "gives another lock when one flavor of two stops installing a text" $ do
+            let refOnClaude =
+                    ",\n    \"claude/qa/ref.md\": {\"text\": \"skills/qa/ref.md\"}"
+                lockFrom json = fst <$> builtFrom json files Map.empty
+
+            ( (/=)
+                    <$> lockFrom manifestJson
+                    <*> lockFrom (replaced refOnClaude "" manifestJson)
+                )
+                `shouldBe` Right True
 
     describe "a store path a text names" $ do
         let naming = Map.insert "steps.json" ("{\"a\": \"read " <> secrets <> ".\"}") files

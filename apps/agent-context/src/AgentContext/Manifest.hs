@@ -43,7 +43,6 @@ import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -173,12 +172,6 @@ its references are the manifest's too.
 refusals :: Manifest file -> [Refusal]
 refusals manifest =
     either (pure . LockRefused) (const []) lock
-        <> [ HoldsNoText flavor installed.path
-           | (flavor, install) <- flavors
-           , installed <- install.files
-           , OneText key <- [installed.holds]
-           , Map.notMember key manifest.texts
-           ]
         <> [ EveryAgentNotInstalled flavor key
            | (flavor, install) <- flavors
            , key <- install.everyAgent
@@ -197,7 +190,10 @@ refusals manifest =
            ]
   where
     lock =
-        mkLock ([] <$ manifest.texts) manifest.contexts (itemsOf <$> manifest.installed)
+        mkLock
+            ([] <$ manifest.texts)
+            manifest.contexts
+            (provides <$> manifest.installed)
     flavors = Map.toList manifest.installed
 
 -- | The leads whose sessions a flavor starts, each once.
@@ -251,7 +247,7 @@ build manifest stores = do
     rows <- Map.traverseWithKey rowsOf manifest.texts
     lock <-
         first LockRefused $
-            mkLock rows manifest.contexts (itemsOf <$> manifest.installed)
+            mkLock rows manifest.contexts (provides <$> manifest.installed)
     pure (lock, unlike <> foldMap badPath (Map.toList stores))
   where
     unlike = foldMap (uncurry (notItsTexts manifest)) (Map.toList manifest.installed)
@@ -276,11 +272,15 @@ entries :: Key -> SourceText Text -> Either Refusal (Map Text Text)
 entries key source =
     first (NotATable key . Text.pack) (eitherDecodeStrict (encodeUtf8 source.file))
 
-itemsOf :: Install file -> Set Item
-itemsOf install =
-    Set.fromList $
-        [Reads name | InContext name <- map (.holds) install.files]
-            <> map EveryAgent install.everyAgent
+provides :: Install file -> Provides
+provides install =
+    Provides
+        { contexts = Set.fromList [name | InContext name <- holds]
+        , everyAgent = Set.fromList install.everyAgent
+        , files = Set.fromList [key | OneText key <- holds]
+        }
+  where
+    holds = map (.holds) install.files
 
 notItsTexts :: Manifest Text -> Flavor -> Install Text -> [Finding]
 notItsTexts manifest flavor install =
@@ -359,8 +359,6 @@ data Refusal
     = -- | With the JSON reader's words.
       NotAManifest Text
     | NotATable Key Text
-    | -- | An installed file of a text that is not there.
-      HoldsNoText Flavor FilePath
     | EveryAgentNotInstalled Flavor Key
     | -- | A skill is typed in a lead's session, so its flavor installs one lead.
       SkillNeedsOneLead Flavor SkillId
@@ -373,8 +371,6 @@ refusalText :: Refusal -> Text
 refusalText = \case
     NotAManifest why -> "not a manifest: " <> why
     NotATable (Key key) why -> key <> " is no table of texts: " <> why
-    HoldsNoText flavor path ->
-        placeText (InInstalled flavor path) <> " holds a text that is not there"
     EveryAgentNotInstalled flavor (Key key) ->
         flavorText flavor
             <> " gives every agent "

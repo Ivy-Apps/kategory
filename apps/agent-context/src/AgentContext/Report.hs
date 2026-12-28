@@ -32,6 +32,8 @@ data Entry
       WholeFlavor Way Flavor
     | -- | A name in a flavor both locks have.
       Listed Way Flavor Name
+    | -- | A text both locks have, as a file of a flavor both have.
+      InstalledFile Way Flavor Key
     | Reaches Change Readers
     deriving stock (Eq, Ord, Show)
 
@@ -75,7 +77,13 @@ report old new =
         <> map (uncurry WholeFlavor) (onlyIn (flavors old) (flavors new))
         <> [ Listed way flavor name
            | (flavor, (before, after)) <- shared old.flavors new.flavors
-           , (way, name) <- onlyIn (namesIn before) (namesIn after)
+           , (way, name) <- onlyIn before.contexts after.contexts
+           ]
+        <> [ InstalledFile way flavor key
+           | (flavor, (before, after)) <- shared old.flavors new.flavors
+           , (way, key) <- onlyIn before.files after.files
+           , -- A text only one lock has is lost or gained as a whole below.
+           Set.member key inBoth
            ]
         <> map (uncurry Reaches) (sortOn ((== OnDemand) . snd) (Map.toList byChange))
   where
@@ -115,16 +123,11 @@ keysOf = \case
     SectionOrder key -> [key]
     TextOrder -> []
 
-namesIn :: Set Item -> Set Name
-namesIn items = Set.fromList [name | Reads name <- Set.toList items]
-
 -- | Everyone who gets texts, and which.
 readers :: Lock -> Map Reader [Key]
 readers lock =
     Map.mapKeysMonotonic StartOf lock.contexts
-        <> Map.mapKeysMonotonic EveryAgentOf (everyAgent <$> lock.flavors)
-  where
-    everyAgent items = [key | EveryAgent key <- Set.toList items]
+        <> Map.mapKeysMonotonic EveryAgentOf (Set.toList . (.everyAgent) <$> lock.flavors)
 
 onlyIn :: (Ord a) => Set a -> Set a -> [(Way, a)]
 onlyIn old new =
@@ -235,7 +238,13 @@ entryLines = \case
     WholeFlavor Gained flavor -> flavorText flavor <> ": new" :| []
     Listed way flavor name ->
         flavorText flavor <> ": " <> wayText way <> " " <> startText name :| []
+    InstalledFile way flavor (Key key) ->
+        flavorText flavor <> ": " <> installsText way <> " " <> key :| []
     Reaches change reached -> changeLines reached change
+  where
+    installsText = \case
+        Lost -> "no longer installs"
+        Gained -> "now installs"
 
 changeLines :: Readers -> Change -> NonEmpty Text
 changeLines reached = \case

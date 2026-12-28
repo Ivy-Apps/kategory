@@ -1,8 +1,8 @@
 module AgentContext.ReportSpec (spec) where
 
 import AgentContext.Gen (genSections)
-import AgentContext.Lock
-import AgentContext.LockGen (genLockPair, lockOf)
+import AgentContext.Lock hiding (Provides (..))
+import AgentContext.LockGen (genLockPair, lockOf, provides)
 import AgentContext.Report
 import AgentContext.Section
 import Data.Bifunctor (bimap)
@@ -121,21 +121,46 @@ spec = do
                     []
         golden "every-agent" $
             rendered
-                (lockOf texts contexts [("opencode", [tests]), ("review", [tests])])
+                ( lockOf
+                    texts
+                    contexts
+                    [("opencode", everyAgent [tests]), ("review", everyAgent [tests])]
+                )
                 ( lockOf
                     (edit tests (const "# Tests\nq\n") texts)
                     contexts
-                    [("opencode", [tests]), ("review", [])]
+                    [("opencode", everyAgent [tests]), ("review", everyAgent [])]
                 )
         golden "flavor" $
             rendered
-                (lockOf texts contexts [("claude-code", map fst contexts), ("review", [])])
+                ( lockOf
+                    texts
+                    contexts
+                    [("claude-code", naming (map fst contexts)), ("review", naming [])]
+                )
                 ( lockOf
                     texts
                     (("role/new", [common]) : filter ((/= "skill/ship") . fst) contexts)
-                    [("claude-code", ["lead/plain", "role/new"]), ("opencode", [])]
+                    [("claude-code", naming ["lead/plain", "role/new"]), ("opencode", naming [])]
+                )
+        golden "installed" $
+            rendered
+                ( lockOf
+                    (filter ((/= engineering) . fst) texts)
+                    []
+                    [("claude-code", installing [tests, common]), ("opencode", installing [tests])]
+                )
+                ( lockOf
+                    (filter ((/= common) . fst) texts)
+                    []
+                    [ ("claude-code", installing [researching, engineering])
+                    , ("opencode", installing [tests])
+                    ]
                 )
   where
+    naming names = provides names [] []
+    everyAgent keys = provides [] keys []
+    installing = provides [] []
     halves key
         | key == engineering = ["intro.md", "style.md"]
         | otherwise = [key]
@@ -158,6 +183,7 @@ partlyNamed = \case
     Context _ _ -> Set.empty
     WholeFlavor _ _ -> Set.empty
     Listed {} -> Set.empty
+    InstalledFile {} -> Set.empty
 
 -- | No context reads a text twice, as in a real lock.
 readOnce :: Lock -> Lock
@@ -169,6 +195,7 @@ mirrored = \case
     Context way name -> Context (other way) name
     WholeFlavor way flavor -> WholeFlavor (other way) flavor
     Listed way flavor name -> Listed (other way) flavor name
+    InstalledFile way flavor key -> InstalledFile (other way) flavor key
     Reaches change readers -> Reaches (back change) readers
   where
     other = \case

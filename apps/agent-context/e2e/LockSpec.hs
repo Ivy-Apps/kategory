@@ -10,7 +10,7 @@ import System.Directory (removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
-import Testlib (agentContext, refuses, withFiles)
+import Testlib (agentContext, refuses, withFiles, writeManifest)
 
 spec :: Spec
 spec = describe "agent-context's locks" $ do
@@ -30,6 +30,19 @@ spec = describe "agent-context's locks" $ do
                                 , "  role.md > Role"
                                 , "    changed, still 25 bytes"
                                 , "    reaches: role r"
+                                ]
+                           , ""
+                           )
+
+    it "exits 1 on a text one flavor of two no longer installs" $ withFiles $ \dir -> do
+        lockAs dir "old.lock"
+        writeManifest dir ["opencode"]
+        lockAs dir "new.lock"
+        diff dir
+            `shouldReturn` ( ExitFailure 1
+                           , unlines
+                                [ "agent-context: what agents read changed."
+                                , "  flavor claude: no longer installs note.md"
                                 ]
                            , ""
                            )

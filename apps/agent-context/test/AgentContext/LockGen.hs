@@ -1,5 +1,5 @@
 -- | Generators and builders of locks for the specs.
-module AgentContext.LockGen (genLock, genLockPair, lockOf) where
+module AgentContext.LockGen (genLock, genLockPair, lockOf, provides) where
 
 import AgentContext.Lock
 import AgentContext.Section
@@ -14,22 +14,25 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 
-type Parts = (Map Key [Row], Map Name [Key], Map Flavor (Set Item))
+type Parts = (Map Key [Row], Map Name [Key], Map Flavor Provides)
 
--- | A lock of these Markdown texts, contexts and flavors of names and keys.
-lockOf :: [(Text, Text)] -> [(Text, [Text])] -> [(Text, [Text])] -> Lock
+-- | A lock of these Markdown texts, contexts and flavors.
+lockOf :: [(Text, Text)] -> [(Text, [Text])] -> [(Text, Provides)] -> Lock
 lockOf texts contexts flavors =
     lockFrom
         ( Map.fromList [(Key key, map rowOf (split text)) | (key, text) <- texts]
         , Map.fromList [(name who, map Key keys) | (who, keys) <- contexts]
-        , Map.fromList
-            [ (Flavor flavor, Set.fromList (map item items))
-            | (flavor, items) <- flavors
-            ]
+        , Map.fromList [(Flavor flavor, given) | (flavor, given) <- flavors]
         )
 
-item :: Text -> Item
-item text = maybe (EveryAgent (Key text)) Reads (parseName text)
+-- | A flavor of these names, texts for every agent and installed texts.
+provides :: [Text] -> [Text] -> [Text] -> Provides
+provides names everyAgent files =
+    Provides
+        { contexts = Set.fromList (map name names)
+        , everyAgent = Set.fromList (map Key everyAgent)
+        , files = Set.fromList (map Key files)
+        }
 
 lockFrom :: Parts -> Lock
 lockFrom (texts, contexts, flavors) =
@@ -104,12 +107,13 @@ genRows = Gen.list (Range.constant 0 4) $ do
 genKeys :: Map Key [Row] -> Gen [Key]
 genKeys = Gen.shuffle <=< Gen.subsequence . Map.keys
 
-genFlavors :: Map Key [Row] -> Map Name [Key] -> Gen (Map Flavor (Set Item))
+genFlavors :: Map Key [Row] -> Map Name [Key] -> Gen (Map Flavor Provides)
 genFlavors texts contexts =
     genMap 2 (Flavor <$> Gen.element ["claude-code", "opencode"]) $
-        Set.fromList <$> Gen.subsequence items
+        Provides <$> some contexts <*> some texts <*> some texts
   where
-    items = map Reads (Map.keys contexts) <> map EveryAgent (Map.keys texts)
+    some :: (Ord k) => Map k a -> Gen (Set k)
+    some = fmap Set.fromList . Gen.subsequence . Map.keys
 
 genMap :: (Ord k) => Int -> Gen k -> Gen a -> Gen (Map k a)
 genMap most key value = Gen.map (Range.constant 0 most) ((,) <$> key <*> value)
