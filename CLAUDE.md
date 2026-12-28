@@ -9,14 +9,15 @@ Entry point: `flake.nix`.
 ```
 flake.nix       - outputs: packages, apps, devShells, checks, homeModules
 lib/            - flake helpers (systems, binary caches)
-adapters/       - bind flake inputs to host-agnostic programs and modules (agents.nix, claude-code.nix)
+adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.nix)
 kernel/         - the Haskell `state` kernel, its own Cabal package
+frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
+backends/       - one folder per vendor: its build of that config (claude-code, opencode)
+apps/           - products beside the harness (olog, playwright, pr-review, harness-dry-run)
+tools/          - checks and build helpers for any project
+  tech-checks/  - `<tech>-<kind>` checks, treefmt
+  shell-check/  - `writeShellApplication` and its rules
 modules/        - Home Manager modules a host imports (state-listener)
-programs/       - reusable, host-agnostic program configs
-frontend/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
-apps/olog/  - `olog`, its own Haskell package: checks and draws ologs
-tools/tech-checks/ - `<tech>-<kind>` checks, treefmt
-tools/shell-check/ - `writeShellApplication` and its rules
 shells/         - dev shells (default for repo recipes)
 deslop/         - the architecture rules `deslop check .` enforces, and their baseline; the kernel's: `kernel/deslop/`
 docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
@@ -35,29 +36,45 @@ Everything else is untouched. Applying twice equals applying once.**
 - Untouched: never written.
 
 Effect scripts never branch on prior state or on run order. Details:
-`.claude/rules/reproducibility.md`, loaded under `programs/`,
-`kernel/` and `modules/`.
+`.claude/rules/reproducibility.md`, loaded under `frontend/`,
+`backends/`, `apps/`, `tools/`, `kernel/` and `modules/`.
 
 ## Architecture
 
-Imports flow one way: `flake.nix` -> `lib/`, `shells/` and `adapters/` ->
-`modules/` and `programs/`, with `modules/` -> `programs/` and
-`frontend/` -> `kernel/`. `just check` enforces it with
+Each top folder has one rule that lists all it may import, so a new folder in
+it is guarded from its first file. Another part is entered by its `default.nix`
+only. `just check` enforces it with
 [Deslop](https://github.com/Ivy-Apps/deslop) against `deslop/rules/architecture.yaml`,
 and the kernel's own layers against `kernel/deslop/rules/`;
 see `docs/adr/0008-deslop-enforces-the-architecture.md`.
 
-- `programs/`: plain Nix functions returning an attrset of derivations. They
-  know nothing of hosts, users or activation, so any flake can reuse them.
-- `kernel/`: imports nothing outside itself. Nix code enters it by its `default.nix` only.
-- `adapters/`: a program never sees `inputs`. An adapter takes `inputs`,
-  picks the packages and `flake = false` sources a program or module needs,
-  and calls its `default.nix`. No logic, no other imports.
-- `modules/`: Home Manager modules, exported as `homeModules.<name>`. They
-  take part in a host's activation, so `programs/` need not; each imports
-  only `programs/` (`docs/adr/0030-modules-layer.md`).
-- `shells/`: dev shells, composed from `programs/`.
+| Folder | Imports, besides itself |
+|---|---|
+| `flake.nix` | `lib/`, `shells/`, `adapters/`, tools, apps |
+| `adapters/` | flake inputs and every part: `frontend/`, `kernel/`, backends, tools, apps, modules |
+| `kernel/` | nothing |
+| `frontend/` | `kernel/`, tools, `docs/`, `.claude/skills/` |
+| `backends/<vendor>/` | tools, `CLAUDE.md` |
+| `apps/<name>/` | tools |
+| `tools/<name>/` | other tools, `.github/`, the root config files its rule lists |
+| `modules/<name>/` | tools, apps |
+| `shells/` | flake inputs, `frontend/`, tools |
+| `lib/` | flake inputs |
+
+- `frontend/`, `backends/`, `apps/`, `tools/`: plain Nix functions returning an
+  attrset of derivations. They know nothing of hosts, users or activation, so
+  any flake can reuse them.
+- `backends/`: a backend is handed the frontend as an argument and never sees
+  another backend.
+- `adapters/`: a part never sees `inputs`. An adapter takes `inputs`, picks the
+  packages and `flake = false` sources a part needs, and calls its
+  `default.nix`. No logic.
+- `modules/`: Home Manager modules, exported as `homeModules.<name>`. They take
+  part in a host's activation, so the other parts need not
+  (`docs/adr/0030-modules-layer.md`).
 - `lib/`: only `flake.nix` imports it; everything else is handed what it needs.
+- A file outside the folders and root files the rules list fails: a new top
+  folder needs its rule.
 
 ## Checks
 
@@ -66,7 +83,7 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
 1. A skill, subagent role or instruction `.md` edit: `nix build --no-link .#checks.x86_64-linux.agents`,
    `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
    and `.#checks.x86_64-linux.typos`.
-2. A `programs/<x>` or `kernel/` edit: build that program's check - `claude-code`, `claude-config`,
+2. An edit in `backends/`, `apps/`, `tools/` or `kernel/`: build that part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
    `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
@@ -75,7 +92,8 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
    An added, moved or re-pointed import: `nix develop -c just architecture`.
 3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and
    `just tech shell`.
-4. A `.md` edit or a moved file: `just links`.
+4. A `.md` edit or a moved file: `just links`. A moved file or a rule's `paths:`:
+   `.#checks.x86_64-linux.chief-vision` too, which fails on a glob that matches no file.
 5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
    compares the branch with main's stored baseline; never rerun main by hand.
@@ -101,8 +119,8 @@ Details: `.claude/rules/secrets.md`.
 
 ## Agent Configuration
 
-**`frontend/` is the vendor-free frontend; each agent's own program is a
-thin backend.**
+**`frontend/` is the vendor-free frontend; each `backends/<vendor>/` is a thin
+backend.**
 
 **The logic ladder: pure Haskell >> impure Haskell >> hooks >> prose**
 (`.claude/rules/agents-logic-ladder.md`).
@@ -117,7 +135,7 @@ under its folder; why: `docs/adr/0011-agent-compiler.md`.
 The user's NixOS host config consumes kategory. It lives in the public repo
 https://github.com/ILIYANGERMANOV/nixos. Host-side Nix config goes in a PR
 there, never here: systemd units, deployment, `flake.lock` bumps of the
-kategory input. kategory ships only reusable, host-agnostic programs and
+kategory input. kategory ships only reusable, host-agnostic parts and
 modules.
 
 ## Public repository

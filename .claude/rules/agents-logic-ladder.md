@@ -3,9 +3,7 @@ paths:
   - "frontend/**"
   - "kernel/**"
   - "adapters/agents.nix"
-  - "backends/claude-code/**"
-  - "backends/opencode/**"
-  - "programs/codex/**"
+  - "backends/**"
   - "adapters/claude-code.nix"
 ---
 

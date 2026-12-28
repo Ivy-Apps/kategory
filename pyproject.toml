@@ -50,7 +50,7 @@ ban-relative-imports = "all"
 # importlib can import. The seed keeps hypothesis the same on every run.
 addopts = "--import-mode=importlib -p no:cacheprovider --hypothesis-seed=0 -q"
 # A test imports what sits beside it: the harness, bash_commands.py. The
-# analyzer's differential test imports both programs.
+# analyzer's differential test imports both.
 pythonpath = [
   "frontend/hooks/guards/shared",
   "backends/claude-code/statusline",
@@ -90,7 +90,7 @@ root = "backends/claude-code/hooks/contract"
 
 # Sets bash_commands' shfmt for every test that imports it.
 [[tool.basedpyright.executionEnvironments]]
-root = "frontend/conftest.py"
+root = "conftest.py"
 extraPaths = ["frontend/hooks/guards/shared", "frontend/hooks"]
 
 # The guards import the hook contract and their shared modules from

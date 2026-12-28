@@ -14,7 +14,7 @@ from typing import cast
 from agent_hook import Json, parse_json
 
 # Substituted at build time by guards/default.nix; a test's comes from $SHFMT via
-# frontend/conftest.py.
+# the root conftest.py.
 SHFMT = "@shfmt@"
 SHFMT_TIMEOUT_SECONDS = 2
 # Longest first, so that `>>` is never read as `>`.

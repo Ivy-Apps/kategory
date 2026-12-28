@@ -3,8 +3,6 @@ paths:
   - "backends/claude-code/link/**"
   - "backends/claude-code/load/**"
   - "backends/claude-code/skills-link/**"
-  - "modules/home/claude*"
-  - "modules/home/factory/claude-factory.nix"
 ---
 
 ## Claude Code backend: install and launch
@@ -38,9 +36,9 @@ update the directory in place (`backends/claude-code/skills-link`), one atomic r
 link. Never replace the directory: deleting one empties it under a session that
 has it open, and Claude Code keeps its own `synced/` there.
 
-The factory's Remote Control units run the unwrapped binary, so
-`modules/home/factory/claude-factory.nix` installs the factory flavor's
-`runtime` too (listed in `frontend/profiles/base/profile.nix`).
+The factory's Remote Control units run the unwrapped binary, so the host
+repository's `modules/home/factory/claude-factory.nix` installs the factory
+flavor's `runtime` too (listed in `frontend/profiles/base/profile.nix`).
 
 ### Subagent files
 

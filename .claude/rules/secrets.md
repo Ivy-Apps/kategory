@@ -21,8 +21,8 @@ Anything depending on a secret keys off its availability and disables itself
 where it is absent - never assume every host has every secret, and never add
 a placeholder value to make a build pass.
 
-`programs/` takes the map as a plain parameter and stays host-agnostic: it
-gates on what it was handed, it never looks a host up. `frontend`
+`frontend/` and `backends/` take the map as a plain parameter and stay
+host-agnostic: they gate on what they were handed, they never look a host up. `frontend`
 (`lib/mcp.nix`) is the worked example - catalog entries name the secrets they
 need (`env.FIGMA_API_KEY = "figma-token"`), unavailable entries are dropped
 before any flavor sees them, and names are validated against the full catalog

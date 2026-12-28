@@ -176,21 +176,14 @@
           '';
 
           # That chief's vision loads for work on chief, and never for chief at
-          # work: its rule is a symlink to it, each of its `paths:` matches a
-          # file, and the installed skill neither holds nor names it.
+          # work: its rule is a symlink to it, and the installed skill neither
+          # holds nor names it. And that every rule can load: each glob of its
+          # `paths:` matches a file.
           chief-vision = pkgs.runCommand "chief-vision" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
             cd ${self}
             rule=.claude/rules/chief-vision.md vision=../../frontend/skills/custom/chief/VISION.md
             [ "$(readlink "$rule")" = "$vision" ] || { echo "ERROR: $rule is not a symlink to $vision" >&2; exit 1; }
-            paths=$(yq --front-matter=extract '.paths[]' "$rule")
-            [ -n "$paths" ] || { echo "ERROR: $rule has no paths:" >&2; exit 1; }
-            # Not `compgen -G`: it ignores globstar.
-            shopt -s globstar nullglob
-            while read -r path; do
-              files=($path)
-              # -e, not a count: nullglob keeps a dead path without a wildcard.
-              [ -e "''${files[0]:-}" ] || { echo "ERROR: $rule: no file matches $path" >&2; exit 1; }
-            done <<< "$paths"
+            bash -euo pipefail ${./lib/rule-paths.sh} .claude/rules/*.md
             skill=${skills.all.chief}
             [ -f "$skill/SKILL.md" ] || { echo "ERROR: no installed chief skill at $skill" >&2; exit 1; }
             [ ! -e "$skill/VISION.md" ] || { echo "ERROR: the installed chief skill holds VISION.md" >&2; exit 1; }

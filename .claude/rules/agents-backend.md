@@ -1,8 +1,6 @@
 ---
 paths:
-  - "backends/claude-code/**"
-  - "backends/opencode/**"
-  - "programs/codex/**"
+  - "backends/**"
   - "adapters/claude-code.nix"
   - "adapters/opencode.nix"
 ---
@@ -23,7 +21,7 @@ every mapping to the neutral contract, as `claude_adapter.py` does for Claude
 Code: tool names, `STATE_SESSION`, and the usage rows from those messages. The
 gaps are listed in the plugin's header and docs/KATEGORY.md.
 
-A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
+A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 | Part | Pure | Owns | Must not |
 |---|---|---|---|
