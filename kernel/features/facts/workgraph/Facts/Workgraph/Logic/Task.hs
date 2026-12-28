@@ -49,8 +49,6 @@ module Facts.Workgraph.Logic.Task (
     actedOn,
     closed,
     unmerged,
-    ruledImportant,
-    importantLines,
     merged,
     allParked,
     rounds,
@@ -83,7 +81,6 @@ import Engine.Plan.Work (
     AsChildRun (..),
     ChildRun (..),
     Edit (..),
-    Heard (..),
     Kind (..),
     Releases (..),
     Revision (..),
@@ -95,7 +92,6 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Said (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (AgentGone)
-import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
@@ -111,9 +107,7 @@ import Shared.Stored.StepArtifact (
     Tasks,
     Url (..),
     builtOn,
-    taskIdText,
     tasksInOrder,
-    urlText,
  )
 import Shared.Stored.Text (OneLine, oneLineText)
 
@@ -386,33 +380,6 @@ actedOn task url work =
 -- | The round may end: every task is merged, kept, delivered or parked.
 closed :: TaskWork -> Either Refusal ()
 closed = traverse_ (Left . Unmerged) . NonEmpty.nonEmpty . unmerged
-
-{- | A child of the task handed back a @READY@ carrying an 'Important'
-ruling, or the lead ruled one on a child's question: its PR body shows
-that ruling bold.
--}
-ruledImportant :: TaskWork -> TaskId -> Bool
-ruledImportant work task =
-    Important
-        `elem` [ weight
-               | childRun <- Work.childrenOf kind work task
-               , weight <- childRun.ruled : [w | Heard (Finished _ w) <- childRun.said]
-               ]
-
-{- | A @Ruling IMPORTANT@ line for each task 'ruledImportant', in the
-breakdown's order: a run's hand-back carries them, so the run above reads
-its READY as important and lists the ruling bold in its own PR body.
--}
-importantLines :: TaskWork -> [Text]
-importantLines work =
-    [ rulingPrefix Important
-        <> "task "
-        <> taskIdText task.id
-        <> foldMap ((" " <>) . urlText) (pullRequest work task.id)
-        <> ": a ruling on its work is IMPORTANT: bold in its PR body"
-    | task <- Work.nodesOf kind work
-    , ruledImportant work task.id
-    ]
 
 -- | The tasks neither merged, kept, delivered nor parked, in the breakdown's order.
 unmerged :: TaskWork -> [TaskId]

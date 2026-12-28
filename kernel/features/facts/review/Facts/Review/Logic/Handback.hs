@@ -78,9 +78,7 @@ import Facts.Review.Data.Stored.Finding (
     readPlace,
     severityText,
  )
-import Facts.Review.Data.Stored.Repair (
-    Repair (..),
- )
+import Facts.Review.Data.Stored.Repair (Repair (..))
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),
@@ -115,6 +113,7 @@ import Shared.Stored.StepArtifact (
     nonNone,
     parseNonBlank,
  )
+import Shared.Stored.Text (withoutMarker)
 
 {- | What one reviewer's hand-back says: the files it covered, its findings
 keyed by their local @F<k>@, each beside what its Exposure read gave, and
@@ -455,9 +454,7 @@ idUnmarked line = case Text.breakOn " " line of
 
 -- | The line less a CommonMark bullet before it: @- @, @* @ or @+ @.
 unbulleted :: Text -> Text
-unbulleted line =
-    maybe line Text.stripStart . asum . map (`Text.stripPrefix` line) $
-        ["- ", "* ", "+ "]
+unbulleted = withoutMarker ["- ", "* ", "+ "]
 
 {- | One finding from its header, @F<k> <place> <Severity> <title>@, and its
 indented lines: the why, then the @Fix:@ line, beside what its Exposure

@@ -26,7 +26,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Start (..))
-import Facts.Questions.Data.Stored.Question (Question (qid))
+import Facts.Questions.Api (Question (qid))
 import Processes.Chief.Logic.ChiefArchive (
     Kept,
     PrState (..),

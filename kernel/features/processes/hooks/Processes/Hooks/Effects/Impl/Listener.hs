@@ -17,7 +17,7 @@ import Data.Time (NominalDiffTime)
 import Effectful (Eff, IOE, liftIO, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
 import Engine.Store.Open (OpenRefusal)
-import Facts.Usage.Data.Stored.Usage (OtlpUsage (..), UsageRow)
+import Facts.Usage.Api (OtlpUsage (..), UsageRow)
 import GHC.Clock (getMonotonicTime)
 import Network.Socket (
     Family (AF_INET),

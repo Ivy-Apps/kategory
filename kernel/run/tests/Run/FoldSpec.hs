@@ -16,7 +16,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Combinator qualified as Combinator
+import Engine.Graph.Effect (Waiting (Ci))
 import Engine.Graph.Flow (
+    AgentRole (..),
     Flow (..),
     Group (..),
     Name (..),
@@ -41,12 +43,20 @@ import Engine.Graph.Path (ty, unrecorded)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
+    StateName (..),
     StepSet (stepName),
     spawnedOutcome,
     stateNameText,
  )
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Child (
+    Child (..),
+    Said (..),
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event (
     EngineEvent (..),
     Note (..),
@@ -54,87 +64,78 @@ import Engine.Run.Stored.Event (
     Session (..),
     Start (..),
  )
+import Engine.Run.Stored.Principal (
+    ChildTask (..),
+    Link (..),
+    Parent (..),
+    Principal (..),
+ )
+import Engine.Run.Stored.Span (
+    Checkout (..),
+    Harness (..),
+    SpanEnding (..),
+    SpanStart (..),
+    TokenWord (..),
+    Told (..),
+    toldWord,
+    unreported,
+ )
+import Engine.Run.Stored.Span qualified as Event (SpanOrigin (Continues, Fresh))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid, genStop)
 import Engine.Testlib.SpanGen (genSpanEnding, genTold)
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (SimplifyPR))
+import Facts.Delivery.Api (Outcome (..), Sing (SimplifyPR))
 import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Gaps.Api (GapEvent (..))
-import Facts.Gaps.Data.Stored.Gap (Tracked (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api (GapEvent (..), Tracked (..))
+import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (..),
- )
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), Sing (PlanS))
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Planning.Api (Outcome (..), Sing (PlanS))
+import Facts.Questions.Api (
     Above (..),
+    Asker (..),
+    Asking (..),
     Basis (..),
+    Decider (..),
     Decision (..),
     Kind (Design, Fact, Pick, Security),
+    Need (..),
+    Pending (..),
     Proposal (..),
     Question (..),
+    QuestionEvent (..),
     Reading (..),
     Refusal (ConfirmedRules, MayNotRule, MustAnswer, NoBasis),
+    Waits (..),
     deliver,
     handback,
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Testlib.QuestionGen (
     genProposal,
     genQuestion,
     genReading,
     genReply,
  )
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Cause qualified as Cause (
-    Listing (..),
-    causeIdText,
- )
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Raise qualified as Log (
-    Raise (..),
-    RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Reviewer (
+import Facts.Review.Api (
+    DiffFacts (..),
+    Outcome (..),
+    ReviewEvent (..),
     Reviewer (Grouped),
     ReviewerId (GroupId),
- )
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Slot (
+    ReviewerMove (..),
     ShardRef (WholeDiff),
+    Sing (HandBack),
     Slot (..),
+    Tier (Code),
+    Tiered (..),
+    skeptic,
     wholeDiff,
  )
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Diff (..),
-    Source (..),
-    SourceKind (..),
-    SourceOrigin (..),
- )
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (
-    Outcome (HandBackDone, OwnersDone, ReviewPlanDone, TriageRegroup),
-    Sing (HandBack),
- )
-import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Api qualified as Cause
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Review
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Roles (skeptic)
-import Facts.Review.Logic.Seed (DiffFacts (..), Tier (Code), Tiered (..))
 import Facts.Review.Testlib.FindingGen (
     genDecision,
     genFinding,
@@ -144,31 +145,25 @@ import Facts.Review.Testlib.FindingGen (
  )
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.SourceGen (genSource, genSourceOf)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Slice (
+import Facts.Workgraph.Api (
+    Outcome (..),
+    Sing (Breakdown, Merge, Refactor),
     Slice (..),
     SliceEnding (..),
     SliceJob (..),
     SliceMove (..),
- )
-import Facts.Workgraph.Data.Stored.Step.Build (
-    Outcome (ImplementDone, SliceDone),
-    Sing (Refactor),
- )
-import Facts.Workgraph.Data.Stored.Step.Fan (
-    Outcome (..),
-    Sing (Breakdown, Merge),
+    TaskState (..),
+    TaskWork,
+    WorkgraphEvent (..),
     engineers,
     implementers,
     reviewAgents,
  )
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Testlib.SliceGen (genTaskState, sliceOf)
-import Flows.Blocks.Logic.Block qualified as Block
+import Flows.Blocks.Api qualified as Block
 import Flows.Blocks.Testlib.Collect (Sing (Collect))
-import Flows.Engineer.Logic.Flow (engineer)
+import Flows.Engineer.Api (engineer)
 import Hedgehog (
     Gen,
     PropertyT,
@@ -198,8 +193,7 @@ import Run.Catalog (
     termSteps,
     unrecordedEvents,
  )
-import Run.Event hiding (Fresh, Merge)
-import Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
+import Run.Event
 import Run.Fold
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
@@ -271,11 +265,35 @@ import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
+import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
+import Shared.Stored.Id (
+    AgentId (..),
+    Digest (..),
+    EventId (..),
+    RunId,
+    SessionId (..),
+    SpanId (..),
+ )
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (nonBlankText)
+import Shared.Stored.StepArtifact (
+    BreakdownTasks (..),
+    Check (..),
+    Commit (..),
+    Judgement (..),
+    Label (..),
+    Picks (..),
+    PlanCall (..),
+    RunFlow (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    VerdictKey (..),
+    nonBlankText,
+ )
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (Trigger (ByInit))
@@ -1825,7 +1843,7 @@ spec = describe "Run.Fold" $ do
         loggedOnly <-
             forAll
                 ( Gen.choice
-                    [ (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
+                    [ OfFeedback <$> (FedBack <$> Gen.enumBounded <*> genNonBlank)
                     , Observed <$> genObservation
                     ]
                 )
@@ -3621,7 +3639,7 @@ questions = describe "questions" $ do
         (state, logged) <- forAll genAskLog
         let events = NonEmpty.toList logged
         let ruled = [(qid, ruling) | OfQuestion (RuledOn qid ruling) <- events]
-            sent = Text.lines (handback "READY ref" state.run [] state.rulings)
+            sent = Text.lines (handback "READY ref" state.run state.rulings)
         -- About 37% of runs: a 100-test run misses 15% on about 1 seed in 3 million.
         cover 15 "a ruling" (not (null ruled))
         map (\ruling -> (ruling.qid, ruling.proposal)) state.rulings === ruled
@@ -4126,19 +4144,21 @@ genAskLog = do
                         <*> genOneLine
                     )
                 , (10, same (OfQuestion . RetaggedSecurity <$> known))
-                , (40, same ((\a b -> OfQuestion (RuledOn a b)) <$> known <*> genProposal))
-                , (30, same ((\a b -> OfQuestion (Forwarded a b)) <$> known <*> above))
+                , (40, same (OfQuestion <$> (RuledOn <$> known <*> genProposal)))
+                , (30, same (OfQuestion <$> (Forwarded <$> known <*> above)))
                 ,
                     ( 20
                     , same
-                        ( (\a b c d -> OfQuestion (Answered a b c d))
-                            <$> known
-                            <*> genReply
-                            <*> above
-                            <*> genDecider
+                        ( OfQuestion
+                            <$> ( Answered
+                                    <$> known
+                                    <*> genReply
+                                    <*> above
+                                    <*> genDecider
+                                )
                         )
                     )
-                , (10, same ((\a b -> OfQuestion (QuestionParked a b)) <$> known <*> genOneLine))
+                , (10, same (OfQuestion <$> (QuestionParked <$> known <*> genOneLine)))
                 , (1, same (pure (OfEngine (Stopped halt))))
                 ]
         case append g state (line n event) of
