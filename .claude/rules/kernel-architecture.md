@@ -19,7 +19,7 @@ A module imports its own rank and the ranks below it, highest first here:
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
 | `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
-| `run/` | `Run.*` | the joined run: event, codec, fold, step catalog and table, roles |
+| `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
 | `engine/` | `Engine.*` | the flow core (`Graph`), the plan, run words, the SQLite store |
@@ -67,7 +67,9 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- No feature has an `Api.hs`: callers import the modules inside it.
+- No process has an `Api.hs`: callers import the modules inside it. Each fact
+  and flow has one. Some callers still import an inner module, as when two
+  modules of a feature export the same name.
 - No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
   and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
 - A few modules import a rank above their own, such as
@@ -105,9 +107,27 @@ Never add an import that needs a new folder in a joined library.
    `App.ArchitectureSpec` add its `Library` case with its folder and what it
    may import, and each new module to its list in `inLayer`.
 4. Add its tests, as below.
-5. A new event: a constructor in `Run.Event`, its codec in `Run.EventCodec`,
-   its arm in `Run.Fold`, and its frozen samples (`haskell.md`).
+5. A new event: the steps below.
 6. A new command: `App.Command` parses it, `App.Shell` runs it.
+
+### Add an event
+
+An event belongs to one owner: the engine, a fact or a process. `Run.Event`
+wraps each owner's event type in one constructor, such as `OfGap GapEvent`.
+`Run.Codec` joins the owners' codecs.
+
+1. Add a constructor to the owner's event type, and its name to the function
+   beside it, such as `gapEventType`. A fact has both in `Data/Stored/Event`,
+   a process in its `Data/Stored/`, the engine in `Engine.Run.Stored.Event`.
+2. Add its writer and its reader to the owner's `Data/Stored/Codec`, the
+   engine's to `Engine.Run.Codec`.
+3. Add the arms the compiler asks for, in `Run.Fold` and other modules.
+4. Add it to the generator in `Run.Testlib.EventGen`.
+5. Add its frozen samples (`haskell.md`): `golden/events/<type>/v1.json`, and
+   the lines `Run.SnapshotSpec` prints for `golden/event-cases.tsv`.
+
+An owner's first event also needs a constructor in `Run.Event`, and its writer
+and readers in `Run.Codec`.
 
 ### Tests
 
@@ -155,7 +175,7 @@ imports neither:
 
 A run appends its events to one SQLite database,
 `$XDG_STATE_HOME/state/kernel-v2.db`. Each event type has its own
-`schema_version`, stored beside its payload (`Run.EventCodec`). `App.Store.Log` maps
+`schema_version`, stored beside its payload (`Run.Codec`). `App.Store.Log` maps
 events to rows, `App.Projections` hands each feature's `View.Table` its part of
 the run, and only `Engine/Store/Effects/Impl/` speaks SQL.
 `state dump <run>` prints the raw rows. The session analyzer

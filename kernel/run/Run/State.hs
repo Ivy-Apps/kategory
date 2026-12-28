@@ -66,45 +66,47 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop, StopCause)
 import Engine.Run.Stored.Event (Note, Start (..))
 import Engine.Run.Stored.Principal (principalPlan, principalShape)
-import Facts.Gaps.Data.Stored.Gap (Closure, GapSource, Tracked (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api (Closure, GapSource, Tracked (..))
+import Facts.Gaps.Api qualified as Gap
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    Stopgap (..),
+    StopgapAt,
  )
-import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt)
-import Facts.Planning.Data.Stored.Step.Plan (Correction)
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider)
-import Facts.Questions.Data.Stored.Need (Need)
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (Correction)
+import Facts.Questions.Api (
     Above,
+    Asker (..),
+    Asking (..),
+    Decider,
     Kind,
+    Need,
+    Pending (..),
     Proposal (..),
     Question (..),
     Ruling,
+    Waits (..),
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Data.Stored.Requirement (Requirements)
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (Lane)
-import Facts.Review.Data.Stored.Slot (Slot)
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
-import Facts.Review.Logic.Evolve (ReviewerWork)
+import Facts.Questions.Api qualified as Ask
+import Facts.Requirements.Api (Requirements)
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
+    FindingId,
+    Lane,
+    ReviewerWork,
+    Slot,
+    Tiered (..),
+    VerifierGroup,
+    VerifierWork,
+ )
+import Facts.Review.Api qualified as Log
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (Tiered (..))
-import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Roadmap.Api (Roadmap)
 import Facts.Roadmap.Api qualified as Roadmap (Refusal)
-import Facts.Workgraph.Data.Stored.Step.Fan (fanOf)
-import Facts.Workgraph.Logic.Epic (Epic)
+import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Slice (SliceWork)
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
@@ -586,7 +588,7 @@ fuelOf :: RunState -> Fuel
 fuelOf state = fromMaybe unrecorded state.fuel
 
 -- | The review's findings with a verdict: none is checked again.
-verifiedOf :: RunState -> Set Finding.FindingId
+verifiedOf :: RunState -> Set FindingId
 verifiedOf state = Map.keysSet state.review.verifications
 
 {- | The run's goal: the newest instructed goal in force, word for word, by

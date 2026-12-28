@@ -22,10 +22,7 @@ import Facts.Workgraph.Data.Stored.Slice (
     SliceMove (SliceMerged),
  )
 import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
-import Run.Event (
-    Envelope (..),
-    Event (OfWorkgraph, Took),
- )
+import Run.Event (Envelope (..), Event (OfWorkgraph, Took))
 import Shared.Stored.Fuel (Area (..))
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.RequirementId (Version (..))

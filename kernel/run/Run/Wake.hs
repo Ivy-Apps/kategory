@@ -29,7 +29,7 @@ import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanStart (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Api (Pending (..), Waits (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (..),
