@@ -37,15 +37,15 @@ import Engine.Graph.Flow (unqualify)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (Upcasts (..), shipped, versionOf)
 import Hedgehog (footnote, forAll, (===))
-import Run.Event (Envelope (..))
-import Run.EventCodec (
+import Run.Codec (
     Decoded (Known),
     decodeRow,
-    eventDecoders,
+    eventNames,
     eventRow,
     outcomeParsers,
  )
-import Run.EventCodec qualified as Payload
+import Run.Codec qualified as Payload
+import Run.Event (Envelope (..))
 import Run.Testlib.EventGen (genEnvelope)
 import Shared.Testlib.Files (packageFiles)
 import System.FilePath (takeDirectory, takeExtension)
@@ -112,7 +112,7 @@ data Entry
 
 -- | Every name the kernel decodes: its own event types and the steps' outcomes.
 liveNames :: [Text]
-liveNames = map fst eventDecoders <> Map.keys outcomeParsers
+liveNames = eventNames <> Map.keys outcomeParsers
 
 catalogue :: [Entry]
 catalogue =

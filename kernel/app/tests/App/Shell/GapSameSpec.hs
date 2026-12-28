@@ -11,8 +11,13 @@ import Data.IORef (IORef)
 import Data.List (unsnoc)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Event (Note (..), RefusalCode (..))
-import Run.Event (Envelope (..), Event (GapMoved, GapSame, Refused))
+import Engine.Run.Stored.Event (
+    EngineEvent (Refused),
+    Note (..),
+    RefusalCode (..),
+ )
+import Facts.Gaps.Api (GapEvent (GapMoved, GapSame))
+import Run.Event (Envelope (..), Event (OfEngine, OfGap))
 import Shared.Stored.Id (EventRef (..), eventRefText)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -194,7 +199,7 @@ voidedRoot world dup =
 -- | Whether this log ends in a gap move.
 lastMoved :: [Envelope] -> Bool
 lastMoved events = case unsnoc events of
-    Just (_, Envelope {event = GapMoved _ _}) -> True
+    Just (_, Envelope {event = OfGap (GapMoved _ _)}) -> True
     _ -> False
 
 -- | Each link of the gaps of both runs.
@@ -205,11 +210,11 @@ allLinks world = foldMap linksOf <$> traverse (loggedIn world) [notes, otherNote
 linksOf :: [Envelope] -> [(Text, Text)]
 linksOf events =
     [ (eventRefText (EventRef envelope.run n), eventRefText root)
-    | envelope@Envelope {event = GapSame n root} <- events
+    | envelope@Envelope {event = OfGap (GapSame n root)} <- events
     ]
 
 -- | The code of the refusal this log ends in, if it ends in one.
 refusedCode :: [Envelope] -> Maybe Text
 refusedCode events = case unsnoc events of
-    Just (_, Envelope {event = Refused note}) -> Just note.code.codeText
+    Just (_, Envelope {event = OfEngine (Refused note)}) -> Just note.code.codeText
     _ -> Nothing

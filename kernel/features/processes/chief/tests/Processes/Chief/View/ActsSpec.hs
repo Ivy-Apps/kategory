@@ -1,6 +1,7 @@
 -- | What chief did, from its log, through "Processes.Chief.View.Acts".
 module Processes.Chief.View.ActsSpec (spec) where
 
+import Engine.Run.Stored.Event (EngineEvent (Launched))
 import Engine.Store.Upcast (shipped)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -12,8 +13,8 @@ import Processes.Chief.Data.Stored.Event (
     Deed (Merged),
  )
 import Processes.Chief.View.Acts
-import Run.Event (Envelope (..), Event (Chief, Launched))
-import Run.EventCodec (Decoded (..), decodeRow, eventRow)
+import Run.Codec (Decoded (..), decodeRow, eventRow)
+import Run.Event (Envelope (..), Event (Chief, OfEngine))
 import Run.Testlib.ChiefGen (genDeed, genMark)
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (lineOf)
@@ -93,7 +94,7 @@ genDone :: Gen Event
 genDone =
     Gen.choice
         [ Chief . Acted . uncurry Did <$> genDeed
-        , pure (Launched (launchIn (SessionId "s2")))
+        , pure (OfEngine (Launched (launchIn (SessionId "s2"))))
         ]
 
 -- | Half of them chief's own marks.
@@ -106,5 +107,5 @@ genOther =
   where
     done = \case
         Chief (Acted (Did _ _)) -> True
-        Launched _ -> True
+        OfEngine (Launched _) -> True
         _ -> False

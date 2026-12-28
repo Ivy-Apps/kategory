@@ -40,6 +40,7 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Graph.Flow (AgentRole)
 import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..))
+import Facts.Notes.Api (NoteEvent (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
@@ -123,7 +124,7 @@ index tiers kept =
     notes =
         [ Item (NoteItem line.seq (Note topic text)) tier (Sized (textCost text)) []
         | line <- kept
-        , Noted topic text _ _ <- [line.event]
+        , OfNote (Noted topic text _ _) <- [line.event]
         , Just tier <- [tiered line.seq]
         ]
     digested = digestsOf tiers kept
@@ -191,7 +192,7 @@ digestsOf tiers kept =
         Map.fromList
             [ (file.ref.path, (from, source))
             | line <- kept
-            , ArtifactLogged (File file) (Just from) _ labels _ <- [line.event]
+            , OfNote (ArtifactLogged (File file) (Just from) _ labels _) <- [line.event]
             , Set.member digestLabel labels
             , Just source <- [Map.lookup from pathAt]
             , source /= file.ref.path

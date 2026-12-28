@@ -51,6 +51,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (PermissionInstruction),
  )
+import Facts.Questions.Api (QuestionEvent (RetaggedSecurity))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself), Asking (..))
 import Facts.Questions.Data.Stored.Decider (Proof (..), ProofSource (..))
@@ -64,7 +65,7 @@ import Processes.Handbacks.Logic.Handback (lineOneWord, tokenPayload)
 import Run.Caller (OwnRun (..), ownRun)
 import Run.Event (
     Envelope (..),
-    Event (RetaggedSecurity),
+    Event (OfQuestion),
     artifactsOf,
     endsOf,
     launches,
@@ -270,7 +271,10 @@ usersKind root qid =
         , let kept = keptLines held
         , kind <-
             [asking.question.kind | Just asking <- [askingOf kept qid]]
-                <> [Security | RetaggedSecurity raised <- map (.event) kept, raised == qid]
+                <> [ Security
+                   | OfQuestion (RetaggedSecurity raised) <- map (.event) kept
+                   , raised == qid
+                   ]
         , not (provable kind)
         ]
 

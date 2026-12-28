@@ -18,6 +18,7 @@ import Facts.Review.Data.Stored.Cause qualified as Cause (
     Listing (..),
     Owner (..),
  )
+import Facts.Review.Data.Stored.Event (ReviewEvent (ReviewerPlanted))
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     ConcernId (..),
@@ -147,7 +148,7 @@ import Facts.Review.View.Render (ReviewView (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event (Event (ReviewerPlanted))
+import Run.Event (Event (OfReview))
 import Run.Testlib.EditEvents (slotsPlanted)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
@@ -296,7 +297,7 @@ spec = describe "Facts.Review.Logic.Log" $ do
                             `withIndex` map (changed . fileOf) ("seams" : ids)
                     slots =
                         [ placedSlot placed
-                        | ReviewerPlanted placed <-
+                        | OfReview (ReviewerPlanted placed) <-
                             slotsPlanted (shardOrder log') [lockedOf lane] [] Work.empty
                         ]
                     lefts = [files | slot <- slots, Remaining files <- [remaining slot log']]

@@ -90,7 +90,12 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
-import Engine.Run.Stored.Event (AgentLaunch (..), Session (..), Start (..))
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (SessionStarted),
+    Session (..),
+    Start (..),
+ )
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (Harness (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
@@ -131,7 +136,7 @@ import Run.Commands (
     tellToStop,
     voidCommand,
  )
-import Run.Event (Envelope (..), Event (SelfResumed, SessionStarted), placeOf)
+import Run.Event (Envelope (..), Event (OfEngine, SelfResumed), placeOf)
 import Run.Fold (ChildId (..), Open (..))
 import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..))
@@ -327,7 +332,7 @@ placesToCheck scope = map (uncurry Place) (Map.toList (Map.fromListWith min cand
                | lineage <- runsOf scope
                , line <- toList lineage.logged
                , line.session == Just (sessionOf scope)
-               , SessionStarted begun <- [line.event]
+               , OfEngine (SessionStarted begun) <- [line.event]
                , Just dir <- [begun.launchDir]
                ]
     leaders = foldMap leadersOf (runsOf scope)
@@ -517,7 +522,7 @@ lastSaid saidIn scope =
             | lineage <- runsOf scope
             , line <- toList lineage.logged
             , line.session == Just (sessionOf scope)
-            , SessionStarted begun <- [line.event]
+            , OfEngine (SessionStarted begun) <- [line.event]
             , Just said <- [saidIn begun]
             ]
 

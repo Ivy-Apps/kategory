@@ -25,9 +25,11 @@ import Engine.Graph.Graph (Node (..), OpenGraph)
 import Engine.Graph.Step (StateName (..))
 import Engine.Plan.Work (Work (..))
 import Engine.Run.Stored.Child (Said (Finished))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (engineers)
 import Facts.Workgraph.Logic.Task (Notes (..), lookupTask)
 import Flows.Tenx.Logic.Flow (tenX)
@@ -93,16 +95,22 @@ spec = describe "a 10x run inline under a Scope" $ do
   where
     t1 = TaskId "t1"
     toFanOut =
-        [ logged (Overridden (StateName "10x/breakdown") "the plan is agreed")
+        [ logged (OfEngine (Overridden (StateName "10x/breakdown") "the plan is agreed"))
         , recorded (taskAddArgs (plainTask "t1" []))
         , bare ["breakdown.done"]
         ]
-    lost = toFanOut <> [logged (Spawned (childOf "c1" "t1")), logged Restarted]
+    lost =
+        toFanOut
+            <> [ logged (OfWorkgraph (Spawned (childOf "c1" "t1")))
+               , logged (OfEngine Restarted)
+               ]
     handedBack =
         toFanOut
-            <> [ logged (Spawned (childOf "c1" "t1"))
+            <> [ logged (OfWorkgraph (Spawned (childOf "c1" "t1")))
                , logged
-                    (HandedBack (runId "c1") (Just (refTo "t1")) (Finished (oneLine "PR #1") Routine))
+                    ( OfWorkgraph
+                        (HandedBack (runId "c1") (Just (refTo "t1")) (Finished (oneLine "PR #1") Routine))
+                    )
                ]
     held = bare ["held", "t1", wake]
     merged = handedBack <> [bare ["task", "t1", "merged", pr]]
@@ -130,7 +138,10 @@ walk :: Steps -> [Step] -> Either Refusal RunState
 walk steps = replayed <=< foldM append []
   where
     append events next = (\state -> events <> [next steps state]) <$> replayed events
-    replayed events = replay inline (logOf (Started start {Event.flow = Leads TenX} :| events))
+    replayed events =
+        replay
+            inline
+            (logOf (OfEngine (Started start {Event.flow = Leads TenX}) :| events))
 
 -- | An event the shell or a hook appends as it is: no name to resolve.
 logged :: Event -> Step

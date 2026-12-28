@@ -32,7 +32,8 @@ import Effectful.Exception (throwIO)
 import Engine.Graph.Flow (Branches (End), Flow (..))
 import Engine.Graph.Graph (Node (At), OpenGraph (..), graph)
 import Engine.Graph.Meter (AtCap (Stop))
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding (Finding (..), findingIdText)
 import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.Data.Stored.Source qualified as Log (
@@ -332,7 +333,7 @@ spec = describe "App.Shell gather" $ do
         let targetAfter first' events =
                 fmap (.target) . Shell.gatherAt
                     <$> replay gatherGraph (logOf (first' :| events))
-            review = Started start {flow = Reviews Review (ReviewsPr pr)}
+            review = OfEngine (Started start {flow = Reviews Review (ReviewsPr pr)})
         fmap
             ( \(events, _) ->
                 ( targetAfter review []
@@ -523,7 +524,7 @@ unreadableBlob at = interpose $ \env -> \case
 
 -- | Each diff index's lines, in order.
 diffLines :: [Event] -> [Maybe Lines]
-diffLines events = [diff.lines | ReviewGathered _ (Log.DiffIndex diff) <- events]
+diffLines events = [diff.lines | OfReview (ReviewGathered _ (Log.DiffIndex diff)) <- events]
 
 -- | Each gathered source's kind and body, in order: a diff index shows none.
 sourcesOf :: [Event] -> [(Text, Text)]

@@ -8,9 +8,9 @@ module Run.Claim (
 import Data.Foldable qualified as Foldable
 import Data.Maybe (listToMaybe)
 import Data.Time (UTCTime)
-import Engine.Run.Stored.Event (Session (..))
+import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Session (..))
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (SessionStarted))
+import Run.Event (Envelope (..), Event (OfEngine))
 import Shared.Stored.Id (AgentId, SessionId)
 import Shared.Stored.Trigger (Trigger (..))
 
@@ -36,6 +36,6 @@ claims :: (Foldable t) => t Envelope -> [Claim]
 claims logged =
     [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
     | envelope <- Foldable.toList logged
-    , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
+    , OfEngine (SessionStarted Session {trigger = ByInit agent}) <- [envelope.event]
     , Just session <- [envelope.session]
     ]

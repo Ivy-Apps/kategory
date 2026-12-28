@@ -43,6 +43,7 @@ import Engine.Store.Table (Table (..))
 import Engine.Store.Table qualified as Table
 import Engine.Store.Upcast (shipped)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
+import Facts.Review.Api (ReviewEvent (FindingVerified))
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Reviewer (Lane (ScreamLane), ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
@@ -60,7 +61,7 @@ import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
 import Processes.Handover.View.Packet (utf8Bytes)
 import Processes.Handover.View.Resume qualified as Resume
-import Run.Event (Envelope (..), Event (FindingVerified), eventType, stepTook)
+import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
 import Run.State (Refusal (NoEdge), RunState (..), nodeName, standingOf)
@@ -265,17 +266,19 @@ spec = describe "an in-flight log, as stored" $ do
                 killed
                     { seq = killed.seq + 1
                     , event =
-                        FindingVerified
-                            (findingId "1.blockers.1")
-                            ( Verification.Proven
-                                Finding.Major
-                                ( Verification.Evidence
-                                    (Fixtures.path "src/Api.hs")
-                                    (Fixtures.line 3)
-                                    (Verification.Quote (text "count <- newIORef 0"))
+                        OfReview
+                            ( FindingVerified
+                                (findingId "1.blockers.1")
+                                ( Verification.Proven
+                                    Finding.Major
+                                    ( Verification.Evidence
+                                        (Fixtures.path "src/Api.hs")
+                                        (Fixtures.line 3)
+                                        (Verification.Quote (text "count <- newIORef 0"))
+                                    )
+                                    Nothing
+                                    Verification.FixKept
                                 )
-                                Nothing
-                                Verification.FixKept
                             )
                     }
         it "posts the findings triage kept, though the run never finished" $
