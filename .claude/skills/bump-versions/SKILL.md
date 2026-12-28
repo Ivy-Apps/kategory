@@ -98,9 +98,11 @@ A change with an effect on us gets a probe in step 4.
   the Macs, the factories and `lenovo-old`. The `macos-work` eval only proves
   it evaluates. The `macos-main` guard covers the closure the two share
   (that repo's `just/cache-check/cache-check.just`).
-- Run the offline probe on Linux: the `probe-agents-hooks` flake check,
-  which `just probe-agents-hooks` builds. It exists only on Linux. Run
-  `just probe-agents-hooks --live` where the real login may be used. The
+- Run `just probe-agents-hooks` on Linux, the only system that has its
+  checks. It builds the offline hook probe and the delivery check of each
+  client. A delivery check fails when the client's own text changed: read what
+  it names, then accept it with `just probe-agents-hooks --update`.
+- Run `just probe-agents-hooks --live` where the real login may be used. The
   rule file says when to leave it to the owner.
 - Probe every change you mapped in step 2 on the old and the new binary, side
   by side. `${CLAUDE_SKILL_DIR}/references/probe-surfaces.md` lists the
@@ -108,7 +110,9 @@ A change with an effect on us gets a probe in step 4.
 - While iterating on an OpenCode fix, run only its checks:
   `nix build --no-link .#checks.x86_64-linux.opencode
   .#checks.x86_64-linux.opencode-headless
-  .#checks.x86_64-linux.opencode-review-closure`.
+  .#checks.x86_64-linux.opencode-review-closure
+  .#checks.x86_64-linux.probe-opencode-hooks
+  .#checks.x86_64-linux.opencode-delivery`.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
 

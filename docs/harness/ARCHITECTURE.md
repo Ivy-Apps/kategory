@@ -181,6 +181,7 @@ and the tools, skills, operations and prose it needs.
 | [lean][derive109] | no role holds what none of its steps needs |
 | golden | each role's derived capabilities, skills and operations equal [`roles/golden.nix`](../../frontend/roles/golden.nix), so a change shows in review |
 | `agent-context` | the texts every agent is given, a role's prose included, equal `apps/agent-context/contexts.lock`, so a change shows in review |
+| `claude-delivery`, `opencode-delivery` | each client really sends those texts, each as often as expected, with the role's tools; the client's own text equals its record in `records/<flavor>.lock` |
 
 `roles/<name>/role.nix` keeps only a role's identity.
 

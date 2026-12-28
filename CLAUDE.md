@@ -89,12 +89,14 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
    and `.#checks.x86_64-linux.typos`. Then `.#checks.x86_64-linux.agent-context`:
    it fails when what an agent is given differs from `apps/agent-context/contexts.lock`.
    Read what it names. Only if you meant it, run `just agent-context --update`.
+   `just agent-context <name>`, such as `role/researcher`, prints all an agent reads.
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
    `shell-script-tests` for a `.bats` suite, but `agent-context` for the one in
    `apps/agent-context` and for any edit that changes what an agent is given,
-   such as in `frontend/`, `playwright`, `qa` (Linux only)
+   such as in `frontend/`, `claude-delivery` and `opencode-delivery` (Linux only)
+   for `backends/` and the kernel's hook lines, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
