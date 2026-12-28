@@ -48,8 +48,8 @@ decisions (1, oldest first):
   00010203:3 Pick: Where does the CI work go? A) its own issue B) under the epic - A) its own issue, not linked to the epic
 
 useful [0.5]: load on demand
-  note "ci"  ~14  state sql "select text from notes where run_id = '00010203' and id = 9"
-  report.md  ~2   state artifact show 00010203:10
+  note "ci"  ~14  state show 00010203:9
+  report.md  ~2   state show 00010203:10
 
 archive [0.0]: 0 items and 10 events, ~711 tok
   state dump 00010203

@@ -73,14 +73,10 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Handover.View.Packet (
-    Cost (..),
-    Item (..),
-    ItemRef (..),
-    Span (..),
- )
-import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Resume (itemLoad, loadedItems)
+import Processes.Handover.View.Load (ItemRef (..), Span (..), itemLoad)
+import Processes.Handover.View.Load qualified as Load
+import Processes.Handover.View.Packet (Cost (..), Item (..))
+import Processes.Handover.View.Resume (loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))
@@ -126,14 +122,19 @@ loadedSpec = describe "loadedItems" $ do
         loaded (CalledRead (absolutePath "/w/plan.md")) `shouldBe` [planItem]
     it "maps a read of a file no item indexes to nothing" $
         loaded (CalledRead (absolutePath "/w/other.md")) `shouldBe` []
-    it "maps the artifact show of a stored file's seq to its item" $
-        loaded (CalledShell "cd /w && state artifact show r7f2:3 | head")
+    it "maps the show of a stored file's seq to its item" $
+        loaded (CalledShell "cd /w && state show r7f2:3 | head")
             `shouldBe` [planItem]
-    it "maps the very query the packet printed for a note to its note" $
+    it "maps the load the packet printed for a note to its note" $
         loaded (CalledShell (itemLoad Spelled.run noteItem.ref)) `shouldBe` [noteItem]
-    it "maps a query written any other way to nothing" $
-        loaded (CalledShell "state sql \"select text from notes where id = 2\"")
-            `shouldBe` []
+    it "maps a query, and a show of another run's line, to nothing" $
+        [ loaded (CalledShell command)
+        | command <-
+            [ "state sql \"select text from notes where id = 2\""
+            , "state show other:2"
+            ]
+        ]
+            `shouldBe` [[], []]
     it "maps a load of a core item to nothing: the packet holds it already" $
         loaded (CalledRead (absolutePath "/w/core.md")) `shouldBe` []
     it
@@ -145,7 +146,7 @@ loadedSpec = describe "loadedItems" $ do
                 === [[item | item.tier /= Core, sized item] | item <- items]
   where
     indexed = [noteItem, planItem, coreItem]
-    noteItem = Item (NoteItem 2 (Packet.Note "traps" "t")) Useful (Sized (Tokens 1)) []
+    noteItem = Item (NoteItem 2 (Load.Note "traps" "t")) Useful (Sized (Tokens 1)) []
     planItem = fileItem 3 "/w/plan.md" Plan Useful
     coreItem = fileItem 4 "/w/core.md" Plan Core
     sized item = case item.cost of
@@ -176,7 +177,7 @@ genItems = do
   where
     note n tier tokens =
         Item
-            (NoteItem n (Packet.Note "a \"topic\"" "$text`"))
+            (NoteItem n (Load.Note "a \"topic\"" "$text`"))
             tier
             (Sized (Tokens tokens))
             []
@@ -335,11 +336,10 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                        , "BIG"
                                        , "~12k"
                                        , "state"
-                                       , "artifact"
                                        , "show"
                                        , "00010203:" <> tshow source
                                        ]
-                                   , ["digest", "~6", "state", "artifact", "show", "00010203:" <> tshow n]
+                                   , ["digest", "~6", "state", "show", "00010203:" <> tshow n]
                                    , []
                                    ]
                 other -> fail ("one register line, not " <> show other)
@@ -384,7 +384,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                         called world ["retier", tshow n, "--tier", tierText moved]
                     pure (n, body, fromMaybe tier retier)
                 (,noted) <$> called world ["resume"]
-            let loads n = Text.isInfixOf ("and id = " <> tshow n <> "\"")
+            let loads n = Text.isSuffixOf ("state show 00010203:" <> tshow n)
                 inside section' p = length (filter p (tierOf section' out))
             for_ noted $ \(n, body, tier) ->
                 ( inside "core" (Text.isInfixOf body)
@@ -699,9 +699,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             (noteLines voided, noteLines cut)
                 `shouldBe` ( []
                            ,
-                               [ "  note \"traps\"  ~3  state sql \"select text from notes where run_id = '"
+                               [ "  note \"traps\"  ~3  state show "
                                     <> run
-                                    <> "' and id = 2\""
+                                    <> ":2"
                                ]
                            )
 

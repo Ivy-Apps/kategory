@@ -262,7 +262,7 @@ not do it. Name it to the user.
 Never read a repo, a large patch or an issue list yourself. For each question
 that needs one, run `state record fleet.research` and spawn one `researcher`.
 This replaces the hub's "per fact group". Register its notes file at its
-hand-back, and read it with `state artifact show <run>:<seq>`. Spawn no
+hand-back, and read it with `state show <run>:<seq>`. Spawn no
 researcher at the spawn cap or while you drain: one at work blocks the handover.
 
 ## Handover

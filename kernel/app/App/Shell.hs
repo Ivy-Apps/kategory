@@ -61,7 +61,6 @@ import App.Command (
     outsideRunTree,
     parseCommand,
     parseHook,
-    pathWord,
     refusalCode,
     refusedNote,
     relayForm,
@@ -75,6 +74,7 @@ import App.Command (
     untargetedReview,
  )
 import App.Command qualified as Command (Command (Chief))
+import App.LineText (LineText (..), agentText, lineText, voidMark)
 import App.Next (
     Action (AwaitAnswer, AwaitOn, Triage),
     Advice (..),
@@ -418,6 +418,7 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (storedLoad)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
@@ -708,6 +709,7 @@ import Shared.Stored.StepArtifact (
     epicNameText,
     judgementText,
     nonBlankText,
+    pathWord,
     prAddress,
     runFlowName,
     shaText,
@@ -3181,7 +3183,7 @@ execute steps = \case
     RelaySuccessor site -> saying $ relaySuccessor steps site
     RelayEnded run -> saying $ relayEnded run
     RelayAwait wait seconds -> relayAwait wait seconds
-    ShowArtifact ref -> saying $ showArtifact ref
+    ShowLine ref -> saying $ showLine ref
     ChangeGap ref change -> saying $ changeGap ref change
     OnRun (Record (NeedDone ref note)) -> saying $ closeNeed ref note
     Register location from by labels tier -> saying $ registerArtifact location from by labels tier
@@ -3955,16 +3957,16 @@ unstored ref =
 -- | What a run's line is, looked up by its ref.
 data Stored = NoSuchRun | NoSuchLine | StoredLine Envelope
 
-{- | A line of any run as stored, read without the lock and cut at its seq,
-so a later line this state cannot read refuses nothing.
+{- | A line of any run as stored, read alone and without the lock, so another
+line this state cannot read refuses nothing.
 -}
 storedLine :: (Log :> es) => EventRef -> Eff es (Either Log.Unread Stored)
 storedLine ref =
-    fmap stored <$> Log.readUntil ref.run (Just (max 1 ref.seq))
-  where
-    stored logged = case logged.events of
-        [] -> NoSuchRun
-        events -> maybe NoSuchLine StoredLine (find ((== ref.seq) . (.seq)) events)
+    Log.lineAt ref >>= \case
+        Just line -> pure (StoredLine <$> line)
+        Nothing ->
+            Log.exists ref.run <&> \started ->
+                Right (if started then NoSuchLine else NoSuchRun)
 
 {- | @state gap proposed|fixed|wontfix|source|same <run:seq>@: the gap's
 status, source or link event, appended to the gap's own run under its lock,
@@ -4202,8 +4204,8 @@ registerPlan run found from by labels tier = do
   where
     registeredLines n logged =
         artifactLine run.state.run n logged
-            <> "show: state artifact show "
-            <> numberedText run.state.run n
+            <> "show: "
+            <> storedLoad (EventRef run.state.run n)
             <> "\n"
     derivable n
         | n `elem` map fst (artifactsOf run.logged) = Right ()
@@ -7574,24 +7576,59 @@ incomplete missing =
         NoGoal -> "the run's goal"
         NoPlan _ -> "the plan file"
 
-{- | @state artifact show <run:seq>@: the stored bytes of a file artifact,
-once the store checked they hash to its key, or a URL artifact's URL. A file
-whose bytes were not stored exits 3 and a line that is no artifact 4
-(#552's Appendix B E). The bytes go out as stored, in no encoding.
+{- | @state show <run:seq>@: any run's line in full, from any worktree. A
+file's stored bytes, once the store checked they hash to its key, go out as
+stored, in no encoding; any other line prints as "App.LineText" says. A file
+whose bytes were not stored exits 3 and a line no run stores 4. A voided line
+says so on stderr. In a run with a row this state cannot read, no line does, and
+an agent's hand-back is not known.
 -}
-showArtifact :: (Shell es) => EventRef -> Eff es (Either Failure Text)
-showArtifact ref =
-    storedArtifact ref >>= traverse shown
+showLine :: (Shell es) => EventRef -> Eff es (Either Failure Text)
+showLine ref = do
+    whole <-
+        either (const Nothing) (Just . Fold.unvoided . toList) <$> wholeLog ref.run
+    stored <- storedLine ref
+    traverse_
+        (Console.err . ("state show: " <>) . (<> "\n"))
+        (voidMark ref . snd =<< whole)
+    case stored of
+        Left _ -> storedRow ref
+        -- A retired row is no line of the log, yet it is stored.
+        Right NoSuchRun -> storedRow ref
+        Right NoSuchLine -> storedRow ref
+        Right (StoredLine line) -> case lineText line of
+            AnArtifact artifact -> artifactBytes artifact >>= traverse artifactOut
+            InWords text -> pure (Right text)
+            AnAgent spanId start -> pure (Right (agentText spanId start whole))
+            AsRow -> storedRow ref
   where
-    shown = \case
+    artifactOut = \case
         StoredUrl uri -> pure (uriText uri <> "\n")
         StoredFile (Blob bytes) -> Console.outBytes bytes $> ""
+
+-- | The row of this seq as @state dump@ prints it, of any type or version.
+storedRow :: (Log :> es) => EventRef -> Eff es (Either Failure Text)
+storedRow ref =
+    Log.rows ref.run <&> \case
+        [] -> noLine "no such run in the run store"
+        rows ->
+            maybe
+                (noLine "the run has no such line")
+                (Right . dumpText . pure)
+                (lookup ref.seq (zip [1 ..] rows))
+  where
+    noLine = Left . notThatLine ("line " <> eventRefText ref)
+
+-- | No line, or none of the kind asked for: exit 4.
+notThatLine :: Text -> Text -> Failure
+notThatLine what why = Failure NotAnArtifact what why (pure "state resume")
 
 -- | What an artifact line's artifact reads as from the store alone.
 data StoredArtifact = StoredUrl Uri | StoredFile Blob
 
 {- | The artifact a line names, read from the store: any run's, from any
-worktree. Refused as 'showArtifact' says.
+worktree. A line that is no artifact is refused, exit 4, and a file as
+'artifactBytes' says.
 -}
 storedArtifact ::
     (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
@@ -7607,19 +7644,19 @@ storedArtifact ref = runExceptT $ do
                 ( listToMaybe
                     [artifact | OfNote (ArtifactLogged artifact _ _ _ _) <- [line.event]]
                 )
-    case artifact of
-        Url _ uri -> pure (StoredUrl uri)
-        File file ->
-            ExceptT $
-                maybe (Left (notStored file.ref)) (Right . StoredFile)
-                    <$> Log.blob file.ref.sha256
+    ExceptT (artifactBytes artifact)
   where
-    noArtifact why =
-        Failure
-            NotAnArtifact
-            ("artifact " <> eventRefText ref)
-            why
-            (pure "state resume")
+    noArtifact = notThatLine ("artifact " <> eventRefText ref)
+
+-- | An artifact's URL or stored bytes: a file whose bytes were not stored exits 3.
+artifactBytes ::
+    (Log :> es) => Artifact -> Eff es (Either Failure StoredArtifact)
+artifactBytes = \case
+    Url _ uri -> pure (Right (StoredUrl uri))
+    File file ->
+        maybe (Left (notStored file.ref)) (Right . StoredFile)
+            <$> Log.blob file.ref.sha256
+  where
     notStored file =
         Failure
             NotStored

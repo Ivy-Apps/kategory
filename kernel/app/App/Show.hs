@@ -32,7 +32,7 @@ module App.Show (
     epicRow,
 ) where
 
-import App.Command (briefCommand, noteLines, pathWord)
+import App.Command (briefCommand, noteLines)
 import App.Next (
     Expected (RunsState),
     factLines,
@@ -229,6 +229,7 @@ import Shared.Stored.StepArtifact (
     branchText,
     epicNameText,
     nonBlankText,
+    pathWord,
     repoText,
     runFlowName,
     shaText,

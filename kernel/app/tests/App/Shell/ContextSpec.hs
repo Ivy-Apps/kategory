@@ -8,6 +8,7 @@ import App.Testlib.World (
     World (..),
     addWorktree,
     appendSpan,
+    appendUnread,
     atWorktree,
     called,
     cdInto,
@@ -36,11 +37,13 @@ import App.Testlib.World (
     succeeded,
     succeeds,
     transcriptFile,
+    unknownType,
     untaskedChild,
  )
 import Control.Monad (void)
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef')
+import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -50,6 +53,8 @@ import Engine.Run.Stored.Event (
     RefusalCode (..),
     Start (..),
  )
+import Engine.Store.EventRow (EventRow)
+import Engine.Store.EventRow qualified as Row
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
@@ -75,6 +80,7 @@ import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier (..))
+import Shared.Stored.Words (tshow)
 import Test.Hspec (
     Spec,
     before,
@@ -116,7 +122,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 registered <-
                     state world ["artifact", "notes.md", "--kind", "research", "--tier", "useful"]
                 removeFile world "/work/notes.md"
-                shown <- showArtifact world (run <> ":2")
+                shown <- showLine world (run <> ":2")
                 (registered.code, registered.out, shown.code, shown.out)
                     `shouldBe` ( 0
                                ,
@@ -125,7 +131,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                                         <> ":2 research sha256:"
                                         <> digest "hi\n"
                                         <> " 3 bytes, content stored"
-                                   , "show: state artifact show " <> run <> ":2"
+                                   , "show: state show " <> run <> ":2"
                                    ]
                                , 0
                                , ["hi"]
@@ -146,7 +152,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 exported world "STATE_SESSION" "s7"
                 _ <- startedIn world ["--notes", "/theirs"]
 
-                shown <- showArtifact world (fleet <> ":2")
+                shown <- showLine world (fleet <> ":2")
 
                 (shown.code, shown.out) `shouldBe` (0, ["the brief"])
 
@@ -170,11 +176,11 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                     , "--tier"
                     , "useful"
                     ]
-            shown <- showArtifact world (run <> ":2")
+            shown <- showLine world (run <> ":2")
             (registered.out, shown.out)
                 `shouldBe` (
                                [ "artifact " <> run <> ":2 ticket https://github.com/o/r/issues/7"
-                               , "show: state artifact show " <> run <> ":2"
+                               , "show: state show " <> run <> ":2"
                                ]
                            , ["https://github.com/o/r/issues/7"]
                            )
@@ -193,7 +199,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
             putFile world "/work/big.log" big
             registered <-
                 state world ["artifact", "big.log", "--kind", "download", "--tier", "archive"]
-            shown <- showArtifact world (run <> ":2")
+            shown <- showLine world (run <> ":2")
             (registered.out, shown.code, take 1 shown.err)
                 `shouldBe` (
                                [ "artifact "
@@ -201,11 +207,11 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                                     <> ":2 download sha256:"
                                     <> digest big
                                     <> " 1048577 bytes, path only"
-                               , "show: state artifact show " <> run <> ":2"
+                               , "show: state show " <> run <> ":2"
                                ]
                            , 3
                            ,
-                               [ "state artifact: /work/big.log - sha256:"
+                               [ "state show: /work/big.log - sha256:"
                                     <> digest big
                                     <> ", its bytes not stored: a transcript, or over the cap"
                                ]
@@ -222,15 +228,86 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 succeeds
                     world
                     ["artifact", "a.bin", "--kind", fileKindText kind, "--tier", "useful"]
-                showArtifact world (run <> ":2")
+                showLine world (run <> ":2")
             (shown.code, shown.stdout) === (0, bytes)
 
-        it "exits 4 for a line that is no artifact, and for a line the run lacks" $ \world -> do
+        it "exits 4 for a line the run lacks, and for a run the store lacks" $ \world -> do
             run <- startedRun world
-            started <- showArtifact world (run <> ":1")
-            missing <- showArtifact world (run <> ":9")
-            (started.code, take 1 started.err, missing.code)
-                `shouldBe` (4, ["state artifact: artifact " <> run <> ":1 - it is a started line"], 4)
+            missing <- traverse (showLine world) [run <> ":9", run <> ":0", "nope:1"]
+            [(ran.code, take 1 ran.err) | ran <- missing]
+                `shouldBe` [ (4, ["state show: line " <> run <> ":9 - the run has no such line"])
+                           , (4, ["state show: line " <> run <> ":0 - the run has no such line"])
+                           , (4, ["state show: line nope:1 - no such run in the run store"])
+                           ]
+
+        it "shows any other line as its row in state dump, one it cannot read too" $ \world -> do
+            run <- startedRun world
+            editLog world appendUnread
+            rows <- called world ["dump", run]
+            shown <- traverse (showLine world . ((run <> ":") <>)) ["1", "2"]
+            [(ran.code, ran.out, ran.err) | ran <- shown]
+                `shouldBe` [(0, [row], []) | row <- rows]
+
+        it "shows a voided note, saying on stderr which line voided it" $ \world -> do
+            run <- startedRun world
+            succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold cache"]
+            succeeds world ["void", "2", "wrong", "note"]
+            shown <- showLine world (run <> ":2")
+            (shown.code, shown.stdout, shown.err)
+                `shouldBe` (0, "cold cache\n", [voidedBy run 2 3])
+
+        it "shows a voided file's bytes unchanged, with the mark on stderr" $ \world -> do
+            run <- startedRun world
+            putFile world "/work/a.md" "no newline"
+            notesRegistered world "a.md"
+            succeeds world ["void", "2", "wrong", "file"]
+            shown <- showLine world (run <> ":2")
+            (shown.code, shown.stdout, shown.err)
+                `shouldBe` (0, "no newline", [voidedBy run 2 3])
+
+        it
+            "shows a voided note without the mark in a run with a later row it cannot read"
+            $ \world -> do
+                run <- startedRun world
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold cache"]
+                succeeds world ["void", "2", "wrong", "note"]
+                editLog world appendUnread
+                shown <- showLine world (run <> ":2")
+                (shown.code, shown.stdout, shown.err) `shouldBe` (0, "cold cache\n", [])
+
+        it
+            "shows a note and a file's bytes after an earlier row it cannot read, and no line past the last"
+            $ \world -> do
+                run <- startedRun world
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "hot cache"]
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold cache"]
+                putFile world "/work/a.md" "no newline"
+                notesRegistered world "a.md"
+                editLog world (unreadAt 2)
+                shown <- traverse (showLine world . ((run <> ":") <>)) ["3", "4", "5"]
+                [(ran.code, ran.stdout, take 1 ran.err) | ran <- shown]
+                    `shouldBe` [ (0, "cold cache\n", [])
+                               , (0, "no newline", [])
+                               , (4, "", ["state show: line " <> run <> ":5 - the run has no such line"])
+                               ]
+
+        it
+            "shows a span's brief in a run with a row it cannot read, saying its hand-back is not known"
+            $ \world -> do
+                run <- startedRun world
+                editLog world (appendSpan "researcher")
+                whole <- showLine world (run <> ":2")
+                editLog world appendUnread
+                partly <- showLine world (run <> ":2")
+                let (brief, handback) = break ("hand-back: " `Text.isPrefixOf`) whole.out
+                handback `shouldBe` ["hand-back: none yet, the agent has not ended"]
+                (partly.code, partly.out, partly.err)
+                    `shouldBe` ( 0
+                               , brief
+                                    <> [ "hand-back: not known, as the run holds a row this state cannot read"
+                                       ]
+                               , []
+                               )
 
         it "refuses a --from that names no artifact, before any write" $ \world -> do
             _ <- startedRun world
@@ -338,8 +415,8 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 removeFile world "/work/b.md"
                 ran <- handover world
                 removeFile world "/work/notes.md"
-                edited <- showArtifact world (run <> ":5")
-                original <- showArtifact world (run <> ":4")
+                edited <- showLine world (run <> ":5")
+                original <- showLine world (run <> ":4")
                 derived <- artifactParents world
                 (ran.code, ran.out, edited.out, original.out, derived)
                     `shouldBe` ( 0
@@ -365,7 +442,7 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
                 hookSucceeds world "resume" sessionStart
                 putFile world transcriptFile "{}\n"
                 ran <- handover world
-                shown <- showArtifact world (run <> ":4")
+                shown <- showLine world (run <> ":4")
                 transcripts <- transcriptsLogged world
                 (ran.out, transcripts, shown.code)
                     `shouldBe` (
@@ -638,9 +715,22 @@ notesRegistered :: IORef World -> Text -> IO ()
 notesRegistered world path =
     succeeds world ["artifact", path, "--kind", "notes", "--tier", "useful"]
 
--- | @state artifact show@ of this @\<run\>:\<seq\>@.
-showArtifact :: IORef World -> Text -> IO Ran
-showArtifact world line = state world ["artifact", "show", line]
+-- | The rows, the one of this seq of a type no kernel knows.
+unreadAt :: Int64 -> [EventRow] -> [EventRow]
+unreadAt n =
+    map
+        (\row -> if row.seq == n then row {Row.eventType = unknownType} else row)
+
+-- | @state show@ of this @\<run\>:\<seq\>@.
+showLine :: IORef World -> Text -> IO Ran
+showLine world line = state world ["show", line]
+
+-- | The mark of a voided line of this run, by the seq of the line and of its void.
+voidedBy :: Text -> Natural -> Natural -> Text
+voidedBy run n void' =
+    "state show: line " <> at n <> " is void: " <> at void' <> " voided it"
+  where
+    at line = run <> ":" <> tshow line
 
 -- | @init@ with the user's goal, as a handover needs one; the run's id.
 goalRun :: IORef World -> IO Text

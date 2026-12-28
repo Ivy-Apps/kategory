@@ -60,10 +60,10 @@ plan 00010203:17 /work/plan.md ~1 tok: v2
 
 useful [0.5]: load on demand
   ticket            -   https://github.com/o/r/issues/7
-  note "traps"      ~5  state sql "select text from notes where run_id = '00010203' and id = 19"
-  note "live"       ~3  state sql "select text from notes where run_id = '00010203' and id = 20"
-  span engineer 36  ~5  state sql "select brief, handback from spans where run_id = '00010203' and id = 36"
-  span Explore 37   ~4  state sql "select brief, handback from spans where run_id = '00010203' and id = 37"
+  note "traps"      ~5  state show 00010203:19
+  note "live"       ~3  state show 00010203:20
+  span engineer 36  ~5  state show 00010203:36
+  span Explore 37   ~4  state show 00010203:37
 
 archive [0.0]: 0 items and 37 events, ~2.7k tok
   state dump 00010203

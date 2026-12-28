@@ -8,6 +8,7 @@ module App.Store.Log (
     Log (..),
     exists,
     firstEvent,
+    lineAt,
     rows,
     dumpedRow,
     readUntil,
@@ -157,6 +158,8 @@ data Log :: Effect where
     Exists :: RunId -> Log m Bool
     -- | The run's first row the fold reads, decoded, without the write lock.
     FirstEvent :: RunId -> Log m (Maybe (Either Unread Envelope))
+    -- | The run's row of this seq, decoded alone, without the write lock.
+    LineAt :: EventRef -> Log m (Maybe (Either Unread Envelope))
     -- | The run's rows raw, one JSON Lines line each, without the write lock.
     Rows :: RunId -> Log m [Text]
     -- | The run's log as the fold reads it, its rows up to this seq if one is given, without the write lock.
@@ -238,6 +241,12 @@ exists = send . Exists
 -- | The run's first event, or the row it cannot read, if it was started.
 firstEvent :: (Log :> es) => RunId -> Eff es (Maybe (Either Unread Envelope))
 firstEvent = send . FirstEvent
+
+{- | The line this ref names, or that this state cannot read it, whatever the
+run's other rows are: none for a retired row, or for one no run stores.
+-}
+lineAt :: (Log :> es) => EventRef -> Eff es (Maybe (Either Unread Envelope))
+lineAt = send . LineAt
 
 {- | The run's rows as they are stored, one line each in seq order, a row of
 any type or version included: none for a run never started.
@@ -498,6 +507,9 @@ overRows :: (Store.Log :> es) => Upcasts -> Log m a -> Eff es a
 overRows upcasts = \case
     Exists run -> send (Store.Exists (runIdText run))
     FirstEvent run -> firstOf upcasts <$> send (Store.Rows (runIdText run))
+    LineAt ref ->
+        firstOf upcasts . filter ((== toInteger ref.seq) . toInteger . (.seq))
+            <$> send (Store.Rows (runIdText ref.run))
     Rows run -> map dumpLine <$> send (Store.Rows (runIdText run))
     ReadUntil run k -> loggedUntil upcasts k <$> send (Store.Rows (runIdText run))
     Locked run decide -> send (Store.Locked (runIdText run) (decision upcasts decide))

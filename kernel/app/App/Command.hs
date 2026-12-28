@@ -38,7 +38,6 @@ module App.Command (
     optparseText,
     failureText,
     initFix,
-    pathWord,
     resumeInit,
     reopenInit,
     rerunWith,
@@ -106,7 +105,7 @@ import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
-import Data.Foldable (for_, toList)
+import Data.Foldable (asum, for_, toList)
 import Data.List (nub)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -311,6 +310,7 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
+import Processes.Handover.Api (storedLoad)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Logic.Relay (
     EndWait,
@@ -453,6 +453,7 @@ import Shared.Stored.StepArtifact (
     parseSha,
     planName,
     prUrlRule,
+    quotedWord,
     runFlowName,
     shaRule,
     shellPath,
@@ -516,8 +517,8 @@ data Command
       drive between turns, while this blocks inside a subagent's own turn.
       -}
       AwaitResumes
-    | -- | The artifact a run logged at this seq: its bytes, its URL, or why neither.
-      ShowArtifact EventRef
+    | -- | Any run's line in full: a file's bytes, a line's text, or its row.
+      ShowLine EventRef
     | {- | A file or URL the worktree's run registers, derived from its
       artifact of this seq, and made by the agent of this span, if any, under
       these labels, at this tier.
@@ -770,8 +771,9 @@ pattern Failure exit what why fixes <- Showing exit what why _ fixes
         Failure exit what why fixes = Showing exit what why "" fixes
 
 {- | Exit 2 for bad usage, a bad log line or a refused event; exit 1 for git
-or disk; for @state artifact show@, exit 3 for an artifact whose bytes were
-not stored and exit 4 for a line that is no artifact (#552's Appendix B E).
+or disk; for @state show <run:seq>@, exit 3 for a file whose bytes were not
+stored and exit 4 when there is no such line (#552's Appendix B E). Chief's
+brief check exits 4 for a line that is no artifact too.
 -}
 data Exit = BadInput | Outage | NotStored | NotAnArtifact
     deriving stock (Eq, Show)
@@ -807,16 +809,6 @@ notesInit role =
     "state init --notes \"/tmp/"
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
-
--- | A path as a shell line reads it back: bare when it can be, else single-quoted.
-pathWord :: FilePath -> Text
-pathWord path = case shellPath path of
-    Just _ -> Text.pack path
-    Nothing -> quotedWord (Text.pack path)
-
--- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
-quotedWord :: Text -> Text
-quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 
 -- | The 10x lead's @state init@ line, run in the run directory its skill names.
 tenXInitFix :: Text
@@ -1062,7 +1054,7 @@ commandInfo steps scope argv =
                 )
             , sub
                 "show"
-                "Print where the run is and what it holds; with --find, the past runs by words"
+                "Print where the run is and what it holds; with <run:seq>, that line or file in full, exit 3 when a file's bytes were not stored, 4 when there is no such line; with --find, the past runs by words"
                 showOrSearch
             , freeText "override" "Move the run to a state by hand, saying why" $
                 (\target why -> Right (OnRun (Override (StateName target) why)))
@@ -1168,10 +1160,8 @@ commandInfo steps scope argv =
             , Optparse.command
                 "artifact"
                 ( Optparse.info
-                    (artifactShow <|> artifactRegister)
-                    ( Optparse.progDesc
-                        "Register a file or URL; 'artifact show' prints one"
-                    )
+                    (artifactShowGone <|> artifactRegister)
+                    (Optparse.progDesc "Register a file or URL")
                 )
             , freeText "note" "Note context for a fresh agent, under a topic" $
                 ( \topic labels tier text -> fmap OnRun . NoteOn topic text <$> labels <*> tierOf argv tier
@@ -1445,7 +1435,8 @@ commandInfo steps scope argv =
             ]
     showOrSearch =
         shownOf
-            <$> optional
+            <$> optional (textArgument "<run:seq>")
+            <*> optional
                 ( textOption
                     "find"
                     "<words>"
@@ -1455,11 +1446,25 @@ commandInfo steps scope argv =
                 (sinceOption searchExample "with --find, only runs active at or after this time")
             <*> optional
                 (untilOption searchExample "with --find, only runs active before this time")
-    shownOf words' since to = case (words', since, to) of
-        (Nothing, Nothing, Nothing) -> Right (OnRun ShowRun)
-        (Nothing, Just _, _) -> Left (lone "--since")
-        (Nothing, Nothing, Just _) -> Left (lone "--until")
-        (Just raw, _, _) ->
+    shownOf line words' since to = case (line, words', since, to) of
+        (Nothing, Nothing, Nothing, Nothing) -> Right (OnRun ShowRun)
+        (Just raw, Nothing, Nothing, Nothing) ->
+            ShowLine
+                <$> parsedOr
+                    ("line " <> raw)
+                    "a line is named <run:seq>, as state resume prints it"
+                    (parseEventRef raw)
+        (Just raw, _, _, _) ->
+            Left
+                ( Failure
+                    BadInput
+                    (raw <> " with --find, --since or --until")
+                    "those search past runs, and a <run:seq> names one line"
+                    (pure (showing (parseEventRef raw)))
+                )
+        (Nothing, Nothing, Just _, _) -> Left (lone "--since")
+        (Nothing, Nothing, Nothing, Just _) -> Left (lone "--until")
+        (Nothing, Just raw, _, _) ->
             Search
                 <$> maybe (Left blankSearch) Right (Search.searchWords raw)
                 <*> (Bounds <$> sequenceA since <*> sequenceA to)
@@ -1610,23 +1615,24 @@ commandInfo steps scope argv =
             ("gap source " <> raw)
             ("a gap's source is one of " <> choices Gap.gapSourceText)
             (parseByName Gap.gapSourceText raw)
-    artifactShow =
-        Optparse.hsubparser
-            ( Optparse.command
-                "show"
-                ( Optparse.info
-                    (artifactAt <$> textArgument "<run:seq>")
-                    ( Optparse.progDesc
-                        "Print an artifact's stored bytes or its URL; exit 3 when its bytes were not stored, 4 when the line is no artifact"
+    -- 'Optparse.subparser', as 'Optparse.hsubparser' would answer its @--help@.
+    artifactShowGone =
+        Optparse.subparser
+            ( Optparse.internal
+                <> Optparse.command
+                    "show"
+                    ( Optparse.info
+                        (Left . shownElsewhere <$> many (textArgument "<run:seq>"))
+                        Optparse.forwardOptions
                     )
-                )
             )
-    artifactAt raw =
-        ShowArtifact
-            <$> parsedOr
-                ("artifact " <> raw)
-                "an artifact is named <run:seq>, as state artifact printed it"
-                (parseEventRef raw)
+    shownElsewhere given =
+        Failure
+            BadInput
+            "artifact show"
+            "state show prints any line or file"
+            (pure (showing (asum (map parseEventRef given))))
+    showing = maybe "state show <run:seq>" storedLoad
     artifactRegister =
         ( \raw kind from by labels tier ->
             Register
@@ -3465,7 +3471,7 @@ hatchOf = \case
     Wake {} -> Nothing
     Chief {} -> Nothing
     AwaitResumes -> Nothing
-    ShowArtifact {} -> Nothing
+    ShowLine {} -> Nothing
     Register {} -> Nothing
     Resume {} -> Nothing
     ChangeGap {} -> Nothing

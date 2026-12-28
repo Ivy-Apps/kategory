@@ -11,6 +11,7 @@ module Engine.Run.Stored.Span (
     SpanOrigin (..),
     Checkout (..),
     SpanEnding (..),
+    closingText,
     Told (..),
     toldWord,
     TokenWord (..),
@@ -130,6 +131,12 @@ left one: no step moves on it, but a real hand-back that follows replaces it
 -}
 data SpanEnding = WithHandback Told Text | NoHandback (Maybe Text)
     deriving stock (Eq, Show)
+
+-- | The last text a span's agent left: its hand-back in full, else its closing message.
+closingText :: SpanEnding -> Maybe Text
+closingText = \case
+    WithHandback _ text -> Just text
+    NoHandback message -> message
 
 {- | What a hand-back's end event tells of it: the token its line 1 opened
 with; that token for a reviewer's hand-back the kernel took with what of it

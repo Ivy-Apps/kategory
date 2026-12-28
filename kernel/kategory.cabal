@@ -250,6 +250,7 @@ library joined-app
   exposed-modules:
     App.Cli
     App.Command
+    App.LineText
     App.Next
     App.Projections
     App.Ready
@@ -305,7 +306,9 @@ library joined-app
     Processes.Chief.View.Waiting
     Processes.Chief.Workflows.ProvenAnswer
     Processes.Chief.Workflows.RelayedAnswer
+    Processes.Handover.Api
     Processes.Handover.Logic.Relay
+    Processes.Handover.View.Load
     Processes.Handover.View.Packet
     Processes.Handover.View.Resume
     Processes.Hooks.Effects.Impl.Listener
@@ -1246,6 +1249,7 @@ library app-tests
     App.CategoryLawsSpec
     App.CodeSpec
     App.CommandSpec
+    App.LineTextSpec
     App.NextGoldenSpec
     App.NextSpec
     App.ReadySpec
@@ -1730,6 +1734,7 @@ library processes-handover-tests
   exposed-modules:    ProcessesHandoverSpecs
   other-modules:
     Processes.Handover.Logic.RelaySpec
+    Processes.Handover.View.LoadSpec
     Processes.Handover.View.PacketSpec
     Processes.Handover.View.ResumeSpec
 
