@@ -53,7 +53,15 @@ import Facts.Roadmap.Api (
     Seen (SeenUnmerged),
     UnmergedPr (CanMerge),
  )
-import Facts.Roadmap.Testlib.Fixtures (added, draft, lower, onePr, other, sha, upper)
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    draft,
+    lower,
+    onePr,
+    other,
+    sha,
+    upper,
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (HandedBack, TaskDropped, TaskMoved))
 import Facts.Workgraph.Data.Stored.TaskState (
     TaskState (InCi, InReview, Parked),
