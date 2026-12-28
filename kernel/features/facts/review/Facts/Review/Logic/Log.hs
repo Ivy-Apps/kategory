@@ -128,7 +128,6 @@ import Facts.Review.Data.Stored.Slot (
     ShardRef (..),
     Slot (..),
     shardRefText,
-    slotReads,
     slotText,
  )
 import Facts.Review.Data.Stored.Source (
@@ -141,9 +140,10 @@ import Facts.Review.Data.Stored.Source (
     TestMarks,
     sourceKind,
  )
+import Facts.Review.Data.Stored.Tier (Tiered)
 import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Seed (Tiered, reachOf)
+import Facts.Review.Logic.Seed (reachOf, slotReads)
 import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (Code, codeIn)
 import Facts.Review.Logic.Verification (GroupStanding)

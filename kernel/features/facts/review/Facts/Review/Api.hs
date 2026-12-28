@@ -82,8 +82,6 @@ module Facts.Review.Api (
     exposureName,
     exposureText,
     findingIdText,
-    fingerprint,
-    fingerprintText,
     lane,
     linesEnd,
     linesStart,
@@ -124,9 +122,7 @@ module Facts.Review.Api (
     Reviewer (..),
     ReviewerId (..),
     aspectText,
-    groupRole,
     laneOf,
-    laneRole,
     originText,
     reviewerIdText,
     ruleText,
@@ -162,6 +158,12 @@ module Facts.Review.Api (
     changeCaseText,
     sourceKindText,
     sourceOriginText,
+
+    -- * Tier
+    DiffFacts (..),
+    Tier (..),
+    Tiered (..),
+    tierChoices,
 
     -- * Review
     Outcome (..),
@@ -241,6 +243,10 @@ module Facts.Review.Api (
 
     -- * Fence
     fenced,
+
+    -- * Fingerprint
+    fingerprint,
+    fingerprintText,
 
     -- * Gather
     Earlier (finding, posted),
@@ -361,22 +367,20 @@ module Facts.Review.Api (
     withLine,
 
     -- * Roles
+    groupRole,
+    laneRole,
     reviewer,
     skeptic,
     verifier,
 
     -- * Seed
-    DiffFacts (..),
     GroupCount (..),
-    Tier (..),
     TierRefusal (..),
-    Tiered (..),
     factSwitches,
     lockedNames,
     lockedReviewers,
     noFacts,
     reviewAgents,
-    tierChoices,
     tieredBy,
 
     -- * TestCode
@@ -512,8 +516,6 @@ import Facts.Review.Data.Stored.Finding (
     exposureName,
     exposureText,
     findingIdText,
-    fingerprint,
-    fingerprintText,
     lane,
     linesEnd,
     linesStart,
@@ -548,9 +550,7 @@ import Facts.Review.Data.Stored.Reviewer (
     Reviewer (..),
     ReviewerId (..),
     aspectText,
-    groupRole,
     laneOf,
-    laneRole,
     originText,
     reviewerIdText,
     ruleText,
@@ -593,6 +593,12 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
     ReviewRunStep,
     Sing (..),
     riskLoop,
+ )
+import Facts.Review.Data.Stored.Tier (
+    DiffFacts (..),
+    Tier (..),
+    Tiered (..),
+    tierChoices,
  )
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
@@ -659,6 +665,7 @@ import Facts.Review.Logic.Evolve (
     unsettled,
  )
 import Facts.Review.Logic.Fence (fenced)
+import Facts.Review.Logic.Fingerprint (fingerprint, fingerprintText)
 import Facts.Review.Logic.Gather (
     Earlier (finding, posted),
     FromPr (..),
@@ -777,19 +784,21 @@ import Facts.Review.Logic.Post (
     trimFileLevel,
     withLine,
  )
-import Facts.Review.Logic.Roles (reviewer, skeptic, verifier)
+import Facts.Review.Logic.Roles (
+    groupRole,
+    laneRole,
+    reviewer,
+    skeptic,
+    verifier,
+ )
 import Facts.Review.Logic.Seed (
-    DiffFacts (..),
     GroupCount (..),
-    Tier (..),
     TierRefusal (..),
-    Tiered (..),
     factSwitches,
     lockedNames,
     lockedReviewers,
     noFacts,
     reviewAgents,
-    tierChoices,
     tieredBy,
  )
 import Facts.Review.Logic.TestCode (Code (Test), noMarks)

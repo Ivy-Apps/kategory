@@ -61,6 +61,7 @@ import Facts.Review.Data.Stored.Source (
     SourceKind (..),
     SourceOrigin (..),
  )
+import Facts.Review.Data.Stored.Tier (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Logic.Log (
     Logged (..),
     OrderedShard (..),
@@ -109,13 +110,7 @@ import Facts.Review.Logic.Log (
     uncovered,
  )
 import Facts.Review.Logic.Log qualified as ReviewLog
-import Facts.Review.Logic.Seed (
-    DiffFacts (..),
-    Reach (..),
-    Tier (..),
-    Tiered (..),
-    shardsPerReviewer,
- )
+import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer)
 import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.CauseGen (causeId, genOwner)

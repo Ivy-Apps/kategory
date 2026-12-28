@@ -3,9 +3,12 @@ module Facts.Review.Logic.Roles (
     reviewer,
     verifier,
     skeptic,
+    laneRole,
+    groupRole,
 ) where
 
 import Engine.Graph.Flow (AgentRole (..))
+import Facts.Review.Data.Stored.Reviewer (Lane, laneText)
 
 -- | The role of each of 'Facts.Workgraph.Data.Stored.Step.Fan.reviewAgents': the worker of a reviewer.
 reviewer :: AgentRole
@@ -20,3 +23,13 @@ verifier = AgentRole "verifier"
 -}
 skeptic :: AgentRole
 skeptic = AgentRole "skeptic"
+
+{- | The role a lane's reviewer runs as: @<lane>-reviewer@. TableSpec pins
+each 'Facts.Review.Data.Stored.Reviewer.spawnable' lane's in the roles list.
+-}
+laneRole :: Lane -> AgentRole
+laneRole lane = AgentRole (laneText lane <> "-reviewer")
+
+-- | The role a requirement group's reviewer runs as. TableSpec pins it too.
+groupRole :: AgentRole
+groupRole = AgentRole "requirement-reviewer"

@@ -15,7 +15,7 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerId,
  )
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
-import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..))
+import Facts.Review.Data.Stored.Tier (DiffFacts (..), Tier (..))
 import Facts.Review.Testlib.ShardGen (genShardRef)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen

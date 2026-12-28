@@ -22,7 +22,7 @@ import Engine.Graph.Flow (Name)
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
 import Engine.Graph.Ty (TyOf (..))
-import Facts.Review.Logic.Seed (
+import Facts.Review.Data.Stored.Tier (
     DiffFacts (..),
     Sweep (..),
     Tiered (..),
