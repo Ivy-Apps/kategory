@@ -816,16 +816,21 @@ spec = describe "App.Command" $ do
                 [["--span", "5"], [], ["--span", "five"]]
                 `shouldBe` [Right (Just (SpanId 5)), Right Nothing, Left "seq five"]
 
-        it "refuses artifact show, whatever follows it, naming state show of the line given" $
-            map
-                (fmap (\failure -> (failure.exit, failure.fixes)) . refusal . (["artifact", "show"] <>))
+        it
+            "refuses artifact show, whatever follows it, naming state show of the line given"
+            $ map
+                ( fmap (\failure -> (failure.exit, failure.fixes))
+                    . refusal
+                    . (["artifact", "show"] <>)
+                )
                 [["r1:4"], ["--tier", "r1:4", "x"], [], ["r1"], ["a", "b"], ["--help"]]
                 `shouldBe` map
                     (\line -> Right (BadInput, pure ("state show " <> line)))
                     (replicate 2 "r1:4" <> replicate 4 "<run:seq>")
 
         it "still registers a file named show" $
-            snd <$> registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
+            snd
+                <$> registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
                 `shouldBe` Right Nothing
 
         it "takes a note's topic and tier, and the rest as its text" $
@@ -1734,7 +1739,8 @@ spec = describe "App.Command" $ do
             )
                 `shouldBe` (Right (runId "r1", 4), Just "line r1")
         it "refuses a search's options beside it, with the show that runs" $
-            [ (\failure -> (failure.exit, failure.fixes)) <$> refusal ["show", "r1:4", option, "2026-12-01"]
+            [ (\failure -> (failure.exit, failure.fixes))
+                <$> refusal ["show", "r1:4", option, "2026-12-01"]
             | option <- ["--find", "--since", "--until"]
             ]
                 `shouldBe` replicate 3 (Right (BadInput, pure "state show r1:4"))

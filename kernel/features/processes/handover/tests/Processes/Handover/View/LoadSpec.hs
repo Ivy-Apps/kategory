@@ -26,8 +26,11 @@ spec = describe "itemLoad" $ do
             ]
             `shouldBe` ["state show r7f2:2", "state show r7f2:3", "state show r7f2:4"]
 
-    it "reads a file whose bytes are not stored at its path, and names a URL as it is" $
-        map load [file 3 Transcript, UrlItem 5 Issue (uri "https://github.com/o/r/issues/7")]
+    it
+        "reads a file whose bytes are not stored at its path, and names a URL as it is"
+        $ map
+            load
+            [file 3 Transcript, UrlItem 5 Issue (uri "https://github.com/o/r/issues/7")]
             `shouldBe` ["read /w/a.md", "https://github.com/o/r/issues/7"]
   where
     load = itemLoad Spelled.run

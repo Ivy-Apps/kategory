@@ -454,27 +454,33 @@ spec = stateSpec $ \bin hookBin -> do
                                        ]
                                    )
 
-            it "runs each load line the resume packet prints, each printing its item in full" $ \repo -> do
-                _ <- leadRun bin hookBin repo []
-                spawnBound hookBin repo Null "Explore" "e7"
-                _ <-
-                    hooked
-                        hookBin
-                        repo
-                        "handback"
-                        (reportedBy repo (worker "e7" "Explore") (ready ""))
-                _ <-
-                    called
-                        bin
-                        repo
-                        ["note", "--topic", "traps", "--tier", "useful", "it's \"cold\""]
-                for_ ["v1\n", "v2\n"] $ \text -> do
-                    writeFile (repo.work </> "plan $1.md") text
-                    called bin repo ["artifact", "plan $1.md", "--kind", "plan", "--tier", "core"]
-                packet <- called bin repo ["resume"]
-                let loads = filter (not . Text.null) . map (snd . Text.breakOn "state show ") $ packet
-                shown <- traverse (called bin repo . map Text.unpack . drop 1 . Text.words) loads
-                shown `shouldBe` []
+            it
+                "runs each load line the resume packet prints, each printing its item in full"
+                $ \repo -> do
+                    _ <- leadRun bin hookBin repo []
+                    spawnBound hookBin repo Null "Explore" "e7"
+                    _ <-
+                        hooked
+                            hookBin
+                            repo
+                            "handback"
+                            (reportedBy repo (worker "e7" "Explore") (ready ""))
+                    _ <-
+                        called
+                            bin
+                            repo
+                            ["note", "--topic", "traps", "--tier", "useful", "it's \"cold\""]
+                    for_ ["v1\n", "v2\n"] $ \text -> do
+                        writeFile (repo.work </> "plan $1.md") text
+                        called bin repo ["artifact", "plan $1.md", "--kind", "plan", "--tier", "core"]
+                    packet <- called bin repo ["resume"]
+                    let loads = filter (not . Text.null) . map (snd . Text.breakOn "state show ") $ packet
+                    shown <-
+                        traverse (called bin repo . map Text.unpack . drop 1 . Text.words) loads
+                    shown
+                        `shouldBe` [ ["brief:", "state brief", "", "hand-back:", "READY", "Done."]
+                                   , ["it's \"cold\""]
+                                   ]
 
             it
                 "log the session of a run its state init made mid-session once, and its transcript at a handover"

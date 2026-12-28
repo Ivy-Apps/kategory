@@ -16,10 +16,12 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "App.LineText" $ do
-    it "prints a note's text, with one newline more only when it ends in none" . hedgehog $ do
-        text <- forAll (Gen.text (Range.linear 0 40) (Gen.element ("ab \n" :: String)))
-        lineText (line 2 (noted text))
-            === InWords (if Text.takeEnd 1 text == "\n" then text else text <> "\n")
+    it "prints a note's text, with one newline more only when it ends in none"
+        . hedgehog
+        $ do
+            text <- forAll (Gen.text (Range.linear 0 40) (Gen.element ("ab \n" :: String)))
+            lineText (line 2 (noted text))
+                === InWords (if Text.takeEnd 1 text == "\n" then text else text <> "\n")
 
     it "prints an instruction's text word for word" $
         lineText (line 2 (told RuleInstruction "Ask  me\nfirst."))
@@ -28,8 +30,9 @@ spec = describe "App.LineText" $ do
     it "prints a line that holds no such text as its row" $
         lineText (line 1 started) `shouldBe` AsRow
 
-    it "says of an agent its brief, then its last hand-back, that it left none, or that it has not ended" $
-        map
+    it
+        "says of an agent its brief, then its last hand-back, that it left none, or that it has not ended"
+        $ map
             agent
             [ []
             , [NoHandback Nothing]
@@ -43,7 +46,11 @@ spec = describe "App.LineText" $ do
                 ]
 
     it "names the line that voided a line, and marks no other" $
-        [voidMark (EventRef (runId "r1") n) [line 2 (noted "a"), line 3 (Voided 2 "wrong")] | n <- [2, 3, 4]]
+        [ voidMark
+            (EventRef (runId "r1") n)
+            [line 2 (noted "a"), line 3 (Voided 2 "wrong")]
+        | n <- [2, 3, 4]
+        ]
             `shouldBe` [Just "line r1:2 is void: r1:3 voided it", Nothing, Nothing]
 
 -- | What the span at line 2 shows, ended in these ways in turn.

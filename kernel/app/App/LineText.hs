@@ -49,7 +49,11 @@ agentText spanId start kept =
 voidMark :: EventRef -> [Envelope] -> Maybe Text
 voidMark ref dropped =
     listToMaybe
-        [ "line " <> eventRefText ref <> " is void: " <> eventRefText (EventRef ref.run void.seq) <> " voided it"
+        [ "line "
+            <> eventRefText ref
+            <> " is void: "
+            <> eventRefText (EventRef ref.run void.seq)
+            <> " voided it"
         | void <- dropped
         , Voided n _ <- [void.event]
         , n == ref.seq

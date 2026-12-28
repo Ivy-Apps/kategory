@@ -258,26 +258,34 @@ spec = describe "state's context facts over the doubles" . before newWorld $ do
             (shown.code, shown.stdout, shown.err)
                 `shouldBe` (0, "no newline", [voidedBy run 2 3])
 
-        it "shows a voided note without the mark in a run with a later row it cannot read" $ \world -> do
-            run <- startedRun world
-            succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold cache"]
-            succeeds world ["void", "2", "wrong", "note"]
-            editLog world appendUnread
-            shown <- showLine world (run <> ":2")
-            (shown.code, shown.stdout, shown.err) `shouldBe` (0, "cold cache\n", [])
+        it
+            "shows a voided note without the mark in a run with a later row it cannot read"
+            $ \world -> do
+                run <- startedRun world
+                succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold cache"]
+                succeeds world ["void", "2", "wrong", "note"]
+                editLog world appendUnread
+                shown <- showLine world (run <> ":2")
+                (shown.code, shown.stdout, shown.err) `shouldBe` (0, "cold cache\n", [])
 
-        it "refuses a span, whose hand-back is a later line, in a run with a row it cannot read" $ \world -> do
-            run <- startedRun world
-            editLog world (appendSpan "researcher")
-            whole <- showLine world (run <> ":2")
-            editLog world appendUnread
-            refused <- showLine world (run <> ":2")
-            (whole.code, drop 1 (dropWhile (/= "") whole.out), refused.code, drop 1 refused.err)
-                `shouldBe` ( 0
-                           , ["hand-back: none yet, the agent has not ended"]
-                           , 2
-                           , ["fix: upgrade state"]
-                           )
+        it
+            "refuses a span, whose hand-back is a later line, in a run with a row it cannot read"
+            $ \world -> do
+                run <- startedRun world
+                editLog world (appendSpan "researcher")
+                whole <- showLine world (run <> ":2")
+                editLog world appendUnread
+                refused <- showLine world (run <> ":2")
+                ( whole.code
+                    , drop 1 (dropWhile (/= "") whole.out)
+                    , refused.code
+                    , drop 1 refused.err
+                    )
+                    `shouldBe` ( 0
+                               , ["hand-back: none yet, the agent has not ended"]
+                               , 2
+                               , ["fix: upgrade state"]
+                               )
 
         it "refuses a --from that names no artifact, before any write" $ \world -> do
             _ <- startedRun world
