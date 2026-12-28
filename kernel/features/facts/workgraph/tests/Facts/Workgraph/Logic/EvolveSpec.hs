@@ -43,8 +43,7 @@ spec = describe "Facts.Workgraph.Logic.Evolve" $ do
         applied 1 Lists (Map.singleton (0, engineers) (breaking "new"))
             `shouldBe` Left (Taken (TaskId "new") 1)
 
-    it
-        "names the base of each task a breakdown lists, and none of tasks added before" $ do
+    it "names the base of each task a breakdown lists, and none it only closes" $ do
         let epic = OnEpic (epicNamed "payments")
             onEpic = (plainTask "t2" []) {base = epic}
         basesOf (BreakdownDone engineers (listedOf (plainTask "t1" [] :| [onEpic])))
