@@ -56,6 +56,7 @@ import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopCause (..))
 import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
+import Facts.Roadmap.Api (RoadmapEvent (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (fixer)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (Epic, epicPr)
@@ -685,6 +686,21 @@ showsOf = \case
         -- A watch prints while its chief is at rest.
         ItemsShown _ -> Observes
         Acted _ -> Elsewhere
+    Roadmap event -> case event of
+        -- The watch logs a sighting while its chief is at rest.
+        PrSeen {} -> Observes
+        ItemAdded _ -> Elsewhere
+        ItemChanged _ _ -> Elsewhere
+        ItemDropped _ -> Elsewhere
+        ItemMovedFirst _ -> Elsewhere
+        ItemPrSet _ _ -> Elsewhere
+        CodeTakenOut {} -> Elsewhere
+        ItemBuilding {} -> Elsewhere
+        PrLeftOpen {} -> Elsewhere
+        ItemParked _ _ -> Elsewhere
+        ItemReleased _ _ -> Elsewhere
+        DeployRequested _ -> Elsewhere
+        DeployLive _ -> Elsewhere
     Gapped _ -> Moves
     GapMoved _ _ -> Elsewhere
     GapSourced _ _ -> Elsewhere
