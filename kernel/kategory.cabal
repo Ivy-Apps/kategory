@@ -309,7 +309,9 @@ library joined-app
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Load
     Processes.Handover.View.Packet
+    Processes.Handover.View.Page
     Processes.Handover.View.Resume
+    Processes.Handover.View.Section
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
@@ -1776,7 +1778,9 @@ library processes-handover-tests
     Processes.Handover.Logic.RelaySpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PacketSpec
+    Processes.Handover.View.PageSpec
     Processes.Handover.View.ResumeSpec
+    Processes.Handover.View.SectionSpec
 
   build-depends:
     , containers

@@ -6,6 +6,7 @@ import App.Testlib.World (
     Ran (..),
     World (..),
     addWorktree,
+    agentStartedAs,
     appendEvent,
     appendSpan,
     appendUnread,
@@ -22,6 +23,7 @@ import App.Testlib.World (
     later,
     logRows,
     newWorld,
+    nextPage,
     onGitHub,
     prUrl,
     putFile,
@@ -31,14 +33,15 @@ import App.Testlib.World (
     runOf,
     saysAll,
     sessionStart,
-    shouldRefuseSaying,
     shouldRefuseWith,
     spawnResultOf,
     spawnedAs,
     startedIn,
     startedRun,
     state,
+    stateCallFrom,
     stateIn,
+    subagentOf,
     succeeded,
     succeeds,
     tenXAtFanOutBy,
@@ -50,7 +53,7 @@ import App.Testlib.World (
 import Control.Monad (when)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
-import Data.List (dropWhileEnd)
+import Data.List (dropWhileEnd, unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -59,7 +62,8 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Traversable (for)
 import Engine.Graph.Flow (AgentRole (..))
-import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
+import Engine.Run.Stored.Event (EngineEvent (Reopened, SpanEnded))
+import Engine.Run.Stored.Event qualified as Event
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     TokenWord (..),
@@ -81,6 +85,7 @@ import Processes.Hooks.Logic.Hook (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))
 import Run.Testlib.RunGen (loadSteps)
+import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
@@ -261,6 +266,27 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             golden "resume/tiered.txt" <$> packet world
 
     it
+        "tells a fresh agent to load now a core item it shows only by its load command or URL"
+        $ \world -> do
+            _ <- startedIn world ["--goal", "ship the packet"]
+            putFile world "/work/dump.bin" (Text.replicate 1048577 "x")
+            succeeds
+                world
+                ["artifact", "dump.bin", "--kind", "download", "--tier", "core"]
+            url <- registered world (issue "issue" Core)
+
+            out <- called world ["resume"]
+
+            filter (startsWithAny ["dump.bin", "issue"]) (coreOf out)
+                `shouldBe` [ "dump.bin  BIG  ~262k  read /work/dump.bin"
+                           , "issue 00010203:"
+                                <> tshow url
+                                <> " https://github.com/o/r/issues/7"
+                           ]
+            filter (Text.isInfixOf "core item") (linesFrom "How to load:" out)
+                `shouldBe` ["- Load a core item now when only its load command or URL is above."]
+
+    it
         "runs the demote line as printed, and the next packet lists the item under useful"
         $ \world -> do
             _ <- tieredRun world
@@ -345,7 +371,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 other -> fail ("one register line, not " <> show other)
 
     it "marks BIG on a core item printed in full and on a digest's line" $ \world -> do
-        _ <- startedIn world ["--goal", "digest the logs"]
+        run <- startedIn world ["--goal", "digest the logs"]
         putFile world "/work/big.md" (Text.replicate 48000 "b")
         putFile world "/work/ci-logs.txt" "the logs\n"
         putFile world "/work/ci-digest.md" (Text.replicate 48000 "d")
@@ -358,13 +384,13 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 world
                 ["artifact", "ci-logs.txt", "--kind", "research", "--tier", "useful"]
         succeeds world (digest "ci-digest.md" logs Useful)
-        out <- called world ["resume"]
+        out <- wholePacket world run
         let marked section' =
                 [ last (takeWhile (/= "BIG") ws)
-                | ws <- map Text.words (tierOf section' out)
+                | ws <- map Text.words section'
                 , "BIG" `elem` ws
                 ]
-        (marked "core", marked "useful")
+        (marked (coreOf out), marked (tierOf "useful" out))
             `shouldBe` (["\"big\"", "/work/big.md"], ["digest"])
 
     it
@@ -385,10 +411,10 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     pure (n, body, fromMaybe tier retier)
                 (,noted) <$> called world ["resume"]
             let loads n = Text.isSuffixOf ("state show 00010203:" <> tshow n)
-                inside section' p = length (filter p (tierOf section' out))
+                inside section' p = length (filter p section')
             for_ noted $ \(n, body, tier) ->
-                ( inside "core" (Text.isInfixOf body)
-                , inside "useful" (loads n)
+                ( inside (coreOf out) (Text.isInfixOf body)
+                , inside (tierOf "useful" out) (loads n)
                 , length (filter (Text.isInfixOf body) out)
                 )
                     === case tier of
@@ -397,6 +423,87 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                         Archive -> (0, 0, 0)
             map (fst . Text.breakOn " items") (take 1 (tierOf "archive" out))
                 === ["archive [0.0]: " <> tshow (length [() | (_, _, Archive) <- noted])]
+
+    describe "the order of a packet" $ do
+        it
+            "leads with the handover and what is open, then what binds the run, the rest of its state, core by notes, plan and files, and last what loads on demand"
+            $ \world -> do
+                run <- packedRun world
+                putFile world "/work2/log.txt" "a log\n"
+                for_
+                    [ ["artifact", "log.txt", "--kind", "research", "--tier", "core"]
+                        <> ["--label", "ci"]
+                    , ["note", "--tier", "core", "--topic", "design", Text.replicate 48000 "n"]
+                    , ["record", "gap", "--source", "harness", "--kind", "kernel"]
+                        <> ["--severity", "blocker", "a", "gap"]
+                    , ["record", "held", "t1", "https://github.com/o/r/pull/3#x"]
+                    , ["ask", "--kind", "Design", "which", "cache?"]
+                    ]
+                    (succeeds world)
+
+                out <- wholePacket world run
+
+                titlesOf out
+                    `shouldBe` [ "Your context"
+                               , "resume run"
+                               , "take over:"
+                               , "handover " <> run <> ":35"
+                               , "next:"
+                               , "since the"
+                               , "where:"
+                               , "open questions"
+                               , "goal: ship"
+                               , "instructions (2,"
+                               , "decisions (1,"
+                               , "owed to"
+                               , "epics:"
+                               , "tasks (breakdown"
+                               , "held wakes"
+                               , "open workers"
+                               , "open gaps"
+                               , "stopgaps (2,"
+                               , "labels: ci"
+                               , "child runs:"
+                               , "sessions:"
+                               , "Your Fuel"
+                               , "note \"design\""
+                               , "plan " <> run <> ":17"
+                               , "research " <> run <> ":38"
+                               , "core is"
+                               , "useful [0.5]:"
+                               , "archive [0.0]:"
+                               , "How to"
+                               , "- Core"
+                               , "- Load"
+                               , "- Load"
+                               , "- BIG"
+                               ]
+
+        it "prints the live state commands last of the state, before the Fuel rows" $ \world -> do
+            _ <- drive world (Record ["fuel.set", "balanced"] : toImplement)
+
+            out <- called world ["resume"]
+
+            take 2 (dropWhile (/= "live state") (titlesOf out))
+                `shouldBe` ["live state", "Your Fuel"]
+
+        it
+            "keeps the handover, where the run stands and its open questions on page 1, over a goal longer than a page and many decisions"
+            $ \world -> do
+                _ <- startedIn world ["--goal", Text.replicate 30000 "g"]
+                for_ [1 :: Int .. 40] $ \i -> do
+                    picked <- askedQId world ["--kind", "Pick", "which", "lib", tshow i]
+                    succeeds
+                        world
+                        ["rule", picked, "--answer", "zod", "--why", "used", "--cost", "none"]
+                succeeds world (reviewedHandover "half")
+                succeeds world ["ask", "--kind", "Design", "which", "store?"]
+
+                out <- called world ["resume"]
+
+                map (Text.takeWhile (/= ' ')) (titlesOf out)
+                    `shouldBe` ["page", "Your", "resume", "take"]
+                        <> ["handover", "next:", "since", "where:", "open", "state"]
 
     it "prints the brief a spawned lead was spawned with as its run's goal" $ \world -> do
         tenX <- tenXAtFanOutBy world [] [plainTask "t1" []]
@@ -485,7 +592,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         for_
             [["goal", "second"], ["rule", "ask first"], ["goal", "third"]]
             (\said -> called world (["record", "instructed"] <> said))
-        let asked = takeWhile (/= "where:") . linesFrom "goal: " <$> called world ["resume"]
+        let asked = takeWhile (/= "") . linesFrom "goal: " <$> called world ["resume"]
             retier seq' tier = called world ["retier", seq', "--tier", tier]
 
         _ <- retier "2" "archive"
@@ -677,25 +784,137 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                                    , "fix: state init --notes \"/tmp/engineer-<owner>-<repo>-<slug>/\""
                                    ]
 
-    describe "--until" $ do
-        it "refuses 0: a seq counts from 1" $ \world -> do
-            _ <- startedRun world
-            ran <- state world ["resume", "--until", "0"]
-            ran
-                `shouldRefuseSaying` "state resume: --until 0 - a seq is a line's number in the log, from 1"
+    describe "--page" $ do
+        it
+            "prints a long packet in pages that fit, each naming the next one's command, only the last saying it is the last"
+            $ \world -> do
+                run <- longRun world
+                at <- length <$> logRows world
 
-        it "prints the whole packet for a seq past the last line" $ \world -> do
-            _ <- packedRun world
-            whole <- state world ["resume"]
-            past <- state world ["resume", "--until", "1000"]
-            (past.code, past.out) `shouldBe` (0, whole.out)
+                printed <- pagesOf world ["resume"]
+
+                let total = length printed
+                map (take 1) printed
+                    `shouldBe` [["page " <> tshow n <> " of " <> tshow total] | n <- [1 .. total]]
+                map lastLine printed
+                    `shouldBe` [ ["state resume " <> run <> " --page " <> tshow n <> "@" <> tshow at]
+                               | n <- [2 .. total]
+                               ]
+                        <> [["this is the last page"]]
+                filter (> 25000) (map (utf8Bytes . Text.unlines) printed) `shouldBe` []
+
+        it "names a core item of one line on a page that starts at its digest" $ \world -> do
+            _ <- startedIn world ["--goal", "ship the packet"]
+            -- The plan's line all but fills its page, so its digest starts the next one.
+            putFile world "/work/plan.md" (Text.replicate 24870 "p")
+            putFile world "/work/plan-digest.md" "a digest\n"
+            plan <-
+                registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
+            succeeds world (digest "plan-digest.md" plan Useful)
+
+            printed <- pagesOf world ["resume"]
+
+            [ Text.unwords (take 3 (Text.words title))
+              | _ : title : row : _ <- printed
+              , "  digest" `Text.isPrefixOf` row
+              ]
+                `shouldBe` ["plan 00010203:" <> tshow plan <> " /work/plan.md"]
+
+        it "changes no page for what is logged after its point" $ \world -> do
+            _ <- longRun world
+            before' <- pagesOf world ["resume"]
+            first <- called world ["resume"]
+            succeeds world ["note", "--tier", "core", "--topic", "late", "a late note"]
+
+            rest <- pagesOf world (nextPage first)
+
+            first : rest `shouldBe` before'
+
+        it "logs nothing, also while a subagent of the lead runs it" $ \world -> do
+            inSession world "s1"
+            run <- longRun world
+            hookSucceeds world "spawn" (spawnedAs "Explore" "a1")
+            hookSucceeds world "begin" (agentStartedAs "Explore" "a1")
+            rows <- logRows world
+
+            hookSucceeds world "route" $
+                stateCallFrom (subagentOf "Explore" "a1") ("state resume " <> run)
+            _ <- pagesOf world ["resume", run]
+
+            after <- logRows world
+            after `shouldBe` rows
+
+        it "prints a packet that fits one page with no page line and no last line" $ \world -> do
+            run <- startedRun world
+            paged <- called world ["resume"]
+            whole <- wholePacket world run
+            paged `shouldBe` whole
+
+        it "leaves init --resume the whole packet, however long" $ \world -> do
+            run <- longRun world
+            whole <- wholePacket world run
+            filter (Text.isInfixOf (Text.replicate 60000 "n")) whole
+                `shouldSatisfy` ((== 1) . length)
+
+        it "refuses a cursor that is none, naming its form and the run typed" $ \world -> do
+            run <- startedRun world
+            refused <-
+                traverse
+                    (state world)
+                    [["resume", "--page", "1@0"], ["resume", run, "--page", "2"]]
+            map (.err) refused
+                `shouldBe` [
+                               [ "state resume: --page 1@0 - " <> form
+                               , "fix: state resume"
+                               ]
+                           ,
+                               [ "state resume: --page 2 - " <> form
+                               , "fix: state resume " <> run
+                               ]
+                           ]
+
+        it "refuses a point past the log's last line" $ \world -> do
+            run <- startedRun world
+            ran <- state world ["resume", "--page", "1@1000"]
+            ran
+                `shouldRefuseWith` [ "state resume: run "
+                                        <> run
+                                        <> " has no line 1000 - its log ends at line 1"
+                                   , "fix: state resume " <> run
+                                   ]
+
+        it "refuses a page past the last, however large its number" $ \world -> do
+            run <- startedRun world
+            for_ ["2", "18446744073709551617"] $ \page -> do
+                ran <- state world ["resume", "--page", page <> "@1"]
+                ran
+                    `shouldRefuseWith` [ "state resume: the packet has no page "
+                                            <> page
+                                            <> " - its last page is 1"
+                                       , "fix: state resume " <> run <> " --page 1@1"
+                                       ]
+
+        it
+            "refuses a point at which the log does not replay, though a later void lets the whole one"
+            $ \world -> do
+                run <- startedRun world
+                editLog world $
+                    appendEvent (OfEngine (Event.Voided 2 "in error"))
+                        . appendEvent (OfEngine (Reopened "why"))
+                whole <- state world ["resume"]
+                cut <- state world ["resume", "--page", "1@2"]
+                whole.code `shouldBe` 0
+                take 1 cut.err
+                    `shouldSatisfy` any
+                        (("run " <> run <> " does not replay up to line 2 - ") `Text.isInfixOf`)
+                drop 1 cut.err `shouldBe` ["fix: state init --resume " <> run]
 
         it "keeps the line a void after the cut names" $ \world -> do
             run <- startedRun world
             succeeds world ["note", "--tier", "useful", "--topic", "traps", "cold", "cache"]
             succeeds world ["void", "2", "wrong", "note"]
             voided <- called world ["resume"]
-            cut <- called world ["resume", "--until", "2"]
+            cut <- called world ["resume", "--page", "1@2"]
             (noteLines voided, noteLines cut)
                 `shouldBe` ( []
                            ,
@@ -712,7 +931,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 (world, rows) <- evalIO (loggedRun ops)
                 k <- forAll (Gen.int (Range.linear 1 (length rows)))
                 evalIO (editLog world appendUnread)
-                cut <- evalIO (state world ["resume", "--until", tshow k])
+                cut <- evalIO (state world ["resume", "--page", "1@" <> tshow k])
                 alone <- evalIO (withRows world (take k rows))
                 annotateShow cut.err
                 (cut.code, cut.stdout) === (0, alone.stdout)
@@ -724,7 +943,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 let unread = length rows + 1
                 k <- forAll (Gen.int (Range.linear unread (unread + 5)))
                 evalIO (editLog world appendUnread)
-                cut <- evalIO (state world ["resume", "--until", tshow k])
+                cut <- evalIO (state world ["resume", "--page", "1@" <> tshow k])
                 (cut.code, drop 1 . Text.splitOn " - " . Text.concat . take 1 $ cut.err)
                     === ( 2
                         ,
@@ -762,10 +981,12 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             resumed <- evalIO (called world ["resume"])
             (refused.code, indexOf refused.err) === (2, indexOf resumed)
   where
+    form = "a page is <n>@<seq>: its number and a line's number in the log, both from 1"
+    lastLine = maybe [] (pure . snd) . unsnoc
     indexOf =
         dropWhileEnd Text.null
             . takeWhile (not . startsWithAny ["fix: ", "How to load:"])
-            . linesFrom "core ["
+            . linesFrom "handover "
     runOfHeader = map (Text.takeWhile (/= ',')) . take 1 . drop 1
     noteLines = filter ("note \"traps\"" `Text.isInfixOf`)
     handover = reviewedHandover "s"
@@ -1045,6 +1266,31 @@ nextSeq world = (+ 1) . length <$> logRows world
 packet :: IORef World -> IO Text
 packet world = decodeUtf8Lenient . (.stdout) <$> state world ["resume"]
 
+{- | What this @state resume@ prints, then what each command under a page
+prints, up to the last page.
+-}
+pagesOf :: IORef World -> [Text] -> IO [[Text]]
+pagesOf world argv = do
+    page <- called world argv
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        next -> pagesOf world next
+
+-- | The packet @state init --resume@ prints whole, without the lines init prints around it.
+wholePacket :: IORef World -> Text -> IO [Text]
+wholePacket world run =
+    maybe [] fst . unsnoc . linesFrom "Your context size"
+        <$> called world ["init", "--resume", run]
+
+-- | A run whose packet takes several pages: its id.
+longRun :: IORef World -> IO Text
+longRun world = do
+    run <- startedIn world ["--goal", "ship the packet"]
+    succeeds
+        world
+        ["note", "--tier", "core", "--topic", "long", Text.replicate 60000 "n"]
+    pure run
+
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]
 linesFrom prefix = dropWhile (not . Text.isPrefixOf prefix)
@@ -1058,7 +1304,22 @@ tierOf name out = case linesFrom (name <> " [") out of
     title : rest -> title : takeWhile (not . startsWithAny titles) rest
     [] -> []
   where
-    titles = ["core [", "useful [", "archive [", "How to load:"]
+    titles = ["useful [", "archive [", "How to load:"]
+
+{- | A packet's core, which has no title of its own: all before the useful
+tier, the lines that open the packet included.
+-}
+coreOf :: [Text] -> [Text]
+coreOf = takeWhile (not . Text.isPrefixOf "useful [")
+
+{- | The first two words of each line that opens a part of a packet: no
+indented line, none of a table and no blank one.
+-}
+titlesOf :: [Text] -> [Text]
+titlesOf =
+    map (Text.unwords . take 2 . Text.words)
+        . filter (not . startsWithAny ["  ", "|"])
+        . filter (not . Text.null)
 
 -- | Every later call runs in the session @STATE_SESSION@ names.
 inSession :: IORef World -> String -> IO ()

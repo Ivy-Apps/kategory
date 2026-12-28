@@ -103,7 +103,9 @@
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/Logic/Relay
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Load
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Packet
+- kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Page
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Resume
+- kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Handover/View/Section
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Hooks/Effects/Impl/Listener
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Hooks/Effects/Listener
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Hooks/Logic/Binding

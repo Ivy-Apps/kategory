@@ -1014,6 +1014,8 @@ inLayer = \case
         , "Processes.Handover.Data.Stored.Handover"
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Handover.View.Load"
+        , "Processes.Handover.View.Page"
+        , "Processes.Handover.View.Section"
         , "Processes.Hooks.Data.Stored.Codec"
         , "Processes.Hooks.Data.Stored.Observation"
         , "Run.Claim"

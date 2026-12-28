@@ -13,7 +13,6 @@ module App.Command (
     NextFormat (..),
     WakeStep (..),
     ChiefStep (..),
-    Until (seq),
     RunCommand (..),
     Retrying (..),
     Location (..),
@@ -293,7 +292,7 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
-import Processes.Handover.Api (storedLoad)
+import Processes.Handover.Api (Cursor, parseCursor, resumeCommand, storedLoad)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Logic.Relay (
     EndWait,
@@ -524,10 +523,11 @@ data Command
       these labels, at this tier.
       -}
       Register (Location FilePath) (Maybe Natural) (Maybe SpanId) (Set RunLabel) Tier
-    | {- | The packet a fresh agent resumes from: of the run named, else the
-      session's or the worktree's, as it was after this line, if one is given.
+    | {- | A page of the packet a fresh agent resumes from, of the run named,
+      else the session's or the worktree's: the page at this cursor, else
+      page 1 of the packet as the log stands.
       -}
-      Resume (Maybe RunId) (Maybe Until)
+      Resume (Maybe RunId) (Maybe Cursor)
     | {- | The gap logged at this line changes, in its own run: a fix
       proposed, fixed, or not to be fixed; or who owns its fix.
       -}
@@ -566,12 +566,6 @@ data Command
       rule, for a review-lead that runs no review run.
       -}
       Reviewers Fuel Tiered GroupCount
-
-{- | The packet as it was after the line of this seq (@--until@): a seq
-counts from 1, as the log's first line is its @started@.
--}
-newtype Until = Until {seq :: Natural}
-    deriving stock (Eq, Show)
 
 -- | The answers chief writes into the runs that asked.
 data Relayed
@@ -1290,14 +1284,14 @@ commandInfo steps scope argv =
                 "wake"
                 "Arm a sleeper as the lead's turn ends, poll for a child's end, or check whether it wakes the lead"
                 (Optparse.hsubparser (wakeArm <> wakeEnded <> wakeCheck))
-            , sub "resume" "Print the packet a fresh agent resumes the run from" $
-                (\run k -> Resume <$> traverse runId run <*> traverse untilOf k)
+            , sub "resume" "Print a page of the packet a fresh agent resumes from" $
+                resumeOf
                     <$> optional (textArgument "<run>")
                     <*> optional
                         ( textOption
-                            "until"
-                            "<seq>"
-                            "the packet as it was after the line of this seq"
+                            "page"
+                            "<n>@<seq>"
+                            "page n of the packet as it was after the line of this seq, both from 1; default: page 1 after the last line"
                         )
             , Optparse.command
                 "gap"
@@ -3266,13 +3260,20 @@ seqOf raw =
         "a seq is a line's number in the log, from 1"
         (readMaybe (Text.unpack raw))
 
--- | An @--until@ seq: a line's, so from 1.
-untilOf :: Text -> Either Failure Until
-untilOf raw =
-    seqOf raw >>= \case
-        0 ->
-            Left (usage ("--until " <> raw) "a seq is a line's number in the log, from 1")
-        n -> Right (Until n)
+-- | @state resume@ of the run typed, if any, at the @--page@ typed, if any.
+resumeOf :: Maybe Text -> Maybe Text -> Either Failure Command
+resumeOf typedRun typedPage = do
+    run <- traverse runId typedRun
+    Resume run <$> traverse (cursorOf run) typedPage
+  where
+    cursorOf run raw =
+        maybe (Left (noCursor run raw)) Right (parseCursor raw)
+    noCursor run raw =
+        Failure
+            BadInput
+            ("--page " <> raw)
+            "a page is <n>@<seq>: its number and a line's number in the log, both from 1"
+            (pure (resumeCommand run Nothing))
 
 -- | A kind in any case: the hand-back's @NEEDS_DECISION <Kind>@ alone is spelled exactly.
 kindOf :: Text -> Either Failure Kind

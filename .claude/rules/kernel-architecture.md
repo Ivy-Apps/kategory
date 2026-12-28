@@ -67,7 +67,8 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- No process has an `Api.hs`: callers import the modules inside it. Each fact
+- Of the processes only `handover` has an `Api.hs`, for its pages and load
+  commands: callers of anything else import the modules inside. Each fact
   and flow has one. Some callers still import an inner module, as when two
   modules of a feature export the same name.
 - No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,

@@ -12,7 +12,6 @@ module Processes.Handover.View.Packet (
     cost,
     textCost,
     fileCost,
-    utf8Bytes,
     costTokens,
     bigCutoff,
     coreBudget,
@@ -25,14 +24,12 @@ module Processes.Handover.View.Packet (
     digestLabel,
 ) where
 
-import Data.ByteString qualified as ByteString
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text.Encoding (encodeUtf8)
 import Engine.Run.Stored.Span (SpanStart (..), closingText)
 import Facts.Notes.Api (NoteEvent (..))
 import Numeric.Natural (Natural)
@@ -45,6 +42,7 @@ import Processes.Handover.View.Load (
  )
 import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
 import Shared.List (lastMaybe)
+import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -260,6 +258,3 @@ digestLabel :: RunLabel
 digestLabel = case parseRunLabel "digest" of
     Just label -> label
     Nothing -> error "digest is a valid label"
-
-utf8Bytes :: Text -> Natural
-utf8Bytes = fromIntegral . ByteString.length . encodeUtf8

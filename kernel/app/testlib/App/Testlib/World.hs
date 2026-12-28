@@ -236,6 +236,7 @@ module App.Testlib.World (
     atResearch,
     hookEvent,
     nextIn,
+    nextPage,
     ownWorktreeNamed,
 ) where
 
@@ -821,6 +822,12 @@ nextIn top = "next: cd " <> Text.pack top <> " && state next"
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
+
+-- | The arguments of the @state@ command under a page of a packet, none under the last.
+nextPage :: [Text] -> [Text]
+nextPage page = case Text.words . snd <$> unsnoc page of
+    Just ("state" : argv) -> argv
+    _ -> []
 
 -- | A fleet run started here, bound to no session.
 startedFleet :: IORef World -> IO Text
