@@ -151,7 +151,9 @@
 - kernel#a-feature-is-its-own-library#lib/joined-app/Processes/Poster/Workflows/Step
 - kernel#a-feature-is-its-own-library#lib/processes-handbacks/Processes/Handbacks/Logic/Attempt
 - kernel#a-feature-is-its-own-library#lib/processes-handbacks/Processes/Handbacks/Logic/Handback
-- kernel#a-stored-event-has-a-codec#lib/processes-chief-stored/Processes/Chief/Data/Stored/Event
+- kernel#a-stored-event-has-a-codec#lib/facts-feedback/Facts/Feedback/Data/Stored/Event
+- kernel#a-stored-event-has-a-codec#lib/facts-notes/Facts/Notes/Data/Stored/Event
+- kernel#a-stored-event-has-a-codec#lib/facts-requirements/Facts/Requirements/Data/Stored/Event
 - kernel#data-is-lowest#lib/facts-review/Facts/Review/Data/Stored/Slot
 - kernel#data-is-lowest#lib/facts-review/Facts/Review/Data/Stored/Step/ReviewRun
 - kernel#engine-knows-no-feature#lib/engine-tests/Engine/Graph/CombinatorSpec
@@ -262,6 +264,7 @@
 - kernel#processes-use-doors#lib/processes-handbacks/Processes/Handbacks/Logic/Handback
 - kernel#processes-use-doors#lib/processes-handover-tests/Processes/Handover/Logic/RelaySpec
 - kernel#processes-use-doors#lib/processes-handover-tests/Processes/Handover/View/ResumeSpec
+- kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Codec
 - kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Observation
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Logic/HookSpec
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Workflows/ListenerSpec
