@@ -26,7 +26,7 @@ module Processes.Handover.View.Resume (
 ) where
 
 import App.Command (
-    Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
+    Command (HandOver, InitResume, Resume, ShowLine),
  )
 import App.Record (reopenInit, resumeInit)
 import App.Render (fuelBlock)
@@ -250,8 +250,7 @@ contextCalls steps = \case
             [ [HandoverCall | HandOver {} <- [c]]
                 <> [ResumeCall | InitResume {} <- [c]]
                 <> [ResumeCall | Resume {} <- [c]]
-                <> [LoadCall | ShowArtifact _ <- [c]]
-                <> [LoadCall | Sql _ <- [c]]
+                <> [LoadCall | ShowLine _ <- [c]]
             | c <- stateCalls steps command
             ]
     CalledTool _ -> []
@@ -307,10 +306,9 @@ contextObserved steps session state logged called tokens = handedOverAt <> resum
 
 {- | The indexed items a tool's call loaded, matched against the command the
 packet prints for each ('itemLoad'), both parsed as a shell runs them: a
-@state sql@ of the very query or a @state artifact show@ of the very seq. A
-read of a file item's path loads it too, its bytes stored or not. A core
-item is in the packet already and a URL has no cost: neither is a load. A
-query written any other way, or a path through @..@ or a symlink, misses.
+@state show@ of the very line. A read of a file item's path loads it too, its
+bytes stored or not. A core item is in the packet already and a URL has no
+cost: neither is a load. A path through @..@ or a symlink misses.
 -}
 loadedItems :: Steps -> RunId -> [Item] -> Called -> [Item]
 loadedItems steps run items called =
@@ -324,14 +322,10 @@ loadedItems steps run items called =
     isLoaded ref = case called of
         CalledRead path -> path `elem` [file.ref.path | FileItem _ file <- [ref]]
         CalledShell command ->
-            let (queries, shown) = loads (itemLoad run ref)
-                (calledQueries, calledShown) = loads command
-             in any (`elem` calledQueries) queries || any (`elem` calledShown) shown
+            any (`elem` shown command) (shown (itemLoad run ref))
         CalledTool _ -> False
-    -- The queries and the artifacts a command's @state@ calls load.
-    loads command =
-        let parsed = stateCalls steps command
-         in ([q | Sql q <- parsed], [ref | ShowArtifact ref <- parsed])
+    -- The lines a command's @state@ calls show.
+    shown command = [ref | ShowLine ref <- stateCalls steps command]
 
 -- | The @state@ calls of a shell command that parse, in order.
 stateCalls :: Steps -> Text -> [Command]

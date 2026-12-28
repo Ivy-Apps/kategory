@@ -78,7 +78,7 @@ data Target = Target {top :: FilePath, parent :: Maybe RunId}
     deriving stock (Eq, Show)
 
 {- | The calls of a command run in this directory that read a run, in order.
-@init@, @help@, @roles@, @render@, @reviewers@, @show@, @dump@, @artifact show@, @resume@, @report@, @sql@ and argv @state@
+@init@, @help@, @roles@, @render@, @reviewers@, @show@, @dump@, @resume@, @report@, @sql@ and argv @state@
 refuses never route.
 -}
 stateCalls :: Steps -> FilePath -> Text -> [StateCall]
@@ -105,7 +105,7 @@ stateCalls steps cwd command =
         Tasks -> True
         -- It names its run and writes nothing, whatever directory it runs in.
         Dump _ -> False
-        ShowArtifact _ -> False
+        ShowLine _ -> False
         -- It names the gap's run, whatever directory it runs in.
         ChangeGap _ _ -> False
         HandOver _ _ -> True

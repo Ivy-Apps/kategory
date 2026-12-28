@@ -1057,6 +1057,7 @@ inLayer = \case
         ]
     Commands ->
         [ "App.Command"
+        , "App.LineText"
         , "App.Render"
         , "App.Render.Mermaid"
         , "App.Shell"

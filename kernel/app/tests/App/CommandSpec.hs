@@ -816,14 +816,17 @@ spec = describe "App.Command" $ do
                 [["--span", "5"], [], ["--span", "five"]]
                 `shouldBe` [Right (Just (SpanId 5)), Right Nothing, Left "seq five"]
 
-        it "names the artifact to show by its run and seq" $
-            ( case parse ["artifact", "show", "r1:4"] of
-                Right (ShowArtifact ref) -> Right (ref.run, ref.seq)
-                Right _ -> Left "not a show"
-                Left why -> Left why
-            , failureWhat (parse ["artifact", "show", "r1"])
-            )
-                `shouldBe` (Right (runId "r1", 4), Just "artifact r1")
+        it "refuses artifact show, whatever follows it, naming state show of the line given" $
+            map
+                (fmap (\failure -> (failure.exit, failure.fixes)) . refusal . (["artifact", "show"] <>))
+                [["r1:4"], ["--tier", "r1:4", "x"], [], ["r1"], ["a", "b"], ["--help"]]
+                `shouldBe` map
+                    (\line -> Right (BadInput, pure ("state show " <> line)))
+                    (replicate 2 "r1:4" <> replicate 4 "<run:seq>")
+
+        it "still registers a file named show" $
+            snd <$> registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
+                `shouldBe` Right Nothing
 
         it "takes a note's topic and tier, and the rest as its text" $
             case parse ["note", "--topic", "traps", "--tier", "core", "the", "cache", "-lies"] of
@@ -1721,6 +1724,21 @@ spec = describe "App.Command" $ do
             "usage"
                 `shouldSatisfy` says "or a date for that whole UTC day, the end included"
 
+    describe "show <run:seq>" $ do
+        it "names the line to show by its run and seq" $
+            ( case parse ["show", "r1:4"] of
+                Right (ShowLine ref) -> Right (ref.run, ref.seq)
+                Right _ -> Left "not a show"
+                Left why -> Left why
+            , failureWhat (parse ["show", "r1"])
+            )
+                `shouldBe` (Right (runId "r1", 4), Just "line r1")
+        it "refuses a search's options beside it, with the show that runs" $
+            [ (\failure -> (failure.exit, failure.fixes)) <$> refusal ["show", "r1:4", option, "2026-12-01"]
+            | option <- ["--find", "--since", "--until"]
+            ]
+                `shouldBe` replicate 3 (Right (BadInput, pure "state show r1:4"))
+
     describe "show --find" $ do
         let searchOf argv =
                 parse ("show" : argv) >>= \case
@@ -1804,12 +1822,12 @@ spec = describe "App.Command" $ do
         it "of a surplus argument, is the usage of the command it follows" $
             map
                 (take 3 . Text.lines . usageError "state" . parseCommand steps)
-                [["record", "gather.enough", "nope"], ["show", "nope"]]
+                [["record", "gather.enough", "nope"], ["show", "r1:4", "nope"]]
                 `shouldBe` [ ["Invalid argument `nope'", "", "Usage: state record gather.enough"]
                            ,
                                [ "Invalid argument `nope'"
                                , ""
-                               , "Usage: state show [--find <words>] [--since <time>] [--until <time>]"
+                               , "Usage: state show [<run:seq>] [--find <words>] [--since <time>]"
                                ]
                            ]
 

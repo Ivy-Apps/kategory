@@ -80,6 +80,7 @@ import Processes.Chief.Logic.Lineage (
  )
 import Processes.Chief.Logic.Lineage qualified as Lineage (unread)
 import Processes.Chief.Logic.Waiting (repoOf)
+import Processes.Handover.Api (storedLoad)
 import Processes.Handover.Data.Stored.SelfResume qualified as SelfResume
 import Processes.Handover.Logic.Relay (Title, engineerDir, titleText)
 import Processes.Hooks.Logic.Hook (
@@ -110,7 +111,6 @@ import Shared.Stored.Id (
     EventRef,
     RunId,
     SessionId (..),
-    eventRefText,
     runIdText,
     sessionText,
  )
@@ -718,8 +718,7 @@ fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
 
 briefLine :: EventRef -> Text
 briefLine brief =
-    "Your brief, to read before you plan: state artifact show "
-        <> eventRefText brief
+    "Your brief, to read before you plan: " <> storedLoad brief
 
 -- | The user's words between two lines of ours, the first saying which words they are.
 usersWords :: Text -> Verbatim -> [Text]
