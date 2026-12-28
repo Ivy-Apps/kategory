@@ -850,9 +850,11 @@ library processes-poster
   import:          shared-properties
   hs-source-dirs:  features/processes/poster
   exposed-modules:
+    Processes.Poster.Api
     Processes.Poster.Logic.Ledger
     Processes.Poster.Logic.Wait
     Processes.Poster.View.Command
+    Processes.Poster.View.GitHub
     Processes.Poster.Workflows.GitHub
     Processes.Poster.Workflows.Step
 
@@ -1974,9 +1976,9 @@ library processes-poster-tests
   other-modules:
     Processes.Poster.Logic.LedgerSpec
     Processes.Poster.Logic.WaitSpec
-    Processes.Poster.PostPySpec
     Processes.Poster.Testlib.GithubFakeSpec
-    Processes.Poster.Workflows.GitHubSpec
+    Processes.Poster.View.GitHubSpec
+    Processes.Poster.Workflows.PostPySpec
     Processes.Poster.Workflows.StepSpec
 
   build-depends:

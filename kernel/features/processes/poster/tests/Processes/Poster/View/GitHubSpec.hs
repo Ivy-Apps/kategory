@@ -1,4 +1,4 @@
-module Processes.Poster.Workflows.GitHubSpec (spec) where
+module Processes.Poster.View.GitHubSpec (spec) where
 
 import Data.Aeson (Value (..), encode, object, (.=))
 import Data.Aeson.Key qualified as Key
@@ -9,8 +9,14 @@ import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
-import Facts.Review.Data.Stored.Finding (oneLine, rangeEnd, spanning)
-import Facts.Review.Logic.Post (Body, PartFile (..), PartInline (..), parseBody)
+import Facts.Review.Api (
+    Body,
+    PartFile (..),
+    PartInline (..),
+    parseBody,
+    rangeEnd,
+    spanning,
+ )
 import Facts.Review.Testlib.FindingGen (genLines, genPath, genReviewText)
 import Facts.Review.Testlib.Fixtures (known, line, path)
 import Hedgehog (Gen, forAll, (===))
@@ -18,7 +24,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Poster.Logic.Ledger (Posted (..))
 import Processes.Poster.Testlib.Fixtures (aSha, body, number, repo)
-import Processes.Poster.Workflows.GitHub (
+import Processes.Poster.View.GitHub (
     Listing (..),
     Write (..),
     decodePosted,
@@ -175,7 +181,7 @@ login :: Text -> Value
 login name = object ["login" .= name]
 
 single, range :: PartInline
-single = PartInline (path "a.hs") (oneLine (line 4)) (body "one")
+single = PartInline (path "a.hs") (spanning (line 4) (line 4)) (body "one")
 range = PartInline (path "a.hs") (spanning (line 10) (line 12)) (body "range")
 
 aShaText :: Text
