@@ -2918,7 +2918,7 @@ unloggedText = \case
             <> recordGapCommand text
             <> "\n"
     Handback.BlankDecision ->
-        "decision not logged: its Decided: line holds no words\nfix: state record decision \"<words>\"\n"
+        "decision not logged: its Decided: line holds no words\nfix: state record decision '<words>'\n"
 
 -- | What a hand-back's route logs, on the run after its lines, and what its hook answers.
 handbackRouted ::

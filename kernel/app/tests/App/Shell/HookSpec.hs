@@ -493,7 +493,7 @@ spec = describe "state-hook over the doubles" $ do
                 linesIn events `shouldBe` []
                 contextOf said
                     `shouldSatisfy` any
-                        ("state: fix: state record decision \"<words>\"" `Text.isInfixOf`)
+                        ("state: fix: state record decision '<words>'" `Text.isInfixOf`)
 
             it "names a question by its own row, past the lines logged before it" $ \world -> do
                 sliceBound world
