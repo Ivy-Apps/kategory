@@ -111,6 +111,8 @@ no_active_instruction
 no_open_need
 unknown_item
 roadmap_refused
+not_chiefs_run
+revives_mode
 file_unreadable
 unknown_event
 outside_run_tree

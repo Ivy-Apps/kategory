@@ -85,7 +85,7 @@ sameDeed new held = case new of
         (run, text) `elem` [(run', text') | Told (LeadOf run' _) text' <- [held]]
     Told (SentTo _) _ -> same
     Answered _ -> same
-    Merged _ _ -> same
+    Merged {} -> same
     Archived _ _ -> same
     Revived _ _ -> same
   where

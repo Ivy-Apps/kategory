@@ -339,7 +339,7 @@ allowed =
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
         Autonomous -> core
-        ChiefStored -> Questions : core
+        ChiefStored -> Questions : Roadmap : core
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core

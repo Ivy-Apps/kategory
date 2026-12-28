@@ -4808,7 +4808,7 @@ mergeNow url runs held mergeable approved = do
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
-                <$ noteActed (ChiefEvent.Merged url head') approved
+                <$ noteActed (ChiefEvent.Merged url head' ChiefEvent.NotRecorded) approved
         ChiefMerge.LandedOther other ->
             throwError . mergeFailed url $
                 "it merged at another head, " <> Artifact.shaText other

@@ -547,3 +547,7 @@ worktree_moved	1	{"worktree":"/work/b","repo":"o/r"}
 worktree_moved	1	{"worktree":"/work/c"}
 answered	1	{"qid":"c1:3","reply":"chose","answer":"v1","by":{"kind":"user"},"decided_by":{"kind":"proven","run":"f1","source":{"kind":"instructed","seq":3,"plan_path":"/w/plan.md","plan_sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},"quote":"small plans"}}
 gather/await_ci.deferred	1	{}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"with_user"}}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"with_user"},"roadmap_item":"ci-speed"}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"autonomous","seq":12}}
+chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"autonomous","seq":12},"roadmap_item":"ci-speed"}

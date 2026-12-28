@@ -71,7 +71,7 @@ import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
 import Run.Event (
     Event (ShardPlanned),
-    InstructionKind (GoalInstruction),
+    InstructionKind (AutonomousInstruction, GoalInstruction),
     RefusalCode (..),
  )
 import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
@@ -279,6 +279,8 @@ foldReachableWhenStrict = \case
     SliceRefused {} -> False
     FanRefused {} -> False
     RoadmapRefused {} -> False
+    NotChiefsRun -> False
+    RevivesMode {} -> False
     NotStarted -> True
     StartedTwice -> True
     OtherRun {} -> True
@@ -701,6 +703,8 @@ constructorSamples given =
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 NotesAndArtifacts
         , RoadmapRefused (Roadmap.NoPr Roadmap.lower)
+        , NotChiefsRun
+        , RevivesMode 6 4
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of
@@ -729,6 +733,7 @@ noneOpen :: Ids -> [CommandRefusal]
 noneOpen given =
     [ FoldRefused (UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) [])
     , FoldRefused (NoActiveInstruction 7 GoalInstruction [])
+    , FoldRefused (NoActiveInstruction 7 AutonomousInstruction [3])
     , FoldRefused (NoOpenNeed 8 [])
     , OutsideRunTree (EventRef given.run 10) (runId "a1b2") []
     , FoldRefused (Ungroupable [] (Requirement.NotLive (requirement :| [])))

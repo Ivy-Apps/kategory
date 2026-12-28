@@ -4702,13 +4702,19 @@ explain g strict fuel at = \case
     NoActiveInstruction n kind inForce ->
         choose
             ("the replaced instruction " <> tshow n)
-            "the run logged no instruction in force at this seq: none, or one replaced already"
-            ( NonEmpty.reverse
+            "the run logged no instruction in force at this seq that this one may replace: none, one replaced already, or the autonomous mode's, which only a rule or a newer line of the mode replaces"
+            $ case kind of
+                Event.AutonomousInstruction -> pure goOn
+                Event.GoalInstruction -> replacing
+                Event.ScopeInstruction -> replacing
+                Event.RuleInstruction -> replacing
+                Event.PermissionInstruction -> replacing
+      where
+        replacing =
+            NonEmpty.reverse
                 ( (instructed `commented` "if it replaces none")
                     :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
                 )
-            )
-      where
         instructed =
             "state record instructed "
                 <> Codec.instructionKindText kind
@@ -4749,6 +4755,19 @@ explain g strict fuel at = \case
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
     RoadmapRefused _ -> refused "the roadmap event" "the roadmap does not take it" goOn
+    NotChiefsRun ->
+        refused
+            "the event"
+            "only chief's own run logs the autonomous mode and what chief did about a roadmap item"
+            goOn
+    RevivesMode n mode ->
+        refused
+            ("the void of " <> tshow n)
+            ( "the log without it puts the autonomous mode's line "
+                <> tshow mode
+                <> " back in force, and only the user's own words turn the mode on"
+            )
+            goOn
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
@@ -5321,6 +5340,8 @@ refusalCode =
             NoOpenNeed {} -> "no_open_need"
             UnknownItem {} -> "unknown_item"
             RoadmapRefused _ -> "roadmap_refused"
+            NotChiefsRun -> "not_chiefs_run"
+            RevivesMode {} -> "revives_mode"
         FileUnreadable {} -> "file_unreadable"
         UnknownEvent {} -> "unknown_event"
         OutsideRunTree {} -> "outside_run_tree"
