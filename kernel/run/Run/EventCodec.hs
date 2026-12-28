@@ -165,8 +165,12 @@ import Facts.Review.Logic.Skip (filterName)
 import Facts.Review.Logic.TestCode (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.View.Render (Hunk (..))
-import Facts.Roadmap.Api (roadmapEventData, roadmapEventDecoders)
-import Facts.Roadmap.Data.Stored.Item (itemIdText, parseItemId)
+import Facts.Roadmap.Api (
+    itemIdText,
+    parseItemId,
+    roadmapEventData,
+    roadmapEventDecoders,
+ )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
