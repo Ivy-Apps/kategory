@@ -57,7 +57,6 @@
 - kernel#a-feature-has-one-door#lib/run-tests/Run/FoldSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/RoleSpec
 - kernel#a-feature-has-one-door#lib/run/Run/Catalog
-- kernel#a-feature-has-one-door#lib/run/Run/Fold
 - kernel#a-feature-has-one-door#lib/run/Run/Role
 - kernel#a-feature-has-one-door#lib/run/Run/State
 - kernel#a-feature-has-one-door#lib/run/Run/Table
@@ -125,9 +124,6 @@
 - kernel#facts-know-only-themselves#lib/facts-gaps-tests/Facts/Gaps/Data/Stored/GapSpec
 - kernel#facts-know-only-themselves#lib/facts-notes-tests/Facts/Notes/Data/Stored/StopgapSpec
 - kernel#facts-know-only-themselves#lib/facts-requirements-tests/Facts/Requirements/Data/Stored/RequirementSpec
-- kernel#facts-know-only-themselves#lib/facts-usage-tests/Facts/Usage/View/TableSpec
-- kernel#facts-know-only-themselves#lib/facts-workgraph-tests/Facts/Workgraph/Logic/SliceSpec
-- kernel#facts-know-only-themselves#lib/facts-workgraph-tests/Facts/Workgraph/Logic/TaskSpec
 - kernel#flows-know-no-run#lib/flows-architect/Flows/Architect/Logic/Flow
 - kernel#flows-know-no-run#lib/flows-blocks-testlib/Flows/Blocks/Testlib/Collect
 - kernel#flows-know-no-run#lib/flows-blocks-testlib/Flows/Blocks/Testlib/Triage
@@ -142,7 +138,6 @@
 - kernel#io-lives-in-effects-impl#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub
 - kernel#io-lives-in-effects-impl#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub/Gitleaks
 - kernel#io-lives-in-effects-impl#lib/joined-app/Processes/Hooks/Workflows/Listener
-- kernel#json-in-codec-and-view#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Detect
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub/Gitleaks
@@ -221,7 +216,6 @@
 - kernel#stored-is-closed#lib/facts-gaps/Facts/Gaps/Data/Stored/Gap
 - kernel#stored-is-closed#lib/facts-questions/Facts/Questions/Data/Stored/Asking
 - kernel#stored-is-closed#lib/facts-questions/Facts/Questions/Data/Stored/Question
-- kernel#stored-is-closed#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#stored-is-closed#lib/processes-handover-stored/Processes/Handover/Data/Stored/SelfResume
 - kernel#stored-is-closed#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Observation
 - kernel#stored-is-closed#lib/shared/Shared/Stored/Artifact

@@ -1,8 +1,8 @@
 {- | The door of the work graph: the tasks, the slices, the epics and the child
 runs, where each stands, and the steps that build them.
 
-A name two of its modules share is of one of them here: 'kind' and
-'Refusal' are "Facts.Workgraph.Logic.Task"'s.
+A name two of its modules share is of one of them here: 'kind', 'Refusal' and
+the constructor 'Merged' are the task's, so 'Epic' comes without its constructors.
 -}
 module Facts.Workgraph.Api (
     -- * Events
@@ -50,6 +50,14 @@ module Facts.Workgraph.Api (
     reviewLead,
     verifiers,
 
+    -- * Evolve
+    basesOf,
+    built,
+    drawsSlices,
+    endsWork,
+    fanOutcome,
+    startsRound,
+
     -- * TaskState
     DepsEdit (..),
     TaskState (..),
@@ -58,9 +66,12 @@ module Facts.Workgraph.Api (
     Epic,
     OpenEpic (..),
     ReadyEpic (..),
+    allMerged,
     epicBranch,
+    epicMoved,
     epicPr,
     epicRepo,
+    opened,
     stageName,
 
     -- * Slice
@@ -69,9 +80,26 @@ module Facts.Workgraph.Api (
     SliceWork,
     Spent (..),
     Standing (..),
+    briefHead,
+    briefLine,
     briefSlice,
+    briefVersion,
+    briefedAt,
+    dropCommand,
+    liveFixes,
+    liveVersion,
+    parseVersion,
     revisionsIn,
+    roleOf,
+    sliceAdded,
+    sliceChanged,
+    sliceDropped,
+    sliceKind,
+    sliceMoved,
     sliceText,
+    sliceWorked,
+    standing,
+    worktreeOf,
 
     -- * Task
     Adding (..),
@@ -116,6 +144,15 @@ module Facts.Workgraph.Api (
     unnamed,
 ) where
 
+import Facts.Workgraph.Data.Derived.Epic (Epic, OpenEpic (..), ReadyEpic (..))
+import Facts.Workgraph.Data.Derived.SliceWork (
+    Count (..),
+    Sending (..),
+    SliceWork,
+    Spent (..),
+    Standing (..),
+ )
+import Facts.Workgraph.Data.Derived.TaskWork (Notes (..), TaskWork)
 import Facts.Workgraph.Data.Stored.Codec (
     prStates,
     sliceEndingText,
@@ -165,29 +202,47 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
  )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (
-    Epic,
-    OpenEpic (..),
-    ReadyEpic (..),
+    allMerged,
     epicBranch,
+    epicMoved,
     epicPr,
     epicRepo,
+    opened,
     stageName,
  )
+import Facts.Workgraph.Logic.Evolve (
+    basesOf,
+    built,
+    drawsSlices,
+    endsWork,
+    fanOutcome,
+    startsRound,
+ )
 import Facts.Workgraph.Logic.Slice (
-    Count (..),
-    Sending (..),
-    SliceWork,
-    Spent (..),
-    Standing (..),
+    briefHead,
+    briefLine,
     briefSlice,
+    briefVersion,
+    briefedAt,
+    dropCommand,
+    liveFixes,
+    liveVersion,
+    parseVersion,
     revisionsIn,
+    roleOf,
+    sliceAdded,
+    sliceChanged,
+    sliceDropped,
+    sliceKind,
+    sliceMoved,
     sliceText,
+    sliceWorked,
+    standing,
+    worktreeOf,
  )
 import Facts.Workgraph.Logic.Task (
     Adding (..),
-    Notes (..),
     Refusal (..),
-    TaskWork,
     actedOn,
     added,
     addedTo,

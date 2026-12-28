@@ -364,7 +364,6 @@ untested :: [FilePath]
 untested =
     [ "features/facts/delivery"
     , "features/facts/feedback"
-    , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
     , "features/processes/chief/stored"
@@ -413,13 +412,6 @@ liftedSpecs =
 
         ( "facts-requirements-tests"
         , ["facts-workgraph-testlib", "run", "run-testlib"]
-        )
-    , -- The usage view is read back through the log.
-      ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
-    , -- Tasks and slices are read off a folded run.
-
-        ( "facts-workgraph-tests"
-        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
         )
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
@@ -1005,6 +997,7 @@ inLayer = \case
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Api"
+        , "Facts.Workgraph.Data.Derived."
         , "Facts.Workgraph.Data.Stored.Codec"
         , "Facts.Workgraph.Data.Stored.EpicMove"
         , "Facts.Workgraph.Data.Stored.Event"
@@ -1086,6 +1079,7 @@ inLayer = \case
         , "App.Record"
         , "App.Recorded"
         , "Facts.Usage.Api"
+        , "Facts.Usage.Data.Stored.Codec"
         , "Facts.Usage.Data.Stored.Usage"
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
