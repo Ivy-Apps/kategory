@@ -90,7 +90,7 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
     deliver,
  )
-import Facts.Roadmap.Api (Writer (AnyRun), loggedBy, roadmapEventType)
+import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (
@@ -447,7 +447,10 @@ lastProgress lineage = maximum (map newest (everyRun lineage))
         -- What chief did about other agents.
         Chief _ -> False
         -- An edit of the items is work, what chief or its watch logs of them is not.
-        Roadmap event -> loggedBy (roadmapEventType event) == AnyRun
+        Roadmap event -> case loggedBy (roadmapEventType event) of
+            AnyRun -> True
+            ChiefsAgent -> False
+            ChiefsWatch -> False
         -- What another run may write of a gap of this one.
         OfGap (GapMoved _ _) -> False
         OfGap (GapSourced _ _) -> False
