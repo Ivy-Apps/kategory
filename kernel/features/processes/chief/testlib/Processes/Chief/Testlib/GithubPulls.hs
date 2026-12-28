@@ -170,7 +170,7 @@ listedPr :: Repo -> Natural -> PullFacts -> OpenPr
 listedPr repo number pull = case pull.stage of
     MergedAt _ -> plain
     ClosedUnmerged -> plain
-    BasedOn _ -> plain
+    BasedOn _ _ -> plain
     InDraft -> plain {draft = True}
     UpForMerge open ->
         plain

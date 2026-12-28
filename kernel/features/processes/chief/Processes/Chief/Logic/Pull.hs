@@ -10,6 +10,7 @@ module Processes.Chief.Logic.Pull (
     Required (..),
     PullFacts (..),
     Stage (..),
+    Elsewhere (..),
     OpenFacts (..),
     Mergeability (..),
     Block (..),
@@ -42,6 +43,9 @@ module Processes.Chief.Logic.Pull (
     OwnerAtWork (..),
     Hold (..),
     settle,
+
+    -- * The sighting
+    seenAs,
 ) where
 
 import Control.Applicative (asum, (<|>))
@@ -57,6 +61,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
+import Facts.Roadmap.Api qualified as Roadmap
 import Numeric.Natural (Natural)
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Branch, Sha)
@@ -280,7 +285,7 @@ independentOf viewer = \case
 data PullState
     = Merged UTCTime
     | Closed
-    | OtherBase
+    | OtherBase Elsewhere
     | Draft
     | Conflicting
     | Red (NonEmpty Text)
@@ -316,7 +321,7 @@ gates :: Approver -> RepoFacts -> PullFacts -> Gated
 gates named repo pull = case pull.stage of
     MergedAt at -> Settled (Merged at)
     ClosedUnmerged -> Settled Closed
-    BasedOn _ -> Settled OtherBase
+    BasedOn _ there -> Settled (OtherBase there)
     InDraft -> Settled Draft
     UpForMerge open -> openGates repo.viewer repo.required approver open
   where

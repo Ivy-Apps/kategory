@@ -11,7 +11,6 @@ import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
@@ -112,11 +111,8 @@ spec = describe "Processes.Chief.Logic.Pull.Query" $ do
                     [OverThere, OverThere, DraftThere]
         it "tells of an unknown merge state for that item's PR alone, and refuses today's list whole" $ do
             let told parse =
-                    parse
-                        (7 :| [9])
-                        ( reply "query Pulls {}" agent [] $
-                            repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
-                        )
+                    parsedBy parse (7 :| [9]) [] $
+                        repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
                 mergedPull = with ["state" .= t "MERGED", "mergedAt" .= at 300]
             fmap answersOf (told parseItemPulls)
                 `shouldBe` Right [(7, NotToldYet), (9, Told (PullGen.pull (MergedAt (at 300))))]
@@ -273,7 +269,7 @@ readOne :: Value -> Either String (RepoFacts, [(Bool, Stage)])
 readOne node =
     parsed (7 :| []) [] (repository someRules [("p7", node)]) >>= \case
         RepoNotFound -> Left "no repository"
-        PullsRead facts pulls -> Right (facts, [(pr.head == headSha, pr.stage) | (_, Just pr) <- pulls])
+        PullsRead facts pulls -> Right (facts, [(pr.head == headSha, pr.stage) | (_, Told pr) <- pulls])
 
 stageOf :: Value -> Either String Stage
 stageOf node =
@@ -288,7 +284,12 @@ stageWith = stageOf . with
 pullsOf :: PullsReply -> [(Integer, Bool)]
 pullsOf = \case
     RepoNotFound -> []
-    PullsRead _ pulls -> [(toInteger number, isJust found) | (number, found) <- pulls]
+    PullsRead _ pulls -> [(toInteger number, found /= NotShown) | (number, found) <- pulls]
+
+answersOf :: PullsReply -> [(Natural, PullAnswer)]
+answersOf = \case
+    RepoNotFound -> []
+    PullsRead _ pulls -> pulls
 
 -- | Where the PR stands with nobody at work on it.
 stateOf :: Value -> Either String PullState
@@ -318,7 +319,7 @@ openOf = \case
     UpForMerge facts -> Just facts
     MergedAt _ -> Nothing
     ClosedUnmerged -> Nothing
-    BasedOn _ -> Nothing
+    BasedOn _ _ -> Nothing
     InDraft -> Nothing
 
 checksOutcome :: Value -> Maybe [Outcome]
@@ -333,8 +334,16 @@ ciRun = PullGen.check "ci-ok"
 
 -- | What the query for these PRs reads of this repository, with these errors.
 parsed :: NonEmpty Natural -> [Value] -> Value -> Either String PullsReply
-parsed numbers errors =
-    parsePulls numbers . reply query.request.document agent errors
+parsed = parsedBy parsePulls
+
+parsedBy ::
+    (NonEmpty Natural -> Value -> Either String PullsReply) ->
+    NonEmpty Natural ->
+    [Value] ->
+    Value ->
+    Either String PullsReply
+parsedBy parse numbers errors =
+    parse numbers . reply query.request.document agent errors
   where
     query = NonEmpty.head (pullsQueries (Repo "acme" "api") numbers)
 

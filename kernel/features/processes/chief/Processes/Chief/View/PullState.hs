@@ -50,7 +50,7 @@ stateDetail = \case
         Just (shortSha approval.commit <> foldMap wordsNote (NonEmpty.nonEmpty words'))
     Merged _ -> Nothing
     Closed -> Nothing
-    OtherBase -> Nothing
+    OtherBase _ -> Nothing
     Draft -> Nothing
     Conflicting -> Nothing
     ChecksRunning -> Nothing

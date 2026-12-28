@@ -1,19 +1,22 @@
 -- | When a watch asks GitHub, and for what.
 module Processes.Chief.Logic.Pull.ReadsSpec (spec) where
 
-import Data.List (unfoldr)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Bifunctor (bimap)
+import Data.List (delete, unfoldr)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.Lineage (HeldPr, Lineage)
-import Processes.Chief.Logic.Pull.Query (PullsReply (PullsRead))
+import Numeric.Natural (Natural)
+import Processes.Chief.Logic.Lineage (HeldPr (url), Lineage)
+import Processes.Chief.Logic.Pull (Approver (..), Stage (..))
+import Processes.Chief.Logic.Pull.Query (PullAnswer (..), PullsReply (PullsRead))
 import Processes.Chief.Logic.Pull.Reads
 import Processes.Chief.Logic.Waiting (readyPrs)
 import Processes.Chief.Testlib.LineageGen (engineer, one, ready)
-import Processes.Chief.Testlib.PullGen (api, at, repo, web)
+import Processes.Chief.Testlib.PullGen (api, approver, at, pull, repo, web)
 import Shared.Stored.StepArtifact (Repo, Url (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -75,6 +78,79 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
             early === []
             assert (all (>= 60) (gaps api <> gaps web))
 
+    describe "with a roadmap" $ do
+        it "asks for the runs' PRs, then the items', then reads the ancestry" $
+            ticksIn 70 [] [] ["a", "b"]
+                `shouldBe` [ (0, Queried OfRuns api)
+                           , (10, Queried OfItems web)
+                           , (20, Ancestry "a")
+                           , (30, Ancestry "b")
+                           , (60, Queried OfRuns api)
+                           , (70, Queried OfItems web)
+                           ]
+
+        it "asks for the one limit after either list fails, and does nothing until it resets" $
+            [ ticksIn 200 answers [] ["a"]
+            | answers <- [[Fails (at 170)], [Tells, Fails (at 170)]]
+            ]
+                `shouldBe` [
+                               [ (0, Queried OfRuns api)
+                               , (10, Limited)
+                               , (170, Queried OfRuns api)
+                               , (180, Queried OfItems web)
+                               , (190, Ancestry "a")
+                               ]
+                           ,
+                               [ (0, Queried OfRuns api)
+                               , (10, Queried OfItems web)
+                               , (20, Limited)
+                               , (170, Queried OfRuns api)
+                               , (180, Queried OfItems web)
+                               , (190, Ancestry "a")
+                               ]
+                           ]
+
+        it "waits after each failed ancestry read as after a failed query, and reads the next one" $
+            [ (after, pair)
+            | (after, Ancestry pair) <- ticksIn 500 [] (replicate 3 "a") ["a", "b"]
+            ]
+                `shouldBe` [(20, "a"), (30, "b"), (80, "a"), (200, "a"), (440, "a")]
+
+        it "makes no call before the one limit resets, nor one query twice in a minute" . hedgehog $ do
+            answers <- forAll (Gen.list (Range.linear 0 30) genAnswer)
+            let calls = ticksIn 7200 answers [] ["a"]
+                queries = [(after, list) | (after, Queried list _) <- calls]
+                resets =
+                    [ (after, diffUTCTime reset (at 0))
+                    | ((after, _), Fails reset) <- zip queries answers
+                    ]
+                early =
+                    [ (failed, call)
+                    | (failed, reset) <- resets
+                    , call@(after, asked) <- calls
+                    , asked /= Limited
+                    , failed < after
+                    , after < reset
+                    ]
+                gaps list =
+                    let times = [after | (after, list') <- queries, list' == list]
+                     in zipWith (-) (drop 1 times) times
+            annotateShow calls
+            cover 30 "a limit spent for long" (any (\(failed, reset) -> reset > failed + 600) resets)
+            early === []
+            assert (all (>= 60) (foldMap gaps [minBound ..]))
+
+        it "leaves out a PR whose merge state GitHub has not told, but not one it does not show" $
+            shownAfter [[(2, NotToldYet), (3, NotShown)]]
+                `shouldBe` ([("second", False)], [])
+
+        it "tells of a PR seen merged, though the reply before had not told of it yet" $
+            shownAfter
+                [ [(2, NotToldYet), (3, NotToldYet)]
+                , [(2, Told (pull (MergedAt (at 9)))), (3, NotToldYet)]
+                ]
+                `shouldBe` ([("first", True)], [("first", True)])
+
 data Answer
     = Tells
     | -- | The query fails, the limit then spent until this time, if that is still to come.
@@ -122,10 +198,87 @@ callsIn long answers prs =
                     )
       where
         now = addUTCTime after (at 0)
-    -- The limit's reset that the answer leaves, and what the watch is told.
-    replyOf = \case
-        Fails spentUntil -> (spentUntil, Left ("HTTP 502" :: Text))
-        Tells -> (at 0, Right (PullsRead repo []))
+
+-- | The limit's reset that the answer leaves, and what the watch is told.
+replyOf :: Answer -> (UTCTime, Either Text PullsReply)
+replyOf = \case
+    Fails spentUntil -> (spentUntil, Left "HTTP 502")
+    Tells -> (at 0, Right (PullsRead repo []))
+
+data Ticked = Limited | Queried PullList Repo | Ancestry Text
+    deriving stock (Eq, Show)
+
+-- | A roadmap's item, by a name of its own, and its PR.
+newtype ItemPr = ItemPr {url :: Url}
+
+items :: [(Text, ItemPr)]
+items =
+    [ ("first", ItemPr (Url "https://github.com/acme/web/pull/2"))
+    , ("second", ItemPr (Url "https://github.com/acme/web/pull/3"))
+    ]
+
+{- | As 'callsIn', of a watch whose run has a PR of 'api' and whose items have
+those of 'web'. It reads these pairs until each tells, one that is listed
+as failing only after as many failures.
+-}
+ticksIn ::
+    NominalDiffTime -> [Answer] -> [Text] -> [Text] -> [(NominalDiffTime, Ticked)]
+ticksIn long answers failing pairs =
+    [ (after, call)
+    | (after, Just call) <- unfoldr tick (0, at 0, answers, (failing, pairs), freshPaces)
+    ]
+  where
+    tick (after, reset, left, (fails, unread), paces)
+        | after > long = Nothing
+        | otherwise = Just $ case tickCall now (take 1 both) items unread paces of
+            Nothing -> ((after, Nothing), (next, reset, left, (fails, unread), paces))
+            Just CheckLimit ->
+                ( (after, Just Limited)
+                ,
+                    ( next
+                    , reset
+                    , left
+                    , (fails, unread)
+                    , limitToldBoth now (if reset > now then Just reset else Nothing) paces
+                    )
+                )
+            Just (ReadPulls list key asked _) ->
+                let (reset', told) = replyOf (fromMaybe Tells (listToMaybe left))
+                 in ( (after, Just (Queried list asked))
+                    ,
+                        ( next
+                        , reset'
+                        , drop 1 left
+                        , (fails, unread)
+                        , listAnswered now list key told paces
+                        )
+                    )
+            Just (ReadAncestry pair)
+                | pair `elem` fails ->
+                    ( (after, Just (Ancestry pair))
+                    , (next, reset, left, (delete pair fails, unread), ancestryFailed now pair paces)
+                    )
+                | otherwise ->
+                    ( (after, Just (Ancestry pair))
+                    , (next, reset, left, (fails, delete pair unread), paces)
+                    )
+      where
+        now = addUTCTime after (at 0)
+        next = after + 10
+
+{- | The items' PRs the newest of these replies tells of, then those of the one
+before, each with whether GitHub shows it.
+-}
+shownAfter :: [[(Natural, PullAnswer)]] -> ([(Text, Bool)], [(Text, Bool)])
+shownAfter replies = bimap shown shown (nowAndBefore (Approver approver) items (ofItems paces))
+  where
+    shown half = [(name, isJust stands) | ((name, _), stands) <- half.pulls]
+    paces = foldl' told (freshPaces :: Paces Text) (zip [0, 60 ..] replies)
+    told before (after, answers) =
+        case tickCall (at after) ([] :: [(Text, ItemPr)]) items [] before of
+            Just (ReadPulls list key _ _) ->
+                listAnswered (at after) list key (Right (PullsRead repo answers)) before
+            _ -> before
 
 genAnswer :: Gen Answer
 genAnswer =

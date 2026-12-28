@@ -400,7 +400,7 @@ obstacles :: [(Text, World -> World)]
 obstacles =
     [ ("draft", hub (onPull InDraft))
     , ("closed", hub (onPull ClosedUnmerged))
-    , ("other base", hub (onPull (BasedOn (Branch "epic/x"))))
+    , ("other base", hub (onPull (BasedOn (Branch "epic/x") OpenThere)))
     , ("not shown", hub noPullShown)
     , ("GitHub down", hub gitHubDown)
     , ("red", open (\o -> blocked (check "ci-ok" Failed : o.checks) o))

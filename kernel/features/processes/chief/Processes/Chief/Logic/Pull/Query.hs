@@ -7,7 +7,9 @@ module Processes.Chief.Logic.Pull.Query (
     PullsQuery (..),
     pullsQueries,
     PullsReply (..),
+    PullAnswer (..),
     parsePulls,
+    parseItemPulls,
 
     -- * Shared with the query for open PRs
     statusOutcome,
@@ -122,13 +124,29 @@ alias number = "p" <> tshow number
 data PullsReply
     = -- | GitHub shows this account no such repository.
       RepoNotFound
-    | -- | Each PR asked for, in order: 'Nothing' for a number GitHub knows no PR by.
-      PullsRead RepoFacts [(Natural, Maybe PullFacts)]
+    | -- | Each PR asked for, in order.
+      PullsRead RepoFacts [(Natural, PullAnswer)]
     deriving stock (Eq, Show)
 
--- | The reply to the query for these PRs.
+data PullAnswer
+    = -- | GitHub knows no PR by this number.
+      NotShown
+    | -- | GitHub has not computed yet whether it merges.
+      NotToldYet
+    | Told PullFacts
+    deriving stock (Eq, Show)
+
+-- | The reply to the query for these PRs, none of them 'NotToldYet': one such fails it whole.
 parsePulls :: NonEmpty Natural -> Value -> Either String PullsReply
-parsePulls numbers value = do
+parsePulls = parseWith (fail "GitHub has not computed yet whether the PR merges")
+
+-- | The same reply, where a PR 'NotToldYet' leaves the others told.
+parseItemPulls :: NonEmpty Natural -> Value -> Either String PullsReply
+parseItemPulls = parseWith (pure NotToldYet)
+
+parseWith ::
+    Parser PullAnswer -> NonEmpty Natural -> Value -> Either String PullsReply
+parseWith unknown numbers value = do
     missing <- traverse notFound =<< optionalErrors [["repository"]] value
     flip parseEither value . withObject "reply" $ \reply ->
         if [String "repository"] `elem` missing
@@ -148,9 +166,9 @@ parsePulls numbers value = do
     sources = [String "repository"] : map aliasPath (toList numbers)
     aliasPath number = [String "repository", String (alias number)]
     pullAt missing facts repo number
-        | aliasPath number `elem` missing = pure Nothing
+        | aliasPath number `elem` missing = pure NotShown
         | otherwise =
-            Just <$> (objectAt [alias number] repo >>= pullFacts facts.defaultBranch)
+            objectAt [alias number] repo >>= pullAnswer unknown facts.defaultBranch
 
 repoFacts :: Login -> Object -> Parser RepoFacts
 repoFacts viewer repo = do
@@ -178,8 +196,8 @@ reads @UNKNOWN@, and its long list of checks is nobody's concern. On another
 base nothing else is: a merge into an epic's branch is not one into main. One
 up for merge whose merge state GitHub has not computed gives @unknown@.
 -}
-pullFacts :: Parser PullAnswer -> Branch -> Object -> Parser PullAnswer
-pullFacts unknown main pull = do
+pullAnswer :: Parser PullAnswer -> Branch -> Object -> Parser PullAnswer
+pullAnswer unknown main pull = do
     head' <- shaAt "headRefOid" pull
     base <- Branch <$> pull .: "baseRefName"
     let told = Told . PullFacts head'
@@ -245,15 +263,6 @@ openFacts pull mergeability = do
             , baseChanged = maximum <$> NonEmpty.nonEmpty changes
             }
   where
-    mergeabilityOf = \case
-        "CLEAN" -> pure Mergeable
-        "UNSTABLE" -> pure Mergeable
-        "HAS_HOOKS" -> pure Mergeable
-        "DIRTY" -> pure Conflicted
-        "BEHIND" -> pure (Barred BehindMain)
-        "BLOCKED" -> pure (Barred ByRule)
-        "UNKNOWN" -> fail "GitHub has not computed yet whether the PR merges"
-        other -> unknownCase "merge state" other
     suitesOf commit = commit .:? "checkSuites" >>= maybe (pure []) (nodesOf push)
     push suite = do
         at <- suite .: "createdAt"
