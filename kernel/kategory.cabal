@@ -134,6 +134,7 @@ library engine
     Engine.Graph.Ty
     Engine.Plan.Work
     Engine.Run.Codec
+    Engine.Run.LineOne
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
@@ -579,15 +580,26 @@ library processes-evals
   hs-source-dirs:  features/processes/evals
   exposed-modules:
     Processes.Evals.Api
+    Processes.Evals.Data.Derived.Case
     Processes.Evals.Data.Derived.Outcome
     Processes.Evals.Data.Derived.Run
+    Processes.Evals.Data.Derived.Transcript
+    Processes.Evals.Logic.Check
+    Processes.Evals.Logic.Command
     Processes.Evals.Logic.Compare
+    Processes.Evals.Logic.Counted
     Processes.Evals.Logic.ExactTest
+    Processes.Evals.Logic.Grade
     Processes.Evals.View.Baseline
+    Processes.Evals.View.CaseFile
+    Processes.Evals.View.JsonObject
     Processes.Evals.View.Report
+    Processes.Evals.View.RunFolder
+    Processes.Evals.View.Stream
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , filepath
     , kategory:engine
@@ -952,6 +964,7 @@ library processes-evals-testlib
   exposed-modules:
     Processes.Evals.Testlib.Fixtures
     Processes.Evals.Testlib.RunGen
+    Processes.Evals.Testlib.Turns
 
   build-depends:
     , containers
@@ -1044,6 +1057,7 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.LineOneSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -1602,12 +1616,21 @@ library processes-evals-tests
   exposed-modules:    ProcessesEvalsSpecs
   other-modules:
     Processes.Evals.Data.Derived.RunSpec
+    Processes.Evals.Logic.CheckSpec
+    Processes.Evals.Logic.CommandSpec
     Processes.Evals.Logic.CompareSpec
+    Processes.Evals.Logic.CountedSpec
     Processes.Evals.Logic.ExactTestSpec
+    Processes.Evals.Logic.GradeSpec
     Processes.Evals.View.BaselineSpec
+    Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
+    Processes.Evals.View.RunFolderSpec
+    Processes.Evals.View.StreamSpec
 
   build-depends:
+    , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec

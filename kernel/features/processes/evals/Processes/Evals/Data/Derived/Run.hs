@@ -7,6 +7,7 @@ module Processes.Evals.Data.Derived.Run (
     Runs (..),
     SuiteName (..),
     ClientVersion (..),
+    parseClientVersion,
     TreeId (..),
     GraderVersion (..),
     CaseId (..),
@@ -18,8 +19,10 @@ module Processes.Evals.Data.Derived.Run (
     Tokens (..),
 ) where
 
+import Data.Char (isSpace)
 import Data.Map.Strict (Map)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Engine.Run.Stored.Span (ModelId)
 import Numeric.Natural (Natural)
 import Shared.Stored.MergedTree (TreeId (..))
@@ -49,6 +52,12 @@ newtype SuiteName = SuiteName Text
 -- | The version of the client that ran the agents.
 newtype ClientVersion = ClientVersion Text
     deriving stock (Eq, Show)
+
+-- | Refuses a blank one: it would leave a hole in the report's line.
+parseClientVersion :: Text -> Maybe ClientVersion
+parseClientVersion raw
+    | Text.all isSpace raw = Nothing
+    | otherwise = Just (ClientVersion raw)
 
 -- | Raised by hand when the same transcript, or the same case, would now count differently.
 newtype GraderVersion = GraderVersion Natural
@@ -90,3 +99,15 @@ data Tokens = Tokens
     , output :: Natural
     }
     deriving stock (Eq, Show)
+
+instance Semigroup Tokens where
+    a <> b =
+        Tokens
+            { input = a.input + b.input
+            , cacheRead = a.cacheRead + b.cacheRead
+            , cacheWrite = a.cacheWrite + b.cacheWrite
+            , output = a.output + b.output
+            }
+
+instance Monoid Tokens where
+    mempty = Tokens {input = 0, cacheRead = 0, cacheWrite = 0, output = 0}
