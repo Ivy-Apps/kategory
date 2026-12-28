@@ -14,6 +14,8 @@ module Shared.Stored.Id (
     newShardId,
     parseShardId,
     seamsShard,
+    newPlanWord,
+    planWord,
     SessionId (..),
     parseSessionId,
     newSessionId,
