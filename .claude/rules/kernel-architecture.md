@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, roadmap-watch, chief |
 | `run/` | `Run.*` | the joined run: event, codec, fold, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -28,7 +28,7 @@ A module imports its own rank and the ranks below it, highest first here:
 - A fact never imports another fact, not even its `Api`.
 - `run` may import a process's `Data/Stored`, nothing else of it.
 - A process may use another by its `Api`, never in a loop: handover and
-  handbacks, then hooks, then chief.
+  handbacks, then hooks and roadmap-watch, then chief.
 - A feature is entered only by its `Api.hs`, which only re-exports pure
   things. `app` may also import its `Workflows` and `Effects`.
 
