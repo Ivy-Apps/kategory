@@ -32,7 +32,6 @@ import Flows.Upgrader.Logic.Detect (
     Report,
     detect,
     items,
-    render,
     stacks,
     ui,
  )
@@ -45,6 +44,7 @@ import Flows.Upgrader.Logic.Detect.Marker (
     treeFrom,
  )
 import Flows.Upgrader.Logic.Detect.Stack (Stack)
+import Flows.Upgrader.View.Detect (render)
 import System.Directory (doesFileExist)
 import System.FilePath ((<.>), (</>))
 
