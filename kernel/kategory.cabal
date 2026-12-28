@@ -535,6 +535,7 @@ library facts-usage
   hs-source-dirs:  features/facts/usage
   exposed-modules:
     Facts.Usage.Api
+    Facts.Usage.Data.Stored.Codec
     Facts.Usage.Data.Stored.Usage
     Facts.Usage.View.Row
 
@@ -988,12 +989,16 @@ library facts-review-testlib
 library facts-usage-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/usage/testlib
-  exposed-modules: Facts.Usage.Testlib.UsageGen
+  exposed-modules:
+    Facts.Usage.Testlib.Fixtures
+    Facts.Usage.Testlib.UsageGen
+
   build-depends:
     , hedgehog
     , kategory:facts-usage
     , kategory:shared-testlib
     , text
+    , time
 
 library facts-workgraph-testlib
   import:          shared-properties, test-code
@@ -1326,6 +1331,7 @@ library app-tests
     App.ShellSpec
     App.ShowSpec
     App.Store.LogSpec
+    App.Store.UsageSpec
 
   build-depends:
     , aeson
@@ -1350,6 +1356,7 @@ library app-tests
     , kategory:facts-requirements
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-usage
     , kategory:facts-usage-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
@@ -1527,28 +1534,18 @@ library facts-usage-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsUsageSpecs
   other-modules:
+    Facts.Usage.Data.Stored.CodecSpec
     Facts.Usage.Data.Stored.UsageSpec
-    Facts.Usage.View.TableSpec
 
   build-depends:
     , aeson
     , bytestring
-    , containers
-    , effectful
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:app-testlib
-    , kategory:engine
-    , kategory:engine-testlib
     , kategory:facts-usage
     , kategory:facts-usage-testlib
-    , kategory:joined-app
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
-    , kategory:shared-testlib
-    , temporary
     , text
     , time
 
