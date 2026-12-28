@@ -1,6 +1,8 @@
 """The probe's scripted Messages API: who asks, which turn it gets, what it saw."""
 
 import json
+from http.client import HTTPConnection
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -31,6 +33,7 @@ from model import (
     reply,
     response,
     seen,
+    serve,
 )
 
 LEAD_SYSTEM: Json = [{"type": "text", "text": "You are Claude Code."}]
@@ -299,6 +302,25 @@ def test_the_stream_carries_the_same_message_as_the_plain_reply(turn: Turn) -> N
 
     assert content_type == "text/event-stream"
     assert assemble(streamed.decode()) == json.loads(plain)
+
+
+def test_serve_logs_the_whole_request_and_sends_the_reply_it_is_given(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "requests.jsonl"
+    request = conversation(LEAD_SYSTEM, 1, stream=False, metadata={"user_id": "u"})
+    server = serve(log, lambda asked: Text(f"for {asked['model']}"))
+
+    try:
+        mock = HTTPConnection("127.0.0.1", server.server_port, timeout=30)
+        mock.request("POST", "/v1/messages", json.dumps(request))
+        answer = cast("dict[str, Json]", json.loads(mock.getresponse().read()))
+        mock.close()
+    finally:
+        server.shutdown()
+
+    assert answer["content"] == [{"type": "text", "text": "for claude-opus-5-5"}]
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [request]
 
 
 def assemble(sse: str) -> Json:

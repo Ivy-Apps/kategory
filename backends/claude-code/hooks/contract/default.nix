@@ -1,9 +1,12 @@
-# The hook contract probes (probe.py) against the pinned Claude Code, so a bump
+# The hook contract probes (probe.py) and the captures of what every agent
+# receives (capture.py) against the pinned Claude Code, so a bump
 # PR probes the version it pins before anyone installs it.
 # - `check vocabulary`: the offline probe as a flake check. The Nix sandbox
 #   gives it a writable home and a loopback port, and no managed settings
 #   refuse the mock there. Its `observed` is the run's record, which
 #   `just probe-agents-hooks --update` copies into snapshot.json.
+# - `captures`: the first request of every role, lead and flow skill, as
+#   `<flavor>/<name>.json`.
 # - `runner`: `--live` and `--record`, which need the person's login.
 { pkgs, claude-code }:
 let
@@ -16,6 +19,7 @@ let
     root = ./.;
     fileset = lib.fileset.unions [
       ./probe.py
+      ./capture.py
       ./client.py
       ./live.py
       ./model.py
@@ -31,9 +35,13 @@ in
 {
   # `vocabulary`: the hook vocabulary frontend exposes as
   # `hooks.vocabulary`. `state`: its kernel, whose `state listener` takes the
-  # run's telemetry.
+  # run's telemetry. `captures`: named so CI builds them with the check.
   check =
-    { vocabulary, state }:
+    {
+      vocabulary,
+      state,
+      captures,
+    }:
     let
       # The recording hook on every vocabulary event and every tool, through
       # the shipped withHooks: the probe sees each Claude event our hooks
@@ -70,9 +78,61 @@ in
       env = probeEnv // {
         snapshot = "${./snapshot.json}";
         observed = "${observed}";
+        captures = "${captures}";
       };
       passthru = { inherit observed; };
     } "bash ${./check.sh} compare";
+
+  # From the frontend: `installed`, the manifest's; `leads`, each flow's lead;
+  # `fuelSkills`, the file whose folder names a lead's skill or role.
+  captures =
+    {
+      installed,
+      leads,
+      fuelSkills,
+      roleSources,
+      foldTargets,
+      kategory,
+      factory,
+    }:
+    let
+      home = import ../../codegen/home.nix { inherit lib; };
+      # claude-factory's wrapper links no agents: its host's Home Manager does.
+      agentsFarm = pkgs.linkFarm "capture-claude-agents" (foldTargets (home.roles roleSources));
+      leadNames = lib.unique (lib.attrValues leads);
+      skillOf = lead: baseNameOf (dirOf fuelSkills.${lead});
+      namesIn =
+        files:
+        let
+          contexts = lib.catAttrs "context" (lib.attrValues files);
+          roles = map (lib.removePrefix "role/") (lib.filter (lib.hasPrefix "role/") contexts);
+          skills = lib.filter (skill: lib.elem "skill/${skill}" contexts) (map skillOf leadNames);
+          unknown = lib.filter (lead: !(lib.elem lead roles || lib.elem (skillOf lead) skills)) leadNames;
+        in
+        lib.throwIf (unknown != [ ])
+          "capture-claude: a flow's lead is neither an installed role nor an installed skill: ${toString unknown}"
+          {
+            inherit roles skills;
+            leads = lib.intersectLists leadNames roles;
+          };
+      config = pkgs.writeText "capture-claude.json" (
+        builtins.toJSON (
+          lib.mapAttrs (flavor: host: host // namesIn installed.${flavor}.files) {
+            claude-kategory = {
+              program = lib.getExe kategory;
+              links = { };
+            };
+            claude-factory = {
+              program = lib.getExe factory;
+              links.${home.agentsDir} = "${agentsFarm}/${home.agentsDir}";
+            };
+          }
+        )
+      );
+    in
+    pkgs.runCommand "capture-claude" {
+      nativeBuildInputs = [ pkgs.git ];
+    } "${python} ${src}/capture.py ${config} $out";
 
   runner = shellCheck.writeShellApplication {
     name = "probe-agents-hooks";

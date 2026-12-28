@@ -1,10 +1,11 @@
-# The repo's Haskell packages: the kernel in kernel/ and olog in
-# apps/olog. Their checks and runners come from tools/haskell.
+# The repo's Haskell packages: the kernel in kernel/, olog in apps/olog and
+# agent-context in apps/agent-context. Their checks and runners come from tools/haskell.
 {
   pkgs,
   kernelDev,
   ologDev,
-  # The search over both packages' dependencies (tools/haskell).
+  contextDev,
+  # The search over every package's dependencies (tools/haskell).
   hoogle,
 }:
 let
@@ -38,6 +39,7 @@ in
 # build the checks by that prefix.
 checksOf "haskell" kernelDev
 // checksOf "haskell-olog" ologDev
+// checksOf "haskell-agent-context" contextDev
 // {
   # It finds by type and by name with no network, which the sandbox lacks.
   # hspec documents `shouldBe` only in its dependency hspec-expectations.

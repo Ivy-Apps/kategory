@@ -1,0 +1,148 @@
+{- | The @agent-context@ command. Exit codes, as @diff@'s: 0 the same, 1 a
+difference or a finding, 2 an error.
+-}
+module Main (main) where
+
+import AgentContext.Canonical (StorePath (..))
+import AgentContext.Delivery qualified as Delivery
+import AgentContext.Lock (Lock)
+import AgentContext.Lock qualified as Lock
+import AgentContext.Manifest (Manifest)
+import AgentContext.Manifest qualified as Manifest
+import AgentContext.Report (render, report)
+import Control.Exception (
+    SomeAsyncException (..),
+    SomeException (..),
+    catch,
+    displayException,
+    fromException,
+    throwIO,
+ )
+import Control.Monad (join)
+import Data.Bifunctor (first)
+import Data.ByteString qualified as ByteString
+import Data.Foldable (traverse_)
+import Data.List.NonEmpty (nonEmpty)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8')
+import Data.Text.IO qualified as Text
+import Options.Applicative
+import System.Exit (ExitCode (..), exitWith)
+import System.IO (Handle, hFlush, hSetEncoding, stderr, stdout, utf8)
+import System.IO.Error (tryIOError)
+
+main :: IO ()
+main = do
+    hSetEncoding stdout utf8
+    hSetEncoding stderr utf8
+    -- Flushed here: a lock cut short by a full disk must not exit 0.
+    exitWith =<< (run <* hFlush stdout) `catch` failed
+  where
+    -- The help text ends the parser with an exit code, and is flushed too.
+    run = join (customExecParser (prefs showHelpOnEmpty) cli) `catch` pure
+
+{- | GHC exits 1 on an exception, which here means a difference. An interrupt
+passes on.
+-}
+failed :: SomeException -> IO ExitCode
+failed e@(SomeException inner)
+    | Just (SomeAsyncException _) <- fromException e = throwIO e
+    | otherwise = refused (Text.pack (displayException inner))
+
+refused :: Text -> IO a
+refused why = do
+    -- The exit code holds even when the reason cannot be written.
+    _ <- tryIOError (Text.hPutStrLn stderr ("agent-context: " <> why))
+    exitWith (ExitFailure 2)
+
+cli :: ParserInfo (IO ExitCode)
+cli =
+    info
+        (commands <**> helper)
+        ( progDesc "Fingerprint and compare the texts each agent receives"
+            <> failureCode 2
+        )
+
+commands :: Parser (IO ExitCode)
+commands =
+    hsubparser
+        ( subcommand
+            "lock"
+            "Print the lock of a manifest's texts, and on stderr each\
+            \ installed file that is not its texts"
+            (lock <$> file "MANIFEST")
+            <> subcommand
+                "diff"
+                "Print what changed between two locks. An empty OLD has no texts"
+                (diff <$> file "OLD" <*> file "NEW")
+            <> subcommand
+                "split"
+                "Print each text that did not arrive exactly once in a\
+                \ captured request, and each that has no place there"
+                (split <$> file "MANIFEST" <*> some (file "CAPTURE"))
+        )
+  where
+    file = strArgument . metavar
+    subcommand name about parser =
+        command name (info parser (progDesc about <> failureCode 2))
+
+lock :: FilePath -> IO ExitCode
+lock file = do
+    manifest <- readManifest file
+    stores <- Map.traverseWithKey readStore (Manifest.storePathsNamed manifest)
+    (built, findings) <-
+        orRefuse file (first Manifest.refusalText (Manifest.build manifest stores))
+    ByteString.putStr (Lock.write built)
+    found stderr (map Manifest.findingText findings)
+  where
+    readStore (StorePath path) place =
+        (place,) . first (Text.pack . displayException)
+            <$> tryIOError (ByteString.readFile (Text.unpack path))
+
+diff :: FilePath -> FilePath -> IO ExitCode
+diff oldFile newFile = do
+    oldBytes <- ByteString.readFile oldFile
+    old <-
+        if ByteString.null oldBytes then pure Lock.empty else lockIn oldFile oldBytes
+    new <- lockIn newFile =<< ByteString.readFile newFile
+    case nonEmpty (report old new) of
+        Nothing -> pure ExitSuccess
+        Just entries -> ExitFailure 1 <$ Text.putStr (render entries)
+  where
+    lockIn :: FilePath -> ByteString.ByteString -> IO Lock
+    lockIn file = orRefuse file . first Lock.refusalText . Lock.parse
+
+split :: FilePath -> [FilePath] -> IO ExitCode
+split manifestFile files = do
+    manifest <- readManifest manifestFile
+    found stdout . concat =<< traverse (problemsIn manifest) files
+  where
+    problemsIn manifest file = do
+        bytes <- ByteString.readFile file
+        orRefuse file . first Delivery.refusalText $ do
+            capture <- Delivery.parse bytes
+            map (Delivery.problemText capture.flavor capture.name) . (.problems)
+                <$> Delivery.split manifest capture
+
+-- | Prints a line each, and gives the exit code for them.
+found :: Handle -> [Text] -> IO ExitCode
+found handle ls = do
+    traverse_ (Text.hPutStrLn handle) ls
+    pure (if null ls then ExitSuccess else ExitFailure 1)
+
+-- | The manifest with every file it names read.
+readManifest :: FilePath -> IO (Manifest Text)
+readManifest file =
+    traverse readText
+        =<< orRefuse file . first Manifest.refusalText . Manifest.parse
+        =<< ByteString.readFile file
+  where
+    readText path =
+        orRefuse path . first (const "not UTF-8") . decodeUtf8'
+            =<< ByteString.readFile path
+
+-- | Ends the program with exit code 2 on a refusal, naming the file.
+orRefuse :: FilePath -> Either Text a -> IO a
+orRefuse file = either (refused . ((Text.pack file <> ": ") <>)) pure

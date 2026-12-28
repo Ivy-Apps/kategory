@@ -1,0 +1,7 @@
+agent-context: what agents read changed.
+  skill ship: gained roles/shared/common.md
+  topics/researching.md > Notes
+    gained, 11 bytes
+    reaches: role researcher, role skeptic
+  gained topics/engineering/tests.md
+    in no start context: read on demand

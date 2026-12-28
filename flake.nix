@@ -36,13 +36,15 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
-      # `olog` (apps/olog), its tooling in `passthru.tooling`.
-      ologOf =
-        pkgs:
-        import ./apps/olog {
+      # A Haskell app, its tooling in `passthru.tooling`.
+      haskellApp =
+        app: pkgs:
+        app {
           inherit pkgs;
           haskell = import ./tools/haskell { inherit pkgs; };
         };
+      ologOf = haskellApp (import ./apps/olog);
+      agentContextOf = haskellApp (import ./apps/agent-context);
     in
     {
       # The adapters for another flake, such as a host config:
@@ -111,6 +113,14 @@
               inherit inputs pkgs;
               root = self;
             }).check;
+
+          # What each agent is given, against the committed
+          # apps/agent-context/contexts.lock. On every system: it needs no
+          # Claude Code or OpenCode package.
+          agent-context = import ./adapters/agent-context.nix {
+            inherit inputs pkgs;
+            root = self;
+          };
 
           # The ~/.claude.json MCP structure and the secret file guard, against
           # synthetic servers and secret paths.
@@ -406,6 +416,8 @@
                 map (file: "${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
             )
           );
+          # Its suite runs the real binary, in checks.agent-context.
+          ownSuites = [ ./apps/agent-context ];
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
@@ -435,14 +447,15 @@
             state
             ;
           ologDev = (ologOf pkgs).tooling;
+          contextDev = (agentContextOf pkgs).tooling;
           inherit (ours) hoogle;
         }
       );
 
       # The kernel's runners, such as `nix run .#kernel-quick-test`,
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
-      # `kernel-accept`, and olog's, `olog-<call>`. The full ladder:
-      # .claude/rules/haskell.md.
+      # `kernel-accept`, olog's, `olog-<call>`, and agent-context's,
+      # `agent-context-<call>`. The full ladder: .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
@@ -450,6 +463,7 @@
           root = self;
         }).kernelDev.apps
         // (ologOf pkgs).tooling.apps
+        // (agentContextOf pkgs).tooling.apps
       );
 
       packages = lib.forAllSystems (
@@ -474,11 +488,14 @@
           inherit state;
           # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
           olog = ologOf pkgs;
+          # Fingerprints and compares the texts each agent receives.
+          agent-context = agentContextOf pkgs;
           # Searches the libraries our Haskell uses, by name or type:
           # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.
           hoogle = (import ./tools/haskell { inherit pkgs; }).hoogle [
             kernelDev
             (ologOf pkgs).tooling
+            (agentContextOf pkgs).tooling
           ];
           # pr-review.yml's bounded resume loop over `review` sessions: see
           # apps/pr-review/review-loop.sh.
@@ -560,6 +577,8 @@
           kernel = kernelDev.shell;
           # olog's, likewise for its quick runners.
           olog = (ologOf pkgs).tooling.shell;
+          # agent-context's, the same.
+          agent-context = (agentContextOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
           # `default`. The Python tests' env too, so a plain `pytest` reads
