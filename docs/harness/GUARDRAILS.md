@@ -2,14 +2,14 @@
 
 | Layer, strongest first | What | Can it be skipped? |
 |---|---|---|
-| CI (per project) | the project's own checks on every PR | no: the engineer flow marks a PR ready only after green CI |
+| CI (per project) | the project's own checks on every PR | no: the engineer flow marks a PR ready only after green CI. A PR into an epic's branch does not wait: the CI of the epic's own PR decides |
 | Kernel code | Fuel and caps, the stuck rule, who answers which question | no: `state` refuses the event; `state override` is the one recorded way round |
 | Hooks | the run's records, the route gate | best effort: they fail open |
 | Guards | secret, read, wait and context guards | best effort: they fail open |
 
 What keeps a run from looping forever, deciding what it should not, or
 wasting its context. The vision's principle
-[Text first, code once understood](../../programs/agents/VISION.md#principles)
+[Text first, code once understood](../../frontend/VISION.md#principles)
 says when a rule belongs in code. It then sits on the strongest layer that can
 hold it: the logic ladder
 ([ADR 0013](../adr/0013-deterministic-programs-over-instructions.md),
@@ -66,10 +66,10 @@ The fourteen meter rows, and one cap of the whole run:
 | Regroups | `triage.regroup` | review | 1 | 2 | 3 | Stop: at the cap a stale plan's `triage.done` is refused too, so refusing the regroup would leave no way out |
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 
-The limits sit in the flow terms: [`Block.hs`](../../programs/agents/kernel/flows/State/Flow/Block.hs),
-[`TenX.hs`](../../programs/agents/kernel/flows/State/Flow/Role/TenX.hs),
-[`Architect.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Architect.hs) and
-[`Fleet.hs`](../../programs/agents/kernel/flows/State/Flow/Role/Fleet.hs).
+The limits sit in the flow terms: [`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs),
+[`Tenx/Logic/Flow.hs`](../../kernel/features/flows/tenx/Flows/Tenx/Logic/Flow.hs),
+[`Architect/Logic/Flow.hs`](../../kernel/features/flows/architect/Flows/Architect/Logic/Flow.hs) and
+[`Chief/Logic/Flow.hs`](../../kernel/features/flows/chief/Flows/Chief/Logic/Flow.hs).
 
 The work graph has caps of its own, per plan and per slice or reviewer, not
 per step. A role's Fuel rows hold them too: the engineer's per slice,
@@ -89,9 +89,12 @@ The caps by Fuel:
 | Requirement groups | 1 | 1 per 5 requirements, at most 4 | 1 per 5 requirements | a `review_plan.done` with more groups is refused, naming the live count; `state next` at `review_plan` prints the cap |
 | Gather respawns per review | 3 | 3 | 3 | a researcher or skeptic spawned after another of its loop handed back no READY with facts after line 1 is a respawn, one count over the risk loop; a loop's first researchers are none. Past 3 a respawn's `research` pick is refused, and once a loop's researchers all ended with no facts `state next` offers only `state stop rounds <why>`. A loop with a researcher that has facts never stops. Counted from the log |
 
-They sit in each kind of work, under
-[`Run/Work/`](../../programs/agents/kernel/run/State/Run/Work), and the
-groups cap in [`Requirement.hs`](../../programs/agents/kernel/flows/State/Requirement.hs).
+They sit in each kind of work:
+[`Task.hs`](../../kernel/features/facts/workgraph/Facts/Workgraph/Logic/Task.hs),
+[`Slice.hs`](../../kernel/features/facts/workgraph/Facts/Workgraph/Logic/Slice.hs),
+[`Evolve.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs) for reviewers and
+[`Verifiers.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Verifiers.hs). The
+groups cap is in [`Requirement.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Data/Stored/Requirement.hs).
 
 Every cap the kernel counts, but the in-flight one, refuses the spend past
 it, whatever its mode
@@ -120,7 +123,7 @@ A higher Fuel never allows less than a lower one
 
 - The kernel is the one source: each cap and skip is a `PerFuel` value in
   the flow term
-  ([`Fuel.hs`](../../programs/agents/kernel/category/State/Category/Fuel.hs)).
+  ([`Fuel.hs`](../../kernel/shared/Shared/Stored/Fuel.hs)).
 - A role's Fuel rows are its steps that vary by Fuel. A cap equal at every
   Fuel, such as CI fixes, is not in them.
 - Each role reads only its own rows. A lead its own run starts (engineer,
@@ -129,21 +132,21 @@ A higher Fuel never allows less than a lower one
   `state render fuel --role <role>`, a column per level: it may run with no
   run of its own. A Nix check fails when a pasted block differs from the
   render, or a lead's file holds a table
-  ([`rendered.nix`](../../programs/agents/kernel/rendered.nix)).
+  ([`rendered.nix`](../../kernel/rendered.nix)).
 - No skill, role or instruction may repeat a Fuel row: the
-  [`modes`](../../programs/agents/lib/passes/modes.nix) pass fails the build.
+  [`modes`](../../frontend/lib/passes/modes.nix) pass fails the build.
 
 ### One owner per rule
 
 - Each rule lives in one file, found by its fingerprint phrases: the
-  [`owned`](../../programs/agents/lib/passes/owned.nix) pass fails the build
+  [`owned`](../../frontend/lib/passes/owned.nix) pass fails the build
   when a phrase shows up in another skill, role, instruction or profile file.
 - A rule with no owner bans its phrases, kernel code included: `delegated`
   (#360's law Principal-blind).
 - Restatements a later task rewrites sit on an allowlist with that task's id.
   An entry whose phrase left its file fails too, so each task drops its own.
 - The harness's terms live in one
-  [`glossary`](../../programs/agents/instructions/topics/glossary.md); its
+  [`glossary`](../../frontend/instructions/topics/glossary.md); its
   pass fails when a seed term has no entry.
 
 ## The stuck rule
@@ -210,7 +213,7 @@ sequenceDiagram
 ```
 
 The model judges the conditions ("is this obvious?"); no code can. The
-kernel checks the structure ([`Ask.hs`](../../programs/agents/kernel/run/State/Run/Ask.hs)):
+kernel checks the structure ([`Question.hs`](../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs)):
 
 - A ruling where the row says forward, or never asked, is refused.
 - A forward is refused only for a `Fact` below the user, or for any
@@ -229,8 +232,8 @@ run, or the agent that spawned this one
 ## Hooks
 
 Nine state hooks, each `state-hook <name>`
-([`kernel/hooks.nix`](../../programs/agents/kernel/hooks.nix),
-[`Hook.hs`](../../programs/agents/kernel/protocol/State/Protocol/Hook.hs)):
+([`kernel/hooks.nix`](../../kernel/hooks.nix),
+[`Hook.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Hook.hs)):
 
 | Hook | Event | Does | Kernel function | Kind |
 |---|---|---|---|---|
@@ -245,7 +248,7 @@ Nine state hooks, each `state-hook <name>`
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`, [the limits](#guards); chief has its own): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 
 `state-route` is the only state hook that denies a call outright
-([`Route.hs`](../../programs/agents/kernel/cli/State/Cli/Route.hs));
+([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs));
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;
@@ -261,7 +264,7 @@ Nine state hooks, each `state-hook <name>`
   `gh pr merge` before its `state init`.
 - a lead's spawn but a researcher's in handover mode, from its context
   warn limit until its session ends, and a spawn of a child lead (an
-  engineer) while 10 are at work (`State.Protocol.Relay`). Chief's
+  engineer) while 10 are at work (`Processes.Handover.Logic.Relay`). Chief's
   handover mode denies a spawn only after its handover.
 
 Hooks keep the run's record in step with what the agents do, so the model
@@ -287,24 +290,24 @@ its workers: its hooks alone record them
 
 | Guard | When | Denies |
 |---|---|---|
-| [secret](../../programs/agents/hooks/guards/secret-guard/secret-guard.py) | before a shell call, on a host with secret files | a command that names a secret file or its directory, expands a secret variable, or runs `printenv`/`env` inside a substitution |
-| [read](../../programs/agents/hooks/guards/read-guard/read-guard.py) | before a shell call or a read | `cat` or `git show` over the read limit to the screen, or an unlimited read of a text file over it; skills and instruction files are exempt. Also, in a role that may edit or names no role, a `sed -n`, `head` or `tail` of a git-tracked file to the screen: the hint gives the Read call, since Edit needs a Read |
-| [wait](../../programs/agents/hooks/guards/wait-guard/wait-guard.py) | before a shell or delegate call | a foreground sleep of 10 s or more, a sleep loop, `tail -f`; in a subagent also CI watches, a status read repeated word for word and a spawn whose `run_in_background` is not `false`. A `--help` or `-h` call reads no CI. In a role that may edit or names no role, also a bare full `nix run .#kernel-test` or `just kernel test` with no pattern, backgrounded or not: the hint names `kernel-quick-test` with a pattern |
-| [context](../../programs/agents/hooks/guards/context-guard/context-guard.py) | after every tool | nothing: it only tells the agent its context size |
+| [secret](../../frontend/hooks/guards/secret-guard/secret-guard.py) | before a shell call, on a host with secret files | a command that names a secret file or its directory, expands a secret variable, or runs `printenv`/`env` inside a substitution |
+| [read](../../frontend/hooks/guards/read-guard/read-guard.py) | before a shell call or a read | `cat` or `git show` over the read limit to the screen, or an unlimited read of a text file over it; skills and instruction files are exempt. Also, in a role that may edit or names no role, a `sed -n`, `head` or `tail` of a git-tracked file to the screen: the hint gives the Read call, since Edit needs a Read |
+| [wait](../../frontend/hooks/guards/wait-guard/wait-guard.py) | before a shell or delegate call | a foreground sleep of 10 s or more, a sleep loop, `tail -f`; in a subagent also CI watches, a status read repeated word for word and a spawn whose `run_in_background` is not `false`. A `--help` or `-h` call reads no CI. In a role that may edit or names no role, also a bare full `nix run .#kernel-test` or `just kernel test` with no pattern, backgrounded or not: the hint names `kernel-quick-test` with a pattern |
+| [context](../../frontend/hooks/guards/context-guard/context-guard.py) | after every tool | nothing: it only tells the agent its context size |
 
 Guards stop common accidents before a tool runs
-([`guards/hooks.nix`](../../programs/agents/hooks/guards/hooks.nix)).
+([`guards/hooks.nix`](../../frontend/hooks/guards/hooks.nix)).
 When several deny, each reason is told, in the order above.
 
 The limits (the read limit, the check hand-back size, the long-check
 minutes) live once in
-[`limits.nix`](../../programs/agents/hooks/guards/limits.nix). The scripts get
-them as placeholders, and the [`owned`](../../programs/agents/lib/passes/owned.nix)
+[`limits.nix`](../../frontend/hooks/guards/limits.nix). The scripts get
+them as placeholders, and the [`owned`](../../frontend/lib/passes/owned.nix)
 pass fails the build when `agent.md` or `engineering.md` stops naming them.
 
 The context guard speaks at the warn limit, at the stop limit, then every
 10k tokens past it. Its limits are
-[`hooks/context.json`](../../programs/agents/hooks/context.json), which
+[`hooks/context.json`](../../frontend/hooks/context.json), which
 `state-context` reads too. `AGENT_CONTEXT_LIMITS` in the session's
 environment names another file of that shape for both, such as a
 test-sized one for a probe.
@@ -377,8 +380,10 @@ matter what the model or a hook did. The one exception is `state override
 
 CI is the top of [the reliability pyramid](README.md#the-reliability-pyramid):
 each project's own gate, outside the harness. In this repo,
-[`check.yml`](../../.github/workflows/check.yml) runs `just check` on every
-PR: lint, `deslop` architecture rules, format, typos and `nix flake check`.
-The flake check holds `agents-check`, which runs the passes above (Fuel
+[`check.yml`](../../.github/workflows/check.yml) runs on every PR: lint,
+`deslop` architecture rules, format and each flake check once, on
+x86_64-linux. Main builds them on aarch64-linux too.
+The flake checks hold `agents-check`, which runs the passes above (Fuel
 rows, rendered blocks, hooks, roles, flows). An engineer run waits for CI
-in its `ship` block and fixes red CI up to 5 times.
+in its `ship` block and fixes red CI up to 5 times, unless its PR goes into
+an epic's branch: then the CI of the epic's own PR decides.

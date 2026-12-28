@@ -15,9 +15,9 @@ rules:
     target: "**/{{script-name}}.py"
     exclude:
       # Exercised by a suite with another name: a rule below requires that suite.
-      - "programs/opencode/scripted-model.py"
+      - "backends/opencode/scripted-model.py"
       # A flake check's own script: it is the test.
-      - "programs/opencode/probe-hooks.py"
+      - "backends/opencode/probe-hooks.py"
       # pytest's own setup for the tests below it, not a script.
       - "**/conftest.py"
     exists:
@@ -31,12 +31,12 @@ rules:
       # The tests themselves.
       - "**/test_*.py"
       # Test helpers: only tests import them.
-      - "programs/agents/hooks/guards/shared/guard_harness.py"
-      - "programs/agents/hooks/guards/shared/bash_corpus.py"
-      - "programs/claude-code/hooks/adapter/transcript_fixtures.py"
-      - "programs/claude-code/hooks/adapter/recorded_events.py"
-      - "programs/agents/hooks/json_strategies.py"
-      - "programs/opencode/hooks/plugin_envelopes.py"
+      - "frontend/hooks/guards/shared/guard_harness.py"
+      - "frontend/hooks/guards/shared/bash_corpus.py"
+      - "backends/claude-code/hooks/adapter/transcript_fixtures.py"
+      - "backends/claude-code/hooks/adapter/recorded_events.py"
+      - "frontend/hooks/json_strategies.py"
+      - "backends/opencode/hooks/plugin_envelopes.py"
     exists:
       - module: "{{TARGET_DIR}}/test_{{first-part}}_{{last-part}}.py"
     fix: Add {{TARGET_DIR}}/test_{{first-part}}_{{last-part}}.py.
@@ -58,31 +58,31 @@ rules:
     target: "**/{{script-name}}.sh"
     exclude:
       # Test doubles for the bats suites and the checks.
-      - "programs/claude-code/chief/fakes/**"
-      - "programs/claude-code/relay/fakes/**"
-      - "programs/claude-code/test-support/**"
+      - "backends/claude-code/chief/fakes/**"
+      - "backends/claude-code/relay/fakes/**"
+      - "backends/claude-code/test-support/**"
 
       # Straight-line build phases with no branch: a broken one fails its package.
-      - "programs/playwright/install-compiled.sh"
-      - "programs/tech-checks/python-tests.sh"
+      - "apps/playwright/install-compiled.sh"
+      - "tools/tech-checks/python-tests.sh"
 
       # Exercised by a suite with another name: a rule below requires that suite.
-      - "programs/claude-code/budget/budget-compare.sh"
-      - "programs/playwright/qa-frames.sh"
-      - "programs/playwright/qa-mp4.sh"
+      - "backends/claude-code/budget/budget-compare.sh"
+      - "apps/playwright/qa-frames.sh"
+      - "apps/playwright/qa-mp4.sh"
 
       # A flake check's own script: it is the test.
-      - "programs/opencode/check.sh"
-      - "programs/claude-code/hooks/contract/check.sh"
-      - "programs/claude-code/chief/e2e.sh"
-      - "programs/claude-code/relay/e2e.sh"
-      - "programs/claude-code/chief/archive-e2e.sh"
-      - "programs/opencode/check-headless.sh"
-      - "programs/opencode/check-headless-review.sh"
-      - "programs/opencode/check-headless-resume.sh"
-      - "programs/opencode/check-probe-hooks.sh"
+      - "backends/opencode/check.sh"
+      - "backends/claude-code/hooks/contract/check.sh"
+      - "backends/claude-code/chief/e2e.sh"
+      - "backends/claude-code/relay/e2e.sh"
+      - "backends/claude-code/chief/archive-e2e.sh"
+      - "backends/opencode/check-headless.sh"
+      - "backends/opencode/check-headless-review.sh"
+      - "backends/opencode/check-headless-resume.sh"
+      - "backends/opencode/check-probe-hooks.sh"
       # The setup the four above source: their checks run it.
-      - "programs/opencode/headless-prelude.sh"
+      - "backends/opencode/headless-prelude.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"
     fix: Add {{TARGET_DIR}}/{{script-name}}.bats.
@@ -99,11 +99,11 @@ rules:
     target: "**/{{script-name}}.ts"
     exclude:
       # checks.qa's end-to-end scripts and what they share.
-      - "programs/playwright/qa-check*.ts"
+      - "apps/playwright/qa-check*.ts"
 
       # Exercised by a suite with another name: a rule below requires that suite.
-      - "programs/playwright/kit/session.ts"
-      - "programs/playwright/wallet/cli.ts"
+      - "apps/playwright/kit/session.ts"
+      - "apps/playwright/wallet/cli.ts"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.test.ts"
     fix: Add {{TARGET_DIR}}/{{script-name}}.test.ts.
@@ -117,35 +117,35 @@ rules:
 
   - id: budget-compare-has-its-check
     description: budget-compare is tested against bad and good sizes inside checks.claude-config.
-    target: "programs/claude-code/budget/budget-compare.sh"
+    target: "backends/claude-code/budget/budget-compare.sh"
     exists:
-      - module: "programs/claude-code/config-check.nix"
+      - module: "backends/claude-code/config-check.nix"
     fix: Restore config-check.nix, or test budget-compare elsewhere and say so here.
 
   - id: scripted-model-has-its-check
     description: The scripted model is exercised by checks.opencode-headless, which runs OpenCode against it.
-    target: "programs/opencode/scripted-model.py"
+    target: "backends/opencode/scripted-model.py"
     exists:
-      - module: "programs/opencode/check-headless.sh"
+      - module: "backends/opencode/check-headless.sh"
     fix: Restore check-headless.sh, or add test_scripted-model.py.
 
   - id: qa-evidence-tools-have-their-check
     description: qa-mp4 and qa-frames are exercised by checks.qa through qa-check-tools.ts.
-    target: "programs/playwright/qa-*.sh"
+    target: "apps/playwright/qa-*.sh"
     exists:
-      - module: "programs/playwright/qa-check-tools.ts"
+      - module: "apps/playwright/qa-check-tools.ts"
     fix: Restore qa-check-tools.ts.
 
   - id: qa-session-has-its-check
     description: qa-session is exercised by checks.qa through qa-check-tools.ts.
-    target: "programs/playwright/kit/session.ts"
+    target: "apps/playwright/kit/session.ts"
     exists:
-      - module: "programs/playwright/qa-check-tools.ts"
+      - module: "apps/playwright/qa-check-tools.ts"
     fix: Restore qa-check-tools.ts.
 
   - id: qa-wallet-cli-has-its-check
     description: The qa-wallet command is exercised by checks.qa through qa-check.ts.
-    target: "programs/playwright/wallet/cli.ts"
+    target: "apps/playwright/wallet/cli.ts"
     exists:
-      - module: "programs/playwright/qa-check.ts"
+      - module: "apps/playwright/qa-check.ts"
     fix: Restore qa-check.ts.
