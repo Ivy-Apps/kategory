@@ -901,6 +901,7 @@ inLayer = \case
     RunId -> ["Shared.Stored.Id"]
     Review ->
         [ "Engine.Run.Stored.Concern"
+        , "Facts.Review.Api"
         , "Facts.Review.Data.Stored.Finding"
         , "Facts.Review.Data.Stored.Slot"
         , "Facts.Review.Logic.Adr"
@@ -919,8 +920,10 @@ inLayer = \case
         , "Facts.Review.Logic.Verification"
         , "Facts.Review.View.Packet"
         , "Facts.Review.View.Render"
+        , "Facts.Review.View.SafeText"
         , "Shared.Stored.FilePath"
         , "Shared.Stored.GitTree"
+        , "Shared.Stored.Text"
         ]
     RunLog ->
         [ "App.ReviewReport"
@@ -962,7 +965,6 @@ inLayer = \case
         , "Shared.Stored.HttpStatus"
         , "Shared.Stored.IJson"
         , "Shared.Stored.QId"
-        , "Shared.Stored.Text"
         , "Shared.Stored.Tier"
         , "Shared.Stored.Trigger"
         ]

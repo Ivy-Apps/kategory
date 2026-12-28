@@ -410,6 +410,7 @@ library facts-review
   import:          shared-properties
   hs-source-dirs:  features/facts/review
   exposed-modules:
+    Facts.Review.Api
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Finding
     Facts.Review.Data.Stored.Reviewer
@@ -439,6 +440,7 @@ library facts-review
     Facts.Review.Logic.Verifiers
     Facts.Review.View.Packet
     Facts.Review.View.Render
+    Facts.Review.View.SafeText
     Facts.Review.View.Table
 
   build-depends:
@@ -1347,6 +1349,7 @@ library facts-review-tests
     Facts.Review.Logic.VerifiersSpec
     Facts.Review.View.PacketSpec
     Facts.Review.View.RenderSpec
+    Facts.Review.View.SafeTextSpec
 
   build-depends:
     , aeson
