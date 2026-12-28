@@ -83,14 +83,13 @@ in
       passthru = { inherit observed; };
     } "bash ${./check.sh} compare";
 
-  # Both flavors install the same roles and skills: `roleSources` and `skills`.
-  # `leads` and `fuelSkills` are the frontend's: each flow's lead, and the file
-  # whose folder names that lead's skill or role.
+  # From the frontend: `installed`, the manifest's; `leads`, each flow's lead;
+  # `fuelSkills`, the file whose folder names a lead's skill or role.
   captures =
     {
+      installed,
       leads,
       fuelSkills,
-      skills,
       roleSources,
       foldTargets,
       kategory,
@@ -98,18 +97,27 @@ in
     }:
     let
       home = import ../../codegen/home.nix { inherit lib; };
-      roles = lib.attrNames roleSources;
-      leadNames = lib.unique (lib.attrValues leads);
-      skillOf = lead: baseNameOf (dirOf fuelSkills.${lead});
-      unknown = lib.filter (lead: !(lib.elem lead roles || lib.elem (skillOf lead) skills)) leadNames;
       # claude-factory's wrapper links no agents: its host's Home Manager does.
       agentsFarm = pkgs.linkFarm "capture-claude-agents" (foldTargets (home.roles roleSources));
+      leadNames = lib.unique (lib.attrValues leads);
+      skillOf = lead: baseNameOf (dirOf fuelSkills.${lead});
+      namesIn =
+        files:
+        let
+          contexts = lib.catAttrs "context" (lib.attrValues files);
+          roles = map (lib.removePrefix "role/") (lib.filter (lib.hasPrefix "role/") contexts);
+          skills = lib.filter (skill: lib.elem "skill/${skill}" contexts) (map skillOf leadNames);
+          unknown = lib.filter (lead: !(lib.elem lead roles || lib.elem (skillOf lead) skills)) leadNames;
+        in
+        lib.throwIf (unknown != [ ])
+          "capture-claude: a flow's lead is neither an installed role nor an installed skill: ${toString unknown}"
+          {
+            inherit roles skills;
+            leads = lib.intersectLists leadNames roles;
+          };
       config = pkgs.writeText "capture-claude.json" (
-        builtins.toJSON {
-          inherit roles;
-          leads = lib.intersectLists leadNames roles;
-          skills = lib.intersectLists (map skillOf leadNames) skills;
-          flavors = {
+        builtins.toJSON (
+          lib.mapAttrs (flavor: host: host // namesIn installed.${flavor}.files) {
             claude-kategory = {
               program = lib.getExe kategory;
               links = { };
@@ -118,17 +126,13 @@ in
               program = lib.getExe factory;
               links.${home.agentsDir} = "${agentsFarm}/${home.agentsDir}";
             };
-          };
-        }
+          }
+        )
       );
     in
-    lib.throwIf (unknown != [ ])
-      "capture-claude: a flow's lead is neither an installed role nor an installed skill: ${toString unknown}"
-      (
-        pkgs.runCommand "capture-claude" {
-          nativeBuildInputs = [ pkgs.git ];
-        } "${python} ${src}/capture.py ${config} $out"
-      );
+    pkgs.runCommand "capture-claude" {
+      nativeBuildInputs = [ pkgs.git ];
+    } "${python} ${src}/capture.py ${config} $out";
 
   runner = shellCheck.writeShellApplication {
     name = "probe-agents-hooks";

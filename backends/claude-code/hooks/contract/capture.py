@@ -89,20 +89,14 @@ type Name = Role | Session
 
 
 class Flavor(TypedDict):
-    """A shipped wrapper, and what its host links under the home before it
-    runs: home path -> store path."""
+    """A shipped wrapper, what its host links under the home before it runs
+    (home path -> store path), and the names it installs."""
 
     program: str
     links: dict[str, str]
-
-
-class Config(TypedDict):
-    """What default.nix hands over."""
-
     roles: list[str]
     leads: list[str]
     skills: list[str]
-    flavors: dict[str, Flavor]
 
 
 class CaptureError(Exception):
@@ -112,17 +106,18 @@ class CaptureError(Exception):
 def main(argv: list[str]) -> int:
     match argv:
         case [config_file, out]:
-            config = cast("Config", json.loads(Path(config_file).read_text()))
+            text = Path(config_file).read_text()
+            flavors = cast("dict[str, Flavor]", json.loads(text))
         case _:
             print(__doc__, file=sys.stderr)
             return 2
-    roles = [Role(role) for role in config["roles"]]
-    sessions: list[Session] = [
-        PlainLead(),
-        *(Lead(role) for role in config["leads"]),
-        *(Skill(skill) for skill in config["skills"]),
-    ]
-    for flavor_name, flavor in config["flavors"].items():
+    for flavor_name, flavor in flavors.items():
+        roles = [Role(role) for role in flavor["roles"]]
+        sessions: list[Session] = [
+            PlainLead(),
+            *(Lead(role) for role in flavor["leads"]),
+            *(Skill(skill) for skill in flavor["skills"]),
+        ]
         log = Path.cwd() / f"{flavor_name}.jsonl"
         requests = run(Path.cwd(), log, flavor, roles, sessions)
         for name in (*roles, *sessions):

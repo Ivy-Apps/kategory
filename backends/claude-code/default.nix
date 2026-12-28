@@ -564,7 +564,7 @@ rec {
       contract = import ./hooks/contract { inherit pkgs claude-code; };
       captures = contract.captures {
         inherit (agents) leads fuelSkills foldTargets;
-        inherit (factoryProfile) skills;
+        inherit (agents.manifest [ flavors ]) installed;
         roleSources = factoryAgentSources;
         inherit kategory;
         factory = factory.wrapper;
