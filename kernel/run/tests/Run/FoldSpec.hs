@@ -135,7 +135,6 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (Regressions))
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Testlib.FindingGen (
     genDecision,
@@ -405,7 +404,7 @@ spec = describe "Run.Fold" $ do
         it "refuses a drop of a locked reviewer" $
             let slot = Slot (Review.LaneId Review.RegressionsLane) WholeDiff
              in reviewed
-                    [ OfReview (ReviewerPlanted (wholeDiff (Review.Locked Regressions)))
+                    [ OfReview (ReviewerPlanted (wholeDiff Review.regressions))
                     , OfReview (ReviewerDropped slot)
                     ]
                     `shouldBe` Left (ReviewerRefused (Reviewer.KeptLocked slot))

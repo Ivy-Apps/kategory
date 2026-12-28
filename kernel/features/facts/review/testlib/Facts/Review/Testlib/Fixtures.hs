@@ -16,6 +16,7 @@ module Facts.Review.Testlib.Fixtures (
     known,
     attribute,
     diffFile,
+    regressions,
     evolvedBy,
 
     -- * Verifier hand-backs
@@ -58,6 +59,10 @@ import Facts.Review.Data.Stored.Finding (
     parseConcernId,
     parseFindingId,
     roundFrom,
+ )
+import Facts.Review.Data.Stored.Reviewer (
+    LockedReviewer (Regressions),
+    Reviewer (Locked),
  )
 import Facts.Review.Data.Stored.Source (Change, DiffFile (..), Filter, Hunk)
 import Facts.Review.Data.Stored.Verification (Evidence (..), Reason (..))
@@ -133,6 +138,10 @@ known = fromMaybe (error "a test's literal parses")
 diffFile :: Path -> Change -> Maybe Filter -> [Hunk] -> DiffFile
 diffFile path' change filtered hunks =
     DiffFile {path = path', change, filtered, marks = noMarks, hunks}
+
+-- | The locked reviewer of the regressions lane.
+regressions :: Reviewer
+regressions = Locked Regressions
 
 -- | The review after these events at Max, from its start.
 evolvedBy :: [ReviewEvent] -> Either EvolveRefusal ReviewState

@@ -414,8 +414,6 @@ liftedSpecs =
         ( "facts-requirements-tests"
         , ["facts-workgraph-testlib", "run", "run-testlib"]
         )
-    , -- The review's fold is tried on logged runs.
-      ("facts-review-tests", ["run", "run-testlib"])
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
