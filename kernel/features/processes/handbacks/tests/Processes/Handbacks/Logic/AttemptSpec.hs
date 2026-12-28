@@ -20,6 +20,7 @@ import Engine.Plan.Work (
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Background, Continuer, Spawner))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
+import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
     GapArea (..),
@@ -28,6 +29,15 @@ import Facts.Gaps.Data.Stored.Gap (
     parseGapText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Review.Api (
+    ReviewEvent (
+        FileReviewed,
+        FindingRaised,
+        FindingTriaged,
+        FindingVerified,
+        RequirementJudged
+    ),
+ )
 import Facts.Review.Data.Stored.Finding (
     Decision (Dropped),
     Discard (..),
@@ -109,15 +119,7 @@ import Processes.Handbacks.Logic.Attempt (
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
 import Run.Event (
-    Event (
-        FileReviewed,
-        FindingRaised,
-        FindingTriaged,
-        FindingVerified,
-        Gapped,
-        Observed,
-        RequirementJudged
-    ),
+    Event (Observed, OfGap, OfReview),
  )
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
@@ -188,7 +190,7 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
                         Major
                         "another file"
                 dropped fid =
-                    FindingTriaged (findingId fid) . Dropped . Discarded $
+                    (OfReview . FindingTriaged (findingId fid)) . Dropped . Discarded $
                         Discard OutsideDiff Nothing
 
             it "is raised, then dropped as outside_diff, in a pr-review" $
@@ -333,7 +335,7 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
             taken
             clean
             `shouldBe` Accepted
-                [FileReviewed blockers (Planned api) (path "src/Api.hs")]
+                [OfReview (FileReviewed blockers (Planned api) (path "src/Api.hs"))]
                 AwaitWord
                 Nothing
 
@@ -367,8 +369,9 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
             taken
             (clean <> "## Requirements\nR1 Not met the store drops the id\n")
             `shouldBe` Accepted
-                [ FileReviewed (GroupId 1) (Planned api) (path "src/Api.hs")
-                , RequirementJudged group' (rid "R1") NotMet (text "the store drops the id")
+                [ OfReview (FileReviewed (GroupId 1) (Planned api) (path "src/Api.hs"))
+                , OfReview
+                    (RequirementJudged group' (rid "R1") NotMet (text "the store drops the id"))
                 ]
                 ReadyWord
                 Nothing
@@ -440,7 +443,7 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
                 (Map.singleton first unproven)
                 "READY\n"
                 (Checked [(second, Right proven)])
-                `shouldBe` ([FindingVerified second proven], Told ReadyWord)
+                `shouldBe` ([OfReview (FindingVerified second proven)], Told ReadyWord)
 
         it
             "keep a mixed batch's passed verdicts, rejecting it with each finding left and why"
@@ -449,7 +452,7 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
                 Map.empty
                 "READY\n2.blockers.3 proven sorta\n"
                 (Checked [(first, Right proven), (second, Left (QuoteNotAt apiLine))])
-                `shouldBe` ( [FindingVerified first proven]
+                `shouldBe` ( [OfReview (FindingVerified first proven)]
                            , Rejected
                                 ( text
                                     "2.blockers.2: the quote `x = 1` is not on src/Api.hs:3; 2.blockers.3: its line does not fit the grammar: 2.blockers.3 proven sorta; 2.blockers.4: no verdict"
@@ -460,10 +463,10 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
             "log a repair after each passed verdict whose line was reread, none for one as written"
             $ (fst . settleVerdicts (first :| [second]) Map.empty twoVerdicts . Checked)
                 [(first, Right unproven), (second, Right unproven)]
-                `shouldBe` [ FindingVerified first unproven
+                `shouldBe` [ OfReview (FindingVerified first unproven)
                            , Observed
                                 (HandbackRepaired (AgentRole "verifier") first (VerdictReread slipped))
-                           , FindingVerified second unproven
+                           , OfReview (FindingVerified second unproven)
                            ]
 
         it "log no repair for a reread verdict the shell refused" $
@@ -507,7 +510,7 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
     twoVerdicts = "READY\n" <> slipped <> "\n2.blockers.2 unproven \"no caller reaches it\"\n"
     settle ctx refusal = snd . settleAttempt ctx here reviewer refusal
     settled = settle (lane NeverHandsOver) taken
-    apiReviewed = FileReviewed blockers (Planned api) (path "src/Api.hs")
+    apiReviewed = OfReview (FileReviewed blockers (Planned api) (path "src/Api.hs"))
     firstRaised =
         raisedAs "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first"
     sent = handedOver . Sent . SpanId
@@ -515,19 +518,21 @@ spec = describe "Processes.Handbacks.Logic.Attempt" $ do
     gapsOf refusal = fst . settleAttempt (lane NeverHandsOver) here reviewer refusal
     gapLine = "Gap: harness tool papercut the diff tool truncates\n"
     truncates =
-        Gapped
-            Gap
-                { source = Harness
-                , kind = Tool
-                , severity = Gap.Papercut
-                , area = here
-                , text =
-                    fromMaybe
-                        (error "the gap's text is one line")
-                        (parseGapText "the diff tool truncates")
-                , reporter = reviewer
-                , evidence = []
-                }
+        OfGap
+            ( Gapped
+                Gap
+                    { source = Harness
+                    , kind = Tool
+                    , severity = Gap.Papercut
+                    , area = here
+                    , text =
+                        fromMaybe
+                            (error "the gap's text is one line")
+                            (parseGapText "the diff tool truncates")
+                    , reporter = reviewer
+                    , evidence = []
+                    }
+            )
 
 -- | The findings of a verifier group, by id.
 first, second, third, fourth :: FindingId
@@ -783,8 +788,8 @@ concern = fmap Concern . nonEmpty
 
 twoRaised :: [Event]
 twoRaised =
-    [ FileReviewed blockers (Planned api) (path "src/Api.hs")
-    , FileReviewed blockers (Planned api) (path "src/Types.hs")
+    [ OfReview (FileReviewed blockers (Planned api) (path "src/Api.hs"))
+    , OfReview (FileReviewed blockers (Planned api) (path "src/Types.hs"))
     , raisedAs "1.blockers.4" (atLine (path "src/Api.hs") (line 3)) Major "the first"
     , raisedAs "1.blockers.5" (InFile (path "src/Types.hs")) Minor "the second"
     ]
@@ -792,17 +797,19 @@ twoRaised =
 -- | 'raiser' raised a finding of this id, place, severity and title on the api shard.
 raisedAs :: Text -> Location -> Severity -> Text -> Event
 raisedAs fid location severity title =
-    FindingRaised
-        (At (ThisRound (Planned api) (Just raiser)))
-        Finding
-            { id = findingId fid
-            , location
-            , severity
-            , title = text title
-            , why = text "it breaks"
-            , fix = text "mend it"
-            , exposure = Unstated
-            }
+    OfReview
+        ( FindingRaised
+            (At (ThisRound (Planned api) (Just raiser)))
+            Finding
+                { id = findingId fid
+                , location
+                , severity
+                , title = text title
+                , why = text "it breaks"
+                , fix = text "mend it"
+                , exposure = Unstated
+                }
+        )
 
 -- | A worker of the slot's first version, which handed over as this origin tells.
 handedOver :: Origin -> Attempt

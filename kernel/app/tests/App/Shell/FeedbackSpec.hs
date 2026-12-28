@@ -6,8 +6,9 @@ module App.Shell.FeedbackSpec (spec) where
 import App.Testlib.World
 import Data.Foldable (for_)
 import Data.Text qualified as Text
+import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
-import Run.Event (Envelope (..), Event (FedBack))
+import Run.Event (Envelope (..), Event (OfFeedback))
 import Shared.Testlib.Spelled (titled)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -33,7 +34,7 @@ spec = describe "the user's feedback over the doubles" $ before newWorld $ do
                     )
                     `shouldBe` ( ["feedback"]
                                , ["next: state next"]
-                               , [FedBack Negative (titled "make it blue")]
+                               , [OfFeedback (FedBack Negative (titled "make it blue"))]
                                , (next.code, next.stdout, next.err)
                                )
 

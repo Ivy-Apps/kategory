@@ -36,7 +36,8 @@ import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (..))
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (Voided), Start (..))
+import Facts.Questions.Api (QuestionEvent (Answered))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question (
@@ -57,7 +58,7 @@ import Run.Commands (
     slot,
     slotName,
  )
-import Run.Event (Envelope (..), Event (Answered, Voided))
+import Run.Event (Envelope (..), Event (OfEngine, OfQuestion))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..), pendingAt)
@@ -218,10 +219,12 @@ recordedLine relay after events = did <> toQuestion <> aside <> "\n"
   where
     (did, aside)
         | null events = ("recorded already: ", "")
-        | not (null [() | Answered {} <- events]) =
+        | not (null [() | OfQuestion Answered {} <- events]) =
             ( "answered: "
             , -- Only chief's own answer is ever voided for the user's.
-              if null [() | Voided {} <- events] then "" else ", replacing chief's own answer"
+              if null [() | OfEngine Voided {} <- events]
+                then ""
+                else ", replacing chief's own answer"
             )
         | otherwise =
             ( "told the agent: "

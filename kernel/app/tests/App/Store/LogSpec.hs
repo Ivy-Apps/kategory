@@ -36,7 +36,12 @@ import Effectful (Eff, runPureEff, (:>))
 import Effectful.Exception (throwIO, try)
 import Effectful.State.Static.Local (evalState, get, put)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
-import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (..),
+    Note (..),
+    RefusalCode (..),
+    Start (..),
+ )
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -60,6 +65,8 @@ import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Testlib.Doubles.Log (noRuns, written)
 import Engine.Store.Upcast (Upcasts, shipped, versionOf)
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
     Raise (..),
     RaisedIn (..),
@@ -68,8 +75,8 @@ import Facts.Usage.Testlib.UsageGen (genUsageRow)
 import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Run.Codec (eventRow, runRow)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
-import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
 import Run.State qualified as State
 import Run.Testlib.EventGen (genEnvelope)
@@ -242,7 +249,7 @@ spec = describe "App.Store.Log" $ do
                 $ do
                     start <- forAll genStart
                     ts <- forAll genTime
-                    let begun = (started top) {ts, event = Started start}
+                    let begun = (started top) {ts, event = OfEngine (Started start)}
                         parents = [p.run | ByRole p _ _ <- [start.principal]]
                     -- A run is never its own parent: the shell starts a child under another run.
                     assert (top `notElem` parents)
@@ -453,7 +460,7 @@ contract on = do
             found `shouldBe` [[], [other], [top], [top], [other, top]]
 
     it "lists the active runs with no parent run: no stopped one and no child" $ do
-        let stop = envelope top 2 (Stopped (Stop (Gave Blocked) "done"))
+        let stop = envelope top 2 (OfEngine (Stopped (Stop (Gave Blocked) "done")))
         found <-
             backend [started other, childOf other child, started top, stop] Log.activeRoots
 
@@ -465,7 +472,7 @@ contract on = do
         found `shouldBe` [top, other]
 
     it "finds the run placed in a worktree last, not the one started there last" $ do
-        let moved run n path = envelope run n (WorktreeMoved (absolutePath path) Nothing)
+        let moved run n path = envelope run n (OfEngine (WorktreeMoved (absolutePath path) Nothing))
         found <-
             backend
                 [started top, started other, moved top 2 "/away", moved top 3 "/work"]
@@ -525,7 +532,7 @@ contract on = do
             beside <-
                 backend
                     [ started top
-                    , envelope top 2 (GapSame 1 (EventRef other 1))
+                    , envelope top 2 (OfGap (GapSame 1 (EventRef other 1)))
                     , started other
                     , started child
                     , started unrelated
@@ -672,16 +679,18 @@ started run =
     envelope
         run
         1
-        ( Started
-            Start
-                { flow = Leads Engineer
-                , notes = "/notes"
-                , principal = ByUser OwnPr
-                , interface = Set.empty
-                , worktree = absolutePath "/work"
-                , repo = Nothing
-                , deadline = Nothing
-                }
+        ( OfEngine
+            ( Started
+                Start
+                    { flow = Leads Engineer
+                    , notes = "/notes"
+                    , principal = ByUser OwnPr
+                    , interface = Set.empty
+                    , worktree = absolutePath "/work"
+                    , repo = Nothing
+                    , deadline = Nothing
+                    }
+            )
         )
 
 -- | A review run's first event, of this PR.
@@ -690,16 +699,18 @@ reviewing run url =
     envelope
         run
         1
-        ( Started
-            Start
-                { flow = Reviews Review (ReviewsPr (Url url))
-                , notes = "/review"
-                , principal = ByUser OwnPr
-                , interface = Set.empty
-                , worktree = absolutePath "/work"
-                , repo = Nothing
-                , deadline = Nothing
-                }
+        ( OfEngine
+            ( Started
+                Start
+                    { flow = Reviews Review (ReviewsPr (Url url))
+                    , notes = "/review"
+                    , principal = ByUser OwnPr
+                    , interface = Set.empty
+                    , worktree = absolutePath "/work"
+                    , repo = Nothing
+                    , deadline = Nothing
+                    }
+            )
         )
 
 pr7, pr8 :: Text.Text
@@ -712,22 +723,24 @@ childOf parent run =
     envelope
         run
         1
-        ( Started
-            Start
-                { flow = Leads Engineer
-                , notes = "/child"
-                , principal = ByRole (Parent parent (InFan (Tasked (TaskId "t1")))) OwnPr minBound
-                , interface = Set.empty
-                , worktree = absolutePath "/work"
-                , repo = Nothing
-                , deadline = Nothing
-                }
+        ( OfEngine
+            ( Started
+                Start
+                    { flow = Leads Engineer
+                    , notes = "/child"
+                    , principal = ByRole (Parent parent (InFan (Tasked (TaskId "t1")))) OwnPr minBound
+                    , interface = Set.empty
+                    , worktree = absolutePath "/work"
+                    , repo = Nothing
+                    , deadline = Nothing
+                    }
+            )
         )
 
 -- | An event past the start, at this seq.
 followed :: RunId -> Integer -> Envelope
 followed run n =
-    envelope run n (Refused (Note (RefusalCode "no_edge") "n" "f"))
+    envelope run n (OfEngine (Refused (Note (RefusalCode "no_edge") "n" "f")))
 
 -- | One more event after those logged.
 appendOne :: Either a Logged -> ([Envelope], ())
@@ -741,7 +754,7 @@ refuses.
 -}
 namesNoSpan :: Event -> Bool
 namesNoSpan = \case
-    FindingRaised (ReviewLog.At (ReviewLog.ThisRound _ (Just _))) _ -> False
+    OfReview (FindingRaised (ReviewLog.At (ReviewLog.ThisRound _ (Just _))) _) -> False
     _ -> True
 
 envelope :: RunId -> Integer -> Event -> Envelope

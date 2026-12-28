@@ -2,7 +2,7 @@
 the write lock, and every write one read-decide-append under it, so two writers never number an
 event alike. Below it is the kernel's run store ("Engine.Store.Effects.Log"),
 which keeps rows: this module maps them to the domain and back through
-"Run.EventCodec", for the store and the test double alike.
+"Run.Codec", for the store and the test double alike.
 -}
 module App.Store.Log (
     Log (..),
@@ -102,6 +102,7 @@ import Engine.Store.Query (
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
+import Facts.Gaps.Api (GapEvent (GapSame))
 import Facts.Gaps.Data.Stored.Gap (gapSourceText, linkingType, parseGapText)
 import Facts.Gaps.Logic.Report (Format, ReportedGap, ofRepo)
 import Facts.Gaps.Logic.Similar (OpenRoot (..))
@@ -120,8 +121,7 @@ import Facts.Usage.Data.Stored.Usage (
  )
 import Facts.Usage.View.Row qualified as Usage
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (GapSame))
-import Run.EventCodec (
+import Run.Codec (
     Decoded (..),
     RetiredEvent (..),
     UnknownEvent (..),
@@ -130,6 +130,7 @@ import Run.EventCodec (
     eventRow,
     runRow,
  )
+import Run.Event (Envelope (..), Event (OfGap))
 import Run.Lifecycle (StatusCase (ActiveCase), statusName)
 import Shared.Effects.Environment (Environment, lookupEnv)
 import Shared.Effects.Impl.Environment (runEnvironmentIO)
@@ -302,7 +303,7 @@ linkedRoots root holding =
         root
             : [ named.run
               | (_, Right logged) <- holding
-              , Envelope {event = GapSame _ named} <- logged.events
+              , Envelope {event = OfGap (GapSame _ named)} <- logged.events
               ]
   where
     given = Set.fromList (map fst holding)
@@ -633,7 +634,7 @@ blobRead key = traverse (maybe (Left edited) Right . blobOf)
             <> " does not hash to its key: the store was edited"
 
 {- | A request's counts as a @usage@ row, its totals derived from their parts.
-It lives here, not beside "Run.EventCodec": the domain type is the protocol's,
+It lives here, not beside "Run.Codec": the domain type is the protocol's,
 a layer above the rows and what maps the domain to them.
 -}
 usageRow :: UsageRow -> Usage.UsageRow
