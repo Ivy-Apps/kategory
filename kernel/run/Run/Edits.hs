@@ -10,16 +10,10 @@ import Facts.Review.Logic.Verifiers (GroupEdit (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Run.Event (
     Envelope (..),
-    Event (
-        ReviewerDropped,
-        ReviewerPlanted,
-        SpanEnded,
-        VerifierPlanted,
-        VerifiersPastCap
-    ),
+    Event (..),
     spansOf,
  )
-import Shared.Stored.Id (SliceId)
+import Shared.Stored.Id (SliceId, SpanId)
 import Shared.Stored.StepArtifact (Sha)
 
 slotEvent :: SlotEdit -> Event
@@ -29,10 +23,12 @@ slotEvent = \case
 
 -- | The edits of the plan's slots among these events.
 slotEdits :: [Event] -> [SlotEdit]
-slotEdits = mapMaybe $ \case
-    ReviewerPlanted placed -> Just (PlantSlot placed)
-    ReviewerDropped slot -> Just (DropSlot slot)
-    _ -> Nothing
+slotEdits = mapMaybe $ slot . editOf
+  where
+    slot = \case
+        Slot edit -> Just edit
+        SpanHead _ _ -> Nothing
+        NoEdit -> Nothing
 
 groupEvent :: GroupEdit -> Event
 groupEvent = \case
@@ -45,7 +41,99 @@ revisionsIn slice logged =
     Slice.revisionsIn
         slice
         (spansOf logged)
-        [ (ended, head')
-        | line <- toList logged
-        , SpanEnded ended _ _ (Just head') <- [line.event]
-        ]
+        (mapMaybe (spanHead . editOf . (.event)) (toList logged))
+  where
+    spanHead = \case
+        SpanHead ended head' -> Just (ended, head')
+        Slot _ -> Nothing
+        NoEdit -> Nothing
+
+-- | What an event tells the facts here.
+data Edit
+    = Slot SlotEdit
+    | -- | The commit a span's checkout was at as it ended.
+      SpanHead SpanId Sha
+    | NoEdit
+
+-- | Each event is spelled, so a new one says here whether a fact reads it.
+editOf :: Event -> Edit
+editOf = \case
+    Started {} -> NoEdit
+    Extended {} -> NoEdit
+    Gapped {} -> NoEdit
+    Took {} -> NoEdit
+    Stopped {} -> NoEdit
+    Reopened {} -> NoEdit
+    Asked {} -> NoEdit
+    RetaggedSecurity {} -> NoEdit
+    RuledOn {} -> NoEdit
+    Forwarded {} -> NoEdit
+    Answered {} -> NoEdit
+    QuestionParked {} -> NoEdit
+    Overridden {} -> NoEdit
+    Refused {} -> NoEdit
+    Spawning {} -> NoEdit
+    Spawned {} -> NoEdit
+    Resumed {} -> NoEdit
+    HandedBack {} -> NoEdit
+    TaskMoved {} -> NoEdit
+    Held {} -> NoEdit
+    ActedOn {} -> NoEdit
+    TaskAdded {} -> NoEdit
+    TaskChanged {} -> NoEdit
+    TaskDropped {} -> NoEdit
+    Restarted -> NoEdit
+    WorkerHandedBack {} -> NoEdit
+    AgentEnded {} -> NoEdit
+    Gone {} -> NoEdit
+    Voided {} -> NoEdit
+    WorktreeMoved {} -> NoEdit
+    ArtifactLogged {} -> NoEdit
+    Noted {} -> NoEdit
+    Retiered {} -> NoEdit
+    HandedOver {} -> NoEdit
+    SessionStarted {} -> NoEdit
+    GapMoved {} -> NoEdit
+    GapSourced {} -> NoEdit
+    GapSame {} -> NoEdit
+    SpanStarted {} -> NoEdit
+    SpanEnded ended _ _ (Just head') -> SpanHead ended head'
+    SpanEnded _ _ _ Nothing -> NoEdit
+    SpanBound {} -> NoEdit
+    EpicMoved {} -> NoEdit
+    TaskHead {} -> NoEdit
+    TaskBaseChanged {} -> NoEdit
+    Instructed {} -> NoEdit
+    Launched {} -> NoEdit
+    UserNeeded {} -> NoEdit
+    UserNeededDone {} -> NoEdit
+    StopgapSet {} -> NoEdit
+    StopgapUnset {} -> NoEdit
+    SliceAdded {} -> NoEdit
+    SliceChanged {} -> NoEdit
+    SliceDropped {} -> NoEdit
+    SliceMoved {} -> NoEdit
+    RequirementAdded {} -> NoEdit
+    RequirementChanged {} -> NoEdit
+    RequirementDropped {} -> NoEdit
+    FedBack {} -> NoEdit
+    ReviewerPlanted placed -> Slot (PlantSlot placed)
+    ReviewerDropped slot -> Slot (DropSlot slot)
+    ReviewerMoved {} -> NoEdit
+    ReviewGathered {} -> NoEdit
+    CausesListed {} -> NoEdit
+    CauseOwned {} -> NoEdit
+    ShardPlanned {} -> NoEdit
+    ShardDropped {} -> NoEdit
+    FileDeferred {} -> NoEdit
+    FileReviewed {} -> NoEdit
+    FindingRaised {} -> NoEdit
+    FindingTriaged {} -> NoEdit
+    FindingVerified {} -> NoEdit
+    VerifierPlanted {} -> NoEdit
+    VerifiersPastCap {} -> NoEdit
+    ConcernDropped {} -> NoEdit
+    RequirementJudged {} -> NoEdit
+    Observed {} -> NoEdit
+    SelfResumed {} -> NoEdit
+    Chief {} -> NoEdit
