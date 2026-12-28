@@ -1479,6 +1479,20 @@ executable adr-check
   main-is:        Main.hs
   build-depends:  kategory:joined-run
 
+-- For the eval runner alone; no profile installs it.
+executable harness-eval
+  import:         shared-properties
+  hs-source-dirs: app/mains/harness-eval
+  main-is:        Main.hs
+  build-depends:
+    , bytestring
+    , directory
+    , filepath
+    , kategory:processes-evals
+    , optparse-applicative
+    , text
+    , transformers
+
 executable state
   import:         shared-properties
   hs-source-dirs: app/mains/state
@@ -1527,6 +1541,7 @@ test-suite state-e2e
     App.E2E.Effects.GitTreesSpec
     App.E2E.Effects.SessionsSpec
     App.E2E.Effects.TempRepo
+    App.E2E.Evals.HarnessEvalSpec
     App.E2E.FlowSpec
     App.E2E.GapsReviewSpec
     App.E2E.Harness

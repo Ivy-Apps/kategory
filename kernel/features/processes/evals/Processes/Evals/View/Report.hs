@@ -1,7 +1,7 @@
 {-# LANGUAGE DerivingVia #-}
 
 -- | What a comparison of eval runs prints.
-module Processes.Evals.View.Report (report) where
+module Processes.Evals.View.Report (report, reasonText) where
 
 import Data.Foldable (fold)
 import Data.Function (on)

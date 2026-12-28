@@ -63,6 +63,7 @@ let
       UPGRADER_DETECT_BIN = "upgrader-detect";
       UPGRADER_SCRUB_BIN = "upgrader-scrub";
       ADR_CHECK_BIN = "adr-check";
+      HARNESS_EVAL_BIN = "harness-eval";
     };
   };
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
@@ -195,6 +196,12 @@ let
       ];
       executableHaskellDepends = [
         base
+        bytestring
+        directory
+        filepath
+        optparse-applicative
+        text
+        transformers
       ];
       testHaskellDepends = [
         aeson
@@ -257,9 +264,12 @@ let
     "upgrader-detect"
     "upgrader-scrub"
   ];
-  # Built for a flake check only (`adr-refs`), never wrapped into $out/bin,
-  # so no profile's PATH has them.
-  checkBins = [ "adr-check" ];
+  # Built for a flake check (`adr-refs`) and for the eval runner, never wrapped
+  # into $out/bin, so no profile's PATH has them.
+  checkBins = [
+    "adr-check"
+    "harness-eval"
+  ];
 in
 pkgs.runCommand "state"
   {
