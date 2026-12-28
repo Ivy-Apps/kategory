@@ -131,6 +131,7 @@ import Processes.Handover.View.Packet (
     tokensText,
  )
 import Processes.Handover.View.Packet qualified as Packet
+import Processes.Handover.View.Page (resumeCommand)
 import Processes.Handover.View.Section (
     Section (..),
     blocked,
@@ -378,7 +379,7 @@ plannedScope state logged = foldMap scope (latestPlan (keptOf logged))
         ("plan: " <> Text.pack path)
             : foldMap
                 sectionLines
-                ( foldMap (blocked "goal:" . verbatimText . snd) (goalOf state)
+                ( foldMap (pure . blocked "goal:" . verbatimText . snd) (goalOf state)
                     <> decisions (const []) state logged
                 )
 
@@ -471,7 +472,7 @@ budget, the ones to demote, then the useful list, then the archive's count.
 itemSections :: Input -> [Section]
 itemSections input =
     spaced
-        ( foldMap (coreItem input) (sortOn (coreRank . (.ref)) core)
+        ( map (coreItem input) (sortOn (coreRank . (.ref)) core)
             <> foldMap demotions (nonEmpty (overBudget (factsTokens input) items))
         )
         <> usefulTier input items
@@ -559,16 +560,16 @@ whose bytes the run never stored prints its line and the command that loads it.
 Its digests follow, a line each, in its section: a page that starts at one
 names the item.
 -}
-coreItem :: Input -> Item -> [Section]
+coreItem :: Input -> Item -> Section
 coreItem input item =
-    [ Section
+    Section
         printed.title
         (printed.body <> table (map (digestRow input) item.digests))
-    | printed <- coreBody input item
-    ]
+  where
+    printed = coreBody input item
 
--- | The item alone, as one section.
-coreBody :: Input -> Item -> [Section]
+-- | The item alone, without its digests.
+coreBody :: Input -> Item -> Section
 coreBody input item = case item.ref of
     NoteItem n note ->
         blocked
@@ -592,10 +593,10 @@ coreBody input item = case item.ref of
                     ]
                 )
                 (decodeUtf8Lenient bytes)
-        Nothing -> [row]
+        Nothing -> row
     UrlItem n kind uri ->
-        [Section Nothing [Text.unwords [urlKindText kind, here input n, uriText uri]]]
-    SpanItem _ -> [row]
+        Section Nothing [Text.unwords [urlKindText kind, here input n, uriText uri]]
+    SpanItem _ -> row
   where
     row = Section Nothing (table [itemRow input item])
 
@@ -783,7 +784,7 @@ goal input = case (goalOf (unarchived input.state), goalOf input.state) of
     (Just (n, text), _)
         | input.state.start.flow == Leads Fleet ->
             line ("goal: " <> instructionLine n GoalInstruction text)
-        | otherwise -> blocked "goal:" (verbatimText text)
+        | otherwise -> [blocked "goal:" (verbatimText text)]
     (Nothing, Just _) -> line "goal: none open, each is archived"
     (Nothing, Nothing) -> line ("goal: none - log it: " <> missingFix NoGoal)
   where
@@ -876,7 +877,7 @@ handover input = foldMap told (lastHandover input)
                 <> "):"
             )
             (verbatimText handedOver.summary)
-            <> titled
+            : titled
                 "next:"
                 ( zipWith
                     (\i step -> tshow i <> ". " <> verbatimText step)
@@ -1200,7 +1201,7 @@ childRuns input =
                     , "notes dir"
                     , maybe "-" Text.pack (Map.lookup childRun.child.run input.notesDirs)
                     ]
-              , "  load: state resume " <> runIdText childRun.child.run
+              , "  load: " <> resumeCommand (Just childRun.child.run) Nothing
               ]
             | fan <- fans input
             , childRun <- fan.children

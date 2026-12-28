@@ -30,7 +30,7 @@ spec = do
 
     describe "blocked" $ do
         it "puts a text of one line on the title's line, untitled" $
-            blocked "goal:" "ship it\n" `shouldBe` [Section Nothing ["goal: ship it"]]
+            blocked "goal:" "ship it\n" `shouldBe` Section Nothing ["goal: ship it"]
         it "indents a longer text under the title, its blank lines left bare" $
-            foldMap sectionText (blocked "goal:" "ship\n\nit")
+            sectionText (blocked "goal:" "ship\n\nit")
                 `shouldBe` "goal:\n  ship\n\n  it\n"

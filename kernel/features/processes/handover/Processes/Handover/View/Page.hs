@@ -13,7 +13,6 @@ module Processes.Handover.View.Page (
     pageText,
     Place (..),
     placeOf,
-    lastPageLine,
     Cursor (..),
     cursorText,
     parseCursor,
@@ -53,16 +52,54 @@ newtype PageNo = PageNo {no :: Natural}
 newtype Bytes = Bytes {count :: Natural}
     deriving stock (Eq, Ord, Show)
 
--- | The most bytes one printed page holds, all its lines included.
-pageLimit :: Bytes
-pageLimit = Bytes 25_000
-
-{- | The widest page number room is kept for, so the digits of the total
-change no cut. A caller that prints a page number under a page keeps room for
-this one too.
+{- | The page of this run's packet the cursor names, as @state resume@ prints
+it: each page before the last ends with the command that prints the next one.
+Past the last page, that page's number.
 -}
-widest :: PageNo
-widest = PageNo 999_999
+resumePage :: RunId -> Cursor -> NonEmpty Section -> Either PageNo Text
+resumePage run cursor sections =
+    maybe
+        (Left (NonEmpty.head cut).total)
+        (Right . printed)
+        (pageAt cursor.page cut)
+  where
+    -- The widest command is longer than 'lastPageLine', so its room fits both.
+    cut = pages (Bytes (printedBytes (commandOf widest))) sections
+    printed page = pageText (under page) page
+    under page = case placeOf page of
+        Only -> []
+        Before next -> [commandOf next]
+        Last -> [lastPageLine]
+    commandOf page = resumeCommand (Just run) (Just Cursor {page, at = cursor.at})
+
+-- | What the last of several pages says under it.
+lastPageLine :: Text
+lastPageLine = "this is the last page"
+
+-- | @state resume@ of this run, or of the caller's own, at this cursor, or at page 1 of the whole log.
+resumeCommand :: Maybe RunId -> Maybe Cursor -> Text
+resumeCommand run cursor =
+    Text.unwords $
+        ["state", "resume"]
+            <> foldMap (pure . runIdText) run
+            <> foldMap (\given -> ["--page", cursorText given]) cursor
+
+-- | One page of the packet at one point of the log: its first @at@ lines.
+data Cursor = Cursor {page :: PageNo, at :: Natural}
+    deriving stock (Eq, Show)
+
+-- | A cursor as a command takes it: @2\@1809@.
+cursorText :: Cursor -> Text
+cursorText cursor = tshow cursor.page.no <> "@" <> tshow cursor.at
+
+-- | A 'cursorText', both numbers from 1, and no other spelling.
+parseCursor :: Text -> Maybe Cursor
+parseCursor raw =
+    Cursor . PageNo
+        <$> parsePositive page
+        <*> (parsePositive =<< Text.stripPrefix "@" at)
+  where
+    (page, at) = Text.breakOn "@" raw
 
 {- | The sections cut into pages, given the most bytes the caller prints under
 each: its last lines, newlines included. A page takes every line that fits. A
@@ -78,6 +115,17 @@ pages under sections = NonEmpty.zipWith page (1 :| [2 ..]) cuts
     room = pageLimit.count `less` (under.count + printedBytes (pageLine widest widest))
     total = PageNo (fromIntegral (length cuts))
     page n (heading, body) = Page {number = PageNo n, total, heading, body}
+
+-- | The most bytes one printed page holds, all its lines included.
+pageLimit :: Bytes
+pageLimit = Bytes 25_000
+
+{- | The widest page number room is kept for, so the digits of the total
+change no cut. A caller that prints a page number under a page keeps room for
+this one too.
+-}
+widest :: PageNo
+widest = PageNo 999_999
 
 -- | A line of the text with its newline, or what a cut left of it.
 data Row = Row
@@ -173,50 +221,3 @@ placeOf page
     | page.total == PageNo 1 = Only
     | page.number == page.total = Last
     | otherwise = Before (PageNo (page.number.no + 1))
-
--- | What the last of several pages says under it.
-lastPageLine :: Text
-lastPageLine = "this is the last page"
-
--- | One page of the packet at one point of the log: its first @at@ lines.
-data Cursor = Cursor {page :: PageNo, at :: Natural}
-    deriving stock (Eq, Show)
-
--- | A cursor as a command takes it: @2\@1809@.
-cursorText :: Cursor -> Text
-cursorText cursor = tshow cursor.page.no <> "@" <> tshow cursor.at
-
--- | A 'cursorText', both numbers from 1, and no other spelling.
-parseCursor :: Text -> Maybe Cursor
-parseCursor raw =
-    Cursor . PageNo
-        <$> parsePositive page
-        <*> (parsePositive =<< Text.stripPrefix "@" at)
-  where
-    (page, at) = Text.breakOn "@" raw
-
-{- | The page of this run's packet the cursor names, as @state resume@ prints
-it: each page before the last ends with the command that prints the next one.
-Past the last page, that page's number.
--}
-resumePage :: RunId -> Cursor -> NonEmpty Section -> Either PageNo Text
-resumePage run cursor sections =
-    maybe (Left (PageNo (fromIntegral (length cut)))) (Right . printed) $
-        pageAt cursor.page cut
-  where
-    -- The widest command is longer than 'lastPageLine', so its room fits both.
-    cut = pages (Bytes (printedBytes (commandOf widest))) sections
-    printed page = pageText (under page) page
-    under page = case placeOf page of
-        Only -> []
-        Before next -> [commandOf next]
-        Last -> [lastPageLine]
-    commandOf page = resumeCommand (Just run) (Just Cursor {page, at = cursor.at})
-
--- | @state resume@ of this run, or of the caller's own, at this cursor, or at page 1 of the whole log.
-resumeCommand :: Maybe RunId -> Maybe Cursor -> Text
-resumeCommand run cursor =
-    Text.unwords $
-        ["state", "resume"]
-            <> foldMap (pure . runIdText) run
-            <> foldMap (\given -> ["--page", cursorText given]) cursor

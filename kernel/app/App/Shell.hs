@@ -4944,7 +4944,7 @@ askJudged pr mergeable change =
             , shown =
                 Text.unlines
                     [ "change: " <> Text.pack file
-                    , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+                    , "size: " <> tshow (utf8Bytes change.patch) <> " bytes"
                     ]
                     <> change.stat
                     <> wordsText mergeable.words

@@ -35,9 +35,9 @@ titled title = \case
 {- | A titled text in full: on the title's line when it is one line, else
 each of its lines indented under the title.
 -}
-blocked :: Text -> Text -> [Section]
+blocked :: Text -> Text -> Section
 blocked title text = case Text.lines text of
-    [one] -> [Section Nothing [title <> " " <> one]]
-    many -> [Section (Just title) (map indented many)]
+    [one] -> Section Nothing [title <> " " <> one]
+    many -> Section (Just title) (map indented many)
   where
     indented line = if Text.null line then line else "  " <> line
